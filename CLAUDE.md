@@ -36,9 +36,9 @@ issues.
 - **Timestamps:** Always `timestamptz`, never `timestamp`. Postgres stores both
   as UTC, but `timestamptz` handles timezone conversion on I/O.
 - **Currency:** Use `numeric(10, 0)` for JPY (no fractional yen) and
-  `numeric(10, 2)` for USD. Never use the `money` type. Do not use a
-  "currency value + currency code" pattern — use separate `_jpy` and `_usd`
-  suffixed columns instead.
+  `numeric(10, 2)` for USD. Never use the `money` type. Do not use a "currency
+  value + currency code" pattern — use separate `_jpy` and `_usd` suffixed
+  columns instead.
 - **Audit columns:** Every entity table gets
   `created_at timestamptz NOT NULL DEFAULT now()` and
   `modified_at timestamptz NOT NULL DEFAULT now()` with a `BEFORE UPDATE`
@@ -50,6 +50,11 @@ issues.
   hiragana), conforming to Japanese bibliographic database conventions (NDL,
   JPRO, openBD). Validated with CHECK constraint:
   `~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'`.
+- **Romaji names:** `namae_romaji` has no CHECK constraint. Romaji pen names
+  can contain macrons (Ōkubo), hyphens, apostrophes, punctuation (Oh!great),
+  and other characters too varied to capture in a regex. Validation that romaji
+  names are actually romaji should happen at the application level, closer to
+  where the user can deal with rejections effectively.
 - **ISBNs/EANs:** Store as `text` with regex CHECK, not `char(13)`. ISBN-10
   should be converted to ISBN-13 on ingest by prepending 978 and recalculating
   the check digit — store only the 13-digit form.
@@ -121,6 +126,18 @@ The container needs several seconds to initialize before `psql` can connect —
 always start it and load the schema as separate commands. Use `-i` (not `-it`)
 when redirecting stdin.
 
+## Migration tooling
+
+- **pyairtable** — Airtable API client for extracting records and schema
+- **psycopg2** (or psycopg v3) — Postgres driver for loading data
+- **aiohttp** — async HTTP client for parallel attachment downloads
+- **dlt** — optional, for initial staging load if needed
+
+The migration pipeline is: extract via Airtable API → transform Python dicts in
+memory → insert into Postgres in dependency order. Pandas is not used. Airtable
+attachment URLs expire after ~2 hours, so attachment downloads must be
+parallelized and completed within the same pipeline run as the data extraction.
+
 ## Scale context
 
 This is a small personal database. ~3000 total items, ~500 creators, ~100
@@ -137,4 +154,7 @@ until a specific query demonstrates a need.
 - `scripts/` — Python utility scripts for migration and data extraction
 - `.env` — Airtable credentials (not checked in)
 - `docs/` — Architecture decision records and migration planning documents
-- `docs/adrs/` — ADRs (start with `adr-001-manga-database-schema.md`)
+- `docs/adrs/` — ADRs (start with `adr-001-manga-database-schema.md`).
+  When an ADR is created or updated, add references to it (e.g.
+  `-- (ADR-001 §N)`) in code where it would be helpful context for humans
+  or agents reading the schema.

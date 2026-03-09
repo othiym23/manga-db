@@ -68,15 +68,14 @@ stories.
 
 ## 3. Format-specific detail tables on releases, not volumes
 
-**Status:** Implemented.
-
 **Decision:** Format-specific attributes live in extension tables keyed on
 `release_id`, not `volume_id`:
 
-- `physical_release_details` — page count, dimensions (height/width/depth in
-  mm), weight
-- `digital_release_details` — storage location (nas, iPad, online-only),
-  storefront URLs (BookWalker, Kindle, Kobo)
+- `physical_release_details` — page count, dimensions (logical sizes like A5,
+  Viz standard trim – see §17), weight
+- `digital_release_details` — storefront URLs (BookWalker, Kindle, Kobo).
+  Storage location (device, file path) moved to `digital_item_details` at the
+  item level per §18.
 
 A `magazine_release_details` table may be added later if magazine releases
 develop attributes not covered by the base `releases` table.
@@ -128,8 +127,8 @@ doujinshi.
 
 **Rationale:** Doujinshi are primarily acquired through cash transactions at
 doujinshi markets (Comiket, COMITIA). These transactions don't produce receipts,
-don't have order IDs, and the total spend is only roughly known. The event name
-on the doujinshi record serves as a rough grouping for acquisition context.
+don't have order IDs, and the total expenditure is only roughly known. The event
+name on the doujinshi record serves as a rough grouping for acquisition context.
 Forcing these through the purchases pipeline would create empty purchase records
 with no useful metadata.
 
@@ -462,6 +461,14 @@ via a composite FK on `(series_id, title_language, title)`).
 - `scanlation_team` is `text[]` rather than a separate table, following the same
   rationale as circles and pseudonyms (§7) — most scanlations have one team, few
   teams have attributes worth tracking, and the array is searchable but opaque.
+- A CHECK constraint enforces that `title_language` and `scanlation_language`
+  must match, with one exception: romaji (`rj`) titles can pair with English or
+  Japanese scanlations, since romaji transliterations are used as lookup titles
+  for scanlations in either language.
+- The composite FK to `series_titles` means the scanlation title must exist as a
+  `series_titles` row before the scanlation record can be created. By
+  implication, every series with a scanlation must have a title in a language
+  compatible with the scanlation language.
 
 **Alternatives considered:**
 
@@ -475,3 +482,41 @@ via a composite FK on `(series_id, title_language, title)`).
 series migrate into `series_scanlations` rows, with the scanlation title matched
 to an existing `series_titles` entry (or created as a new one with
 `official = false`).
+
+---
+
+## 20. Separate status enums for purchases and items
+
+**Decision:** Order fulfillment and collection management use separate status
+enums: `purchase_status` on `purchases` and `item_status` on `items`.
+
+**Rationale:** These track different lifecycles with different semantics:
+
+- `purchase_status` tracks **order fulfillment**: cart → placed → shipped →
+  arrived → in luggage → brought home → shelved. This is the lifecycle of a
+  transaction with a store — when did I order it, has it shipped, has it
+  arrived.
+- `item_status` tracks **collection management**: want → research → queued → in
+  cart → proxy request → ordered → purchased → shelved → boxed → stored. This is
+  the lifecycle of a desired or owned object — do I want it, have I bought it,
+  where is it now.
+
+The two enums share some values (`shelved` appears in both), but they mean
+different things: a purchase is "shelved" when the physical act of unpacking and
+shelving is complete (the order is fully resolved), while an item is "shelved"
+when it is currently living on a shelf (its storage state). A single purchase
+can contain multiple items that end up in different states (some shelved, some
+boxed).
+
+**Alternatives considered:**
+
+- A single unified status enum. Rejected because the two lifecycles are
+  independent — an item can be "want" with no purchase, and a purchase can be
+  "shipped" while its items are still "ordered." Merging them would either
+  require composite states or lose information about one lifecycle.
+- Free text status fields. Rejected because the vocabularies are stable and
+  enumerable, and typos in status values would break filtering and reporting.
+
+**Consequences:** Queries that ask "what's the status of my order" use
+`purchases.status`, while queries that ask "where is this volume" use
+`items.status`. The two can be joined through `purchase_item` when needed.

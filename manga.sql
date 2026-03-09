@@ -96,6 +96,9 @@ CREATE TYPE item_status AS ENUM (
     'damaged'
 );
 
+-- order fulfillment lifecycle, separate from item_status which tracks
+-- collection management — overlapping values like 'shelved' have
+-- different semantics in each context (ADR-001 §20)
 CREATE TYPE purchase_status AS ENUM (
     'cart',
     'placed',
@@ -191,8 +194,10 @@ CREATE TABLE creators (
     名前 text NOT NULL,
     -- katakana, not hiragana, per NDL/JPRO/openBD conventions (ADR-001 §10)
     名前カナ text NOT NULL CHECK (名前カナ ~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'),
-    -- time will tell if this is overly restrictive
-    namae_romaji text NOT NULL CHECK (namae_romaji ~ '^[A-Za-z0-9 ]+$'),
+    -- romaji validation happens at the application level, not in the schema —
+    -- pen names like Oh!great, macrons like Ōkubo, hyphens, and apostrophes
+    -- are all valid and too varied to capture in a regex CHECK
+    namae_romaji text NOT NULL,
     -- I could make circles their own table, but the vast majority of circles 
     -- have one or two members, and they're best treated searchable but opaque identifiers
     circle_names text [],
@@ -333,6 +338,11 @@ CREATE TABLE series_titles (
 
 -- scanlation_language is separate from title_language: scanlation titles
 -- are often romaji ('rj') but the scanlation itself is in another language (ADR-001 §19)
+--
+-- the composite FK to series_titles means the scanlation title must exist as a
+-- series_titles row before the scanlation record can be created, and by implication
+-- every series with a scanlation must have a title in a language compatible with
+-- the scanlation language
 CREATE TABLE series_scanlations (
     scanlation_url text PRIMARY KEY,
     series_id integer NOT NULL,
@@ -345,7 +355,13 @@ CREATE TABLE series_scanlations (
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
     FOREIGN KEY (series_id, title_language, title)
-        REFERENCES series_titles (series_id, title_language, title) ON DELETE RESTRICT
+    REFERENCES series_titles (series_id, title_language, title) ON DELETE RESTRICT,
+    -- title_language must match scanlation_language, except romaji titles
+    -- can pair with English or Japanese scanlations
+    CHECK (
+        title_language = scanlation_language
+        OR (title_language = 'rj' AND scanlation_language IN ('en', 'ja'))
+    )
 );
 
 CREATE TRIGGER set_series_scanlations_modified_at
@@ -382,11 +398,18 @@ CREATE TABLE story_titles (
     -- a publisher title (vs scanlator title)
     official boolean,
     notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT,
-    -- titles can have multiple localizations, so no uniqueness check on 
+    -- titles can have multiple localizations, so no uniqueness check on
     -- (series_id, title_language)
     UNIQUE (story_id, title_language, title)
 );
+
+CREATE TRIGGER set_story_titles_modified_at
+BEFORE UPDATE ON story_titles
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE story_creator (
     story_id integer NOT NULL,
@@ -422,12 +445,19 @@ EXECUTE FUNCTION update_modified_at();
 -- TODO: figure out if it's too restrictive to have only one title per language
 -- for volumes
 CREATE TABLE volume_titles (
-    volume_id integer,
-    title_language language,
+    volume_id integer NOT NULL,
+    title_language language NOT NULL,
     title text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
     PRIMARY KEY (volume_id, title_language)
 );
+
+CREATE TRIGGER set_volume_titles_modified_at
+BEFORE UPDATE ON volume_titles
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE volume_story (
     volume_id integer NOT NULL,
@@ -617,7 +647,7 @@ CREATE TABLE purchases (
         CASE
             WHEN total_jpy > 0 AND total_usd > 0
                 THEN total_usd / total_jpy
-            ELSE NULL
+            ELSE null
         END
     ) STORED,
     created_at timestamptz NOT NULL DEFAULT now(),
