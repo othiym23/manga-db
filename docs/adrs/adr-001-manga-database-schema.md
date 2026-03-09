@@ -333,3 +333,32 @@ per-territory URL columns.
 joining through `series_publisher` and filtering on
 `licensed_territories @> '{us}'` or checking the publisher's country, rather
 than reading a single column.
+
+---
+
+## 16. Magazine vs. manga series distinguished by detail record, not discriminator
+
+**Decision:** There is no `series_type` column on the `series` table. Whether a
+series represents a manga or a magazine is determined by the presence or absence
+of a `magazine_details` row for that series.
+
+**Alternatives considered:**
+
+- A `series_type` enum discriminator column (e.g. `'manga'`, `'magazine'`,
+  `'light novel'`). Rejected because it creates two sources of truth — the
+  discriminator column and the detail record — that could drift out of sync. It
+  also imposes a taxonomy that may not hold up: some series blur the boundary
+  (e.g. a webcomic anthology that publishes on a regular schedule with issue
+  numbering).
+
+**Rationale:** The `magazine_details` table already exists to hold
+magazine-specific metadata (demographic, schedule). Its presence is a sufficient
+and unambiguous marker. Querying "all magazines I track" is
+`SELECT * FROM series WHERE id IN (SELECT series_id FROM magazine_details)`, or
+equivalently an `EXISTS` subquery or `JOIN`. A view can wrap this for
+convenience.
+
+**Consequences:** Any code that needs to branch on series type must check for
+the detail record rather than reading a column. This is slightly more expensive
+than a column check but negligible at current scale, and avoids the invariant
+maintenance cost of keeping a discriminator in sync.
