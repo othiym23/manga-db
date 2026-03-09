@@ -503,7 +503,8 @@ CREATE TABLE doujinshi (
     content_rating text,  -- free text, not enum: no unified rating system (ADR-001 §11)
     circle_name text,
     publication_date date,
-    cover_image_path text,
+    -- set via ALTER TABLE after doujinshi_covers is created
+    main_cover_id integer,
     purchase_url text,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -516,6 +517,18 @@ CREATE TRIGGER set_doujinshi_modified_at
 BEFORE UPDATE ON doujinshi
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE doujinshi_covers (
+    id serial PRIMARY KEY,
+    doujinshi_id integer NOT NULL,
+    image_path text NOT NULL,
+    notes text,
+    FOREIGN KEY (doujinshi_id) REFERENCES doujinshi (id) ON DELETE RESTRICT
+);
+
+ALTER TABLE doujinshi
+ADD CONSTRAINT fk_doujinshi_main_cover
+FOREIGN KEY (main_cover_id) REFERENCES doujinshi_covers (id) ON DELETE RESTRICT;
 
 CREATE TABLE doujinshi_creator (
     doujinshi_id integer NOT NULL,
@@ -532,7 +545,8 @@ CREATE TABLE releases (
     -- nullable because imprint isn't always known, e.g. for digital releases
     imprint_id integer,
     release_language language NOT NULL DEFAULT 'ja',
-    cover_image_path text,
+    -- set via ALTER TABLE after release_covers is created
+    main_cover_id integer,
     publisher_url text,
     amazon_url text,
     cdjapan_url text,
@@ -552,6 +566,20 @@ CREATE TRIGGER set_releases_modified_at
 BEFORE UPDATE ON releases
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
+
+-- variant covers: a release can have multiple cover images (e.g. limited
+-- edition variants). main_cover_id on releases points back here.
+CREATE TABLE release_covers (
+    id serial PRIMARY KEY,
+    release_id integer NOT NULL,
+    image_path text NOT NULL,
+    notes text,
+    FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT
+);
+
+ALTER TABLE releases
+ADD CONSTRAINT fk_releases_main_cover
+FOREIGN KEY (main_cover_id) REFERENCES release_covers (id) ON DELETE RESTRICT;
 
 -- format-specific detail tables keyed on release (ADR-001 §3)
 -- trim_size is a lookup table, not an enum (ADR-001 §17)

@@ -1,3 +1,6 @@
 .DS_Store
 .claude/settings.local.json
+# absolutely do not track env
 .env
+# migration data (contains Airtable record IDs and dumped data)
+data/
