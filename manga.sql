@@ -323,7 +323,7 @@ FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE story_titles (
-    story_id integer,
+    story_id integer NOT NULL,
     title_language language NOT NULL DEFAULT 'ja',
     title text NOT NULL,
     -- a publisher title (vs scanlator title)
@@ -377,8 +377,8 @@ CREATE TABLE volume_titles (
 );
 
 CREATE TABLE volume_story (
-    volume_id integer,
-    story_id integer,
+    volume_id integer NOT NULL,
+    story_id integer NOT NULL,
     ordinal integer,
     first_page integer,
     last_page integer,
@@ -388,8 +388,8 @@ CREATE TABLE volume_story (
 );
 
 CREATE TABLE volume_creator (
-    volume_id integer,
-    creator_id integer,
+    volume_id integer NOT NULL,
+    creator_id integer NOT NULL,
     role_name text NOT NULL DEFAULT 'artist',
     FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
     FOREIGN KEY (creator_id) REFERENCES creators (id) ON DELETE RESTRICT,
@@ -554,6 +554,13 @@ CREATE TABLE purchases (
     notes text,
     total_jpy numeric(10, 0),
     total_usd numeric(10, 2),
+    effective_rate numeric(8, 4) GENERATED ALWAYS AS (
+        CASE
+            WHEN total_jpy > 0 AND total_usd > 0
+                THEN total_usd / total_jpy
+            ELSE NULL
+        END
+    ) STORED,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE RESTRICT

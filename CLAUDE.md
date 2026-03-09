@@ -101,6 +101,7 @@ issues.
 ## DDL validation
 
 There is no offline SQL validator that catches cross-statement reference errors.
+**Always test-load the schema into Postgres after any change to `manga.sql`.**
 Validate DDL by running against a throwaway Postgres container:
 
 ```bash
