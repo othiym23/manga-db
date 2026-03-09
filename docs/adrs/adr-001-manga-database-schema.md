@@ -1,160 +1,335 @@
 # ADR-001: Manga Database Schema Design
 
-**Status:** Accepted (in progress)
-**Date:** 2026-03-08
-**Context:** Migrating a personal manga collection database from Airtable to self-hosted Supabase/PostgreSQL.
+**Status:** Accepted (in progress) **Date:** 2026-03-08 **Context:** Migrating a
+personal manga collection database from Airtable to self-hosted
+Supabase/PostgreSQL.
 
 ---
 
 ## 1. Bibliographic hierarchy: FRBR-inspired model
 
-**Decision:** The schema follows a layered model inspired by FRBR (Functional Requirements for Bibliographic Records):
+**Decision:** The schema follows a layered model inspired by FRBR (Functional
+Requirements for Bibliographic Records):
 
 - **Series** — the abstract creative work
-- **Volume** — an ordered collection of stories in a specific edition format (tankoubon, bunkoban, omnibus, magazine issue, anthology, etc.)
-- **Release** — a locale/format-specific published manifestation of a volume, with ISBN, cover, imprint, date, and URLs
-- **Item** — a specific copy owned or desired, with acquisition status and storage location
+- **Volume** — an ordered collection of stories in a specific edition format
+  (tankoubon, bunkoban, omnibus, magazine issue, anthology, etc.)
+- **Release** — a locale/format-specific published manifestation of a volume,
+  with ISBN, cover, imprint, date, and URLs
+- **Item** — a specific copy owned or desired, with acquisition status and
+  storage location
 
 **Alternatives considered:**
-- Flat per-format tables (the Airtable model: separate tables for physical manga, digital manga, light novels, magazine issues). Rejected because it duplicates structure and prevents cross-format queries.
-- Single-table inheritance with a format discriminator. Rejected because physical and digital volumes have disjoint attributes and fundamentally different shopping/browsing workflows.
-- Full FRBR with Work/Expression/Manifestation/Item. Rejected as over-engineered for the use case — the Series concept subsumes Work, and the Volume concept subsumes Expression.
 
-**Consequences:** Querying "what do I own for this series" requires traversing series → volumes → releases → items (4-table join). This is mitigated by materialized views for common access patterns. At current data scale (~3000 items), the joins are negligible.
+- Flat per-format tables (the Airtable model: separate tables for physical
+  manga, digital manga, light novels, magazine issues). Rejected because it
+  duplicates structure and prevents cross-format queries.
+- Single-table inheritance with a format discriminator. Rejected because
+  physical and digital volumes have disjoint attributes and fundamentally
+  different shopping/browsing workflows.
+- Full FRBR with Work/Expression/Manifestation/Item. Rejected as over-engineered
+  for the use case — the Series concept subsumes Work, and the Volume concept
+  subsumes Expression.
+
+**Consequences:** Querying "what do I own for this series" requires traversing
+series → volumes → releases → items (4-table join). This is mitigated by
+materialized views for common access patterns. At current data scale (~3000
+items), the joins are negligible.
 
 ---
 
 ## 2. Volumes as containers for stories
 
-**Decision:** A Volume is a container that holds Stories (chapters, oneshots, etc.) via a `volume_story` M2M join table with ordinal position. Magazine issues, tankoubon, omnibuses, and anthologies are all volumes of different `edition_type`.
+**Decision:** A Volume is a container that holds Stories (chapters, oneshots,
+etc.) via a `volume_story` M2M join table with ordinal position. Magazine
+issues, tankoubon, omnibuses, and anthologies are all volumes of different
+`edition_type`.
 
-**Rationale:** This unifies the previously separate concepts of "manga volume," "magazine issue," and "anthology" under a single entity. A magazine issue and a tankoubon are both ordered collections of stories — they differ only in edition type and in how many series they span.
+**Rationale:** This unifies the previously separate concepts of "manga volume,"
+"magazine issue," and "anthology" under a single entity. A magazine issue and a
+tankoubon are both ordered collections of stories — they differ only in edition
+type and in how many series they span.
 
-**Key constraint:** `UNIQUE (series_id, edition_type, volume_number)` — a VizBig omnibus volume 1 and a tankoubon volume 1 of the same series are different volume records because they have different edition types and contain different stories.
+**Key constraint:** `UNIQUE (series_id, edition_type, volume_number)` — a VizBig
+omnibus volume 1 and a tankoubon volume 1 of the same series are different
+volume records because they have different edition types and contain different
+stories.
 
-**Consequences:** 
-- Story-level data is not required for a volume to exist. Volumes can be created with no `volume_story` rows and enriched later.
-- For magazine issues, story data is valuable and partially exists in the Airtable data. For tankoubon, story data will be backfilled incrementally.
-- Anthologies can now properly associate individual creators with individual stories, which was not possible in the Airtable schema.
+**Consequences:**
+
+- Story-level data is not required for a volume to exist. Volumes can be created
+  with no `volume_story` rows and enriched later.
+- For magazine issues, story data is valuable and partially exists in the
+  Airtable data. For tankoubon, story data will be backfilled incrementally.
+- Anthologies can now properly associate individual creators with individual
+  stories, which was not possible in the Airtable schema.
 
 ---
 
-## 3. Physical and digital volumes: separate detail tables vs. unified
+## 3. Format-specific detail tables on releases, not volumes
 
-**Decision:** The schema defines `physical_volume_details` and `digital_volume_details` as extension tables keyed on `volume_id`. These are currently empty shells and may be dropped if no format-specific attributes materialize.
+**Decision:** Format-specific attributes live in extension tables keyed on
+`release_id`, not `volume_id`. The planned tables are
+`physical_release_details`, `digital_release_details`, and
+`magazine_release_details`. The previously defined `physical_volume_details` and
+`digital_volume_details` shells are being replaced.
 
-**Rationale:** Physical and digital volumes have different shopping workflows (browsing shelves vs. searching storefronts), different status lifecycles, and potentially disjoint attributes. However, they share enough structure (series, creators, imprint, stories) that a unified `volumes` table with format-specific extensions is cleaner than fully separate tables.
+**Rationale:** Format is a property of publication, not of abstract content. The
+same volume can have both a physical release (with page count, dimensions,
+binding) and a digital release (with storefront URLs, file format). A magazine
+release has attributes (page count, sale date distinct from cover date) that
+differ from a tankoubon release. Keying on release places these attributes at
+the level where they naturally vary.
 
 **Alternatives considered:**
-- Separate tables for physical and digital (Airtable model). Rejected because it prevents unified series-level queries without UNION.
-- Single table with nullable format-specific columns. Rejected on normalization grounds — nullable columns for format-specific attributes are a code smell.
-- Format discriminator on the release rather than the volume. Still under consideration — it may turn out that format is a property of the release (a volume can have both physical and digital releases) rather than of the volume itself.
+
+- Separate tables for physical and digital (Airtable model). Rejected because it
+  prevents unified series-level queries without UNION.
+- Single table with nullable format-specific columns. Rejected on normalization
+  grounds — nullable columns for format-specific attributes are a code smell.
+- Detail tables keyed on volume. Rejected because format is a property of
+  publication — one volume can have both physical and digital releases.
 
 ---
 
 ## 4. Doujinshi as a separate entity
 
-**Decision:** Doujinshi have their own table rather than being modeled as volumes with `edition_type = 'doujinshi'`.
+**Decision:** Doujinshi have their own table rather than being modeled as
+volumes with `edition_type = 'doujinshi'`.
 
-**Rationale:** Doujinshi differ from commercial publications in several structural ways:
+**Rationale:** Doujinshi differ from commercial publications in several
+structural ways:
+
 - They often lack ISBNs, EANs, and imprints
 - They are associated with events (Comiket, COMITIA) rather than publishers
-- They have content ratings from a different system (event-based, not publisher-based)
+- They have content ratings from a different system (event-based, not
+  publisher-based)
 - They are published by circles, not imprints
-- Their acquisition model is fundamentally different (cash transactions at events, no receipts, no order tracking)
+- Their acquisition model is fundamentally different (cash transactions at
+  events, no receipts, no order tracking)
 
-**Consequences:** The `items` table uses an exclusive-FK pattern (`CHECK (num_nonnulls(release_id, doujinshi_id) = 1)`) to link an item to either a release or a doujinshi, but not both. Views that query across all owned items must LEFT JOIN through both paths and COALESCE.
+**Consequences:** The `items` table uses an exclusive-FK pattern
+(`CHECK (num_nonnulls(release_id, doujinshi_id) = 1)`) to link an item to either
+a release or a doujinshi, but not both. Views that query across all owned items
+must LEFT JOIN through both paths and COALESCE.
 
 ---
 
 ## 5. Doujinshi are generally excluded from purchase tracking
 
-**Decision:** Doujinshi items are not linked to the `purchases` table. The `items.purchase_date` column serves as a lightweight acquisition date for doujinshi.
+**Decision:** Doujinshi items are not linked to the `purchases` table. The
+`items.purchase_date` column serves as a lightweight acquisition date for
+doujinshi.
 
-**Rationale:** Doujinshi are primarily acquired through cash transactions at doujinshi markets (Comiket, COMITIA). These transactions don't produce receipts, don't have order IDs, and the total spend is only roughly known. The event name on the doujinshi record serves as a rough grouping for acquisition context. Forcing these through the purchases pipeline would create empty purchase records with no useful metadata.
+**Rationale:** Doujinshi are primarily acquired through cash transactions at
+doujinshi markets (Comiket, COMITIA). These transactions don't produce receipts,
+don't have order IDs, and the total spend is only roughly known. The event name
+on the doujinshi record serves as a rough grouping for acquisition context.
+Forcing these through the purchases pipeline would create empty purchase records
+with no useful metadata.
 
-**Consequences:** Purchase cost analysis will only cover commercial publications, not doujinshi.
+**Consequences:** Purchase cost analysis will only cover commercial
+publications, not doujinshi.
 
 ---
 
 ## 6. Creator associations at multiple levels
 
 **Decision:** Creator-to-work associations exist at three levels:
-- `story_creator` — who created each individual story (most granular, for magazine/anthology tracking)
-- `volume_creator` — who is credited on a volume (for volumes where story-level credits aren't tracked)
-- `series_creator` — not yet implemented, but planned for "this series is by X" associations
 
-**Rationale:** MangaUpdates and most bibliographic databases associate creators at the series level. But for anthologies and magazine issues, creator credits are per-story. Volume-level credits handle the common case where story-level granularity isn't available or needed.
+- `story_creator` — who created each individual story (most granular, for
+  magazine/anthology tracking)
+- `volume_creator` — who is credited on a volume (for volumes where story-level
+  credits aren't tracked)
+- `series_creator` — not yet implemented, but planned for "this series is by X"
+  associations
 
-**Open question:** Whether `series_creator` should be added as a denormalization for the common "who is the mangaka of this series" query, or whether this should always be derived from volume/story-level credits.
+**Rationale:** MangaUpdates and most bibliographic databases associate creators
+at the series level. But for anthologies and magazine issues, creator credits
+are per-story. Volume-level credits handle the common case where story-level
+granularity isn't available or needed.
+
+**Open question:** Whether `series_creator` should be added as a denormalization
+for the common "who is the mangaka of this series" query, or whether this should
+always be derived from volume/story-level credits.
 
 ---
 
 ## 7. Circles and pseudonyms as attributes, not entities
 
-**Decision:** Circle names are stored as `text[]` on the creators table and as `circle_name text` on the doujinshi table. Pseudonyms are stored as `text[]` on the creators table and as `pseudonym text` on the `doujinshi_creator` join table.
+**Decision:** Circle names are stored as `text[]` on the creators table and as
+`circle_name text` on the doujinshi table. Pseudonyms are stored as `text[]` on
+the creators table and as `pseudonym text` on the `doujinshi_creator` join
+table.
 
 **Alternatives considered:**
-- Separate circles table with M2M to creators (the Airtable model). Rejected because the vast majority of circles have one member, few circles have attributes beyond a name, and the join adds complexity without adding queryable information.
 
-**Rationale:** Circles are best treated as searchable but opaque identifiers. The rare multi-member circle (like CLAMP) can be represented by giving each member the same circle name. For doujinshi anthologies where creators collaborate under a temporary circle name, the circle name on the doujinshi record captures the collective identity, and the `doujinshi_creator` join table captures individual participation with optional pseudonyms.
+- Separate circles table with M2M to creators (the Airtable model). Rejected
+  because the vast majority of circles have one member, few circles have
+  attributes beyond a name, and the join adds complexity without adding
+  queryable information.
+
+**Rationale:** Circles are best treated as searchable but opaque identifiers.
+The rare multi-member circle (like CLAMP) can be represented by giving each
+member the same circle name. For doujinshi anthologies where creators
+collaborate under a temporary circle name, the circle name on the doujinshi
+record captures the collective identity, and the `doujinshi_creator` join table
+captures individual participation with optional pseudonyms.
 
 ---
 
 ## 8. Publisher relationships as a graph, not a tree
 
-**Decision:** Publisher ownership/affiliation is modeled as a `publisher_relationships` edge table with `(publisher_id, related_publisher_id, relationship)` rather than a self-referential `parent_id` FK on the publishers table.
+**Decision:** Publisher ownership/affiliation is modeled as a
+`publisher_relationships` edge table with
+`(publisher_id, related_publisher_id, relationship)` rather than a
+self-referential `parent_id` FK on the publishers table.
 
 **Rationale:** The Japanese publishing industry has non-tree relationships:
-- Viz Media is a joint venture of Shueisha and Shogakukan (two parents)
-- Kadokawa's corporate structure involves multiple semi-independent subsidiaries (Enterbrain, MediaFactory, ASCII Media Works) that bookstores sometimes shelve independently
-- Publisher mergers and acquisitions create historical relationships that don't fit a simple hierarchy
 
-**Consequences:** The relationship type is currently a free-text field (`DEFAULT 'is owned by'`). This will likely become an enum once the full taxonomy of relationships is understood after migration. A `filing_parent` FK or `shelving_group` on the publisher table may be added later to capture "which publisher name do bookstores actually file this under."
+- Viz Media is a joint venture of Shueisha and Shogakukan (two parents)
+- Kadokawa's corporate structure involves multiple semi-independent subsidiaries
+  (Enterbrain, MediaFactory, ASCII Media Works) that bookstores sometimes shelve
+  independently
+- Publisher mergers and acquisitions create historical relationships that don't
+  fit a simple hierarchy
+
+**Consequences:** The relationship type is currently a free-text field
+(`DEFAULT 'is owned by'`). This will likely become an enum once the full
+taxonomy of relationships is understood after migration. A `filing_parent` FK or
+`shelving_group` on the publisher table may be added later to capture "which
+publisher name do bookstores actually file this under."
 
 ---
 
 ## 9. Language as a simple code, territory on the publisher
 
-**Decision:** Releases carry a `language` column (ISO 639-1 code: `ja`, `en`, `ko`, etc.). Country/market/territory is a property of the publisher, not the release.
+**Decision:** Releases carry a `release_language` column (from the `language`
+enum: `ja`, `en`, `ko`, `rj`, `zh-tw`, `zh-cn`). Country/market/territory is
+modeled as a `territory` enum (`jp`, `us`, `ca`, `uk`, `fr`, etc.) used on
+`publishers.country`, `stores.country`, and
+`series_publisher.licensed_territories[]`.
 
 **Alternatives considered:**
-- POSIX locale codes (e.g. `en_US`, `ja_JP`) on releases. Rejected because the country component conflates language with market, and the same English release serves the US, UK, and Canadian markets.
-- IETF language tags with region (e.g. `zh-tw`, `zh-cn`). Retained in the language enum only for Chinese, where the tag encodes a genuine script distinction (traditional vs. simplified) rather than a market distinction.
 
-**Rationale:** The question "which language is this release in?" and the question "which market is this release for?" have different answers that come from different places. Language is an inherent property of the text. Market is a property of the publisher and its distribution agreements.
+- POSIX locale codes (e.g. `en_US`, `ja_JP`) on releases. Rejected because the
+  country component conflates language with market, and the same English release
+  serves the US, UK, and Canadian markets.
+- IETF language tags with region (e.g. `zh-tw`, `zh-cn`). Retained in the
+  language enum only for Chinese, where the tag encodes a genuine script
+  distinction (traditional vs. simplified) rather than a market distinction.
+
+**Rationale:** The question "which language is this release in?" and the
+question "which market is this release for?" have different answers that come
+from different places. Language is an inherent property of the text. Market is a
+property of the publisher and its distribution agreements.
 
 ---
 
 ## 10. Katakana for name readings, conforming to bibliographic standards
 
-**Decision:** The `名前カナ` field stores creator name readings in katakana, not hiragana.
+**Decision:** The `名前カナ` field stores creator name readings in katakana, not
+hiragana.
 
 **Alternatives considered:**
-- Hiragana (the Airtable convention used by the owner). Rejected in favor of conforming to Japanese bibliographic database standards.
 
-**Rationale:** NDL (National Diet Library), JPRO, and openBD all use katakana for name reading fields. Since the database will eventually interoperate with these sources for automated metadata enrichment, conforming now avoids a conversion step on every data exchange. Existing hiragana readings will be converted to katakana during migration using PostgreSQL's `translate()` function. The gojūon sort order is identical for both scripts.
+- Hiragana (the Airtable convention used by the owner). Rejected in favor of
+  conforming to Japanese bibliographic database standards.
+
+**Rationale:** NDL (National Diet Library), JPRO, and openBD all use katakana
+for name reading fields. Since the database will eventually interoperate with
+these sources for automated metadata enrichment, conforming now avoids a
+conversion step on every data exchange. Existing hiragana readings will be
+converted to katakana during migration using PostgreSQL's `translate()`
+function. The gojūon sort order is identical for both scripts.
 
 ---
 
 ## 11. Content ratings as free text, not an enum
 
-**Decision:** Content ratings are stored as `text` on the release and doujinshi tables, not as an enum.
+**Decision:** Content ratings are stored as `text` on the release and doujinshi
+tables, not as an enum.
 
-**Rationale:** There is no unified content rating system for manga. Japanese publishers self-regulate through demographic targeting (magazine system) and retail practices (shrinkwrap). American publishers use an informal but inconsistent system (All Ages / Teen / Older Teen / Mature) that varies by publisher. Doujinshi markets use their own system (All ages / R-15 / R-18). An enum would either be too restrictive or too large, and new values would require schema migrations.
+**Rationale:** There is no unified content rating system for manga. Japanese
+publishers self-regulate through demographic targeting (magazine system) and
+retail practices (shrinkwrap). American publishers use an informal but
+inconsistent system (All Ages / Teen / Older Teen / Mature) that varies by
+publisher. Doujinshi markets use their own system (All ages / R-15 / R-18). An
+enum would either be too restrictive or too large, and new values would require
+schema migrations.
 
 ---
 
 ## 12. Two barcodes on Japanese releases
 
-**Decision:** Japanese releases store both `ean` (the ISBN-13) and `書籍jan` (the shoseki JAN code) as separate text columns with regex CHECK constraints.
+**Decision:** Japanese releases store both `ean` (the ISBN-13) and `書籍jan`
+(the shoseki JAN code) as separate text columns with regex CHECK constraints.
 
-**Rationale:** Japanese books carry two barcodes. The top barcode is the standard ISBN/EAN-13. The bottom barcode is the 書籍JANコード, starting with 192 (books) or 491 (periodicals), encoding the C-code (audience/format/subject classification) and the pre-tax list price. The shoseki JAN provides structured metadata for free if scanned: the C-code's format digit determines whether something is shelved as comic or book, and the price field gives the pre-tax amount.
+**Rationale:** Japanese books carry two barcodes. The top barcode is the
+standard ISBN/EAN-13. The bottom barcode is the 書籍JANコード, starting with 192
+(books) or 491 (periodicals), encoding the C-code (audience/format/subject
+classification) and the pre-tax list price. The shoseki JAN provides structured
+metadata for free if scanned: the C-code's format digit determines whether
+something is shelved as comic or book, and the price field gives the pre-tax
+amount.
 
 ---
 
 ## 13. Amazon URLs over ASINs
 
-**Decision:** Store the canonical Amazon URL on releases rather than a separate ASIN column.
+**Decision:** Store the canonical Amazon URL on releases rather than a separate
+ASIN column.
 
-**Rationale:** For physical books, the ASIN is just the ISBN-10 (redundant with the EAN). For digital-only products without ISBNs, the ASIN is embedded in the Amazon URL (`amazon.co.jp/dp/B0XXXXXXXX`) and can be extracted with a regex if needed. A separate ASIN column adds no information that isn't already in the URL or ISBN.
+**Rationale:** For physical books, the ASIN is just the ISBN-10 (redundant with
+the EAN). For digital-only products without ISBNs, the ASIN is embedded in the
+Amazon URL (`amazon.co.jp/dp/B0XXXXXXXX`) and can be extracted with a regex if
+needed. A separate ASIN column adds no information that isn't already in the URL
+or ISBN.
+
+---
+
+## 14. Magazines as series
+
+**Decision:** Periodicals (Comic Yuri Hime, Manga Time Kirara, etc.) are modeled
+as series. Each issue is a volume with `edition_type = 'magazine'`. The physical
+or digital copy is a release + item, following the same hierarchy as any other
+publication.
+
+**Rationale:** A magazine issue is an ordered collection of stories, just like a
+tankoubon — it differs only in edition type and in how many series it spans.
+Unifying them avoids duplicating the volume → release → item chain and allows
+magazine issues to participate in the same purchase tracking and creator
+attribution as any other volume.
+
+**Consequences:**
+
+- `volume_number` must be `text`, not `numeric`, to support magazine numbering
+  conventions like Kirara's `25.10` (year.month) or academic-style volume/issue
+  numbering. Numeric would interpret `25.10` as `25.1`, dropping the trailing
+  zero.
+- Magazine-specific metadata that is static across a periodical's lifetime
+  (demographic, publication schedule) belongs in a `magazine_details` table
+  linked from the series, not repeated on each volume.
+
+---
+
+## 15. Series-publisher relationships replace per-territory columns
+
+**Decision:** The relationship between series and publishers is modeled as a
+`series_publisher` join table with `(series_id, publisher_id)` as the primary
+key, plus `original_publisher boolean`, `licensed_territories territory[]`, and
+`series_url text`.
+
+**Rationale:** The Airtable schema had separate `Japanese publisher` and
+`American publisher` link fields on the series table. This doesn't scale — a
+series might be published in Japan by Kadokawa, in the US by Yen Press, in
+France by Ki-oon, and in Taiwan by Kadokawa Taiwan. The join table handles any
+number of publisher relationships per series, distinguishes the original
+publisher from licensees, and attaches the territory-specific series page URL to
+the correct publisher relationship rather than cluttering the series table with
+per-territory URL columns.
+
+**Consequences:** Querying "who publishes this series in the US" requires
+joining through `series_publisher` and filtering on
+`licensed_territories @> '{us}'` or checking the publisher's country, rather
+than reading a single column.

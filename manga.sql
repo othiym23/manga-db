@@ -229,6 +229,21 @@ CREATE TABLE series_publisher (
     PRIMARY KEY (series_id, publisher_id)
 );
 
+CREATE TABLE magazine_details (
+    series_id integer PRIMARY KEY,
+    demographic text,
+    schedule text,
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER set_magazine_details_modified_at
+BEFORE UPDATE ON magazine_details
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
 CREATE TABLE series_titles (
     series_id integer NOT NULL,
     title_language language NOT NULL DEFAULT 'ja',
@@ -293,7 +308,7 @@ CREATE TABLE volumes (
     id serial PRIMARY KEY,
     series_id integer,
     edition_type edition_type NOT NULL,
-    volume_number numeric,
+    volume_number text,
     title text,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),

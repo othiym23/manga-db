@@ -28,13 +28,17 @@ This is a manga collection management database, migrating from Airtable to self-
 
 ## Schema design principles
 
-- **Surrogate keys:** Use `serial PRIMARY KEY` on any table with a composite natural key or where the natural key might change. Skip surrogates on reference/lookup tables with stable, human-meaningful natural keys (e.g. `roles`, `events`, `stores`).
+- **FRBR-inspired hierarchy:** Series → Volumes → Releases → Items, from abstract to concrete. See ADR-001 §1.
+- **Doujinshi are separate entities.** They have their own `doujinshi` table rather than being modeled as volumes, because they lack ISBNs/imprints and are associated with events and circles instead of publishers. The `items` table uses an exclusive-FK pattern (`CHECK (num_nonnulls(release_id, doujinshi_id) = 1)`) to link an item to either a commercial release or a doujinshi.
+- **Magazines are series.** Periodicals (Comic Yuri Hime, Kirara, etc.) are modeled as series whose volumes have `edition_type = 'magazine'`. Magazine-specific metadata (demographic, schedule) goes in a `magazine_details` table.
+- **Surrogate keys:** Use `serial PRIMARY KEY` on any table with a composite natural key or where the natural key might change. Skip surrogates on reference/lookup tables with stable, human-meaningful natural keys (e.g. `roles`, `events`).
 - **Natural keys:** When a surrogate key is used, add a `UNIQUE` constraint on the natural key (e.g. `UNIQUE (series_id, edition_type, volume_number)` on volumes).
-- **Enums vs. lookup tables:** Use `CREATE TYPE ... AS ENUM` for stable vocabularies unlikely to change (edition_type, language, story_type). Use lookup tables for values that may evolve or need additional attributes (roles, shipping methods).
+- **Enums vs. lookup tables:** Use `CREATE TYPE ... AS ENUM` for stable vocabularies unlikely to change (edition_type, language, story_type, territory). Use lookup tables for values that may evolve or need additional attributes (roles, shipping methods).
 - **Foreign keys:** Use inline `REFERENCES` for simple single-column FKs. Use block `FOREIGN KEY` syntax when `ON DELETE` behavior is needed or for composite FKs. Use `ON DELETE RESTRICT` by default — this database should never cascade deletes.
 - **NULL FK columns on join tables:** All FK columns in join tables should be `NOT NULL`.
 - **Small blobs:** Imprint logotypes (12-40KB PNGs) are stored as `bytea` with a `logotype_mime text` column. Cover images go in Supabase Storage with a `cover_image_path text` reference.
 - **Arrays:** Use `text[]` for flat, attribute-less lists where the items have no structure of their own (pseudonyms, circle names, nicknames). If list items need attributes or individual querying, normalize into a separate table.
+- **Publisher relationships:** Modeled as a graph (edge table), not a tree. See ADR-001 §8.
 
 ## DDL validation
 
@@ -45,7 +49,7 @@ There is no offline SQL validator that catches cross-statement reference errors.
 docker run --rm --name pgtest -e POSTGRES_PASSWORD=test postgres:17
 
 # Terminal 2
-docker exec -i pgtest psql -U postgres -f /dev/stdin < sql/schema.sql
+docker exec -i pgtest psql -U postgres -f /dev/stdin < manga.sql
 ```
 
 Note: use `-i` (not `-it`) when redirecting stdin.
@@ -56,7 +60,9 @@ This is a small personal database. ~3000 total items, ~500 creators, ~100 series
 
 ## File structure
 
-- `sql/schema.sql` — DDL for the full schema, wrapped in a transaction (BEGIN/COMMIT)
+- `manga.sql` — DDL for the full schema, wrapped in a transaction (BEGIN/COMMIT)
+- `airtable_schema.json` — Exported Airtable schema (14 tables) for migration reference
 - `scripts/` — Python utility scripts for migration and data extraction
 - `.env` — Airtable credentials (not checked in)
 - `docs/` — Architecture decision records and migration planning documents
+- `docs/adrs/` — ADRs (start with `adr-001-manga-database-schema.md`)
