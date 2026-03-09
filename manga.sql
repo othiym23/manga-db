@@ -20,14 +20,45 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- may just want to dump the whole set in, rather than worrying tableCount
--- ALTERs later
 --
--- 'rj' is romaji, since that shows up so much
-CREATE TYPE language AS ENUM ('en', 'ja', 'rj', 'zh-tw', 'zh-cn', 'ko');
+-- TYPES
+--
+
+-- may just want to dump the whole set in, rather than worrying about ALTERs later
+CREATE TYPE language AS ENUM (
+    -- 'rj' is romaji, since that shows up so much
+    'rj',
+    'en',
+    'ja',
+    'zh-tw',
+    'zh-cn',
+    'ko'
+);
+
+CREATE TYPE territory AS ENUM (
+    'jp',
+    'us',
+    'ca',
+    'cn',
+    'tw',
+    'kr',
+    'uk',
+    'de',
+    'es',
+    'mx',
+    'fr'
+);
 
 CREATE TYPE story_type AS ENUM (
-    'chapter', 'oneshot', 'afterword', 'preface', 'introduction', 'masthead', 'toc', 'index', 'notes'
+    'chapter',
+    'oneshot',
+    'afterword',
+    'preface',
+    'introduction',
+    'masthead',
+    'toc',
+    'index',
+    'notes'
 );
 
 CREATE TYPE edition_type AS ENUM (
@@ -42,42 +73,37 @@ CREATE TYPE edition_type AS ENUM (
     'copyban',
     'shinsoban',
     '2-in-1',
-    'chapbook',
-    'doujinshi'
+    'chapbook'
 );
 
 CREATE TYPE item_status AS ENUM (
-    'research', 'pending', 'ordered', 'in cart', 'shipped', 'purchased', 'shelved', 'damaged', 'duplicate'
+    'digital-only',
+    'out of print',
+    'pending',
+    'research',
+    'queued',
+    'want',
+    'in cart',
+    'proxy request',
+    'ordered',
+    'purchased',
+    'shelved',
+    'boxed',
+    'stored',
+    'duplicate',
+    'damaged'
 );
 
-CREATE TABLE creators (
-    id serial PRIMARY KEY,
-    名前 text NOT NULL,
-    名前カナ text NOT NULL,
-    namae_romaji text NOT NULL,
-    -- I could make circles their own table, but the vast majority
-    -- of circles have one or two members, and they're best treated
-    -- searchable but opaque identifiers
-    circle_names text [],
-    -- same goes for pseudonyms -- most mangaka have zero, some have many
-    pseudonyms text [],
-    x_url text,
-    bluesky_url text,
-    pixiv_url text,
-    booth_url text,
-    skeb_url text,
-    linktree_url text,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    modified_at timestamptz NOT NULL DEFAULT now(),
-    -- only accept katakana for name readings
-    CHECK (名前カナ ~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'),
-    CHECK (namae_romaji ~ '^[A-Za-z0-9 ]+$')
+CREATE TYPE read_status AS ENUM (
+    'unread',
+    'read in scanlation',
+    'read licensed',
+    'read in Japanese'
 );
 
-CREATE TRIGGER set_creators_modified_at
-BEFORE UPDATE ON creators
-FOR EACH ROW
-EXECUTE FUNCTION update_modified_at();
+--
+-- LOOKUP TABLES
+--
 
 CREATE TABLE roles (
     role_name text PRIMARY KEY
@@ -91,15 +117,70 @@ VALUES
 ('illustrator'),
 ('cover artist');
 
+--
+-- SCHEMA
+--
+
+CREATE TABLE creators (
+    id serial PRIMARY KEY,
+    名前 text NOT NULL,
+    -- only accept katakana for name readings
+    名前カナ text NOT NULL CHECK (名前カナ ~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'),
+    -- time will tell if this is overly restrictive
+    namae_romaji text NOT NULL CHECK (namae_romaji ~ '^[A-Za-z0-9 ]+$'),
+    -- I could make circles their own table, but the vast majority of circles 
+    -- have one or two members, and they're best treated searchable but opaque identifiers
+    circle_names text [],
+    -- same goes for pseudonyms -- most mangaka have zero, some have many
+    pseudonyms text [],
+    mangadex_url text,
+    mangaupdates_url text,
+    x_url text,
+    bluesky_url text,
+    pixiv_url text,
+    booth_url text,
+    skeb_url text,
+    linktree_url text,
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER set_creators_modified_at
+BEFORE UPDATE ON creators
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
 CREATE TABLE publishers (
     id serial PRIMARY KEY,
     native_name text NOT NULL,
+    english_name text NOT NULL,
+    country territory NOT NULL DEFAULT 'jp',
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TRIGGER set_publishers_modified_at
 BEFORE UPDATE ON publishers
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE publisher_relationships (
+    publisher_id integer NOT NULL,
+    related_publisher_id integer NOT NULL,
+    -- I think eventually I want to replace this with a type, but first I need to 
+    -- figure out the taxonomy, which I don't think I'll know until after migration.
+    relationship text NOT NULL DEFAULT 'is owned by',
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT,
+    FOREIGN KEY (related_publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER set_publisher_relationships_modified_at
+BEFORE UPDATE ON publisher_relationships
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
@@ -110,6 +191,7 @@ CREATE TABLE imprints (
     affiliated_magazine_name text,
     logotype bytea,
     logotype_mime text CHECK (logotype_mime IN ('image/png', 'image/svg+xml', 'image/jpeg')),
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT
@@ -122,7 +204,10 @@ EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE series (
     id serial PRIMARY KEY,
-    completed boolean,
+    completed boolean NOT NULL DEFAULT false,
+    last_checked_at timestamptz NOT NULL DEFAULT now(),
+    notes text,
+    mangaupdates_url text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now()
 );
@@ -132,18 +217,31 @@ BEFORE UPDATE ON series
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
---
--- titles can have multiple localizations, so no 
--- uniqueness check on (series_id, title_language)
--- 
+CREATE TABLE series_publisher (
+    series_id integer NOT NULL,
+    publisher_id integer NOT NULL,
+    original_publisher boolean NOT NULL DEFAULT true,
+    licensed_territories territory [],
+    series_url text,
+    notes text,
+    FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
+    FOREIGN KEY (publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT,
+    PRIMARY KEY (series_id, publisher_id)
+);
+
 CREATE TABLE series_titles (
-    series_id integer,
-    title_language language,
+    series_id integer NOT NULL,
+    title_language language NOT NULL DEFAULT 'ja',
     title text,
     -- a publisher title (vs scanlator title)
     official boolean,
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
-    modified_at timestamptz NOT NULL DEFAULT now()
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
+    -- titles can have multiple localizations, so no uniqueness check on 
+    -- (series_id, title_language)
+    UNIQUE (series_id, title_language, title)
 );
 
 CREATE TABLE stories (
@@ -152,6 +250,7 @@ CREATE TABLE stories (
     series_id integer,
     story_type story_type NOT NULL,
     chapter_number numeric,
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
@@ -166,21 +265,28 @@ BEFORE UPDATE ON stories
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
--- make titles localizable
 CREATE TABLE story_titles (
     story_id integer,
-    title_language language,
-    title text,
-    FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT
+    title_language language NOT NULL DEFAULT 'ja',
+    title text NOT NULL,
+    -- a publisher title (vs scanlator title)
+    official boolean,
+    notes text,
+    FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT,
+    -- titles can have multiple localizations, so no uniqueness check on 
+    -- (series_id, title_language)
+    UNIQUE (story_id, title_language, title)
 );
 
 CREATE TABLE story_creator (
     story_id integer NOT NULL,
     creator_id integer NOT NULL,
-    role_name text NOT NULL,
+    role_name text NOT NULL DEFAULT 'artist',
+    notes text,
     FOREIGN KEY (story_id) REFERENCES stories (id),
     FOREIGN KEY (creator_id) REFERENCES creators (id),
-    FOREIGN KEY (role_name) REFERENCES roles (role_name)
+    FOREIGN KEY (role_name) REFERENCES roles (role_name),
+    UNIQUE (story_id, creator_id, role_name)
 );
 
 CREATE TABLE volumes (
@@ -189,6 +295,7 @@ CREATE TABLE volumes (
     edition_type edition_type NOT NULL,
     volume_number numeric,
     title text,
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
@@ -200,11 +307,14 @@ BEFORE UPDATE ON volumes
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- TODO: figure out if it's too restrictive to have only one title per language
+-- for volumes
 CREATE TABLE volume_titles (
     volume_id integer,
-    title_language language NOT NULL,
+    title_language language,
     title text,
-    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT
+    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
+    PRIMARY KEY (volume_id, title_language)
 );
 
 CREATE TABLE volume_story (
@@ -214,7 +324,8 @@ CREATE TABLE volume_story (
     first_page integer,
     last_page integer,
     FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
-    FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT
+    FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT,
+    UNIQUE (volume_id, story_id)
 );
 
 CREATE TABLE physical_volume_details (
@@ -233,28 +344,141 @@ CREATE TABLE volume_creator (
     role_name text NOT NULL DEFAULT 'artist',
     FOREIGN KEY (volume_id) REFERENCES volumes (id),
     FOREIGN KEY (creator_id) REFERENCES creators (id),
-    FOREIGN KEY (role_name) REFERENCES roles (role_name)
+    FOREIGN KEY (role_name) REFERENCES roles (role_name),
+    UNIQUE (volume_id, creator_id, role_name)
+);
+
+CREATE TABLE events (
+    event_name text PRIMARY KEY,
+    nicknames text [],
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER set_events_modified_at
+BEFORE UPDATE ON events
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE doujinshi (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    series_id integer,  -- optional, for fanwork-of links
+    event_name text,    -- not required, but must be canonicalized, so foreign key
+    content_rating text,
+    circle_name text,
+    publication_date date,
+    purchase_url text,
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
+    FOREIGN KEY (event_name) REFERENCES events (event_name)
+);
+
+CREATE TRIGGER set_doujinshi_modified_at
+BEFORE UPDATE ON doujinshi
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE doujinshi_creator (
+    doujinshi_id integer,
+    creator_id integer,
+    pseudonym text,  -- circle pen name if different from main name
+    PRIMARY KEY (doujinshi_id, creator_id)
 );
 
 CREATE TABLE releases (
     id serial PRIMARY KEY,
-    volume_id integer,
+    volume_id integer NOT NULL,
+    -- nullable because imprint isn't always known, e.g. for digital releases
     imprint_id integer,
+    release_language language NOT NULL DEFAULT 'ja',
+    cover_image_path text,
+    publisher_url text,
+    amazon_url text,
+    cdjapan_url text,
     publication_date date,
     release_date date,
-    ean char(13) CHECK (ean ~ '^\d{13}$'),
-    書籍jan char(13) CHECK (書籍jan ~ '^(192|491)\d{10}$'),
-    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT
+    notes text,
+    ean text CHECK (ean ~ '^\d{13}$'),
+    書籍jan text CHECK (書籍jan ~ '^(192|491)\d{10}$'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
+    FOREIGN KEY (imprint_id) REFERENCES imprints (id) ON DELETE RESTRICT
 );
+
+CREATE TRIGGER set_releases_modified_at
+BEFORE UPDATE ON releases
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE items (
     id serial PRIMARY KEY,
     release_id integer,
+    doujinshi_id integer,
     status item_status NOT NULL,
     purchase_date timestamptz,
     storage_location text,
     storage_location_ordinal integer,
-    FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT,
+    FOREIGN KEY (doujinshi_id) REFERENCES doujinshi (id) ON DELETE RESTRICT,
+    CHECK (num_nonnulls(release_id, doujinshi_id) = 1)
+);
+
+CREATE TRIGGER set_items_modified_at
+BEFORE UPDATE ON items
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE stores (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    store_location text,
+    notes text,
+    country territory NOT NULL DEFAULT 'jp',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER set_stores_modified_at
+BEFORE UPDATE ON stores
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE purchases (
+    id serial PRIMARY KEY,
+    store_id integer NOT NULL,
+    purchase_date timestamptz,
+    -- this is an opaque ID generally added by POS and copied from a receipt
+    store_transaction_id text,
+    -- CDJapan and Amazon allow you to browse old purchases
+    order_url text,
+    notes text,
+    total_jpy numeric(10, 0),
+    total_usd numeric(10, 2),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER set_purchases_modified_at
+BEFORE UPDATE ON purchases
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE purchase_item (
+    purchase_id integer NOT NULL,
+    item_id integer NOT NULL,
+    price_jpy numeric(10, 0),
+    price_usd numeric(10, 2),
+    FOREIGN KEY (purchase_id) REFERENCES purchases (id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE RESTRICT,
+    PRIMARY KEY (purchase_id, item_id)
 );
 
 COMMIT;
