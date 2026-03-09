@@ -70,7 +70,7 @@ CREATE TYPE edition_type AS ENUM (
     'bunkoban',
     'aizouban',
     'wideban',
-    'copyban',
+    'copybon',
     'shinsoban',
     '2-in-1',
     'chapbook'
@@ -105,6 +105,28 @@ CREATE TYPE read_status AS ENUM (
 -- LOOKUP TABLES
 --
 
+CREATE TABLE trim_sizes (
+    trim_size text PRIMARY KEY,
+    notes text
+);
+
+INSERT INTO trim_sizes
+(trim_size)
+VALUES
+('A6'),
+('B6'),
+('A5'),
+('B5'),
+('A4'),
+('shinsho'),
+('standard Viz'),
+('VizBig'),
+('Yen trim'),
+('Seven Seas trim'),
+('oversized'),
+-- that's how you know this is a real database, baby
+('weird');
+
 CREATE TABLE roles (
     role_name text PRIMARY KEY
 );
@@ -116,6 +138,19 @@ VALUES
 ('writer'),
 ('illustrator'),
 ('cover artist');
+
+CREATE TABLE devices (
+    device_name text PRIMARY KEY,
+    notes text
+);
+
+INSERT INTO devices
+(device_name)
+VALUES
+('NAS'),
+('iPad'),
+('Kindle'),
+('online-only');
 
 --
 -- SCHEMA
@@ -343,15 +378,8 @@ CREATE TABLE volume_story (
     UNIQUE (volume_id, story_id)
 );
 
-CREATE TABLE physical_volume_details (
-    volume_id integer,
-    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT
-);
-
-CREATE TABLE digital_volume_details (
-    volume_id integer,
-    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT
-);
+-- format-specific detail tables keyed on release, not volume,
+-- because format is a property of publication (see ADR-001 §3)
 
 CREATE TABLE volume_creator (
     volume_id integer,
@@ -430,14 +458,32 @@ BEFORE UPDATE ON releases
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+CREATE TABLE physical_release_details (
+    release_id integer PRIMARY KEY,
+    trim_size text,
+    page_count integer,
+    weight_g integer,
+    notes text,
+    FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT,
+    FOREIGN KEY (trim_size) REFERENCES trim_sizes (trim_size) ON DELETE RESTRICT
+);
+
+CREATE TABLE digital_release_details (
+    release_id integer PRIMARY KEY,
+    bookwalker_url text,
+    kindle_url text,
+    kobo_url text,
+    notes text,
+    FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT
+);
+
 CREATE TABLE items (
     id serial PRIMARY KEY,
     release_id integer,
     doujinshi_id integer,
     status item_status NOT NULL,
     purchase_date timestamptz,
-    storage_location text,
-    storage_location_ordinal integer,
+    notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT,
@@ -449,6 +495,23 @@ CREATE TRIGGER set_items_modified_at
 BEFORE UPDATE ON items
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
+
+CREATE TABLE physical_item_details (
+    item_id integer PRIMARY KEY,
+    storage_location text,
+    storage_ordinal integer,
+    notes text,
+    FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE digital_item_details (
+    item_id integer PRIMARY KEY,
+    device_name text NOT NULL,
+    file_path text,
+    notes text,
+    FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE RESTRICT,
+    FOREIGN KEY (device_name) REFERENCES devices (device_name) ON DELETE RESTRICT
+);
 
 CREATE TABLE stores (
     id serial PRIMARY KEY,

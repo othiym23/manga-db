@@ -68,18 +68,23 @@ stories.
 
 ## 3. Format-specific detail tables on releases, not volumes
 
+**Status:** Implemented.
+
 **Decision:** Format-specific attributes live in extension tables keyed on
-`release_id`, not `volume_id`. The planned tables are
-`physical_release_details`, `digital_release_details`, and
-`magazine_release_details`. The previously defined `physical_volume_details` and
-`digital_volume_details` shells are being replaced.
+`release_id`, not `volume_id`:
+
+- `physical_release_details` — page count, dimensions (height/width/depth in
+  mm), weight
+- `digital_release_details` — storage location (nas, iPad, online-only),
+  storefront URLs (BookWalker, Kindle, Kobo)
+
+A `magazine_release_details` table may be added later if magazine releases
+develop attributes not covered by the base `releases` table.
 
 **Rationale:** Format is a property of publication, not of abstract content. The
-same volume can have both a physical release (with page count, dimensions,
-binding) and a digital release (with storefront URLs, file format). A magazine
-release has attributes (page count, sale date distinct from cover date) that
-differ from a tankoubon release. Keying on release places these attributes at
-the level where they naturally vary.
+same volume can have both a physical release (with page count, dimensions) and a
+digital release (with storefront URLs). Keying on release places these
+attributes at the level where they naturally vary.
 
 **Alternatives considered:**
 
@@ -362,3 +367,73 @@ convenience.
 the detail record rather than reading a column. This is slightly more expensive
 than a column check but negligible at current scale, and avoids the invariant
 maintenance cost of keeping a discriminator in sync.
+
+---
+
+## 17. Trim sizes as descriptive names, not dimensions
+
+**Status:** Implemented.
+
+**Decision:** Physical release dimensions are captured as a `trim_size` text
+column on `physical_release_details`, referencing a `trim_sizes` lookup table.
+Values are descriptive names rather than millimeter measurements:
+
+- JIS paper sizes: `A6` (bunkoban), `B6` (standard tankoubon), `A5`
+  (wideban/kanzenban/aizouban), `B5` (magazine), `A4` (doujinshi/コピー本)
+- Other Japanese trims: `shinsho` (shinsho-ban, some older tankoubon)
+- US publisher trims: `standard Viz`, `VizBig`, `Yen trim`, `Seven Seas trim`
+- Catch-alls: `oversized`, `weird`
+
+**Alternatives considered:**
+
+- Millimeter dimensions (height_mm, width_mm, depth_mm). Rejected because exact
+  dimensions are hard to visualize and the primary use case is thinking about
+  shelving and boxing, where "is this B6 or A5?" matters more than "is this
+  128mm or 148mm wide."
+- An enum type. Rejected because new publisher trims or uncommon sizes will
+  appear over time, and a lookup table can be extended with INSERT rather than
+  requiring a schema migration.
+
+**Rationale:** The combination of `edition_type` (what kind of publication) and
+`trim_size` (how big it is) captures everything needed for shelving decisions. A
+lookup table rather than an enum allows adding new trim sizes as they're
+encountered without DDL changes.
+
+---
+
+## 18. Physical and digital item storage as separate detail tables
+
+**Status:** Implemented.
+
+**Decision:** Storage attributes live in `physical_item_details` and
+`digital_item_details` extension tables keyed on `item_id`, not on the `items`
+table itself. The `items` table carries only shared attributes (status,
+purchase_date, the exclusive FK to release/doujinshi).
+
+- `physical_item_details` — `storage_location` (shelf name, box label) and
+  `storage_ordinal` (position within that location)
+- `digital_item_details` — `device_name` (FK to `devices` lookup table) and
+  `file_path` (optional, for local files)
+
+The `devices` lookup table captures where digital files are stored (NAS, iPad,
+Kindle, online-only). This was previously overloaded into the Airtable status
+field, conflating acquisition lifecycle with storage location.
+
+**Rationale:** Physical and digital items have fundamentally different storage
+models. Physical items have a location and an ordinal position within it (spine
+order on a shelf, stacking order in a box). Digital items are stored on a device
+at an optional file path — no ordinal, no spatial position. Putting both sets of
+attributes on `items` would mean nullable columns that are mutually exclusive,
+which is the same pattern that motivated the release detail tables (§3).
+
+**Alternatives considered:**
+
+- Flat columns on `items` (the previous schema). Rejected because
+  `storage_location` + `storage_ordinal` are meaningless for digital items, and
+  `device_name` + `file_path` are meaningless for physical items.
+- Device as an enum. Rejected because devices change over time (new tablets, new
+  NAS, new reading apps) and a lookup table can be extended with INSERT.
+
+**Consequences:** The `devices` lookup table seeds with values from the Airtable
+digital volume status field: NAS, iPad, Kindle, online-only. These are no longer
+conflated with `item_status`, which now purely tracks acquisition lifecycle.

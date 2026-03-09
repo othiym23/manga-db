@@ -84,8 +84,9 @@ issues.
   attributes (roles, shipping methods).
 - **Foreign keys:** Use inline `REFERENCES` for simple single-column FKs. Use
   block `FOREIGN KEY` syntax when `ON DELETE` behavior is needed or for
-  composite FKs. Use `ON DELETE RESTRICT` by default — this database should
-  never cascade deletes.
+  composite FKs. Always use `ON DELETE RESTRICT` — deletes must never cascade,
+  and broken FK associations are never acceptable. Every FK should have an
+  explicit `ON DELETE RESTRICT`.
 - **NULL FK columns on join tables:** All FK columns in join tables should be
   `NOT NULL`.
 - **Small blobs:** Imprint logotypes (12-40KB PNGs) are stored as `bytea` with a
@@ -103,14 +104,20 @@ There is no offline SQL validator that catches cross-statement reference errors.
 Validate DDL by running against a throwaway Postgres container:
 
 ```bash
-# Terminal 1
-docker run --rm --name pgtest -e POSTGRES_PASSWORD=test postgres:17
+# Start the container and wait for Postgres to be ready
+docker run --rm -d --name pgtest -e POSTGRES_PASSWORD=test postgres:17
+sleep 5
 
-# Terminal 2
+# Load the schema
 docker exec -i pgtest psql -U postgres -f /dev/stdin < manga.sql
+
+# Clean up
+docker stop pgtest
 ```
 
-Note: use `-i` (not `-it`) when redirecting stdin.
+The container needs several seconds to initialize before `psql` can connect —
+always start it and load the schema as separate commands. Use `-i` (not `-it`)
+when redirecting stdin.
 
 ## Scale context
 
