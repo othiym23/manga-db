@@ -96,6 +96,16 @@ CREATE TYPE item_status AS ENUM (
     'damaged'
 );
 
+CREATE TYPE purchase_status AS ENUM (
+    'cart',
+    'placed',
+    'shipped',
+    'arrived',
+    'in luggage',
+    'brought home',
+    'shelved'
+);
+
 CREATE TYPE read_status AS ENUM (
     'unread',
     'read in scanlation',
@@ -154,6 +164,24 @@ VALUES
 ('Kindle'),
 ('online-only');
 
+CREATE TABLE shipping_methods (
+    method_name text PRIMARY KEY,
+    notes text
+);
+
+INSERT INTO shipping_methods
+(method_name)
+VALUES
+('DHL'),
+('Prime Delivery'),
+('Amazon Overseas'),
+('EMS'),
+('FedEx'),
+('UPS'),
+('Japan Post / USPS'),
+('USPS Priority'),
+('purchased in person');
+
 --
 -- SCHEMA
 --
@@ -193,6 +221,7 @@ CREATE TABLE publishers (
     native_name text NOT NULL,
     english_name text NOT NULL,
     country territory NOT NULL DEFAULT 'jp',
+    homepage_url text,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now()
@@ -225,10 +254,12 @@ EXECUTE FUNCTION update_modified_at();
 CREATE TABLE imprints (
     id serial PRIMARY KEY,
     publisher_id integer NOT NULL,
+    imprint_name text NOT NULL,
     spine_text text,
     affiliated_magazine_name text,
     logotype bytea,
     logotype_mime text CHECK (logotype_mime IN ('image/png', 'image/svg+xml', 'image/jpeg')),
+    homepage_url text,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
@@ -299,6 +330,28 @@ CREATE TABLE series_titles (
     -- (series_id, title_language)
     UNIQUE (series_id, title_language, title)
 );
+
+-- scanlation_language is separate from title_language: scanlation titles
+-- are often romaji ('rj') but the scanlation itself is in another language (ADR-001 §19)
+CREATE TABLE series_scanlations (
+    scanlation_url text PRIMARY KEY,
+    series_id integer NOT NULL,
+    title_language language NOT NULL,
+    title text,
+    scanlation_language language NOT NULL DEFAULT 'en',
+    scanlation_team text [],
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
+    FOREIGN KEY (series_id, title_language, title)
+        REFERENCES series_titles (series_id, title_language, title) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER set_series_scanlations_modified_at
+BEFORE UPDATE ON series_scanlations
+FOR EACH ROW
+EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE stories (
     id serial PRIMARY KEY,
@@ -420,6 +473,7 @@ CREATE TABLE doujinshi (
     content_rating text,  -- free text, not enum: no unified rating system (ADR-001 §11)
     circle_name text,
     publication_date date,
+    cover_image_path text,
     purchase_url text,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -532,6 +586,7 @@ CREATE TABLE stores (
     id serial PRIMARY KEY,
     title text NOT NULL,
     store_location text,
+    homepage_url text,
     notes text,
     country territory NOT NULL DEFAULT 'jp',
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -551,7 +606,11 @@ CREATE TABLE purchases (
     store_transaction_id text,
     -- CDJapan and Amazon allow you to browse old purchases
     order_url text,
+    status purchase_status,
+    shipping_method text,
     notes text,
+    shipping_jpy numeric(10, 0),
+    fees_jpy numeric(10, 0),
     total_jpy numeric(10, 0),
     total_usd numeric(10, 2),
     effective_rate numeric(8, 4) GENERATED ALWAYS AS (
@@ -563,7 +622,8 @@ CREATE TABLE purchases (
     ) STORED,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
-    FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE RESTRICT
+    FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE RESTRICT,
+    FOREIGN KEY (shipping_method) REFERENCES shipping_methods (method_name) ON DELETE RESTRICT
 );
 
 CREATE TRIGGER set_purchases_modified_at

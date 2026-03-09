@@ -36,8 +36,9 @@ issues.
 - **Timestamps:** Always `timestamptz`, never `timestamp`. Postgres stores both
   as UTC, but `timestamptz` handles timezone conversion on I/O.
 - **Currency:** Use `numeric(10, 0)` for JPY (no fractional yen) and
-  `numeric(10, 2)` for USD. Never use the `money` type. Use ISO 4217 codes (JPY,
-  USD) if a currency discriminator is needed.
+  `numeric(10, 2)` for USD. Never use the `money` type. Do not use a
+  "currency value + currency code" pattern — use separate `_jpy` and `_usd`
+  suffixed columns instead.
 - **Audit columns:** Every entity table gets
   `created_at timestamptz NOT NULL DEFAULT now()` and
   `modified_at timestamptz NOT NULL DEFAULT now()` with a `BEFORE UPDATE`

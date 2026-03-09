@@ -437,3 +437,41 @@ which is the same pattern that motivated the release detail tables (§3).
 **Consequences:** The `devices` lookup table seeds with values from the Airtable
 digital volume status field: NAS, iPad, Kindle, online-only. These are no longer
 conflated with `item_status`, which now purely tracks acquisition lifecycle.
+
+---
+
+## 19. Scanlation tracking as a separate table
+
+**Decision:** Scanlation links are stored in a `series_scanlations` table keyed
+on `scanlation_url` (the natural key), rather than as a URL column on the
+`series` table.
+
+**Rationale:** A series can have multiple scanlations — different teams,
+different languages, mirrors. A single `scanlation_url` column on `series`
+cannot represent this. The table links to both `series` (which series is being
+scanlated) and `series_titles` (which title the scanlation is published under,
+via a composite FK on `(series_id, title_language, title)`).
+
+**Key design choices:**
+
+- `scanlation_language` is separate from `title_language`. The title used to
+  find a scanlation is frequently a romaji transliteration (`rj`) of the
+  Japanese title, but the scanlation itself is in a different language
+  (typically `en`). Conflating these into a single language column would
+  misrepresent one or the other.
+- `scanlation_team` is `text[]` rather than a separate table, following the same
+  rationale as circles and pseudonyms (§7) — most scanlations have one team, few
+  teams have attributes worth tracking, and the array is searchable but opaque.
+
+**Alternatives considered:**
+
+- A `scanlation_url` column on `series`. Rejected because it only supports one
+  scanlation per series.
+- A `scanlation_url` column on `series_titles`. Rejected because the scanlation
+  language and the title language are independent — a scanlation published under
+  a romaji title is not a romaji-language scanlation.
+
+**Consequences:** The Airtable `scanlation` and `scanlation title` fields on
+series migrate into `series_scanlations` rows, with the scanlation title matched
+to an existing `series_titles` entry (or created as a new one with
+`official = false`).
