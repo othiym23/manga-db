@@ -35,6 +35,8 @@ CREATE TYPE language AS ENUM (
     'ko'
 );
 
+-- territory is for publisher country and licensed market, kept separate
+-- from language to avoid conflating script with market (ADR-001 §9)
 CREATE TYPE territory AS ENUM (
     'jp',
     'us',
@@ -159,7 +161,7 @@ VALUES
 CREATE TABLE creators (
     id serial PRIMARY KEY,
     名前 text NOT NULL,
-    -- only accept katakana for name readings
+    -- katakana, not hiragana, per NDL/JPRO/openBD conventions (ADR-001 §10)
     名前カナ text NOT NULL CHECK (名前カナ ~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'),
     -- time will tell if this is overly restrictive
     namae_romaji text NOT NULL CHECK (namae_romaji ~ '^[A-Za-z0-9 ]+$'),
@@ -201,17 +203,18 @@ BEFORE UPDATE ON publishers
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- graph edge table, not a tree — handles joint ventures, mergers, etc. (ADR-001 §8)
 CREATE TABLE publisher_relationships (
     publisher_id integer NOT NULL,
     related_publisher_id integer NOT NULL,
-    -- I think eventually I want to replace this with a type, but first I need to 
-    -- figure out the taxonomy, which I don't think I'll know until after migration.
+    -- free text until the taxonomy is understood post-migration (ADR-001 §8)
     relationship text NOT NULL DEFAULT 'is owned by',
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT,
-    FOREIGN KEY (related_publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT
+    FOREIGN KEY (related_publisher_id) REFERENCES publishers (id) ON DELETE RESTRICT,
+    PRIMARY KEY (publisher_id, related_publisher_id)
 );
 
 CREATE TRIGGER set_publisher_relationships_modified_at
@@ -252,6 +255,7 @@ BEFORE UPDATE ON series
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- replaces per-territory publisher columns on series (ADR-001 §15)
 CREATE TABLE series_publisher (
     series_id integer NOT NULL,
     publisher_id integer NOT NULL,
@@ -264,6 +268,8 @@ CREATE TABLE series_publisher (
     PRIMARY KEY (series_id, publisher_id)
 );
 
+-- extension table on series: presence of a row means "this series is a magazine"
+-- there is no series_type discriminator column (ADR-001 §14, §16)
 CREATE TABLE magazine_details (
     series_id integer PRIMARY KEY,
     demographic text,
@@ -299,6 +305,7 @@ CREATE TABLE stories (
     -- TODO: make a 1:* table to avoid the denormalization here
     series_id integer,
     story_type story_type NOT NULL,
+    -- conditional NOT NULL: required for chapters, forbidden otherwise
     chapter_number numeric,
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -333,9 +340,9 @@ CREATE TABLE story_creator (
     creator_id integer NOT NULL,
     role_name text NOT NULL DEFAULT 'artist',
     notes text,
-    FOREIGN KEY (story_id) REFERENCES stories (id),
-    FOREIGN KEY (creator_id) REFERENCES creators (id),
-    FOREIGN KEY (role_name) REFERENCES roles (role_name),
+    FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE RESTRICT,
+    FOREIGN KEY (creator_id) REFERENCES creators (id) ON DELETE RESTRICT,
+    FOREIGN KEY (role_name) REFERENCES roles (role_name) ON DELETE RESTRICT,
     UNIQUE (story_id, creator_id, role_name)
 );
 
@@ -343,8 +350,10 @@ CREATE TABLE volumes (
     id serial PRIMARY KEY,
     series_id integer,
     edition_type edition_type NOT NULL,
+    -- text, not numeric: magazine issues use e.g. '25.10' (ADR-001 §14)
     volume_number text,
     title text,
+    read_status read_status NOT NULL DEFAULT 'unread',
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
@@ -378,16 +387,13 @@ CREATE TABLE volume_story (
     UNIQUE (volume_id, story_id)
 );
 
--- format-specific detail tables keyed on release, not volume,
--- because format is a property of publication (see ADR-001 §3)
-
 CREATE TABLE volume_creator (
     volume_id integer,
     creator_id integer,
     role_name text NOT NULL DEFAULT 'artist',
-    FOREIGN KEY (volume_id) REFERENCES volumes (id),
-    FOREIGN KEY (creator_id) REFERENCES creators (id),
-    FOREIGN KEY (role_name) REFERENCES roles (role_name),
+    FOREIGN KEY (volume_id) REFERENCES volumes (id) ON DELETE RESTRICT,
+    FOREIGN KEY (creator_id) REFERENCES creators (id) ON DELETE RESTRICT,
+    FOREIGN KEY (role_name) REFERENCES roles (role_name) ON DELETE RESTRICT,
     UNIQUE (volume_id, creator_id, role_name)
 );
 
@@ -404,12 +410,14 @@ BEFORE UPDATE ON events
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- separate from the volume→release chain: different metadata, looser
+-- constraints, different acquisition model (ADR-001 §4, §5)
 CREATE TABLE doujinshi (
     id serial PRIMARY KEY,
     title text NOT NULL,
     series_id integer,  -- optional, for fanwork-of links
     event_name text,    -- not required, but must be canonicalized, so foreign key
-    content_rating text,
+    content_rating text,  -- free text, not enum: no unified rating system (ADR-001 §11)
     circle_name text,
     publication_date date,
     purchase_url text,
@@ -417,7 +425,7 @@ CREATE TABLE doujinshi (
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (series_id) REFERENCES series (id) ON DELETE RESTRICT,
-    FOREIGN KEY (event_name) REFERENCES events (event_name)
+    FOREIGN KEY (event_name) REFERENCES events (event_name) ON DELETE RESTRICT
 );
 
 CREATE TRIGGER set_doujinshi_modified_at
@@ -426,9 +434,11 @@ FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
 CREATE TABLE doujinshi_creator (
-    doujinshi_id integer,
-    creator_id integer,
-    pseudonym text,  -- circle pen name if different from main name
+    doujinshi_id integer NOT NULL,
+    creator_id integer NOT NULL,
+    pseudonym text,  -- circle pen name if different from main name (ADR-001 §7)
+    FOREIGN KEY (doujinshi_id) REFERENCES doujinshi (id) ON DELETE RESTRICT,
+    FOREIGN KEY (creator_id) REFERENCES creators (id) ON DELETE RESTRICT,
     PRIMARY KEY (doujinshi_id, creator_id)
 );
 
@@ -445,6 +455,7 @@ CREATE TABLE releases (
     publication_date date,
     release_date date,
     notes text,
+    -- two barcodes on Japanese releases: ISBN-13 and shoseki JAN (ADR-001 §12)
     ean text CHECK (ean ~ '^\d{13}$'),
     書籍jan text CHECK (書籍jan ~ '^(192|491)\d{10}$'),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -458,6 +469,8 @@ BEFORE UPDATE ON releases
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- format-specific detail tables keyed on release (ADR-001 §3)
+-- trim_size is a lookup table, not an enum (ADR-001 §17)
 CREATE TABLE physical_release_details (
     release_id integer PRIMARY KEY,
     trim_size text,
@@ -486,6 +499,7 @@ CREATE TABLE items (
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
+    -- exclusive FK: an item is either a commercial release or a doujinshi (ADR-001 §4)
     FOREIGN KEY (release_id) REFERENCES releases (id) ON DELETE RESTRICT,
     FOREIGN KEY (doujinshi_id) REFERENCES doujinshi (id) ON DELETE RESTRICT,
     CHECK (num_nonnulls(release_id, doujinshi_id) = 1)
@@ -496,6 +510,7 @@ BEFORE UPDATE ON items
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_at();
 
+-- physical and digital items have disjoint storage models (ADR-001 §18)
 CREATE TABLE physical_item_details (
     item_id integer PRIMARY KEY,
     storage_location text,
