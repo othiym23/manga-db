@@ -1,160 +1,177 @@
 # CLAUDE.md
 
+Last verified: 2026-12-01
+
 ## Project overview
 
-This is a manga collection management database, migrating from Airtable to
-self-hosted Supabase (PostgreSQL). The owner collects Japanese manga (primarily
-yuri, josei, and seinen demographics), digital manga, light novels, magazine
-issues, and doujinshi. The database tracks ~100 actively followed series, ~1500
-physical volumes, ~1000 digital volumes, ~40 books, and a few hundred magazine
-issues.
+A manga collection management database being migrated from Airtable to
+self-hosted Supabase (PostgreSQL). The owner collects Japanese manga (mostly
+yuri, josei, and seinen), digital manga, light novels, magazine issues, and
+doujinshi. It holds about 100 followed series, 1,500 physical volumes, 1,000
+digital volumes, 40 books, and a few hundred magazine issues.
+
+### Goals
+
+1. **Japanese identifiers.** Rename tables and columns to the standard terms
+   used in Japanese publishing and bookselling. The terms come from
+   `docs/domain/glossary.md`, not from translation.
+2. **Finish the Airtable migration.** The Airtable base has gained tables and
+   columns since `airtable_schema.json` was exported, so reconcile before
+   loading.
+3. **Industry standards.** Build in the real identifiers, metadata formats, and
+   processes: ISBN, 日本図書コード/Cコード, 書籍JAN, 雑誌コード, JPRO/ONIX, NDL.
+   The owner is also using this to learn the industry.
+4. **Portfolio app.** Bring the Supabase app to a state that can be demoed to
+   employers in Japanese publishing.
+
+**Audience and language.** Prose in specs, ADRs, and docs is English, with
+standard Japanese industry terms used inline (defined in the glossary). The app
+UI is Japanese-first, with English available.
+
+## Workflow (read `docs/workflow.md` before starting work)
+
+This project uses **OpenSpec** for _what_, **superpowers** for _how_, **ADRs**
+for durable decisions, and **`docs/domain/`** for industry knowledge.
+
+- Schema, migration, ingestion, or app changes start with `/opsx:propose`.
+  Domain research, ADR edits, and doc fixes don't need a change.
+- Lifecycle: propose → **gate** → brainstorm `design.md` → **gate** → `plan.md`
+  → **gate** → TDD implementation → verify → **gate** → archive. Stop at every
+  gate for owner review.
+- superpowers designs and plans go **in the OpenSpec change folder**
+  (`openspec/changes/<id>/design.md`, `plan.md`), never in `docs/superpowers/`.
+- Spec deltas are the authority. When a plan and a spec disagree, fix the plan
+  or reopen the proposal.
+- Completion requires a scenario → test mapping for every `#### Scenario:` in
+  the change's spec deltas.
+
+## Version control: jj (colocated)
+
+Use `jj` for every write operation. Never run `git commit`, `checkout`,
+`rebase`, `stash`, or `worktree`. Isolate implementation work with
+`jj workspace add ../manga-db-workspaces/<change-id> -r main`, not git
+worktrees. Always ask before moving `main` or running `jj git push`. The full
+procedure is in `docs/workflow.md`.
 
 ## Technology stack
 
 - **Database:** PostgreSQL 17, self-hosted via Supabase in Docker (OrbStack on
-  macOS). Requires ICU support for natural collation on `volume_number` (text
-  field that must sort `25.2` before `25.10`). **TODO:** Verify that the
-  Supabase Docker image builds Postgres with `--with-icu`, or build a custom
-  container that does.
-- **Migration tooling:** Python (uv-managed), pyairtable, dlt, aiohttp
-- **SQL formatting:** sqlfluff with `sqlfluff format` via conform.nvim
-- **VCS:** jj (uses .gitignore for tracking)
-- **Editor:** Neovim (LazyVim) with basedpyright LSP
+  macOS). Needs ICU for natural collation on `volume_number` (text that must
+  sort `25.2` before `25.10`). Whether the Supabase Postgres image has ICU is
+  unverified: see issue #1.
+- **Migration tooling:** Python 3.14 (uv), pyairtable, psycopg 3. No pandas.
+- **Tool versions:** mise (`mise.toml`). OpenSpec CLI runs as
+  `mise exec -- openspec …`.
+- **Testing:** pgTAP for schema, pytest for Python (harness not built yet; see
+  `docs/workflow.md`).
+- **Formatting:** sqlfluff (`.sqlfluff`) for SQL, ruff for Python, and
+  `npx prettier --write` (`.prettierrc`) for **every** Markdown file before it
+  is considered done.
+- **Editor:** Neovim (LazyVim) with basedpyright.
 
-## SQL conventions
-
-- **Dialect:** PostgreSQL. This schema will never be made database-neutral.
-- **Formatting:** sqlfluff format with config in `.sqlfluff`. Keywords UPPER,
-  identifiers lower, types lower, 4-space indent, trailing commas.
-- **Markdown formatting:** All Markdown files must be run through
-  `npx prettier --write` (using project `.prettierrc`) before being considered
-  complete.
-- **String types:** Always use `text`. Never use `varchar(n)` — Postgres has no
-  performance difference, and `text` avoids arbitrary length limits. Never use
-  `char(n)` — it pads with spaces and causes comparison bugs. Use `text` with
-  regex CHECK constraints for length/format validation.
-- **Timestamps:** Always `timestamptz`, never `timestamp`. Postgres stores both
-  as UTC, but `timestamptz` handles timezone conversion on I/O.
-- **Currency:** Use `numeric(10, 0)` for JPY (no fractional yen) and
-  `numeric(10, 2)` for USD. Never use the `money` type. Do not use a "currency
-  value + currency code" pattern — use separate `_jpy` and `_usd` suffixed
-  columns instead.
-- **Audit columns:** Every entity table gets
-  `created_at timestamptz NOT NULL DEFAULT now()` and
-  `modified_at timestamptz NOT NULL DEFAULT now()` with a `BEFORE UPDATE`
-  trigger calling `update_modified_at()`.
-- **Identifiers:** Japanese column names (e.g. `名前`, `名前カナ`, `書籍jan`)
-  are acceptable and used where the Japanese term is the natural domain term.
-  Use snake_case for English identifiers.
-- **Kana readings:** Creator name readings are stored in katakana (not
-  hiragana), conforming to Japanese bibliographic database conventions (NDL,
-  JPRO, openBD). Validated with CHECK constraint:
-  `~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'`.
-- **Romaji names:** `namae_romaji` has no CHECK constraint. Romaji pen names
-  can contain macrons (Ōkubo), hyphens, apostrophes, punctuation (Oh!great),
-  and other characters too varied to capture in a regex. Validation that romaji
-  names are actually romaji should happen at the application level, closer to
-  where the user can deal with rejections effectively.
-- **ISBNs/EANs:** Store as `text` with regex CHECK, not `char(13)`. ISBN-10
-  should be converted to ISBN-13 on ingest by prepending 978 and recalculating
-  the check digit — store only the 13-digit form.
-- **Booleans:** Use `boolean NOT NULL DEFAULT false` for flags, not nullable
-  booleans.
-- **Notes columns:** `text`, nullable, no constraints. Notes are the escape
-  valve for edge cases.
-
-## Schema design principles
-
-- **FRBR-inspired hierarchy:** Series → Volumes → Releases → Items, from
-  abstract to concrete. See ADR-001 §1.
-- **Doujinshi are separate entities.** They have their own `doujinshi` table
-  rather than being modeled as volumes, because they lack ISBNs/imprints and are
-  associated with events and circles instead of publishers. The `items` table
-  uses an exclusive-FK pattern
-  (`CHECK (num_nonnulls(release_id, doujinshi_id) = 1)`) to link an item to
-  either a commercial release or a doujinshi.
-- **Magazines are series.** Periodicals (Comic Yuri Hime, Kirara, etc.) are
-  modeled as series whose volumes have `edition_type = 'magazine'`.
-  Magazine-specific metadata (demographic, schedule) goes in a
-  `magazine_details` table.
-- **Surrogate keys:** Use `serial PRIMARY KEY` on any table with a composite
-  natural key or where the natural key might change. Skip surrogates on
-  reference/lookup tables with stable, human-meaningful natural keys (e.g.
-  `roles`, `events`).
-- **Natural keys:** When a surrogate key is used, add a `UNIQUE` constraint on
-  the natural key (e.g. `UNIQUE (series_id, edition_type, volume_number)` on
-  volumes).
-- **Enums vs. lookup tables:** Use `CREATE TYPE ... AS ENUM` for stable
-  vocabularies unlikely to change (edition_type, language, story_type,
-  territory). Use lookup tables for values that may evolve or need additional
-  attributes (roles, shipping methods).
-- **Foreign keys:** Use inline `REFERENCES` for simple single-column FKs. Use
-  block `FOREIGN KEY` syntax when `ON DELETE` behavior is needed or for
-  composite FKs. Always use `ON DELETE RESTRICT` — deletes must never cascade,
-  and broken FK associations are never acceptable. Every FK should have an
-  explicit `ON DELETE RESTRICT`.
-- **NULL FK columns on join tables:** All FK columns in join tables should be
-  `NOT NULL`.
-- **Small blobs:** Imprint logotypes (12-40KB PNGs) are stored as `bytea` with a
-  `logotype_mime text` column. Cover images go in Supabase Storage with a
-  `cover_image_path text` reference.
-- **Arrays:** Use `text[]` for flat, attribute-less lists where the items have
-  no structure of their own (pseudonyms, circle names, nicknames). If list items
-  need attributes or individual querying, normalize into a separate table.
-- **Publisher relationships:** Modeled as a graph (edge table), not a tree. See
-  ADR-001 §8.
-
-## DDL validation
-
-There is no offline SQL validator that catches cross-statement reference errors.
-**Always test-load the schema into Postgres after any change to `manga.sql`.**
-Validate DDL by running against a throwaway Postgres container:
+## Commands
 
 ```bash
-# Start the container and wait for Postgres to be ready
+uv run python scripts/<script>.py         # run a migration script
+mise exec -- openspec list                # active changes
+mise exec -- openspec validate <id> --strict
+npx prettier --write <file>.md
+```
+
+**Schema load test.** Run this after any change to `manga.sql`. No offline
+validator catches cross-statement reference errors. Start the container and load
+the schema as separate commands, because Postgres needs a few seconds to
+initialize. Use `-i`, not `-it`.
+
+```bash
 docker run --rm -d --name pgtest -e POSTGRES_PASSWORD=test postgres:17
-sleep 5
-
-# Load the schema
-docker exec -i pgtest psql -U postgres -f /dev/stdin < manga.sql
-
-# Clean up
+# wait ~5s
+docker exec -i pgtest psql -U postgres -v ON_ERROR_STOP=1 -f /dev/stdin < manga.sql
 docker stop pgtest
 ```
 
-The container needs several seconds to initialize before `psql` can connect —
-always start it and load the schema as separate commands. Use `-i` (not `-it`)
-when redirecting stdin.
+## File structure
+
+- `manga.sql`: DDL for the full schema, wrapped in BEGIN/COMMIT.
+- `airtable_schema.json`: Airtable schema export (stale; see goal 2).
+- `scripts/`: migration and extraction scripts. `data/` (gitignored) holds
+  Airtable dumps and `id-maps/`.
+- `openspec/specs/`: current behavioral specs. Change them **only** through
+  `/opsx:archive`.
+- `openspec/changes/`: in-flight changes (proposal, spec deltas, design, plan,
+  tasks).
+- `openspec/config.yaml`: project context and artifact rules for OpenSpec.
+- `docs/workflow.md`: the SDLC.
+- `docs/adrs/`: architecture decision records (index in `README.md`).
+- `docs/domain/`: industry knowledge base and `glossary.md`.
+- `docs/plans/`, `docs/archived/`: pre-workflow reference material. Don't add to
+  them.
+- `.claude/skills/openspec-*`, `.claude/commands/opsx/`: generated by
+  `openspec init`/`openspec update`. **Do not hand-edit.**
+- `.env`: Airtable credentials. Never read, print, or commit it.
+
+## ADR references in code
+
+When an ADR is created or updated, add `-- (ADR-NNN §N)` comments in the schema
+where they help a reader understand a non-obvious construct.
+
+## SQL conventions
+
+- **Dialect:** PostgreSQL only. The schema will never be database-neutral.
+- **Formatting:** sqlfluff. Keywords UPPER, identifiers and types lower, 4-space
+  indent, trailing commas.
+- **Japanese identifiers:** names must come from `docs/domain/glossary.md`. Add
+  the glossary row, with a source, before using a new Japanese name. Use
+  snake_case for any English identifiers that remain. The schema is currently
+  mixed English/Japanese while goal 1 is in progress.
+- **Strings:** always `text`. Never `varchar(n)` or `char(n)`. Validate length
+  and format with regex CHECK constraints.
+- **Timestamps:** always `timestamptz`.
+- **Currency:** `numeric(10, 0)` for JPY and `numeric(10, 2)` for USD, as
+  separate `_jpy`/`_usd` columns. No `money` type, and no value + currency-code
+  pairs.
+- **Audit columns:** every entity table gets `created_at` and `modified_at`
+  (`timestamptz NOT NULL DEFAULT now()`), plus a `BEFORE UPDATE` trigger that
+  calls `update_modified_at()`.
+- **Kana readings:** katakana, not hiragana, following NDL/JPRO/openBD practice.
+  CHECK `~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'` (ADR-001 §10).
+- **Romaji names:** no CHECK constraint. Validate in the application.
+- **ISBNs/EANs:** `text` with regex CHECK. Convert ISBN-10 to ISBN-13 on ingest,
+  and store only the 13-digit form.
+- **Booleans:** `boolean NOT NULL DEFAULT false`.
+- **Notes columns:** nullable `text`, unconstrained. Notes are the escape valve
+  for edge cases.
+
+## Schema design principles
+
+Full rationale is in `docs/adrs/adr-001-manga-database-schema.md`.
+
+- FRBR-inspired hierarchy: series → volumes → releases → items (§1).
+- Doujinshi are a separate entity. `items` uses an exclusive FK,
+  `CHECK (num_nonnulls(release_id, doujinshi_id) = 1)` (§4).
+- Magazines are series whose volumes have `edition_type = 'magazine'`. Their
+  metadata goes in `magazine_details` (§14, §16).
+- Use a `serial` surrogate PK where the natural key is composite or could
+  change, plus a `UNIQUE` constraint on the natural key. Lookup tables with
+  stable natural keys get no surrogate.
+- Use enums for stable vocabularies and lookup tables for evolving ones.
+- Every FK is `ON DELETE RESTRICT`. Use inline `REFERENCES` for simple FKs and
+  block `FOREIGN KEY` for composite FKs. Join-table FK columns are `NOT NULL`.
+- Small blobs (imprint logotypes) are `bytea` plus a `logotype_mime` column.
+  Covers go in Supabase Storage, referenced by `cover_image_path`.
+- Use `text[]` for flat, attribute-less lists. Normalize into a table once items
+  need attributes.
+- Publisher relationships are a graph, stored in an edge table (§8).
 
 ## Migration tooling
 
-- **pyairtable** — Airtable API client for extracting records and schema
-- **psycopg2** (or psycopg v3) — Postgres driver for loading data
-- **aiohttp** — async HTTP client for parallel attachment downloads
-- **dlt** — optional, for initial staging load if needed
+Pipeline: extract via the Airtable API, transform dicts in memory with pure
+functions, then insert in dependency order, recording Airtable record ID → new
+PK in `data/id-maps/`. Airtable attachment URLs expire after about 2 hours, so
+download attachments in parallel within the same run.
 
-The migration pipeline is: extract via Airtable API → transform Python dicts in
-memory → insert into Postgres in dependency order. Pandas is not used. Airtable
-attachment URLs expire after ~2 hours, so attachment downloads must be
-parallelized and completed within the same pipeline run as the data extraction.
+## Scale
 
-## Scale context
-
-This is a small personal database. ~3000 total items, ~500 creators, ~100
-series, ~50 publishers, ~30 imprints. Everything fits in Postgres shared
-buffers. Do not over-optimize — sequential scans are instant at this scale. Add
-indexes only on FK columns (for join performance) and defer any further indexing
-until a specific query demonstrates a need.
-
-## File structure
-
-- `manga.sql` — DDL for the full schema, wrapped in a transaction (BEGIN/COMMIT)
-- `airtable_schema.json` — Exported Airtable schema (14 tables) for migration
-  reference
-- `scripts/` — Python utility scripts for migration and data extraction
-- `.env` — Airtable credentials (not checked in)
-- `docs/` — Architecture decision records and migration planning documents
-- `docs/adrs/` — ADRs (start with `adr-001-manga-database-schema.md`).
-  When an ADR is created or updated, add references to it (e.g.
-  `-- (ADR-001 §N)`) in code where it would be helpful context for humans
-  or agents reading the schema.
+About 3,000 items, 500 creators, 100 series, 50 publishers, and 30 imprints.
+Everything fits in shared buffers. Index FK columns only, and add more indexes
+only when a real query needs them.

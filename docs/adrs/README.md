@@ -1,0 +1,50 @@
+# Architecture decision records
+
+An ADR records a decision that outlives a single OpenSpec change: a modeling
+pattern, a technology choice, a naming policy, a workflow rule. Behavior belongs
+in `openspec/specs/`, and industry facts belong in `docs/domain/`. ADRs cite
+both rather than restating them.
+
+## Index
+
+| ADR                                     | Title                                                          | Status                 |
+| --------------------------------------- | -------------------------------------------------------------- | ---------------------- |
+| [001](adr-001-manga-database-schema.md) | Manga database schema design (§1–§20)                          | Accepted (in progress) |
+| [002](adr-002-development-workflow.md)  | Development workflow: OpenSpec, superpowers, ADRs, domain docs | Accepted               |
+
+## Conventions
+
+- Filename: `adr-NNN-kebab-title.md`, numbered sequentially and never reused.
+- Statuses: `Proposed` → `Accepted` → (`Superseded by ADR-NNN` | `Deprecated`).
+  Never delete an ADR. Supersede it.
+- ADRs drafted during a change's design step start as `Proposed`, are linked
+  from that change's `design.md`, and become `Accepted` at archive.
+- ADR-001 is a multi-section record from the original schema design. Amend its
+  sections in place while the schema is pre-release. Put new cross-cutting
+  decisions in new ADRs.
+- Reference ADRs from code as `-- (ADR-NNN §N)`.
+
+## Template
+
+```markdown
+# ADR-NNN: Title
+
+**Status:** Proposed **Date:** YYYY-MM-DD **Change:** <openspec change id, if
+any>
+
+## Context
+
+What forces are at play? Cite docs/domain files for industry background.
+
+## Decision
+
+What we will do.
+
+## Alternatives considered
+
+- Option — why rejected.
+
+## Consequences
+
+What becomes easier or harder; follow-up work.
+```

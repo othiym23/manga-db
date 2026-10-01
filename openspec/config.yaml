@@ -1,0 +1,46 @@
+schema: spec-driven
+
+# Shown to the AI when creating any OpenSpec artifact. Keep in sync with
+# CLAUDE.md and docs/workflow.md (those are authoritative).
+context: |
+  Project: personal manga collection database migrating from Airtable to
+  self-hosted Supabase (PostgreSQL 17). Also a portfolio app for employers in
+  the Japanese publishing industry, so industry-standard terminology and
+  standards (ISBN, 日本図書コード/Cコード, 書籍JAN, 雑誌コード, JPRO/ONIX, NDL)
+  matter.
+  Stack: PostgreSQL 17 (schema in manga.sql), Python 3.14 + uv + psycopg 3 for
+  migration scripts, pgTAP + pytest for tests, jj (colocated) for VCS.
+  Prose is English; Japanese industry terms are used inline and MUST match
+  docs/domain/glossary.md. Schema identifiers in Japanese MUST come from the
+  glossary.
+  Before writing artifacts, read: CLAUDE.md, docs/workflow.md, relevant
+  docs/adrs/*.md, relevant docs/domain/*.md.
+
+rules:
+  proposal:
+    - List the ADRs and docs/domain files this change relies on or affects.
+    - Include a Non-goals section.
+    - If the change introduces Japanese identifiers, list each one with its glossary entry; add missing glossary entries (with sources) as a task, not by guessing.
+  specs:
+    - Requirements use SHALL/MUST and describe observable behavior, not implementation.
+    - Every requirement has at least one "#### Scenario:" with WHEN/THEN; each scenario must be testable by pgTAP or pytest.
+    - Do not explain industry background in specs; link to docs/domain instead.
+  design:
+    - Produced via the superpowers brainstorming skill and written to this change's design.md (never docs/superpowers/).
+    - Record alternatives considered and why they were rejected.
+    - Flag decisions that outlive this change as ADR candidates and draft them in docs/adrs/ with Status Proposed.
+  tasks:
+    - After superpowers writing-plans produces plan.md in this change folder, rewrite tasks.md as one checkbox per plan task, each naming its plan task number.
+    - Include explicit test tasks; tests are written before implementation (TDD).
+
+operations:
+  apply:
+    guidance:
+      - Implement by executing this change's plan.md with superpowers subagent-driven-development (or executing-plans for small plans) and test-driven-development; do not improvise tasks not in plan.md.
+      - Work in a jj workspace (jj workspace add ../manga-db-workspaces/<change-id> -r main), never a git worktree; use jj, not git, for writes.
+      - Before marking the final task complete, produce a scenario-to-test mapping covering every Scenario in the spec deltas, and run the schema load test.
+  archive:
+    guidance:
+      - Move ADRs proposed by this change from Proposed to Accepted and add ADR pointers in code where useful.
+      - Update docs/domain and CLAUDE.md (with its Last verified date) if the change taught us something or altered commands/structure.
+      - Ask before moving main or pushing.
