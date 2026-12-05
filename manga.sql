@@ -41,6 +41,17 @@ CREATE COLLATION public.natural_sort (provider = icu, locale = 'und-u-kn');
 
 
 --
+-- Name: authority_level; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.authority_level AS ENUM (
+    'standard',
+    'platform',
+    'personal'
+);
+
+
+--
 -- Name: edition_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -137,12 +148,33 @@ CREATE TYPE public.territory AS ENUM (
 
 
 --
+-- Name: vocabulary_role; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.vocabulary_role AS ENUM (
+    '対象利用者',
+    '著作の形式',
+    'contents_type'
+);
+
+
+--
 -- Name: キャリア種別; Type: TYPE; Schema: public; Owner: -
 --
 
 CREATE TYPE public."キャリア種別" AS ENUM (
     '冊子',
     'オンライン資料'
+);
+
+
+--
+-- Name: 付与_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."付与_source" AS ENUM (
+    'owner',
+    'import'
 );
 
 
@@ -895,6 +927,269 @@ COMMENT ON VIEW public.purchase_list IS '個別資料 with a want-list status, w
 
 
 --
+-- Name: シリーズ_統制語; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."シリーズ_統制語" (
+    "シリーズ_id" integer NOT NULL,
+    "統制語_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "シリーズ_統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."シリーズ_統制語" IS 'A シリーズ''s default terms, of any role. Applied when queried (著作_effective_統制語), never copied into 付与';
+
+
+--
+-- Name: 付与; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."付与" (
+    id integer NOT NULL,
+    "統制語_id" integer NOT NULL,
+    "著作_id" integer,
+    "巻_id" integer,
+    source public."付与_source" NOT NULL,
+    "出典" text,
+    retrieved_on date,
+    excluded boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "付与_import_provenance_check" CHECK (((source = 'owner'::public."付与_source") OR (("出典" IS NOT NULL) AND (retrieved_on IS NOT NULL)))),
+    CONSTRAINT "付与_target_check" CHECK ((num_nonnulls("著作_id", "巻_id") = 1))
+);
+
+
+--
+-- Name: TABLE "付与"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."付与" IS 'One source''s assignment of a 統制語 to one 著作 or one 巻, including or excluding it. At most one row per term, target and source, so a source cannot both include and exclude';
+
+
+--
+-- Name: COLUMN "付与"."出典"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."付与"."出典" IS 'Import source name (NCR2018 §43.5 出典); required for imports';
+
+
+--
+-- Name: COLUMN "付与".retrieved_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."付与".retrieved_on IS 'When the import source was read; required for imports';
+
+
+--
+-- Name: COLUMN "付与".excluded; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."付与".excluded IS 'true: the term does not apply here, overriding シリーズ defaults (or, on a 巻, its 著作''s terms)';
+
+
+--
+-- Name: CONSTRAINT "付与_target_check" ON "付与"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "付与_target_check" ON public."付与" IS 'Exclusive FK: a 著作 or a 巻, never both or neither (ADR-001 §4; nullable until the ADR-006 rework)';
+
+
+--
+-- Name: 付与_applied; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."付与_applied" WITH (security_invoker='true') AS
+ SELECT DISTINCT ON ("統制語_id", "著作_id", "巻_id") id AS "付与_id",
+    "統制語_id",
+    "著作_id",
+    "巻_id",
+    source,
+    excluded
+   FROM public."付与" a
+  ORDER BY "統制語_id", "著作_id", "巻_id", source;
+
+
+--
+-- Name: VIEW "付与_applied"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."付与_applied" IS 'The 付与 in force per term and target: where the owner and an import both assign a term to the same target, only the owner''s row, inclusion or exclusion, counts (spec catalog/classification)';
+
+
+--
+-- Name: 統制語; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."統制語" (
+    id integer NOT NULL,
+    vocabulary_id integer NOT NULL,
+    role public.vocabulary_role NOT NULL,
+    label text NOT NULL,
+    external_id text,
+    definition text,
+    counts_as_content boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "統制語_counts_as_content_check" CHECK (((NOT counts_as_content) OR (role = 'contents_type'::public.vocabulary_role)))
+);
+
+
+--
+-- Name: TABLE "統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."統制語" IS 'A term in one vocabulary; its label is unique within that vocabulary (NDL: 統制語)';
+
+
+--
+-- Name: COLUMN "統制語".role; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."統制語".role IS 'Always its vocabulary''s role, enforced by the composite FK';
+
+
+--
+-- Name: COLUMN "統制語".external_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."統制語".external_id IS 'Identifier in the source vocabulary, such as an NDL authority URI';
+
+
+--
+-- Name: COLUMN "統制語".counts_as_content; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."統制語".counts_as_content IS 'Contents types only: unique content (true) or apparatus (false)';
+
+
+--
+-- Name: 著作_effective_統制語; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."著作_effective_統制語" WITH (security_invoker='true') AS
+ SELECT e."著作_id",
+    e."統制語_id",
+    u.role,
+    e.origin,
+    e."シリーズ_id"
+   FROM (( SELECT DISTINCT h."著作_id",
+            d."統制語_id",
+            'inherited'::text AS origin,
+            d."シリーズ_id"
+           FROM ((((public."表現形" h
+             JOIN public."巻" k ON ((h.id = k."表現形_id")))
+             JOIN public."体現形" t ON ((k.id = t."巻_id")))
+             JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
+             JOIN public."シリーズ_統制語" d ON ((m."シリーズ_id" = d."シリーズ_id")))
+        UNION ALL
+         SELECT a."著作_id",
+            a."統制語_id",
+            'direct'::text AS text,
+            NULL::integer AS int4
+           FROM public."付与_applied" a
+          WHERE ((a."著作_id" IS NOT NULL) AND (NOT a.excluded))) e
+     JOIN public."統制語" u ON ((e."統制語_id" = u.id)))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public."付与_applied" x
+          WHERE (x.excluded AND (x."著作_id" = e."著作_id") AND (x."統制語_id" = e."統制語_id")))));
+
+
+--
+-- Name: VIEW "著作_effective_統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."著作_effective_統制語" IS 'A 著作''s effective terms: (defaults of every シリーズ of its 体現形 ∪ direct inclusions) − direct exclusions, with the owner''s 付与 deciding over an import''s (付与_applied). One row per term and origin: inherited rows name their シリーズ, so a term inherited from two シリーズ, or both inherited and direct, has several rows (spec catalog/classification)';
+
+
+--
+-- Name: 巻_effective_統制語; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."巻_effective_統制語" WITH (security_invoker='true') AS
+ SELECT "巻_id",
+    "統制語_id",
+    role,
+    origin,
+    "シリーズ_id"
+   FROM ( SELECT k.id AS "巻_id",
+            w."統制語_id",
+            w.role,
+            w.origin,
+            w."シリーズ_id"
+           FROM ((public."巻" k
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."著作_effective_統制語" w ON ((h."著作_id" = w."著作_id")))
+        UNION ALL
+         SELECT a."巻_id",
+            a."統制語_id",
+            u.role,
+            'direct'::text AS text,
+            NULL::integer AS int4
+           FROM (public."付与_applied" a
+             JOIN public."統制語" u ON ((a."統制語_id" = u.id)))
+          WHERE ((a."巻_id" IS NOT NULL) AND (NOT a.excluded))) e
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public."付与_applied" x
+          WHERE (x.excluded AND (x."巻_id" = e."巻_id") AND (x."統制語_id" = e."統制語_id")))));
+
+
+--
+-- Name: VIEW "巻_effective_統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."巻_effective_統制語" IS 'A 巻''s effective terms: its 著作''s effective terms ∪ the 巻''s inclusions − the 巻''s exclusions, owner over import. Terms from the 著作 keep the 著作''s origin; direct means assigned to the 著作 or to the 巻 (spec catalog/classification)';
+
+
+--
+-- Name: purchase_list_terms; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_list_terms WITH (security_invoker='true') AS
+ SELECT p."個別資料_id",
+    p.status,
+    p.notes,
+    p."体現形_id",
+    p.isbn,
+    p."巻次",
+    p.edition_type,
+    p.language,
+    p."著作_id",
+    p."著作_title",
+    p."シリーズ_id",
+    p."シリーズ",
+    p."シリーズ内番号",
+    p."出版社_id",
+    p."出版社",
+    p."出版者",
+    p."キャリア種別",
+    p."成年コミック",
+    x."統制語_id",
+    u.vocabulary_id,
+    u.role,
+    u.label
+   FROM (((public.purchase_list p
+     JOIN public."体現形" t ON ((p."体現形_id" = t.id)))
+     JOIN ( SELECT DISTINCT e."巻_id",
+            e."統制語_id"
+           FROM public."巻_effective_統制語" e) x ON ((t."巻_id" = x."巻_id")))
+     JOIN public."統制語" u ON ((x."統制語_id" = u.id)));
+
+
+--
+-- Name: VIEW purchase_list_terms; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_list_terms IS 'purchase_list × the effective terms of each copy''s 巻, one row per copy and term. Copies with no effective term are absent: use purchase_list for those';
+
+
+--
 -- Name: run_所持; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -915,6 +1210,59 @@ CREATE VIEW public."run_所持" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."run_所持" IS 'Per run: 既刊 (stored) and 所持, derived from 個別資料 in an owned status';
+
+
+--
+-- Name: vocabulary; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.vocabulary (
+    id integer NOT NULL,
+    name text NOT NULL,
+    maintainer text NOT NULL,
+    authority_level public.authority_level NOT NULL,
+    source_url text,
+    version text,
+    retrieved_on date,
+    role public.vocabulary_role NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE vocabulary; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.vocabulary IS 'A controlled vocabulary with its provenance: who maintains it, how authoritative it is, where it came from, and the role its terms play (spec catalog/classification)';
+
+
+--
+-- Name: COLUMN vocabulary.role; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.vocabulary.role IS 'Copied onto each 統制語 under a composite FK, so a FK to 統制語 (id, role) can admit only terms of one role';
+
+
+--
+-- Name: vocabulary_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.vocabulary_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: vocabulary_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.vocabulary_id_seq OWNED BY public.vocabulary.id;
 
 
 --
@@ -981,6 +1329,26 @@ CREATE VIEW public."シリーズ_review_queue" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."シリーズ_review_queue" IS '体現形 whose シリーズ the owner has yet to check';
+
+
+--
+-- Name: 付与_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."付与_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 付与_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."付与_id_seq" OWNED BY public."付与".id;
 
 
 --
@@ -1300,6 +1668,26 @@ ALTER SEQUENCE public."結合商標_id_seq" OWNED BY public."結合商標".id;
 
 
 --
+-- Name: 統制語_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."統制語_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 統制語_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."統制語_id_seq" OWNED BY public."統制語".id;
+
+
+--
 -- Name: 著作_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1381,10 +1769,24 @@ ALTER TABLE ONLY public.doujinshi ALTER COLUMN id SET DEFAULT nextval('public.do
 
 
 --
+-- Name: vocabulary id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vocabulary ALTER COLUMN id SET DEFAULT nextval('public.vocabulary_id_seq'::regclass);
+
+
+--
 -- Name: シリーズ id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."シリーズ" ALTER COLUMN id SET DEFAULT nextval('public."シリーズ_id_seq"'::regclass);
+
+
+--
+-- Name: 付与 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与" ALTER COLUMN id SET DEFAULT nextval('public."付与_id_seq"'::regclass);
 
 
 --
@@ -1437,6 +1839,13 @@ ALTER TABLE ONLY public."結合商標" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: 統制語 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."統制語" ALTER COLUMN id SET DEFAULT nextval('public."統制語_id_seq"'::regclass);
+
+
+--
 -- Name: 著作 id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1475,6 +1884,30 @@ ALTER TABLE ONLY public.events
 
 
 --
+-- Name: vocabulary vocabulary_id_role_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vocabulary
+    ADD CONSTRAINT vocabulary_id_role_key UNIQUE (id, role);
+
+
+--
+-- Name: vocabulary vocabulary_maintainer_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vocabulary
+    ADD CONSTRAINT vocabulary_maintainer_name_key UNIQUE (maintainer, name);
+
+
+--
+-- Name: vocabulary vocabulary_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vocabulary
+    ADD CONSTRAINT vocabulary_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: シリーズ シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1488,6 +1921,30 @@ ALTER TABLE ONLY public."シリーズ"
 
 ALTER TABLE ONLY public."シリーズ"
     ADD CONSTRAINT "シリーズ_出版社_id_name_key" UNIQUE ("出版社_id", name);
+
+
+--
+-- Name: シリーズ_統制語 シリーズ_統制語_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."シリーズ_統制語"
+    ADD CONSTRAINT "シリーズ_統制語_pkey" PRIMARY KEY ("シリーズ_id", "統制語_id");
+
+
+--
+-- Name: 付与 付与_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与"
+    ADD CONSTRAINT "付与_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 付与 付与_統制語_id_著作_id_巻_id_source_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与"
+    ADD CONSTRAINT "付与_統制語_id_著作_id_巻_id_source_key" UNIQUE NULLS NOT DISTINCT ("統制語_id", "著作_id", "巻_id", source);
 
 
 --
@@ -1587,6 +2044,30 @@ ALTER TABLE ONLY public."結合商標"
 
 
 --
+-- Name: 統制語 統制語_id_role_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."統制語"
+    ADD CONSTRAINT "統制語_id_role_key" UNIQUE (id, role);
+
+
+--
+-- Name: 統制語 統制語_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."統制語"
+    ADD CONSTRAINT "統制語_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 統制語 統制語_vocabulary_id_label_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."統制語"
+    ADD CONSTRAINT "統制語_vocabulary_id_label_key" UNIQUE (vocabulary_id, label);
+
+
+--
 -- Name: 著作 著作_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1614,6 +2095,27 @@ CREATE INDEX doujinshi_event_name_idx ON public.doujinshi USING btree (event_nam
 --
 
 CREATE INDEX "doujinshi_著作_id_idx" ON public.doujinshi USING btree ("著作_id");
+
+
+--
+-- Name: シリーズ_統制語_統制語_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "シリーズ_統制語_統制語_id_idx" ON public."シリーズ_統制語" USING btree ("統制語_id");
+
+
+--
+-- Name: 付与_巻_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "付与_巻_id_idx" ON public."付与" USING btree ("巻_id");
+
+
+--
+-- Name: 付与_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "付与_著作_id_idx" ON public."付与" USING btree ("著作_id");
 
 
 --
@@ -1684,6 +2186,13 @@ CREATE INDEX "結合商標_シリーズ_id_idx" ON public."結合商標" USING b
 --
 
 CREATE INDEX "結合商標_出版社_id_idx" ON public."結合商標" USING btree ("出版社_id");
+
+
+--
+-- Name: 統制語_vocabulary_id_role_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "統制語_vocabulary_id_role_idx" ON public."統制語" USING btree (vocabulary_id, role);
 
 
 --
@@ -1778,10 +2287,31 @@ CREATE TRIGGER set_events_modified_at BEFORE UPDATE ON public.events FOR EACH RO
 
 
 --
+-- Name: vocabulary set_vocabulary_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_vocabulary_modified_at BEFORE UPDATE ON public.vocabulary FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: シリーズ set_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER "set_シリーズ_modified_at" BEFORE UPDATE ON public."シリーズ" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: シリーズ_統制語 set_シリーズ_統制語_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_シリーズ_統制語_modified_at" BEFORE UPDATE ON public."シリーズ_統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 付与 set_付与_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_付与_modified_at" BEFORE UPDATE ON public."付与" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -1855,6 +2385,13 @@ CREATE TRIGGER "set_結合商標_modified_at" BEFORE UPDATE ON public."結合商
 
 
 --
+-- Name: 統制語 set_統制語_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_統制語_modified_at" BEFORE UPDATE ON public."統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 著作 set_著作_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1898,6 +2435,46 @@ ALTER TABLE ONLY public.edition_run
 
 ALTER TABLE ONLY public."シリーズ"
     ADD CONSTRAINT "シリーズ_出版社_id_fkey" FOREIGN KEY ("出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: シリーズ_統制語 シリーズ_統制語_シリーズ_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."シリーズ_統制語"
+    ADD CONSTRAINT "シリーズ_統制語_シリーズ_id_fkey" FOREIGN KEY ("シリーズ_id") REFERENCES public."シリーズ"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: シリーズ_統制語 シリーズ_統制語_統制語_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."シリーズ_統制語"
+    ADD CONSTRAINT "シリーズ_統制語_統制語_id_fkey" FOREIGN KEY ("統制語_id") REFERENCES public."統制語"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 付与 付与_巻_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与"
+    ADD CONSTRAINT "付与_巻_id_fkey" FOREIGN KEY ("巻_id") REFERENCES public."巻"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 付与 付与_統制語_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与"
+    ADD CONSTRAINT "付与_統制語_id_fkey" FOREIGN KEY ("統制語_id") REFERENCES public."統制語"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 付与 付与_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."付与"
+    ADD CONSTRAINT "付与_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
 
 
 --
@@ -2002,6 +2579,14 @@ ALTER TABLE ONLY public."結合商標"
 
 ALTER TABLE ONLY public."結合商標"
     ADD CONSTRAINT "結合商標_出版社_id_fkey" FOREIGN KEY ("出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 統制語 統制語_vocabulary_id_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."統制語"
+    ADD CONSTRAINT "統制語_vocabulary_id_role_fkey" FOREIGN KEY (vocabulary_id, role) REFERENCES public.vocabulary(id, role) ON DELETE RESTRICT;
 
 
 --
