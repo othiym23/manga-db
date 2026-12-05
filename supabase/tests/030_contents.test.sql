@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(61);
+SELECT plan(62);
 
 -- Test helpers (temporary, rolled back with the file). fx keeps 体現形 ids by
 -- label; book() makes the 表現形, run and 巻 if needed, plus one 体現形.
@@ -109,7 +109,8 @@ INSERT INTO 著作 (id, title) VALUES
 (3800, '完全版スキャン'),
 (3900, '内容不明'),
 (3950, '内容不明と完全版'),
-(4000, '特典付き');
+(4000, '特典付き'),
+(4100, '翻訳版のおまけ');
 
 INSERT INTO 著作 (id, title)
 SELECT 3100 + n, 'アンソロジー寄稿' || n FROM generate_series(1, 12) AS n;
@@ -537,6 +538,26 @@ SELECT results_eq(
     $$,
     $$ VALUES ('en', '{[51,101)}'::int4multirange), ('ja', '{[1,51)}'::int4multirange) $$,
     'Languages are separate: coverage is kept per language'
+);
+
+-- Extras compared within their language
+
+SELECT pg_temp.book('xja1', 4100, 'ja', 'tankoubon', '1');
+SELECT pg_temp.book('xen1', 4100, 'en', 'tankoubon', '1');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+(pg_temp.vol('xja1'), 1, 1, 5, NULL, NULL),
+(pg_temp.vol('xja1'), 2, NULL, NULL, pg_temp.term('描き下ろし'), 'おまけ漫画'),
+(pg_temp.vol('xen1'), 1, 1, 5, NULL, NULL),
+(pg_temp.vol('xen1'), 2, NULL, NULL, pg_temp.term('描き下ろし'), 'Bonus comic');
+SELECT pg_temp.own('xen1');
+
+SELECT results_eq(
+    $$
+        SELECT g.language::text, g.missing_extras FROM content_gaps AS g
+        WHERE g.著作_id = 4100 ORDER BY g.language::text
+    $$,
+    $$ VALUES ('en', '{}'::text []), ('ja', ARRAY['おまけ漫画']) $$,
+    'Extras compared within their language: おまけ漫画 is a gap for ja only, and nothing is a gap for en'
 );
 
 -- Scanning a 完全版

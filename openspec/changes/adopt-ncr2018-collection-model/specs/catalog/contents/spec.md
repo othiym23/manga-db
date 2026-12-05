@@ -95,15 +95,18 @@ language, drawing on owned 個別資料 across all editions. Coverage SHALL incl
 
 A chapter range covers every whole-number chapter from its first to its last,
 inclusive, so ranges 1–9 and 10–18 together cover 1–18 with no gap between them.
-Extras are matched across editions and collections by their 著作 and title: two
-extras with the same 著作 and title are the same content. Extras printed under
+Extras are matched across editions and collections by their 著作 and title
+within one language: two extras in the same language with the same 著作 and
+title are the same content. Extras vary between translations, so a translated
+edition's extras are never compared with the original's. Extras printed under
 different titles are matched only once the owner gives them the same title.
 
 It SHALL also expose gaps:
 
 - chapter ranges known to exist (from any 巻 of that 著作) but not owned in that
   language;
-- unique-content extras present in any edition but not owned.
+- unique-content extras present in any edition in that language but not owned in
+  it.
 
 #### Scenario: Omnibus covers singles
 
@@ -123,6 +126,12 @@ It SHALL also expose gaps:
 - **WHEN** the singles contain chapters 1–9, the 完全版 contains chapters 1–9
   and an extra titled `9.5`, and the owner owns only the singles
 - **THEN** extra `9.5` is reported as a gap, and chapters 1–9 are not
+
+#### Scenario: Extras compared within their language
+
+- **WHEN** a ja edition contains an extra titled `おまけ漫画`, an en edition
+  contains an extra titled `Bonus comic`, and the owner owns only the en edition
+- **THEN** `おまけ漫画` is a gap for ja only, and nothing is a gap for en
 
 #### Scenario: Languages are separate
 

@@ -295,9 +295,11 @@ known_chapters AS (
     GROUP BY n.著作_id
 ),
 
+-- Extras vary between translations, so they are known per language only.
 known_extras AS (
     SELECT DISTINCT
         n.著作_id,
+        n.language,
         n.title
     FROM entries AS n
     WHERE n.counts_as_content
@@ -325,7 +327,10 @@ SELECT
         (
             SELECT array_agg(x.title ORDER BY x.title)
             FROM known_extras AS x
-            WHERE x.著作_id = p.著作_id AND NOT x.title = ANY(coalesce(c.owned_extras, '{}'))
+            WHERE
+                x.著作_id = p.著作_id
+                AND x.language = p.language
+                AND NOT x.title = ANY(coalesce(c.owned_extras, '{}'))
         ),
         '{}'
     ) AS missing_extras,
@@ -347,10 +352,12 @@ COMMENT ON VIEW content_gaps IS
 'missing_chapters = range_agg of the 著作''s chapter ranges in every 巻, any language, minus '
 'owned_chapters in this language; missing_whole_works = {著作_id} when the 著作 is contained '
 'whole in any 巻, any language, but not owned whole in this language; missing_extras = distinct '
-'titles of the 著作''s unique-content extras in any 巻 minus those owned (matched by (著作_id, '
-'title)). contents_unknown_巻 lists the owned 巻 of this 著作 and language with no entries '
-'(contents_unknown): while it is non-empty, the gaps are unverified, since those 巻 may hold '
-'the missing content. Complete in a language = nothing missing and no contents-unknown 巻; '
+'titles of the 著作''s unique-content extras in any 巻 of this language minus those owned in it '
+'(matched by (著作_id, title) within one language: extras vary between translations, so a '
+'translated edition''s extras are never compared with the original''s; owner decision '
+'2026-12-05). contents_unknown_巻 lists the owned 巻 of this 著作 and language with no entries '
+'(contents_unknown): while it is non-empty, the gaps are unverified, since those 巻 may hold the '
+'missing content. Complete in a language = nothing missing and no contents-unknown 巻; '
 '既刊 plays no part (spec catalog/contents)';
 
 

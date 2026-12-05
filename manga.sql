@@ -1073,6 +1073,7 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
           GROUP BY n."著作_id"
         ), known_extras AS (
          SELECT DISTINCT n."著作_id",
+            n.language,
             n.title
            FROM entries n
           WHERE n.counts_as_content
@@ -1090,7 +1091,7 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
         END AS missing_whole_works,
     COALESCE(( SELECT array_agg(x.title ORDER BY x.title) AS array_agg
            FROM known_extras x
-          WHERE ((x."著作_id" = p."著作_id") AND (NOT (x.title = ANY (COALESCE(c.owned_extras, '{}'::text[])))))), '{}'::text[]) AS missing_extras,
+          WHERE ((x."著作_id" = p."著作_id") AND (x.language = p.language) AND (NOT (x.title = ANY (COALESCE(c.owned_extras, '{}'::text[])))))), '{}'::text[]) AS missing_extras,
     COALESCE(( SELECT array_agg(u."巻_id" ORDER BY u."巻_id") AS array_agg
            FROM public.contents_unknown u
           WHERE ((u."著作_id" = p."著作_id") AND (u.language = p.language))), '{}'::integer[]) AS "contents_unknown_巻"
@@ -1104,7 +1105,7 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
 -- Name: VIEW content_gaps; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.content_gaps IS 'Per (著作, language) with any entry in that language, or an owned 巻 of unknown contents: missing_chapters = range_agg of the 著作''s chapter ranges in every 巻, any language, minus owned_chapters in this language; missing_whole_works = {著作_id} when the 著作 is contained whole in any 巻, any language, but not owned whole in this language; missing_extras = distinct titles of the 著作''s unique-content extras in any 巻 minus those owned (matched by (著作_id, title)). contents_unknown_巻 lists the owned 巻 of this 著作 and language with no entries (contents_unknown): while it is non-empty, the gaps are unverified, since those 巻 may hold the missing content. Complete in a language = nothing missing and no contents-unknown 巻; 既刊 plays no part (spec catalog/contents)';
+COMMENT ON VIEW public.content_gaps IS 'Per (著作, language) with any entry in that language, or an owned 巻 of unknown contents: missing_chapters = range_agg of the 著作''s chapter ranges in every 巻, any language, minus owned_chapters in this language; missing_whole_works = {著作_id} when the 著作 is contained whole in any 巻, any language, but not owned whole in this language; missing_extras = distinct titles of the 著作''s unique-content extras in any 巻 of this language minus those owned in it (matched by (著作_id, title) within one language: extras vary between translations, so a translated edition''s extras are never compared with the original''s; owner decision 2026-12-05). contents_unknown_巻 lists the owned 巻 of this 著作 and language with no entries (contents_unknown): while it is non-empty, the gaps are unverified, since those 巻 may hold the missing content. Complete in a language = nothing missing and no contents-unknown 巻; 既刊 plays no part (spec catalog/contents)';
 
 
 --

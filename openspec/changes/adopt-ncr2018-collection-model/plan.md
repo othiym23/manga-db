@@ -448,14 +448,22 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
   table 付録
   (`体現形_id`, `accompanies_体現形_id`, unique pair); views `content_coverage`
   (`著作_id, language, owned_chapters int4multirange, owned_whole_works int[], owned_extras text[]`
-  (extra titles)), `content_gaps`
-  (`著作_id, language, missing_chapters int4multirange, missing_extras text[]`)
-  and `contents_unknown` (`巻_id` owned with no entries); function
-  `duplicate_content(体現形_id int) RETURNS TABLE(内容細目_id int, already_owned boolean)`.
+  (extra titles); a whole work is filed under the contained 著作 itself, so a
+  one-shot owned through a 短編集 shows on the one-shot's row), `content_gaps`
+  (`著作_id, language, missing_chapters int4multirange, missing_whole_works int[], missing_extras text[], contents_unknown_巻 int[]`;
+  a row per (著作, language) with an entry in that language or an owned 巻 of
+  unknown contents) and `contents_unknown` (`巻_id` owned with no entries);
+  function
+  `duplicate_content(体現形_id int) RETURNS TABLE(内容細目_id int, already_owned boolean)`
+  (only other owned 個別資料 count, never copies of the scanned 体現形;
+  apparatus reports NULL).
 - Gap rule: known = `range_agg` of entries in any 巻 of the 著作, any language;
-  missing in language L = known − owned in L. Extras: known = the distinct
-  (`著作_id`, title) of unique-content extras in any 巻; missing = known −
-  owned.
+  missing in language L = known − owned in L. Whole works: known when contained
+  in any 巻, any language; missing in L when not owned whole in L. Extras are
+  compared within one language: known in L = the distinct (`著作_id`, title) of
+  unique-content extras in 巻 of language L; missing in L = known in L − owned
+  in L. `contents_unknown_巻` lists the owned no-entry 巻 of that (著作,
+  language), marking its gaps as unverified.
 
 - [ ] **Step 1: Write the failing tests** titled by scenario: Entry of more than
       one kind rejected (both, and neither); Decimal range endpoint rejected
@@ -465,11 +473,12 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
       One-shot reprinted as a bonus (both entries same
       著作); Apparatus does not count toward completeness; Omnibus covers
       singles (1–27 vs 1–9, 10–18, 19–27: no gap); Edition-only extra is a gap;
-      Edition-only decimal chapter is a gap; Languages are separate (ja 1–50, en
-      51–100: both incomplete); One-shot owned through a collection; Scanning
-      a 完全版 (37–45 already owned); Volume with no contents (listed in
-      `contents_unknown`, counted in `run_所持`); Shop bonus wanted separately
-      (付録 with its own `want`
+      Edition-only decimal chapter is a gap; Extras compared within their
+      language (ja `おまけ漫画`, en `Bonus comic`, owner owns en: gap for ja
+      only); Languages are separate (ja 1–50, en 51–100: both incomplete);
+      One-shot owned through a collection; Scanning a 完全版 (37–45 already
+      owned); Volume with no contents (listed in `contents_unknown`, counted in
+      `run_所持`); Shop bonus wanted separately (付録 with its own `want`
       個別資料). Also: ranges 1–9 and 10–18 merge to 1–18 with no gap; a
       unique-content extra without a title is rejected; two extras with the
       same 著作 and title in different editions count once.
@@ -650,7 +659,7 @@ Every `#### Scenario:` maps to a test whose description starts with its title:
 | tooling/schema-tests (8)          | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
 | catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                                                                                                        | 4       |
 | catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                                                                                                          | 5       |
-| catalog/contents (16)             | `supabase/tests/030_contents.test.sql`                                                                                                                | 6       |
+| catalog/contents (17)             | `supabase/tests/030_contents.test.sql`                                                                                                                | 6       |
 | catalog/credits (9)               | `supabase/tests/040_credits.test.sql`                                                                                                                 | 7       |
 | catalog/store-layout (3)          | `supabase/tests/050_store_layout.test.sql`                                                                                                            | 8       |
 | catalog/discovery-bookkeeping (4) | `supabase/tests/060_discovery.test.sql`                                                                                                               | 9       |
