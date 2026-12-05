@@ -81,29 +81,28 @@ mise run format                      # prettier (Markdown) and ruff, in place
 mise run check                       # format, lint, OpenSpec and ruff checks
 mise run check:md-lint -- <file>.md  # one check on given files (also check:md-format)
 mise run anki                        # build the glossary Anki deck
+mise run db:test                     # migrations + pgTAP + snapshot check (Docker)
+mise run db:dump                     # regenerate manga.sql from the migrations
 uv run python scripts/<script>.py    # run a migration script
 mise exec -- openspec list           # active changes
 ```
 
 `mise run format` formats every Markdown file before it is considered done.
-`check:specs` runs `openspec validate --all --strict`. `db:test` is a stub until
-the pgTAP harness exists.
+`check:specs` runs `openspec validate --all --strict`.
 
-**Schema load test.** Run this after any change to `manga.sql`. No offline
-validator catches cross-statement reference errors. Start the container and load
-the schema as separate commands, because Postgres needs a few seconds to
-initialize. Use `-i`, not `-it`.
-
-```bash
-docker run --rm -d --name pgtest -e POSTGRES_PASSWORD=test postgres:17
-# wait ~5s
-docker exec -i pgtest psql -U postgres -v ON_ERROR_STOP=1 -f /dev/stdin < manga.sql
-docker stop pgtest
-```
+**Schema tests.** `mise run db:test` starts a throwaway `supabase/postgres`
+container, applies `supabase/migrations/*.sql`, runs the pgTAP files in
+`supabase/tests/` through psql, and fails if `manga.sql` is stale. Flags:
+`--reverse`, `--migrations DIR`, `--tests DIR`, `--snapshot FILE`. Run it after
+any schema change. `mise run db:dump` regenerates `manga.sql` (never edit it by
+hand; ADR-005). Docker runs via OrbStack (`orb start`).
 
 ## File structure
 
-- `manga.sql`: DDL for the full schema, wrapped in BEGIN/COMMIT.
+- `manga.sql`: generated snapshot of the schema (`mise run db:dump`). Do not
+  edit.
+- `supabase/migrations/`, `supabase/tests/`: the schema source and its pgTAP
+  tests.
 - `data/` (gitignored): Airtable dumps and `id-maps/`.
 - `openspec/specs/`: change **only** through `/opsx:archive`.
 - `docs/plans/`, `docs/archived/`: pre-workflow reference. Don't add to them.

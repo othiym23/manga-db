@@ -17,3 +17,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.15.5",
 ]
+
+[tool.pytest.ini_options]
+markers = ["docker: needs a running Docker daemon (skipped when `docker info` fails)"]

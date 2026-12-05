@@ -1,0 +1,7 @@
+# Supabase CLI project config. Migrations in supabase/migrations are the schema's
+# source of truth (ADR-005); pgTAP tests in supabase/tests run through
+# scripts/db/test.sh (mise run db:test), not through `supabase test db`.
+project_id = "manga-db"
+
+[db]
+major_version = 17

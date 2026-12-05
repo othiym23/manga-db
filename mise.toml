@@ -39,7 +39,17 @@ run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
 
 [tasks."db:test"]
 description = "Apply migrations and run pgTAP tests in a throwaway container"
-run = "echo 'db:test is implemented in Task 3' >&2; exit 1"
+usage = '''
+flag "--reverse" help="Run test files in reverse order"
+flag "--migrations <dir>" help="Migrations directory" default="supabase/migrations"
+flag "--tests <dir>" help="pgTAP test directory" default="supabase/tests"
+flag "--snapshot <file>" help="Compare the fresh dump with this file" default=""
+'''
+run = 'scripts/db/test.sh ${usage_reverse:+--reverse} --migrations "$usage_migrations" --tests "$usage_tests" ${usage_snapshot:+--snapshot "$usage_snapshot"}'
+
+[tasks."db:dump"]
+description = "Regenerate manga.sql from the migrations"
+run = "scripts/db/dump.sh"
 
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
