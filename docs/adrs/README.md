@@ -15,6 +15,7 @@ both rather than restating them.
 | [004](adr-004-ncr2018-naming-authority.md)       | NCR2018 as the naming authority for material taxonomy          | Proposed               |
 | [005](adr-005-migrations-and-schema-snapshot.md) | Migrations as the schema's source, with a generated snapshot   | Proposed               |
 | [006](adr-006-normalization-and-nulls.md)        | Normalization target and the use of nulls                      | Proposed               |
+| [007](adr-007-transaction-isolation.md)          | Serializable transactions by default                           | Proposed               |
 
 ## Conventions
 

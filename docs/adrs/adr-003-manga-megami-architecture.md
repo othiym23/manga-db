@@ -79,7 +79,8 @@ Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
    tables, discovery bookkeeping, and the pgTAP harness.
 2. Supabase on euterpe, plus the gluetun JP egress. Storage objects
    (結合商標 and cover images) have no foreign key to the rows that name them,
-   so this step adds a check for missing and orphaned images.
+   so this step adds a check for missing and orphaned images. Writes run at
+   SERIALIZABLE (ADR-007), so the PWA and loaders retry on SQLSTATE `40001`.
 3. Re-runnable loaders for 出版社, レーベル, 作品, 著者, 紙単行本, and covers,
    with ISBN recovery from URLs and an NDL lookup for the rest. Airtable stays
    the source of truth until cutover.

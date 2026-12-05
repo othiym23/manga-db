@@ -69,3 +69,7 @@ tables and reopen approved design decisions.
   path, including updates.
 - ADR-001 §4 (the exactly-one foreign key pattern) and CLAUDE.md's notes-column
   rule are marked for revision by the post-trip change.
+- One exception to rule 2's "triggers rather than composite foreign keys":
+  `統制語.role` repeats its vocabulary's role so that a composite foreign key
+  can restrict a column to terms of one role (contents types). The design chose
+  this at Gate 2; the copy is kept consistent by the foreign key itself.

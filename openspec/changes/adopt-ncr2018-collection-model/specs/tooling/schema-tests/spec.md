@@ -63,6 +63,25 @@ foreign key in the schema.
   no `ON DELETE` clause
 - **THEN** the test command exits non-zero and names the constraint
 
+### Requirement: Serializable writes
+
+Every database role that writes SHALL default to the SERIALIZABLE isolation
+level (ADR-007), so that two concurrent transactions cannot together commit a
+state that either would have rejected alone.
+
+#### Scenario: Writing roles default to serializable
+
+- **WHEN** the schema is applied
+- **THEN** `postgres`, `authenticator`, `authenticated` and `discovery_worker`
+  each have `default_transaction_isolation` set to `serializable`
+
+#### Scenario: Conflicting concurrent writes
+
+- **WHEN** one session adds a 体現形 to a KADOKAWA シリーズ while another
+  changes that 体現形's 出版社, both at the default isolation level
+- **THEN** at most one commits, the other fails with SQLSTATE `40001` or
+  `23514`, and no 体現形 belongs to another publisher's シリーズ
+
 ### Requirement: Test isolation
 
 Each test file SHALL run inside a transaction that is rolled back. Test files

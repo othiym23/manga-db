@@ -559,15 +559,29 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
   it a login); `ALTER TABLE 個別資料 ENABLE ROW LEVEL SECURITY`; policy
   `discovery_inserts_pending`
   `FOR INSERT TO discovery_worker WITH CHECK (status = 'pending')`; grants to
-  `discovery_worker`: SELECT on catalogue tables, INSERT
-  on 巻, 体現形, 個別資料, `seen_identifier`, UPDATE (`last_checked_at`) on
-  `discovery_source`. No other role gains access.
+  `discovery_worker`: SELECT on catalogue tables, INSERT on 巻, 体現形,
+  `体現形_シリーズ`, `体現形_シリーズ_review`, 個別資料, `seen_identifier`,
+  UPDATE (`last_checked_at`) on `discovery_source`. No other role gains access.
+- Also (ADR-007, owner principle 2026-12-05):
+  `ALTER ROLE … SET default_transaction_isolation = 'serializable'` for
+  `postgres`, `authenticator`, `authenticated`, `discovery_worker`. (Task 4
+  review ruling) the cross-table assert and check functions from Task 4 become
+  `SECURITY DEFINER` with `SET search_path = public, pg_temp`, and the assert
+  raises 23514 (fail closed) when the 体現形 row it locks is not found, so RLS
+  can neither block nor silently skip a rule check.
 
 - [ ] **Step 1: Write the failing tests** titled by scenario: Same locator twice
       rejected; Re-seeing an identifier; Discovery cannot want on the owner's
       behalf (`SET LOCAL ROLE discovery_worker`, insert `want` throws `42501`,
       insert `pending` succeeds); Completed work skipped. Also: as
-      `discovery_worker`, `UPDATE 個別資料 SET status = 'want'` throws `42501`.
+      `discovery_worker`, `UPDATE 個別資料 SET status = 'want'` throws `42501`;
+      Writing roles default to serializable (pgTAP over `pg_db_role_setting`);
+      the Task 4 assert functions are SECURITY DEFINER and, as
+      `discovery_worker`, inserting a 体現形 under a シリーズ of
+      another 出版社 still throws 23514. Conflicting concurrent writes: extend
+      `tests/tooling/test_concurrency.py` with the same race run at each role's
+      default (serializable), asserting one session fails with 40001 or 23514
+      and the final state is valid.
 - [ ] **Step 2–5:** run (FAIL), implement, run (PASS), commit
       `feat(schema): discovery bookkeeping and discovery_worker role`.
 
@@ -630,16 +644,16 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
 
 Every `#### Scenario:` maps to a test whose description starts with its title:
 
-| Capability                        | File                                                                    | Task |
-| --------------------------------- | ----------------------------------------------------------------------- | ---- |
-| tooling/repo-tasks (5)            | `tests/tooling/test_repo_tasks.py`                                      | 1    |
-| tooling/schema-tests (6)          | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql` | 3    |
-| catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                          | 4    |
-| catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                            | 5    |
-| catalog/contents (16)             | `supabase/tests/030_contents.test.sql`                                  | 6    |
-| catalog/credits (9)               | `supabase/tests/040_credits.test.sql`                                   | 7    |
-| catalog/store-layout (3)          | `supabase/tests/050_store_layout.test.sql`                              | 8    |
-| catalog/discovery-bookkeeping (4) | `supabase/tests/060_discovery.test.sql`                                 | 9    |
+| Capability                        | File                                                                                                                                                  | Task    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| tooling/repo-tasks (5)            | `tests/tooling/test_repo_tasks.py`                                                                                                                    | 1       |
+| tooling/schema-tests (8)          | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
+| catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                                                                                                        | 4       |
+| catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                                                                                                          | 5       |
+| catalog/contents (16)             | `supabase/tests/030_contents.test.sql`                                                                                                                | 6       |
+| catalog/credits (9)               | `supabase/tests/040_credits.test.sql`                                                                                                                 | 7       |
+| catalog/store-layout (3)          | `supabase/tests/050_store_layout.test.sql`                                                                                                            | 8       |
+| catalog/discovery-bookkeeping (4) | `supabase/tests/060_discovery.test.sql`                                                                                                               | 9       |
 
 At verify, a script greps every scenario title from the spec deltas and confirms
 each appears in a test description.
