@@ -1,0 +1,120 @@
+# Spec Delta
+
+## Purpose
+
+Classifies 著作 and 巻 using controlled vocabularies, recording provenance for
+both each vocabulary and each assignment. It covers audience (対象利用者) and
+genre or form (著作の形式) now, and leaves room for subject, theme, and
+content-advisory vocabularies later. It also records each 著作's serialization
+status (連載状況).
+
+## ADDED Requirements
+
+### Requirement: Vocabularies carry provenance
+
+Each vocabulary SHALL record:
+
+- its name;
+- its maintainer;
+- its authority level: standard, platform, or personal;
+- an optional source URL;
+- an optional version or retrieval date;
+- its role: 対象利用者, 著作の形式, or another role added later.
+
+#### Scenario: Missing authority level rejected
+
+- **WHEN** a vocabulary is inserted without an authority level
+- **THEN** the insert is rejected
+
+#### Scenario: Owner's vocabulary alongside a standard one
+
+- **WHEN** a personal vocabulary and a standard vocabulary both have the role
+  著作の形式
+- **THEN** both are accepted, and their terms are distinguishable by vocabulary
+
+### Requirement: Terms belong to one vocabulary
+
+Each term SHALL belong to exactly one vocabulary. Its label SHALL be unique
+within that vocabulary. A term MAY carry an external identifier, such as an NDL
+authority URI, and an optional definition.
+
+#### Scenario: Same label in two vocabularies
+
+- **WHEN** the label `百合` exists in the owner's vocabulary and in an imported
+  platform vocabulary
+- **THEN** both terms are accepted as distinct terms
+
+#### Scenario: Duplicate label in one vocabulary rejected
+
+- **WHEN** a second term labelled `百合` is added to the same vocabulary
+- **THEN** the insert is rejected
+
+### Requirement: Assignments carry provenance
+
+An assignment SHALL apply one term to exactly one 著作 or exactly one 巻. It
+SHALL record:
+
+- its source: `owner` or `import`;
+- for imports, the name of the source and the retrieval date;
+- the time it was made;
+- an optional note.
+
+The same term SHALL be assigned to the same target at most once per source.
+
+#### Scenario: Assignment to both a work and a volume rejected
+
+- **WHEN** an assignment names both a 著作 and a 巻
+- **THEN** the insert is rejected
+
+#### Scenario: Import without retrieval date rejected
+
+- **WHEN** an assignment with source `import` has no retrieval date
+- **THEN** the insert is rejected
+
+#### Scenario: Owner and import assign the same term
+
+- **WHEN** the owner and an import both assign one term to the same 著作
+- **THEN** both assignments exist, and each reports its own source
+
+### Requirement: Audience defaults from label
+
+A レーベル MAY carry default 対象利用者 terms. A 著作's effective 対象利用者
+SHALL be the terms assigned to it directly, if it has any. Otherwise it SHALL be
+the defaults of the レーベル of its 体現形. Label defaults SHALL be derived when
+queried, not stored as assignments. Each effective term SHALL report whether it
+is direct or inherited from a レーベル.
+
+#### Scenario: Work inherits label audience
+
+- **WHEN** a 著作 has no direct 対象利用者 assignment, and its 体現形 are under
+  a レーベル defaulting to 女性
+- **THEN** the 著作's effective 対象利用者 is 女性, reported as inherited from
+  that レーベル
+
+#### Scenario: Direct assignment overrides label
+
+- **WHEN** that 著作 is directly assigned 青年
+- **THEN** its effective 対象利用者 is 青年 only
+
+### Requirement: Filter purchase list by classification, publisher, and label
+
+The schema SHALL support querying the purchase list, filtered in turn by:
+
+1. an effective term of any role;
+2. 出版社;
+3. レーベル.
+
+#### Scenario: Yuri, one publisher
+
+- **WHEN** wanted 個別資料 are filtered by 著作の形式 `百合` and 出版社 一迅社
+- **THEN** only wanted copies of 百合 著作 under 一迅社 レーベル are returned
+
+### Requirement: Serialization status
+
+Each 著作 SHALL have a 連載状況 of 連載中, 完結, 打ち切り, or 休載. The default
+SHALL be 連載中.
+
+#### Scenario: Invalid status rejected
+
+- **WHEN** a 著作 is stored with any other 連載状況 value
+- **THEN** the write is rejected
