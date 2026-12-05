@@ -71,11 +71,15 @@ records the choices made in the design conversation.
 | Option                                                             | Trade-off                                                                                               | Outcome    |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ---------- |
 | Keep a hand-written `manga.sql` as the source                      | Simplest today. The first change after real data is loaded would need a migration system mid-trip-prep. | Rejected   |
-| **Supabase CLI layout**: `supabase/migrations/`, `supabase/tests/` | `supabase db push --db-url` applies and records migrations on euterpe; `supabase test db` runs pgTAP.   | **Chosen** |
+| **Supabase CLI layout**: `supabase/migrations/`, `supabase/tests/` | `supabase db push --remote=<url>` applies and records migrations on euterpe; pgTAP runs through `psql`. | **Chosen** |
 | dbmate or sqitch, with pg_prove in Docker                          | Neutral, but a second tool that duplicates what the Supabase CLI does.                                  | Rejected   |
 
-Only the CLI's migration and test commands are used, not its local stack
-(`supabase start`).
+Only the CLI's `db push` is used, not its local stack (`supabase start`) or
+`supabase test db`. Checked 2026-12-05: CLI 3.5.0 targets a database URL with
+`--remote=<url>` (there is no `--db-url`); `supabase/postgres:17.12.0.006` has
+`psql` and `pg_dump` but no `pg_prove` or Perl. pgTAP 1.3.3's `finish(true)`
+raises when any assertion fails, so `psql -v ON_ERROR_STOP=1` exits non-zero
+(exit 3 in the check).
 
 `manga.sql` stays at the repository root as a **generated snapshot**:
 `pg_dump --schema-only` of a database with every migration applied, with a
@@ -127,8 +131,8 @@ classification assignments (→ 著作 or 巻).
 
 ```
 supabase/
-  config.toml                         # minimal; only what db push / test db need
-  migrations/<timestamp>_baseline.sql # the whole schema of this change
+  config.toml                         # minimal; only what db push needs
+  migrations/<timestamp>_<capability>.sql # one file per capability (plan.md)
   tests/*.test.sql                    # pgTAP, one file per capability
 manga.sql                             # generated snapshot (ADR-005)
 scripts/seed/terms.toml               # owner's personal vocabulary terms (loaded by the loader)
@@ -180,17 +184,20 @@ same list.
 
 ### Collection hierarchy (spec `catalog/collection-model`)
 
-| Table         | Key columns and constraints                                                                                                                                                                                                                                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 著作          | title, ヨミ (katakana CHECK), 連載状況 (enum, default 連載中), notes.                                                                                                                                                                                                                                                                           |
-| 表現形        | `著作_id`, language, `is_original` (partial unique index: at most one original per 著作), title and ヨミ in that language (the licensed title for an English 表現形).                                                                                                                                                                           |
-| `edition_run` | (`表現形_id`, `edition_type`) primary key, 既刊 (nullable integer). One row per run: the regular tankōbon, the 文庫版, and so on.                                                                                                                                                                                                               |
-| 巻            | `表現形_id`, `edition_type` (composite FK → `edition_run`), 巻次 (`text COLLATE natural_sort`), unique (表現形_id, edition_type, 巻次).                                                                                                                                                                                                         |
-| 体現形        | `巻_id`, キャリア種別 (enum: 冊子, オンライン資料), `isbn` (unique; regex plus a check-digit function), 出版者, 頒布者 (as printed), `シリーズ_id`, シリーズ内番号 (as printed), `結合商標_id`, 成年コミック (boolean). Covers are rows in 書影 (renamed `release_covers`: variant covers, Storage path) with a main-cover reference on 体現形. |
-| 個別資料      | `体現形_id` or `doujinshi_id` (exactly one), status (enum), `read_status`, acquisition fields carried from `items`.                                                                                                                                                                                                                             |
-| 出版社        | as today, renamed.                                                                                                                                                                                                                                                                                                                              |
-| シリーズ      | `出版社_id`, name (spine text, as printed), ヨミ, notes. Unique (出版社_id, name).                                                                                                                                                                                                                                                              |
-| 結合商標      | `シリーズ_id`, Storage path, mime type, description, display order. Unique (シリーズ_id, id) so that 体現形 can carry a composite FK (シリーズ_id, 結合商標_id), which rejects another シリーズ's 結合商標 without a trigger.                                                                                                                   |
+| Table                    | Key columns and constraints                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 著作                     | title, ヨミ (katakana CHECK), 連載状況 (enum, default 連載中), notes.                                                                                                                                                                                                                                        |
+| 表現形                   | `著作_id`, language, `is_original` (partial unique index: at most one original per 著作), title and ヨミ in that language (the licensed title for an English 表現形).                                                                                                                                        |
+| `edition_run`            | (`表現形_id`, `edition_type`) primary key, 既刊 (nullable integer). One row per run: the regular tankōbon, the 文庫版, and so on.                                                                                                                                                                            |
+| 巻                       | `表現形_id`, `edition_type` (composite FK → `edition_run`), 巻次 (`text COLLATE natural_sort`), unique (表現形_id, edition_type, 巻次).                                                                                                                                                                      |
+| 体現形                   | `巻_id`, キャリア種別 (enum: 冊子, オンライン資料), `isbn` (unique; regex plus a check-digit function), 出版者, 頒布者 (as printed), `出版社_id` (NOT NULL), 成年コミック (boolean). Covers are rows in 書影 (renamed `release_covers`: variant covers, Storage path) with a main-cover reference on 体現形. |
+| 個別資料                 | `体現形_id` or `doujinshi_id` (exactly one), status (enum), `read_status`, acquisition fields carried from `items`.                                                                                                                                                                                          |
+| 出版社                   | as today, renamed.                                                                                                                                                                                                                                                                                           |
+| シリーズ                 | `出版社_id`, name (spine text, as printed), ヨミ, notes. Unique (出版社_id, name).                                                                                                                                                                                                                           |
+| 結合商標                 | `シリーズ_id` or `出版社_id` (exactly one), Storage path, mime type, description, display order.                                                                                                                                                                                                             |
+| `体現形_シリーズ`        | `体現形_id` (primary key), `シリーズ_id`, シリーズ内番号 (as printed). A row means a シリーズ is printed; no row means none is.                                                                                                                                                                              |
+| `体現形_シリーズ_review` | `体現形_id` (primary key): the owner doesn't yet know whether a シリーズ is printed.                                                                                                                                                                                                                         |
+| `体現形_結合商標`        | `体現形_id` (primary key), `結合商標_id`: the mark this 体現形 bears, when recorded.                                                                                                                                                                                                                         |
 
 - `natural_sort` is
   `CREATE COLLATION natural_sort (provider = icu, locale = 'und-u-kn')`.
@@ -200,8 +207,31 @@ same list.
   ja and en 表現形.
 - 紙単行本 and 電子単行本 are views over 体現形 joined to 巻, 表現形, 著作 and
   シリーズ, filtered on キャリア種別.
-- A view gives each 体現形 its effective 結合商標: its own, or else its
-  シリーズ's first by display order.
+- A view `体現形_effective_結合商標` gives each 体現形 its mark: the recorded
+  one; else its シリーズ's first by display order; else, with no シリーズ, its
+  出版社's first.
+- **What 体現形.出版社_id means.** The house the volume's シリーズ belongs to
+  now (or, with no シリーズ, the house that publishes it now), not the one
+  printed at the time; 出版者 keeps the printed name. A label that survived a
+  merger (MFコミックス) is then one row, with its marks and defaults together.
+  Re-filing labels by historical company is left to the deferred publisher work
+  (ADR-001 §8's "filing parent").
+- **No nulls for missing relationships** (ADR-006). A 体現形's シリーズ and its
+  recorded mark live in side tables rather than nullable columns. Cross-table
+  rules are enforced by triggers, chosen over composite foreign keys so that no
+  table repeats 出版社:
+  - `体現形_シリーズ`: the シリーズ's 出版社 equals the 体現形's, and the
+    体現形 has no `体現形_シリーズ_review` row.
+  - `体現形_シリーズ_review`: the 体現形 has no `体現形_シリーズ` row.
+  - `体現形_結合商標`: the mark belongs to the 体現形's シリーズ, or, with no
+    シリーズ, to its 出版社.
+  - Updates to `体現形.出版社_id` or `シリーズ.出版社_id` re-check the above.
+  - Deleting a `体現形_シリーズ` row is rejected while the 体現形 records a mark
+    of that シリーズ in `体現形_結合商標`.
+- **Deleting a side-table row states a fact** ("no シリーズ is printed"), so
+  changing a 体現形's シリーズ is an UPDATE of its `体現形_シリーズ` row, never
+  a delete followed by an insert. Clients that must do both do them in one
+  transaction.
 - ISBN lookup is a view or SQL function exposed through PostgREST that returns,
   for an ISBN, the 体現形 with its 巻次, シリーズ, 出版社, 個別資料 statuses,
   and the duplicate-content result from the contents section.
@@ -247,14 +277,23 @@ notes.
 - Kind is decided by which columns are set, enforced by one CHECK:
   - chapter range: both chapter numbers, no contents type, first ≤ last;
   - whole work: `著作_id`, no chapter numbers, no contents type;
-  - extra: contents type, no chapter numbers, `著作_id` optional.
-- For a chapter range, a missing `著作_id` defaults to the 巻's own 著作. This
-  needs a `BEFORE INSERT` trigger, the one trigger in this section, because a
-  column default cannot read another table.
-- A generated column `chapter_range numrange` holds `[first, floor(last) + 1)`
-  for aggregation. Half-open ranges make 1–9 and 10–18 meet with no gap. A range
-  ending at 9.5 therefore covers 9.7 too, which is acceptable: real interstitial
-  pieces are entered as extras.
+  - extra: contents type, no chapter numbers, a title (optional only for
+    apparatus).
+- For a chapter range or an extra, a missing `著作_id` defaults to the 巻's
+  own 著作. This needs a `BEFORE INSERT` trigger, because a column default
+  cannot read another table. The same trigger rejects a unique-content extra
+  with no title, since whether a type is apparatus lives on 統制語.
+- Chapter numbers are whole numbers (owner decision, 2026-12-05). Decimal
+  chapters (`9.5`, `10.10`) are extras titled with their number as printed;
+  serialization parts (`5.1`–`5.3`) are recorded as their whole chapter. The
+  columns are `numeric` with
+  `CHECK (first_chapter = trunc(first_chapter) AND last_chapter = trunc(last_chapter))`
+  rather than `integer`, because assigning `9.5` to an `integer` column rounds
+  it silently instead of failing. A generated `chapter_range int4range` holds
+  `[first, last]`, which Postgres stores as `[first, last + 1)`, so 1–9 and
+  10–18 merge in `range_agg`.
+- Extras are matched across editions and collections by (`著作_id`, title).
+  Extras printed under different titles match only after the owner retitles one.
 - Contents types are terms in a vocabulary whose role is contents type, carrying
   a `counts_as_content` flag (unique content versus apparatus). The FK must
   reach only terms of that role: `統制語` carries its vocabulary's role (copied
@@ -311,8 +350,9 @@ manual); the import source is 出典 (NCR2018 §43.5).
 ### Store layout (spec `catalog/store-layout`)
 
 `販売店_section`: `販売店_id`, floor label, name, display order, unique
-(販売店_id, name). `section_統制語` and `section_シリーズ` list what it shelves.
-A view matches wanted 著作 to sections through their effective terms or their
+(販売店_id, floor label, name). `section_統制語` and `section_シリーズ` list
+what it shelves. A view matches wanted 著作 to sections through their effective
+terms or their
 体現形's シリーズ.
 
 ### Discovery bookkeeping (spec `catalog/discovery-bookkeeping`)
@@ -341,37 +381,41 @@ pgTAP tests assert the `discovery_worker` grants and policy.
 
 ### Existing tables
 
-| Today                                                  | After this change                                                                                                          |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `series_titles`                                        | Kept as the 著作's variant titles, re-pointed to 著作. The deferred `series_scanlations` keeps its FK to it.               |
-| `volume_titles`                                        | Kept, re-pointed to 巻.                                                                                                    |
-| `series_publisher`                                     | Dropped. A 表現形's publisher is the 出版社 of its 体現形's シリーズ; its series URL becomes a `discovery_source` locator. |
-| `release_covers`                                       | Renamed 書影, re-pointed to 体現形; Storage paths.                                                                         |
-| `physical_release_details`, `digital_release_details`  | Re-pointed to 体現形.                                                                                                      |
-| `physical_item_details`, `digital_item_details`        | Re-pointed to 個別資料.                                                                                                    |
-| `volume_creator`, `volume_story`                       | Dropped (credits and contents replace them).                                                                               |
-| `magazine_details`, `stories`, `story_*`, doujinshi, … | Deferred domains: names unchanged, FKs re-pointed.                                                                         |
+| Today                                                  | After this change                                                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `series_titles`                                        | Kept as the 著作's variant titles, re-pointed to 著作. The deferred `series_scanlations` keeps its FK to it. |
+| `volume_titles`                                        | Kept, re-pointed to 巻.                                                                                      |
+| `series_publisher`                                     | Dropped. Each 体現形 links its 出版社 directly; its series URL becomes a `discovery_source` locator.         |
+| `release_covers`                                       | Renamed 書影, re-pointed to 体現形; Storage paths.                                                           |
+| `physical_release_details`, `digital_release_details`  | Re-pointed to 体現形.                                                                                        |
+| `physical_item_details`, `digital_item_details`        | Re-pointed to 個別資料.                                                                                      |
+| `volume_creator`, `volume_story`                       | Dropped (credits and contents replace them).                                                                 |
+| `magazine_details`, `stories`, `story_*`, doujinshi, … | Deferred domains: names unchanged, FKs re-pointed.                                                           |
 
 ### Airtable column mapping
 
 The loader is the next change; this is what the schema must hold.
 
-| Airtable                                                               | Destination                                                                                                                                                   |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 作品: 原題, 完結, 日本版既刊, 英語版既刊, licensed title, last checked | 著作 title; 連載状況 (完結 → 完結); 既刊 on the regular run of the ja and en 表現形; en 表現形 title; `discovery_source.last_checked_at`                      |
-| 作品: JP series page, US series page                                   | `discovery_source` locators on the ja and en 表現形                                                                                                           |
-| 作品: Baka Updates, Notes                                              | 著作 external link column; notes                                                                                                                              |
-| 作品: scanlation fields                                                | deferred scanlations domain, unchanged                                                                                                                        |
-| 紙単行本 / 電子単行本 / 書籍                                           | 巻 + 体現形 (キャリア種別 冊子 or オンライン資料) + 個別資料; ISBN recovered from Amazon and publisher URLs; 発行元表記 → 出版者; status and read? → 個別資料 |
-| 紙単行本 著者, 電子単行本 漫画家/mangaka, 書籍 作家                    | `unknown`-role credits on the 著作 (書籍 作家 → 著者)                                                                                                         |
-| 書籍 挿絵画家                                                          | 挿絵者 credit on the 表現形                                                                                                                                   |
-| 電子単行本 last chapter                                                | contents entries; decimals become `unclassified` extras (issue #4)                                                                                            |
-| 書影, cover                                                            | Storage, a 書影 row per image                                                                                                                                 |
-| レーベル: spine text, レーベルロゴ, 出版社, web home, Notes            | シリーズ name, 結合商標 rows, `出版社_id`, link, notes (plus associated magazine)                                                                             |
-| レーベル: imprint name; formula, count and rollup fields               | dropped                                                                                                                                                       |
-| 著者: 名前, ヨミ, romaji name, links                                   | 個人                                                                                                                                                          |
-| 出版社, 販売店, 購入                                                   | renamed tables, columns as today                                                                                                                              |
-| 雑誌, 号, 掲載, 同人誌, サークル                                       | deferred domains, unchanged                                                                                                                                   |
+| Airtable                                                                                                                 | Destination                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 作品: 原題, 完結, 日本版既刊, 英語版既刊, licensed title, last checked                                                   | 著作 title; 連載状況 (完結 → 完結); 既刊 on the regular run of the ja and en 表現形; en 表現形 title; `discovery_source.last_checked_at`                                                                   |
+| 作品: JP series page, US series page                                                                                     | `discovery_source` locators on the ja and en 表現形                                                                                                                                                        |
+| 作品: Baka Updates, Notes                                                                                                | 著作 external link column; notes                                                                                                                                                                           |
+| 作品: scanlation fields                                                                                                  | deferred scanlations domain, unchanged                                                                                                                                                                     |
+| 紙単行本 / 電子単行本 / 書籍                                                                                             | 巻 + 体現形 (キャリア種別 冊子 or オンライン資料) + 個別資料; ISBN recovered from Amazon and publisher URLs; 発行元表記 → 出版者; status and read? → 個別資料                                              |
+| 紙単行本 著者, 電子単行本 漫画家/mangaka, 書籍 作家                                                                      | `unknown`-role credits on the 著作 (書籍 作家 → 著者)                                                                                                                                                      |
+| 書籍 挿絵画家                                                                                                            | 挿絵者 credit on the 表現形                                                                                                                                                                                |
+| 電子単行本 last chapter                                                                                                  | contents entries; decimals become `unclassified` extras (issue #4)                                                                                                                                         |
+| 書影, cover                                                                                                              | Storage, a 書影 row per image                                                                                                                                                                              |
+| レーベル: spine text, レーベルロゴ, 出版社, web home, Notes                                                              | シリーズ name, 結合商標 rows, `出版社_id`, link, notes (plus associated magazine)                                                                                                                          |
+| レーベル rows whose spine text is only a publisher name (`講談社`, `KADOKAWA`, `角川書店`)                               | no シリーズ: their volumes get no `体現形_シリーズ` row, and their images become 結合商標 of that 出版社                                                                                                   |
+| 紙単行本 / 電子単行本 / 書籍 出版社 link; volumes with no レーベル                                                       | `体現形.出版社_id`; volumes with a publisher but no レーベル get `体現形_シリーズ_review` rows; volumes with neither are listed in the loader's report and not loaded until the owner supplies a publisher |
+| 出版社 rows for houses Kadokawa absorbed (メディアファクトリー, アスキー・メディアワークス, エンターブレイン, 角川書店…) | their レーベル and volumes link to KADOKAWA; the old name stays in each 体現形's 出版者 as printed; the loader reports every remapped row                                                                  |
+| Chapter numbers with a decimal part (`9.5`, `10.10`)                                                                     | an extra titled with the number as printed, in the same 著作; parts of one chapter (`5.1`–`5.3`) collapse to chapter 5; the loader reports every converted row                                             |
+| レーベル: imprint name; formula, count and rollup fields                                                                 | dropped                                                                                                                                                                                                    |
+| 著者: 名前, ヨミ, romaji name, links                                                                                     | 個人                                                                                                                                                                                                       |
+| 出版社, 販売店, 購入                                                                                                     | renamed tables, columns as today                                                                                                                                                                           |
+| 雑誌, 号, 掲載, 同人誌, サークル                                                                                         | deferred domains, unchanged                                                                                                                                                                                |
 
 Lookup-only fields (`common name for series`, `series name`) and formula, count
 and rollup fields are dropped everywhere. Where 電子単行本 has two fields for
@@ -398,6 +442,10 @@ the fuller one and reports disagreements.
   (draft, Proposed): migrations are the source of truth; `manga.sql` is a
   generated snapshot checked by a test; ADR references in the schema are
   `COMMENT ON`, not `--` comments.
+- **[ADR-006](../../../docs/adrs/adr-006-normalization-and-nulls.md)** (draft,
+  Proposed, added after Gate 2): target 3NF/BCNF; a missing entity or
+  relationship is decomposed into its own table, never a null; optional
+  attributes and exactly-one links stay nullable until a post-trip rework.
 - **ADR-001** amendments as listed in the proposal, plus 結合商標 images in
   Storage.
 

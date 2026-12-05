@@ -79,6 +79,12 @@ Ordering 巻 by 巻次 SHALL compare digit runs numerically. Interstitial volume
 A 体現形's ISBN SHALL be stored only as a 13-digit ISBN-13 with a valid check
 digit. It SHALL be unique across all 体現形. A 体現形 MAY have no ISBN.
 
+The database SHALL normalize every ISBN written to a 体現形, and every ISBN used
+for lookup, whatever the entry path: full-width characters become their standard
+forms, hyphens and spaces are removed, and an ISBN-10 (including one whose check
+digit is `X`) becomes its ISBN-13. An ISBN-10 with an invalid check digit SHALL
+be rejected, not converted. How an ISBN was entered is not kept.
+
 #### Scenario: Invalid check digit rejected
 
 - **WHEN** a 体現形 is stored with ISBN `9784088820790` (bad check digit)
@@ -95,32 +101,110 @@ digit. It SHALL be unique across all 体現形. A 体現形 MAY have no ISBN.
 - **THEN** exactly one 体現形 is returned, with its 巻, 表現形, 著作, and
   any 個別資料 and their statuses
 
+#### Scenario: ISBN-10 stored as ISBN-13
+
+- **WHEN** a 体現形 is stored with ISBN `4-08-882079-7`
+- **THEN** its ISBN reads back as `9784088820798`
+
+#### Scenario: Typed lookup in any form
+
+- **WHEN** `9784088820798` is stored, and the collection is queried by
+  `978-4-08-882079-8`, by `4088820797`, or by the full-width
+  `９７８－４－０８－８８２０７９－８`
+- **THEN** each query returns that 体現形
+
+#### Scenario: Bad ISBN-10 check digit rejected
+
+- **WHEN** a 体現形 is stored with ISBN `4088820790`
+- **THEN** the write is rejected
+
+#### Scenario: Price barcode scanned by mistake
+
+- **WHEN** the collection is queried by a 13-digit code that starts with `192`
+  (the 書籍JAN price and classification barcode)
+- **THEN** no 体現形 is returned, and the result says the code is the price
+  barcode, not an ISBN
+
 ### Requirement: Publication statements as printed
 
-A 体現形 SHALL record 出版者 and 頒布者 as free text, transcribed as printed. It
-SHALL optionally link to a シリーズ. 出版者 and 頒布者 SHALL be independent of
-the シリーズ's 出版社.
+A 体現形 SHALL record 出版者 and 頒布者 as free text, transcribed as printed.
+Every 体現形 SHALL also link to exactly one 出版社: the house its シリーズ
+belongs to now, or, with no シリーズ, the house that publishes it now. That link
+is used for filtering. Where a house was absorbed by another (Media Factory or
+ASCII Media Works into KADOKAWA), the link names the absorbing house, and the
+printed history stays in 出版者. 出版者 and 頒布者 SHALL be independent of the
+link.
 
 #### Scenario: Brand company differs from label's publisher
 
-- **WHEN** a 体現形 under a KADOKAWA シリーズ records 出版者
+- **WHEN** a 体現形 linked to 出版社 KADOKAWA records 出版者
   `メディアファクトリー` and 頒布者 `KADOKAWA`
 - **THEN** both values are stored and returned unchanged
 
-### Requirement: シリーズ as printed, with marks
+#### Scenario: Label that outlived its publisher
+
+- **WHEN** MFコミックス belongs to 出版社 KADOKAWA, and one of its 体現形 was
+  printed before the merger with 出版者 `メディアファクトリー`
+- **THEN** that 体現形 is a member of KADOKAWA's MFコミックス, filtering the
+  purchase list by KADOKAWA returns it, and its 出版者 is returned as
+  `メディアファクトリー`
+
+#### Scenario: Volume without a 出版社 rejected
+
+- **WHEN** a 体現形 is inserted without a 出版社
+- **THEN** the insert is rejected
+
+### Requirement: シリーズ membership as printed
 
 A シリーズ is the publisher's series printed on the volume (NCR2018 §2.10
 シリーズ表示), known in the trade as a レーベル. A シリーズ SHALL record its
 name as printed on the spine, its reading, and its 出版社. User interfaces MAY
-label it レーベル. A 体現形 MAY record its number within the シリーズ, as
-printed (for example `N295-01`).
+label it レーベル.
 
-A シリーズ SHALL have zero or more marks (結合商標: the logo combined with the
-name, as printed), each an image with an optional description and a display
-order. A 体現形 MAY record which mark it bears, which SHALL belong to its
-own シリーズ. The schema SHALL expose each
-体現形's mark: the one it records, or else its シリーズ's first mark by display
-order.
+A 体現形 SHALL belong to at most one シリーズ, recorded as a separate membership
+fact, never as an empty value on the 体現形. The membership MAY record
+the 体現形's number within the シリーズ, as printed (for example `N295-01`).
+The シリーズ SHALL belong to the 体現形's own 出版社. A membership SHALL NOT be
+removed while the 体現形 records a mark of that シリーズ. A 体現形 with no
+membership has no シリーズ printed.
+
+Where the owner does not yet know whether a 体現形 has a シリーズ, it SHALL be
+recorded as awaiting review, also as a separate fact. A 体現形 SHALL NOT be both
+a member of a シリーズ and awaiting review.
+
+#### Scenario: Volume with no シリーズ in the publisher filter
+
+- **WHEN** a wanted 体現形 linked to 出版社 太田出版 has no シリーズ membership
+- **THEN** filtering the purchase list by 太田出版 returns it, and its
+  シリーズ is reported as none
+
+#### Scenario: シリーズ of another publisher rejected
+
+- **WHEN** a 体現形 linked to 出版社 一迅社 is made a member of a シリーズ
+  belonging to KADOKAWA
+- **THEN** the write is rejected
+
+#### Scenario: Membership removal stranding a mark rejected
+
+- **WHEN** a 体現形 records MFコミックス's older mark, and its MFコミックス
+  membership is deleted
+- **THEN** the delete is rejected
+
+#### Scenario: Unknown シリーズ awaits review
+
+- **WHEN** a 体現形 is recorded as awaiting シリーズ review
+- **THEN** it appears in the review queue, and adding a シリーズ membership for
+  it is rejected until the review record is removed
+
+### Requirement: Marks as printed
+
+A mark (結合商標: the logo combined with the name, as printed) SHALL belong to
+exactly one シリーズ or exactly one 出版社. Each mark is an image with an
+optional description and a display order. A 体現形 MAY record which mark it
+bears, as a separate fact; that mark SHALL belong to the 体現形's シリーズ, or,
+for a 体現形 with no シリーズ, to its 出版社. The schema SHALL expose each
+体現形's mark: the one it records; else its シリーズ's first mark by display
+order; else, with no シリーズ, its 出版社's first mark.
 
 #### Scenario: One シリーズ, two marks
 
@@ -133,6 +217,11 @@ order.
 
 - **WHEN** a 体現形 records a mark that belongs to a different シリーズ
 - **THEN** the write is rejected
+
+#### Scenario: Publisher mark on a volume with no シリーズ
+
+- **WHEN** 講談社 has a mark, and a 講談社 体現形 has no シリーズ
+- **THEN** that 体現形 shows 講談社's mark
 
 ### Requirement: Carrier type
 

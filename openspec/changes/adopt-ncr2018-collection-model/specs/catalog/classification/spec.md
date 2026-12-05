@@ -143,7 +143,8 @@ The schema SHALL support querying the purchase list, filtered in turn by:
 #### Scenario: Yuri, one publisher
 
 - **WHEN** wanted 個別資料 are filtered by 著作の形式 `百合` and 出版社 一迅社
-- **THEN** only wanted copies of 百合 著作 under 一迅社 シリーズ are returned
+- **THEN** only wanted copies of 百合 著作 whose 体現形 are linked
+  to 出版社 一迅社 are returned, whether or not they belong to a シリーズ
 
 ### Requirement: Serialization status
 

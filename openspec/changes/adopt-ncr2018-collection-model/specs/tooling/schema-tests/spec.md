@@ -49,6 +49,20 @@ from a fresh dump.
 - **THEN** the test command exits non-zero and reports that the snapshot is
   stale
 
+### Requirement: Deletes never cascade
+
+The schema SHALL NOT contain any `ON DELETE CASCADE`, `SET NULL` or
+`SET DEFAULT`. Every foreign key SHALL be declared explicitly
+`ON DELETE RESTRICT`; a foreign key with no `ON DELETE` clause (Postgres's
+default, `NO ACTION`) does not satisfy this. The test run SHALL check every
+foreign key in the schema.
+
+#### Scenario: Foreign key without RESTRICT fails the run
+
+- **WHEN** a migration declares a foreign key with `ON DELETE CASCADE`, or with
+  no `ON DELETE` clause
+- **THEN** the test command exits non-zero and names the constraint
+
 ### Requirement: Test isolation
 
 Each test file SHALL run inside a transaction that is rolled back. Test files

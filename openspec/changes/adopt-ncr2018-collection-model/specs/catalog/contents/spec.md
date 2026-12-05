@@ -20,10 +20,17 @@ unique within that 巻. An entry SHALL be exactly one of:
   greater than the last;
 - **a whole work:** a 著作 contained complete, such as a one-shot, a short
   story, or an anthology contribution;
-- **an extra:** a contents-type term, an optional title, and optionally the
-  著作 it belongs to (for example a 番外編 of another series).
+- **an extra:** a contents-type term, a title, and the 著作 it belongs to
+  (defaulting to the 巻's own 著作; for example a 番外編 of another series). The
+  title is as printed, or descriptive where nothing is printed. It MAY be
+  omitted only for apparatus.
 
-Chapter numbers SHALL allow decimals.
+Chapter numbers SHALL be whole numbers. A chapter numbered with a decimal
+(`9.5`, `10.10`) SHALL be recorded as an extra whose title is its number as
+printed, never as a range endpoint. A chapter published in parts for
+serialization (`5.1`, `5.2`, `5.3`, read together as chapter 5) SHALL be
+recorded as its whole-number chapter; the parts MAY be listed in the entry's
+notes. A volume that holds only some parts of a chapter lists that chapter.
 
 #### Scenario: Entry of more than one kind rejected
 
@@ -42,6 +49,23 @@ Chapter numbers SHALL allow decimals.
 - **WHEN** a one-shot 著作 appears as a whole-work entry in an author's
   短編集 and again at the end of a series 巻
 - **THEN** both entries reference the same 著作
+
+#### Scenario: Decimal range endpoint rejected
+
+- **WHEN** a chapter range is entered as 1–9.5
+- **THEN** the insert is rejected
+
+#### Scenario: Decimal chapter as a named extra
+
+- **WHEN** a 巻 contains chapters 1–9 and a chapter numbered `9.5`
+- **THEN** it has a chapter-range entry 1–9 and an extra titled `9.5` belonging
+  to the same 著作
+
+#### Scenario: Chapter published in parts
+
+- **WHEN** a collected 巻 contains parts 5.1, 5.2 and 5.3 of a web serial
+- **THEN** its chapter range includes chapter 5, and no extra is recorded for
+  the parts
 
 #### Scenario: Inverted range rejected
 
@@ -69,9 +93,11 @@ language, drawing on owned 個別資料 across all editions. Coverage SHALL incl
 - whole works owned, through any collection or volume containing them;
 - the unique-content extras owned.
 
-A chapter range covers every chapter numbered from its first up to and including
-the integer part of its last, decimal-numbered chapters included, so ranges 1–9
-and 10–18 together cover 1–18 with no gap between them.
+A chapter range covers every whole-number chapter from its first to its last,
+inclusive, so ranges 1–9 and 10–18 together cover 1–18 with no gap between them.
+Extras are matched across editions and collections by their 著作 and title: two
+extras with the same 著作 and title are the same content. Extras printed under
+different titles are matched only once the owner gives them the same title.
 
 It SHALL also expose gaps:
 
@@ -91,6 +117,12 @@ It SHALL also expose gaps:
 - **WHEN** the regular 巻 2 contains a 描き下ろし extra that the 新装版 does
   not, and the owner owns only the 新装版
 - **THEN** that extra is reported as a gap
+
+#### Scenario: Edition-only decimal chapter is a gap
+
+- **WHEN** the singles contain chapters 1–9, the 完全版 contains chapters 1–9
+  and an extra titled `9.5`, and the owner owns only the singles
+- **THEN** extra `9.5` is reported as a gap, and chapters 1–9 are not
 
 #### Scenario: Languages are separate
 

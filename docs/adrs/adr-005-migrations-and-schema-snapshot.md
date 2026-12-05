@@ -18,8 +18,10 @@ ADR references in the schema were written as `--` comments (CLAUDE.md), which
 ## Decision
 
 1. The source of truth is `supabase/migrations/*.sql`, applied with
-   `supabase db push --db-url`. pgTAP tests live in `supabase/tests/` and run
-   against `supabase/postgres`, the image euterpe runs.
+   `supabase db push --remote=<database URL>` (Supabase CLI 3.5.0, checked
+   2026-12-05). pgTAP tests live in `supabase/tests/` and run through `psql`
+   against `supabase/postgres`, the image euterpe runs; pgTAP's `finish(true)`
+   makes a failed assertion fail the run.
 2. `manga.sql` at the repository root is a generated snapshot:
    `pg_dump --schema-only` of a database with every migration applied, with a
    "generated, do not edit" header. A mise task regenerates it, and the test
