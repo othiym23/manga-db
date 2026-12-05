@@ -7,10 +7,11 @@ both rather than restating them.
 
 ## Index
 
-| ADR                                     | Title                                                          | Status                 |
-| --------------------------------------- | -------------------------------------------------------------- | ---------------------- |
-| [001](adr-001-manga-database-schema.md) | Manga database schema design (§1–§20)                          | Accepted (in progress) |
-| [002](adr-002-development-workflow.md)  | Development workflow: OpenSpec, superpowers, ADRs, domain docs | Accepted               |
+| ADR                                         | Title                                                          | Status                 |
+| ------------------------------------------- | -------------------------------------------------------------- | ---------------------- |
+| [001](adr-001-manga-database-schema.md)     | Manga database schema design (§1–§20)                          | Accepted (in progress) |
+| [002](adr-002-development-workflow.md)      | Development workflow: OpenSpec, superpowers, ADRs, domain docs | Accepted               |
+| [003](adr-003-manga-megami-architecture.md) | 漫画女神 architecture and trip-first roadmap                   | Proposed               |
 
 ## Conventions
 

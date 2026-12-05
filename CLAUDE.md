@@ -4,11 +4,13 @@ Last verified: 2026-12-01
 
 ## Project overview
 
-A manga collection management database being migrated from Airtable to
-self-hosted Supabase (PostgreSQL). The owner collects Japanese manga (mostly
-yuri, josei, and seinen), digital manga, light novels, magazine issues, and
-doujinshi. It holds about 100 followed series, 1,500 physical volumes, 1,000
-digital volumes, 40 books, and a few hundred magazine issues.
+**漫画女神** is a manga collection management app. Its database is being
+migrated from Airtable to self-hosted Supabase (PostgreSQL) on euterpe.
+Architecture and the trip-first roadmap are in ADR-003. The owner collects
+Japanese manga (mostly yuri, josei, and seinen), digital manga, light novels,
+magazine issues, and doujinshi. It holds about 100 followed series, 1,500
+physical volumes, 1,000 digital volumes, 40 books, and a few hundred magazine
+issues.
 
 ### Goals
 
