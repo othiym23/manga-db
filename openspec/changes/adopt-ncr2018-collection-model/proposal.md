@@ -36,7 +36,7 @@ Two forces shape the structure:
 - **BREAKING:** other tables in the purchase-list path take glossary names:
   `publishers` becomes 出版社, `imprints` becomes シリーズ (NCR2018 §2.10; shown
   as 「レーベル」 in the UI), `creators` becomes 個人, `release_covers`
-  becomes 書影, `stores` becomes 販売店, and `purchases` becomes 購入. Columns
+  becomes 書影, `stores` becomes 小売店, and `purchases` becomes 購入. Columns
   are renamed where a glossary row with a source exists or is added by this
   change. Any other column keeps its English name.
 - 体現形 gains NCR2018 elements:
@@ -116,7 +116,7 @@ Two forces shape the structure:
 - **Separately issued bonuses** (特典 such as 小冊子 and leaflets) are their own
   体現形, linked to the 体現形 they accompany as 付録 (NCR2018 appendix
   C.1.1.4). This replaces the Airtable convention of numbering them x.y.
-- **Store layout.** A 販売店 has floors or sections. Each section lists the tags
+- **Store layout.** A 小売店 has floors or sections. Each section lists the tags
   and シリーズ it shelves, so the app can answer "what on my list is on this
   floor".
 - **Discovery bookkeeping.** This records the sources checked for each 著作,
@@ -145,7 +145,7 @@ Two forces shape the structure:
 - `catalog/classification`: vocabularies, terms and assignments, each with
   provenance; the 対象利用者 and 著作の形式 roles; シリーズ defaults; and
   連載状況.
-- `catalog/store-layout`: 販売店 sections and what each shelves.
+- `catalog/store-layout`: 小売店 sections and what each shelves.
 - `catalog/discovery-bookkeeping`: discovery sources, check timestamps, seen
   identifiers, and `pending` candidates.
 - `tooling/schema-tests`: the pgTAP harness and how it runs.
@@ -184,7 +184,7 @@ which is a task, not a guess.
 | 個人                                                     | table (people)                                     | N        | NCR2018 §0.3.1 e                                                               |
 | 著者                                                     | role term                                          | R        | NCR2018 appendix C.2; JPRO                                                     |
 | 書影                                                     | table                                              | R        | JPO-ONIX                                                                       |
-| 販売店                                                   | table                                              | N        | to research (手引き uses 小売店)                                               |
+| 小売店                                                   | table                                              | N        | 手引き2025 pp.25, 46 (小売店 appears in no source)                             |
 | 購入                                                     | table                                              | N        | to research                                                                    |
 | 紙単行本, 電子単行本                                     | views                                              | N        | trade usage; owner's vocabulary                                                |
 | 既刊, 所持                                               | column, derived column                             | N        | trade usage                                                                    |

@@ -30,8 +30,8 @@ with `design.md` for the how. Read both before any task.
 - Identifiers: glossary names where a sourced row exists, otherwise English
   snake_case (ADR-004). Chosen names: 著作, 表現形, `edition_run`, 巻, 体現形,
   個別資料, 出版社, シリーズ, 結合商標, 書影, 個人, 関連, 関連指示子,
-  `vocabulary`, 統制語, 付与, `シリーズ_統制語`, 内容細目, 販売店,
-  `販売店_section`, `section_統制語`, `section_シリーズ`, `discovery_source`,
+  `vocabulary`, 統制語, 付与, `シリーズ_統制語`, 内容細目, 小売店,
+  `小売店_section`, `section_統制語`, `section_シリーズ`, `discovery_source`,
   `seen_identifier`, 出典.
 - Primary keys are `id`; foreign keys are `<table>_id` (for example `著作_id`).
 - Every FK is `ON DELETE RESTRICT`; every FK column is indexed.
@@ -530,8 +530,8 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
 
 **Interfaces:**
 
-- Produces table 販売店 (renamed `stores`, columns as today), `販売店_section`
-  (`販売店_id`, `floor_label`, `name`, `display_order`; unique (`販売店_id`,
+- Produces table 小売店 (renamed `stores`, columns as today), `小売店_section`
+  (`小売店_id`, `floor_label`, `name`, `display_order`; unique (`小売店_id`,
   `floor_label`, `name`) as the spec says), `section_統制語`,
   `section_シリーズ`; view `section_purchase_list` (`section_id` ×
   `purchase_list` rows matched by effective 統制語 or 体現形 シリーズ).
@@ -615,14 +615,14 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
 
 **Interfaces:**
 
-- Consumes: 出版社 and 販売店 columns from Tasks 4 and 8.
+- Consumes: 出版社 and 小売店 columns from Tasks 4 and 8.
 
 - [ ] **Step 1: Write failing tests** for each script's pure transform function
       (Airtable record dict → row dict), asserting the new table and column
       names and that no `.env` access happens at import time.
 - [ ] **Step 2–5:** run (FAIL), update the scripts' SQL and transforms, run
       (PASS) plus `mise run check`, commit
-      `fix(scripts): target 出版社 and 販売店`.
+      `fix(scripts): target 出版社 and 小売店`.
 
 ---
 

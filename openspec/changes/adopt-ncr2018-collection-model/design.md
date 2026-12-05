@@ -349,8 +349,8 @@ manual); the import source is 出典 (NCR2018 §43.5).
 
 ### Store layout (spec `catalog/store-layout`)
 
-`販売店_section`: `販売店_id`, floor label, name, display order, unique
-(販売店_id, floor label, name). `section_統制語` and `section_シリーズ` list
+`小売店_section`: `小売店_id`, floor label, name, display order, unique
+(小売店_id, floor label, name). `section_統制語` and `section_シリーズ` list
 what it shelves. A view matches wanted 著作 to sections through their effective
 terms or their
 体現形's シリーズ.
@@ -414,7 +414,7 @@ The loader is the next change; this is what the schema must hold.
 | Chapter numbers with a decimal part (`9.5`, `10.10`)                                                                     | an extra titled with the number as printed, in the same 著作; parts of one chapter (`5.1`–`5.3`) collapse to chapter 5; the loader reports every converted row                                             |
 | レーベル: imprint name; formula, count and rollup fields                                                                 | dropped                                                                                                                                                                                                    |
 | 著者: 名前, ヨミ, romaji name, links                                                                                     | 個人                                                                                                                                                                                                       |
-| 出版社, 販売店, 購入                                                                                                     | renamed tables, columns as today                                                                                                                                                                           |
+| 出版社, 小売店, 購入                                                                                                     | renamed tables, columns as today                                                                                                                                                                           |
 | 雑誌, 号, 掲載, 同人誌, サークル                                                                                         | deferred domains, unchanged                                                                                                                                                                                |
 
 Lookup-only fields (`common name for series`, `series name`) and formula, count

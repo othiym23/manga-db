@@ -23,11 +23,14 @@ project to learn the industry, wants standard terms and nothing invented
 ## Decision
 
 1. For the taxonomy of published materials (levels, carriers, roles,
-   relationships), use NCR2018's term. Its Group 1 entities give the hierarchy
-   著作 → 表現形 → 巻 → 体現形 → 個別資料 (§0.3.1); its role designators come
-   from appendix C.2 and its relationship designators from appendix C.1.
+   relationships), use NCR2018's term. Its Group 1 entities
+   are 著作, 表現形, 体現形 and 個別資料 (§0.3.1 a–d). This project
+   adds 巻 between 表現形 and 体現形 for a numbered volume, from
+   NCR2018's 巻次 and 複数巻単行資料 (付録D) and DC-NDL's volume (2-9); NCR2018
+   has no 巻 entity; its role designators come from appendix C.2 and its
+   relationship designators from appendix C.1.
 2. Use a trade term (JPRO, JPO-ONIX, Cコード) only where NCR2018 has none, for
-   example 出版社 or 販売店.
+   example 出版社 or 小売店.
 3. Never invent a term. An identifier stays English (snake_case) until
    `docs/domain/glossary.md` has a row for it with a source.
 4. User-interface labels may use the familiar trade term where it differs from

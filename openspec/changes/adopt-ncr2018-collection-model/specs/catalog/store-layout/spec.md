@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Records how a physical 販売店 organizes its stock by floor or section. The app
+Records how a physical 小売店 organizes its stock by floor or section. The app
 can then show which wanted volumes are likely shelved where the owner is
 standing.
 
@@ -10,14 +10,14 @@ standing.
 
 ### Requirement: Store sections
 
-A 販売店 SHALL have zero or more sections. Each section SHALL have a floor label
+A 小売店 SHALL have zero or more sections. Each section SHALL have a floor label
 (for example `8F`), a name, and a display order. A section's floor label and
-name SHALL be unique within its 販売店.
+name SHALL be unique within its 小売店.
 
 #### Scenario: Duplicate section rejected
 
 - **WHEN** a second section with the same floor label and name is added to the
-  same 販売店
+  same 小売店
 - **THEN** the insert is rejected
 
 ### Requirement: What a section shelves

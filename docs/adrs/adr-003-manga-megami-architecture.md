@@ -87,7 +87,7 @@ Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
 5. The PWA.
 
 Deferred until after the trip: 電子単行本, 書籍, 同人誌, サークル, 雑誌, 号,
-掲載, and 購入/販売店 history.
+掲載, and 購入/小売店 history.
 
 After the trip, a contents-enrichment change will populate the per-巻 contents
 lists automatically. Entering them by hand is prohibitively laborious (owner,
