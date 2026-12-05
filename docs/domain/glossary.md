@@ -39,6 +39,17 @@ Before a Japanese identifier appears in `manga.sql`, its row here must have
   (2026-04-01).
 - **国税庁:**
   [軽減税率制度](https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/index.htm).
+- **NCR2018解説:**
+  国立情報学研究所, 『日本目録規則2018年版』準拠後のNACSIS-CAT 解説編
+  (2024-09),
+  [PDF](https://contents.nii.ac.jp/sites/default/files/hrd/2024-09/ncr2018_02.pdf).
+- **NDL図解:**
+  国立国会図書館, 図解 よくわかるNCR2018 (2024年度版),
+  [PDF](https://www.ndl.go.jp/file/data/ncr/zukai_ncr2018.pdf).
+- **東京マガジンバンク:**
+  都立多摩図書館, 東京マガジンバンク「知っていると便利」1 テーマ別雑誌リスト (2025.3),
+  [PDF](https://www.library.metro.tokyo.lg.jp/search/uploads/tama_benri_1_2025.pdf)
+  (library guide; secondary for classification).
 
 ## Identifiers and codes (see `identifiers.md`)
 
@@ -101,3 +112,41 @@ Before a Japanese identifier appears in `manga.sql`, its row here must have
 > **Open question (goal 1):** JPRO labels these fields 著者名 / 著者名ヨミ, and
 > NDL uses 読み. No primary source found uses 名前 / 名前カナ. Decide in the
 > Japanese-identifiers change whether to adopt the JPRO labels.
+
+## Collection model and catalogue terms
+
+Rows for the four-level model (著作/表現形/体現形/個別資料, 商品, 配本回数) and
+for Airtable terms. Drafted 2026-12-04. Non-standard Airtable names are not rows
+here; see the research notes. Terms with `none` in Source had no primary source
+in the documents checked.
+
+| 用語           | 読み                       | Gloss                           | Definition                                                                                                                                                                         | Source                                          | Schema | Status     |
+| -------------- | -------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------ | ---------- |
+| 著作           | チョサク                   | work                            | NCR2018 entity for an abstract creation, realised by 表現形. A series spanning volumes is a 著作 in this sense (inferred, not stated in the source).                               | NCR2018解説; NDL図解                            |        | unverified |
+| 表現形         | ヒョウゲンケイ             | expression                      | NCR2018 entity: a 著作 as realised in one language or form, shared by several 体現形.                                                                                              | NCR2018解説                                     |        | unverified |
+| 体現形         | タイゲンケイ               | manifestation                   | NCR2018 entity: one published form, grouping the same 個別資料 as a single publication. Corresponds to one ISBN release (inferred).                                                | NCR2018解説                                     |        | unverified |
+| 個別資料       | コベツシリョウ             | item (physical copy)            | NCR2018 entity: a physical individual copy, the unit held in 所蔵. DC-NDL calls this level 個体情報 (`dcndl:Item`). Digital copies are not addressed in the source.                | NCR2018解説; DC-NDL 3-1                         |        | unverified |
+| 商品           | ショウヒン                 | product (release)               | JPO-ONIX registration unit with its own ProductForm, price and dates. One ISBN per 商品. E-books are registered with JPRO as well.                                                 | JPO-ONIX (Product, 1. ISBN); 手引き2025         |        | unverified |
+| 配本回数       | ハイホンカイスウ           | publication order               | Sequence number of a volume's release within a publisher collection (for example 上巻 as the 2nd 配本). ONIX CollectionSequenceType 03.                                            | JPO-ONIX P.5 Collection, 21                     |        | unverified |
+| 版             | ハン                       | edition                         | A revised issue with substantive content changes. It needs a new 書名記号 and 版 marking on the title (増補版, 第2版, 改訂版, 特別版 …). DC-NDL uses 版 for the edition statement. | 手引き2025 第3章 ④-1 ア; DC-NDL (edition)       |        | unverified |
+| 刷             | サツ                       | impression (printing)           | A reprint of the same 版. It does not change the ISBN.                                                                                                                             | 手引き2025 第3章 ④-2 イ                         |        | unverified |
+| 通常版         | ツウジョウバン             | regular edition                 | The standard edition, as distinct from 点字版 or audiobook versions. The 手引き treats a change of 発行形態 or medium as a new ISBN.                                               | 手引き2025 第3章 ④-1 オ                         |        | unverified |
+| 特別版         | トクベツバン               | special edition                 | A 版 marking example in the 手引き. The 手引き does not define it.                                                                                                                 | 手引き2025 第3章 ④-1 ア                         |        | unverified |
+| 特装版         | トクソウバン               | deluxe edition                  | No primary source found. Definition withheld.                                                                                                                                      | none                                            |        | unverified |
+| 限定版         | ゲンテイバン               | limited edition                 | No primary source found. Definition withheld.                                                                                                                                      | none                                            |        | unverified |
+| 新装版         | シンソウバン               | new-design edition              | No primary source found. Definition withheld.                                                                                                                                      | none                                            |        | unverified |
+| 単行本         | タンコウボン               | trade book (single-volume)      | 発行形態 code 0 ("none of the other 発行形態 codes"). ONIX ProductFormDetail B109 is "B5 Tankobon".                                                                                | 手引き2025 p.24; JPO-ONIX P.3.3                 |        | unverified |
+| 単行出版物     | タンコウシュッパンブツ     | single publication              | A publication issued as one self-contained unit (単体の出版物). Used by the 手引き to define the ISBN scope.                                                                       | 手引き2025 第1章 (定義)                         |        | unverified |
+| 書籍           | ショセキ                   | book                            | Paper publication distributed through the book channel. The 手引き's definition.                                                                                                   | 手引き2025 第1章 (定義)                         |        | unverified |
+| 紙書籍         | カミショセキ               | paper book                      | A 書籍 in paper form. The 手引き uses 日本図書コードを付与した紙書籍 when it contrasts with 電子書籍.                                                                              | 手引き2025 (ISBN table)                         |        | unverified |
+| 電子書籍       | デンシショセキ             | e-book                          | A publication viewed as data rather than paper. The 手引き assigns ISBN for e-books under JPRO's rules, not the paper book-code rules.                                             | 手引き2025 第1章 (定義; ISBN table)             |        | unverified |
+| 雑誌           | ザッシ                     | magazine (periodical)           | A periodical distributed through the magazine channel (雑誌・新聞・定期刊行物). Carries a 雑誌コード.                                                                              | 手引き2025 第1章 (定義)                         |        | unverified |
+| 掲載誌         | ケイサイシ                 | periodical carrying a work      | The magazine or journal in which a work (記事 or 作品) first appears. DC-NDL field 掲載誌名.                                                                                       | DC-NDL 2-48                                     |        | unverified |
+| 号             | ゴウ                       | issue (of a periodical)         | One numbered issue of a periodical. DC-NDL records 刊行巻次 (2-43) and 掲載号 (2-48).                                                                                              | DC-NDL 2-43, 2-48                               |        | unverified |
+| 著者           | チョシャ                   | author (general)                | Shorthand for a contributor. JPRO labels the field 著者名; ONIX uses 著者区分 with role codes.                                                                                     | JPRO / JPO-ONIX P.7                             |        | unverified |
+| 発売元出版社   | ハツバイモトシュッパンシャ | sales publisher                 | The publisher handling sales when different from 発行元出版社. Encoded as `PublishingDetail/Publisher` in the JPO profile.                                                         | JPO-ONIX (19. 4. 発売元出版社)                  |        | unverified |
+| 書影           | ショエイ                   | cover image                     | Front-cover image as a supplementary resource (ONIX ResourceContentType 01, 【書影】).                                                                                             | JPO-ONIX (補助リソース)                         |        | unverified |
+| 刊行状態       | カンコウジョウタイ         | publication status              | Whether a serial is still issued (例: 刊行終了). DC-NDL field for serials; not a book-level status.                                                                                | DC-NDL 2-45                                     |        | unverified |
+| ジャンルコード | ジャンルコード             | genre code                      | JPO's genre code (ONIX Subject scheme 79), chosen from a standard table. Used alongside the C-code.                                                                                | JPO-ONIX P.12 Subject                           |        | unverified |
+| 女性           | ジョセイ                   | women's readership (販売対象 5) | 販売対象 code 5: "主として女性の読者を対象とするもの". The only gender-based 販売対象 code; no 少年/青年/少女 code exists.                                                         | 手引き2025 p.24 (販売対象)                      |        | unverified |
+| 対象読者       | タイショウドクシャ         | target readers                  | Audience field in JPRO. For children's books it takes the 児童書読者コード (0–2歳 … 高校, 中学以上); 成人指定 is a separate field.                                                 | JPRO (cf. bibliographic-data.md); JPO-ONIX P.13 |        | unverified |
