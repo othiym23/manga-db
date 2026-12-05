@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(13);
+SELECT plan(14);
 
 -- natural_sort collation
 SELECT is(
@@ -65,6 +65,18 @@ SELECT is_empty(
             AND confdeltype <> 'r'
     $$,
     'Foreign key without RESTRICT fails the run'
+);
+
+-- Views must not bypass row-level security: they run with the caller's rights.
+SELECT is_empty(
+    $$
+        SELECT c.relname::text FROM pg_class AS c
+        WHERE
+            c.relnamespace = 'public'::regnamespace
+            AND c.relkind = 'v'
+            AND NOT coalesce(c.reloptions @> '{security_invoker=true}', false)
+    $$,
+    'Views run with the caller''s rights'
 );
 
 -- Test isolation: this file leaves nothing behind in public
