@@ -86,13 +86,15 @@ state that either would have rejected alone.
 
 Every table whose primary key is a generated surrogate SHALL also have a natural
 key: a non-partial unique constraint on NOT NULL columns other than the
-surrogate, or a `NULLS NOT DISTINCT` unique constraint over an exactly-one pair.
-Each table SHALL declare its non-key functional dependencies in its table
-comment as `FD:` lines, and any 3NF fallback as a `3NF:` line naming the
-dependency that spans tables (ADR-006). The test run SHALL fail when a
-surrogate-keyed table has no natural key and is not on the exemption list, and
-when a declared determinant is not a superkey. Each exemption SHALL carry a
-reason.
+surrogate, or a `NULLS NOT DISTINCT` unique constraint that includes at least
+one NOT NULL column other than the surrogate. Each table SHALL declare its
+non-key functional dependencies in its table comment as `FD:` lines, and any 3NF
+fallback as a `3NF:` line naming the dependency that spans tables (ADR-006). The
+test run SHALL fail when a surrogate-keyed table has no natural key and is not
+on the key exemption list, and when a declared determinant is not a superkey. A
+declared dependency whose determinant is not a superkey SHALL pass only when it
+is on the dependency exemption list. Each exemption, on either list, SHALL carry
+a reason, and the test output SHALL print each exemption with its reason.
 
 #### Scenario: Surrogate key without a natural key fails the run
 
@@ -102,8 +104,8 @@ reason.
 
 #### Scenario: Declared dependency on a non-key fails the run
 
-- **WHEN** a table's comment declares `FD: a -> b` and no unique constraint or
-  primary key is contained in `a`
+- **WHEN** a table's comment declares `FD: a -> b`, no unique constraint or
+  primary key is contained in `a`, and the dependency is not exempt
 - **THEN** the test command exits non-zero and names the table and the
   dependency
 
@@ -112,6 +114,13 @@ reason.
 - **WHEN** a surrogate-keyed table without a natural key is on the exemption
   list with a reason
 - **THEN** the check passes for that table, and the reason is in the test output
+
+#### Scenario: Exempt dependency passes with its reason
+
+- **WHEN** a table's comment declares `FD: a -> b` whose determinant is not a
+  superkey, and the dependency is on the dependency exemption list with a reason
+- **THEN** the check passes for that dependency, and the reason is in the test
+  output
 
 ### Requirement: Test isolation
 

@@ -289,9 +289,9 @@ notes.
   columns are `numeric` with
   `CHECK (first_chapter = trunc(first_chapter) AND last_chapter = trunc(last_chapter))`
   rather than `integer`, because assigning `9.5` to an `integer` column rounds
-  it silently instead of failing. A generated `chapter_range int4range` holds
-  `[first, last]`, which Postgres stores as `[first, last + 1)`, so 1–9 and
-  10–18 merge in `range_agg`.
+  it silently instead of failing. A function `chapter_range(内容細目)`
+  (computed, not stored: ADR-006 §1) returns `[first, last]`, which Postgres
+  stores as `[first, last + 1)`, so 1–9 and 10–18 merge in `range_agg`.
 - Extras are matched across editions and collections by (`著作_id`, title).
   Extras printed under different titles match only after the owner retitles one.
 - Contents types are terms in a vocabulary whose role is contents type, carrying

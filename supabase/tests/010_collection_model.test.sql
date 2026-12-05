@@ -37,8 +37,8 @@ BEGIN
     IF v IS NULL THEN
         INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (expr, ed, vol) RETURNING id INTO v;
     END IF;
-    INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id)
-    VALUES (v, carrier, code, pub)
+    INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示)
+    VALUES (v, carrier, code, pub, '通常版')
     RETURNING id INTO r;
     INSERT INTO fx (label, id) VALUES (lbl, r);
     RETURN r;
@@ -85,24 +85,24 @@ INSERT INTO 結合商標 (id, シリーズ_id, 出版社_id, image_path, image_m
 (303, NULL, 103, 'marks/kodansha.png', 'image/png', NULL, 1),
 (304, 202, NULL, 'marks/dengeki.png', 'image/png', NULL, 1);
 
-INSERT INTO 著作 (id, title, ヨミ) VALUES
-(400, 'やがて君になる', 'ヤガテキミニナル'),
-(401, '雑誌の巻次', NULL),
-(402, '太田の本', NULL),
-(403, '所持テスト', NULL),
-(404, '重複テスト', NULL),
-(405, '文庫テスト', NULL),
-(406, '電撃テスト', NULL);
+INSERT INTO 著作 (id, title, ヨミ, 典拠形アクセス・ポイント) VALUES
+(400, 'やがて君になる', 'ヤガテキミニナル', 'やがて君になる'),
+(401, '雑誌の巻次', NULL, '雑誌の巻次'),
+(402, '太田の本', NULL, '太田の本'),
+(403, '所持テスト', NULL, '所持テスト'),
+(404, '重複テスト', NULL, '重複テスト'),
+(405, '文庫テスト', NULL, '文庫テスト'),
+(406, '電撃テスト', NULL, '電撃テスト');
 
-INSERT INTO 表現形 (id, 著作_id, language, is_original, title) VALUES
-(500, 400, 'ja', true, 'やがて君になる'),
-(501, 400, 'en', false, 'Bloom Into You'),
-(502, 401, 'ja', true, NULL),
-(503, 403, 'ja', true, NULL),
-(504, 404, 'ja', true, NULL),
-(505, 405, 'ja', true, NULL),
-(506, 406, 'ja', true, NULL),
-(507, 402, 'ja', true, NULL);
+INSERT INTO 表現形 (id, 著作_id, language, is_original, title, 典拠形アクセス・ポイント) VALUES
+(500, 400, 'ja', true, 'やがて君になる', 'やがて君になる. ja'),
+(501, 400, 'en', false, 'Bloom Into You', 'やがて君になる. en'),
+(502, 401, 'ja', true, NULL, '雑誌の巻次. ja'),
+(503, 403, 'ja', true, NULL, '所持テスト. ja'),
+(504, 404, 'ja', true, NULL, '重複テスト. ja'),
+(505, 405, 'ja', true, NULL, '文庫テスト. ja'),
+(506, 406, 'ja', true, NULL, '電撃テスト. ja'),
+(507, 402, 'ja', true, NULL, '太田の本. ja');
 
 -- Five-level collection hierarchy
 
@@ -131,7 +131,7 @@ SELECT results_eq(
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 表現形 (著作_id, language, is_original) VALUES (400, 'ko', true) $$,
+    $$ INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES (400, 'ko', true, 'やがて君になる. ko') $$,
     '23505',
     NULL,
     'Second original expression rejected'
@@ -277,7 +277,7 @@ SELECT results_eq(
 
 SELECT throws_ok(
     format(
-        $$ INSERT INTO 体現形 (巻_id, キャリア種別) VALUES (%s, '冊子') $$,
+        $$ INSERT INTO 体現形 (巻_id, キャリア種別, 版表示) VALUES (%s, '冊子', '通常版') $$,
         (SELECT 巻_id FROM 体現形 WHERE id = pg_temp.fx('mf'))
     ),
     '23502',
@@ -388,7 +388,7 @@ SELECT lives_ok(
 
 SELECT throws_ok(
     format(
-        $$ INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id) VALUES (%s, '電子書籍', 104) $$,
+        $$ INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示) VALUES (%s, '電子書籍', 104, '通常版') $$,
         (SELECT 巻_id FROM 体現形 WHERE id = pg_temp.fx('mf'))
     ),
     '22P02',

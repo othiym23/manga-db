@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(62);
+SELECT plan(64);
 
 -- Test helpers (temporary, rolled back with the file). fx keeps 体現形 ids by
 -- label; book() makes the 表現形, run and 巻 if needed, plus one 体現形.
@@ -16,7 +16,9 @@ LANGUAGE sql
 STABLE
 AS $$ SELECT id FROM fx WHERE label = lbl $$;
 
-CREATE FUNCTION pg_temp.book(lbl text, work integer, lang language, ed edition_type, vol text)
+CREATE FUNCTION pg_temp.book(
+    lbl text, work integer, lang language, ed edition_type, vol text, edition text DEFAULT '通常版'
+)
 RETURNS integer
 LANGUAGE plpgsql
 AS $$
@@ -27,8 +29,8 @@ DECLARE
 BEGIN
     SELECT id INTO e FROM 表現形 WHERE 著作_id = work AND language = lang;
     IF e IS NULL THEN
-        INSERT INTO 表現形 (著作_id, language, is_original)
-        VALUES (work, lang, lang = 'ja')
+        INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
+        SELECT work, lang, lang = 'ja', w.典拠形アクセス・ポイント || '. ' || lang FROM 著作 AS w WHERE w.id = work
         RETURNING id INTO e;
     END IF;
     INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, ed) ON CONFLICT DO NOTHING;
@@ -36,7 +38,7 @@ BEGIN
     IF v IS NULL THEN
         INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, ed, vol) RETURNING id INTO v;
     END IF;
-    INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id) VALUES (v, '冊子', 100) RETURNING id INTO t;
+    INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示) VALUES (v, '冊子', 100, edition) RETURNING id INTO t;
     INSERT INTO fx (label, id) VALUES (lbl, t);
     RETURN t;
 END;
@@ -93,27 +95,27 @@ INSERT INTO vocabulary (id, name, maintainer, authority_level, role) VALUES
 (3990, 'Audience', 'owner', 'personal', '対象利用者');
 INSERT INTO 統制語 (id, vocabulary_id, role, label) VALUES (3991, 3990, '対象利用者', '女性');
 
-INSERT INTO 著作 (id, title) VALUES
-(3001, '連載A'),
-(3002, '連載B'),
-(3100, '百合アンソロジー'),
-(3200, '読切'),
-(3201, '短編集'),
-(3210, '未所持の読切'),
-(3300, '目次違い'),
-(3400, 'Omnibus series'),
-(3450, '連番'),
-(3500, '新装版違い'),
-(3600, '完全版違い'),
-(3700, '日英'),
-(3800, '完全版スキャン'),
-(3900, '内容不明'),
-(3950, '内容不明と完全版'),
-(4000, '特典付き'),
-(4100, '翻訳版のおまけ');
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
+(3001, '連載A', '連載A'),
+(3002, '連載B', '連載B'),
+(3100, '百合アンソロジー', '百合アンソロジー'),
+(3200, '読切', '読切'),
+(3201, '短編集', '短編集'),
+(3210, '未所持の読切', '未所持の読切'),
+(3300, '目次違い', '目次違い'),
+(3400, 'Omnibus series', 'Omnibus series'),
+(3450, '連番', '連番'),
+(3500, '新装版違い', '新装版違い'),
+(3600, '完全版違い', '完全版違い'),
+(3700, '日英', '日英'),
+(3800, '完全版スキャン', '完全版スキャン'),
+(3900, '内容不明', '内容不明'),
+(3950, '内容不明と完全版', '内容不明と完全版'),
+(4000, '特典付き', '特典付き'),
+(4100, '翻訳版のおまけ', '翻訳版のおまけ');
 
-INSERT INTO 著作 (id, title)
-SELECT 3100 + n, 'アンソロジー寄稿' || n FROM generate_series(1, 12) AS n;
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント)
+SELECT 3100 + n, 'アンソロジー寄稿' || n, 'アンソロジー寄稿' || n FROM generate_series(1, 12) AS n;
 
 SELECT pg_temp.book('a1', 3001, 'ja', 'tankoubon', '1');
 SELECT pg_temp.book('a2', 3001, 'ja', 'tankoubon', '2');
@@ -610,8 +612,8 @@ SELECT is(
     'Owning a copy of the scanned 体現形 does not make its own content already owned'
 );
 
--- A second 体現形 of the same 巻 (another printing or cover) is another owned copy.
-SELECT pg_temp.book('kan4b', 3800, 'ja', 'kanzenban', '4');
+-- A second 体現形 of the same 巻 (a 特装版 beside the 通常版) is another owned copy.
+SELECT pg_temp.book('kan4b', 3800, 'ja', 'kanzenban', '4', '特装版');
 SELECT is(
     pg_temp.dup('kan4b'),
     ARRAY['1:true', '2:true'],
@@ -752,6 +754,14 @@ SELECT is_empty(
             )
     $$,
     'Every 内容細目 and 付録 foreign key is indexed'
+);
+
+-- chapter_range is computed, not stored (ADR-006 §1).
+SELECT hasnt_column('内容細目', 'chapter_range', 'chapter_range is not a stored column');
+SELECT is(
+    chapter_range(jsonb_populate_record(NULL::内容細目, '{"first_chapter": 1, "last_chapter": 9}')),
+    '[1,10)'::int4range,
+    'chapter_range of chapters 1-9 is [1,10)'
 );
 
 SELECT * FROM finish(true);

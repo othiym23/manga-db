@@ -51,11 +51,12 @@ INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (1, 'KADOKAWA', 'Kadokawa'),
 (2, '一迅社', 'Ichijinsha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (1, 1, 'MFコミックス');
-INSERT INTO 著作 (id, title) VALUES (1, '競合テスト');
-INSERT INTO 表現形 (id, 著作_id, language, is_original) VALUES (1, 1, 'ja', true);
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (1, '競合テスト', '競合テスト');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
+VALUES (1, 1, 'ja', true, '競合テスト. ja');
 INSERT INTO edition_run (表現形_id, edition_type) VALUES (1, 'tankoubon');
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (1, 1, 'tankoubon', '1');
-INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id) VALUES (4, 1, '冊子', 1);
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (4, 1, '冊子', 1, '通常版');
 """
 
 # Rows that break the publisher-match rule after both sessions finish.

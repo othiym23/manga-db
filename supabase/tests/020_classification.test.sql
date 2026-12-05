@@ -17,14 +17,16 @@ DECLARE
 BEGIN
     SELECT id INTO e FROM 表現形 WHERE 著作_id = work AND is_original;
     IF e IS NULL THEN
-        INSERT INTO 表現形 (著作_id, language, is_original) VALUES (work, 'ja', true) RETURNING id INTO e;
+        INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
+        SELECT work, 'ja', true, w.典拠形アクセス・ポイント || '. ja' FROM 著作 AS w WHERE w.id = work
+        RETURNING id INTO e;
         INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, 'tankoubon');
     END IF;
     SELECT id INTO v FROM 巻 WHERE 表現形_id = e AND edition_type = 'tankoubon' AND 巻次 = vol;
     IF v IS NULL THEN
         INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, 'tankoubon', vol) RETURNING id INTO v;
     END IF;
-    INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id) VALUES (v, '冊子', pub) RETURNING id INTO t;
+    INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示) VALUES (v, '冊子', pub, '通常版') RETURNING id INTO t;
     IF series IS NOT NULL THEN
         INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (t, series);
     END IF;
@@ -191,19 +193,19 @@ INSERT INTO シリーズ_統制語 (シリーズ_id, 統制語_id) VALUES
 (203, 702),
 (204, 701);
 
-INSERT INTO 著作 (id, title) VALUES
-(800, 'KR 既定のみ'),
-(801, 'KR 百合'),
-(802, 'KR ストーリー漫画'),
-(803, 'FEEL 青年扱い'),
-(804, '電撃 二つのシリーズ'),
-(805, '取込と所有者'),
-(806, '一迅社 シリーズなし 百合'),
-(807, '百合姫 百合'),
-(808, 'KADOKAWA 百合'),
-(809, '一迅社 百合でない'),
-(810, 'KR 巻ごと'),
-(811, '取込の包含と所有者の除外');
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
+(800, 'KR 既定のみ', 'KR 既定のみ'),
+(801, 'KR 百合', 'KR 百合'),
+(802, 'KR ストーリー漫画', 'KR ストーリー漫画'),
+(803, 'FEEL 青年扱い', 'FEEL 青年扱い'),
+(804, '電撃 二つのシリーズ', '電撃 二つのシリーズ'),
+(805, '取込と所有者', '取込と所有者'),
+(806, '一迅社 シリーズなし 百合', '一迅社 シリーズなし 百合'),
+(807, '百合姫 百合', '百合姫 百合'),
+(808, 'KADOKAWA 百合', 'KADOKAWA 百合'),
+(809, '一迅社 百合でない', '一迅社 百合でない'),
+(810, 'KR 巻ごと', 'KR 巻ごと'),
+(811, '取込の包含と所有者の除外', '取込の包含と所有者の除外');
 
 SELECT pg_temp.book(800, '1', 102, 200);
 SELECT pg_temp.book(801, '1', 102, 200);

@@ -437,13 +437,14 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
 - Consumes: 統制語 role `contents_type` (Task 5).
 - Produces table 内容細目 (`巻_id`, `position` unique per 巻
   `DEFERRABLE INITIALLY IMMEDIATE`, `著作_id`, `first_chapter numeric`,
-  `last_chapter numeric` (each CHECK `= trunc(…)`), generated
-  `chapter_range int4range` =
-  `int4range(first_chapter::int, last_chapter::int, '[]')`,
-  `contents_type_統制語_id`, generated constant
-  `contents_type_role vocabulary_role` = `'contents_type'` with composite FK
-  → 統制語 (`id`, `role`), `title`, `notes`); `BEFORE INSERT` trigger
-  `fill_内容細目()` filling `著作_id` for chapter ranges and extras from the
+  `last_chapter numeric` (each CHECK `= trunc(…)`), `contents_type_統制語_id`,
+  generated constant `contents_type_role vocabulary_role` = `'contents_type'`
+  with composite FK → 統制語 (`id`, `role`), `title`, `notes`); the function
+  `chapter_range(内容細目) RETURNS int4range` =
+  `int4range(first_chapter::int, last_chapter::int, '[]')`, NULL unless a
+  chapter range (computed, not stored: ADR-006 §1; `e.chapter_range` reads like
+  a column); `BEFORE INSERT` trigger `fill_内容細目()` filling `著作_id` for
+  chapter ranges and extras from the
   巻's 著作 and rejecting (`23514`) a unique-content extra without a title;
   table 付録
   (`体現形_id`, `accompanies_体現形_id`, unique pair); views `content_coverage`

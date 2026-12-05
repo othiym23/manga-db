@@ -266,6 +266,136 @@ COMMENT ON FUNCTION public."assert_体現形_シリーズ_rules"(target integer)
 
 
 --
+-- Name: assign_個別資料_copy_number(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."assign_個別資料_copy_number"() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    -- Sees rows inserted earlier by the same statement, so a multi-row insert
+    -- numbers its copies in turn. Concurrent inserts can pick the same number;
+    -- the unique constraint rejects the second (under SERIALIZABLE, a retry).
+    IF NEW.copy_number IS NULL THEN
+        SELECT coalesce(max(c.copy_number), 0) + 1 INTO NEW.copy_number
+        FROM 個別資料 AS c
+        WHERE
+            c.体現形_id IS NOT DISTINCT FROM NEW.体現形_id
+            AND c.doujinshi_id IS NOT DISTINCT FROM NEW.doujinshi_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "assign_個別資料_copy_number"(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."assign_個別資料_copy_number"() IS 'Assigns the next copy number within the same 体現形 or doujinshi when an insert gives none';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: 内容細目; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."内容細目" (
+    id integer NOT NULL,
+    "巻_id" integer NOT NULL,
+    "position" integer NOT NULL,
+    "著作_id" integer,
+    first_chapter numeric,
+    last_chapter numeric,
+    "contents_type_統制語_id" integer,
+    contents_type_role public.vocabulary_role GENERATED ALWAYS AS ('contents_type'::public.vocabulary_role) STORED,
+    title text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "内容細目_first_chapter_check" CHECK ((first_chapter = trunc(first_chapter))),
+    CONSTRAINT "内容細目_kind_check" CHECK ((((first_chapter IS NOT NULL) AND (last_chapter IS NOT NULL) AND ("contents_type_統制語_id" IS NULL) AND (first_chapter <= last_chapter)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NULL) AND ("著作_id" IS NOT NULL)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NOT NULL)))),
+    CONSTRAINT "内容細目_last_chapter_check" CHECK ((last_chapter = trunc(last_chapter))),
+    CONSTRAINT "内容細目_position_check" CHECK (("position" > 0)),
+    CONSTRAINT "内容細目_title_check" CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: TABLE "内容細目"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."内容細目" IS 'One contents entry of a 巻 (DC-NDL 2-29 内容細目): a chapter range, a whole work, or a typed extra (spec catalog/contents)';
+
+
+--
+-- Name: COLUMN "内容細目"."position"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."内容細目"."position" IS 'Order within the 巻; the unique constraint is deferrable so entries can be reordered in one transaction';
+
+
+--
+-- Name: COLUMN "内容細目"."著作_id"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."内容細目"."著作_id" IS 'Whole work: the 著作 contained. Chapter range or extra: defaults to the 巻''s 著作 (fill_内容細目)';
+
+
+--
+-- Name: COLUMN "内容細目".first_chapter; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."内容細目".first_chapter IS 'Whole numbers only (owner decision): numeric with a trunc CHECK, because 9.5 assigned to an integer column would round silently. Decimal chapters are extras titled with their number; serialization parts (5.1-5.3) are recorded as their whole chapter (spec catalog/contents)';
+
+
+--
+-- Name: COLUMN "内容細目".contents_type_role; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_type: with the composite FK, admits only 統制語 of that role (ADR-006 exception)';
+
+
+--
+-- Name: COLUMN "内容細目".title; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title). Required unless the contents type is apparatus (fill_内容細目)';
+
+
+--
+-- Name: CONSTRAINT "内容細目_kind_check" ON "内容細目"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "内容細目_kind_check" ON public."内容細目" IS 'Exactly one kind: chapter range (both chapters, first <= last), whole work (著作 only) or extra (contents type). Nullable kind columns are the exactly-one pattern tolerated until the post-trip rework (ADR-001 §4; ADR-006 §3)';
+
+
+--
+-- Name: chapter_range(public."内容細目"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.chapter_range(public."内容細目") RETURNS int4range
+    LANGUAGE sql IMMUTABLE
+    AS $_$
+    SELECT CASE
+        WHEN $1.first_chapter <= $1.last_chapter
+            THEN int4range($1.first_chapter::integer, $1.last_chapter::integer, '[]')
+    END
+$_$;
+
+
+--
+-- Name: FUNCTION chapter_range(public."内容細目"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.chapter_range(public."内容細目") IS '[first, last] of a chapter-range entry as an int4range, which Postgres represents as [first, last + 1), so 1-9 and 10-18 merge in range_agg; NULL for other entries. Computed, not stored (ADR-006 §1)';
+
+
+--
 -- Name: check_シリーズ_出版社(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -653,6 +783,7 @@ $$;
 
 CREATE FUNCTION public.update_modified_at() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.modified_at = now();
@@ -660,10 +791,6 @@ BEGIN
 END;
 $$;
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: 体現形; Type: TABLE; Schema: public; Owner: -
@@ -687,8 +814,10 @@ CREATE TABLE public."体現形" (
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "版表示" text NOT NULL,
     CONSTRAINT "体現形_isbn_check" CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
-    CONSTRAINT "体現形_書籍jan_check" CHECK (("書籍jan" ~ '^(192|491)[0-9]{10}$'::text))
+    CONSTRAINT "体現形_書籍jan_check" CHECK (("書籍jan" ~ '^(192|491)[0-9]{10}$'::text)),
+    CONSTRAINT "体現形_版表示_check" CHECK ((btrim("版表示") <> ''::text))
 );
 
 
@@ -735,6 +864,13 @@ COMMENT ON COLUMN public."体現形"."成年コミック" IS 'The 成年コミ�
 
 
 --
+-- Name: COLUMN "体現形"."版表示"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printed or assigned (NCR2018 #2.3 版表示): 通常版, 特装版, 限定版, …; 通常版 when nothing else is known';
+
+
+--
 -- Name: 個別資料; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -748,6 +884,8 @@ CREATE TABLE public."個別資料" (
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    copy_number integer NOT NULL,
+    CONSTRAINT "個別資料_copy_number_check" CHECK ((copy_number > 0)),
     CONSTRAINT "個別資料_target_check" CHECK ((num_nonnulls("体現形_id", doujinshi_id) = 1))
 );
 
@@ -760,96 +898,17 @@ COMMENT ON TABLE public."個別資料" IS 'One owned or wanted copy of a 体現�
 
 
 --
+-- Name: COLUMN "個別資料".copy_number; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個別資料".copy_number IS '1, 2, … within the 体現形 or doujinshi; assigned on insert when not given';
+
+
+--
 -- Name: CONSTRAINT "個別資料_target_check" ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
 --
 
 COMMENT ON CONSTRAINT "個別資料_target_check" ON public."個別資料" IS 'Exclusive FK: a copy is of a commercial 体現形 or of a doujinshi, never both or neither (ADR-001 §4)';
-
-
---
--- Name: 内容細目; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."内容細目" (
-    id integer NOT NULL,
-    "巻_id" integer NOT NULL,
-    "position" integer NOT NULL,
-    "著作_id" integer,
-    first_chapter numeric,
-    last_chapter numeric,
-    chapter_range int4range GENERATED ALWAYS AS (
-CASE
-    WHEN (first_chapter <= last_chapter) THEN int4range((first_chapter)::integer, (last_chapter)::integer, '[]'::text)
-    ELSE NULL::int4range
-END) STORED,
-    "contents_type_統制語_id" integer,
-    contents_type_role public.vocabulary_role GENERATED ALWAYS AS ('contents_type'::public.vocabulary_role) STORED,
-    title text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "内容細目_first_chapter_check" CHECK ((first_chapter = trunc(first_chapter))),
-    CONSTRAINT "内容細目_kind_check" CHECK ((((first_chapter IS NOT NULL) AND (last_chapter IS NOT NULL) AND ("contents_type_統制語_id" IS NULL) AND (first_chapter <= last_chapter)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NULL) AND ("著作_id" IS NOT NULL)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NOT NULL)))),
-    CONSTRAINT "内容細目_last_chapter_check" CHECK ((last_chapter = trunc(last_chapter))),
-    CONSTRAINT "内容細目_position_check" CHECK (("position" > 0)),
-    CONSTRAINT "内容細目_title_check" CHECK ((btrim(title) <> ''::text))
-);
-
-
---
--- Name: TABLE "内容細目"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."内容細目" IS 'One contents entry of a 巻 (DC-NDL 2-29 内容細目): a chapter range, a whole work, or a typed extra (spec catalog/contents)';
-
-
---
--- Name: COLUMN "内容細目"."position"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目"."position" IS 'Order within the 巻; the unique constraint is deferrable so entries can be reordered in one transaction';
-
-
---
--- Name: COLUMN "内容細目"."著作_id"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目"."著作_id" IS 'Whole work: the 著作 contained. Chapter range or extra: defaults to the 巻''s 著作 (fill_内容細目)';
-
-
---
--- Name: COLUMN "内容細目".first_chapter; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目".first_chapter IS 'Whole numbers only (owner decision): numeric with a trunc CHECK, because 9.5 assigned to an integer column would round silently. Decimal chapters are extras titled with their number; serialization parts (5.1-5.3) are recorded as their whole chapter (spec catalog/contents)';
-
-
---
--- Name: COLUMN "内容細目".chapter_range; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目".chapter_range IS '[first, last] as an int4range, stored as [first, last + 1), so 1-9 and 10-18 merge in range_agg';
-
-
---
--- Name: COLUMN "内容細目".contents_type_role; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_type: with the composite FK, admits only 統制語 of that role (ADR-006 exception)';
-
-
---
--- Name: COLUMN "内容細目".title; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title). Required unless the contents type is apparatus (fill_内容細目)';
-
-
---
--- Name: CONSTRAINT "内容細目_kind_check" ON "内容細目"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "内容細目_kind_check" ON public."内容細目" IS 'Exactly one kind: chapter range (both chapters, first <= last), whole work (著作 only) or extra (contents type). Nullable kind columns are the exactly-one pattern tolerated until the post-trip rework (ADR-001 §4; ADR-006 §3)';
 
 
 --
@@ -897,7 +956,8 @@ CREATE TABLE public."統制語" (
 -- Name: TABLE "統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."統制語" IS 'A term in one vocabulary; its label is unique within that vocabulary (NDL: 統制語)';
+COMMENT ON TABLE public."統制語" IS 'A term in one vocabulary; its label is unique within that vocabulary (NDL: 統制語)
+FD: vocabulary_id -> role';
 
 
 --
@@ -934,7 +994,9 @@ CREATE TABLE public."表現形" (
     "ヨミ" public.katakana_text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "表現形_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
 );
 
 
@@ -953,6 +1015,13 @@ COMMENT ON COLUMN public."表現形".title IS 'Title in this language: the licen
 
 
 --
+-- Name: COLUMN "表現形"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."表現形"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the 著作''s access point plus the language and, when needed, a qualifier. Free text, built by loaders (ADR-006 §2)';
+
+
+--
 -- Name: content_coverage; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -960,7 +1029,7 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
  WITH owned AS (
          SELECT e."著作_id",
             h.language,
-            e.chapter_range,
+            public.chapter_range(e.*) AS chapter_range,
             e."contents_type_統制語_id",
             e.title,
             u.counts_as_content
@@ -1049,10 +1118,10 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
  WITH entries AS (
          SELECT e."著作_id",
             h.language,
-            e.chapter_range,
+            public.chapter_range(e.*) AS chapter_range,
             e.title,
             u.counts_as_content,
-            ((e.chapter_range IS NULL) AND (e."contents_type_統制語_id" IS NULL)) AS is_whole_work
+            ((public.chapter_range(e.*) IS NULL) AND (e."contents_type_統制語_id" IS NULL)) AS is_whole_work
            FROM (((public."内容細目" e
              JOIN public."巻" k ON ((e."巻_id" = k.id)))
              JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
@@ -1242,7 +1311,8 @@ CREATE TABLE public."体現形_シリーズ" (
 -- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)';
+COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
+3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
 
 
 --
@@ -1280,8 +1350,17 @@ CREATE TABLE public."著作" (
     mangaupdates_url text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
 );
+
+
+--
+-- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
 
 
 --
@@ -1767,7 +1846,9 @@ CREATE TABLE public."体現形_結合商標" (
 -- Name: TABLE "体現形_結合商標"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)';
+COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.シリーズ_id = 体現形_シリーズ.シリーズ_id
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.出版社_id = 体現形.出版社_id (体現形 with no シリーズ)';
 
 
 --
@@ -1871,7 +1952,9 @@ CREATE TABLE public."個人" (
     linktree_url text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
 );
 
 
@@ -1887,6 +1970,13 @@ COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle nam
 --
 
 COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
 
 
 --
@@ -2391,6 +2481,21 @@ ALTER TABLE ONLY public."体現形"
 
 
 --
+-- Name: 体現形 体現形_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."体現形"
+    ADD CONSTRAINT "体現形_natural_key" UNIQUE NULLS NOT DISTINCT ("巻_id", "キャリア種別", "出版社_id", "版表示", isbn);
+
+
+--
+-- Name: CONSTRAINT "体現形_natural_key" ON "体現形"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "体現形_natural_key" ON public."体現形" IS 'Natural key: at most one 体現形 per 巻, carrier, 出版社, 版表示 and ISBN, so at most one ISBN-less one per 巻, carrier, 出版社 and 版表示 (ADR-006 §2)';
+
+
+--
 -- Name: 体現形 体現形_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2431,6 +2536,36 @@ ALTER TABLE ONLY public."個人"
 
 
 --
+-- Name: 個人 個人_典拠形アクセス・ポイント_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人"
+    ADD CONSTRAINT "個人_典拠形アクセス・ポイント_key" UNIQUE ("典拠形アクセス・ポイント");
+
+
+--
+-- Name: CONSTRAINT "個人_典拠形アクセス・ポイント_key" ON "個人"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "個人_典拠形アクセス・ポイント_key" ON public."個人" IS 'Natural key: the authorized access point (ADR-006 §2)';
+
+
+--
+-- Name: 個別資料 個別資料_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個別資料"
+    ADD CONSTRAINT "個別資料_natural_key" UNIQUE NULLS NOT DISTINCT ("体現形_id", doujinshi_id, copy_number);
+
+
+--
+-- Name: CONSTRAINT "個別資料_natural_key" ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "個別資料_natural_key" ON public."個別資料" IS 'Natural key: the copy number within its 体現形 or doujinshi (the exclusive pair) (ADR-006 §2)';
+
+
+--
 -- Name: 個別資料 個別資料_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2452,6 +2587,21 @@ ALTER TABLE ONLY public."内容細目"
 
 ALTER TABLE ONLY public."内容細目"
     ADD CONSTRAINT "内容細目_巻_id_position_key" UNIQUE ("巻_id", "position") DEFERRABLE;
+
+
+--
+-- Name: 出版社 出版社_native_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."出版社"
+    ADD CONSTRAINT "出版社_native_name_key" UNIQUE (native_name);
+
+
+--
+-- Name: CONSTRAINT "出版社_native_name_key" ON "出版社"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "出版社_native_name_key" ON public."出版社" IS 'Natural key: the name the house uses for itself (ADR-006 §2)';
 
 
 --
@@ -2479,11 +2629,56 @@ ALTER TABLE ONLY public."巻"
 
 
 --
+-- Name: 書影 書影_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."書影"
+    ADD CONSTRAINT "書影_image_path_key" UNIQUE (image_path);
+
+
+--
+-- Name: CONSTRAINT "書影_image_path_key" ON "書影"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "書影_image_path_key" ON public."書影" IS 'Natural key: the Storage object. A cover file belongs to one 体現形; a cover shared by two 体現形 is stored twice (ADR-006 §2)';
+
+
+--
 -- Name: 書影 書影_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."書影"
     ADD CONSTRAINT "書影_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 結合商標 結合商標_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."結合商標"
+    ADD CONSTRAINT "結合商標_image_path_key" UNIQUE (image_path);
+
+
+--
+-- Name: CONSTRAINT "結合商標_image_path_key" ON "結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "結合商標_image_path_key" ON public."結合商標" IS 'Second candidate key: the Storage object, so image_path -> image_mime is a key dependency (ADR-006 §2)';
+
+
+--
+-- Name: 結合商標 結合商標_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."結合商標"
+    ADD CONSTRAINT "結合商標_natural_key" UNIQUE NULLS NOT DISTINCT ("シリーズ_id", "出版社_id", display_order) DEFERRABLE;
+
+
+--
+-- Name: CONSTRAINT "結合商標_natural_key" ON "結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "結合商標_natural_key" ON public."結合商標" IS 'Natural key: one mark per owner (シリーズ or 出版社, the exclusive pair) and display order. Deferrable, so marks can be reordered in one transaction (ADR-006 §2)';
 
 
 --
@@ -2527,11 +2722,41 @@ ALTER TABLE ONLY public."著作"
 
 
 --
+-- Name: 著作 著作_典拠形アクセス・ポイント_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作"
+    ADD CONSTRAINT "著作_典拠形アクセス・ポイント_key" UNIQUE ("典拠形アクセス・ポイント");
+
+
+--
+-- Name: CONSTRAINT "著作_典拠形アクセス・ポイント_key" ON "著作"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "著作_典拠形アクセス・ポイント_key" ON public."著作" IS 'Natural key: the authorized access point (ADR-006 §2)';
+
+
+--
 -- Name: 表現形 表現形_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."表現形"
     ADD CONSTRAINT "表現形_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 表現形 表現形_典拠形アクセス・ポイント_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."表現形"
+    ADD CONSTRAINT "表現形_典拠形アクセス・ポイント_key" UNIQUE ("典拠形アクセス・ポイント");
+
+
+--
+-- Name: CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON "表現形"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON public."表現形" IS 'Natural key: the authorized access point (ADR-006 §2)';
 
 
 --
@@ -2679,6 +2904,13 @@ CREATE UNIQUE INDEX "表現形_one_original_idx" ON public."表現形" USING btr
 --
 
 CREATE INDEX "表現形_著作_id_idx" ON public."表現形" USING btree ("著作_id");
+
+
+--
+-- Name: 個別資料 assign_個別資料_copy_number; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "assign_個別資料_copy_number" BEFORE INSERT ON public."個別資料" FOR EACH ROW EXECUTE FUNCTION public."assign_個別資料_copy_number"();
 
 
 --

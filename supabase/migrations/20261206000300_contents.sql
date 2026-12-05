@@ -13,14 +13,6 @@ CREATE TABLE 内容細目 (
     著作_id integer REFERENCES 著作 (id) ON DELETE RESTRICT,
     first_chapter numeric CHECK (first_chapter = trunc(first_chapter)),
     last_chapter numeric CHECK (last_chapter = trunc(last_chapter)),
-    -- NULL unless a valid range, so the kind CHECK (23514) rejects an inverted
-    -- range before int4range() could raise its own error.
-    chapter_range int4range GENERATED ALWAYS AS (
-        CASE
-            WHEN first_chapter <= last_chapter
-                THEN int4range(first_chapter::integer, last_chapter::integer, '[]')
-        END
-    ) STORED,
     contents_type_統制語_id integer,
     contents_type_role vocabulary_role GENERATED ALWAYS AS ('contents_type'::vocabulary_role) STORED,
     title text CHECK (btrim(title) <> ''),
@@ -64,8 +56,25 @@ COMMENT ON COLUMN 内容細目.first_chapter IS
 'Whole numbers only (owner decision): numeric with a trunc CHECK, because 9.5 assigned to an '
 'integer column would round silently. Decimal chapters are extras titled with their number; '
 'serialization parts (5.1-5.3) are recorded as their whole chapter (spec catalog/contents)';
-COMMENT ON COLUMN 内容細目.chapter_range IS
-'[first, last] as an int4range, stored as [first, last + 1), so 1-9 and 10-18 merge in range_agg';
+
+-- Derived values are computed, not stored (ADR-006 §1): chapter_range is a
+-- function on the row, so e.chapter_range reads like a column and PostgREST
+-- exposes it as a computed field.
+CREATE FUNCTION chapter_range(内容細目)
+RETURNS int4range
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT CASE
+        WHEN $1.first_chapter <= $1.last_chapter
+            THEN int4range($1.first_chapter::integer, $1.last_chapter::integer, '[]')
+    END
+$$;
+
+COMMENT ON FUNCTION chapter_range(内容細目) IS
+'[first, last] of a chapter-range entry as an int4range, which Postgres represents as '
+'[first, last + 1), so 1-9 and 10-18 merge in range_agg; NULL for other entries. Computed, '
+'not stored (ADR-006 §1)';
 COMMENT ON COLUMN 内容細目.contents_type_role IS
 'Always contents_type: with the composite FK, admits only 統制語 of that role (ADR-006 exception)';
 COMMENT ON COLUMN 内容細目.title IS
