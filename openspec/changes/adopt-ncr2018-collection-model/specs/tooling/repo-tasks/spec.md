@@ -59,3 +59,21 @@ excluded, but each exclusion SHALL be listed in the linter's configuration.
 
 - **WHEN** every file is formatted and valid
 - **THEN** `check` exits zero
+
+### Requirement: Continuous integration
+
+Every pull request and every push to `main` SHALL run `check` and `db:test` on
+GitHub Actions, with the same pinned tools as a local run. The job SHALL be a
+required status check on `main`, binding administrators too, so that `main`
+cannot move to a commit whose run failed or did not run.
+
+#### Scenario: Migration without a natural key fails CI
+
+- **WHEN** a pull request adds a migration creating a surrogate-keyed table with
+  no natural key and no exemption
+- **THEN** the CI job fails, and the pull request cannot be merged
+
+#### Scenario: Clean pull request passes CI
+
+- **WHEN** a pull request leaves every file formatted and every test passing
+- **THEN** the CI job passes

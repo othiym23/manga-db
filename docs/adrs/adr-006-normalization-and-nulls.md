@@ -62,6 +62,22 @@ tables and reopen approved design decisions.
    Until then, new tables follow rule 2, and should avoid adding to the
    tolerated kinds where an easy decomposition exists.
 
+6. **Derived values are computed, not stored (2026-12-05).** A value that
+   follows from other columns of the same row is a function over the row type
+   (for example `chapter_range(内容細目)`), which SQL reads as `e.chapter_range`
+   and PostgREST exposes as a computed field. Generated columns are not used for
+   derived values.
+7. **Exemptions (2026-12-05, owner-approved).** The natural-key check and the
+   dependency check each have an exemption list in
+   `supabase/tests/000_harness.test.sql`, one row per exemption with its reason,
+   printed on every run; an exemption that no longer applies fails the run. The
+   approved ones:
+   - `doujinshi` has no natural key until the post-trip doujinshi change, which
+     must define one, most likely from some subset of title, circle, venue of
+     sale and associated 著作.
+   - `統制語 vocabulary_id -> role` is the role copy described under
+     Consequences.
+
 ## Alternatives considered
 
 - **Remove every null now.** This is the right end state, but it doesn't fit the
@@ -73,6 +89,15 @@ tables and reopen approved design decisions.
   declarative, but they repeat a column (for example 出版社) in a second table.
   That breaks BCNF in that table, even though the foreign key keeps the copy
   consistent.
+
+- **SchemaCrawler for schema linting.** Its lints overlap the pgTAP catalog
+  checks this ADR adds, and it would bring a Java runtime into the dev tooling
+  for little added value (owner's research, 2026-12-05). The natural-key
+  assertion's shape comes from the owner's own discussion of BCNF and
+  surrogate-key hygiene.
+- **Stored generated columns for derived values.** Postgres keeps them
+  consistent, but each is still a dependency on non-key columns, so it would
+  need an exemption under a BCNF target.
 
 ## Consequences
 

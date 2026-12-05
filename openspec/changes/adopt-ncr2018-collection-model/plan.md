@@ -551,6 +551,43 @@ Tasks 7–10 are written against the check.
       `mise run check`, `uv run pytest -q`. Expected: PASS.
 - [ ] **Step 5: Commit** — `feat(schema): natural keys and the BCNF check`.
 
+### Task 6c: CI workflow
+
+Added 2026-12-05 at the owner's request: the natural-key check (Task 6b) becomes
+a CI gate on migrations, required on `main` for administrators too.
+
+**Files:**
+
+- Create: `.github/workflows/ci.yml`
+- Modify: `tests/tooling/test_repo_tasks.py` (or a new
+  `tests/tooling/test_ci.py`)
+
+**Interfaces:**
+
+- Produces: one workflow, `ci`, with one job, `test` (its check name is what
+  `main`'s branch protection will require), triggered on `pull_request` and on
+  `push` to `main`, running on `ubuntu-latest`: checkout, mise (pinned
+  `jdx/mise-action`, tools from `mise.toml`), uv, then `mise run check`,
+  `uv run pytest -q`, and `mise run db:test` (Docker is available on the
+  runner). Third-party actions pinned to a full commit SHA with the version in a
+  comment. `permissions: contents: read`. A `concurrency` group cancels
+  superseded runs on the same ref.
+- Branch protection is not set by this task: the controller sets it with
+  `gh api` after the first green run, with the owner's approval of the push.
+
+- [ ] **Step 1: Write the failing test:** a pytest that parses
+      `.github/workflows/ci.yml` and asserts the triggers, the job name `test`,
+      the three commands, SHA-pinned `uses:` lines and read-only permissions.
+- [ ] **Step 2: Run** `uv run pytest -q`. Expected: FAIL (no workflow).
+- [ ] **Step 3: Write** the workflow. Validate it with `actionlint` if it is
+      available through mise (pin it in `mise.toml` if added).
+- [ ] **Step 4: Run** `uv run pytest -q` and `mise run check`. Expected: PASS.
+      Scenario mapping: "Migration without a natural key fails CI" is covered by
+      Task 6b's `test_surrogate_key_without_a_natural_key_fails_the_run` (the
+      command CI runs) plus the workflow test; "Clean pull request passes CI" by
+      the first green run, recorded in the ledger.
+- [ ] **Step 5: Commit** — `ci: run check and db:test on GitHub Actions`.
+
 ### Task 7: Credits
 
 **Files:**
@@ -714,7 +751,7 @@ Every `#### Scenario:` maps to a test whose description starts with its title:
 
 | Capability                        | File                                                                                                                                                  | Task    |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| tooling/repo-tasks (5)            | `tests/tooling/test_repo_tasks.py`                                                                                                                    | 1       |
+| tooling/repo-tasks (7)            | `tests/tooling/test_repo_tasks.py`, the CI workflow test, first green run                                                                             | 1, 6c   |
 | tooling/schema-tests (11)         | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
 | catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                                                                                                        | 4       |
 | catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                                                                                                          | 5       |
