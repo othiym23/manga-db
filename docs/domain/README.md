@@ -45,6 +45,7 @@ research starts, not before.
 | `distribution.md`         | 取次 (日販, トーハン), 委託販売, 再販売価格維持制度, 返品, 配本, 発売日 vs. 搬入日, 書店 operations                               | not started |
 | `manga-production.md`     | 連載 → 単行本 pipeline, 掲載誌, 編集部, レーベル structure at major manga publishers, 電子書籍 distribution                       | not started |
 | `doujinshi.md`            | 同人誌即売会 (コミックマーケット, COMITIA), サークル, 委託販売 at 同人ショップ, 成年向け labeling                                 | not started |
+| `source-access.md`        | Which publisher and retail sites refuse access from outside Japan or from automated clients, with dated observations              | draft       |
 | `industry-it.md`          | Industry IT initiatives: JPO/JPRO, 出版VAN, 書店 inventory sharing, RFID trials, publisher-distributor data exchange              | not started |
 
 ## How research gets done

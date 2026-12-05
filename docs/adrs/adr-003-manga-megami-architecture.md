@@ -23,10 +23,11 @@ Forces:
   RAM, about 12 GB free on 2026-12-04). It already runs the pvr and kagee
   compose stacks and Plex, and is reachable over Tailscale. On the trip, the
   owner's devices join the tailnet through a GL.iNet Mudi 7 travel router.
-- **Geoblocking.** s-manga.net (Shueisha) returns a CloudFront 403 "configured
-  to block access from your country" to US IPs (checked 2026-12-04). The owner
-  reports intermittent blocks from other publishers. NDL Search and openBD
-  answered from the US that day.
+- **Geoblocking.** Some sites refuse IPs outside Japan, giving security as the
+  reason. Confirmed 2026-12-04/05: s-manga.net (Shueisha), melonbooks.co.jp and
+  animate-onlineshop.jp. Others filter automated clients or refuse
+  intermittently. NDL Search and openBD answered from the US. The dated record
+  is `docs/domain/source-access.md`.
 - **Data.** In the Airtable 紙単行本 table, 1,319 of 2,109 records carry a
   recoverable ISBN, taken from Amazon `/dp/` ISBN-10 ASINs or from ISBN-13s in
   publisher URLs. The rest have none.
@@ -85,6 +86,16 @@ Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
 
 Deferred until after the trip: 電子単行本, 書籍, 同人誌, サークル, 雑誌, 号,
 掲載, and 購入/販売店 history.
+
+After the trip, a contents-enrichment change will populate the per-巻 contents
+lists automatically. Entering them by hand is prohibitively laborious (owner,
+2026-12-05). Candidate sources:
+
+- publisher product pages (収録話);
+- e-book stores' chapter lists;
+- NDL's 内容細目;
+- OCR of the 目次 page, from the owner's digital files on euterpe or from a
+  phone photo.
 
 ## Alternatives considered
 
