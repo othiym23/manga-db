@@ -4,3 +4,7 @@
 .env
 # migration data (contains Airtable record IDs and dumped data)
 data/
+# Python caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
