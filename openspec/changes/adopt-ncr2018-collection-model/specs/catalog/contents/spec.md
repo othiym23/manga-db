@@ -69,6 +69,10 @@ language, drawing on owned 個別資料 across all editions. Coverage SHALL incl
 - whole works owned, through any collection or volume containing them;
 - the unique-content extras owned.
 
+A chapter range covers every chapter numbered from its first up to and including
+the integer part of its last, decimal-numbered chapters included, so ranges 1–9
+and 10–18 together cover 1–18 with no gap between them.
+
 It SHALL also expose gaps:
 
 - chapter ranges known to exist (from any 巻 of that 著作) but not owned in that

@@ -98,14 +98,41 @@ digit. It SHALL be unique across all 体現形. A 体現形 MAY have no ISBN.
 ### Requirement: Publication statements as printed
 
 A 体現形 SHALL record 出版者 and 頒布者 as free text, transcribed as printed. It
-SHALL optionally link to a レーベル. 出版者 and 頒布者 SHALL be independent of
-the レーベル's 出版社.
+SHALL optionally link to a シリーズ. 出版者 and 頒布者 SHALL be independent of
+the シリーズ's 出版社.
 
 #### Scenario: Brand company differs from label's publisher
 
-- **WHEN** a 体現形 under a KADOKAWA レーベル records 出版者
+- **WHEN** a 体現形 under a KADOKAWA シリーズ records 出版者
   `メディアファクトリー` and 頒布者 `KADOKAWA`
 - **THEN** both values are stored and returned unchanged
+
+### Requirement: シリーズ as printed, with marks
+
+A シリーズ is the publisher's series printed on the volume (NCR2018 §2.10
+シリーズ表示), known in the trade as a レーベル. A シリーズ SHALL record its
+name as printed on the spine, its reading, and its 出版社. User interfaces MAY
+label it レーベル. A 体現形 MAY record its number within the シリーズ, as
+printed (for example `N295-01`).
+
+A シリーズ SHALL have zero or more marks (結合商標: the logo combined with the
+name, as printed), each an image with an optional description and a display
+order. A 体現形 MAY record which mark it bears, which SHALL belong to its
+own シリーズ. The schema SHALL expose each
+体現形's mark: the one it records, or else its シリーズ's first mark by display
+order.
+
+#### Scenario: One シリーズ, two marks
+
+- **WHEN** 百合姫コミックス has an older and a newer mark, and one 体現形
+  records the older one
+- **THEN** that 体現形 shows the older mark, and the シリーズ's other
+  体現形 show the first by display order
+
+#### Scenario: Mark of another シリーズ rejected
+
+- **WHEN** a 体現形 records a mark that belongs to a different シリーズ
+- **THEN** the write is rejected
 
 ### Requirement: Carrier type
 
@@ -135,7 +162,7 @@ The schema SHALL provide views:
 - 紙単行本: 体現形 whose キャリア種別 is `冊子`.
 - 電子単行本: 体現形 whose キャリア種別 is `オンライン資料`.
 
-Each row SHALL carry its 巻次, 表現形 language, 著作 title, レーベル, and ISBN.
+Each row SHALL carry its 巻次, 表現形 language, 著作 title, シリーズ, and ISBN.
 
 #### Scenario: Paper and digital releases of one volume
 
@@ -145,22 +172,29 @@ Each row SHALL carry its 巻次, 表現形 language, 著作 title, レーベル,
 
 ### Requirement: Published and owned counts
 
-Each 表現形 SHALL record 既刊, the number of volumes published, as an optional
-value maintained by hand or by discovery. The schema SHALL expose, per 表現形,
-所持: the number of distinct 巻 with at least one 個別資料 in an owned status
-(`purchased`, `shelved`, `boxed`, or `stored`). 所持 SHALL be derived from
-個別資料, never stored.
+A run is the 巻 of one 表現形 with one edition type, for example the regular
+tankōbon or the 文庫版 of the Japanese 表現形. Each run SHALL record 既刊, the
+number of volumes published, as an optional value maintained by hand or by
+discovery. The schema SHALL expose, per run, 所持: the number of distinct 巻
+with at least one 個別資料 in an owned status (`purchased`, `shelved`, `boxed`,
+or `stored`). 所持 SHALL be derived from 個別資料, never stored.
 
 #### Scenario: Owned count derived from copies
 
-- **WHEN** a 表現形 has 巻 1–3, where 巻 1 and 2 each have a `shelved`
+- **WHEN** a run has 巻 1–3, where 巻 1 and 2 each have a `shelved`
   個別資料 and 巻 3 has only a `want` 個別資料
-- **THEN** that 表現形's 所持 is 2
+- **THEN** that run's 所持 is 2
 
 #### Scenario: Duplicate copies count once
 
 - **WHEN** 巻 1 has two `shelved` 個別資料
 - **THEN** 巻 1 contributes 1 to 所持
+
+#### Scenario: Runs counted separately
+
+- **WHEN** the owner owns all 10 regular 巻 of a 表現形 and 2 of its 文庫版 巻
+- **THEN** the regular run's 所持 is 10, the 文庫版 run's 所持 is 2, and neither
+  count includes the other
 
 ### Requirement: Wanted copies are 個別資料
 
@@ -172,5 +206,5 @@ doujinshi, never both and never neither.
 #### Scenario: Purchase list query
 
 - **WHEN** the collection is queried for 個別資料 with status `want` or `queued`
-- **THEN** each result includes its 体現形's ISBN, 巻次, レーベル and 出版社,
+- **THEN** each result includes its 体現形's ISBN, 巻次, シリーズ and 出版社,
   and the 著作 title

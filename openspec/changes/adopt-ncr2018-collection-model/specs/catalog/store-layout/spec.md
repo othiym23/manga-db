@@ -22,9 +22,9 @@ name SHALL be unique within its 販売店.
 
 ### Requirement: What a section shelves
 
-A section SHALL be able to list the classification terms and the レーベル it
+A section SHALL be able to list the classification terms and the シリーズ it
 shelves. A 著作 SHALL match a section when one of its effective classification
-terms, or a レーベル of one of its 体現形, is listed for that section.
+terms, or a シリーズ of one of its 体現形, is listed for that section.
 
 #### Scenario: Wanted volumes on a floor
 

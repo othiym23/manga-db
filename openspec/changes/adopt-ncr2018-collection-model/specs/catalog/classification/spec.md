@@ -57,9 +57,11 @@ SHALL record:
 - its source: `owner` or `import`;
 - for imports, the name of the source and the retrieval date;
 - the time it was made;
+- whether it includes the term or excludes it;
 - an optional note.
 
-The same term SHALL be assigned to the same target at most once per source.
+The same term SHALL be assigned to the same target at most once per source, so
+one source cannot both include and exclude a term.
 
 #### Scenario: Assignment to both a work and a volume rejected
 
@@ -76,24 +78,58 @@ The same term SHALL be assigned to the same target at most once per source.
 - **WHEN** the owner and an import both assign one term to the same 著作
 - **THEN** both assignments exist, and each reports its own source
 
-### Requirement: Audience defaults from label
+### Requirement: シリーズ defaults, any role
 
-A レーベル MAY carry default 対象利用者 terms. A 著作's effective 対象利用者
-SHALL be the terms assigned to it directly, if it has any. Otherwise it SHALL be
-the defaults of the レーベル of its 体現形. Label defaults SHALL be derived when
-queried, not stored as assignments. Each effective term SHALL report whether it
-is direct or inherited from a レーベル.
+A シリーズ MAY carry default terms of any role. A 著作's effective terms SHALL
+be:
 
-#### Scenario: Work inherits label audience
+- the defaults of every シリーズ under which its 体現形 are issued, plus
+- the terms directly included on the 著作, minus
+- the terms directly excluded on the 著作.
 
-- **WHEN** a 著作 has no direct 対象利用者 assignment, and its 体現形 are under
-  a レーベル defaulting to 女性
-- **THEN** the 著作's effective 対象利用者 is 女性, reported as inherited from
-  that レーベル
+The same rule SHALL apply to every role. When the owner's assignment and an
+import's assignment disagree about the same term on the same target, the owner's
+SHALL decide. Label defaults SHALL be derived when queried, not stored as
+assignments. Each effective term SHALL report whether it is direct or inherited,
+and if inherited, from which シリーズ.
 
-#### Scenario: Direct assignment overrides label
+A 巻's effective terms SHALL be its 著作's effective terms, plus the terms
+directly included on the 巻, minus the terms directly excluded on the 巻.
 
-- **WHEN** that 著作 is directly assigned 青年
+#### Scenario: Volume-level exclusion
+
+- **WHEN** a 著作 has effective term 4コマ, and one of its 巻 directly excludes
+  4コマ
+- **THEN** that 巻's effective terms omit 4コマ, and the 著作's other 巻 keep it
+
+#### Scenario: Label defaults in two roles
+
+- **WHEN** まんがタイムKRコミックス defaults to 4コマ (著作の形式) and 青年
+  (対象利用者), and a 著作 under it has no direct assignments
+- **THEN** its effective terms are 4コマ and 青年, both reported as inherited
+  from that シリーズ
+
+#### Scenario: Direct terms add to inherited ones
+
+- **WHEN** a 著作 under まんがタイムKRコミックス is directly assigned 百合
+- **THEN** its effective terms are 4コマ, 青年, and 百合, with 百合 reported as
+  direct
+
+#### Scenario: Excluding an inherited term
+
+- **WHEN** a story-manga 著作 under まんがタイムKRコミックス directly excludes
+  4コマ
+- **THEN** its effective terms are 青年 only
+
+#### Scenario: Owner overrides an import
+
+- **WHEN** an import excludes 百合 from a 著作 and the owner includes it
+- **THEN** 百合 is among the 著作's effective terms
+
+#### Scenario: Overriding a label's audience
+
+- **WHEN** a 著作 under a シリーズ defaulting to 女性 directly includes 青年 and
+  directly excludes 女性
 - **THEN** its effective 対象利用者 is 青年 only
 
 ### Requirement: Filter purchase list by classification, publisher, and label
@@ -102,12 +138,12 @@ The schema SHALL support querying the purchase list, filtered in turn by:
 
 1. an effective term of any role;
 2. 出版社;
-3. レーベル.
+3. シリーズ.
 
 #### Scenario: Yuri, one publisher
 
 - **WHEN** wanted 個別資料 are filtered by 著作の形式 `百合` and 出版社 一迅社
-- **THEN** only wanted copies of 百合 著作 under 一迅社 レーベル are returned
+- **THEN** only wanted copies of 百合 著作 under 一迅社 シリーズ are returned
 
 ### Requirement: Serialization status
 

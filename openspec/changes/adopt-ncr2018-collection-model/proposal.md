@@ -34,10 +34,11 @@ Two forces shape the structure:
   - 巻 belongs to a 表現形, not to a 著作. Each 表現形 numbers its own volumes,
     and 文庫版 and 合本 runs are separate sequences within it.
 - **BREAKING:** other tables in the purchase-list path take glossary names:
-  `publishers` becomes 出版社, `imprints` becomes レーベル, `creators` becomes
-  個人, `release_covers` becomes 書影, `stores` becomes 販売店, and `purchases`
-  becomes 購入. Columns are renamed where a glossary row with a source exists or
-  is added by this change. Any other column keeps its English name.
+  `publishers` becomes 出版社, `imprints` becomes シリーズ (NCR2018 §2.10; shown
+  as 「レーベル」 in the UI), `creators` becomes 個人, `release_covers`
+  becomes 書影, `stores` becomes 販売店, and `purchases` becomes 購入. Columns
+  are renamed where a glossary row with a source exists or is added by this
+  change. Any other column keeps its English name.
 - 体現形 gains NCR2018 elements:
   - 出版者 (§2.5.3), the publisher as printed. It replaces Airtable's
     発行元表記.
@@ -63,14 +64,19 @@ Two forces shape the structure:
   - **Terms,** each belonging to one vocabulary, and optionally carrying an
     external identifier such as an NDL authority URI.
   - **Assignments,** which apply a term to a 著作 or a 巻 and record who applied
-    it: the owner or an import. レーベル defaults are derived when queried and
+    it: the owner or an import. シリーズ defaults are derived when queried and
     reported as inherited, not stored.
 
   Each vocabulary has a role. This change seeds two of them: 対象利用者 (the
   audience, NCR2018 §4.21) and 著作の形式 (genre and form, §4.3, holding terms
-  such as 百合, BL and 4コマ). Audience defaults from レーベル, and a 著作 can
-  override it.
+  such as 百合, BL and 4コマ). A シリーズ can supply default terms of any role.
+  A 著作's terms are its シリーズ' defaults, plus its own direct terms, minus
+  any it explicitly excludes (amended after Gate 1, 2026-12-05).
 
+- **シリーズ marks (結合商標).** A シリーズ (レーベル) can have several marks,
+  and a 体現形 can record which one it bears, for spotting volumes on a shelf.
+  Airtable's `レーベルロゴ` images migrate. `imprint name` is dropped;
+  `spine text` becomes the シリーズ name.
 - 体現形 records whether it carries the 成年コミック mark, as printed.
 - **Contents are composed of chapters (話), whole works, and extras.** Each 巻
   has an ordered contents list, a structured form of NDL's 内容細目 (DC-NDL
@@ -111,7 +117,7 @@ Two forces shape the structure:
   体現形, linked to the 体現形 they accompany as 付録 (NCR2018 appendix
   C.1.1.4). This replaces the Airtable convention of numbering them x.y.
 - **Store layout.** A 販売店 has floors or sections. Each section lists the tags
-  and レーベル it shelves, so the app can answer "what on my list is on this
+  and シリーズ it shelves, so the app can answer "what on my list is on this
   floor".
 - **Discovery bookkeeping.** This records the sources checked for each 著作,
   when each was last checked, and the external identifiers already seen. New
@@ -119,8 +125,10 @@ Two forces shape the structure:
 - Enums follow Airtable: `read_status` takes Airtable's current values
   (`EN scanlation`, `EN licensed`, `日本語`), and `irregular` is added to the
   magazine schedule vocabulary.
-- **pgTAP harness:** a test runner loads `manga.sql` into a throwaway Postgres
-  17 with ICU and pgTAP, then runs `tests/*.sql`.
+- **pgTAP harness and migrations:** the schema moves to `supabase/migrations/`,
+  with pgTAP tests in `supabase/tests/`. One command applies the migrations to a
+  throwaway `supabase/postgres` and runs the tests. `manga.sql` becomes a
+  generated snapshot of the schema (ADR-005).
 
 ## Capabilities
 
@@ -135,12 +143,14 @@ Two forces shape the structure:
 - `catalog/credits`: level-specific credits with NCR2018 roles, names as
   credited, derived volume credits, and works-by-creator queries.
 - `catalog/classification`: vocabularies, terms and assignments, each with
-  provenance; the 対象利用者 and 著作の形式 roles; レーベル defaults; and
+  provenance; the 対象利用者 and 著作の形式 roles; シリーズ defaults; and
   連載状況.
 - `catalog/store-layout`: 販売店 sections and what each shelves.
 - `catalog/discovery-bookkeeping`: discovery sources, check timestamps, seen
   identifiers, and `pending` candidates.
 - `tooling/schema-tests`: the pgTAP harness and how it runs.
+- `tooling/repo-tasks`: one task runner (mise) with `format` and `check`
+  commands for Markdown, specs and Python, built first.
 
 ### Modified Capabilities
 
@@ -152,39 +162,44 @@ Status: **R** means the glossary row exists. **S** means the row exists but its
 source must be replaced with NCR2018 or DC-NDL. **N** means a new row is needed,
 which is a task, not a guess.
 
-| Identifier                                               | Use                    | Glossary | Source to cite                                            |
-| -------------------------------------------------------- | ---------------------- | -------- | --------------------------------------------------------- |
-| 著作                                                     | table                  | S        | NCR2018 §0.3.1 a                                          |
-| 表現形                                                   | table                  | S        | NCR2018 §0.3.1 b                                          |
-| 巻                                                       | table                  | N        | DC-NDL 巻次; NCR2018 ch. 43 (部分)                        |
-| 巻次                                                     | column                 | R        | JPRO; DC-NDL                                              |
-| 体現形                                                   | table                  | S        | NCR2018 §0.3.1 c                                          |
-| 個別資料                                                 | table                  | S        | NCR2018 §0.3.1 d                                          |
-| 出版者                                                   | column (体現形)        | N        | NCR2018 §2.5.3                                            |
-| 頒布者                                                   | column (体現形)        | N        | NCR2018 §2.6.3                                            |
-| キャリア種別, 冊子, オンライン資料                       | column and values      | N        | NCR2018 §2.16, 表2.16.0.2                                 |
-| 言語                                                     | column (表現形)        | N        | NCR2018 ch. 5 (表現形の言語)                              |
-| 出版社                                                   | table                  | N        | JPO 手引き2025                                            |
-| レーベル                                                 | table                  | R        | JPRO                                                      |
-| 個人                                                     | table (people)         | N        | NCR2018 §0.3.1 e                                          |
-| 著者                                                     | role term              | R        | NCR2018 appendix C.2; JPRO                                |
-| 書影                                                     | table                  | R        | JPO-ONIX                                                  |
-| 販売店                                                   | table                  | N        | to research (手引き uses 小売店)                          |
-| 購入                                                     | table                  | N        | to research                                               |
-| 紙単行本, 電子単行本                                     | views                  | N        | trade usage; owner's vocabulary                           |
-| 既刊, 所持                                               | column, derived column | N        | trade usage                                               |
-| 連載状況 and its four values                             | column and enum        | N        | trade usage                                               |
-| 対象利用者                                               | vocabulary role        | N        | NCR2018 §4.21                                             |
-| 著作の形式                                               | vocabulary role        | N        | NCR2018 §4.3                                              |
-| audience values (児童, 女性, …)                          | seeded terms           | N        | Cコード 販売対象; trade usage                             |
-| 成年コミック                                             | column (体現形)        | N        | 出版倫理協議会 mark (1991–)                               |
-| 内容細目                                                 | table                  | N        | DC-NDL 2-29                                               |
-| 話                                                       | chapter number columns | N        | trade usage (第N話)                                       |
-| 収録話                                                   | label                  | N        | 小学館 product pages                                      |
-| 付録                                                     | relationship           | N        | NCR2018 C.1.1.4                                           |
-| 美術制作者, 編纂者, 訳者, 編者, 挿絵者, レタラー, 装丁者 | role terms             | N        | NCR2018 appendix C.2                                      |
-| contents-type terms                                      | vocabulary terms       | N        | 描き下ろし, 特典, 小冊子 (trade press); others unverified |
-| store-section term (e.g. 売場)                           | table                  | N        | to research                                               |
+| Identifier                                               | Use                                                | Glossary | Source to cite                                                                 |
+| -------------------------------------------------------- | -------------------------------------------------- | -------- | ------------------------------------------------------------------------------ |
+| 著作                                                     | table                                              | S        | NCR2018 §0.3.1 a                                                               |
+| 表現形                                                   | table                                              | S        | NCR2018 §0.3.1 b                                                               |
+| 巻                                                       | table                                              | N        | DC-NDL 巻次; NCR2018 ch. 43 (部分)                                             |
+| 巻次                                                     | column                                             | R        | JPRO; DC-NDL                                                                   |
+| 体現形                                                   | table                                              | S        | NCR2018 §0.3.1 c                                                               |
+| 個別資料                                                 | table                                              | S        | NCR2018 §0.3.1 d                                                               |
+| 出版者                                                   | column (体現形)                                    | N        | NCR2018 §2.5.3                                                                 |
+| 頒布者                                                   | column (体現形)                                    | N        | NCR2018 §2.6.3                                                                 |
+| キャリア種別, 冊子, オンライン資料                       | column and values                                  | N        | NCR2018 §2.16, 表2.16.0.2                                                      |
+| 言語                                                     | column (表現形)                                    | N        | NCR2018 ch. 5 (表現形の言語)                                                   |
+| 出版社                                                   | table                                              | N        | JPO 手引き2025                                                                 |
+| シリーズ                                                 | table                                              | N        | NCR2018 §2.10 (シリーズ表示); trade term レーベル is the UI label              |
+| 結合商標                                                 | table (シリーズ marks: logo plus name, as printed) | N        | 商標法 §2(1) (標章); JPO 結合商標                                              |
+| 関連, 関連指示子                                         | tables (credits, role designators)                 | N        | NCR2018 ch. 44, appendix C.2, appendix D                                       |
+| 統制語, 付与                                             | tables (terms, assignments)                        | N        | NDL 分類・件名・ジャンル・形式用語 page; NDL ジャンル・形式用語作業指針 (2024) |
+| 内容細目                                                 | table (contents entries)                           | N        | DC-NDL 3.0 item 2-29                                                           |
+| 出典                                                     | column (import source)                             | N        | NCR2018 §43.5                                                                  |
+| 個人                                                     | table (people)                                     | N        | NCR2018 §0.3.1 e                                                               |
+| 著者                                                     | role term                                          | R        | NCR2018 appendix C.2; JPRO                                                     |
+| 書影                                                     | table                                              | R        | JPO-ONIX                                                                       |
+| 販売店                                                   | table                                              | N        | to research (手引き uses 小売店)                                               |
+| 購入                                                     | table                                              | N        | to research                                                                    |
+| 紙単行本, 電子単行本                                     | views                                              | N        | trade usage; owner's vocabulary                                                |
+| 既刊, 所持                                               | column, derived column                             | N        | trade usage                                                                    |
+| 連載状況 and its four values                             | column and enum                                    | N        | trade usage                                                                    |
+| 対象利用者                                               | vocabulary role                                    | N        | NCR2018 §4.21                                                                  |
+| 著作の形式                                               | vocabulary role                                    | N        | NCR2018 §4.3                                                                   |
+| audience values (児童, 女性, …)                          | seeded terms                                       | N        | Cコード 販売対象; trade usage                                                  |
+| 成年コミック                                             | column (体現形)                                    | N        | 出版倫理協議会 mark (1991–)                                                    |
+| 内容細目                                                 | table                                              | N        | DC-NDL 2-29                                                                    |
+| 話                                                       | chapter number columns                             | N        | trade usage (第N話)                                                            |
+| 収録話                                                   | label                                              | N        | 小学館 product pages                                                           |
+| 付録                                                     | relationship                                       | N        | NCR2018 C.1.1.4                                                                |
+| 美術制作者, 編纂者, 訳者, 編者, 挿絵者, レタラー, 装丁者 | role terms                                         | N        | NCR2018 appendix C.2                                                           |
+| contents-type terms                                      | vocabulary terms                                   | N        | 描き下ろし, 特典, 小冊子 (trade press); others unverified                      |
+| store-section term (e.g. 売場)                           | table                                              | N        | to research                                                                    |
 
 Discovery tables are internal application machinery, so they use English
 snake_case. The vocabulary, term and assignment tables take SKOS-derived names
@@ -195,7 +210,9 @@ for NDL-style subject headings).
 
 - Loading data. Loaders are the third change in ADR-003's roadmap; this change
   only updates the two existing loader scripts to the new table names.
-- Deploying Supabase, roles, grants, or the VPN egress (the second change).
+- Deploying Supabase, the `anon` grants for the PWA, or the VPN egress (the
+  second change). This change creates only the `discovery_worker` role and the
+  row-level-security policy that the discovery spec needs.
 - The PWA and the discovery workers themselves.
 - Chapter-level detail (chapter titles, 初出 per chapter) and the stories table.
   The contents list replaces `volume_story`; `stories` and `story_creator`
@@ -233,8 +250,10 @@ for NDL-style subject headings).
 
 ## Impact
 
-- **`manga.sql`:** largely rewritten. There is no deployed data, so it is
-  replaced in place; no migration is needed (ADR-001 is pre-release).
+- **Schema:** rewritten as one baseline migration,
+  `supabase/migrations/<timestamp>_baseline.sql`. There is no deployed data, so
+  no rename migrations are needed (ADR-001 is pre-release). `manga.sql` is
+  regenerated from it.
 - **`scripts/migrate-publishers.py`, `scripts/migrate-stores.py`:** update to
   the new table and column names.
 - **ADR-001:** amend these sections:
@@ -250,9 +269,12 @@ for NDL-style subject headings).
     taxonomy", with status Proposed.
 - **`docs/domain/glossary.md`:** fill the rows marked S and N above. Replace the
   secondary NCR2018 sources with the JLA-published text.
-- **New:** a `tests/` directory, a test runner, and a test image with pgTAP and
-  ICU.
-- **CLAUDE.md:** the schema load-test command changes to the harness.
+- **New:** `supabase/` (migrations, pgTAP tests, minimal config), mise tasks to
+  run the tests and regenerate `manga.sql`, and the pinned test image
+  `supabase/postgres:17.12.0.006`, which has pgTAP and ICU (verified
+  2026-12-05).
+- **CLAUDE.md:** the schema load-test command changes to the harness, and the
+  logotype convention changes from `bytea` to Storage, as 結合商標.
 
 Relies on: ADR-001, ADR-002, ADR-003; `docs/domain/glossary.md`,
 `bibliographic-data.md`, and `identifiers.md`.
