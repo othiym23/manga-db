@@ -27,7 +27,7 @@ NCR2018 (日本目録規則2018年版) keeps three kinds of information apart:
 Sources:
 
 - NCR2018 chapters 0 and 4, JLA,
-  https://www.jla.or.jp/committees/mokuroku/ncr2018/
+  <https://www.jla.or.jp/committees/mokuroku/ncr2018/>
 
 ### What NDL records for manga
 
@@ -50,7 +50,7 @@ Sources:
 
 Sources (all fetched 2026-12-05):
 
-- the genre/form authority record, https://id.ndl.go.jp/auth/ndlgft/001347325
+- the genre/form authority record, <https://id.ndl.go.jp/auth/ndlgft/001347325>
 - the genre/form manual, 2024年3月現在
 - the subject-cataloguing manual, 2025年9月現在, p. 205
 - the NDC 10th edition standard, 2026年11月版
@@ -106,7 +106,7 @@ Google's publisher subject codes for manga list five audiences:
 - For Women (MG005)
 
 They list Boys Love (MG007) and Girls Love (MG009) separately, as subject codes.
-Source: https://support.google.com/books/partner/answer/6358351, a platform
+Source: <https://support.google.com/books/partner/answer/6358351>, a platform
 taxonomy and not an industry standard.
 
 ## Bookstore shelving
@@ -123,7 +123,7 @@ experience (not sourced):
   often unlabelled.
 - Web-origin comics and game- or anime-related manga are often shelved apart.
 
-**書泉ブックタワー's official floor guide** (https://www.shosen.co.jp/tower/,
+**書泉ブックタワー's official floor guide** (<https://www.shosen.co.jp/tower/>,
 undated, text checked 2026-12-04):
 
 | Floor | Listed as                                                         |

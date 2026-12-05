@@ -1,0 +1,8 @@
+# The archived chat transcript repeats "Prompt:" and "Response:" headings
+# hundreds of times and uses bold labels as headings. They are the transcript's
+# structure, so fixing them would mean rewriting the record, not its format.
+config:
+  extends: markdownlint/style/prettier
+  MD024: false
+  MD026: false
+  MD036: false

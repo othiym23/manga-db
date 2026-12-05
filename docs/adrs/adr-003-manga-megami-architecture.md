@@ -32,7 +32,7 @@ Forces:
   recoverable ISBN, taken from Amazon `/dp/` ISBN-10 ASINs or from ISBN-13s in
   publisher URLs. The rest have none.
 - **The store's layout.** 書泉ブックタワー's official floor guide
-  (https://www.shosen.co.jp/tower/, undated) differs from the owner's
+  (<https://www.shosen.co.jp/tower/>, undated) differs from the owner's
   recollection. Shelving within a floor is unconfirmed.
 
 ## Decision

@@ -6,7 +6,7 @@ This glossary is the authority for Japanese terms in the schema, specs, and UI.
 Before a Japanese identifier appears in `manga.sql`, its row here must have
 `verified` status and a source.
 
-**Columns**
+**Columns:**
 
 - **用語:** the term exactly as written in the cited source. JPRO field labels
   keep their 【】 form in the Source column.
@@ -19,7 +19,7 @@ Before a Japanese identifier appears in `manga.sql`, its row here must have
 - **Status:** `unverified` (Claude-drafted, sourced) or `verified` (owner
   reviewed).
 
-**Source keys**
+**Source keys:**
 
 - **手引き2025:** 日本図書コード管理センター,
   [ISBN・日本図書コード・書籍JANコード利用の手引き 2025年版](https://isbn.jpo.or.jp/doc/ISBN_jp2025.pdf).

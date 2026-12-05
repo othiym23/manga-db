@@ -30,15 +30,15 @@ API keys from it:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Go to https://supabase.com/docs/guides/self-hosting/docker#generate-api-keys and
-use the JWT tool to generate `ANON_KEY` and `SERVICE_ROLE_KEY` from your JWT
+Go to <https://supabase.com/docs/guides/self-hosting/docker#generate-api-keys>
+and use the JWT tool to generate `ANON_KEY` and `SERVICE_ROLE_KEY` from your JWT
 secret. Also generate a strong Postgres password.
 
 ### 1.3 Edit `.env`
 
 Set these values (at minimum):
 
-```
+```text
 POSTGRES_PASSWORD=<your-strong-password>
 JWT_SECRET=<your-jwt-secret>
 ANON_KEY=<generated-anon-key>
@@ -267,7 +267,7 @@ This gives you permanent, non-expiring URLs — a major upgrade from Airtable.
 
 The loading phase works in three passes:
 
-**Pass 1: Create tables and insert records (without links)**
+**Pass 1: Create tables and insert records (without links):**
 
 ```python
 import json, psycopg2, uuid
@@ -297,13 +297,13 @@ For each table, generate a `CREATE TABLE` statement from the schema mapping
 (3.1), inserting scalar fields only. Populate records using the new UUIDs as
 primary keys.
 
-**Pass 2: Resolve links**
+**Pass 2: Resolve links:**
 
 After all records exist with their new UUIDs, iterate through link fields. For
 each linked record array, look up the target UUID in `id_map` and either set the
 FK column or insert into the join table.
 
-**Pass 3: Upload attachments**
+**Pass 3: Upload attachments:**
 
 Iterate through `airtable_attachments/`, upload each file to Supabase Storage,
 and update the corresponding record's image path column.

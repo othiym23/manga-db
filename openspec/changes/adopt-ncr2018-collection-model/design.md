@@ -129,7 +129,7 @@ classification assignments (→ 著作 or 巻).
 
 ### Repository layout and commands
 
-```
+```text
 supabase/
   config.toml                         # minimal; only what db push needs
   migrations/<timestamp>_<capability>.sql # one file per capability (plan.md)

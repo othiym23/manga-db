@@ -67,18 +67,27 @@ procedure is in `docs/workflow.md`.
 - **Testing:** pgTAP for schema, pytest for Python (harness not built yet; see
   `docs/workflow.md`).
 - **Formatting:** sqlfluff (`.sqlfluff`) for SQL, ruff for Python, and
-  `npx prettier --write` (`.prettierrc`) for **every** Markdown file before it
-  is considered done.
+  `mise run format` (prettier, `.prettierrc`) for **every** Markdown file before
+  it is considered done.
 - **Editor:** Neovim (LazyVim) with basedpyright.
 
 ## Commands
 
+Tasks live in `mise.toml`; `mise tasks` lists them. Tools are pinned there, so
+run everything through `mise run`.
+
 ```bash
-uv run python scripts/<script>.py         # run a migration script
-mise exec -- openspec list                # active changes
-mise exec -- openspec validate <id> --strict
-npx prettier --write <file>.md
+mise run format                      # prettier (Markdown) and ruff, in place
+mise run check                       # format, lint, OpenSpec and ruff checks
+mise run check:md-lint -- <file>.md  # one check on given files (also check:md-format)
+mise run anki                        # build the glossary Anki deck
+uv run python scripts/<script>.py    # run a migration script
+mise exec -- openspec list           # active changes
 ```
+
+`mise run format` formats every Markdown file before it is considered done.
+`check:specs` runs `openspec validate --all --strict`. `db:test` is a stub until
+the pgTAP harness exists.
 
 **Schema load test.** Run this after any change to `manga.sql`. No offline
 validator catches cross-statement reference errors. Start the container and load

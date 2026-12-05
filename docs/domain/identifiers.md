@@ -44,7 +44,7 @@ of日本出版インフラセンター / JPO) assigns publisher prefixes. [手�
 
 **Example structure:**
 
-```
+```text
 978-4-XXXXX-XXX-Y
 │   │ │     │   └─ Check digit (1 digit)
 │   │ │     └───── Title number (variable length)
@@ -103,7 +103,7 @@ and distributors for shelf placement, inventory systems, and POS terminals.
 
 **Printed format example:**
 
-```
+```text
 ISBN978-4-949999-16-8 C3000 ¥2000E
 ```
 
@@ -279,7 +279,7 @@ for subscription pricing.
 
 ### Structure of 書籍JANコード (13-digit main code)
 
-```
+```text
 192 + CCCC + PPPPP + D
 
 Positions:  1-3    4-7   8-12   13
@@ -311,7 +311,7 @@ Some books (particularly subscriptions or serials) display a 5-digit add-on code
 after the main 13-digit code, indicating a price increase for subscription or
 bundled pricing:
 
-```
+```text
 192CCCCPPPPPD AAAAA
 ```
 
@@ -325,13 +325,13 @@ ISBN 978-4-949999-16-8, Cコード C3000, Price ¥2000
 
 **Step 1:** Create 日本図書コード
 
-```
+```text
 ISBN978-4-949999-16-8  C3000  ¥2000E
 ```
 
 **Step 2:** Convert to 書籍JAN structure (13 digits)
 
-```
+```text
 192 + 3000 + 02000 + check digit
 │    │     │      └─ Check digit (1 digit)
 │    │     └──────── Price: ¥2000 (5 digits, zero-padded)
@@ -410,7 +410,7 @@ combining:
 
 **New structure (2026-01-01 onward):**
 
-```
+```text
 491  +  Y1  +  Z1Z2Z3Z4Z5  +  V1V2  +  Y2  +  C  +  0  +  P1P2P3P4
 │       │        │          │        │    │    │    └─ Price (4 digits)
 │       │        │          │        │    │    └────── Reserved
