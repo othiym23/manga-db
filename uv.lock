@@ -149,6 +149,7 @@ dependencies = [
 dev = [
     { name = "genanki" },
     { name = "pytest" },
+    { name = "pyyaml" },
     { name = "ruff" },
 ]
 
@@ -164,6 +165,7 @@ requires-dist = [
 dev = [
     { name = "genanki", specifier = ">=0.13.1" },
     { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.15.5" },
 ]
 

@@ -1,9 +1,10 @@
 [tools]
-bun = "latest"
+bun = "1.4.5"
 "npm:prettier" = "3.10.2"
 "npm:markdownlint-cli2" = "0.24.2"
 "npm:@fission-ai/openspec" = "1.13.2"
 supabase = "3.5.0"
+actionlint = "1.7.12"
 
 # Tasks that take files accept them after `--`; with none they cover the repo.
 
@@ -17,7 +18,7 @@ run = [
 
 [tasks.check]
 description = "Check formatting, lint, OpenSpec validity and Python (changes nothing)"
-depends = ["check:md-format", "check:md-lint", "check:specs", "check:py"]
+depends = ["check:md-format", "check:md-lint", "check:specs", "check:py", "check:actions"]
 
 [tasks."check:md-format"]
 description = "Check that Markdown is formatted (prettier --check)"
@@ -36,6 +37,10 @@ run = "openspec validate --all --strict"
 [tasks."check:py"]
 description = "Lint and format-check Python (ruff)"
 run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
+
+[tasks."check:actions"]
+description = "Lint GitHub Actions workflows (actionlint)"
+run = "actionlint"
 
 [tasks."db:test"]
 description = "Apply migrations and run pgTAP tests in a throwaway container"
