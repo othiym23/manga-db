@@ -492,6 +492,64 @@ or `23514` for an invalid enum value, `42501` insufficient privilege or RLS).
       Expected: PASS.
 - [ ] **Step 5: Commit** — `feat(schema): 内容細目 contents and coverage`.
 
+### Task 6b: Natural keys and the BCNF check
+
+Added 2026-12-05 at the owner's request (ADR-006 revised: BCNF target, 3NF
+fallback; a natural key behind every surrogate key). Runs before Task 7, so
+Tasks 7–10 are written against the check.
+
+**Files:**
+
+- Create: `supabase/migrations/20261206000350_natural_keys.sql`,
+  `tests/tooling/test_keys.py` (docker)
+- Modify: `supabase/tests/000_harness.test.sql`, `docs/domain/glossary.md` (row
+  for 典拠形アクセス・ポイント, NCR2018 §44.0.6 / 付録D, status `unverified`),
+  `manga.sql` (dump)
+
+**Interfaces:**
+
+- Produces: a harness check that every table in `public` whose single-column
+  primary key is an identity or serial `id` has a natural key (non-partial
+  UNIQUE on NOT NULL columns other than `id`, or `UNIQUE NULLS NOT DISTINCT`
+  over an exactly-one pair), unless listed in an exemption list in the test file
+  (`table — reason`, one line each, printed with `diag()`); a harness check that
+  parses `FD: a, b -> c` lines in each table's `COMMENT ON TABLE` and fails when
+  the determinant contains no UNIQUE or PK column set; `3NF:` lines are allowed
+  and printed.
+- Natural keys to add (owner-approved 2026-12-05):
+  - 著作, 表現形, 個人: column `典拠形アクセス・ポイント text NOT NULL UNIQUE`
+    (NCR2018 authorized access point; 表現形's is the 著作's access point plus
+    language and a qualifier). Existing tests' fixtures supply values.
+  - 個別資料: `copy_number integer NOT NULL`, UNIQUE NULLS NOT DISTINCT
+    (`体現形_id`, `doujinshi_id`, `copy_number`); a BEFORE INSERT trigger
+    assigns the next number when none is given.
+  - 出版社: UNIQUE (`name`).
+  - 体現形: UNIQUE NULLS NOT DISTINCT (`巻_id`, `キャリア種別`, `出版社_id`,
+    `isbn`) — at most one ISBN-less 体現形 per volume, carrier and publisher.
+  - 結合商標: UNIQUE NULLS NOT DISTINCT (`シリーズ_id`, `出版社_id`,
+    `display_order`).
+  - 書影, 付与, doujinshi, and any other surrogate-keyed table the check finds:
+    the implementer proposes a key from existing columns or an exemption with a
+    reason; exemptions are listed in the report for owner approval.
+- `FD:` declarations for every table from Tasks 4–6 that has a non-key
+  functional dependency; `3NF:` lines for the cross-table rules Task 4's
+  triggers enforce (for example
+  `3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id`).
+
+- [ ] **Step 1: Write the failing tests:** in `000_harness.test.sql`, the two
+      catalog checks (they fail on today's schema, listing the tables); in
+      `tests/tooling/test_keys.py`, the three spec scenarios with temp
+      migrations: Surrogate key without a natural key fails the run; Declared
+      dependency on a non-key fails the run; Exempt table passes with its
+      reason.
+- [ ] **Step 2: Run** `mise run db:test` and the pytest file. Expected: FAIL.
+- [ ] **Step 3: Implement** the migration (ALTER TABLE … ADD COLUMN / ADD
+      CONSTRAINT / COMMENT ON TABLE; earlier migrations are not edited) and
+      update earlier tests' fixtures to supply the new NOT NULL columns.
+- [ ] **Step 4: Run** `mise run db:dump`, `mise run db:test`, `--reverse`,
+      `mise run check`, `uv run pytest -q`. Expected: PASS.
+- [ ] **Step 5: Commit** — `feat(schema): natural keys and the BCNF check`.
+
 ### Task 7: Credits
 
 **Files:**
@@ -656,7 +714,7 @@ Every `#### Scenario:` maps to a test whose description starts with its title:
 | Capability                        | File                                                                                                                                                  | Task    |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | tooling/repo-tasks (5)            | `tests/tooling/test_repo_tasks.py`                                                                                                                    | 1       |
-| tooling/schema-tests (8)          | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
+| tooling/schema-tests (11)         | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
 | catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                                                                                                        | 4       |
 | catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                                                                                                          | 5       |
 | catalog/contents (17)             | `supabase/tests/030_contents.test.sql`                                                                                                                | 6       |

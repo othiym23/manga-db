@@ -25,10 +25,23 @@ tables and reopen approved design decisions.
 
 ## Decision
 
-1. **Goal.** The schema's target is 3NF, and BCNF where practical. Each table
-   states facts that depend on its key, the whole key and nothing but the key,
-   and has no nullable column.
-2. **Interim rule (from now on).** A missing entity or relationship is never
+1. **Goal (revised 2026-12-05).** The schema's target is Boyce–Codd normal form:
+   in every table, every determinant of a functional dependency is a candidate
+   key, and no column is nullable. 3NF is the fallback only where a BCNF
+   decomposition would lose a functional dependency, so that the dependency
+   would span tables and need a trigger; such a table names the dependency in
+   its `COMMENT ON TABLE` as a `3NF:` line.
+2. **Natural keys (2026-12-05).** A table with a surrogate key (`id`) also has a
+   natural key: a non-partial UNIQUE constraint on NOT NULL columns other than
+   `id` (or `UNIQUE NULLS NOT DISTINCT` for an exactly-one pair). Bibliographic
+   entities use NCR2018's 典拠形アクセス・ポイント (authorized access point),
+   which is made unique with qualifiers; copies use a copy number. Each table
+   declares its non-key functional dependencies in `COMMENT ON TABLE` as
+   `FD: a, b -> c` lines. The test suite checks that every surrogate-keyed table
+   has a natural key and that every declared determinant is a superkey. A table
+   with no honest natural key is listed in the test's exemption list with its
+   reason, approved by the owner.
+3. **Interim rule (from now on).** A missing entity or relationship is never
    stored as a null. It is decomposed instead:
    - the relationship moves to its own table keyed by the dependent row (for
      example `体現形_シリーズ`, `体現形_結合商標`); a row asserts the fact, and
@@ -37,9 +50,9 @@ tables and reopen approved design decisions.
      `体現形_シリーズ_review`), never a null;
    - rules that span these tables are enforced by triggers rather than by
      composite foreign keys that would repeat a column in a second table.
-3. **Tolerated until the rework.** Optional attributes (ISBN, 既刊, readings,
+4. **Tolerated until the rework.** Optional attributes (ISBN, 既刊, readings,
    notes, counts) and the exactly-one foreign key pattern stay nullable for now.
-4. **Post-trip rework.** After the trip, a dedicated change reworks every
+5. **Post-trip rework.** After the trip, a dedicated change reworks every
    remaining nullable column the same way:
    - each optional attribute becomes a side table keyed by its owner;
    - each exactly-one foreign key becomes one link table per target, or a

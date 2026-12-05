@@ -82,6 +82,37 @@ state that either would have rejected alone.
 - **THEN** at most one commits, the other fails with SQLSTATE `40001` or
   `23514`, and no 体現形 belongs to another publisher's シリーズ
 
+### Requirement: Keys and normal form
+
+Every table whose primary key is a generated surrogate SHALL also have a natural
+key: a non-partial unique constraint on NOT NULL columns other than the
+surrogate, or a `NULLS NOT DISTINCT` unique constraint over an exactly-one pair.
+Each table SHALL declare its non-key functional dependencies in its table
+comment as `FD:` lines, and any 3NF fallback as a `3NF:` line naming the
+dependency that spans tables (ADR-006). The test run SHALL fail when a
+surrogate-keyed table has no natural key and is not on the exemption list, and
+when a declared determinant is not a superkey. Each exemption SHALL carry a
+reason.
+
+#### Scenario: Surrogate key without a natural key fails the run
+
+- **WHEN** a migration creates a table with a generated `id` primary key and no
+  other unique constraint, and the table is not exempt
+- **THEN** the test command exits non-zero and names the table
+
+#### Scenario: Declared dependency on a non-key fails the run
+
+- **WHEN** a table's comment declares `FD: a -> b` and no unique constraint or
+  primary key is contained in `a`
+- **THEN** the test command exits non-zero and names the table and the
+  dependency
+
+#### Scenario: Exempt table passes with its reason
+
+- **WHEN** a surrogate-keyed table without a natural key is on the exemption
+  list with a reason
+- **THEN** the check passes for that table, and the reason is in the test output
+
 ### Requirement: Test isolation
 
 Each test file SHALL run inside a transaction that is rolled back. Test files

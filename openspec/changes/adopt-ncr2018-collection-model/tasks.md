@@ -9,6 +9,7 @@ its behavior is implemented and its scenario tests pass.
 - [ ] 2.2 Collection model (plan Task 4)
 - [ ] 2.3 Classification vocabularies with provenance (plan Task 5)
 - [ ] 2.4 内容細目 contents and coverage (plan Task 6)
+- [ ] 2.4b Natural keys and the BCNF check (plan Task 6b)
 - [ ] 2.5 関連 credits with 関連指示子 (plan Task 7)
 - [ ] 2.6 Store layout (plan Task 8)
 - [ ] 2.7 Discovery bookkeeping and discovery_worker role (plan Task 9)
