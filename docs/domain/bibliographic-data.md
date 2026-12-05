@@ -262,6 +262,23 @@ via Hanmoto.
 Source: [openBD News 2023-07-25](https://openbd.jp/news/20230725.html),
 [openBD Conference Coverage](https://current.ndl.go.jp/car/222938) (August 2024)
 
+> **As of 2026-12-04:** `https://api.openbd.jp/v1/get` still answered, with full
+> ONIX records for 19 of 22 manga ISBNs sampled, despite the 2023
+> discontinuation notice. None of those manga records carried `TextContent`
+> (no 目次 and no 内容紹介), so openBD is not a source for volume contents.
+
+### Retail APIs (as of 2026-12-04)
+
+- **Amazon:** PA-API 5 was retired on 2026-05-15. Its replacement, the Creators
+  API, requires an approved Japanese associate account with at least 10
+  qualifying sales in 30 days
+  ([deprecation notice](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/paapiv5-deprecation),
+  [JP requirements](https://affiliate.amazon.co.jp/creatorsapi)).
+- **楽天ブックス書籍検索API:** requires an `applicationId`
+  ([spec](https://webservice.rakuten.co.jp/documentation/books-book-search)).
+- **Google Books:** answered a test ISBN query with HTTP 429. Its coverage of
+  978-4 ISBNs is unverified.
+
 ### CiNii Books
 
 [CiNii Books](https://support.nii.ac.jp/en/cib/manual_keyword) is the National

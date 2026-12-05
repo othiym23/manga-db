@@ -66,6 +66,11 @@ Produces `proposal.md` and spec deltas
 `#### Scenario:`). Before writing, read the relevant `docs/domain/` files and
 ADRs, and use glossary terms. Run `openspec validate <id> --strict`.
 
+`/opsx:propose` also generates `design.md` and `tasks.md`. At this step, write
+them as stubs: `design.md` lists the decisions already made and the questions
+left open, and `tasks.md` is a placeholder. Step 2 replaces `design.md`, and
+step 3 rewrites `tasks.md`.
+
 **Gate 1:** owner approves scope and requirements.
 
 ### 2. Design — superpowers `brainstorming`

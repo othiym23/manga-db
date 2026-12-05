@@ -39,6 +39,9 @@ Before a Japanese identifier appears in `manga.sql`, its row here must have
   (2026-04-01).
 - **国税庁:**
   [軽減税率制度](https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/index.htm).
+- **NCR2018:** 日本図書館協会,
+  [日本目録規則2018年版](https://www.jla.or.jp/committees/mokuroku/ncr2018/)
+  (chapter PDFs, updated 2026-07-01). Prefer it over NCR2018解説 and NDL図解.
 - **NCR2018解説:**
   国立情報学研究所, 『日本目録規則2018年版』準拠後のNACSIS-CAT 解説編
   (2024-09),
