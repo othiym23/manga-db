@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(62);
+SELECT plan(66);
 
 -- Test helpers (temporary, rolled back with the file). fx keeps fixture ids by
 -- label; release() makes a 巻 (and its run) if needed plus one 体現形.
@@ -107,15 +107,15 @@ INSERT INTO 表現形 (id, 著作_id, language, is_original, title, 典拠形ア
 -- Five-level collection hierarchy
 
 SELECT throws_ok(
-    $$ INSERT INTO 巻 (edition_type, 巻次) VALUES ('tankoubon', '1') $$,
+    $$ INSERT INTO 巻 (edition_type, 巻次) VALUES ('単行本', '1') $$,
     '23502',
     NULL,
     'A volume cannot exist without an expression'
 );
 
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (500, 'tankoubon'), (501, 'tankoubon');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (500, '単行本'), (501, '単行本');
 SELECT lives_ok(
-    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, 'tankoubon', '1'), (501, 'tankoubon', '1') $$,
+    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, '単行本', '1'), (501, '単行本', '1') $$,
     'Japanese and English editions of one work: both 巻 1 accepted'
 );
 SELECT results_eq(
@@ -139,26 +139,26 @@ SELECT throws_ok(
 
 -- Volume sequences
 
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (500, 'bunkoban');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (500, '文庫版');
 SELECT lives_ok(
-    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, 'bunkoban', '1') $$,
+    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, '文庫版', '1') $$,
     'Bunko run renumbers'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, 'tankoubon', '1') $$,
+    $$ INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (500, '単行本', '1') $$,
     '23505',
     NULL,
     'Duplicate volume rejected'
 );
 
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (502, 'tankoubon');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (502, '単行本');
 INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES
-(502, 'tankoubon', '25.10'),
-(502, 'tankoubon', '25'),
-(502, 'tankoubon', '25.2'),
-(502, 'tankoubon', '26'),
-(502, 'tankoubon', '3');
+(502, '単行本', '25.10'),
+(502, '単行本', '25'),
+(502, '単行本', '25.2'),
+(502, '単行本', '26'),
+(502, '単行本', '3');
 SELECT is(
     (SELECT array_agg(巻次::text ORDER BY 巻次) FROM 巻 WHERE 表現形_id = 502),
     '{3,25,25.2,25.10,26}'::text[],
@@ -168,27 +168,27 @@ SELECT is(
 -- ISBN identity
 
 SELECT throws_ok(
-    $$ SELECT pg_temp.release('badcheck', 500, 'tankoubon', '2', 104, '冊子', '9784088820790') $$,
+    $$ SELECT pg_temp.release('badcheck', 500, '単行本', '2', 104, '冊子', '9784088820790') $$,
     '23514',
     NULL,
     'Invalid check digit rejected'
 );
 
-SELECT FROM pg_temp.release('isbn10', 500, 'tankoubon', '2', 104, '冊子', '4-08-882079-7');
+SELECT FROM pg_temp.release('isbn10', 500, '単行本', '2', 104, '冊子', '4-08-882079-7');
 SELECT is(
     (SELECT isbn FROM 体現形 WHERE id = pg_temp.fx('isbn10')),
     '9784088820798',
     'ISBN-10 stored as ISBN-13'
 );
 
-SELECT FROM pg_temp.release('isbn10x', 500, 'tankoubon', '3', 104, '冊子', '408882072X');
+SELECT FROM pg_temp.release('isbn10x', 500, '単行本', '3', 104, '冊子', '408882072X');
 SELECT is(
     (SELECT isbn FROM 体現形 WHERE id = pg_temp.fx('isbn10x')),
     '9784088820729',
     'ISBN-10 stored as ISBN-13: check digit X'
 );
 
-SELECT FROM pg_temp.release('isbnupd', 500, 'tankoubon', '4', 104);
+SELECT FROM pg_temp.release('isbnupd', 500, '単行本', '4', 104);
 UPDATE 体現形 SET isbn = '978-4-06-000001-9' WHERE id = pg_temp.fx('isbnupd');
 SELECT is(
     (SELECT isbn FROM 体現形 WHERE id = pg_temp.fx('isbnupd')),
@@ -197,14 +197,14 @@ SELECT is(
 );
 
 SELECT throws_ok(
-    $$ SELECT pg_temp.release('dup', 500, 'tankoubon', '5', 104, '冊子', '978-4-08-882079-8') $$,
+    $$ SELECT pg_temp.release('dup', 500, '単行本', '5', 104, '冊子', '978-4-08-882079-8') $$,
     '23505',
     NULL,
     'Barcode resolves to one product'
 );
 
 SELECT throws_ok(
-    $$ SELECT pg_temp.release('bad10', 500, 'tankoubon', '5', 104, '冊子', '4088820790') $$,
+    $$ SELECT pg_temp.release('bad10', 500, '単行本', '5', 104, '冊子', '4088820790') $$,
     '22023',
     NULL,
     'Bad ISBN-10 check digit rejected'
@@ -220,7 +220,7 @@ SELECT is(
 );
 SELECT results_eq(
     $$
-        SELECT 体現形_id, 巻次::text, language::text, 著作_title, 個別資料_statuses::text[]
+        SELECT 体現形_id, 巻次::text, language::text, 著作の優先タイトル, item_statuses::text[]
         FROM isbn_lookup('9784088820798')
     $$,
     format(
@@ -230,7 +230,7 @@ SELECT results_eq(
     'Lookup by scanned ISBN: 巻, 表現形, 著作 and 個別資料 statuses'
 );
 SELECT is(
-    (SELECT 個別資料_ids FROM isbn_lookup('9784060000019')),
+    (SELECT 個別資料_id FROM isbn_lookup('9784060000019')),
     '{}'::integer[],
     'Lookup by scanned ISBN: a 体現形 with no 個別資料 returns empty arrays'
 );
@@ -259,7 +259,7 @@ SELECT is(
 
 -- Publication statements
 
-SELECT FROM pg_temp.release('mf', 500, 'tankoubon', '6', 100);
+SELECT FROM pg_temp.release('mf', 500, '単行本', '6', 100);
 UPDATE 体現形 SET 出版者 = 'メディアファクトリー', 頒布者 = 'KADOKAWA' WHERE id = pg_temp.fx('mf');
 SELECT results_eq(
     $$ SELECT 出版者, 頒布者 FROM 体現形 WHERE id = pg_temp.fx('mf') $$,
@@ -287,7 +287,7 @@ SELECT throws_ok(
 
 -- シリーズ membership
 
-SELECT FROM pg_temp.release('ohta', 507, 'tankoubon', '1', 102);
+SELECT FROM pg_temp.release('ohta', 507, '単行本', '1', 102);
 INSERT INTO 個別資料 (体現形_id, status) VALUES (pg_temp.fx('ohta'), 'want');
 SELECT results_eq(
     $$ SELECT 体現形_id, シリーズ FROM purchase_list WHERE 出版社_id = 102 $$,
@@ -300,7 +300,7 @@ SELECT is(
     'Volume with no シリーズ in the publisher filter: also listed in 紙単行本'
 );
 
-SELECT FROM pg_temp.release('ichijin', 500, 'tankoubon', '7', 101);
+SELECT FROM pg_temp.release('ichijin', 500, '単行本', '7', 101);
 SELECT throws_ok(
     $$ INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (pg_temp.fx('ichijin'), 200) $$,
     '23514',
@@ -316,10 +316,10 @@ SELECT throws_ok(
     'Membership removal stranding a mark rejected'
 );
 
-SELECT FROM pg_temp.release('review', 500, 'tankoubon', '8', 101);
-INSERT INTO 体現形_シリーズ_review (体現形_id) VALUES (pg_temp.fx('review'));
+SELECT FROM pg_temp.release('review', 500, '単行本', '8', 101);
+INSERT INTO 体現形_シリーズ_未確認 (体現形_id) VALUES (pg_temp.fx('review'));
 SELECT is(
-    (SELECT count(*) FROM シリーズ_review_queue WHERE 体現形_id = pg_temp.fx('review')),
+    (SELECT count(*) FROM 体現形_シリーズ_未確認_一覧 WHERE 体現形_id = pg_temp.fx('review')),
     1::bigint,
     'Unknown シリーズ awaits review: listed in the review queue'
 );
@@ -329,13 +329,13 @@ SELECT throws_ok(
     NULL,
     'Unknown シリーズ awaits review: membership rejected while under review'
 );
-DELETE FROM 体現形_シリーズ_review WHERE 体現形_id = pg_temp.fx('review');
+DELETE FROM 体現形_シリーズ_未確認 WHERE 体現形_id = pg_temp.fx('review');
 SELECT lives_ok(
     $$ INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (pg_temp.fx('review'), 201) $$,
     'Unknown シリーズ awaits review: membership accepted once the review record is removed'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 体現形_シリーズ_review (体現形_id) VALUES (pg_temp.fx('review')) $$,
+    $$ INSERT INTO 体現形_シリーズ_未確認 (体現形_id) VALUES (pg_temp.fx('review')) $$,
     '23514',
     NULL,
     'Unknown シリーズ awaits review: a member cannot be put under review'
@@ -343,19 +343,19 @@ SELECT throws_ok(
 
 -- Marks
 
-SELECT FROM pg_temp.release('yuri_a', 501, 'tankoubon', '1', 101);
-SELECT FROM pg_temp.release('yuri_b', 501, 'tankoubon', '2', 101);
+SELECT FROM pg_temp.release('yuri_a', 501, '単行本', '1', 101);
+SELECT FROM pg_temp.release('yuri_b', 501, '単行本', '2', 101);
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES
 (pg_temp.fx('yuri_a'), 201),
 (pg_temp.fx('yuri_b'), 201);
 INSERT INTO 体現形_結合商標 (体現形_id, 結合商標_id) VALUES (pg_temp.fx('yuri_a'), 300);
 SELECT is(
-    (SELECT 結合商標_id FROM 体現形_effective_結合商標 WHERE 体現形_id = pg_temp.fx('yuri_a')),
+    (SELECT 結合商標_id FROM 体現形_実効_結合商標 WHERE 体現形_id = pg_temp.fx('yuri_a')),
     300,
     'One シリーズ, two marks: the 体現形 that records the older mark shows it'
 );
 SELECT is(
-    (SELECT 結合商標_id FROM 体現形_effective_結合商標 WHERE 体現形_id = pg_temp.fx('yuri_b')),
+    (SELECT 結合商標_id FROM 体現形_実効_結合商標 WHERE 体現形_id = pg_temp.fx('yuri_b')),
     301,
     'One シリーズ, two marks: other 体現形 show the first by display order'
 );
@@ -373,9 +373,9 @@ SELECT throws_ok(
     'Mark of another シリーズ rejected: another 出版社''s mark on a volume with no シリーズ'
 );
 
-SELECT FROM pg_temp.release('kodansha', 500, 'tankoubon', '9', 103);
+SELECT FROM pg_temp.release('kodansha', 500, '単行本', '9', 103);
 SELECT is(
-    (SELECT 結合商標_id FROM 体現形_effective_結合商標 WHERE 体現形_id = pg_temp.fx('kodansha')),
+    (SELECT 結合商標_id FROM 体現形_実効_結合商標 WHERE 体現形_id = pg_temp.fx('kodansha')),
     303,
     'Publisher mark on a volume with no シリーズ'
 );
@@ -396,8 +396,8 @@ SELECT throws_ok(
     'Unknown carrier type rejected'
 );
 
-SELECT FROM pg_temp.release('adult_p', 503, 'tankoubon', '9', 104, '冊子');
-SELECT FROM pg_temp.release('adult_d', 503, 'tankoubon', '9', 104, 'オンライン資料');
+SELECT FROM pg_temp.release('adult_p', 503, '単行本', '9', 104, '冊子');
+SELECT FROM pg_temp.release('adult_d', 503, '単行本', '9', 104, 'オンライン資料');
 UPDATE 体現形 SET 成年コミック = true WHERE id IN (pg_temp.fx('adult_p'), pg_temp.fx('adult_d'));
 SELECT is(
     (SELECT 成年コミック FROM 体現形 WHERE id = pg_temp.fx('adult_p')),
@@ -440,56 +440,92 @@ SELECT results_eq(
 );
 SELECT results_eq(
     format(
-        $$ SELECT 巻次 COLLATE "default", language::text, 著作_title, シリーズ, isbn FROM 紙単行本 WHERE 体現形_id = %s $$,
+        $$ SELECT 巻次 COLLATE "default", language::text, 著作の優先タイトル, シリーズ, isbn FROM 紙単行本 WHERE 体現形_id = %s $$,
         pg_temp.fx('isbn10')
     ),
     $$ VALUES ('2', 'ja', 'やがて君になる', NULL::text, '9784088820798') $$,
     'Paper and digital releases of one volume: rows carry 巻次, language, 著作 title, シリーズ and ISBN'
 );
 
+SELECT results_eq(
+    format(
+        $$ SELECT 体現形_id FROM 体現形_冊子 WHERE 巻_id = %s $$,
+        (SELECT 巻_id FROM 体現形 WHERE id = pg_temp.fx('adult_p'))
+    ),
+    format($$ VALUES (%s) $$, pg_temp.fx('adult_p')),
+    'Paper and digital releases of one volume: 体現形_冊子 returns only the 冊子'
+);
+SELECT results_eq(
+    format(
+        $$ SELECT 体現形_id FROM 体現形_オンライン資料 WHERE 巻_id = %s $$,
+        (SELECT 巻_id FROM 体現形 WHERE id = pg_temp.fx('adult_d'))
+    ),
+    format($$ VALUES (%s) $$, pg_temp.fx('adult_d')),
+    'Paper and digital releases of one volume: 体現形_オンライン資料 returns only the オンライン資料'
+);
+
+-- Scenario: Other edition types only in the carrier views
+SELECT FROM pg_temp.release('mag_d', 503, '雑誌', '1', 104, 'オンライン資料');
+SELECT FROM pg_temp.release('bunko_d', 503, '文庫版', '1', 104, 'オンライン資料');
+SELECT set_eq(
+    format(
+        $$ SELECT 体現形_id FROM 体現形_オンライン資料 WHERE 体現形_id IN (%s, %s) $$,
+        pg_temp.fx('mag_d'), pg_temp.fx('bunko_d')
+    ),
+    format($$ VALUES (%s), (%s) $$, pg_temp.fx('mag_d'), pg_temp.fx('bunko_d')),
+    'Other edition types only in the carrier views: 体現形_オンライン資料 returns both'
+);
+SELECT is_empty(
+    format(
+        $$ SELECT 1 FROM 電子単行本 WHERE 体現形_id IN (%s, %s) $$,
+        pg_temp.fx('mag_d'), pg_temp.fx('bunko_d')
+    ),
+    'Other edition types only in the carrier views: 電子単行本 returns neither'
+);
+
 -- Published and owned counts
 
-SELECT FROM pg_temp.release('own1', 503, 'tankoubon', '1', 104);
-SELECT FROM pg_temp.release('own2', 503, 'tankoubon', '2', 104);
-SELECT FROM pg_temp.release('own3', 503, 'tankoubon', '3', 104);
+SELECT FROM pg_temp.release('own1', 503, '単行本', '1', 104);
+SELECT FROM pg_temp.release('own2', 503, '単行本', '2', 104);
+SELECT FROM pg_temp.release('own3', 503, '単行本', '3', 104);
 INSERT INTO 個別資料 (体現形_id, status) VALUES
 (pg_temp.fx('own1'), 'shelved'),
 (pg_temp.fx('own2'), 'shelved'),
 (pg_temp.fx('own3'), 'want');
 SELECT is(
-    (SELECT 所持 FROM run_所持 WHERE 表現形_id = 503 AND edition_type = 'tankoubon'),
+    (SELECT 所蔵 FROM edition_run_holdings WHERE 表現形_id = 503 AND edition_type = '単行本'),
     2::bigint,
     'Owned count derived from copies'
 );
 
-SELECT FROM pg_temp.release('dupcopy', 504, 'tankoubon', '1', 104);
+SELECT FROM pg_temp.release('dupcopy', 504, '単行本', '1', 104);
 INSERT INTO 個別資料 (体現形_id, status) VALUES
 (pg_temp.fx('dupcopy'), 'shelved'),
 (pg_temp.fx('dupcopy'), 'shelved');
 SELECT is(
-    (SELECT 所持 FROM run_所持 WHERE 表現形_id = 504 AND edition_type = 'tankoubon'),
+    (SELECT 所蔵 FROM edition_run_holdings WHERE 表現形_id = 504 AND edition_type = '単行本'),
     1::bigint,
     'Duplicate copies count once'
 );
 
-SELECT FROM generate_series(1, 10) AS g (n), pg_temp.release('reg' || n, 505, 'tankoubon', n::text, 104);
-SELECT FROM generate_series(1, 2) AS g (n), pg_temp.release('bunko' || n, 505, 'bunkoban', n::text, 104);
+SELECT FROM generate_series(1, 10) AS g (n), pg_temp.release('reg' || n, 505, '単行本', n::text, 104);
+SELECT FROM generate_series(1, 2) AS g (n), pg_temp.release('bunko' || n, 505, '文庫版', n::text, 104);
 INSERT INTO 個別資料 (体現形_id, status)
 SELECT id, 'stored' FROM fx WHERE label LIKE 'reg%' OR label LIKE 'bunko%';
 SELECT results_eq(
-    $$ SELECT edition_type::text, 所持 FROM run_所持 WHERE 表現形_id = 505 ORDER BY 1 $$,
-    $$ VALUES ('bunkoban', 2::bigint), ('tankoubon', 10::bigint) $$,
+    $$ SELECT edition_type::text, 所蔵 FROM edition_run_holdings WHERE 表現形_id = 505 ORDER BY 1 $$,
+    $$ VALUES ('単行本', 10::bigint), ('文庫版', 2::bigint) $$,
     'Runs counted separately'
 );
 
 -- Purchase list
 
-SELECT FROM pg_temp.release('queued', 501, 'tankoubon', '3', 101, '冊子', '9784060000026');
+SELECT FROM pg_temp.release('queued', 501, '単行本', '3', 101, '冊子', '9784060000026');
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (pg_temp.fx('queued'), 201);
 INSERT INTO 個別資料 (体現形_id, status) VALUES (pg_temp.fx('queued'), 'queued');
 SELECT results_eq(
     $$
-        SELECT isbn, 巻次 COLLATE "default", シリーズ, 出版社, 著作_title, status::text
+        SELECT isbn, 巻次 COLLATE "default", シリーズ, 出版社, 著作の優先タイトル, status::text
         FROM purchase_list
         WHERE status IN ('want', 'queued') AND 出版社_id = 101
     $$,
@@ -501,15 +537,15 @@ SELECT is_empty(
     'Purchase list query: owned copies are not listed'
 );
 
--- Review Focus 2: one run spanning two シリーズ is one run_所持 row
-INSERT INTO edition_run (表現形_id, edition_type, 既刊) VALUES (506, 'tankoubon', 8);
-SELECT FROM generate_series(1, 8) AS g (n), pg_temp.release('dg' || n, 506, 'tankoubon', n::text, 100);
+-- Review Focus 2: one run spanning two シリーズ is one edition_run_holdings row
+INSERT INTO edition_run (表現形_id, edition_type, 既刊) VALUES (506, '単行本', 8);
+SELECT FROM generate_series(1, 8) AS g (n), pg_temp.release('dg' || n, 506, '単行本', n::text, 100);
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id)
 SELECT id, CASE WHEN label IN ('dg1', 'dg2', 'dg3') THEN 202 ELSE 203 END
 FROM fx WHERE label LIKE 'dg%';
 SELECT results_eq(
-    $$ SELECT edition_type::text, 既刊 FROM run_所持 WHERE 表現形_id = 506 $$,
-    $$ VALUES ('tankoubon', 8) $$,
+    $$ SELECT edition_type::text, 既刊 FROM edition_run_holdings WHERE 表現形_id = 506 $$,
+    $$ VALUES ('単行本', 8) $$,
     'Runs counted separately: a run spanning two シリーズ is one row with its 既刊'
 );
 

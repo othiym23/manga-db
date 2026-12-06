@@ -27,7 +27,7 @@ DEFAULT_OUTPUT = ROOT / "data" / "anki" / "漫画女神-glossary.apkg"
 DECK_ID = 1_733_400_001
 MODEL_ID = 1_733_400_002
 
-COLUMNS = ("用語", "読み", "Gloss", "Definition", "Source", "Schema", "Status")
+COLUMNS = ("用語", "読み", "Gloss", "Definition", "Source", "Kind", "Schema", "Status")
 
 CSS = """
 .card { font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
@@ -93,6 +93,7 @@ class Entry:
     gloss: str
     definition: str
     source: str
+    kind: str
     schema: str
     status: str
     section: str
@@ -133,9 +134,13 @@ def parse_glossary(text: str) -> list[Entry]:
         if not in_table or set("".join(cells)) <= set("-: "):
             continue
         cells = [_clean(c) for c in cells] + [""] * (len(COLUMNS) - len(cells))
-        term, reading, gloss, definition, source, schema, status = cells[: len(COLUMNS)]
+        term, reading, gloss, definition, source, kind, schema, status = cells[
+            : len(COLUMNS)
+        ]
         entries.append(
-            Entry(term, reading, gloss, definition, source, schema, status, section)
+            Entry(
+                term, reading, gloss, definition, source, kind, schema, status, section
+            )
         )
     return entries
 
@@ -161,7 +166,15 @@ def build_deck(entries: list[Entry]) -> genanki.Deck:
                     e.status,
                 ],
                 guid=genanki.guid_for(e.term, e.reading),
-                tags=[t for t in (_tag(e.section), _tag(e.status)) if t],
+                tags=[
+                    t
+                    for t in (
+                        _tag(e.section),
+                        _tag(e.status),
+                        f"kind::{e.kind}" if e.kind else "",
+                    )
+                    if t
+                ],
             )
         )
     return deck

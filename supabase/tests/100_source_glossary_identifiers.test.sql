@@ -1,19 +1,18 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(38);
+SELECT plan(31);
 
 -- Renamed identifiers (migration 20261206001000, change
 -- source-glossary-identifiers): 付録 -> 付属・付加 with NCR2018 column names,
--- 個人.名前/名前カナ -> 優先名称/優先名称の読み, and the unsourced 連載状況 ->
--- serialization_status with Japanese labels in serialization_status_label.
+-- 個人.名前/名前カナ -> 優先名称/優先名称の読み. Its serialization_status and
+-- label table were undone by apply-naming-rule (ADR-008), which restored
+-- 連載状況; the scenarios below now test the restored type.
 
 -- The old names are gone
 SELECT hasnt_table('付録', 'Table 付録 is renamed');
 SELECT hasnt_column('個人', '名前', '個人.名前 is renamed');
 SELECT hasnt_column('個人', '名前カナ', '個人.名前カナ is renamed');
-SELECT hasnt_type('連載状況', 'Type 連載状況 is renamed');
-SELECT hasnt_column('著作', '連載状況', '著作.連載状況 is renamed');
 
 -- The new names exist
 SELECT has_table('付属・付加', 'Table 付属・付加 exists');
@@ -36,21 +35,21 @@ SELECT bag_eq(
 );
 SELECT has_column('個人', '優先名称', '個人 has 優先名称');
 SELECT has_column('個人', '優先名称の読み', '個人 has 優先名称の読み');
-SELECT has_column('unknown_関連', '優先名称', 'unknown_関連 exposes 優先名称');
-SELECT hasnt_column('unknown_関連', '名前', 'unknown_関連 no longer exposes 名前');
-SELECT has_type('serialization_status', 'Type serialization_status exists');
+SELECT has_column('関連_不明', '優先名称', '関連_不明 exposes 優先名称');
+SELECT hasnt_column('関連_不明', '名前', '関連_不明 no longer exposes 名前');
+SELECT has_type('連載状況', 'Type 連載状況 exists');
 SELECT enum_has_labels(
-    'serialization_status',
-    ARRAY['ongoing', 'completed', 'cancelled', 'hiatus'],
-    'serialization_status has the four English values in order'
+    '連載状況',
+    ARRAY['連載中', '完結', '打ち切り', '休載'],
+    '連載状況 has the four Japanese values in order'
 );
 
 -- Fixtures
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (1000, '一迅社', 'Ichijinsha');
-INSERT INTO 著作 (id, title, serialization_status, 典拠形アクセス・ポイント) VALUES
-(1001, '連載中の作品', 'ongoing', '連載中の作品'),
-(1002, '完結した作品', 'completed', '完結した作品'),
-(1003, '打ち切りの作品', 'cancelled', '打ち切りの作品');
+INSERT INTO 著作 (id, title, 連載状況, 典拠形アクセス・ポイント) VALUES
+(1001, '連載中の作品', '連載中', '連載中の作品'),
+(1002, '完結した作品', '完結', '完結した作品'),
+(1003, '打ち切りの作品', '打ち切り', '打ち切りの作品');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
 (1001, 1001, 'ja', true, '連載中の作品. ja'),
 (1002, 1002, 'ja', true, '完結した作品. ja'),
@@ -59,10 +58,10 @@ INSERT INTO discovery_source (id, 表現形_id, kind, locator, enabled, needs_jp
 (1011, 1001, 'ndl_search', 'title=連載中の作品', true, false),
 (1012, 1002, 'ndl_search', 'title=完結した作品', true, false),
 (1013, 1003, 'ndl_search', 'title=打ち切りの作品', true, false);
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (1001, 'tankoubon');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (1001, '単行本');
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
-(1021, 1001, 'tankoubon', '1'),
-(1022, 1001, 'tankoubon', '1特典');
+(1021, 1001, '単行本', '1'),
+(1022, 1001, '単行本', '1特典');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES
 (1031, 1021, '冊子', 1000, '通常版'),
 (1032, 1022, '冊子', 1000, 'アニメイト特典');
@@ -70,17 +69,17 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (1041, 1031, 'shelved
 
 -- Scenario: Invalid status rejected
 SELECT throws_ok(
-    $$ INSERT INTO 著作 (title, serialization_status, 典拠形アクセス・ポイント) VALUES ('x', '完結', 'x') $$,
+    $$ INSERT INTO 著作 (title, 連載状況, 典拠形アクセス・ポイント) VALUES ('x', 'completed', 'x') $$,
     '22P02',
     NULL,
-    'Invalid status rejected: the old Japanese value is not a serialization_status'
+    'Invalid status rejected: the former English value is not a 連載状況'
 );
 
 -- Scenario: New work defaults to ongoing
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (1004, '新作', '新作');
 SELECT is(
-    (SELECT serialization_status::text FROM 著作 WHERE id = 1004),
-    'ongoing',
+    (SELECT 連載状況::text FROM 著作 WHERE id = 1004),
+    '連載中',
     'New work defaults to ongoing'
 );
 
@@ -125,14 +124,14 @@ SELECT ok(
 
 -- Scenario: Reading must be katakana
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
        VALUES ('藤田', 'ふじた', 'Fujita', '藤田') $$,
     '23514',
     NULL,
     'Reading must be katakana: hiragana is rejected'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
        VALUES ('藤田', 'Fujita', 'Fujita', '藤田') $$,
     '23514',
     NULL,
@@ -141,57 +140,23 @@ SELECT throws_ok(
 
 -- Scenario: Name and reading are required
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+    $$ INSERT INTO 個人 (優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
        VALUES ('フジタ', 'Fujita', '藤田') $$,
     '23502',
     NULL,
     'Name and reading are required: 優先名称'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, namae_romaji, 典拠形アクセス・ポイント)
+    $$ INSERT INTO 個人 (優先名称, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
        VALUES ('藤田', 'Fujita', '藤田') $$,
     '23502',
     NULL,
     'Name and reading are required: 優先名称の読み'
 );
 SELECT lives_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
        VALUES ('藤田', 'フジタ', 'Fujita', '藤田') $$,
     'A 個人 with a 優先名称 and a katakana reading is accepted'
-);
-
--- Labels
-SELECT has_table('serialization_status_label', 'serialization_status_label exists');
-SELECT results_eq(
-    $$
-        SELECT l.serialization_status::text, l.label_ja, l.label_en
-        FROM serialization_status_label AS l ORDER BY l.serialization_status
-    $$,
-    $$
-        VALUES ('ongoing', '連載中', 'ongoing'), ('completed', '完結', 'completed'),
-        ('cancelled', '打ち切り', 'cancelled'), ('hiatus', '休載', 'on hiatus')
-    $$,
-    'serialization_status_label holds the four labels'
-);
-SELECT set_eq(
-    $$ SELECT unnest(enum_range(NULL::serialization_status)) $$,
-    $$ SELECT serialization_status FROM serialization_status_label $$,
-    'Every serialization_status value has a label row'
-);
-SELECT throws_ok(
-    $$ INSERT INTO serialization_status_label (serialization_status, label_ja, label_en)
-       VALUES ('hiatus', '休載中', 'paused') $$,
-    '23505',
-    NULL,
-    'A value has at most one label row'
-);
-UPDATE serialization_status_label SET modified_at = '2000-01-01', label_en = 'on break'
-WHERE serialization_status = 'hiatus';
-SELECT cmp_ok(
-    (SELECT modified_at FROM serialization_status_label WHERE serialization_status = 'hiatus'),
-    '>',
-    '2000-01-01'::timestamptz,
-    'serialization_status_label.modified_at is refreshed on update'
 );
 
 SELECT * FROM finish(true);

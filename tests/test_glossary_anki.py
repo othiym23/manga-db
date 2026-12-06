@@ -15,15 +15,15 @@ Intro text with a | pipe outside any table.
 
 ## Identifiers and codes (see `identifiers.md`)
 
-| 用語     | 読み           | Gloss       | Definition                                   | Source          | Schema | Status     |
-| -------- | -------------- | ----------- | -------------------------------------------- | --------------- | ------ | ---------- |
-| 販売対象 | ハンバイタイショウ | sales target | 1st digit of the `Cコード` ([手引き](https://x)). | 手引き2025 p.24 |        | unverified |
+| 用語     | 読み           | Gloss       | Definition                                   | Source          | Kind     | Schema | Status     |
+| -------- | -------------- | ----------- | -------------------------------------------- | --------------- | -------- | ------ | ---------- |
+| 販売対象 | ハンバイタイショウ | sales target | 1st digit of the `Cコード` ([手引き](https://x)). | 手引き2025 p.24 | standard |        | unverified |
 
 ## Collection model and catalogue terms
 
-| 用語 | 読み     | Gloss | Definition       | Source           | Schema | Status   |
-| ---- | -------- | ----- | ---------------- | ---------------- | ------ | -------- |
-| 著作 | チョサク | work  | A distinct work. | NCR2018 §0.3.1 a | 著作   | verified |
+| 用語 | 読み     | Gloss | Definition       | Source           | Kind  | Schema | Status   |
+| ---- | -------- | ----- | ---------------- | ---------------- | ----- | ------ | -------- |
+| 著作 | チョサク | work  | A distinct work. | NCR2018 §0.3.1 a | usage | 著作   | verified |
 """
 
 
@@ -34,6 +34,18 @@ def test_parse_reads_rows_with_their_section():
     assert entries[1].section == "Collection model and catalogue terms"
     assert entries[1].schema == "著作"
     assert entries[1].status == "verified"
+
+
+def test_parse_reads_kind():
+    entries = glossary_anki.parse_glossary(SAMPLE)
+    assert entries[0].kind == "standard"
+    assert entries[1].kind == "usage"
+
+
+def test_note_tagged_with_kind():
+    deck = glossary_anki.build_deck(glossary_anki.parse_glossary(SAMPLE))
+    assert "kind::standard" in deck.notes[0].tags
+    assert "kind::usage" in deck.notes[1].tags
 
 
 def test_parse_strips_markdown_from_cells():

@@ -276,3 +276,124 @@ def test_rename_migration_preserves_rows(tmp_path):
     )
     done = db_test("--migrations", str(mig), "--tests", str(tst))
     assert done.returncode == 0, out(done)
+
+
+NAMING = "20261206001100_apply_naming_rule.sql"
+# Rows in the shape before the ADR-008 rename (old names and values).
+PRE_NAMING_ROWS = """
+INSERT INTO 著作 (id, title, serialization_status, 典拠形アクセス・ポイント)
+VALUES (1, '完結した作品', 'completed', '完結した作品');
+INSERT INTO 出版社 (id, native_name, english_name) VALUES (1, '一迅社', 'Ichijinsha');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
+VALUES (1, 1, 'ja', true, '完結した作品. ja');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (1, 'tankoubon');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (1, 1, 'tankoubon', '1');
+INSERT INTO doujinshi (id, title) VALUES (1, '合同誌');
+INSERT INTO 個別資料 (id, doujinshi_id, status) VALUES (1, 1, 'pending');
+INSERT INTO 小売店 (id, title) VALUES (1, '秋葉原店');
+INSERT INTO 小売店_section (id, 小売店_id, floor_label, name, display_order)
+VALUES (1, 1, '3F', '百合', 1);
+INSERT INTO シリーズ (id, 出版社_id, name) VALUES (1, 1, '百合姫コミックス');
+INSERT INTO section_シリーズ (section_id, シリーズ_id) VALUES (1, 1);
+INSERT INTO vocabulary (id, name, maintainer, authority_level, role)
+VALUES (100, 'test audience', 'owner', 'personal', '対象利用者');
+INSERT INTO 統制語 (id, vocabulary_id, role, label) VALUES (100, 100, '対象利用者', '青年');
+INSERT INTO 付与 (著作_id, 統制語_id, source, 出典, retrieved_on)
+VALUES (1, 100, 'import', 'openBD', '2026-12-01');
+"""
+
+
+def test_naming_migration_preserves_rows(tmp_path):
+    # Review Focus 3: rows that exist when the ADR-008 rename runs keep their
+    # meaning.
+    mig, tst = dirs(tmp_path)
+    for f in sorted(MIGRATIONS.glob("*.sql")):
+        if f.name < NAMING:
+            shutil.copy(f, mig / f.name)
+    (mig / "20261206001099_rows.sql").write_text(PRE_NAMING_ROWS)
+    shutil.copy(MIGRATIONS / NAMING, mig / NAMING)
+    (tst / "001_rows.test.sql").write_text(
+        tap(
+            "SELECT is((SELECT 連載状況::text FROM 著作 WHERE id = 1),"
+            " '完結', 'a completed 著作 is 完結');\n"
+            "SELECT is((SELECT edition_type::text FROM 巻 WHERE id = 1),"
+            " '単行本', 'a tankoubon 巻 is 単行本');\n"
+            "SELECT is((SELECT 同人誌_id FROM 個別資料 WHERE id = 1),"
+            " 1, 'the doujinshi copy keeps its 同人誌');\n"
+            "SELECT results_eq('SELECT 売場_id, シリーズ_id FROM 売場_シリーズ',"
+            " 'VALUES (1, 1)', 'the section keeps its シリーズ');\n"
+            "SELECT is((SELECT source::text FROM 付与 WHERE 著作_id = 1),"
+            " '取込', 'an import 付与 is 取込');",
+            plan=5,
+        )
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode == 0, out(done)
+
+
+NAMING_GLOSSARY = """## Terms
+
+| 用語 | 読み | Gloss | Definition | Source | Kind | Schema | Status |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| シリーズ | シリーズ | series | A series. | NCR2018 §2.10 | standard | | verified |
+"""
+
+
+def test_naming_check_fails_on_mixed_table(tmp_path):
+    # The naming check lists tables, not constraints: section_シリーズ is
+    # reported once, as a table, though its _pkey constraint also mixes.
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE section_シリーズ (id integer CONSTRAINT section_シリーズ_pkey PRIMARY KEY);\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode != 0, out(done)
+    assert "naming: table section_シリーズ: mixes English and Japanese" in out(done)
+    assert out(done).count("section_シリーズ") == 1, out(done)
+
+
+def test_naming_check_lists_every_kind(tmp_path):
+    # Review Focus 4: the catalog query lists each kind of identifier.
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE things (id integer PRIMARY KEY, w_シリーズ integer);\n"
+        "CREATE VIEW things_view AS SELECT id AS x_シリーズ FROM things;\n"
+        "CREATE FUNCTION things_fn() RETURNS TABLE (y_シリーズ integer)\n"
+        "LANGUAGE sql AS 'SELECT 1';\n"
+        "CREATE TYPE things_kind AS ENUM ('z_シリーズ');\n"
+        "CREATE DOMAIN d_シリーズ AS integer;\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode != 0, out(done)
+    for line in [
+        "naming: column things.w_シリーズ: mixes English and Japanese",
+        "naming: column things_view.x_シリーズ: mixes English and Japanese",
+        "naming: function column things_fn.y_シリーズ: mixes English and Japanese",
+        "naming: enum value things_kind.z_シリーズ: mixes English and Japanese",
+        "naming: domain d_シリーズ: mixes English and Japanese",
+    ]:
+        assert line in out(done), out(done)
+
+
+def test_naming_check_passes_compliant_schema(tmp_path):
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE シリーズ (id integer PRIMARY KEY, notes text);\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode == 0, out(done)

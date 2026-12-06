@@ -11,12 +11,12 @@ INSERT INTO シリーズ (id, 出版社_id, name) VALUES (9200, 9100, '鍵テス
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (9400, '鍵', '鍵 / 鍵作家');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
 VALUES (9500, 9400, 'ja', true, '鍵 / 鍵作家. ja');
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (9500, 'tankoubon');
-INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (9600, 9500, 'tankoubon', '1');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (9500, '単行本');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (9600, 9500, '単行本', '1');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES
 (9700, 9600, '冊子', 9100, '通常版'),
 (9701, 9600, 'オンライン資料', 9100, '通常版');
-INSERT INTO doujinshi (id, title) VALUES (9800, '鍵本');
+INSERT INTO 同人誌 (id, title) VALUES (9800, '鍵本');
 
 -- 典拠形アクセス・ポイント
 
@@ -63,11 +63,11 @@ SELECT throws_ok(
     NULL,
     'A 表現形 needs an authorized access point'
 );
-INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
 VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', '鍵作家');
 SELECT throws_ok(
     $$
-        INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+        INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
         VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', '鍵作家')
     $$,
     '23505',
@@ -76,7 +76,7 @@ SELECT throws_ok(
 );
 SELECT throws_ok(
     $$
-        INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+        INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
         VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', ' ')
     $$,
     '23514',
@@ -160,7 +160,7 @@ SELECT throws_ok(
 INSERT INTO 個別資料 (体現形_id, status) VALUES (9700, 'shelved');
 INSERT INTO 個別資料 (体現形_id, status) VALUES (9700, 'want'), (9700, 'want');
 INSERT INTO 個別資料 (体現形_id, status) VALUES (9701, 'purchased');
-INSERT INTO 個別資料 (doujinshi_id, status) VALUES (9800, 'shelved');
+INSERT INTO 個別資料 (同人誌_id, status) VALUES (9800, 'shelved');
 SELECT is(
     (SELECT array_agg(copy_number ORDER BY id) FROM 個別資料 WHERE 体現形_id = 9700),
     ARRAY[1, 2, 3],
@@ -172,9 +172,9 @@ SELECT is(
     'Each 体現形 numbers its copies from 1'
 );
 SELECT is(
-    (SELECT copy_number FROM 個別資料 WHERE doujinshi_id = 9800),
+    (SELECT copy_number FROM 個別資料 WHERE 同人誌_id = 9800),
     1,
-    'A doujinshi numbers its copies from 1'
+    'A 同人誌 numbers its copies from 1'
 );
 SELECT lives_ok(
     $$ INSERT INTO 個別資料 (体現形_id, status, copy_number) VALUES (9701, 'want', 7) $$,
@@ -192,7 +192,7 @@ SELECT throws_ok(
     'Two copies of one 体現形 cannot share a copy number'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 個別資料 (doujinshi_id, status, copy_number) VALUES (9800, 'want', 0) $$,
+    $$ INSERT INTO 個別資料 (同人誌_id, status, copy_number) VALUES (9800, 'want', 0) $$,
     '23514',
     NULL,
     'A copy number is positive'
@@ -200,9 +200,9 @@ SELECT throws_ok(
 
 -- Trigger functions run with a fixed search_path.
 SELECT is(
-    (SELECT proconfig FROM pg_proc WHERE oid = 'assign_個別資料_copy_number'::regproc),
+    (SELECT proconfig FROM pg_proc WHERE oid = '個別資料_番号_付与'::regproc),
     ARRAY['search_path=public, pg_temp'],
-    'assign_個別資料_copy_number has a fixed search_path'
+    '個別資料_番号_付与 has a fixed search_path'
 );
 SELECT is(
     (SELECT proconfig FROM pg_proc WHERE oid = 'update_modified_at'::regproc),

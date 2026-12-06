@@ -16,23 +16,23 @@ INSERT INTO シリーズ (id, 出版社_id, name) VALUES (9510, 9500, '百合姫
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (9520, '版表示テスト', '版表示テスト');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
 VALUES (9530, 9520, 'ja', true, '版表示テスト. ja');
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (9530, 'tankoubon');
-INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (9540, 9530, 'tankoubon', '3');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (9530, '単行本');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (9540, 9530, '単行本', '3');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (9550, 9540, '冊子', '9784088820798', 9500, '通常版'),
 (9551, 9540, '冊子', '9784088820729', 9500, '特装版');
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (9550, 9510), (9551, 9510);
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (9560, 9550, 'want'), (9561, 9551, 'want');
 INSERT INTO 小売店 (id, title, store_location) VALUES (9570, 'まんだらけ', '中野');
-INSERT INTO 小売店_section (id, 小売店_id, floor_label, name, display_order) VALUES
+INSERT INTO 小売店_売場 (id, 小売店_id, floor_label, name, display_order) VALUES
 (9580, 9570, '8F', '百合', 2);
-INSERT INTO section_シリーズ (section_id, シリーズ_id) VALUES (9580, 9510);
+INSERT INTO 売場_シリーズ (売場_id, シリーズ_id) VALUES (9580, 9510);
 
 -- 版表示 on every read view
-SELECT has_column('体現形_summary', '版表示', '体現形_summary returns 版表示');
+SELECT has_column('体現形_一覧', '版表示', '体現形_一覧 returns 版表示');
 SELECT has_column('紙単行本', '版表示', '紙単行本 returns 版表示');
 SELECT has_column('電子単行本', '版表示', '電子単行本 returns 版表示');
-SELECT has_column('シリーズ_review_queue', '版表示', 'シリーズ_review_queue returns 版表示');
+SELECT has_column('体現形_シリーズ_未確認_一覧', '版表示', '体現形_シリーズ_未確認_一覧 returns 版表示');
 SELECT has_column('purchase_list', '版表示', 'purchase_list returns 版表示');
 SELECT has_column('purchase_list_terms', '版表示', 'purchase_list_terms returns 版表示');
 SELECT has_column('section_purchase_list', '版表示', 'section_purchase_list returns 版表示');
@@ -95,7 +95,7 @@ SELECT is(
         WHERE
             c.relnamespace = 'public'::regnamespace
             AND c.relname IN (
-                '体現形_summary', '紙単行本', '電子単行本', 'シリーズ_review_queue',
+                '体現形_一覧', '紙単行本', '電子単行本', '体現形_シリーズ_未確認_一覧',
                 'purchase_list', 'purchase_list_terms', 'section_purchase_list'
             )
             AND 'security_invoker=true' = ANY(c.reloptions)
@@ -103,7 +103,7 @@ SELECT is(
     (
         SELECT array_agg(v ORDER BY v)
         FROM unnest(ARRAY[
-            '体現形_summary', '紙単行本', '電子単行本', 'シリーズ_review_queue',
+            '体現形_一覧', '紙単行本', '電子単行本', '体現形_シリーズ_未確認_一覧',
             'purchase_list', 'purchase_list_terms', 'section_purchase_list'
         ]) AS t (v)
     ),
@@ -112,7 +112,7 @@ SELECT is(
 
 -- The recreated objects keep their comments.
 SELECT ok(obj_description('紙単行本'::regclass, 'pg_class') IS NOT NULL, '紙単行本 keeps its comment');
-SELECT ok(obj_description('シリーズ_review_queue'::regclass, 'pg_class') IS NOT NULL, 'シリーズ_review_queue keeps its comment');
+SELECT ok(obj_description('体現形_シリーズ_未確認_一覧'::regclass, 'pg_class') IS NOT NULL, '体現形_シリーズ_未確認_一覧 keeps its comment');
 SELECT ok(obj_description('purchase_list'::regclass, 'pg_class') IS NOT NULL, 'purchase_list keeps its comment');
 SELECT ok(obj_description('purchase_list_terms'::regclass, 'pg_class') IS NOT NULL, 'purchase_list_terms keeps its comment');
 SELECT ok(

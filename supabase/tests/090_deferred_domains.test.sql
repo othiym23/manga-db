@@ -22,8 +22,8 @@ SELECT has_table('stories', 'stories is carried over');
 SELECT has_table('story_titles', 'story_titles is carried over');
 SELECT has_table('story_creator', 'story_creator is carried over');
 SELECT has_table('magazine_details', 'magazine_details is carried over');
-SELECT has_table('doujinshi_covers', 'doujinshi_covers is carried over');
-SELECT has_table('doujinshi_creator', 'doujinshi_creator is carried over');
+SELECT has_table('同人誌_書影', '同人誌_書影 is carried over');
+SELECT has_table('同人誌_関連', '同人誌_関連 is carried over');
 SELECT has_table('devices', 'devices is carried over');
 SELECT has_table('shipping_methods', 'shipping_methods is carried over');
 SELECT has_table('trim_sizes', 'trim_sizes is carried over');
@@ -82,9 +82,9 @@ SELECT fk_ok(
     'story_creator → 関連指示子 (replaces roles)'
 );
 SELECT fk_ok('magazine_details', ARRAY['著作_id'], '著作', ARRAY['id'], 'magazine_details → 著作');
-SELECT fk_ok('doujinshi_covers', ARRAY['doujinshi_id'], 'doujinshi', ARRAY['id'], 'doujinshi_covers → doujinshi');
-SELECT fk_ok('doujinshi_creator', ARRAY['doujinshi_id'], 'doujinshi', ARRAY['id'], 'doujinshi_creator → doujinshi');
-SELECT fk_ok('doujinshi_creator', ARRAY['個人_id'], '個人', ARRAY['id'], 'doujinshi_creator → 個人');
+SELECT fk_ok('同人誌_書影', ARRAY['同人誌_id'], '同人誌', ARRAY['id'], '同人誌_書影 → 同人誌');
+SELECT fk_ok('同人誌_関連', ARRAY['同人誌_id'], '同人誌', ARRAY['id'], '同人誌_関連 → 同人誌');
+SELECT fk_ok('同人誌_関連', ARRAY['個人_id'], '個人', ARRAY['id'], '同人誌_関連 → 個人');
 SELECT fk_ok('購入', ARRAY['小売店_id'], '小売店', ARRAY['id'], '購入 → 小売店');
 SELECT fk_ok(
     '購入', ARRAY['shipping_method'], 'shipping_methods', ARRAY['method_name'],
@@ -94,7 +94,7 @@ SELECT fk_ok('purchase_item', ARRAY['購入_id'], '購入', ARRAY['id'], 'purcha
 SELECT fk_ok('purchase_item', ARRAY['個別資料_id'], '個別資料', ARRAY['id'], 'purchase_item → 個別資料');
 SELECT fk_ok('publisher_relationships', ARRAY['出版社_id'], '出版社', ARRAY['id'], 'publisher_relationships → 出版社');
 SELECT fk_ok(
-    'publisher_relationships', ARRAY['related_出版社_id'], '出版社', ARRAY['id'],
+    'publisher_relationships', ARRAY['関連先_出版社_id'], '出版社', ARRAY['id'],
     'publisher_relationships → 出版社 (the related house)'
 );
 
@@ -109,8 +109,8 @@ SELECT is_empty(
             AND c.conrelid = ANY(ARRAY[
                 'series_titles', 'series_scanlations', 'volume_titles', 'physical_release_details',
                 'digital_release_details', 'physical_item_details', 'digital_item_details', 'stories',
-                'story_titles', 'story_creator', 'magazine_details', 'doujinshi_covers',
-                'doujinshi_creator', '購入', 'purchase_item', 'publisher_relationships'
+                'story_titles', 'story_creator', 'magazine_details', '同人誌_書影',
+                '同人誌_関連', '購入', 'purchase_item', 'publisher_relationships'
             ]::regclass [])
             AND NOT EXISTS (
                 SELECT 1 FROM pg_index AS i
@@ -174,7 +174,7 @@ SELECT is(
 
 -- story_creator roles are 著作-level 関連指示子.
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (900, '作品', '作品');
-INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント) VALUES
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES
 (900, '作者', 'サクシャ', 'Sakusha', '作者');
 INSERT INTO stories (id, 著作_id, story_type, chapter_number) VALUES (900, 900, 'chapter', 1);
 SELECT lives_ok(
@@ -219,22 +219,22 @@ SELECT throws_ok(
     'A romaji title cannot name a Korean scanlation'
 );
 
--- A doujinshi has at most one main cover.
-INSERT INTO doujinshi (id, title) VALUES (900, '本');
-INSERT INTO doujinshi_covers (doujinshi_id, image_path, image_mime, is_main) VALUES
-(900, 'doujinshi/900/a.jpg', 'image/jpeg', true);
+-- A 同人誌 has at most one main cover.
+INSERT INTO 同人誌 (id, title) VALUES (900, '本');
+INSERT INTO 同人誌_書影 (同人誌_id, image_path, image_mime, is_main) VALUES
+(900, '同人誌/900/a.jpg', 'image/jpeg', true);
 SELECT throws_ok(
-    $$ INSERT INTO doujinshi_covers (doujinshi_id, image_path, image_mime, is_main)
-       VALUES (900, 'doujinshi/900/b.jpg', 'image/jpeg', true) $$,
+    $$ INSERT INTO 同人誌_書影 (同人誌_id, image_path, image_mime, is_main)
+       VALUES (900, '同人誌/900/b.jpg', 'image/jpeg', true) $$,
     '23505',
     NULL,
-    'A doujinshi has at most one main cover'
+    'A 同人誌 has at most one main cover'
 );
 
 -- A house is not related to itself.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (900, '角川書店', 'Kadokawa Shoten');
 SELECT throws_ok(
-    $$ INSERT INTO publisher_relationships (出版社_id, related_出版社_id) VALUES (900, 900) $$,
+    $$ INSERT INTO publisher_relationships (出版社_id, 関連先_出版社_id) VALUES (900, 900) $$,
     '23514',
     NULL,
     'A 出版社 is not related to itself'

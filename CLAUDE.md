@@ -147,13 +147,13 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   exemptions need the owner.
 - **Transactions (ADR-007):** every writing role defaults to SERIALIZABLE;
   clients retry on SQLSTATE `40001`.
-- **Japanese identifiers:** names must come from `docs/domain/glossary.md`. Add
-  the glossary row, with a source, before using a new Japanese name. For the
-  taxonomy of published materials (levels, carriers, roles, relationships),
-  NCR2018 (日本目録規則2018年版) outranks publisher-trade terms. Use trade terms
-  (JPRO/JPO) only where NCR2018 has none, and never invent one: an identifier
-  stays English until a sourced row exists (ADR-004). Use snake_case for English
-  identifiers. The schema is mixed English/Japanese while goal 1 is in progress.
+- **Japanese identifiers (ADR-008):** each Japanese word needs a sourced
+  `docs/domain/glossary.md` row: a standard (NCR2018 first for the taxonomy of
+  published materials), then a trade standard (JPRO/JPO), then attested usage
+  (dictionary, publisher or store); with none, the name stays English. Never
+  invent a term. A name is all English (snake_case) or all Japanese, apart from
+  `_id`/`_fk`, PostgreSQL's constraint and index names, and codes such as ISBN
+  and JAN. `db:test` checks both.
 - **Strings:** always `text`. Never `varchar(n)` or `char(n)`. Validate length
   and format with regex CHECK constraints.
 - **Timestamps:** always `timestamptz`.
@@ -180,11 +180,11 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
 
 Full rationale is in `docs/adrs/adr-001-manga-database-schema.md`.
 
-- NCR2018 hierarchy: 著作 → 表現形 → 巻 → 体現形 → 個別資料 (§1, ADR-004).
-- Doujinshi are a separate entity. 個別資料 uses an exclusive FK,
-  `CHECK (num_nonnulls(体現形_id, doujinshi_id) = 1)` (§4).
-- Magazines are 著作 whose 巻 have `edition_type = 'magazine'`. Their metadata
-  goes in `magazine_details` (§14, §16).
+- NCR2018 hierarchy: 著作 → 表現形 → 巻 → 体現形 → 個別資料 (§1, ADR-008).
+- 同人誌 (doujinshi) are a separate entity. 個別資料 uses an exclusive FK,
+  `CHECK (num_nonnulls(体現形_id, 同人誌_id) = 1)` (§4).
+- Magazines are 著作 whose 巻 have `edition_type = '雑誌'`. Their metadata goes
+  in `magazine_details` (§14, §16).
 - Use a `serial` surrogate PK where the natural key is composite or could
   change, plus a `UNIQUE` constraint on the natural key. Lookup tables with
   stable natural keys get no surrogate.
@@ -192,7 +192,7 @@ Full rationale is in `docs/adrs/adr-001-manga-database-schema.md`.
 - Every FK is `ON DELETE RESTRICT`. Use inline `REFERENCES` for simple FKs and
   block `FOREIGN KEY` for composite FKs. Join-table FK columns are `NOT NULL`.
 - Images go in Supabase Storage, referenced by an `image_path` column with an
-  `image_mime` column: covers (書影, `doujinshi_covers`) and シリーズ and 出版社
+  `image_mime` column: covers (書影, `同人誌_書影`) and シリーズ and 出版社
   marks (結合商標). No `bytea`: marks are spine photos up to 1 MB, which the PWA
   caches better as plain HTTP resources.
 - Use `text[]` for flat, attribute-less lists. Normalize into a table once items

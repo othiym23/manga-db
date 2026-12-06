@@ -1,16 +1,18 @@
 """Run sqlfluff with its postgres dialect accepting the schema's Japanese names.
 
 Postgres accepts any non-ASCII character in an unquoted identifier. sqlfluff
-4.6's postgres dialect is narrower in three places, and one failure makes it
+4.6's postgres dialect is narrower in four places, and one failure makes it
 skip the rest of the file as unparsable:
 
 - its lexer and identifier pattern stop at ・ (U+30FB, the katakana middle dot
   in 典拠形アクセス・ポイント), which is not a letter;
 - a user-defined type name must be ASCII (付与_source, 内容細目 as a parameter
   type);
-- a function name must be ASCII (normalize_体現形_isbn).
+- a function name must be ASCII (normalize_体現形_isbn);
+- the old and new names in `RENAME CONSTRAINT … TO` are parameter names, whose
+  pattern also stops at ・ (付属・付加_pkey; #32).
 
-This widens those three patterns, then hands over to sqlfluff's own command
+This widens those four patterns, then hands over to sqlfluff's own command
 line, so `python scripts/sqlfluff_ja.py lint FILES` takes sqlfluff's arguments.
 It reaches into sqlfluff's dialect definitions, so it is tied to the version
 pinned in pyproject.toml; check it again on any upgrade.
@@ -66,6 +68,14 @@ def widen(dialect) -> None:
     dialect.replace(
         NakedIdentifierSegment=SegmentGenerator(_naked_identifier),
         DatatypeIdentifierSegment=SegmentGenerator(_datatype_identifier),
+        # RENAME CONSTRAINT … TO takes parameter names (#32); same pattern as
+        # sqlfluff's, with ・ allowed.
+        ParameterNameSegment=RegexParser(
+            r'U&"([^"]|"")*"(\s*UESCAPE\s*\'[^\']\')?'
+            r"|" + NAME + r'|"([^"]|"")*"',
+            CodeSegment,
+            type="parameter",
+        ),
         FunctionNameIdentifierSegment=OneOf(
             RegexParser(
                 r"[A-Za-z_][A-Za-z0-9_$]*",

@@ -153,6 +153,10 @@ structural ways:
 a release or a doujinshi, but not both. Views that query across all owned items
 must LEFT JOIN through both paths and COALESCE.
 
+**Amended 2026-12-06 (`apply-naming-rule`):** the table is now 同人誌, with
+同人誌_関連 and 同人誌_書影, and the column 個別資料.同人誌_id (ADR-008); the
+decision is unchanged.
+
 ---
 
 ## 5. Doujinshi are generally excluded from purchase tracking
