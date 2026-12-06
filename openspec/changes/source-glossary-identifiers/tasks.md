@@ -5,4 +5,4 @@ its behavior is implemented and its scenario tests pass.
 
 - [x] 1.1 Glossary rows and ADR-001 (plan Task 1)
 - [x] 2.1 Rename migration, label table and tests (plan Task 2)
-- [ ] 3.1 Owner verification of the new glossary rows (plan Task 3)
+- [x] 3.1 Owner verification of the new glossary rows (plan Task 3)
