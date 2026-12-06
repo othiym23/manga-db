@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Last verified: 2026-12-05
+Last verified: 2026-12-06
 
 ## Project overview
 
@@ -54,7 +54,9 @@ for durable decisions, and **`docs/domain/`** for industry knowledge.
 Use `jj` for every write operation. Never run `git commit`, `checkout`,
 `rebase`, `stash`, or `worktree`. Isolate implementation work with
 `jj workspace add ../manga-db-workspaces/<change-id> -r main`, not git
-worktrees. Always ask before moving `main` or running `jj git push`. The full
+worktrees. Always ask before running `jj git push` or moving `main` by hand.
+Once the owner has asked for a PR (or said to merge), squash-merge it with
+`gh pr merge --squash` as soon as its CI passes; don't ask again. The full
 procedure is in `docs/workflow.md`.
 
 ## Technology stack
@@ -89,7 +91,6 @@ uv run python scripts/<script>.py    # run a migration script
 mise exec -- openspec list           # active changes
 ```
 
-`mise run format` formats every Markdown file before it is considered done.
 `check:specs` runs `openspec validate --all --strict`. `check:sql` lints
 `supabase/migrations/` through `scripts/sqlfluff_ja.py`, which widens sqlfluff's
 postgres dialect to the Japanese names Postgres accepts (plain `sqlfluff` skips
@@ -99,10 +100,8 @@ most of each file as unparsable).
 container, applies `supabase/migrations/*.sql`, runs the pgTAP files in
 `supabase/tests/` through psql, and fails if `manga.sql` is stale. Flags:
 `--reverse`, `--migrations DIR`, `--tests DIR`, `--snapshot FILE`. Run it after
-any schema change; it replaces loading `manga.sql` into a plain `postgres:17`,
-which no longer works because the schema references Supabase's roles.
-`mise run db:dump` regenerates `manga.sql` (never edit it by hand; ADR-005).
-Docker runs via OrbStack (`orb start`).
+any schema change. `mise run db:dump` regenerates `manga.sql` (never edit it by
+hand; ADR-005). Docker runs via OrbStack (`orb start`).
 
 ## File structure
 

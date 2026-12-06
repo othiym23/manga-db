@@ -179,7 +179,9 @@ Read-only git commands are fine, but never run `git commit`, `git checkout`,
   1. Squash or arrange the change's commits sensibly.
   2. Rebase onto `main`.
   3. Set a bookmark named `rei/<change-id>`.
-  4. **Ask before** moving `main` or running `jj git push`.
+  4. **Ask before** running `jj git push` or moving `main` by hand.
+  5. Once the owner has asked for the PR (or said to merge), squash-merge it
+     (`gh pr merge --squash`) as soon as CI passes.
 
 ## Testing
 
