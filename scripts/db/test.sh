@@ -5,6 +5,9 @@
 #   --tests DIR        default supabase/tests
 #   --snapshot FILE    compare the dump with FILE; by default manga.sql is
 #                      compared only when --migrations is left at its default
+#   --glossary FILE    check identifiers against FILE (ADR-008); by default
+#                      docs/domain/glossary.md, only when --migrations is left
+#                      at its default
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/db/lib.sh
@@ -13,17 +16,22 @@ migrations=supabase/migrations
 tests=supabase/tests
 reverse=0
 snapshot=""
+glossary=""
 while (($#)); do
     case $1 in
     --reverse) reverse=1; shift ;;
     --migrations) migrations=$2; shift 2 ;;
     --tests) tests=$2; shift 2 ;;
     --snapshot) snapshot=$2; shift 2 ;;
-    *) echo "usage: test.sh [--reverse] [--migrations DIR] [--tests DIR] [--snapshot FILE]" >&2; exit 2 ;;
+    --glossary) glossary=$2; shift 2 ;;
+    *) echo "usage: test.sh [--reverse] [--migrations DIR] [--tests DIR] [--snapshot FILE] [--glossary FILE]" >&2; exit 2 ;;
     esac
 done
 if [[ -z "$snapshot" && "$migrations" == supabase/migrations ]]; then
     snapshot=manga.sql
+fi
+if [[ -z "$glossary" && "$migrations" == supabase/migrations ]]; then
+    glossary=docs/domain/glossary.md
 fi
 
 [[ -d "$tests" ]] || {
@@ -48,6 +56,17 @@ trap 'rm -rf "$work"; cleanup' EXIT
 dump_schema >"$work/fresh.sql"
 
 status=0
+
+# ADR-008 naming rule: every catalogued identifier, against the glossary.
+if [[ -n "$glossary" ]]; then
+    echo "== naming check: $glossary"
+    if ! psql_in -tA -F $'\t' <scripts/db/identifiers.sql |
+        uv run --locked python scripts/db/naming_check.py --glossary "$glossary"; then
+        echo "NAMING CHECK FAILED: identifiers break the ADR-008 naming rule" >&2
+        status=1
+    fi
+fi
+
 while IFS= read -r f; do
     name=$(basename "$f")
     echo "== test: $name"

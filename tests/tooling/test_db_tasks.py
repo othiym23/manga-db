@@ -276,3 +276,43 @@ def test_rename_migration_preserves_rows(tmp_path):
     )
     done = db_test("--migrations", str(mig), "--tests", str(tst))
     assert done.returncode == 0, out(done)
+
+
+NAMING_GLOSSARY = """## Terms
+
+| 用語 | 読み | Gloss | Definition | Source | Kind | Schema | Status |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| シリーズ | シリーズ | series | A series. | NCR2018 §2.10 | standard | | verified |
+"""
+
+
+def test_naming_check_fails_on_mixed_table(tmp_path):
+    # The naming check lists tables, not constraints: section_シリーズ is
+    # reported once, as a table, though its _pkey constraint also mixes.
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE section_シリーズ (id integer CONSTRAINT section_シリーズ_pkey PRIMARY KEY);\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode != 0, out(done)
+    assert "naming: table section_シリーズ: mixes English and Japanese" in out(done)
+    assert out(done).count("section_シリーズ") == 1, out(done)
+
+
+def test_naming_check_passes_compliant_schema(tmp_path):
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE シリーズ (id integer PRIMARY KEY, notes text);\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode == 0, out(done)
