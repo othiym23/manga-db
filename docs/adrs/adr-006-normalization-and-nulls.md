@@ -87,6 +87,7 @@ tables and reopen approved design decisions.
    - `統制語 vocabulary_id -> role` is the role copy described under
      Consequences.
    - `関連 著作_id, 表現形_id, 体現形_id -> level`,
+     `section_統制語 統制語_id -> role` (its CHECK keeps contents types out),
      `内容細目.contents_type_role` and `story_creator.level` (both generated
      constants) are composite-FK discriminator columns, as `統制語.role`: owner
      decisions 2026-12-05, declarative constraints over triggers.

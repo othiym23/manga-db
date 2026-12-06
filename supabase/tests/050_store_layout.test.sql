@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(27);
+SELECT plan(31);
 
 -- Store layout (spec catalog/store-layout): a 小売店's floor sections, the
 -- terms and シリーズ found in each, and the wanted copies each section holds.
@@ -193,19 +193,29 @@ SELECT throws_ok(
 
 -- Where series and terms are found
 
-INSERT INTO section_統制語 (section_id, 統制語_id) VALUES
-(960, 930),
-(961, 931);
+INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES
+(960, 930, '著作の形式'),
+(961, 931, '対象利用者');
 INSERT INTO section_シリーズ (section_id, シリーズ_id) VALUES (963, 911);
 
 SELECT throws_ok(
     $$
-        INSERT INTO section_統制語 (section_id, 統制語_id)
-        SELECT 962, id FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
+        INSERT INTO section_統制語 (section_id, 統制語_id, role)
+        SELECT 962, id, role FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
     $$,
     '23514',
-    NULL,
+    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
     'A contents type term cannot be found in a section'
+);
+
+SELECT throws_ok(
+    $$
+        INSERT INTO section_統制語 (section_id, 統制語_id, role)
+        SELECT 962, id, '著作の形式' FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
+    $$,
+    '23503',
+    'insert or update on table "section_統制語" violates foreign key constraint "section_統制語_統制語_id_role_fkey"',
+    'A contents type term given another role is rejected by the composite FK'
 );
 
 SELECT is(
@@ -247,7 +257,7 @@ SELECT is(
 
 -- 少年 is also found in the 6F section, so 3002 (少年, in ジャンプコミックス) matches
 -- it by term and by シリーズ.
-INSERT INTO section_統制語 (section_id, 統制語_id) VALUES (963, 931);
+INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES (963, 931, '対象利用者');
 SELECT is(
     (SELECT count(*) FROM section_purchase_list WHERE section_id = 963 AND 個別資料_id = 3002),
     1::bigint,
@@ -301,15 +311,15 @@ SELECT throws_ok(
         )
         WHERE section_id = 961 AND 統制語_id = 931
     $$,
-    '23514',
-    NULL,
+    '23503',
+    'insert or update on table "section_統制語" violates foreign key constraint "section_統制語_統制語_id_role_fkey"',
     'A section''s term cannot be repointed to a contents type term'
 );
 
 -- Layout is editable data
 
 DELETE FROM section_統制語 WHERE section_id = 960 AND 統制語_id = 930;
-INSERT INTO section_統制語 (section_id, 統制語_id) VALUES (962, 930);
+INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES (962, 930, '著作の形式');
 
 SELECT is(
     pg_temp.shelf(962),
@@ -323,20 +333,40 @@ SELECT is(
     'Move a genre between floors: the 8F section no longer does'
 );
 
--- A term a section lists cannot later become a contents type.
+-- A term found in a section cannot later become a contents type: the role
+-- change cascades into section_統制語, where the CHECK rejects it.
 INSERT INTO vocabulary (id, name, maintainer, authority_level, role) VALUES
 (922, 'Contents (test)', 'owner', 'personal', 'contents_type');
 
 SELECT throws_ok(
     $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 930 $$,
     '23514',
-    NULL,
+    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
     'A term found in a section cannot be moved into a contents type vocabulary'
 );
 
 SELECT lives_ok(
     $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 932 $$,
     'A term found in no section can be moved into a contents type vocabulary'
+);
+
+-- A vocabulary's role change cascades through 統制語 into section_統制語.
+SELECT throws_ok(
+    $$ UPDATE vocabulary SET role = 'contents_type' WHERE id = 921 $$,
+    '23514',
+    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
+    'A vocabulary cannot become contents types while one of its terms is found in a section'
+);
+
+SELECT lives_ok(
+    $$ UPDATE vocabulary SET role = '著作の形式' WHERE id = 920 $$,
+    'A vocabulary whose terms are found in sections can change to another classification role'
+);
+
+SELECT is(
+    (SELECT array_agg(DISTINCT role::text) FROM section_統制語 WHERE 統制語_id = 931),
+    '{著作の形式}'::text [],
+    'A vocabulary''s role change reaches the section terms through the cascading FKs'
 );
 
 SELECT * FROM finish(true);

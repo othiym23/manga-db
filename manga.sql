@@ -937,34 +937,6 @@ $$;
 
 
 --
--- Name: section_統制語_check_role(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."section_統制語_check_role"() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    term_role vocabulary_role;
-BEGIN
-    -- The row lock makes a concurrent role change wait for this transaction.
-    SELECT u.role INTO term_role FROM 統制語 AS u WHERE u.id = NEW.統制語_id FOR SHARE;
-    IF term_role = 'contents_type' THEN
-        RAISE EXCEPTION 'only classification terms are found in a section, not contents type %', NEW.統制語_id
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: FUNCTION "section_統制語_check_role"(); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public."section_統制語_check_role"() IS 'Rejects a contents type term on section_統制語: only classification terms are found in sections. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the FOR SHARE lock on the 統制語 row, which makes a concurrent role change wait, is the second';
-
-
---
 -- Name: update_modified_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -977,32 +949,6 @@ BEGIN
     RETURN NEW;
 END;
 $$;
-
-
---
--- Name: 統制語_check_section_role(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."統制語_check_section_role"() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.role = 'contents_type' AND EXISTS (
-        SELECT 1 FROM section_統制語 AS s WHERE s.統制語_id = NEW.id
-    ) THEN
-        RAISE EXCEPTION 'term % is found in a section and cannot become a contents type', NEW.id
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: FUNCTION "統制語_check_section_role"(); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public."統制語_check_section_role"() IS 'Rejects moving a term found in a section into a contents type vocabulary. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the second is section_統制語_check_role''s FOR SHARE lock on the 統制語 row, which this update must wait for';
 
 
 --
@@ -1177,7 +1123,7 @@ FD: vocabulary_id -> role';
 -- Name: COLUMN "統制語".role; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."統制語".role IS 'Always its vocabulary''s role, enforced by the composite FK';
+COMMENT ON COLUMN public."統制語".role IS 'Always its vocabulary''s role, enforced by the composite FK, which cascades a vocabulary''s role change';
 
 
 --
@@ -2254,7 +2200,9 @@ CREATE TABLE public."section_統制語" (
     section_id integer NOT NULL,
     "統制語_id" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    role public.vocabulary_role NOT NULL,
+    CONSTRAINT "section_統制語_role_check" CHECK ((role <> 'contents_type'::public.vocabulary_role))
 );
 
 
@@ -2262,7 +2210,22 @@ CREATE TABLE public."section_統制語" (
 -- Name: TABLE "section_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) found in a section';
+COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) found in a section
+FD: 統制語_id -> role';
+
+
+--
+-- Name: COLUMN "section_統制語".role; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."section_統制語".role IS 'Always its term''s role: a discriminator column under the composite FK to 統制語 (id, role), which cascades a role change here, where the CHECK rejects contents_type. Declarative, so race-free under any isolation level (ADR-006 §7; owner decision 2026-12-05)';
+
+
+--
+-- Name: CONSTRAINT "section_統制語_role_check" ON "section_統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "section_統制語_role_check" ON public."section_統制語" IS 'Only classification terms are found in sections, never contents types';
 
 
 --
@@ -4482,10 +4445,10 @@ CREATE INDEX "section_シリーズ_シリーズ_id_idx" ON public."section_シ�
 
 
 --
--- Name: section_統制語_統制語_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: section_統制語_統制語_id_role_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "section_統制語_統制語_id_idx" ON public."section_統制語" USING btree ("統制語_id");
+CREATE INDEX "section_統制語_統制語_id_role_idx" ON public."section_統制語" USING btree ("統制語_id", role);
 
 
 --
@@ -4759,13 +4722,6 @@ CREATE TRIGGER "fill_内容細目" BEFORE INSERT OR UPDATE ON public."内容細�
 --
 
 CREATE TRIGGER "normalize_体現形_isbn" BEFORE INSERT OR UPDATE OF isbn ON public."体現形" FOR EACH ROW EXECUTE FUNCTION public."normalize_体現形_isbn"();
-
-
---
--- Name: section_統制語 section_統制語_check_role; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "section_統制語_check_role" BEFORE INSERT OR UPDATE OF "統制語_id" ON public."section_統制語" FOR EACH ROW EXECUTE FUNCTION public."section_統制語_check_role"();
 
 
 --
@@ -5112,13 +5068,6 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 
 
 --
--- Name: 統制語 統制語_check_section_role; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "統制語_check_section_role" BEFORE UPDATE OF role ON public."統制語" FOR EACH ROW EXECUTE FUNCTION public."統制語_check_section_role"();
-
-
---
 -- Name: digital_item_details digital_item_details_device_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5287,11 +5236,11 @@ ALTER TABLE ONLY public."section_統制語"
 
 
 --
--- Name: section_統制語 section_統制語_統制語_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: section_統制語 section_統制語_統制語_id_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."section_統制語"
-    ADD CONSTRAINT "section_統制語_統制語_id_fkey" FOREIGN KEY ("統制語_id") REFERENCES public."統制語"(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT "section_統制語_統制語_id_role_fkey" FOREIGN KEY ("統制語_id", role) REFERENCES public."統制語"(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --
@@ -5563,7 +5512,7 @@ ALTER TABLE ONLY public."結合商標"
 --
 
 ALTER TABLE ONLY public."統制語"
-    ADD CONSTRAINT "統制語_vocabulary_id_role_fkey" FOREIGN KEY (vocabulary_id, role) REFERENCES public.vocabulary(id, role) ON DELETE RESTRICT;
+    ADD CONSTRAINT "統制語_vocabulary_id_role_fkey" FOREIGN KEY (vocabulary_id, role) REFERENCES public.vocabulary(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --
