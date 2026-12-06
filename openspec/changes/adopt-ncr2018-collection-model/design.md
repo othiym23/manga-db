@@ -353,7 +353,9 @@ manual); the import source is 出典 (NCR2018 §43.5).
 (小売店_id, floor label, name). `section_統制語` and `section_シリーズ` list
 what it shelves. A view matches wanted 著作 to sections through their effective
 terms or their
-体現形's シリーズ.
+体現形's シリーズ. A wanted copy is matched through the wanted copy's own
+体現形's シリーズ, so another edition of the 著作 in that シリーズ does not
+count: shops shelve by edition (provisional ruling, owner asked).
 
 ### Discovery bookkeeping (spec `catalog/discovery-bookkeeping`)
 

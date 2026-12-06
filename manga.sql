@@ -796,6 +796,34 @@ $$;
 
 
 --
+-- Name: section_統制語_check_role(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."section_統制語_check_role"() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    term_role vocabulary_role;
+BEGIN
+    -- The row lock makes a concurrent role change wait for this transaction.
+    SELECT u.role INTO term_role FROM 統制語 AS u WHERE u.id = NEW.統制語_id FOR SHARE;
+    IF term_role = 'contents_type' THEN
+        RAISE EXCEPTION 'a section shelves classification terms, not contents type %', NEW.統制語_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "section_統制語_check_role"(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."section_統制語_check_role"() IS 'Rejects a contents type term on section_統制語: sections shelve classification terms only. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the FOR SHARE lock on the 統制語 row, which makes a concurrent role change wait, is the second';
+
+
+--
 -- Name: update_modified_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -808,6 +836,32 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+
+--
+-- Name: 統制語_check_section_role(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."統制語_check_section_role"() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.role = 'contents_type' AND EXISTS (
+        SELECT 1 FROM section_統制語 AS s WHERE s.統制語_id = NEW.id
+    ) THEN
+        RAISE EXCEPTION 'term % is shelved by a section and cannot become a contents type', NEW.id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "統制語_check_section_role"(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."統制語_check_section_role"() IS 'Rejects moving a term that a section shelves into a contents type vocabulary. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the second is section_統制語_check_role''s FOR SHARE lock on the 統制語 row, which this update must wait for';
 
 
 --
@@ -1689,6 +1743,87 @@ COMMENT ON VIEW public."run_所持" IS 'Per run: 既刊 (stored) and 所持, der
 
 
 --
+-- Name: section_シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."section_シリーズ" (
+    section_id integer NOT NULL,
+    "シリーズ_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "section_シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."section_シリーズ" IS 'A シリーズ (レーベル) a section shelves';
+
+
+--
+-- Name: section_統制語; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."section_統制語" (
+    section_id integer NOT NULL,
+    "統制語_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "section_統制語"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) a section shelves';
+
+
+--
+-- Name: section_purchase_list; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
+ SELECT m.section_id,
+    p."個別資料_id",
+    p.status,
+    p.notes,
+    p."体現形_id",
+    p.isbn,
+    p."巻次",
+    p.edition_type,
+    p.language,
+    p."著作_id",
+    p."著作_title",
+    p."シリーズ_id",
+    p."シリーズ",
+    p."シリーズ内番号",
+    p."出版社_id",
+    p."出版社",
+    p."出版者",
+    p."キャリア種別",
+    p."成年コミック"
+   FROM (( SELECT st.section_id,
+            pt."個別資料_id"
+           FROM (public."section_統制語" st
+             JOIN public.purchase_list_terms pt ON ((st."統制語_id" = pt."統制語_id")))
+        UNION
+         SELECT ss.section_id,
+            pl."個別資料_id"
+           FROM (public."section_シリーズ" ss
+             JOIN public.purchase_list pl ON ((ss."シリーズ_id" = pl."シリーズ_id")))) m
+     JOIN public.purchase_list p ON ((m."個別資料_id" = p."個別資料_id")));
+
+
+--
+-- Name: VIEW section_purchase_list; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an effective classification term of the copy''s 巻, or through the wanted copy''s own 体現形''s シリーズ (another edition of the 著作 in that シリーズ does not count: shops shelve by edition) (spec catalog/store-layout)';
+
+
+--
 -- Name: 個人; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2224,6 +2359,114 @@ ALTER SEQUENCE public."出版社_id_seq" OWNED BY public."出版社".id;
 
 
 --
+-- Name: 小売店; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."小売店" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    store_location text,
+    homepage_url text,
+    notes text,
+    country public.territory DEFAULT 'jp'::public.territory NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "小売店"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."小売店" IS 'A store that sells publications to readers, online or physical (手引き2025: 小売店)';
+
+
+--
+-- Name: COLUMN "小売店".store_location; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店".store_location IS 'Branch or neighbourhood, telling apart the branches of one chain (e.g. 中野)';
+
+
+--
+-- Name: 小売店_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."小売店_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 小売店_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."小売店_id_seq" OWNED BY public."小売店".id;
+
+
+--
+-- Name: 小売店_section; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."小売店_section" (
+    id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    floor_label text NOT NULL,
+    name text NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "小売店_section_floor_label_check" CHECK ((btrim(floor_label) <> ''::text)),
+    CONSTRAINT "小売店_section_name_check" CHECK ((btrim(name) <> ''::text))
+);
+
+
+--
+-- Name: TABLE "小売店_section"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."小売店_section" IS 'A floor section of a 小売店, such as 8F 百合: where the owner stands while shopping';
+
+
+--
+-- Name: COLUMN "小売店_section".floor_label; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店_section".floor_label IS 'Floor as signposted in the store, e.g. 8F, B1';
+
+
+--
+-- Name: COLUMN "小売店_section".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店_section".display_order IS 'Order of the section within its 小売店, for walking the store floor by floor';
+
+
+--
+-- Name: 小売店_section_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."小売店_section_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 小売店_section_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."小売店_section_id_seq" OWNED BY public."小売店_section".id;
+
+
+--
 -- Name: 巻_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -2619,6 +2862,20 @@ ALTER TABLE ONLY public."出版社" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: 小売店 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店" ALTER COLUMN id SET DEFAULT nextval('public."小売店_id_seq"'::regclass);
+
+
+--
+-- Name: 小売店_section id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_section" ALTER COLUMN id SET DEFAULT nextval('public."小売店_section_id_seq"'::regclass);
+
+
+--
 -- Name: 巻 id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2689,6 +2946,22 @@ ALTER TABLE ONLY public.edition_run
 
 ALTER TABLE ONLY public.events
     ADD CONSTRAINT events_pkey PRIMARY KEY (event_name);
+
+
+--
+-- Name: section_シリーズ section_シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_シリーズ"
+    ADD CONSTRAINT "section_シリーズ_pkey" PRIMARY KEY (section_id, "シリーズ_id");
+
+
+--
+-- Name: section_統制語 section_統制語_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_統制語"
+    ADD CONSTRAINT "section_統制語_pkey" PRIMARY KEY (section_id, "統制語_id");
 
 
 --
@@ -2904,6 +3177,67 @@ ALTER TABLE ONLY public."出版社"
 
 
 --
+-- Name: 小売店 小売店_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店"
+    ADD CONSTRAINT "小売店_natural_key" UNIQUE NULLS NOT DISTINCT (title, store_location);
+
+
+--
+-- Name: CONSTRAINT "小売店_natural_key" ON "小売店"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "小売店_natural_key" ON public."小売店" IS 'Natural key: one chain has many branches, so the name with the branch location; a store with no location recorded at most once (ADR-006 §2)';
+
+
+--
+-- Name: 小売店 小売店_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店"
+    ADD CONSTRAINT "小売店_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 小売店_section 小売店_section_display_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_section"
+    ADD CONSTRAINT "小売店_section_display_order_key" UNIQUE ("小売店_id", display_order) DEFERRABLE;
+
+
+--
+-- Name: CONSTRAINT "小売店_section_display_order_key" ON "小売店_section"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "小売店_section_display_order_key" ON public."小売店_section" IS 'Second candidate key: one section per position in a 小売店''s walking order. Trade-off: inserting or moving a section shifts other positions, so it is deferrable and the shift happens within one transaction';
+
+
+--
+-- Name: 小売店_section 小売店_section_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_section"
+    ADD CONSTRAINT "小売店_section_natural_key" UNIQUE ("小売店_id", floor_label, name);
+
+
+--
+-- Name: CONSTRAINT "小売店_section_natural_key" ON "小売店_section"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "小売店_section_natural_key" ON public."小売店_section" IS 'Natural key: a floor label and name are unique within a 小売店 (spec catalog/store-layout)';
+
+
+--
+-- Name: 小売店_section 小売店_section_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_section"
+    ADD CONSTRAINT "小売店_section_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: 巻 巻_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3093,6 +3427,20 @@ CREATE INDEX doujinshi_event_name_idx ON public.doujinshi USING btree (event_nam
 --
 
 CREATE INDEX "doujinshi_著作_id_idx" ON public.doujinshi USING btree ("著作_id");
+
+
+--
+-- Name: section_シリーズ_シリーズ_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "section_シリーズ_シリーズ_id_idx" ON public."section_シリーズ" USING btree ("シリーズ_id");
+
+
+--
+-- Name: section_統制語_統制語_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "section_統制語_統制語_id_idx" ON public."section_統制語" USING btree ("統制語_id");
 
 
 --
@@ -3334,6 +3682,13 @@ CREATE TRIGGER "normalize_体現形_isbn" BEFORE INSERT OR UPDATE OF isbn ON pub
 
 
 --
+-- Name: section_統制語 section_統制語_check_role; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "section_統制語_check_role" BEFORE INSERT OR UPDATE OF "統制語_id" ON public."section_統制語" FOR EACH ROW EXECUTE FUNCTION public."section_統制語_check_role"();
+
+
+--
 -- Name: doujinshi set_doujinshi_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3352,6 +3707,20 @@ CREATE TRIGGER set_edition_run_modified_at BEFORE UPDATE ON public.edition_run F
 --
 
 CREATE TRIGGER set_events_modified_at BEFORE UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: section_シリーズ set_section_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_section_シリーズ_modified_at" BEFORE UPDATE ON public."section_シリーズ" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: section_統制語 set_section_統制語_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_section_統制語_modified_at" BEFORE UPDATE ON public."section_統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -3446,6 +3815,20 @@ CREATE TRIGGER "set_出版社_modified_at" BEFORE UPDATE ON public."出版社" F
 
 
 --
+-- Name: 小売店 set_小売店_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_小売店_modified_at" BEFORE UPDATE ON public."小売店" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 小売店_section set_小売店_section_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_小売店_section_modified_at" BEFORE UPDATE ON public."小売店_section" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 巻 set_巻_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3502,6 +3885,13 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 
 
 --
+-- Name: 統制語 統制語_check_section_role; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "統制語_check_section_role" BEFORE UPDATE OF role ON public."統制語" FOR EACH ROW EXECUTE FUNCTION public."統制語_check_section_role"();
+
+
+--
 -- Name: doujinshi doujinshi_event_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3523,6 +3913,38 @@ ALTER TABLE ONLY public.doujinshi
 
 ALTER TABLE ONLY public.edition_run
     ADD CONSTRAINT "edition_run_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: section_シリーズ section_シリーズ_section_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_シリーズ"
+    ADD CONSTRAINT "section_シリーズ_section_id_fkey" FOREIGN KEY (section_id) REFERENCES public."小売店_section"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: section_シリーズ section_シリーズ_シリーズ_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_シリーズ"
+    ADD CONSTRAINT "section_シリーズ_シリーズ_id_fkey" FOREIGN KEY ("シリーズ_id") REFERENCES public."シリーズ"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: section_統制語 section_統制語_section_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_統制語"
+    ADD CONSTRAINT "section_統制語_section_id_fkey" FOREIGN KEY (section_id) REFERENCES public."小売店_section"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: section_統制語 section_統制語_統制語_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."section_統制語"
+    ADD CONSTRAINT "section_統制語_統制語_id_fkey" FOREIGN KEY ("統制語_id") REFERENCES public."統制語"(id) ON DELETE RESTRICT;
 
 
 --
@@ -3683,6 +4105,14 @@ ALTER TABLE ONLY public."内容細目"
 
 ALTER TABLE ONLY public."内容細目"
     ADD CONSTRAINT "内容細目_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 小売店_section 小売店_section_小売店_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_section"
+    ADD CONSTRAINT "小売店_section_小売店_id_fkey" FOREIGN KEY ("小売店_id") REFERENCES public."小売店"(id) ON DELETE RESTRICT;
 
 
 --
