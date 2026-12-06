@@ -1213,7 +1213,7 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
          SELECT e."著作_id",
             h.language,
             public.chapter_range(e.*) AS chapter_range,
-            e."種別_統制語_id" AS "contents_type_統制語_id",
+            e."種別_統制語_id",
             e.title,
             u.counts_as_content
            FROM (((public."内容細目" e
@@ -1239,7 +1239,7 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
             o."著作_id",
             NULL::text
            FROM owned o
-          WHERE ((o.chapter_range IS NULL) AND (o."contents_type_統制語_id" IS NULL))
+          WHERE ((o.chapter_range IS NULL) AND (o."種別_統制語_id" IS NULL))
         UNION ALL
          SELECT o."著作_id",
             o.language,
@@ -1913,8 +1913,8 @@ CREATE TABLE public."付与" (
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "付与_import_provenance_check" CHECK (((source = '所有者'::public."付与_出所") OR (("出典" IS NOT NULL) AND (retrieved_on IS NOT NULL)))),
-    CONSTRAINT "付与_target_check" CHECK ((num_nonnulls("著作_id", "巻_id") = 1))
+    CONSTRAINT "付与_target_check" CHECK ((num_nonnulls("著作_id", "巻_id") = 1)),
+    CONSTRAINT "付与_出典_check" CHECK (((source = '所有者'::public."付与_出所") OR (("出典" IS NOT NULL) AND (retrieved_on IS NOT NULL))))
 );
 
 
