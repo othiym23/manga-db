@@ -219,14 +219,14 @@ SELECT has_view('due_discovery_source');
 SELECT set_eq(
     'SELECT id FROM due_discovery_source WHERE id BETWEEN 990 AND 999',
     ARRAY[990, 991, 995],
-    'Completed work skipped: only enabled sources of works not 完結 or 打ち切り are due'
+    'Completed work skipped: only enabled sources of works not completed or cancelled are due'
 );
 
 SELECT is_empty(
     $$SELECT 1 FROM due_discovery_source AS d
       INNER JOIN 表現形 AS e ON d.表現形_id = e.id
       WHERE e.著作_id IN (981, 982)$$,
-    'Completed work skipped: no source of a 完結 or 打ち切り 著作 is returned'
+    'Completed work skipped: no source of a completed or cancelled 著作 is returned'
 );
 
 --
