@@ -37,9 +37,13 @@ From Gate 1, the ADR-008 discussion and the term questions (2026-12-06):
    researcher's 発行形態 is the Cコード's coarser field, the same kind of
    mismatch as 付録.
 5. **Japanese Wikipedia counts as a usage source** (for ワイド版, コピー本).
-6. **紙単行本 and 電子単行本 are renamed to their carriers**, 体現形_冊子 and
-   体現形_オンライン資料, because they filter on キャリア種別 only and return
-   magazine issues and 文庫版 too.
+6. **Four format views.** 紙単行本 and 電子単行本 keep their names, a trade term
+   of art for a paper 単行本 and its digital equivalent (as against
+   分冊版 and 単話 releases), and gain a filter on the 巻's `edition_type` =
+   単行本, so they return what their names say. Two new views give the broad
+   split by carrier: 体現形_冊子 (every 冊子 release) and
+   体現形_オンライン資料 (every オンライン資料 release, downloaded or
+   access-only, ready for webcomics bought by the chapter later).
 7. **所持 becomes 所蔵**, DC-NDL's holdings term (3-11 所蔵巻次, paired with
    2-43 刊行巻次 as 所蔵 pairs with 既刊 here).
 
@@ -50,52 +54,52 @@ Research:
 word's citation and quoted passage). Every Japanese word below gets a glossary
 row before a migration uses it.
 
-| Now                                         | New                           | New words: source kind                                        |
-| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------- |
-| table `小売店_section`                      | `小売店_売場`                 | 売場: usage (精選版; 紀伊國屋書店 新宿本店)                   |
-| table `section_シリーズ`                    | `売場_シリーズ`               |                                                               |
-| table `section_統制語`                      | `売場_統制語`                 |                                                               |
-| their columns `section_id`                  | `売場_id`                     |                                                               |
-| table `体現形_シリーズ_review`              | `体現形_シリーズ_未確認`      | 未確認: usage (精選版, 大辞泉)                                |
-| view `シリーズ_review_queue`                | `体現形_シリーズ_未確認_一覧` | 一覧: usage (精選版, 大辞泉)                                  |
-| view `体現形_summary`                       | `体現形_一覧`                 |                                                               |
-| view `unknown_関連`                         | `関連_不明`                   | 不明: usage (精選版)                                          |
-| view `付与_applied`                         | `付与_実効`                   | 実効: usage (精選版, 大辞泉)                                  |
-| view `体現形_effective_結合商標`            | `体現形_実効_結合商標`        |                                                               |
-| view `著作_effective_統制語`                | `著作_実効_統制語`            |                                                               |
-| view `巻_effective_統制語`                  | `巻_実効_統制語`              |                                                               |
-| view `個人_works`                           | `個人_巻`                     |                                                               |
-| view `run_所持`                             | `edition_run_holdings`        | English: no attested noun for a run                           |
-| its column `所持`                           | `所蔵`                        | 所蔵: standard (DC-NDL 3-11)                                  |
-| view `紙単行本`                             | `体現形_冊子`                 |                                                               |
-| view `電子単行本`                           | `体現形_オンライン資料`       |                                                               |
-| `assert_体現形_シリーズ_rules`              | `体現形_シリーズ_規則_検査`   | 規則, 検査: usage (精選版)                                    |
-| `check_体現形_シリーズ`                     | `体現形_シリーズ_検査`        |                                                               |
-| `check_体現形_シリーズ_delete`              | `体現形_シリーズ_削除_検査`   | 削除: usage (精選版)                                          |
-| `check_体現形_シリーズ_review`              | `体現形_シリーズ_未確認_検査` |                                                               |
-| `check_シリーズ_出版社`                     | `シリーズ_出版社_検査`        |                                                               |
-| `check_体現形_出版社`                       | `体現形_出版社_検査`          |                                                               |
-| `check_体現形_結合商標`                     | `体現形_結合商標_検査`        |                                                               |
-| `check_結合商標_owner`                      | `結合商標_帰属_検査`          | 帰属: usage (精選版)                                          |
-| `check_統制語_counts_as_content`            | `統制語_検査`                 |                                                               |
-| `assign_個別資料_copy_number`               | `個別資料_番号_付与`          | 番号: usage (精選版); 付与: existing row                      |
-| `fill_内容細目`                             | `内容細目_補完`               | 補完: usage (精選版, 大辞泉)                                  |
-| `normalize_体現形_isbn`                     | `体現形_ISBN_正規化`          | 正規化: usage (大辞泉); ISBN exempt                           |
-| type `付与_source`                          | `付与_出所`                   | 出所: usage (精選版, 大辞泉)                                  |
-| its values `owner`, `import`                | `所有者`, `取込`              | usage (大辞泉; 精選版)                                        |
-| type `関連_level`                           | `関連_実体`                   | 実体: standard (NCR2018 §0.3.1)                               |
-| `publisher_relationships.related_出版社_id` | `関連先_出版社_id`            | 関連先: existing row (NCR §43.0.4; §46.0.4.1 for bodies)      |
-| `内容細目.contents_type_統制語_id`          | `種別_統制語_id`              | 種別: usage (精選版)                                          |
-| `vocabulary_role` value `contents_type`     | `内容細目_種別`               |                                                               |
-| table `doujinshi`                           | `同人誌`                      | 同人誌: standard (NDLSH altLabel) and usage (大辞泉; Comiket) |
-| table `doujinshi_creator`                   | `同人誌_関連`                 |                                                               |
-| table `doujinshi_covers`                    | `同人誌_書影`                 |                                                               |
-| column `個別資料.doujinshi_id`              | `同人誌_id`                   |                                                               |
-| column `個人.namae_romaji`                  | `優先名称_ローマ字読み形`     | ローマ字読み形: standard (NCR2018 §1.12.2, §6.1.5)            |
-| `edition_type` values                       | see below                     |                                                               |
-| column `体現形.書籍jan`                     | `書籍JANコード`               | existing row (手引き2025); fix its Schema cell                |
-| type and column `serialization_status`      | `連載状況`                    | usage (精選版 連載, 状況)                                     |
-| its values                                  | 連載中, 完結, 打ち切り, 休載  | usage (dictionaries; 講談社, BookLive, ブックオフ)            |
+| Now                                         | New                                    | New words: source kind                                                   |
+| ------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------ |
+| table `小売店_section`                      | `小売店_売場`                          | 売場: usage (精選版; 紀伊國屋書店 新宿本店)                              |
+| table `section_シリーズ`                    | `売場_シリーズ`                        |                                                                          |
+| table `section_統制語`                      | `売場_統制語`                          |                                                                          |
+| their columns `section_id`                  | `売場_id`                              |                                                                          |
+| table `体現形_シリーズ_review`              | `体現形_シリーズ_未確認`               | 未確認: usage (精選版, 大辞泉)                                           |
+| view `シリーズ_review_queue`                | `体現形_シリーズ_未確認_一覧`          | 一覧: usage (精選版, 大辞泉)                                             |
+| view `体現形_summary`                       | `体現形_一覧`                          |                                                                          |
+| view `unknown_関連`                         | `関連_不明`                            | 不明: usage (精選版)                                                     |
+| view `付与_applied`                         | `付与_実効`                            | 実効: usage (精選版, 大辞泉)                                             |
+| view `体現形_effective_結合商標`            | `体現形_実効_結合商標`                 |                                                                          |
+| view `著作_effective_統制語`                | `著作_実効_統制語`                     |                                                                          |
+| view `巻_effective_統制語`                  | `巻_実効_統制語`                       |                                                                          |
+| view `個人_works`                           | `個人_巻`                              |                                                                          |
+| view `run_所持`                             | `edition_run_holdings`                 | English: no attested noun for a run                                      |
+| its column `所持`                           | `所蔵`                                 | 所蔵: standard (DC-NDL 3-11)                                             |
+| view `紙単行本`, `電子単行本`               | unchanged; filtered to 単行本          | trade usage (BookWalker, BookLive 【電子単行本】; KADOKAWA 分冊版 pages) |
+| (new views)                                 | `体現形_冊子`, `体現形_オンライン資料` | NCR2018 carrier terms (existing rows)                                    |
+| `assert_体現形_シリーズ_rules`              | `体現形_シリーズ_規則_検査`            | 規則, 検査: usage (精選版)                                               |
+| `check_体現形_シリーズ`                     | `体現形_シリーズ_検査`                 |                                                                          |
+| `check_体現形_シリーズ_delete`              | `体現形_シリーズ_削除_検査`            | 削除: usage (精選版)                                                     |
+| `check_体現形_シリーズ_review`              | `体現形_シリーズ_未確認_検査`          |                                                                          |
+| `check_シリーズ_出版社`                     | `シリーズ_出版社_検査`                 |                                                                          |
+| `check_体現形_出版社`                       | `体現形_出版社_検査`                   |                                                                          |
+| `check_体現形_結合商標`                     | `体現形_結合商標_検査`                 |                                                                          |
+| `check_結合商標_owner`                      | `結合商標_帰属_検査`                   | 帰属: usage (精選版)                                                     |
+| `check_統制語_counts_as_content`            | `統制語_検査`                          |                                                                          |
+| `assign_個別資料_copy_number`               | `個別資料_番号_付与`                   | 番号: usage (精選版); 付与: existing row                                 |
+| `fill_内容細目`                             | `内容細目_補完`                        | 補完: usage (精選版, 大辞泉)                                             |
+| `normalize_体現形_isbn`                     | `体現形_ISBN_正規化`                   | 正規化: usage (大辞泉); ISBN exempt                                      |
+| type `付与_source`                          | `付与_出所`                            | 出所: usage (精選版, 大辞泉)                                             |
+| its values `owner`, `import`                | `所有者`, `取込`                       | usage (大辞泉; 精選版)                                                   |
+| type `関連_level`                           | `関連_実体`                            | 実体: standard (NCR2018 §0.3.1)                                          |
+| `publisher_relationships.related_出版社_id` | `関連先_出版社_id`                     | 関連先: existing row (NCR §43.0.4; §46.0.4.1 for bodies)                 |
+| `内容細目.contents_type_統制語_id`          | `種別_統制語_id`                       | 種別: usage (精選版)                                                     |
+| `vocabulary_role` value `contents_type`     | `内容細目_種別`                        |                                                                          |
+| table `doujinshi`                           | `同人誌`                               | 同人誌: standard (NDLSH altLabel) and usage (大辞泉; Comiket)            |
+| table `doujinshi_creator`                   | `同人誌_関連`                          |                                                                          |
+| table `doujinshi_covers`                    | `同人誌_書影`                          |                                                                          |
+| column `個別資料.doujinshi_id`              | `同人誌_id`                            |                                                                          |
+| column `個人.namae_romaji`                  | `優先名称_ローマ字読み形`              | ローマ字読み形: standard (NCR2018 §1.12.2, §6.1.5)                       |
+| `edition_type` values                       | see below                              |                                                                          |
+| column `体現形.書籍jan`                     | `書籍JANコード`                        | existing row (手引き2025); fix its Schema cell                           |
+| type and column `serialization_status`      | `連載状況`                             | usage (精選版 連載, 状況)                                                |
+| its values                                  | 連載中, 完結, 打ち切り, 休載           | usage (dictionaries; 講談社, BookLive, ブックオフ)                       |
 
 `edition_type` values: `magazine` → 雑誌, `tankoubon` → 単行本, `bunkoban` →
 文庫版, `aizouban` → 愛蔵版, `kanzenban` → 完全版, `shinsoban` → 新装版,
@@ -103,8 +107,8 @@ row before a migration uses it.
 ワイド版 (Wikipedia, マーガレットコミックス), `copybon` → コピー本 (Wikipedia,
 コピー本), `2-in-1` unchanged.
 
-Words that keep their names and gain a sourced row: 既刊 (精選版; JPRO manual p.
-86), 対象利用者 (NCR2018
+Words that keep their names and gain a sourced row: 紙単行本, 電子単行本 (trade
+usage), 既刊 (精選版; JPRO manual p. 86), 対象利用者 (NCR2018
 §4.21), 著作の形式 (§4.3), 成年コミック (日本書籍出版協会
 年史, the 出版倫理協議会 mark).
 

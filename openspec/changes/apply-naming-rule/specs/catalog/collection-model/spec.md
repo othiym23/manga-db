@@ -6,16 +6,25 @@
 
 The schema SHALL provide views:
 
-- 体現形_冊子: 体現形 whose キャリア種別 is `冊子`.
-- 体現形_オンライン資料: 体現形 whose キャリア種別 is `オンライン資料`.
+- 紙単行本: 体現形 whose キャリア種別 is `冊子` and whose 巻 has edition type
+  単行本.
+- 電子単行本: 体現形 whose キャリア種別 is `オンライン資料` and whose 巻 has
+  edition type 単行本.
+- 体現形_冊子: every 体現形 whose キャリア種別 is `冊子`.
+- 体現形_オンライン資料: every 体現形 whose キャリア種別 is `オンライン資料`.
 
 Each row SHALL carry its 巻次, 表現形 language, 著作 title, シリーズ, and ISBN.
 
 #### Scenario: Paper and digital releases of one volume
 
-- **WHEN** a 巻 has one `冊子` 体現形 and one `オンライン資料` 体現形
-- **THEN** 体現形_冊子 returns the first, 体現形_オンライン資料 returns the
-  second, and neither returns both
+- **WHEN** a 単行本 巻 has one `冊子` 体現形 and one `オンライン資料` 体現形
+- **THEN** 紙単行本 and 体現形_冊子 return the first, 電子単行本 and
+  体現形_オンライン資料 return the second, and no view returns both
+
+#### Scenario: Other edition types only in the carrier views
+
+- **WHEN** a magazine issue and a 文庫版 巻 each have an `オンライン資料` 体現形
+- **THEN** 体現形_オンライン資料 returns both, and 電子単行本 returns neither
 
 ### Requirement: Published and owned counts
 

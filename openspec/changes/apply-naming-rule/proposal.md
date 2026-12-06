@@ -96,8 +96,9 @@ None.
   ADR-008, and `catalog/classification`'s from `serialization_status`
   to 連載状況.
 - `catalog/collection-model`: MODIFIED "Format views" (紙単行本 and 電子単行本
-  become 体現形_冊子 and 体現形_オンライン資料) and "Published and owned counts"
-  (所持 → 所蔵), per the owner's term decisions (design). 既刊, 成年コミック,
+  filtered to 単行本; new carrier views 体現形_冊子 and 体現形_オンライン資料)
+  and "Published and owned counts" (所持 → 所蔵), per the owner's term decisions
+  (design). 既刊, 成年コミック,
   対象利用者 and 著作の形式 keep their names and gain sourced rows, so no other
   catalog delta is needed.
 
@@ -110,7 +111,8 @@ The full table, with each word's source kind and citation, is in `design.md`
 values 雑誌,
 単行本, 文庫版, 愛蔵版, 完全版, 新装版, アンソロジー, 合本, 小冊子, ワイド版,
 コピー本. Each gets a glossary row with its source before any migration uses it
-(a task). Existing words that gain sources: 既刊, 対象利用者, 著作の形式,
+(a task). Existing words that gain
+sources: 紙単行本, 電子単行本, 既刊, 対象利用者, 著作の形式,
 成年コミック.
 
 ADRs relied on or affected: ADR-008 (new, Proposed; supersedes ADR-004), ADR-004
