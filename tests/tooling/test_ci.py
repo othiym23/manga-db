@@ -17,6 +17,11 @@ def load():
     return doc
 
 
+# Scenario: Clean pull request passes CI
+# Verified by the first green run of this workflow on GitHub after the first
+# push, not by a local test; record that run's URL (follow-ups.md, CI).
+
+
 def test_name_and_triggers():
     doc = load()
     assert doc["name"] == "ci"
@@ -44,6 +49,12 @@ def test_read_only_permissions_and_cancelling_concurrency():
 
 
 def test_runs_the_three_checks_in_order():
+    # Scenario: Migration without a natural key fails CI
+    # CI runs `mise run db:test`, and a migration with a surrogate key but no
+    # natural key fails that run: see
+    # test_keys.py::test_surrogate_key_without_a_natural_key_fails_the_run. The
+    # "cannot be merged" half is GitHub branch protection (`test` as a required
+    # check on main), verified on the repository after the first push.
     steps = load()["jobs"]["test"]["steps"]
     runs = [s["run"] for s in steps if "run" in s]
     assert runs == ["mise run check", "uv run --locked pytest -q", "mise run db:test"]

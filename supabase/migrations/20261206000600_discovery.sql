@@ -130,9 +130,11 @@ REVOKE ALL ON SEQUENCE discovery_source_id_seq FROM anon;
 -- 個別資料: discovery inserts pending copies only. A CHECK cannot tell who
 -- inserts a row, so a row-level-security policy on discovery_worker does
 -- (design: Discovery bookkeeping). The table's owner (postgres, which also has
--- BYPASSRLS here) and service_role (BYPASSRLS) are unaffected. authenticated,
--- the app's role, keeps full access through owner_full_access; anon has no
--- policy, so no access, until the deployment change adds its policies.
+-- BYPASSRLS here) and service_role (BYPASSRLS) are unaffected. Authenticated
+-- sessions keep full access through owner_full_access. The PWA runs as anon
+-- without user auth (ADR-003); anon has no policy, so no access, until the
+-- deployment change adds its policies (design: Security). Migration
+-- 20261206000900 corrects the policy's COMMENT to match.
 --
 
 ALTER TABLE 個別資料 ENABLE ROW LEVEL SECURITY;

@@ -141,8 +141,9 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   NULL column other than the surrogate); non-key dependencies are declared as
   `FD:` lines in `COMMENT ON TABLE`. A missing relationship is a row in a side
   table, never a NULL. Derived values are functions over the row type, not
-  stored generated columns. `db:test` enforces keys and `FD:` lines; exemptions
-  need the owner.
+  stored generated columns; the exceptions are the composite-FK discriminator
+  columns listed in ADR-006 §7. `db:test` enforces keys and `FD:` lines;
+  exemptions need the owner.
 - **Transactions (ADR-007):** every writing role defaults to SERIALIZABLE;
   clients retry on SQLSTATE `40001`.
 - **Japanese identifiers:** names must come from `docs/domain/glossary.md`. Add
@@ -167,8 +168,10 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   regex in `manga.sql` and here after every edit (see
   `~/.claude/rules/unicode-escapes.md`).
 - **Romaji names:** no CHECK constraint. Validate in the application.
-- **ISBNs/EANs:** `text` with regex CHECK. Convert ISBN-10 to ISBN-13 on ingest,
-  and store only the 13-digit form.
+- **ISBNs/EANs:** `text`, checked by `isbn13_is_valid` (13 digits, mod-10 check
+  digit) and a 978/979 prefix. A trigger normalizes every ISBN written
+  (`isbn_normalize`: full-width, dashes, ISBN-10 to ISBN-13), so only the
+  13-digit form is stored.
 - **Booleans:** `boolean NOT NULL DEFAULT false`.
 - **Notes columns:** nullable `text`, unconstrained. Notes are the escape valve
   for edge cases.

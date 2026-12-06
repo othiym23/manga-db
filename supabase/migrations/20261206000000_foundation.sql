@@ -33,18 +33,27 @@ AS $$
         );
 $$;
 
--- NOTE: 13-digit input passes through unchecked; callers and CHECK constraints
--- must use isbn13_is_valid for the check digit.
--- Normalise an ISBN to its 13-digit form. NFKC folds full-width characters;
--- hyphens, long vowel marks and whitespace are stripped. An ISBN-10 is checked
--- (mod 11, X allowed last) and converted. Anything else raises 22023.
+-- Normalise an ISBN to its 13-digit form. NFKC folds full-width characters and
+-- upper() an x check digit; whitespace, the long vowel mark and hyphens and
+-- dashes (ASCII, U+2010 to U+2015, U+2212) are removed. An ISBN-10 is checked
+-- (mod 11, X allowed last) and converted. Anything else, including the empty
+-- string, raises 22023. NULL returns NULL (STRICT): a 体現形 may have no ISBN.
+-- 13-digit input passes through unchecked; callers and CHECK constraints must
+-- use isbn13_is_valid for the check digit. The removed characters are built
+-- with chr() so the source holds only ASCII: 8208-8213 hyphen to horizontal
+-- bar, 8722 minus sign, 12540 katakana-hiragana prolonged sound mark.
 CREATE FUNCTION isbn_normalize(raw text)
 RETURNS text
 LANGUAGE plpgsql
 IMMUTABLE STRICT
 AS $$
 DECLARE
-    s text := regexp_replace(normalize(raw, NFKC), '[-ー－\s]', '', 'g');
+    s text := regexp_replace(
+        upper(normalize(raw, NFKC)),
+        '[-' || chr(8208) || '-' || chr(8213) || chr(8722) || chr(12540) || '\s]',
+        '',
+        'g'
+    );
     total integer;
     body text;
 BEGIN
@@ -71,3 +80,8 @@ BEGIN
     RAISE EXCEPTION 'not a valid ISBN: %', raw USING ERRCODE = '22023';
 END;
 $$;
+
+COMMENT ON FUNCTION isbn_normalize(text) IS
+'An ISBN as its 13 digits: NFKC, upper-cased, hyphens, dashes, long vowel marks and whitespace '
+'removed, an ISBN-10 checked and converted. Raises 22023 otherwise (empty string included); '
+'NULL in, NULL out. Does not check an ISBN-13''s check digit: use isbn13_is_valid';

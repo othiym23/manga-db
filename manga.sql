@@ -435,7 +435,7 @@ COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_t
 -- Name: COLUMN "内容細目".title; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title). Required unless the contents type is apparatus (fill_内容細目)';
+COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title) within one language. Required unless the contents type is apparatus (fill_内容細目)';
 
 
 --
@@ -833,7 +833,7 @@ $_$;
 -- Name: isbn_lookup(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻次" text, edition_type public.edition_type, language public.language, "著作_title" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_ids" integer[], "個別資料_statuses" public.item_status[])
+CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作_title" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_ids" integer[], "個別資料_statuses" public.item_status[])
     LANGUAGE plpgsql STABLE
     AS $$
 #variable_conflict use_column
@@ -854,9 +854,13 @@ BEGIN
     SELECT
         s.体現形_id,
         s.isbn,
+        s.巻_id,
         s.巻次::text,
+        s.版表示,
         s.edition_type,
+        s.表現形_id,
         s.language,
+        s.著作_id,
         s.著作_title,
         s.シリーズ,
         s.シリーズ内番号,
@@ -870,8 +874,9 @@ BEGIN
     LEFT JOIN 個別資料 AS c ON s.体現形_id = c.体現形_id
     WHERE s.isbn = code
     GROUP BY
-        s.体現形_id, s.isbn, s.巻次, s.edition_type, s.language, s.著作_title, s.シリーズ,
-        s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別, s.成年コミック;
+        s.体現形_id, s.isbn, s.巻_id, s.巻次, s.版表示, s.edition_type, s.表現形_id, s.language,
+        s.著作_id, s.著作_title, s.シリーズ, s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別,
+        s.成年コミック;
 END;
 $$;
 
@@ -880,7 +885,7 @@ $$;
 -- Name: FUNCTION isbn_lookup(isbn text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形: one row per 体現形, its 個別資料 as arrays (empty when none). A 192… code raises 22023 with DETAIL price_barcode';
+COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形 with its 版表示 and its 巻, 表現形 and 著作 ids: one row per 体現形, its 個別資料 as arrays (empty when none). A 192… code raises 22023 with DETAIL price_barcode; any other invalid input raises 22023; NULL returns no rows';
 
 
 --
@@ -891,7 +896,12 @@ CREATE FUNCTION public.isbn_normalize(raw text) RETURNS text
     LANGUAGE plpgsql IMMUTABLE STRICT
     AS $_$
 DECLARE
-    s text := regexp_replace(normalize(raw, NFKC), '[-ー－\s]', '', 'g');
+    s text := regexp_replace(
+        upper(normalize(raw, NFKC)),
+        '[-' || chr(8208) || '-' || chr(8213) || chr(8722) || chr(12540) || '\s]',
+        '',
+        'g'
+    );
     total integer;
     body text;
 BEGIN
@@ -918,6 +928,13 @@ BEGIN
     RAISE EXCEPTION 'not a valid ISBN: %', raw USING ERRCODE = '22023';
 END;
 $_$;
+
+
+--
+-- Name: FUNCTION isbn_normalize(raw text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits: NFKC, upper-cased, hyphens, dashes, long vowel marks and whitespace removed, an ISBN-10 checked and converted. Raises 22023 otherwise (empty string included); NULL in, NULL out. Does not check an ISBN-13''s check digit: use isbn13_is_valid';
 
 
 --
@@ -1880,6 +1897,7 @@ CREATE VIEW public."体現形_summary" WITH (security_invoker='true') AS
     h."著作_id",
     w.title AS "著作_title",
     t."キャリア種別",
+    t."版表示",
     t.isbn,
     m."シリーズ_id",
     s.name AS "シリーズ",
@@ -1899,6 +1917,13 @@ CREATE VIEW public."体現形_summary" WITH (security_invoker='true') AS
 
 
 --
+-- Name: VIEW "体現形_summary"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_summary" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
+
+
+--
 -- Name: purchase_list; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -1909,6 +1934,7 @@ CREATE VIEW public.purchase_list WITH (security_invoker='true') AS
     s."体現形_id",
     s.isbn,
     s."巻次",
+    s."版表示",
     s.edition_type,
     s.language,
     s."著作_id",
@@ -1930,7 +1956,7 @@ CREATE VIEW public.purchase_list WITH (security_invoker='true') AS
 -- Name: VIEW purchase_list; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.purchase_list IS '個別資料 with a want-list status, with ISBN, 巻次, シリーズ (NULL: none printed), 出版社 and 著作 title';
+COMMENT ON VIEW public.purchase_list IS '個別資料 with a want-list status, with ISBN, 巻次, 版表示, シリーズ (NULL: none printed), 出版社 and 著作 title';
 
 
 --
@@ -2119,6 +2145,7 @@ CREATE VIEW public.purchase_list_terms WITH (security_invoker='true') AS
     p."体現形_id",
     p.isbn,
     p."巻次",
+    p."版表示",
     p.edition_type,
     p.language,
     p."著作_id",
@@ -2229,17 +2256,60 @@ COMMENT ON CONSTRAINT "section_統制語_role_check" ON public."section_統制�
 
 
 --
+-- Name: 小売店_section; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."小売店_section" (
+    id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    floor_label text NOT NULL,
+    name text NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "小売店_section_floor_label_check" CHECK ((btrim(floor_label) <> ''::text)),
+    CONSTRAINT "小売店_section_name_check" CHECK ((btrim(name) <> ''::text))
+);
+
+
+--
+-- Name: TABLE "小売店_section"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."小売店_section" IS 'A floor section of a 小売店, such as 8F 百合: where the owner stands while shopping';
+
+
+--
+-- Name: COLUMN "小売店_section".floor_label; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店_section".floor_label IS 'Floor as signposted in the store, e.g. 8F, B1';
+
+
+--
+-- Name: COLUMN "小売店_section".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店_section".display_order IS 'Order of the section within its 小売店, for walking the store floor by floor';
+
+
+--
 -- Name: section_purchase_list; Type: VIEW; Schema: public; Owner: -
 --
 
 CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
  SELECT m.section_id,
+    sec."小売店_id",
+    sec.floor_label,
+    sec.name AS section_name,
+    sec.display_order,
     p."個別資料_id",
     p.status,
     p.notes,
     p."体現形_id",
     p.isbn,
     p."巻次",
+    p."版表示",
     p.edition_type,
     p.language,
     p."著作_id",
@@ -2252,7 +2322,7 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
     p."出版者",
     p."キャリア種別",
     p."成年コミック"
-   FROM (( SELECT st.section_id,
+   FROM ((( SELECT st.section_id,
             pt."個別資料_id"
            FROM (public."section_統制語" st
              JOIN public.purchase_list_terms pt ON ((st."統制語_id" = pt."統制語_id")))
@@ -2264,6 +2334,7 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
              JOIN public."体現形" a ON ((ts."体現形_id" = a.id)))
              JOIN public."体現形" b ON (((a."巻_id" = b."巻_id") AND (a."版表示" = b."版表示"))))
              JOIN public.purchase_list pl ON ((b.id = pl."体現形_id")))) m
+     JOIN public."小売店_section" sec ON ((m.section_id = sec.id)))
      JOIN public.purchase_list p ON ((m."個別資料_id" = p."個別資料_id")));
 
 
@@ -2271,7 +2342,7 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
 -- Name: VIEW section_purchase_list; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an effective classification term of the copy''s 巻, or when any 体現形 of the copy''s 巻 with the same 版表示 is in a シリーズ the section lists: the edition matters, not the printing, ISBN, label or publisher (owner decision 2026-12-05; spec catalog/store-layout)';
+COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy, with the section''s 小売店, floor, name and display order: matched by an effective classification term of the copy''s 巻, or when any 体現形 of the copy''s 巻 with the same 版表示 is in a シリーズ the section lists: the edition matters, not the printing, ISBN, label or publisher (owner decision 2026-12-05; spec catalog/store-layout)';
 
 
 --
@@ -2752,6 +2823,7 @@ CREATE VIEW public."シリーズ_review_queue" WITH (security_invoker='true') AS
  SELECT s."体現形_id",
     s.isbn,
     s."巻次",
+    s."版表示",
     s.edition_type,
     s."著作_id",
     s."著作_title",
@@ -3107,44 +3179,6 @@ ALTER SEQUENCE public."小売店_id_seq" OWNED BY public."小売店".id;
 
 
 --
--- Name: 小売店_section; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."小売店_section" (
-    id integer NOT NULL,
-    "小売店_id" integer NOT NULL,
-    floor_label text NOT NULL,
-    name text NOT NULL,
-    display_order integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "小売店_section_floor_label_check" CHECK ((btrim(floor_label) <> ''::text)),
-    CONSTRAINT "小売店_section_name_check" CHECK ((btrim(name) <> ''::text))
-);
-
-
---
--- Name: TABLE "小売店_section"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."小売店_section" IS 'A floor section of a 小売店, such as 8F 百合: where the owner stands while shopping';
-
-
---
--- Name: COLUMN "小売店_section".floor_label; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."小売店_section".floor_label IS 'Floor as signposted in the store, e.g. 8F, B1';
-
-
---
--- Name: COLUMN "小売店_section".display_order; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."小売店_section".display_order IS 'Order of the section within its 小売店, for walking the store floor by floor';
-
-
---
 -- Name: 小売店_section_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -3304,6 +3338,7 @@ CREATE VIEW public."紙単行本" WITH (security_invoker='true') AS
     "著作_id",
     "著作_title",
     "キャリア種別",
+    "版表示",
     isbn,
     "シリーズ_id",
     "シリーズ",
@@ -3496,6 +3531,7 @@ CREATE VIEW public."電子単行本" WITH (security_invoker='true') AS
     "著作_id",
     "著作_title",
     "キャリア種別",
+    "版表示",
     isbn,
     "シリーズ_id",
     "シリーズ",
@@ -5604,7 +5640,7 @@ CREATE POLICY owner_full_access ON public."個別資料" TO authenticated USING 
 -- Name: POLICY owner_full_access ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON POLICY owner_full_access ON public."個別資料" IS 'Minimal: keeps the owner''s app (authenticated) as it was before row-level security. The deployment change owns the app''s policies';
+COMMENT ON POLICY owner_full_access ON public."個別資料" IS 'Minimal: keeps authenticated sessions as they were before row-level security. The PWA runs as anon without user auth (ADR-003); anon''s policies and grants are the deployment change''s (design: Security)';
 
 
 --

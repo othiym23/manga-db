@@ -16,3 +16,6 @@ its behavior is implemented and its scenario tests pass.
 - [ ] 2.7 Discovery bookkeeping and discovery_worker role (plan Task 9)
 - [ ] 2.8 Deferred domains, dropped tables, CLAUDE.md and ADR-001 (plan Task 10)
 - [ ] 3.1 Update migrate-publishers.py and migrate-stores.py (plan Task 11)
+
+Carry-forward work for later changes and the owner:
+[follow-ups.md](follow-ups.md).

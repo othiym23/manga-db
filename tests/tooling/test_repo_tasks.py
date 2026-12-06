@@ -20,6 +20,7 @@ def mise(*args, cwd=REPO, env=None):
 
 
 def test_task_list():
+    # Scenario: Task list
     out = mise("tasks", "ls").stdout
     for name in ("format", "check", "db:test", "anki"):
         lines = [ln for ln in out.splitlines() if ln.split()[:1] == [name]]
@@ -28,6 +29,7 @@ def test_task_list():
 
 
 def test_format_rewraps_long_lines(tmp_path):
+    # Scenario: Reformatting a document
     doc = tmp_path / "long.md"
     doc.write_text("# Title\n\n" + " ".join(["word"] * 40) + "\n")
     done = mise("run", "format", "--", str(doc))
@@ -37,6 +39,7 @@ def test_format_rewraps_long_lines(tmp_path):
 
 
 def test_lint_failure_names_file_and_rule(tmp_path):
+    # Scenario: Lint failure fails the check
     doc = tmp_path / "skips.md"
     doc.write_text("# A\n\n### B\n")
     done = mise("run", "check:md-lint", "--", str(doc))
@@ -80,6 +83,7 @@ def test_sql_lint_fails_on_unparsable_sql(tmp_path):
 
 
 def test_invalid_spec_fails(tmp_path):
+    # Scenario: Invalid spec fails the check
     (tmp_path / "openspec").mkdir()
     shutil.copy(REPO / "openspec/config.yaml", tmp_path / "openspec/config.yaml")
     spec = tmp_path / "openspec/changes/bad/specs/x/spec.md"
@@ -102,5 +106,6 @@ def test_invalid_spec_fails(tmp_path):
 
 
 def test_clean_repo_passes():
+    # Scenario: Clean repository passes
     done = mise("run", "check")
     assert done.returncode == 0, done.stdout + done.stderr

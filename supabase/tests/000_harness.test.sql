@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(18);
+SELECT plan(29);
 
 -- natural_sort collation
 SELECT is(
@@ -32,6 +32,35 @@ SELECT throws_ok(
     NULL,
     'isbn_normalize rejects an ISBN-10 with a bad check digit'
 );
+SELECT is(isbn_normalize('408882072x'), '9784088820729', 'isbn_normalize accepts a lowercase x check digit');
+-- Dashes are built with chr() so this file holds no look-alike characters:
+-- 8208 HYPHEN, 8211 EN DASH, 8213 HORIZONTAL BAR, 8722 MINUS SIGN.
+SELECT is(
+    isbn_normalize(replace('978-4-08-882079-8', '-', chr(8208))),
+    '9784088820798',
+    'isbn_normalize removes U+2010 hyphens'
+);
+SELECT is(
+    isbn_normalize(replace('978-4-08-882079-8', '-', chr(8211))),
+    '9784088820798',
+    'isbn_normalize removes U+2013 en dashes'
+);
+SELECT is(
+    isbn_normalize(replace('978-4-08-882079-8', '-', chr(8213))),
+    '9784088820798',
+    'isbn_normalize removes U+2015 horizontal bars'
+);
+SELECT is(
+    isbn_normalize(replace('4-08-882079-7', '-', chr(8722))),
+    '9784088820798',
+    'isbn_normalize removes U+2212 minus signs'
+);
+SELECT throws_ok($$ SELECT isbn_normalize('978408882079') $$, '22023', NULL, 'isbn_normalize rejects 12 digits');
+SELECT throws_ok($$ SELECT isbn_normalize('97840888207980') $$, '22023', NULL, 'isbn_normalize rejects 14 digits');
+SELECT throws_ok($$ SELECT isbn_normalize('') $$, '22023', NULL, 'isbn_normalize rejects the empty string');
+SELECT throws_ok($$ SELECT isbn_normalize('   ') $$, '22023', NULL, 'isbn_normalize rejects whitespace only');
+SELECT is(isbn_normalize(NULL), NULL, 'isbn_normalize(NULL) is NULL (STRICT): a 体現形 may have no ISBN');
+SELECT throws_ok($$ SELECT isbn_normalize('4x88820797') $$, '22023', NULL, 'isbn_normalize rejects x before the last place');
 
 -- katakana_text domain
 SELECT lives_ok($$ SELECT 'カタカナ'::katakana_text $$, 'katakana_text accepts katakana');

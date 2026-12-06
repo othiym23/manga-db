@@ -585,7 +585,7 @@ a CI gate on migrations, required on `main` for administrators too.
       Scenario mapping: "Migration without a natural key fails CI" is covered by
       Task 6b's `test_surrogate_key_without_a_natural_key_fails_the_run` (the
       command CI runs) plus the workflow test; "Clean pull request passes CI" by
-      the first green run, recorded in the ledger.
+      the first green run, recorded in `follow-ups.md` (CI).
 - [ ] **Step 5: Commit** — `ci: run check and db:test on GitHub Actions`.
 
 ### Task 7: Credits
@@ -747,17 +747,18 @@ a CI gate on migrations, required on `main` for administrators too.
 
 ## Scenario → test mapping
 
-Every `#### Scenario:` maps to a test whose description starts with its title:
+Every `#### Scenario:` maps to a test whose description starts with its title,
+or, for Python tests, a `# Scenario: <title>` comment in the test:
 
 | Capability                        | File                                                                                                                                                  | Task    |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| tooling/repo-tasks (7)            | `tests/tooling/test_repo_tasks.py`, the CI workflow test, first green run                                                                             | 1, 6c   |
+| tooling/repo-tasks (7)            | `tests/tooling/test_repo_tasks.py`, `tests/tooling/test_ci.py` (`# Scenario:` comments), first green run                                              | 1, 6c   |
 | tooling/schema-tests (11)         | `tests/tooling/test_db_tasks.py`, `supabase/tests/000_harness.test.sql`, `tests/tooling/test_concurrency.py`, `supabase/tests/060_discovery.test.sql` | 3, 4, 9 |
-| catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`                                                                                                        | 4       |
+| catalog/collection-model (30)     | `supabase/tests/010_collection_model.test.sql`, `supabase/tests/095_read_surfaces.test.sql`                                                           | 4       |
 | catalog/classification (15)       | `supabase/tests/020_classification.test.sql`                                                                                                          | 5       |
 | catalog/contents (17)             | `supabase/tests/030_contents.test.sql`                                                                                                                | 6       |
 | catalog/credits (9)               | `supabase/tests/040_credits.test.sql`                                                                                                                 | 7       |
-| catalog/store-layout (3)          | `supabase/tests/050_store_layout.test.sql`                                                                                                            | 8       |
+| catalog/store-layout (3)          | `supabase/tests/050_store_layout.test.sql`, `supabase/tests/095_read_surfaces.test.sql`                                                               | 8       |
 | catalog/discovery-bookkeeping (4) | `supabase/tests/060_discovery.test.sql`                                                                                                               | 9       |
 
 At verify, a script greps every scenario title from the spec deltas and confirms

@@ -25,9 +25,10 @@ Throughput is not a concern for one user.
 2. Clients retry on SQLSTATE `40001` (serialization failure). PostgREST does not
    retry, so the PWA, the loaders and the discovery worker each retry a failed
    transaction a bounded number of times before reporting it.
-3. The row locks the cross-table triggers take (`FOR SHARE`,
-   `FOR NO KEY UPDATE`, Task 4) stay as a second line of defence for sessions
-   that run at a weaker level, such as an ad hoc psql session.
+3. The row locks the cross-table rule functions take on the 体現形, シリーズ
+   and 結合商標 rows they read (`FOR SHARE`, `FOR NO KEY UPDATE`) stay as a
+   second line of defence for sessions that run at a weaker level, such as an ad
+   hoc psql session.
 
 ## Alternatives considered
 

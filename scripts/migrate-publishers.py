@@ -14,7 +14,10 @@ Usage:
 
 Requires:
     AIRTABLE_PAT and BASE_ID in .env (loaded in main(), never at import)
-    A running Postgres instance (defaults to throwaway container)
+    A running Postgres with supabase/migrations applied: the deployed database
+    or a local supabase/postgres container (as `mise run db:test` builds; it
+    removes its own). Connection from PGHOST/PGPORT etc., defaulting to
+    localhost:5432, user postgres, password test
 """
 
 import argparse
