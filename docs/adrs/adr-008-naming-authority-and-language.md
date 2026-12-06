@@ -71,6 +71,15 @@ translation). Neither needs an English fallback for words in established use.
    shown as 「レーベル」, and the glossary row records the mapping. (Unchanged
    from ADR-004 §4.)
 
+   The two serve different readers. An identifier is read by people and tools
+   that work with catalogue data, so it uses the standard's term: that keeps the
+   schema aligned with NDL and JPRO records and keeps each term's meaning fixed.
+   A label is read by someone shopping or browsing, so it uses the word they
+   know. The words can disagree: in NCR2018, シリーズ is the publisher's line
+   printed on the volume (MFコミックス), which the trade and readers call a
+   レーベル; in everyday speech, シリーズ means the manga work itself. Labelling
+   the column シリーズ in the UI would invite that everyday reading.
+
 ## Alternatives considered
 
 - **Keep ADR-004 and amend it.** The owner chose a superseding record, so
