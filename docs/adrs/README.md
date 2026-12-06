@@ -16,6 +16,7 @@ both rather than restating them.
 | [005](adr-005-migrations-and-schema-snapshot.md) | Migrations as the schema's source, with a generated snapshot   | Accepted               |
 | [006](adr-006-normalization-and-nulls.md)        | Normalization target and the use of nulls                      | Accepted               |
 | [007](adr-007-transaction-isolation.md)          | Serializable transactions by default                           | Accepted               |
+| [008](adr-008-naming-authority-and-language.md)  | Naming authority and one language per name                     | Proposed               |
 
 ## Conventions
 
