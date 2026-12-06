@@ -3,8 +3,7 @@
 ## Purpose
 
 Records how a physical 小売店 organizes its stock by floor or section. The app
-can then show which wanted volumes are likely shelved where the owner is
-standing.
+can then show which wanted volumes are likely found where the owner is standing.
 
 ## ADDED Requirements
 
@@ -20,11 +19,12 @@ name SHALL be unique within its 小売店.
   same 小売店
 - **THEN** the insert is rejected
 
-### Requirement: What a section shelves
+### Requirement: Where series and terms are found
 
-A section SHALL be able to list the classification terms and the シリーズ it
-shelves. A 著作 SHALL match a section when one of its effective classification
-terms, or a シリーズ of one of its 体現形, is listed for that section.
+A section SHALL be able to list the classification terms and the シリーズ
+found in it. A wanted copy SHALL match a section when one of its effective
+classification terms is listed for that section, or when any 体現形 of the
+wanted copy's 巻 with the same 版表示 is in a シリーズ listed for that section.
 
 #### Scenario: Wanted volumes on a floor
 
@@ -34,8 +34,8 @@ terms, or a シリーズ of one of its 体現形, is listed for that section.
 
 ### Requirement: Layout is editable data
 
-Sections and their shelving lists SHALL be ordinary rows. Changing a store's
-layout SHALL need no schema change.
+Sections and their lists of what is found in them SHALL be ordinary rows.
+Changing a store's layout SHALL need no schema change.
 
 #### Scenario: Move a genre between floors
 

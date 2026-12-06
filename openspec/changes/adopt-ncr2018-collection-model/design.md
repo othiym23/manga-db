@@ -350,12 +350,14 @@ manual); the import source is 出典 (NCR2018 §43.5).
 ### Store layout (spec `catalog/store-layout`)
 
 `小売店_section`: `小売店_id`, floor label, name, display order, unique
-(小売店_id, floor label, name). `section_統制語` and `section_シリーズ` list
-what it shelves. A view matches wanted 著作 to sections through their effective
-terms or their
-体現形's シリーズ. A wanted copy is matched through the wanted copy's own
-体現形's シリーズ, so another edition of the 著作 in that シリーズ does not
-count: shops shelve by edition (provisional ruling, owner asked).
+(小売店_id, floor label, name). `section_統制語` and `section_シリーズ` list the
+terms and シリーズ found in it. A view matches wanted 著作 to sections through
+their effective terms or their 体現形's シリーズ. A wanted copy matches a
+section's シリーズ when any 体現形 of the wanted copy's 巻 with the
+same 版表示 is in that シリーズ: the owner wants complete content in a congruent
+edition, and printing, ISBN, label and publisher do not matter (owner decision
+2026-12-05). 特装版 and 通常版 stay apart by
+版表示; 新装版 and 愛蔵版 are other 巻.
 
 ### Discovery bookkeeping (spec `catalog/discovery-bookkeeping`)
 

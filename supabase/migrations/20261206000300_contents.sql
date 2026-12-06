@@ -76,7 +76,9 @@ COMMENT ON FUNCTION chapter_range(内容細目) IS
 '[first, last + 1), so 1-9 and 10-18 merge in range_agg; NULL for other entries. Computed, '
 'not stored (ADR-006 §1)';
 COMMENT ON COLUMN 内容細目.contents_type_role IS
-'Always contents_type: with the composite FK, admits only 統制語 of that role (ADR-006 exception)';
+'Always contents_type: with the composite FK, admits only 統制語 of that role. A constant '
+'(generated) discriminator, owner-approved (ADR-006 §7; 2026-12-05: declarative constraints '
+'over triggers); not an FD: line, as the harness cannot express an empty determinant';
 COMMENT ON COLUMN 内容細目.title IS
 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title). Required '
 'unless the contents type is apparatus (fill_内容細目)';

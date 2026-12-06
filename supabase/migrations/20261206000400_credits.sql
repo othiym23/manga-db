@@ -75,7 +75,7 @@ FD: 著作_id, 表現形_id, 体現形_id -> level';
 COMMENT ON COLUMN 関連.level IS
 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role '
 'used at the wrong level; the FK and the generation keep it consistent (the 統制語.role '
-'pattern, ADR-006 exception; pending owner decision 2026-12-05)';
+'pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
 COMMENT ON CONSTRAINT 関連_target_check ON 関連 IS
 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
 COMMENT ON CONSTRAINT 関連_natural_key ON 関連 IS

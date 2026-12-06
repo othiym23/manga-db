@@ -117,7 +117,7 @@ Two forces shape the structure:
   体現形, linked to the 体現形 they accompany as 付録 (NCR2018 appendix
   C.1.1.4). This replaces the Airtable convention of numbering them x.y.
 - **Store layout.** A 小売店 has floors or sections. Each section lists the tags
-  and シリーズ it shelves, so the app can answer "what on my list is on this
+  and シリーズ found in it, so the app can answer "what on my list is on this
   floor".
 - **Discovery bookkeeping.** This records the sources checked for each 著作,
   when each was last checked, and the external identifiers already seen. New
@@ -145,7 +145,7 @@ Two forces shape the structure:
 - `catalog/classification`: vocabularies, terms and assignments, each with
   provenance; the 対象利用者 and 著作の形式 roles; シリーズ defaults; and
   連載状況.
-- `catalog/store-layout`: 小売店 sections and what each shelves.
+- `catalog/store-layout`: 小売店 sections and what is found in each.
 - `catalog/discovery-bookkeeping`: discovery sources, check timestamps, seen
   identifiers, and `pending` candidates.
 - `tooling/schema-tests`: the pgTAP harness and how it runs.

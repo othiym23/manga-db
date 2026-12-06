@@ -389,7 +389,7 @@ COMMENT ON COLUMN public."内容細目".first_chapter IS 'Whole numbers only (ow
 -- Name: COLUMN "内容細目".contents_type_role; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_type: with the composite FK, admits only 統制語 of that role (ADR-006 exception)';
+COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_type: with the composite FK, admits only 統制語 of that role. A constant (generated) discriminator, owner-approved (ADR-006 §7; 2026-12-05: declarative constraints over triggers); not an FD: line, as the harness cannot express an empty determinant';
 
 
 --
@@ -839,7 +839,7 @@ BEGIN
     -- The row lock makes a concurrent role change wait for this transaction.
     SELECT u.role INTO term_role FROM 統制語 AS u WHERE u.id = NEW.統制語_id FOR SHARE;
     IF term_role = 'contents_type' THEN
-        RAISE EXCEPTION 'a section shelves classification terms, not contents type %', NEW.統制語_id
+        RAISE EXCEPTION 'only classification terms are found in a section, not contents type %', NEW.統制語_id
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -851,7 +851,7 @@ $$;
 -- Name: FUNCTION "section_統制語_check_role"(); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public."section_統制語_check_role"() IS 'Rejects a contents type term on section_統制語: sections shelve classification terms only. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the FOR SHARE lock on the 統制語 row, which makes a concurrent role change wait, is the second';
+COMMENT ON FUNCTION public."section_統制語_check_role"() IS 'Rejects a contents type term on section_統制語: only classification terms are found in sections. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the FOR SHARE lock on the 統制語 row, which makes a concurrent role change wait, is the second';
 
 
 --
@@ -880,7 +880,7 @@ BEGIN
     IF NEW.role = 'contents_type' AND EXISTS (
         SELECT 1 FROM section_統制語 AS s WHERE s.統制語_id = NEW.id
     ) THEN
-        RAISE EXCEPTION 'term % is shelved by a section and cannot become a contents type', NEW.id
+        RAISE EXCEPTION 'term % is found in a section and cannot become a contents type', NEW.id
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -892,7 +892,7 @@ $$;
 -- Name: FUNCTION "統制語_check_section_role"(); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public."統制語_check_section_role"() IS 'Rejects moving a term that a section shelves into a contents type vocabulary. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the second is section_統制語_check_role''s FOR SHARE lock on the 統制語 row, which this update must wait for';
+COMMENT ON FUNCTION public."統制語_check_section_role"() IS 'Rejects moving a term found in a section into a contents type vocabulary. Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the second is section_統制語_check_role''s FOR SHARE lock on the 統制語 row, which this update must wait for';
 
 
 --
@@ -1889,7 +1889,7 @@ CREATE TABLE public."section_シリーズ" (
 -- Name: TABLE "section_シリーズ"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."section_シリーズ" IS 'A シリーズ (レーベル) a section shelves';
+COMMENT ON TABLE public."section_シリーズ" IS 'A シリーズ (レーベル) found in a section';
 
 
 --
@@ -1908,7 +1908,7 @@ CREATE TABLE public."section_統制語" (
 -- Name: TABLE "section_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) a section shelves';
+COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) found in a section';
 
 
 --
@@ -1942,8 +1942,11 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
         UNION
          SELECT ss.section_id,
             pl."個別資料_id"
-           FROM (public."section_シリーズ" ss
-             JOIN public.purchase_list pl ON ((ss."シリーズ_id" = pl."シリーズ_id")))) m
+           FROM ((((public."section_シリーズ" ss
+             JOIN public."体現形_シリーズ" ts ON ((ss."シリーズ_id" = ts."シリーズ_id")))
+             JOIN public."体現形" a ON ((ts."体現形_id" = a.id)))
+             JOIN public."体現形" b ON (((a."巻_id" = b."巻_id") AND (a."版表示" = b."版表示"))))
+             JOIN public.purchase_list pl ON ((b.id = pl."体現形_id")))) m
      JOIN public.purchase_list p ON ((m."個別資料_id" = p."個別資料_id")));
 
 
@@ -1951,7 +1954,7 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
 -- Name: VIEW section_purchase_list; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an effective classification term of the copy''s 巻, or through the wanted copy''s own 体現形''s シリーズ (another edition of the 著作 in that シリーズ does not count: shops shelve by edition) (spec catalog/store-layout)';
+COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an effective classification term of the copy''s 巻, or when any 体現形 of the copy''s 巻 with the same 版表示 is in a シリーズ the section lists: the edition matters, not the printing, ISBN, label or publisher (owner decision 2026-12-05; spec catalog/store-layout)';
 
 
 --
@@ -2068,7 +2071,7 @@ FD: 著作_id, 表現形_id, 体現形_id -> level';
 -- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern, ADR-006 exception; pending owner decision 2026-12-05)';
+COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
 
 
 --

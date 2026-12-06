@@ -1,10 +1,10 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(25);
+SELECT plan(27);
 
 -- Store layout (spec catalog/store-layout): a 小売店's floor sections, the
--- terms and シリーズ each shelves, and the wanted copies each section holds.
+-- terms and シリーズ found in each, and the wanted copies each section holds.
 
 -- Test helpers (temporary, rolled back with the file). book() makes the
 -- original ja 表現形, run and 巻 of a 著作 if needed, plus one 体現形, and
@@ -191,7 +191,7 @@ SELECT throws_ok(
     'A 小売店 with sections cannot be deleted'
 );
 
--- What a section shelves
+-- Where series and terms are found
 
 INSERT INTO section_統制語 (section_id, 統制語_id) VALUES
 (960, 930),
@@ -205,7 +205,7 @@ SELECT throws_ok(
     $$,
     '23514',
     NULL,
-    'A section cannot shelve a contents type term'
+    'A contents type term cannot be found in a section'
 );
 
 SELECT is(
@@ -245,7 +245,7 @@ SELECT is(
     'One row per section and wanted copy, however many ways the copy matches'
 );
 
--- The 6F section also shelves 少年, so 3002 (少年, in ジャンプコミックス) matches
+-- 少年 is also found in the 6F section, so 3002 (少年, in ジャンプコミックス) matches
 -- it by term and by シリーズ.
 INSERT INTO section_統制語 (section_id, 統制語_id) VALUES (963, 931);
 SELECT is(
@@ -254,14 +254,44 @@ SELECT is(
     'A copy matched by both a term and a シリーズ of one section appears once in that section'
 );
 
--- 946 has edition A in ジャンプコミックス and edition B, from another 出版社,
--- in no シリーズ; only B is wanted.
-INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (946, '二つの版', '二つの版');
+-- Edition-level シリーズ matching (owner decision 2026-12-05). Each 著作 has
+-- 体現形 A in ジャンプコミックス and a wanted 体現形 B, from another 出版社, in
+-- no シリーズ.
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
+(946, '同じ巻と版表示', '同じ巻と版表示'),
+(947, '特装版と通常版', '特装版と通常版'),
+(948, '別の巻', '別の巻');
+
+-- 946: A and B are the same 巻 and 版表示 (通常版).
 SELECT pg_temp.book(946, '1', 901, 911);
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (3008, pg_temp.book(946, '1', 900), 'want');
 SELECT ok(
-    NOT 3008 = ANY(pg_temp.shelf(963)),
-    'What a section shelves: a wanted copy matches a シリーズ only through its own 体現形, not another edition''s'
+    3008 = ANY(pg_temp.shelf(963)),
+    'Where a series is found: a wanted copy matches when another 体現形 of its 巻 with the same 版表示 is in the シリーズ'
+);
+
+-- 947: A is the 特装版 of the same 巻; B is the 通常版.
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (3009, pg_temp.book(947, '1', 900), 'want');
+INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示)
+SELECT t.巻_id, '冊子', 901, '特装版' FROM 体現形 AS t
+INNER JOIN 個別資料 AS c ON t.id = c.体現形_id
+WHERE c.id = 3009;
+INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id)
+SELECT a.id, 911 FROM 体現形 AS a
+INNER JOIN 体現形 AS t ON a.巻_id = t.巻_id
+INNER JOIN 個別資料 AS c ON t.id = c.体現形_id
+WHERE c.id = 3009 AND a.版表示 = '特装版';
+SELECT ok(
+    NOT 3009 = ANY(pg_temp.shelf(963)),
+    'Where a series is found: a 特装版 in the シリーズ does not make a wanted 通常版 of the same 巻 match'
+);
+
+-- 948: A is 巻 1; B is 巻 2.
+SELECT pg_temp.book(948, '1', 901, 911);
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (3010, pg_temp.book(948, '2', 900), 'want');
+SELECT ok(
+    NOT 3010 = ANY(pg_temp.shelf(963)),
+    'Where a series is found: a 体現形 of another 巻 of the same 著作 in the シリーズ does not make the wanted copy match'
 );
 
 SELECT throws_ok(
@@ -301,12 +331,12 @@ SELECT throws_ok(
     $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 930 $$,
     '23514',
     NULL,
-    'A term a section shelves cannot be moved into a contents type vocabulary'
+    'A term found in a section cannot be moved into a contents type vocabulary'
 );
 
 SELECT lives_ok(
     $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 932 $$,
-    'A term no section shelves can be moved into a contents type vocabulary'
+    'A term found in no section can be moved into a contents type vocabulary'
 );
 
 SELECT * FROM finish(true);

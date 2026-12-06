@@ -122,7 +122,7 @@ CREATE TEMPORARY TABLE fd_exemption (
     PRIMARY KEY (table_name, dependency)
 );
 INSERT INTO fd_exemption (table_name, dependency, reason) VALUES
-('関連', '著作_id, 表現形_id, 体現形_id -> level', 'composite-FK role copy, as 統制語.role (ADR-006 exception) — pending owner decision 2026-12-05'),
+('関連', '著作_id, 表現形_id, 体現形_id -> level', 'composite-FK discriminator column, as 統制語.role (ADR-006 §7; owner decision 2026-12-05: declarative constraints over triggers)'),
 ('統制語', 'vocabulary_id -> role', 'ADR-006 exception (owner-approved 2026-12-05): role is copied from vocabulary so a composite FK can admit only terms of one role (内容細目 contents types), and the FK keeps the copy consistent');
 
 -- True when unique index idx is a key: non-partial, on plain columns, whose

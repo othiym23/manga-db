@@ -1,5 +1,5 @@
--- Store layout: retail stores (小売店), their floor sections, what each section
--- shelves, and the wanted copies each section holds (spec
+-- Store layout: retail stores (小売店), their floor sections, the terms and
+-- シリーズ found in each section, and the wanted copies each section holds (spec
 -- catalog/store-layout). Layout is ordinary rows: changing it needs no schema
 -- change.
 
@@ -69,7 +69,7 @@ CREATE TABLE section_統制語 (
 CREATE INDEX section_統制語_統制語_id_idx ON section_統制語 (統制語_id);
 
 COMMENT ON TABLE section_統制語 IS
-'A classification term (audience, genre or form; never a contents type) a section shelves';
+'A classification term (audience, genre or form; never a contents type) found in a section';
 
 CREATE TABLE section_シリーズ (
     section_id integer NOT NULL REFERENCES 小売店_section (id) ON DELETE RESTRICT,
@@ -81,7 +81,7 @@ CREATE TABLE section_シリーズ (
 
 CREATE INDEX section_シリーズ_シリーズ_id_idx ON section_シリーズ (シリーズ_id);
 
-COMMENT ON TABLE section_シリーズ IS 'A シリーズ (レーベル) a section shelves';
+COMMENT ON TABLE section_シリーズ IS 'A シリーズ (レーベル) found in a section';
 
 CREATE TRIGGER set_小売店_modified_at BEFORE UPDATE ON 小売店
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();
@@ -93,9 +93,10 @@ CREATE TRIGGER set_section_シリーズ_modified_at BEFORE UPDATE ON section_シ
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();
 
 --
--- Sections shelve classification terms only. Kept by triggers, not by a
+-- Only classification terms are found in sections. Kept by triggers, not by a
 -- composite FK to 統制語 (id, role), which would store a role copy here
--- (ADR-006 §3; the role-copy pattern is an open owner question).
+-- (ADR-006 §3). ADR-006 §7 now approves such discriminator columns, so this
+-- table could switch to one later.
 --
 
 CREATE FUNCTION section_統制語_check_role()
@@ -108,7 +109,7 @@ BEGIN
     -- The row lock makes a concurrent role change wait for this transaction.
     SELECT u.role INTO term_role FROM 統制語 AS u WHERE u.id = NEW.統制語_id FOR SHARE;
     IF term_role = 'contents_type' THEN
-        RAISE EXCEPTION 'a section shelves classification terms, not contents type %', NEW.統制語_id
+        RAISE EXCEPTION 'only classification terms are found in a section, not contents type %', NEW.統制語_id
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -116,7 +117,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION section_統制語_check_role() IS
-'Rejects a contents type term on section_統制語: sections shelve classification terms only. '
+'Rejects a contents type term on section_統制語: only classification terms are found in sections. '
 'Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the FOR SHARE '
 'lock on the 統制語 row, which makes a concurrent role change wait, is the second';
 
@@ -131,7 +132,7 @@ BEGIN
     IF NEW.role = 'contents_type' AND EXISTS (
         SELECT 1 FROM section_統制語 AS s WHERE s.統制語_id = NEW.id
     ) THEN
-        RAISE EXCEPTION 'term % is shelved by a section and cannot become a contents type', NEW.id
+        RAISE EXCEPTION 'term % is found in a section and cannot become a contents type', NEW.id
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -139,7 +140,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION 統制語_check_section_role() IS
-'Rejects moving a term that a section shelves into a contents type vocabulary. '
+'Rejects moving a term found in a section into a contents type vocabulary. '
 'Concurrency: ADR-007''s SERIALIZABLE default is the first line of defence; the second is '
 'section_統制語_check_role''s FOR SHARE lock on the 統制語 row, which this update must wait for';
 
@@ -151,10 +152,13 @@ FOR EACH ROW EXECUTE FUNCTION 統制語_check_section_role();
 --
 
 -- Wanted copies per section: a copy matches when an effective term of its 巻
--- (purchase_list_terms, so exclusions apply) or the シリーズ of its own 体現形
--- is listed for the section; another edition's シリーズ does not count, as
--- shops shelve by the edition in hand. UNION makes it one row per section and copy, however
--- many ways the copy matches.
+-- (purchase_list_terms, so exclusions apply) is listed for the section, or
+-- when any 体現形 of the copy's 巻 with the same 版表示 is in a シリーズ the
+-- section lists. The owner wants complete content in a congruent edition;
+-- printing, ISBN, label and publisher do not matter, so one integral edition
+-- issued by three publishers is one match. 特装版 and 通常版 stay apart by
+-- 版表示; 新装版 and 愛蔵版 are other 巻. UNION makes it one row per section
+-- and copy, however many ways the copy matches.
 CREATE VIEW section_purchase_list WITH (security_invoker = true) AS
 SELECT
     m.section_id,
@@ -170,12 +174,15 @@ FROM (
         ss.section_id,
         pl.個別資料_id
     FROM section_シリーズ AS ss
-    INNER JOIN purchase_list AS pl ON ss.シリーズ_id = pl.シリーズ_id
+    INNER JOIN 体現形_シリーズ AS ts ON ss.シリーズ_id = ts.シリーズ_id
+    INNER JOIN 体現形 AS a ON ts.体現形_id = a.id
+    INNER JOIN 体現形 AS b ON a.巻_id = b.巻_id AND a.版表示 = b.版表示
+    INNER JOIN purchase_list AS pl ON b.id = pl.体現形_id
 ) AS m
 INNER JOIN purchase_list AS p ON m.個別資料_id = p.個別資料_id;
 
 COMMENT ON VIEW section_purchase_list IS
 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an '
-'effective classification term of the copy''s 巻, or through the wanted copy''s own '
-'体現形''s シリーズ (another edition of the 著作 in that シリーズ does not count: shops shelve '
-'by edition) (spec catalog/store-layout)';
+'effective classification term of the copy''s 巻, or when any 体現形 of the copy''s 巻 with '
+'the same 版表示 is in a シリーズ the section lists: the edition matters, not the printing, '
+'ISBN, label or publisher (owner decision 2026-12-05; spec catalog/store-layout)';
