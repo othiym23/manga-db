@@ -1,6 +1,7 @@
 """Unit tests for the ADR-008 naming check (scripts/db/naming_check.py)."""
 
 import importlib.util
+import io
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -99,3 +100,36 @@ def test_codes_exempt_in_any_case():
     # Postgres folds unquoted names to lower case: 体現形_isbn_正規化.
     assert words("体現形_isbn_正規化") == ["体現形", "正規化"]
     assert problems([("function", "体現形_isbn_正規化")], {"体現形", "正規化"}) == []
+
+
+# Scenario: Nothing to check fails
+def test_empty_input_fails(monkeypatch, capsys, tmp_path):
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(GLOSSARY)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert naming_check.main(["--glossary", str(glossary)]) == 1
+    assert "naming: the catalog listed no identifiers" in capsys.readouterr().out
+
+
+def test_blank_input_fails(monkeypatch, capsys, tmp_path):
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(GLOSSARY)
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n  \nno-tab-here\n"))
+    assert naming_check.main(["--glossary", str(glossary)]) == 1
+    assert "naming: the catalog listed no identifiers" in capsys.readouterr().out
+
+
+# Scenario: Mixed input-argument name fails
+def test_input_argument_kind_checked():
+    assert problems([("function argument", "f.x_シリーズ")], {"シリーズ"}) == [
+        "naming: function argument f.x_シリーズ: mixes English and Japanese"
+    ]
+
+
+def test_tab_only_lines_fail_as_empty(monkeypatch, capsys, tmp_path):
+    # A line with a tab but no kind or no name is not an identifier.
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(GLOSSARY)
+    monkeypatch.setattr("sys.stdin", io.StringIO("\t\nkind\t\n\tname\n"))
+    assert naming_check.main(["--glossary", str(glossary)]) == 1
+    assert "naming: the catalog listed no identifiers" in capsys.readouterr().out

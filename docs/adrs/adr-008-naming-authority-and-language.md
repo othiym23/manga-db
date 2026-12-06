@@ -63,6 +63,10 @@ translation). Neither needs an English fallback for words in established use.
    Romanized Japanese (`doujinshi`, `tankoubon`) is not English and is not
    exempt.
 
+   **Amended 2026-12-06 (`naming-rule-followups`):** function input arguments
+   are identifiers too, since PostgREST shows them to RPC callers (owner
+   decision, #37).
+
 6. **Every Japanese word in an identifier has a glossary row** with its source,
    and the row records whether that source is a standard or usage, so a reader
    can tell an authoritative term from an attested one. A check enforces the
