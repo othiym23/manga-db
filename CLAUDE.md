@@ -153,9 +153,8 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   taxonomy of published materials (levels, carriers, roles, relationships),
   NCR2018 (日本目録規則2018年版) outranks publisher-trade terms. Use trade terms
   (JPRO/JPO) only where NCR2018 has none, and never invent one: an identifier
-  stays English until a sourced row exists (ADR-004, proposed). Use snake_case
-  for English identifiers. The schema is mixed English/Japanese while goal 1 is
-  in progress.
+  stays English until a sourced row exists (ADR-004). Use snake_case for English
+  identifiers. The schema is mixed English/Japanese while goal 1 is in progress.
 - **Strings:** always `text`. Never `varchar(n)` or `char(n)`. Validate length
   and format with regex CHECK constraints.
 - **Timestamps:** always `timestamptz`.

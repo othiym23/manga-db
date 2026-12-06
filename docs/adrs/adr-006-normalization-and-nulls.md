@@ -1,6 +1,6 @@
 # ADR-006: Normalization target and the use of nulls
 
-**Status:** Proposed **Date:** 2026-12-05 **Change:**
+**Status:** Accepted **Date:** 2026-12-05 **Change:**
 `adopt-ncr2018-collection-model` (interim rule); a post-trip change (full
 rework)
 

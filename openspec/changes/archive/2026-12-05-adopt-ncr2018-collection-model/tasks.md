@@ -4,8 +4,8 @@ One item per `plan.md` task (`docs/workflow.md` §3). Check an item off only whe
 its behavior is implemented and its scenario tests pass.
 
 - [x] 1.1 mise task runner with Markdown lint and format (plan Task 1)
-- [ ] 1.2 Glossary rows for the new identifiers, owner review (plan Task 2) —
-      rows added; owner verification of the `unverified` rows is open (#26)
+- [x] 1.2 Glossary rows for the new identifiers, owner review (plan Task 2) —
+      owner verified 29 rows, 2026-12-05
 - [x] 2.1 pgTAP harness, migrations layout, generated manga.sql (plan Task 3)
 - [x] 2.2 Collection model (plan Task 4)
 - [x] 2.3 Classification vocabularies with provenance (plan Task 5)

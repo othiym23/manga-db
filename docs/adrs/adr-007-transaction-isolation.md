@@ -1,6 +1,6 @@
 # ADR-007: Serializable transactions by default
 
-**Status:** Proposed **Date:** 2026-12-05 **Change:**
+**Status:** Accepted **Date:** 2026-12-05 **Change:**
 `adopt-ncr2018-collection-model`
 
 ## Context

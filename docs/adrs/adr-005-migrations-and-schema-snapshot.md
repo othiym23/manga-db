@@ -1,6 +1,6 @@
 # ADR-005: Migrations as the schema's source, with a generated snapshot
 
-**Status:** Proposed **Date:** 2026-12-05 **Change:**
+**Status:** Accepted **Date:** 2026-12-05 **Change:**
 `adopt-ncr2018-collection-model`
 
 ## Context
