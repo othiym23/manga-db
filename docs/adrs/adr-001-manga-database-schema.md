@@ -4,6 +4,15 @@
 personal manga collection database from Airtable to self-hosted
 Supabase/PostgreSQL.
 
+**Amended 2026-12-05** by the OpenSpec change `adopt-ncr2018-collection-model`
+(§1, §2, §3, §6, §7, §9, §12, §14, §15 and the new §21). Each amended section
+keeps its original decision and adds an **Amended** paragraph; where they
+differ, the amendment governs. The change renamed the tables this ADR names:
+`series` is now 著作, `volumes` 巻, `releases` 体現形, `items` 個別資料,
+`creators` 個人, `publishers` 出版社, `imprints` シリーズ, `release_covers`
+書影, `stores` 小売店 and `purchases` 購入 (NCR2018 terms; ADR-004). The other
+tables keep their names, with their foreign keys re-pointed.
+
 ---
 
 ## 1. Bibliographic hierarchy: FRBR-inspired model
@@ -36,6 +45,18 @@ series → volumes → releases → items (4-table join). This is mitigated by
 materialized views for common access patterns. At current data scale (~3000
 items), the joins are negligible.
 
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** the hierarchy follows
+NCR2018's Group 1 entities (§0.3.1) and gains the level rejected above.
+
+The chain is now **著作 → 表現形 → 巻 → 体現形 → 個別資料**.
+
+The Airtable base holds about 170 English volumes, and a translation is a
+different 表現形 (NCR2018 §0.3.1 b), so Series could no longer subsume
+Expression. 表現形 records a 著作's language and whether it is the original;
+each 表現形 numbers its own 巻, with each edition type (tankōbon, 文庫版, …) a
+separate run. "What do I own of this 著作" now joins five tables; views
+(`紙単行本`, `purchase_list`, `run_所持`) hide the joins.
+
 ---
 
 ## 2. Volumes as containers for stories
@@ -64,19 +85,27 @@ stories.
 - Anthologies can now properly associate individual creators with individual
   stories, which was not possible in the Airtable schema.
 
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** a 巻's contents
+are 内容細目 entries (DC-NDL 2-29), not `volume_story` rows, which are dropped.
+Each entry is a range of a 著作's numbered chapters, a whole 著作 (a one-shot,
+or an anthology contribution), or a typed extra (afterword, 描き下ろし, …), in
+position order. Overlap between editions is derived from these entries; contents
+remain optional, and run counts are the fallback where none are entered. The
+`stories` table remains, unlinked from 巻, for chapter-level detail after the
+trip.
+
 ---
 
 ## 3. Format-specific detail tables on releases, not volumes
 
-**Status:** Implemented.
-
 **Decision:** Format-specific attributes live in extension tables keyed on
 `release_id`, not `volume_id`:
 
-- `physical_release_details` — page count, dimensions (height/width/depth in
-  mm), weight
-- `digital_release_details` — storage location (nas, iPad, online-only),
-  storefront URLs (BookWalker, Kindle, Kobo)
+- `physical_release_details` — page count, dimensions (logical sizes like A5,
+  Viz standard trim – see §17), weight
+- `digital_release_details` — storefront URLs (BookWalker, Kindle, Kobo).
+  Storage location (device, file path) moved to `digital_item_details` at the
+  item level per §18.
 
 A `magazine_release_details` table may be added later if magazine releases
 develop attributes not covered by the base `releases` table.
@@ -94,6 +123,12 @@ attributes at the level where they naturally vary.
   grounds — nullable columns for format-specific attributes are a code smell.
 - Detail tables keyed on volume. Rejected because format is a property of
   publication — one volume can have both physical and digital releases.
+
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** the detail tables are
+keyed on `体現形_id`. 体現形 now records its carrier as キャリア種別 (冊子 or
+オンライン資料, NCR2018 §2.16), so `physical_release_details` belongs to a 冊子
+体現形 and `digital_release_details` to an オンライン資料 one; that pairing is
+not yet enforced by a constraint.
 
 ---
 
@@ -128,8 +163,8 @@ doujinshi.
 
 **Rationale:** Doujinshi are primarily acquired through cash transactions at
 doujinshi markets (Comiket, COMITIA). These transactions don't produce receipts,
-don't have order IDs, and the total spend is only roughly known. The event name
-on the doujinshi record serves as a rough grouping for acquisition context.
+don't have order IDs, and the total expenditure is only roughly known. The event
+name on the doujinshi record serves as a rough grouping for acquisition context.
 Forcing these through the purchases pipeline would create empty purchase records
 with no useful metadata.
 
@@ -158,6 +193,20 @@ granularity isn't available or needed.
 for the common "who is the mangaka of this series" query, or whether this should
 always be derived from volume/story-level credits.
 
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** this is settled.
+Credits are 関連 rows (NCR2018 ch. 44) between a 個人 and exactly one 著作,
+表現形 or 体現形, under a 関連指示子 (NCR2018 付録C.2) valid at that level:
+
+- 著作: 著者, 美術制作者, 編纂者;
+- 表現形: 訳者, 編者, 挿絵者, レタラー;
+- 体現形: 装丁者.
+
+"Who is the mangaka of this series" is a 著作-level credit, so no
+`series_creator` table is needed. `volume_creator` is dropped: a 巻's credits
+are derived (`巻_関連`) from its 著作, the 著作 in its contents, its 表現形 and
+its 体現形. `story_creator` remains, with its role a 著作-level 関連指示子 in
+place of the dropped `roles` table.
+
 ---
 
 ## 7. Circles and pseudonyms as attributes, not entities
@@ -180,6 +229,11 @@ member the same circle name. For doujinshi anthologies where creators
 collaborate under a temporary circle name, the circle name on the doujinshi
 record captures the collective identity, and the `doujinshi_creator` join table
 captures individual participation with optional pseudonyms.
+
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** a pseudonym used on
+one work is the name as credited: `関連.credited_name` on a credit, and
+`doujinshi_creator.credited_name` (formerly `pseudonym`) on a doujinshi.
+`個人.pseudonyms` and `個人.circle_names` remain searchable arrays.
 
 ---
 
@@ -228,6 +282,12 @@ modeled as a `territory` enum (`jp`, `us`, `ca`, `uk`, `fr`, etc.) used on
 question "which market is this release for?" have different answers that come
 from different places. Language is an inherent property of the text. Market is a
 property of the publisher and its distribution agreements.
+
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** language moves from
+the release to the 表現形: `表現形.language` replaces `release_language`, since
+a translation is a different 表現形, not a different release. Territory remains
+on 出版社 and 小売店 (`country`); `series_publisher.licensed_territories` is
+gone with `series_publisher` (§15).
 
 ---
 
@@ -278,6 +338,13 @@ metadata for free if scanned: the C-code's format digit determines whether
 something is shelved as comic or book, and the price field gives the pre-tax
 amount.
 
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** `ean` is renamed
+`isbn` and holds the ISBN-13 only: normalized on write (ISBN-10 converted),
+checked by its check digit, and unique, so a scanned barcode finds at most
+one 体現形. `書籍jan` stays on 体現形 as the second barcode. A scanned 192… code
+is recognized as the price barcode and rejected with a hint to scan the upper
+one.
+
 ---
 
 ## 13. Amazon URLs over ASINs
@@ -316,6 +383,13 @@ attribution as any other volume.
   (demographic, publication schedule) belongs in a `magazine_details` table
   linked from the series, not repeated on each volume.
 
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** a magazine is a
+著作, and each issue is a 巻 of `edition_type` `magazine` under the magazine's
+表現形, with 内容細目 entries for what it contains. `magazine_details` is keyed
+on `著作_id`. Its `demographic` column is dropped: a magazine's audience is a
+対象利用者 term assigned to the 著作 (付与), like any other 著作's. 巻次 is
+`text` sorted by an ICU natural collation, so `25.2` sorts before `25.10`.
+
 ---
 
 ## 15. Series-publisher relationships replace per-territory columns
@@ -338,6 +412,12 @@ per-territory URL columns.
 joining through `series_publisher` and filtering on
 `licensed_territories @> '{us}'` or checking the publisher's country, rather
 than reading a single column.
+
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** `series_publisher` is
+dropped. Each 体現形 links its 出版社 directly (`体現形.出版社_id`), so "who
+publishes this 著作 in the US" follows its English 表現形's 体現形. A
+publisher's series page becomes a `discovery_source` locator on the 表現形 it
+lists.
 
 ---
 
@@ -462,6 +542,14 @@ via a composite FK on `(series_id, title_language, title)`).
 - `scanlation_team` is `text[]` rather than a separate table, following the same
   rationale as circles and pseudonyms (§7) — most scanlations have one team, few
   teams have attributes worth tracking, and the array is searchable but opaque.
+- A CHECK constraint enforces that `title_language` and `scanlation_language`
+  must match, with one exception: romaji (`rj`) titles can pair with English or
+  Japanese scanlations, since romaji transliterations are used as lookup titles
+  for scanlations in either language.
+- The composite FK to `series_titles` means the scanlation title must exist as a
+  `series_titles` row before the scanlation record can be created. By
+  implication, every series with a scanlation must have a title in a language
+  compatible with the scanlation language.
 
 **Alternatives considered:**
 
@@ -475,3 +563,66 @@ via a composite FK on `(series_id, title_language, title)`).
 series migrate into `series_scanlations` rows, with the scanlation title matched
 to an existing `series_titles` entry (or created as a new one with
 `official = false`).
+
+---
+
+## 20. Separate status enums for purchases and items
+
+**Decision:** Order fulfillment and collection management use separate status
+enums: `purchase_status` on `purchases` and `item_status` on `items`.
+
+**Rationale:** These track different lifecycles with different semantics:
+
+- `purchase_status` tracks **order fulfillment**: cart → placed → shipped →
+  arrived → in luggage → brought home → shelved. This is the lifecycle of a
+  transaction with a store — when did I order it, has it shipped, has it
+  arrived.
+- `item_status` tracks **collection management**: want → research → queued → in
+  cart → proxy request → ordered → purchased → shelved → boxed → stored. This is
+  the lifecycle of a desired or owned object — do I want it, have I bought it,
+  where is it now.
+
+The two enums share some values (`shelved` appears in both), but they mean
+different things: a purchase is "shelved" when the physical act of unpacking and
+shelving is complete (the order is fully resolved), while an item is "shelved"
+when it is currently living on a shelf (its storage state). A single purchase
+can contain multiple items that end up in different states (some shelved, some
+boxed).
+
+**Alternatives considered:**
+
+- A single unified status enum. Rejected because the two lifecycles are
+  independent — an item can be "want" with no purchase, and a purchase can be
+  "shipped" while its items are still "ordered." Merging them would either
+  require composite states or lose information about one lifecycle.
+- Free text status fields. Rejected because the vocabularies are stable and
+  enumerable, and typos in status values would break filtering and reporting.
+
+**Consequences:** Queries that ask "what's the status of my order" use
+`purchases.status`, while queries that ask "where is this volume" use
+`items.status`. The two can be joined through `purchase_item` when needed.
+
+---
+
+## 21. Images in Supabase Storage, not bytea
+
+**Status:** Implemented 2026-12-05 (`adopt-ncr2018-collection-model`).
+
+**Decision:** Every image is an object in Supabase Storage, referenced by an
+`image_path` column with an `image_mime` column: covers (書影,
+`doujinshi_covers`) and the marks of シリーズ and 出版社 (結合商標, which
+replace imprint logotypes). No image is stored as `bytea`.
+
+**Rationale:** The Airtable census found 129 label images totalling 40 MB,
+mostly JPEG photos of spines up to 1 MB, not small blobs. As `bytea` they would
+travel base64-encoded inside JSON and could not be cached by the PWA's service
+worker. From Storage they are plain HTTP resources, and imgproxy can serve
+shelf-sized thumbnails.
+
+**Alternatives considered:**
+
+- `bytea` with a MIME column (the previous convention for logotypes). Rejected
+  for the reasons above.
+
+**Consequences:** Loaders upload images to Storage within the same run as the
+Airtable export, because attachment URLs expire after about two hours.

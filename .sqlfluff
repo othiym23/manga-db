@@ -1,6 +1,20 @@
 [sqlfluff]
 dialect = postgres
 max_line_length = 120
+# The migrations are larger than sqlfluff's default 20 KB parse limit; lint all
+# of them.
+large_file_skip_byte_limit = 0
+# Japanese names: run through scripts/sqlfluff_ja.py (mise run check:sql), which
+# widens the postgres dialect to accept them.
+# Rules that contradict the conventions in CLAUDE.md (SQL conventions):
+#   CP04: NULL is written upper case like a keyword, true and false lower case;
+#         one capitalisation policy cannot express both.
+#   ST06: in a view, column order is its interface; reordering a select list
+#         to put wildcards first would change it.
+#   AM04: views deliberately pass through another view's columns with p.*.
+#   AL03: the later branches of a UNION take their column names from the
+#         first, so only the first names its expressions.
+exclude_rules = CP04, ST06, AM04, AL03
 
 [sqlfluff:indentation]
 tab_space_size = 4
@@ -15,12 +29,24 @@ capitalisation_policy = upper
 
 [sqlfluff:rules:capitalisation.identifiers]
 extended_capitalisation_policy = lower
+# Keywords sqlfluff reads as identifiers here: CHECK (VALUE ...) in a domain,
+# and GRANT/REVOKE ... PUBLIC.
+ignore_words = VALUE, PUBLIC
 
 [sqlfluff:rules:capitalisation.functions]
-capitalisation_policy = upper
-
-[sqlfluff:rules:capitalisation.literals]
-capitalisation_policy = lower
+extended_capitalisation_policy = lower
+# = ANY (array) is an operator, written upper case like a keyword.
+ignore_words = ANY
 
 [sqlfluff:rules:capitalisation.types]
 extended_capitalisation_policy = lower
+
+# Established column names that happen to be SQL keywords; Postgres accepts
+# them unquoted.
+[sqlfluff:rules:references.keywords]
+ignore_words = label, language, level, name, position, role, source, version
+
+# Japanese identifiers are allowed (unicode letters pass already); the katakana
+# middle dot is punctuation, so allow it explicitly (典拠形アクセス・ポイント).
+[sqlfluff:rules:references.special_chars]
+additional_allowed_characters = ・

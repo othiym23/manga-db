@@ -1,0 +1,134 @@
+# ADR-003: 漫画女神 architecture and trip-first roadmap
+
+**Status:** Proposed **Date:** 2026-12-04 **Change:** none yet (governs the
+first five changes listed below)
+
+## Context
+
+The application is named **漫画女神**. Its owner travels to Japan around
+2026-12-25 and wants it usable for manga shopping by then. The main use case is
+書泉ブックタワー in Akihabara. There the owner needs to:
+
+- browse the to-purchase list filtered by genre (百合 above all), then by
+  出版社, then by レーベル, to match how the store shelves;
+- scan or type an ISBN and learn whether the volume is owned, wanted, or
+  untracked;
+- receive newly discovered volumes of followed series as candidates to triage.
+
+Forces:
+
+- **Time.** About three weeks, for five pieces of work, each going through the
+  ADR-002 gates.
+- **Hosting.** euterpe is a Synology DS1621+ (Ryzen V1500B, 8 threads, 20 GB
+  RAM, about 12 GB free on 2026-12-04). It already runs the pvr and kagee
+  compose stacks and Plex, and is reachable over Tailscale. On the trip, the
+  owner's devices join the tailnet through a GL.iNet Mudi 7 travel router.
+- **Geoblocking.** Some sites refuse IPs outside Japan, giving security as the
+  reason. Confirmed 2026-12-04/05: s-manga.net (Shueisha), melonbooks.co.jp and
+  animate-onlineshop.jp. Others filter automated clients or refuse
+  intermittently. NDL Search and openBD answered from the US. The dated record
+  is `docs/domain/source-access.md`.
+- **Data.** In the Airtable 紙単行本 table, 1,319 of 2,109 records carry a
+  recoverable ISBN, taken from Amazon `/dp/` ISBN-10 ASINs or from ISBN-13s in
+  publisher URLs. The rest have none.
+- **The store's layout.** 書泉ブックタワー's official floor guide
+  (<https://www.shosen.co.jp/tower/>, undated) differs from the owner's
+  recollection. Shelving within a floor is unconfirmed.
+
+## Decision
+
+1. **Hosting.** Run a trimmed self-hosted Supabase stack on euterpe under Docker
+   Compose. Run Postgres, PostgREST, Kong, Storage, and imgproxy. Start Studio
+   and pg-meta only on demand. Omit Realtime, Analytics/Logflare, Edge
+   Functions, and Auth. Target: under 1 GB RSS for the whole stack. Measure this
+   after deployment.
+2. **Access control is the tailnet.** The app is reachable only over Tailscale.
+   It is single-user, so GoTrue/Auth is not deployed. Tailscale Serve provides
+   the HTTPS that the camera API requires.
+3. **Client.** The client is an installable, offline-first web app (PWA) using
+   `supabase-js` against PostgREST. It caches the purchase list and owned ISBNs
+   in IndexedDB, queues writes while offline, and scans barcodes in the browser
+   with a JS decoder. It reads the EAN-13 starting 978 and ignores the
+   192 書籍JAN second barcode. This follows the earlier `manga-db-automation`
+   PWA. A native Swift client may come later; this design does not rule it out.
+4. **Lookup and discovery workers** are Python (uv, psycopg 3), matching the
+   migration tooling. Every request to a publisher or retailer site leaves
+   through a Japanese exit: a gluetun container on Mullvad WireGuard, using
+   Mullvad-owned Tokyo servers (`OWNED_ONLY=yes`). Workers join gluetun's
+   network namespace. NDL Search and openBD are called directly. Routing is per
+   source class, not per failure, because the blocks are intermittent.
+5. **The store layout is data.** Floors and their genre, demographic, and
+   レーベル assignments are rows the owner can edit from the phone. They are not
+   code.
+6. **The four-level model stays.** The ADR-001 series → volume → release → item
+   hierarchy is kept. Airtable's per-format tables (紙単行本, 電子単行本, 書籍)
+   become formats at the release level, not tables. The Japanese name for each
+   level comes from `docs/domain/glossary.md`.
+7. **Genre is separate from demographic.** 少年/青年/少女/女性 audience
+   classifications and genres such as 百合 are modeled separately. Both are
+   pre-filled from レーベル where possible.
+8. **Discovered volumes enter as `pending`**, the owner's existing triage
+   status, never directly as `want`.
+
+### Roadmap (trip-first)
+
+Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
+
+1. Japanese renames: glossary rows, schema renamed to the four-level Japanese
+   names, the new Airtable fields, genre and demographic tags, store-layout
+   tables, discovery bookkeeping, and the pgTAP harness.
+2. Supabase on euterpe, plus the gluetun JP egress. Storage objects
+   (結合商標 and cover images) have no foreign key to the rows that name them,
+   so this step adds a check for missing and orphaned images. Writes run at
+   SERIALIZABLE (ADR-007), so the PWA and loaders retry on SQLSTATE `40001`.
+3. Re-runnable loaders for 出版社, レーベル, 作品, 著者, 紙単行本, and covers,
+   with ISBN recovery from URLs and an NDL lookup for the rest. Airtable stays
+   the source of truth until cutover.
+4. Discovery and ISBN-lookup workers.
+5. The PWA.
+
+Deferred until after the trip: 電子単行本, 書籍, 同人誌, サークル, 雑誌, 号,
+掲載, and 購入/小売店 history.
+
+After the trip, a contents-enrichment change will populate the per-巻 contents
+lists automatically. Entering them by hand is prohibitively laborious (owner,
+2026-12-05). Candidate sources:
+
+- publisher product pages (収録話);
+- e-book stores' chapter lists;
+- NDL's 内容細目;
+- OCR of the 目次 page, from the owner's digital files on euterpe or from a
+  phone photo.
+
+## Alternatives considered
+
+- **Server-rendered Python app talking straight to Postgres.** The fastest to
+  build, but it doesn't work offline in the store and isn't a Supabase app (goal
+  4).
+- **Native Swift app now.** It has the best scanner, but it adds a third
+  language and a TestFlight pipeline within three weeks. Deferred, not rejected.
+- **Hosting on the owner's Mac.** It would have to stay awake and online for the
+  whole trip.
+- **Hosted Supabase.** It splits the system, because the JP-egress workers would
+  still need a host.
+- **VPN only for sources seen to fail.** Rejected: intermittent blocks would
+  make lookups fail unpredictably.
+- **Tailscale's Mullvad exit-node add-on instead of gluetun.** It routes a whole
+  node rather than one container's traffic, and the add-on is in beta. It
+  remains a fallback.
+- **Mirroring Airtable's tables.** It duplicates columns across 紙単行本 and
+  電子単行本 and loses the special-edition modeling.
+- **A full Supabase stack.** It idles at about 2–3 GB on a NAS that is already
+  using swap.
+
+## Consequences
+
+- PostgREST runs without user auth, so the anon role's grants **are** the
+  security boundary inside the tailnet. Keep it read-mostly, and give writes
+  only to the tables the PWA edits.
+- The PWA must be served over HTTPS (Tailscale Serve) for `getUserMedia`.
+- A Mullvad subscription is needed. The workers must handle a VPN tunnel that is
+  down: fail closed and retry, never fall back to a US IP.
+- About 790 volumes need an ISBN lookup before the barcode check can match them.
+  Prioritize the 232 `want`/`queued` volumes.
+- `issue #1` (ICU in the Supabase Postgres image) must be resolved in change 2.

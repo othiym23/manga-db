@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "ed3d-plan-and-execute@ed3d-plugins": false,
+    "ed3d-hook-skill-reinforcement@ed3d-plugins": false
+  }
+}

@@ -1,0 +1,66 @@
+[tools]
+bun = "1.4.5"
+"npm:prettier" = "3.10.2"
+"npm:markdownlint-cli2" = "0.24.2"
+"npm:@fission-ai/openspec" = "1.13.2"
+supabase = "3.5.0"
+actionlint = "1.7.12"
+
+# Tasks that take files accept them after `--`; with none they cover the repo.
+
+[tasks.format]
+description = "Format Markdown (prettier) and Python (ruff) in place"
+usage = 'arg "[files]" var=#true'
+run = [
+  "prettier --config .prettierrc --write ${usage_files:-'**/*.md'}",
+  "uv run --locked ruff format",
+]
+
+[tasks.check]
+description = "Check formatting, lint, OpenSpec validity, Python and SQL (changes nothing)"
+depends = ["check:md-format", "check:md-lint", "check:specs", "check:py", "check:sql", "check:actions"]
+
+[tasks."check:md-format"]
+description = "Check that Markdown is formatted (prettier --check)"
+usage = 'arg "[files]" var=#true'
+run = "prettier --config .prettierrc --check ${usage_files:-'**/*.md'}"
+
+[tasks."check:md-lint"]
+description = "Lint Markdown with markdownlint-cli2"
+usage = 'arg "[files]" var=#true'
+run = "markdownlint-cli2 ${usage_files:-'**/*.md'}"
+
+[tasks."check:specs"]
+description = "Validate every OpenSpec change and spec in strict mode"
+run = "openspec validate --all --strict"
+
+[tasks."check:py"]
+description = "Lint and format-check Python (ruff)"
+run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
+
+[tasks."check:sql"]
+description = "Lint SQL migrations with sqlfluff (.sqlfluff; Japanese names via scripts/sqlfluff_ja.py)"
+usage = 'arg "[files]" var=#true'
+run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/}"
+
+[tasks."check:actions"]
+description = "Lint GitHub Actions workflows (actionlint)"
+run = "actionlint"
+
+[tasks."db:test"]
+description = "Apply migrations and run pgTAP tests in a throwaway container"
+usage = '''
+flag "--reverse" help="Run test files in reverse order"
+flag "--migrations <dir>" help="Migrations directory" default="supabase/migrations"
+flag "--tests <dir>" help="pgTAP test directory" default="supabase/tests"
+flag "--snapshot <file>" help="Compare the fresh dump with this file" default=""
+'''
+run = 'scripts/db/test.sh ${usage_reverse:+--reverse} --migrations "$usage_migrations" --tests "$usage_tests" ${usage_snapshot:+--snapshot "$usage_snapshot"}'
+
+[tasks."db:dump"]
+description = "Regenerate manga.sql from the migrations"
+run = "scripts/db/dump.sh"
+
+[tasks.anki]
+description = "Build the Anki deck from the glossary"
+run = "uv run python scripts/glossary-anki.py"
