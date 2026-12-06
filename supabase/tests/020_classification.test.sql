@@ -399,15 +399,15 @@ SELECT results_eq(
 -- Serialization status
 
 SELECT throws_ok(
-    $$ INSERT INTO 著作 (title, 連載状況) VALUES ('不正', '連載終了') $$,
+    $$ INSERT INTO 著作 (title, serialization_status) VALUES ('不正', '連載終了') $$,
     '22P02',
     NULL,
     'Invalid status rejected'
 );
 SELECT is(
-    (SELECT 連載状況::text FROM 著作 WHERE id = 800),
-    '連載中',
-    'A 著作''s 連載状況 defaults to 連載中'
+    (SELECT serialization_status::text FROM 著作 WHERE id = 800),
+    'ongoing',
+    'A 著作''s serialization_status defaults to ongoing'
 );
 
 -- Review Focus 5: deletes are refused while referenced.

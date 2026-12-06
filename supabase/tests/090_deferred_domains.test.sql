@@ -174,7 +174,7 @@ SELECT is(
 
 -- story_creator roles are 著作-level 関連指示子.
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (900, '作品', '作品');
-INSERT INTO 個人 (id, 名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント) VALUES
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント) VALUES
 (900, '作者', 'サクシャ', 'Sakusha', '作者');
 INSERT INTO stories (id, 著作_id, story_type, chapter_number) VALUES (900, 900, 'chapter', 1);
 SELECT lives_ok(

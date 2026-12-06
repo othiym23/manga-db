@@ -296,6 +296,9 @@ gone with `series_publisher` (§15).
 **Decision:** The `名前カナ` field stores creator name readings in katakana, not
 hiragana.
 
+**Amended 2026-12-06 (`source-glossary-identifiers`):** the column is now
+`個人.優先名称の読み`, NCR2018's term (§6.1.5); the decision is unchanged.
+
 **Alternatives considered:**
 
 - Hiragana (the Airtable convention used by the owner). Rejected in favor of

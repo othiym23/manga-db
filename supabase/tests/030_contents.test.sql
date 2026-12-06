@@ -685,17 +685,17 @@ INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, content
 SELECT pg_temp.own('main');
 
 SELECT lives_ok(
-    $$ INSERT INTO 付録 (体現形_id, accompanies_体現形_id) VALUES (pg_temp.fx('bonus'), pg_temp.fx('main')) $$,
-    'Shop bonus wanted separately: the 小冊子 is recorded as a 付録 of the 体現形'
+    $$ INSERT INTO 付属・付加 (関連先_体現形_id, 記述対象_体現形_id) VALUES (pg_temp.fx('bonus'), pg_temp.fx('main')) $$,
+    'Shop bonus wanted separately: the 小冊子 is recorded as 付属・付加 of the 体現形'
 );
 SELECT lives_ok(
     $$ SELECT pg_temp.own('bonus', 'want') $$,
-    'Shop bonus wanted separately: the 付録 carries its own 個別資料 with status want'
+    'Shop bonus wanted separately: the 付属・付加 bonus carries its own 個別資料 with status want'
 );
 SELECT results_eq(
     $$ SELECT p.体現形_id, p.status::text FROM purchase_list AS p WHERE p.著作_id = 4000 $$,
     $$ VALUES (pg_temp.fx('bonus'), 'want') $$,
-    'Shop bonus wanted separately: only the 付録 is on the want list'
+    'Shop bonus wanted separately: only the bonus is on the want list'
 );
 SELECT results_eq(
     $$
@@ -709,19 +709,19 @@ SELECT results_eq(
 SELECT is(
     (SELECT g.missing_extras FROM content_gaps AS g WHERE g.著作_id = 4000 AND g.language = 'ja'),
     ARRAY['アニメイト特典 描き下ろし'],
-    'A wanted 付録''s unique content is reported as a gap'
+    'A wanted bonus''s unique content is reported as a gap'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 付録 (体現形_id, accompanies_体現形_id) VALUES (pg_temp.fx('bonus'), pg_temp.fx('main')) $$,
+    $$ INSERT INTO 付属・付加 (関連先_体現形_id, 記述対象_体現形_id) VALUES (pg_temp.fx('bonus'), pg_temp.fx('main')) $$,
     '23505',
     NULL,
-    'A 付録 pair is recorded once'
+    'A 付属・付加 pair is recorded once'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 付録 (体現形_id, accompanies_体現形_id) VALUES (pg_temp.fx('main'), pg_temp.fx('main')) $$,
+    $$ INSERT INTO 付属・付加 (関連先_体現形_id, 記述対象_体現形_id) VALUES (pg_temp.fx('main'), pg_temp.fx('main')) $$,
     '23514',
     NULL,
-    'A 体現形 cannot be its own 付録'
+    'A 体現形 cannot accompany itself'
 );
 
 -- modified_at is maintained on the new tables
@@ -732,12 +732,12 @@ SELECT cmp_ok(
     '2000-01-01'::timestamptz,
     '内容細目.modified_at is refreshed on update'
 );
-UPDATE 付録 SET modified_at = '2000-01-01', notes = 'x' WHERE 体現形_id = pg_temp.fx('bonus');
+UPDATE 付属・付加 SET modified_at = '2000-01-01', notes = 'x' WHERE 関連先_体現形_id = pg_temp.fx('bonus');
 SELECT cmp_ok(
-    (SELECT modified_at FROM 付録 WHERE 体現形_id = pg_temp.fx('bonus')),
+    (SELECT modified_at FROM 付属・付加 WHERE 関連先_体現形_id = pg_temp.fx('bonus')),
     '>',
     '2000-01-01'::timestamptz,
-    '付録.modified_at is refreshed on update'
+    '付属・付加.modified_at is refreshed on update'
 );
 
 -- Every new FK has an index whose leading column is the FK column
@@ -747,13 +747,13 @@ SELECT is_empty(
         FROM pg_constraint AS c
         WHERE
             c.contype = 'f'
-            AND c.conrelid IN ('内容細目'::regclass, '付録'::regclass)
+            AND c.conrelid IN ('内容細目'::regclass, '付属・付加'::regclass)
             AND NOT EXISTS (
                 SELECT 1 FROM pg_index AS i
                 WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]
             )
     $$,
-    'Every 内容細目 and 付録 foreign key is indexed'
+    'Every 内容細目 and 付属・付加 foreign key is indexed'
 );
 
 -- chapter_range is computed, not stored (ADR-006 §1).

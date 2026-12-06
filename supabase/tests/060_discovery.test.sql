@@ -33,11 +33,11 @@ INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (961, '一迅社', 'Ichijinsha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (970, 960, 'MFコミックス');
 
-INSERT INTO 著作 (id, title, 連載状況, 典拠形アクセス・ポイント) VALUES
-(980, '連載中の作品', '連載中', '連載中の作品'),
-(981, '完結した作品', '完結', '完結した作品'),
-(982, '打ち切りの作品', '打ち切り', '打ち切りの作品'),
-(983, '休載中の作品', '休載', '休載中の作品');
+INSERT INTO 著作 (id, title, serialization_status, 典拠形アクセス・ポイント) VALUES
+(980, '連載中の作品', 'ongoing', '連載中の作品'),
+(981, '完結した作品', 'completed', '完結した作品'),
+(982, '打ち切りの作品', 'cancelled', '打ち切りの作品'),
+(983, '休載中の作品', 'hiatus', '休載中の作品');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
 (980, 980, 'ja', true, '連載中の作品. ja'),
 (981, 981, 'ja', true, '完結した作品. ja'),
@@ -219,14 +219,14 @@ SELECT has_view('due_discovery_source');
 SELECT set_eq(
     'SELECT id FROM due_discovery_source WHERE id BETWEEN 990 AND 999',
     ARRAY[990, 991, 995],
-    'Completed work skipped: only enabled sources of works not 完結 or 打ち切り are due'
+    'Completed work skipped: only enabled sources of works not completed or cancelled are due'
 );
 
 SELECT is_empty(
     $$SELECT 1 FROM due_discovery_source AS d
       INNER JOIN 表現形 AS e ON d.表現形_id = e.id
       WHERE e.著作_id IN (981, 982)$$,
-    'Completed work skipped: no source of a 完結 or 打ち切り 著作 is returned'
+    'Completed work skipped: no source of a completed or cancelled 著作 is returned'
 );
 
 --

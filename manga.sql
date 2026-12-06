@@ -162,6 +162,25 @@ CREATE TYPE public.read_status AS ENUM (
 
 
 --
+-- Name: serialization_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.serialization_status AS ENUM (
+    'ongoing',
+    'completed',
+    'cancelled',
+    'hiatus'
+);
+
+
+--
+-- Name: TYPE serialization_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.serialization_status IS 'Whether a 著作 is still being serialized. English because no standard defines these values (ADR-004); the Japanese display labels are in serialization_status_label';
+
+
+--
 -- Name: story_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -225,18 +244,6 @@ CREATE TYPE public."キャリア種別" AS ENUM (
 CREATE TYPE public."付与_source" AS ENUM (
     'owner',
     'import'
-);
-
-
---
--- Name: 連載状況; Type: TYPE; Schema: public; Owner: -
---
-
-CREATE TYPE public."連載状況" AS ENUM (
-    '連載中',
-    '完結',
-    '打ち切り',
-    '休載'
 );
 
 
@@ -1609,7 +1616,7 @@ CREATE TABLE public."著作" (
     id integer NOT NULL,
     title text NOT NULL,
     "ヨミ" public.katakana_text,
-    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
+    serialization_status public.serialization_status DEFAULT 'ongoing'::public.serialization_status NOT NULL,
     mangaupdates_url text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1641,7 +1648,7 @@ CREATE VIEW public.due_discovery_source WITH (security_invoker='true') AS
    FROM ((public.discovery_source s
      JOIN public."表現形" e ON ((s."表現形_id" = e.id)))
      JOIN public."著作" w ON ((e."著作_id" = w.id)))
-  WHERE (s.enabled AND (w."連載状況" <> ALL (ARRAY['完結'::public."連載状況", '打ち切り'::public."連載状況"])))
+  WHERE (s.enabled AND (w.serialization_status <> ALL (ARRAY['completed'::public.serialization_status, 'cancelled'::public.serialization_status])))
   ORDER BY s.last_checked_at NULLS FIRST, s.id;
 
 
@@ -1649,7 +1656,7 @@ CREATE VIEW public.due_discovery_source WITH (security_invoker='true') AS
 -- Name: VIEW due_discovery_source; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.due_discovery_source IS 'Routine discovery''s source list: enabled sources of 表現形 whose 著作 is not 完結 or 打ち切り, least recently checked first (spec catalog/discovery-bookkeeping)';
+COMMENT ON VIEW public.due_discovery_source IS 'Routine discovery''s source list: enabled sources of 表現形 whose 著作 is not completed or cancelled, least recently checked first (spec catalog/discovery-bookkeeping)';
 
 
 --
@@ -2374,6 +2381,29 @@ COMMENT ON COLUMN public.seen_identifier.identifier IS 'As the worker normalizes
 
 
 --
+-- Name: serialization_status_label; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.serialization_status_label (
+    serialization_status public.serialization_status NOT NULL,
+    label_ja text NOT NULL,
+    label_en text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE serialization_status_label; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.serialization_status_label IS 'Display labels for serialization_status. The Japanese words have no source, so they are labels, not identifiers (ADR-004).
+FD: serialization_status -> label_ja, label_en
+FD: label_ja -> serialization_status, label_en
+FD: label_en -> serialization_status, label_ja';
+
+
+--
 -- Name: series_scanlations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2577,8 +2607,8 @@ COMMENT ON TABLE public.trim_sizes IS 'Trim sizes of physical 体現形: a looku
 
 CREATE TABLE public."個人" (
     id integer NOT NULL,
-    "名前" text NOT NULL,
-    "名前カナ" public.katakana_text NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.katakana_text NOT NULL,
     namae_romaji text NOT NULL,
     circle_names text[],
     pseudonyms text[],
@@ -2596,6 +2626,20 @@ CREATE TABLE public."個人" (
     "典拠形アクセス・ポイント" text NOT NULL,
     CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
 );
+
+
+--
+-- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
+
+
+--
+-- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Katakana reading of the 優先名称 (NCR2018 §6.1.5; ADR-001 §10)';
 
 
 --
@@ -2681,7 +2725,7 @@ COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK:
 CREATE VIEW public."unknown_関連" WITH (security_invoker='true') AS
  SELECT a.id AS "関連_id",
     a."個人_id",
-    p."名前",
+    p."優先名称",
     a.level,
     a."著作_id",
     w.title,
@@ -2864,24 +2908,24 @@ ALTER SEQUENCE public."付与_id_seq" OWNED BY public."付与".id;
 
 
 --
--- Name: 付録; Type: TABLE; Schema: public; Owner: -
+-- Name: 付属・付加; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public."付録" (
-    "体現形_id" integer NOT NULL,
-    "accompanies_体現形_id" integer NOT NULL,
+CREATE TABLE public."付属・付加" (
+    "関連先_体現形_id" integer NOT NULL,
+    "記述対象_体現形_id" integer NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "付録_not_self_check" CHECK (("体現形_id" <> "accompanies_体現形_id"))
+    CONSTRAINT "付属・付加_not_self_check" CHECK (("関連先_体現形_id" <> "記述対象_体現形_id"))
 );
 
 
 --
--- Name: TABLE "付録"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "付属・付加"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."付録" IS '体現形_id is a 付録 (bonus, such as a shop 小冊子) of accompanies_体現形_id (NCR2018 C.1.1.4, C.1.3.4). The bonus is its own 巻 in a chapbook run, with its own 個別資料, so it never counts toward the main run''s 所持';
+COMMENT ON TABLE public."付属・付加" IS '関連先_体現形_id was issued with 記述対象_体現形_id, with no relationship between their contents: a bonus such as a shop 小冊子 (NCR2018 付録C.1 #C.1.3.4 付属・付加 (体現形)). The bonus is its own 巻 in a chapbook run, with its own 個別資料, so it never counts toward the main run''s 所持';
 
 
 --
@@ -3873,6 +3917,30 @@ ALTER TABLE ONLY public.seen_identifier
 
 
 --
+-- Name: serialization_status_label serialization_status_label_label_en_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serialization_status_label
+    ADD CONSTRAINT serialization_status_label_label_en_key UNIQUE (label_en);
+
+
+--
+-- Name: serialization_status_label serialization_status_label_label_ja_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serialization_status_label
+    ADD CONSTRAINT serialization_status_label_label_ja_key UNIQUE (label_ja);
+
+
+--
+-- Name: serialization_status_label serialization_status_label_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serialization_status_label
+    ADD CONSTRAINT serialization_status_label_pkey PRIMARY KEY (serialization_status);
+
+
+--
 -- Name: series_scanlations series_scanlations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4001,11 +4069,11 @@ ALTER TABLE ONLY public."付与"
 
 
 --
--- Name: 付録 付録_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: 付属・付加 付属・付加_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."付録"
-    ADD CONSTRAINT "付録_pkey" PRIMARY KEY ("体現形_id", "accompanies_体現形_id");
+ALTER TABLE ONLY public."付属・付加"
+    ADD CONSTRAINT "付属・付加_pkey" PRIMARY KEY ("関連先_体現形_id", "記述対象_体現形_id");
 
 
 --
@@ -4537,10 +4605,10 @@ CREATE INDEX "付与_著作_id_idx" ON public."付与" USING btree ("著作_id")
 
 
 --
--- Name: 付録_accompanies_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: 付属・付加_記述対象_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "付録_accompanies_体現形_id_idx" ON public."付録" USING btree ("accompanies_体現形_id");
+CREATE INDEX "付属・付加_記述対象_体現形_id_idx" ON public."付属・付加" USING btree ("記述対象_体現形_id");
 
 
 --
@@ -4880,6 +4948,13 @@ CREATE TRIGGER set_seen_identifier_modified_at BEFORE UPDATE ON public.seen_iden
 
 
 --
+-- Name: serialization_status_label set_serialization_status_label_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_serialization_status_label_modified_at BEFORE UPDATE ON public.serialization_status_label FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: series_scanlations set_series_scanlations_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4964,10 +5039,10 @@ CREATE TRIGGER "set_付与_modified_at" BEFORE UPDATE ON public."付与" FOR EAC
 
 
 --
--- Name: 付録 set_付録_modified_at; Type: TRIGGER; Schema: public; Owner: -
+-- Name: 付属・付加 set_付属・付加_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER "set_付録_modified_at" BEFORE UPDATE ON public."付録" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+CREATE TRIGGER "set_付属・付加_modified_at" BEFORE UPDATE ON public."付属・付加" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5392,19 +5467,19 @@ ALTER TABLE ONLY public."付与"
 
 
 --
--- Name: 付録 付録_accompanies_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 付属・付加 付属・付加_記述対象_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."付録"
-    ADD CONSTRAINT "付録_accompanies_体現形_id_fkey" FOREIGN KEY ("accompanies_体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public."付属・付加"
+    ADD CONSTRAINT "付属・付加_記述対象_体現形_id_fkey" FOREIGN KEY ("記述対象_体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --
--- Name: 付録 付録_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 付属・付加 付属・付加_関連先_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."付録"
-    ADD CONSTRAINT "付録_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public."付属・付加"
+    ADD CONSTRAINT "付属・付加_関連先_体現形_id_fkey" FOREIGN KEY ("関連先_体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --

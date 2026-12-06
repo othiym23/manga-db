@@ -234,3 +234,45 @@ def test_cascade_fk_fails(tmp_path):
     done = db_test("--migrations", str(mig), "--tests", str(tst))
     assert done.returncode != 0
     assert "child_parent_fk" in out(done)
+
+
+RENAME = "20261206001000_source_glossary_identifiers.sql"
+# Rows in the shape before the rename (old names and values).
+PRE_RENAME_ROWS = """
+INSERT INTO 著作 (id, title, 連載状況, 典拠形アクセス・ポイント)
+VALUES (1, '完結した作品', '完結', '完結した作品');
+INSERT INTO 個人 (id, 名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント)
+VALUES (1, '藤田', 'フジタ', 'Fujita', '藤田');
+INSERT INTO 出版社 (id, native_name, english_name) VALUES (1, '一迅社', 'Ichijinsha');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
+VALUES (1, 1, 'ja', true, '完結した作品. ja');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (1, 'tankoubon');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
+(1, 1, 'tankoubon', '1'), (2, 1, 'tankoubon', '1特典');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES
+(1, 1, '冊子', 1, '通常版'), (2, 2, '冊子', 1, 'アニメイト特典');
+INSERT INTO 付録 (体現形_id, accompanies_体現形_id) VALUES (2, 1);
+"""
+
+
+def test_rename_migration_preserves_rows(tmp_path):
+    # Review Focus 1: rows that exist when the rename runs keep their meaning.
+    mig, tst = dirs(tmp_path)
+    for f in sorted(MIGRATIONS.glob("*.sql")):
+        if f.name < RENAME:
+            shutil.copy(f, mig / f.name)
+    (mig / "20261206000999_rows.sql").write_text(PRE_RENAME_ROWS)
+    shutil.copy(MIGRATIONS / RENAME, mig / RENAME)
+    (tst / "001_rows.test.sql").write_text(
+        tap(
+            "SELECT is((SELECT serialization_status::text FROM 著作 WHERE id = 1),"
+            " 'completed', 'a 完結 著作 is completed');\n"
+            "SELECT is((SELECT 優先名称 || '/' || 優先名称の読み FROM 個人 WHERE id = 1),"
+            " '藤田/フジタ', 'the name and reading are kept');\n"
+            "SELECT results_eq('SELECT 記述対象_体現形_id, 関連先_体現形_id FROM 付属・付加',"
+            " 'VALUES (1, 2)', 'the bonus is the 関連先 of the main release');",
+            plan=3,
+        )
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode == 0, out(done)
