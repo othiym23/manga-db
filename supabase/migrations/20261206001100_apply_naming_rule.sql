@@ -660,3 +660,22 @@ COMMENT ON TABLE 付属・付加 IS
 'contents: a bonus such as a shop 小冊子 (NCR2018 付録C.1 #C.1.3.4 付属・付加 (体現形)). The '
 'bonus is its own 巻 in a 小冊子 run, with its own 個別資料, so it never counts toward the main '
 'run''s 所蔵';
+COMMENT ON CONSTRAINT 個別資料_target_check ON 個別資料 IS
+'Exclusive FK: a copy is of a commercial 体現形 or of a 同人誌, never both or neither (ADR-001 §4)';
+COMMENT ON CONSTRAINT 個別資料_natural_key ON 個別資料 IS
+'Natural key: the copy number within its 体現形 or 同人誌 (the exclusive pair) (ADR-006 §2)';
+COMMENT ON TABLE magazine_details IS
+'A row: this 著作 is a magazine, whose issues are 巻 of edition_type 雑誌. No discriminator column '
+'on 著作 (ADR-001 §14, §16). Its audience is a 対象利用者 term (付与)';
+COMMENT ON VIEW content_gaps IS
+'Per (著作, language) with any entry in that language, or an owned 巻 of unknown contents: '
+'missing_chapters = range_agg of the 著作''s chapter ranges in every 巻, any language, minus '
+'owned_chapters in this language; missing_whole_works = {著作_id} when the 著作 is contained whole '
+'in any 巻, any language, but not owned whole in this language; missing_extras = distinct titles of '
+'the 著作''s unique-content extras in any 巻 of this language minus those owned in it (matched by '
+'(著作_id, title) within one language: extras vary between translations, so a translated '
+'edition''s extras are never compared with the original''s; owner decision 2026-12-05). '
+'内容細目_不明_巻 lists the owned 巻 of this 著作 and language with no entries (contents_unknown): '
+'while it is non-empty, the gaps are unverified, since those 巻 may hold the missing content. '
+'Complete in a language = nothing missing and no contents-unknown 巻; 既刊 plays no part '
+'(spec catalog/contents)';

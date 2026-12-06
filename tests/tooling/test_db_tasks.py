@@ -357,6 +357,34 @@ def test_naming_check_fails_on_mixed_table(tmp_path):
     assert out(done).count("section_シリーズ") == 1, out(done)
 
 
+def test_naming_check_lists_every_kind(tmp_path):
+    # Review Focus 4: the catalog query lists each kind of identifier.
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE TABLE things (id integer PRIMARY KEY, w_シリーズ integer);\n"
+        "CREATE VIEW things_view AS SELECT id AS x_シリーズ FROM things;\n"
+        "CREATE FUNCTION things_fn() RETURNS TABLE (y_シリーズ integer)\n"
+        "LANGUAGE sql AS 'SELECT 1';\n"
+        "CREATE TYPE things_kind AS ENUM ('z_シリーズ');\n"
+        "CREATE DOMAIN d_シリーズ AS integer;\n",
+        PASSING,
+    )
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(NAMING_GLOSSARY)
+    done = db_test(
+        "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
+    )
+    assert done.returncode != 0, out(done)
+    for line in [
+        "naming: column things.w_シリーズ: mixes English and Japanese",
+        "naming: column things_view.x_シリーズ: mixes English and Japanese",
+        "naming: function column things_fn.y_シリーズ: mixes English and Japanese",
+        "naming: enum value things_kind.z_シリーズ: mixes English and Japanese",
+        "naming: domain d_シリーズ: mixes English and Japanese",
+    ]:
+        assert line in out(done), out(done)
+
+
 def test_naming_check_passes_compliant_schema(tmp_path):
     mig, tst = dirs(
         tmp_path,

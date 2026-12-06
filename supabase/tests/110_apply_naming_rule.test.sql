@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(98);
+SELECT plan(99);
 
 -- Renamed identifiers (migration 20261206001100, change apply-naming-rule):
 -- every name is one language, and every Japanese word has a sourced glossary
@@ -139,7 +139,9 @@ SELECT is_empty(
                      || 'contents_type_統制語|related_出版社|namae_romaji|著作_title|run_所持|unknown_関連|付与_applied|_effective_|'
                      || '体現形_summary|個人_works|contents_unknown|個別資料_ids|個別資料_statuses|'
                      || '''(tankoubon|bunkoban|kanzenban|aizouban|wideban|copybon|shinsoban|magazine|omnibus|anthology|chapbook|'
-                     || 'import|contents_type|ongoing|completed|cancelled|hiatus)''')
+                     || 'import|contents_type|ongoing|completed|cancelled|hiatus)'''
+                     || '|assert_体現形_シリーズ_rules|check_|fill_内容細目|assign_個別資料|normalize_体現形|'
+                     || '付与_source|関連_level|source = ''owner''')
     $$,
     'No function body names an old identifier or enum value'
 );
@@ -156,6 +158,16 @@ SELECT is_empty(
           AND NOT (c.relname = 'section_purchase_list' AND a.attname = 'section_id')
     $$,
     'No column keeps an old English or romanized name'
+);
+
+-- Comments are API documentation (PostgREST): none names an old identifier
+SELECT is_empty(
+    $$
+        SELECT description FROM pg_description
+        WHERE description ~ ('contents_unknown_巻|edition_type magazine|doujinshi|contents_type_統制語|'
+                             || 'run_所持|付与_applied|体現形_summary|serialization_status')
+    $$,
+    'No comment names an old identifier'
 );
 
 SELECT * FROM finish(true);
