@@ -81,7 +81,8 @@ def main(argv: list[str]) -> int:
     for line in sys.stdin.read().splitlines():
         if "\t" in line:
             kind, name = line.split("\t", 1)
-            identifiers.append((kind, name))
+            if kind.strip() and name.strip():
+                identifiers.append((kind, name))
     if not identifiers:
         print("naming: the catalog listed no identifiers")
         return 1

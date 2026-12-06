@@ -124,3 +124,12 @@ def test_input_argument_kind_checked():
     assert problems([("function argument", "f.x_シリーズ")], {"シリーズ"}) == [
         "naming: function argument f.x_シリーズ: mixes English and Japanese"
     ]
+
+
+def test_tab_only_lines_fail_as_empty(monkeypatch, capsys, tmp_path):
+    # A line with a tab but no kind or no name is not an identifier.
+    glossary = tmp_path / "glossary.md"
+    glossary.write_text(GLOSSARY)
+    monkeypatch.setattr("sys.stdin", io.StringIO("\t\nkind\t\n\tname\n"))
+    assert naming_check.main(["--glossary", str(glossary)]) == 1
+    assert "naming: the catalog listed no identifiers" in capsys.readouterr().out
