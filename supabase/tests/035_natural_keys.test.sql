@@ -63,11 +63,11 @@ SELECT throws_ok(
     NULL,
     'A 表現形 needs an authorized access point'
 );
-INSERT INTO 個人 (名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント)
+INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
 VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', '鍵作家');
 SELECT throws_ok(
     $$
-        INSERT INTO 個人 (名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント)
+        INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
         VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', '鍵作家')
     $$,
     '23505',
@@ -76,7 +76,7 @@ SELECT throws_ok(
 );
 SELECT throws_ok(
     $$
-        INSERT INTO 個人 (名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント)
+        INSERT INTO 個人 (優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
         VALUES ('鍵作家', 'カギサッカ', 'Kagi Sakka', ' ')
     $$,
     '23514',

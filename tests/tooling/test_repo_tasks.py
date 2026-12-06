@@ -55,7 +55,7 @@ def test_sql_lint_reads_japanese_names(tmp_path):
     sql.write_text(
         "CREATE TYPE 付与_source AS ENUM ('owner');\n\n"
         "ALTER TABLE 個人\nADD COLUMN 典拠形アクセス・ポイント text NOT NULL;\n\n"
-        "SELECT normalize_体現形_isbn(個人.名前) FROM 個人;\n",
+        "SELECT normalize_体現形_isbn(個人.優先名称) FROM 個人;\n",
         encoding="utf-8",
     )
     done = mise("run", "check:sql", "--", str(sql))

@@ -43,7 +43,7 @@ AS $$ SELECT id FROM 表現形 WHERE 著作_id = work AND language = lang $$;
 -- Shared fixtures
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (400, '一迅社', 'Ichijinsha');
 
-INSERT INTO 個人 (id, 名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント) VALUES
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント) VALUES
 (401, '作家一', 'サッカイチ', 'Sakka Ichi', '作家一'),
 (402, '翻訳者', 'ホンヤクシャ', 'Hon''yakusha', '翻訳者'),
 (430, '編集者', 'ヘンシュウシャ', 'Henshuusha', '編集者'),
@@ -51,7 +51,7 @@ INSERT INTO 個人 (id, 名前, 名前カナ, namae_romaji, 典拠形アクセ�
 (450, '本名作家', 'ホンミョウサッカ', 'Honmyou Sakka', '本名作家'),
 (460, '不明作家', 'フメイサッカ', 'Fumei Sakka', '不明作家');
 
-INSERT INTO 個人 (id, 名前, 名前カナ, namae_romaji, 典拠形アクセス・ポイント)
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
 SELECT 410 + n, '絵師' || n, 'エシ', 'Eshi ' || n, '絵師' || n FROM generate_series(1, 12) AS n;
 
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
@@ -266,7 +266,7 @@ INSERT INTO 関連 (個人_id, 関連指示子, 著作_id, credited_name) VALUES
 
 SELECT set_eq(
     $$
-        SELECT a.著作_id, coalesce(a.credited_name, p.名前)
+        SELECT a.著作_id, coalesce(a.credited_name, p.優先名称)
         FROM 関連 AS a INNER JOIN 個人 AS p ON a.個人_id = p.id
         WHERE a.個人_id = 450
     $$,
@@ -351,7 +351,7 @@ SELECT set_eq(
 INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (460, 'unknown', 4500);
 
 SELECT set_eq(
-    $$ SELECT 個人_id, 名前, 著作_id, title FROM unknown_関連 $$,
+    $$ SELECT 個人_id, 優先名称, 著作_id, title FROM unknown_関連 $$,
     $$ VALUES (460, '不明作家', 4500, '役割不明') $$,
     'Review queue: unknown credits are listed with their 著作 and 個人'
 );
