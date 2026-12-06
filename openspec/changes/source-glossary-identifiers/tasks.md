@@ -1,3 +1,8 @@
 # Tasks: source-glossary-identifiers
 
-Placeholder. Step 3 rewrites this file from `plan.md`, one item per plan task.
+One item per `plan.md` task (`docs/workflow.md` §3). Check an item off only when
+its behavior is implemented and its scenario tests pass.
+
+- [ ] 1.1 Glossary rows and ADR-001 (plan Task 1)
+- [ ] 2.1 Rename migration, label table and tests (plan Task 2)
+- [ ] 3.1 Owner verification of the new glossary rows (plan Task 3)
