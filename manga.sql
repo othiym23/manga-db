@@ -191,6 +191,24 @@ CREATE TYPE public."連載状況" AS ENUM (
 
 
 --
+-- Name: 関連_level; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."関連_level" AS ENUM (
+    '著作',
+    '表現形',
+    '体現形'
+);
+
+
+--
+-- Name: TYPE "関連_level"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public."関連_level" IS 'The collection-model level a credit attaches to; 付録C.2 groups its designators the same way (#C.2.1 著作, #C.2.2 表現形, #C.2.3 体現形)';
+
+
+--
 -- Name: assert_体現形_シリーズ_rules(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1671,6 +1689,137 @@ COMMENT ON VIEW public."run_所持" IS 'Per run: 既刊 (stored) and 所持, der
 
 
 --
+-- Name: 個人; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."個人" (
+    id integer NOT NULL,
+    "名前" text NOT NULL,
+    "名前カナ" public.katakana_text NOT NULL,
+    namae_romaji text NOT NULL,
+    circle_names text[],
+    pseudonyms text[],
+    mangadex_url text,
+    mangaupdates_url text,
+    x_url text,
+    bluesky_url text,
+    pixiv_url text,
+    booth_url text,
+    skeb_url text,
+    linktree_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: 関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."関連" (
+    id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    "著作_id" integer,
+    "表現形_id" integer,
+    "体現形_id" integer,
+    level public."関連_level" GENERATED ALWAYS AS (
+CASE
+    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_level"
+    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_level"
+    ELSE '体現形'::public."関連_level"
+END) STORED,
+    credited_name text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text)),
+    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
+);
+
+
+--
+-- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
+FD: 著作_id, 表現形_id, 体現形_id -> level';
+
+
+--
+-- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern, ADR-006 exception; pending owner decision 2026-12-05)';
+
+
+--
+-- Name: COLUMN "関連".credited_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".credited_name IS 'The name as printed on this credit, such as a pen name used in one anthology. Absent: the 個人''s own name applies (optional attribute, ADR-006 §4)';
+
+
+--
+-- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
+
+
+--
+-- Name: unknown_関連; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."unknown_関連" WITH (security_invoker='true') AS
+ SELECT a.id AS "関連_id",
+    a."個人_id",
+    p."名前",
+    a.level,
+    a."著作_id",
+    w.title,
+    a."表現形_id",
+    a."体現形_id",
+    a.credited_name,
+    a.notes
+   FROM ((public."関連" a
+     JOIN public."個人" p ON ((a."個人_id" = p.id)))
+     LEFT JOIN public."著作" w ON ((a."著作_id" = w.id)))
+  WHERE (a."関連指示子" = 'unknown'::text);
+
+
+--
+-- Name: VIEW "unknown_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."unknown_関連" IS 'Review queue: credits with role unknown (Airtable''s role-less 著者 links load on the 著作), with the 個人 and 著作; give each its role by updating 関連指示子 (spec catalog/credits)';
+
+
+--
 -- Name: vocabulary; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1932,54 +2081,6 @@ ALTER SEQUENCE public."体現形_id_seq" OWNED BY public."体現形".id;
 
 
 --
--- Name: 個人; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."個人" (
-    id integer NOT NULL,
-    "名前" text NOT NULL,
-    "名前カナ" public.katakana_text NOT NULL,
-    namae_romaji text NOT NULL,
-    circle_names text[],
-    pseudonyms text[],
-    mangadex_url text,
-    mangaupdates_url text,
-    x_url text,
-    bluesky_url text,
-    pixiv_url text,
-    booth_url text,
-    skeb_url text,
-    linktree_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
-
-
---
 -- Name: 個人_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1997,6 +2098,69 @@ CREATE SEQUENCE public."個人_id_seq"
 --
 
 ALTER SEQUENCE public."個人_id_seq" OWNED BY public."個人".id;
+
+
+--
+-- Name: 個人_works; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."個人_works" WITH (security_invoker='true') AS
+ WITH credit AS (
+         SELECT a."個人_id",
+            a."著作_id" AS "credited_著作_id",
+            a."表現形_id",
+            t."巻_id" AS "体現形_巻_id",
+            COALESCE(a."著作_id", h."著作_id", th."著作_id") AS "著作_id"
+           FROM ((((public."関連" a
+             LEFT JOIN public."表現形" h ON ((a."表現形_id" = h.id)))
+             LEFT JOIN public."体現形" t ON ((a."体現形_id" = t.id)))
+             LEFT JOIN public."巻" tk ON ((t."巻_id" = tk.id)))
+             LEFT JOIN public."表現形" th ON ((tk."表現形_id" = th.id)))
+        ), contained AS (
+         SELECT c."個人_id",
+            c."著作_id",
+            k.id AS "巻_id",
+            'direct'::text AS via
+           FROM ((credit c
+             JOIN public."表現形" h ON ((c."credited_著作_id" = h."著作_id")))
+             JOIN public."巻" k ON ((h.id = k."表現形_id")))
+        UNION
+         SELECT c."個人_id",
+            c."著作_id",
+            e."巻_id",
+            '内容細目'::text
+           FROM (((credit c
+             JOIN public."内容細目" e ON ((c."credited_著作_id" = e."著作_id")))
+             JOIN public."巻" k ON ((e."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+          WHERE (h."著作_id" <> c."credited_著作_id")
+        UNION
+         SELECT c."個人_id",
+            c."著作_id",
+            k.id,
+            'direct'::text
+           FROM (credit c
+             JOIN public."巻" k ON ((c."表現形_id" = k."表現形_id")))
+        UNION
+         SELECT c."個人_id",
+            c."著作_id",
+            c."体現形_巻_id",
+            'direct'::text
+           FROM credit c
+          WHERE (c."体現形_巻_id" IS NOT NULL)
+        )
+ SELECT "個人_id",
+    "著作_id",
+    "巻_id",
+    via
+   FROM contained x;
+
+
+--
+-- Name: VIEW "個人_works"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."個人_works" IS 'Per 個人, each 巻 containing a 著作 they are credited on (directly, or through a credit on one of its 表現形 or 体現形): via direct (the 巻 of the credited 著作, 表現形 or 体現形) or via 内容細目 (another 巻 whose contents include the credited 著作). A credited 著作 in no 巻 has no row; 関連 lists every credit (spec catalog/credits)';
 
 
 --
@@ -2077,6 +2241,68 @@ CREATE SEQUENCE public."巻_id_seq"
 --
 
 ALTER SEQUENCE public."巻_id_seq" OWNED BY public."巻".id;
+
+
+--
+-- Name: 巻_関連; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
+ SELECT DISTINCT "巻_id",
+    "個人_id",
+    "関連指示子",
+    credited_name,
+    came_from,
+    "著作_id"
+   FROM ( SELECT k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            a.credited_name,
+            '著作'::text AS came_from,
+            h."著作_id"
+           FROM ((public."巻" k
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h."著作_id" = a."著作_id")))
+        UNION ALL
+         SELECT k.id,
+            a."個人_id",
+            a."関連指示子",
+            a.credited_name,
+            '内容細目'::text,
+            e."著作_id"
+           FROM (((public."巻" k
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."内容細目" e ON ((k.id = e."巻_id")))
+             JOIN public."関連" a ON ((e."著作_id" = a."著作_id")))
+          WHERE (e."著作_id" <> h."著作_id")
+        UNION ALL
+         SELECT k.id,
+            a."個人_id",
+            a."関連指示子",
+            a.credited_name,
+            '表現形'::text,
+            h."著作_id"
+           FROM ((public."巻" k
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h.id = a."表現形_id")))
+        UNION ALL
+         SELECT k.id,
+            a."個人_id",
+            a."関連指示子",
+            a.credited_name,
+            '体現形'::text,
+            h."著作_id"
+           FROM (((public."巻" k
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."体現形" t ON ((k.id = t."巻_id")))
+             JOIN public."関連" a ON ((t.id = a."体現形_id")))) d;
+
+
+--
+-- Name: VIEW "巻_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."巻_関連" IS 'Each 巻''s credits, derived from its own 著作, the other 著作 of its contents entries, its 表現形 and its 体現形; came_from names the source, and 著作_id is the 著作 credited (the contribution, for a contents entry) or, for 表現形 and 体現形 credits, the 巻''s own 著作 (spec catalog/credits)';
 
 
 --
@@ -2238,6 +2464,64 @@ ALTER SEQUENCE public."表現形_id_seq" OWNED BY public."表現形".id;
 
 
 --
+-- Name: 関連_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."関連_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 関連_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."関連_id_seq" OWNED BY public."関連".id;
+
+
+--
+-- Name: 関連指示子; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."関連指示子" (
+    name text NOT NULL,
+    level public."関連_level" NOT NULL,
+    source text NOT NULL,
+    jpo_onix_code text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "関連指示子_jpo_onix_code_check" CHECK ((btrim(jpo_onix_code) <> ''::text)),
+    CONSTRAINT "関連指示子_name_check" CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT "関連指示子_source_check" CHECK ((btrim(source) <> ''::text))
+);
+
+
+--
+-- Name: TABLE "関連指示子"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."関連指示子" IS 'A relationship designator (NCR2018 §44.0.5, 付録C.2) and the level it applies to. unknown exists at every level, so the same name may appear once per level';
+
+
+--
+-- Name: COLUMN "関連指示子".source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連指示子".source IS 'Where the designator comes from: NCR2018 付録C.2 for the seeded ones, owner for unknown';
+
+
+--
+-- Name: COLUMN "関連指示子".jpo_onix_code; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連指示子".jpo_onix_code IS 'The JPO-ONIX 著者区分 equivalent, when one is mapped (optional attribute, ADR-006 §4)';
+
+
+--
 -- Name: 電子単行本; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -2374,6 +2658,13 @@ ALTER TABLE ONLY public."著作" ALTER COLUMN id SET DEFAULT nextval('public."�
 --
 
 ALTER TABLE ONLY public."表現形" ALTER COLUMN id SET DEFAULT nextval('public."表現形_id_seq"'::regclass);
+
+
+--
+-- Name: 関連 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連" ALTER COLUMN id SET DEFAULT nextval('public."関連_id_seq"'::regclass);
 
 
 --
@@ -2760,6 +3051,37 @@ COMMENT ON CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON pu
 
 
 --
+-- Name: 関連 関連_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_natural_key" UNIQUE NULLS NOT DISTINCT ("個人_id", "関連指示子", "著作_id", "表現形_id", "体現形_id");
+
+
+--
+-- Name: CONSTRAINT "関連_natural_key" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "関連_natural_key" ON public."関連" IS 'Natural key: one credit per 個人, role and target (the exclusive triple), so a duplicate credit is rejected whatever its credited name (ADR-006 §2)';
+
+
+--
+-- Name: 関連 関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 関連指示子 関連指示子_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連指示子"
+    ADD CONSTRAINT "関連指示子_pkey" PRIMARY KEY (name, level);
+
+
+--
 -- Name: doujinshi_event_name_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2904,6 +3226,34 @@ CREATE UNIQUE INDEX "表現形_one_original_idx" ON public."表現形" USING btr
 --
 
 CREATE INDEX "表現形_著作_id_idx" ON public."表現形" USING btree ("著作_id");
+
+
+--
+-- Name: 関連_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "関連_体現形_id_idx" ON public."関連" USING btree ("体現形_id");
+
+
+--
+-- Name: 関連_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "関連_著作_id_idx" ON public."関連" USING btree ("著作_id");
+
+
+--
+-- Name: 関連_表現形_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "関連_表現形_id_idx" ON public."関連" USING btree ("表現形_id");
+
+
+--
+-- Name: 関連_関連指示子_level_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree ("関連指示子", level);
 
 
 --
@@ -3138,6 +3488,20 @@ CREATE TRIGGER "set_表現形_modified_at" BEFORE UPDATE ON public."表現形" F
 
 
 --
+-- Name: 関連 set_関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_関連_modified_at" BEFORE UPDATE ON public."関連" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 関連指示子 set_関連指示子_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連指示子" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: doujinshi doujinshi_event_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3367,6 +3731,46 @@ ALTER TABLE ONLY public."統制語"
 
 ALTER TABLE ONLY public."表現形"
     ADD CONSTRAINT "表現形_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 関連 関連_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 関連 関連_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 関連 関連_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 関連 関連_表現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 関連 関連_関連指示子_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."関連"
+    ADD CONSTRAINT "関連_関連指示子_fkey" FOREIGN KEY ("関連指示子", level) REFERENCES public."関連指示子"(name, level) ON DELETE RESTRICT;
 
 
 --
