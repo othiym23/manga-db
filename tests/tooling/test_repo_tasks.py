@@ -62,6 +62,21 @@ def test_sql_lint_reads_japanese_names(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+def test_sql_lint_accepts_middle_dot_rename_targets(tmp_path):
+    # Issue #32: a ・ in the target of RENAME CONSTRAINT / INDEX / TRIGGER.
+    sql = tmp_path / "rename.sql"
+    sql.write_text(
+        "ALTER TABLE 付属・付加 RENAME CONSTRAINT 付録_pkey TO 付属・付加_pkey;\n\n"
+        "ALTER INDEX 付録_idx RENAME TO 付属・付加_idx;\n\n"
+        "ALTER TRIGGER set_付録_modified_at ON 付属・付加\n"
+        "RENAME TO set_付属・付加_modified_at;\n",
+        encoding="utf-8",
+    )
+    done = mise("run", "check:sql", "--", str(sql))
+    assert "PRS" not in done.stdout + done.stderr
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_sql_lint_failure_names_file_and_rule(tmp_path):
     sql = tmp_path / "lower.sql"
     sql.write_text("select 1;\n")
