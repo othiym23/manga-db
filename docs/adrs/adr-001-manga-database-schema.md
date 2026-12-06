@@ -57,6 +57,10 @@ each 表現形 numbers its own 巻, with each edition type (tankōbon, 文庫版
 separate run. "What do I own of this 著作" now joins five tables; views
 (`紙単行本`, `purchase_list`, `run_所持`) hide the joins.
 
+**Amended 2026-12-06 (`apply-naming-rule`):** `run_所持` is now
+`edition_run_holdings`, with the column 所蔵; 紙単行本 lists only 単行本, and
+体現形_冊子 lists every paper release (ADR-008).
+
 ---
 
 ## 2. Volumes as containers for stories
@@ -374,6 +378,9 @@ as series. Each issue is a volume with `edition_type = 'magazine'`. The physical
 or digital copy is a release + item, following the same hierarchy as any other
 publication.
 
+**Amended 2026-12-06 (`apply-naming-rule`):** the `edition_type` value is now
+雑誌 (ADR-008); the decision is unchanged.
+
 **Rationale:** A magazine issue is an ordered collection of stories, just like a
 tankoubon — it differs only in edition type and in how many series it spans.
 Unifying them avoids duplicating the volume → release → item chain and allows
@@ -619,6 +626,9 @@ boxed).
 `image_path` column with an `image_mime` column: covers (書影,
 `doujinshi_covers`) and the marks of シリーズ and 出版社 (結合商標, which
 replace imprint logotypes). No image is stored as `bytea`.
+
+**Amended 2026-12-06 (`apply-naming-rule`):** `doujinshi_covers` is now
+同人誌_書影 (ADR-008).
 
 **Rationale:** The Airtable census found 129 label images totalling 40 MB,
 mostly JPEG photos of spines up to 1 MB, not small blobs. As `bytea` they would
