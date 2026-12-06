@@ -6,7 +6,7 @@ Classifies 著作 and 巻 using controlled vocabularies, recording provenance fo
 both each vocabulary and each assignment. It covers audience (対象利用者) and
 genre or form (著作の形式) now, and leaves room for subject, theme, and
 content-advisory vocabularies later. It also records each 著作's serialization
-status (連載状況).
+status (`serialization_status`).
 
 ## Requirements
 
@@ -148,10 +148,17 @@ The schema SHALL support querying the purchase list, filtered in turn by:
 
 ### Requirement: Serialization status
 
-Each 著作 SHALL have a 連載状況 of 連載中, 完結, 打ち切り, or 休載. The default
-SHALL be 連載中.
+Each 著作 SHALL have a `serialization_status` of `ongoing`, `completed`,
+`cancelled`, or `hiatus`. The default SHALL be `ongoing`. No standard defines
+these values, so the identifiers are English (ADR-004); the Japanese words
+連載中, 完結, 打ち切り and 休載 are display labels only.
 
 #### Scenario: Invalid status rejected
 
-- **WHEN** a 著作 is stored with any other 連載状況 value
+- **WHEN** a 著作 is stored with any other `serialization_status` value
 - **THEN** the write is rejected
+
+#### Scenario: New work defaults to ongoing
+
+- **WHEN** a 著作 is stored without a `serialization_status`
+- **THEN** its `serialization_status` is `ongoing`
