@@ -67,9 +67,9 @@ and `design.md` (all approved, Gates 1–2).
 2. **The default and the discovery view follow the enum rename** without being
    recreated: a new 著作 is `ongoing`, and `discovery_sources` still excludes
    completed and cancelled works. → Task 2 scenario tests.
-3. **A view's output column keeps its old name** unless renamed: `個人_works`
+3. **A view's output column keeps its old name** unless renamed: `unknown_関連`
    must expose `優先名称`, not `名前`. → Task 2,
-   `has_column('個人_works', '優先名称')`.
+   `has_column('unknown_関連', '優先名称')`.
 4. **A future enum value without a label** would show blank in the UI. → Task 2:
    every `serialization_status` value has exactly one label row.
 5. **Test order:** the suite must pass under `mise run db:test -- --reverse`
@@ -152,7 +152,7 @@ and `design.md` (all approved, Gates 1–2).
 - Produces: type `serialization_status`, column `著作.serialization_status`,
   table `serialization_status_label`, table
   `付属・付加 (関連先_体現形_id, 記述対象_体現形_id)`, columns `個人.優先名称`,
-  `個人.優先名称の読み`, view column `個人_works.優先名称`.
+  `個人.優先名称の読み`, view column `unknown_関連.優先名称`.
 
 - [ ] **Step 1: Write the failing pgTAP file**
       `100_source_glossary_identifiers.test.sql` (same header as
@@ -165,7 +165,8 @@ and `design.md` (all approved, Gates 1–2).
   - New names: `has_table('付属・付加')`, `has_column` for
     both 付属・付加 columns, `has_column('個人', '優先名称')`,
     `has_column('個人', '優先名称の読み')`,
-    `has_column('個人_works', '優先名称')`, `has_type('serialization_status')`,
+    `has_column('unknown_関連', '優先名称')`,
+    `has_type('serialization_status')`,
     `enum_has_labels('serialization_status', ARRAY['ongoing','completed','cancelled','hiatus'])`,
     `has_index('付属・付加', '付属・付加_記述対象_体現形_id_idx')`,
     `has_trigger('付属・付加', 'set_付属・付加_modified_at')`, `col_is_fk` on
@@ -198,7 +199,7 @@ and `design.md` (all approved, Gates 1–2).
       labels, §3 付属・付加, §4 個人). Use `ALTER TYPE … RENAME VALUE`,
       `ALTER TYPE … RENAME TO`, `ALTER TABLE … RENAME [COLUMN|CONSTRAINT]`,
       `ALTER INDEX … RENAME`, `ALTER TRIGGER … RENAME`,
-      `ALTER VIEW 個人_works RENAME COLUMN 名前 TO 優先名称`. Re-issue:
+      `ALTER VIEW unknown_関連 RENAME COLUMN 名前 TO 優先名称`. Re-issue:
       `COMMENT ON TABLE 付属・付加` (citing NCR2018 付録C.1 #C.1.3.4 and naming
       both columns' roles), `COMMENT ON VIEW discovery_sources`
       (completed/cancelled), `COMMENT ON TYPE serialization_status` (English

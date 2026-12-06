@@ -78,9 +78,11 @@ transaction:
    constraints to the names Postgres would generate today. Re-issue the table
    comment citing #C.1.3.4.
 4. **個人.** Rename `名前` → `優先名称` and `名前カナ` → `優先名称の読み`;
-   `ALTER VIEW 個人_works RENAME COLUMN 名前 TO 優先名称`, because a view's
-   output column otherwise keeps its old name. Re-issue comments that name the
-   old columns, including the FD comment on 個人 if it names them.
+   `ALTER VIEW unknown_関連 RENAME COLUMN 名前 TO 優先名称`, because a view's
+   output column otherwise keeps its old name. (Corrected during implementation:
+   the design first named `個人_works`, which never output 名前.) Re-issue
+   comments that name the old columns, including the FD comment on 個人 if it
+   names them.
 
 Then `mise run db:dump` regenerates `manga.sql`.
 

@@ -31,7 +31,7 @@ and touches live data, so this is the cheapest moment.
 - Rename the table **付録** to **付属・付加**, with its constraint, index,
   trigger and comment names.
 - Rename **個人.名前** to **優先名称** and **個人.名前カナ** to
-  **優先名称の読み** everywhere they are used (views such as `個人_works`,
+  **優先名称の読み** everywhere they are used (views such as `unknown_関連`,
   tests, fixtures).
 - Replace the enum type **連載状況** and the column **著作.連載状況** with
   **`serialization_status`**, values `ongoing`, `completed`, `cancelled`,
