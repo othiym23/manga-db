@@ -58,17 +58,17 @@ procedure is in `docs/workflow.md`.
 ## Technology stack
 
 - **Database:** PostgreSQL 17, self-hosted via Supabase in Docker (OrbStack on
-  macOS). Needs ICU for natural collation on `volume_number` (text that must
-  sort `25.2` before `25.10`). Whether the Supabase Postgres image has ICU is
-  unverified: see issue #1.
+  macOS). The image `supabase/postgres:17.12.0.006` has ICU, which the
+  `natural_sort` collation on 巻次 needs (text that must sort `25.2` before
+  `25.10`; verified 2026-12-05, issue #1).
 - **Migration tooling:** Python 3.14 (uv), pyairtable, psycopg 3. No pandas.
-- **Tool versions:** mise (`mise.toml`). OpenSpec CLI runs as
-  `mise exec -- openspec …`.
-- **Testing:** pgTAP for schema, pytest for Python (harness not built yet; see
-  `docs/workflow.md`).
-- **Formatting:** sqlfluff (`.sqlfluff`) for SQL, ruff for Python, and
-  `mise run format` (prettier, `.prettierrc`) for **every** Markdown file before
-  it is considered done.
+- **Tool versions:** mise (`mise.toml`), plus the uv lockfile for Python tools
+  (ruff, pytest, sqlfluff). OpenSpec CLI runs as `mise exec -- openspec …`.
+- **Testing:** pgTAP for the schema (`mise run db:test`), pytest for Python
+  (`uv run --locked pytest`).
+- **Formatting:** sqlfluff (`.sqlfluff`, run by `mise run check:sql`) for SQL,
+  ruff for Python, and `mise run format` (prettier, `.prettierrc`) for **every**
+  Markdown file before it is considered done.
 - **Editor:** Neovim (LazyVim) with basedpyright.
 
 ## Commands
@@ -78,8 +78,8 @@ run everything through `mise run`.
 
 ```bash
 mise run format                      # prettier (Markdown) and ruff, in place
-mise run check                       # format, lint, OpenSpec and ruff checks
-mise run check:md-lint -- <file>.md  # one check on given files (also check:md-format)
+mise run check                       # format, lint, OpenSpec, ruff and sqlfluff checks
+mise run check:md-lint -- <file>.md  # one check on given files (also check:md-format, check:sql)
 mise run anki                        # build the glossary Anki deck
 mise run db:test                     # migrations + pgTAP + snapshot check (Docker)
 mise run db:dump                     # regenerate manga.sql from the migrations
@@ -88,21 +88,31 @@ mise exec -- openspec list           # active changes
 ```
 
 `mise run format` formats every Markdown file before it is considered done.
-`check:specs` runs `openspec validate --all --strict`.
+`check:specs` runs `openspec validate --all --strict`. `check:sql` lints
+`supabase/migrations/` through `scripts/sqlfluff_ja.py`, which widens sqlfluff's
+postgres dialect to the Japanese names Postgres accepts (plain `sqlfluff` skips
+most of each file as unparsable).
 
 **Schema tests.** `mise run db:test` starts a throwaway `supabase/postgres`
 container, applies `supabase/migrations/*.sql`, runs the pgTAP files in
 `supabase/tests/` through psql, and fails if `manga.sql` is stale. Flags:
 `--reverse`, `--migrations DIR`, `--tests DIR`, `--snapshot FILE`. Run it after
-any schema change. `mise run db:dump` regenerates `manga.sql` (never edit it by
-hand; ADR-005). Docker runs via OrbStack (`orb start`).
+any schema change; it replaces loading `manga.sql` into a plain `postgres:17`,
+which no longer works because the schema references Supabase's roles.
+`mise run db:dump` regenerates `manga.sql` (never edit it by hand; ADR-005).
+Docker runs via OrbStack (`orb start`).
 
 ## File structure
 
-- `manga.sql`: generated snapshot of the schema (`mise run db:dump`). Do not
-  edit.
-- `supabase/migrations/`, `supabase/tests/`: the schema source and its pgTAP
-  tests.
+- `supabase/migrations/`: the schema's source of truth (ADR-005), one file per
+  change step, named `<timestamp>_<name>.sql` and applied in name order. A
+  schema change is a new migration; never edit one that has been deployed.
+- `supabase/tests/`: pgTAP files, `NNN_<capability>.test.sql`, each one
+  transaction (`BEGIN;` … `ROLLBACK;`). `000_harness.test.sql` holds the
+  schema-wide checks (RESTRICT, security_invoker views, natural keys, `FD:`
+  lines) and their owner-approved exemption lists.
+- `manga.sql`: generated snapshot of the schema (`mise run db:dump`), checked by
+  `db:test`. Do not edit.
 - `data/` (gitignored): Airtable dumps and `id-maps/`.
 - `openspec/specs/`: change **only** through `/opsx:archive`.
 - `docs/plans/`, `docs/archived/`: pre-workflow reference. Don't add to them.
@@ -112,14 +122,27 @@ hand; ADR-005). Docker runs via OrbStack (`orb start`).
 
 ## ADR references in code
 
-When an ADR is created or updated, add `-- (ADR-NNN §N)` comments in the schema
-where they help a reader understand a non-obvious construct.
+When an ADR is created or updated, cite it where it helps a reader understand a
+non-obvious construct, as `COMMENT ON … IS '… (ADR-NNN §N)'` (ADR-005 §3):
+comments survive into `manga.sql` and PostgREST. `--` comments are for notes
+local to one migration.
 
 ## SQL conventions
 
+How the schema is built and changed is in ADR-005 (migrations, generated
+snapshot); its normal form in ADR-006; transactions in ADR-007.
+
 - **Dialect:** PostgreSQL only. The schema will never be database-neutral.
-- **Formatting:** sqlfluff. Keywords UPPER, identifiers and types lower, 4-space
-  indent, trailing commas.
+- **Formatting:** sqlfluff (`mise run check:sql`). Keywords UPPER, identifiers
+  and types lower, 4-space indent, trailing commas.
+- **Normal form (ADR-006):** target BCNF. Every surrogate-keyed table also has a
+  natural key (non-partial UNIQUE on NOT NULL columns, or NULLS NOT DISTINCT for
+  an exactly-one pair); non-key dependencies are declared as `FD:` lines in
+  `COMMENT ON TABLE`. A missing relationship is a row in a side table, never a
+  NULL. Derived values are functions over the row type, not stored generated
+  columns. `db:test` enforces keys and `FD:` lines; exemptions need the owner.
+- **Transactions (ADR-007):** every writing role defaults to SERIALIZABLE;
+  clients retry on SQLSTATE `40001`.
 - **Japanese identifiers:** names must come from `docs/domain/glossary.md`. Add
   the glossary row, with a source, before using a new Japanese name. For the
   taxonomy of published materials (levels, carriers, roles, relationships),
@@ -152,19 +175,21 @@ where they help a reader understand a non-obvious construct.
 
 Full rationale is in `docs/adrs/adr-001-manga-database-schema.md`.
 
-- FRBR-inspired hierarchy: series → volumes → releases → items (§1).
-- Doujinshi are a separate entity. `items` uses an exclusive FK,
-  `CHECK (num_nonnulls(release_id, doujinshi_id) = 1)` (§4).
-- Magazines are series whose volumes have `edition_type = 'magazine'`. Their
-  metadata goes in `magazine_details` (§14, §16).
+- NCR2018 hierarchy: 著作 → 表現形 → 巻 → 体現形 → 個別資料 (§1, ADR-004).
+- Doujinshi are a separate entity. 個別資料 uses an exclusive FK,
+  `CHECK (num_nonnulls(体現形_id, doujinshi_id) = 1)` (§4).
+- Magazines are 著作 whose 巻 have `edition_type = 'magazine'`. Their metadata
+  goes in `magazine_details` (§14, §16).
 - Use a `serial` surrogate PK where the natural key is composite or could
   change, plus a `UNIQUE` constraint on the natural key. Lookup tables with
   stable natural keys get no surrogate.
 - Use enums for stable vocabularies and lookup tables for evolving ones.
 - Every FK is `ON DELETE RESTRICT`. Use inline `REFERENCES` for simple FKs and
   block `FOREIGN KEY` for composite FKs. Join-table FK columns are `NOT NULL`.
-- Small blobs (imprint logotypes) are `bytea` plus a `logotype_mime` column.
-  Covers go in Supabase Storage, referenced by `cover_image_path`.
+- Images go in Supabase Storage, referenced by an `image_path` column with an
+  `image_mime` column: covers (書影, `doujinshi_covers`) and シリーズ and 出版社
+  marks (結合商標). No `bytea`: marks are spine photos up to 1 MB, which the PWA
+  caches better as plain HTTP resources.
 - Use `text[]` for flat, attribute-less lists. Normalize into a table once items
   need attributes.
 - Publisher relationships are a graph, stored in an edge table (§8).
@@ -178,6 +203,6 @@ download attachments in parallel within the same run.
 
 ## Scale
 
-About 3,000 items, 500 creators, 100 series, 50 publishers, and 30 imprints.
-Everything fits in shared buffers. Index FK columns only, and add more indexes
-only when a real query needs them.
+About 3,000 個別資料, 500 個人, 100 著作, 50 出版社, and 30 シリーズ. Everything
+fits in shared buffers. Index FK columns only, and add more indexes only when a
+real query needs them.

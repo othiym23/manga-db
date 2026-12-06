@@ -17,8 +17,8 @@ run = [
 ]
 
 [tasks.check]
-description = "Check formatting, lint, OpenSpec validity and Python (changes nothing)"
-depends = ["check:md-format", "check:md-lint", "check:specs", "check:py", "check:actions"]
+description = "Check formatting, lint, OpenSpec validity, Python and SQL (changes nothing)"
+depends = ["check:md-format", "check:md-lint", "check:specs", "check:py", "check:sql", "check:actions"]
 
 [tasks."check:md-format"]
 description = "Check that Markdown is formatted (prettier --check)"
@@ -37,6 +37,11 @@ run = "openspec validate --all --strict"
 [tasks."check:py"]
 description = "Lint and format-check Python (ruff)"
 run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
+
+[tasks."check:sql"]
+description = "Lint SQL migrations with sqlfluff (.sqlfluff; Japanese names via scripts/sqlfluff_ja.py)"
+usage = 'arg "[files]" var=#true'
+run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/}"
 
 [tasks."check:actions"]
 description = "Lint GitHub Actions workflows (actionlint)"

@@ -267,7 +267,7 @@ SELECT
     u.label
 FROM purchase_list AS p
 INNER JOIN 体現形 AS t ON p.体現形_id = t.id
-INNER JOIN (
+INNER JOIN (  -- noqa: ST05
     SELECT DISTINCT
         e.巻_id,
         e.統制語_id

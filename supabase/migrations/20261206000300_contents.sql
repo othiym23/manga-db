@@ -208,7 +208,8 @@ parts AS (
         o.著作_id,
         o.language,
         NULL,
-        o.著作_id,
+        -- whole_work: a UNION branch, not a second alias.
+        o.著作_id,  -- noqa: AL08
         NULL
     FROM owned AS o
     WHERE o.chapter_range IS NULL AND o.contents_type_統制語_id IS NULL
@@ -262,7 +263,10 @@ WHERE
         INNER JOIN 個別資料 AS c ON t.id = c.体現形_id
         WHERE t.巻_id = k.id AND c.status IN ('purchased', 'shelved', 'boxed', 'stored')
     )
-    AND NOT EXISTS (SELECT 1 FROM 内容細目 AS e WHERE e.巻_id = k.id);
+    AND NOT EXISTS (
+        SELECT 1 FROM 内容細目 AS e
+        WHERE e.巻_id = k.id
+    );
 
 COMMENT ON VIEW contents_unknown IS
 'Owned 巻 with no contents entries: their contents are unknown, not missing; coverage falls '
@@ -332,7 +336,7 @@ SELECT
             kw.著作_id IS NOT NULL
             AND NOT p.著作_id = ANY(coalesce(c.owned_whole_works, '{}'))
             THEN ARRAY[p.著作_id]
-        ELSE '{}'::integer []
+        ELSE '{}'::integer[]
     END AS missing_whole_works,
     coalesce(
         (

@@ -91,8 +91,8 @@ CREATE TABLE 個人 (
     名前カナ katakana_text NOT NULL,
     -- Romaji is validated in the application: pen names are too varied for a regex.
     namae_romaji text NOT NULL,
-    circle_names text [],
-    pseudonyms text [],
+    circle_names text[],
+    pseudonyms text[],
     mangadex_url text,
     mangaupdates_url text,
     x_url text,
@@ -283,7 +283,7 @@ COMMENT ON COLUMN 書影.is_main IS
 
 CREATE TABLE events (
     event_name text PRIMARY KEY,
-    nicknames text [],
+    nicknames text[],
     notes text,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now()
@@ -708,12 +708,13 @@ FROM (
         coalesce(
             r.結合商標_id,
             CASE
-                WHEN m.体現形_id IS NOT NULL THEN (
-                    SELECT k.id FROM 結合商標 AS k
-                    WHERE k.シリーズ_id = m.シリーズ_id
-                    ORDER BY k.display_order, k.id
-                    LIMIT 1
-                )
+                WHEN m.体現形_id IS NOT NULL
+                    THEN (
+                        SELECT k.id FROM 結合商標 AS k
+                        WHERE k.シリーズ_id = m.シリーズ_id
+                        ORDER BY k.display_order, k.id
+                        LIMIT 1
+                    )
                 ELSE (
                     SELECT k.id FROM 結合商標 AS k
                     WHERE k.出版社_id = t.出版社_id
@@ -792,8 +793,8 @@ RETURNS TABLE (
     出版者 text,
     キャリア種別 キャリア種別,
     成年コミック boolean,
-    個別資料_ids integer [],
-    個別資料_statuses item_status []
+    個別資料_ids integer[],
+    個別資料_statuses item_status[]
 )
 LANGUAGE plpgsql
 STABLE

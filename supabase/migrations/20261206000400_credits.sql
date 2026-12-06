@@ -96,17 +96,17 @@ FOR EACH ROW EXECUTE FUNCTION update_modified_at();
 --
 
 INSERT INTO 関連指示子 (name, level, source) VALUES
-('著者', '著作', 'NCR2018 付録C.2'),
-('美術制作者', '著作', 'NCR2018 付録C.2'),
-('編纂者', '著作', 'NCR2018 付録C.2'),
-('訳者', '表現形', 'NCR2018 付録C.2'),
-('編者', '表現形', 'NCR2018 付録C.2'),
-('挿絵者', '表現形', 'NCR2018 付録C.2'),
-('レタラー', '表現形', 'NCR2018 付録C.2'),
-('装丁者', '体現形', 'NCR2018 付録C.2'),
-('unknown', '著作', 'owner'),
-('unknown', '表現形', 'owner'),
-('unknown', '体現形', 'owner');
+    ('著者', '著作', 'NCR2018 付録C.2'),
+    ('美術制作者', '著作', 'NCR2018 付録C.2'),
+    ('編纂者', '著作', 'NCR2018 付録C.2'),
+    ('訳者', '表現形', 'NCR2018 付録C.2'),
+    ('編者', '表現形', 'NCR2018 付録C.2'),
+    ('挿絵者', '表現形', 'NCR2018 付録C.2'),
+    ('レタラー', '表現形', 'NCR2018 付録C.2'),
+    ('装丁者', '体現形', 'NCR2018 付録C.2'),
+    ('unknown', '著作', 'owner'),
+    ('unknown', '表現形', 'owner'),
+    ('unknown', '体現形', 'owner');
 
 --
 -- Views. All run with the caller's rights (security_invoker).
@@ -144,7 +144,7 @@ FROM (
     FROM 巻 AS k
     INNER JOIN 表現形 AS h ON k.表現形_id = h.id
     INNER JOIN 内容細目 AS e ON k.id = e.巻_id
-    INNER JOIN 関連 AS a ON e.著作_id = a.著作_id
+    INNER JOIN 関連 AS a ON e.著作_id = a.著作_id  -- noqa: ST09
     WHERE e.著作_id <> h.著作_id
     UNION ALL
     -- 3. Its 表現形.

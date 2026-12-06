@@ -45,6 +45,29 @@ def test_lint_failure_names_file_and_rule(tmp_path):
     assert "MD001" in done.stdout + done.stderr
 
 
+def test_sql_lint_reads_japanese_names(tmp_path):
+    # Names sqlfluff's own postgres dialect cannot lex or parse: a non-ASCII
+    # type name, the katakana middle dot, a non-ASCII function name.
+    sql = tmp_path / "names.sql"
+    sql.write_text(
+        "CREATE TYPE 付与_source AS ENUM ('owner');\n\n"
+        "ALTER TABLE 個人\nADD COLUMN 典拠形アクセス・ポイント text NOT NULL;\n\n"
+        "SELECT normalize_体現形_isbn(個人.名前) FROM 個人;\n",
+        encoding="utf-8",
+    )
+    done = mise("run", "check:sql", "--", str(sql))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_sql_lint_failure_names_file_and_rule(tmp_path):
+    sql = tmp_path / "lower.sql"
+    sql.write_text("select 1;\n")
+    done = mise("run", "check:sql", "--", str(sql))
+    assert done.returncode != 0
+    assert "lower.sql" in done.stdout + done.stderr
+    assert "CP01" in done.stdout + done.stderr
+
+
 def test_invalid_spec_fails(tmp_path):
     (tmp_path / "openspec").mkdir()
     shutil.copy(REPO / "openspec/config.yaml", tmp_path / "openspec/config.yaml")

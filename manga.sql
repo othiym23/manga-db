@@ -128,6 +128,28 @@ CREATE TYPE public.language AS ENUM (
 
 
 --
+-- Name: purchase_status; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.purchase_status AS ENUM (
+    'cart',
+    'placed',
+    'shipped',
+    'arrived',
+    'in luggage',
+    'brought home',
+    'shelved'
+);
+
+
+--
+-- Name: TYPE purchase_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.purchase_status IS 'Order fulfilment, kept apart from item_status (collection management): values such as shelved mean different things in each (ADR-001 §20)';
+
+
+--
 -- Name: read_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -136,6 +158,23 @@ CREATE TYPE public.read_status AS ENUM (
     'read in scanlation',
     'read licensed',
     'read in Japanese'
+);
+
+
+--
+-- Name: story_type; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.story_type AS ENUM (
+    'chapter',
+    'oneshot',
+    'afterword',
+    'preface',
+    'introduction',
+    'masthead',
+    'toc',
+    'index',
+    'notes'
 );
 
 
@@ -660,6 +699,70 @@ $$;
 --
 
 COMMENT ON FUNCTION public.duplicate_content("体現形_id" integer) IS 'For a scanned 体現形: each contents entry of its 巻, in position order, and whether OTHER owned 個別資料 in the same language already cover it: copies of this 体現形 itself never count, while copies of another 体現形 of the same 巻 do. A chapter range is owned when wholly inside the owned chapters of its 著作; a whole work when owned whole through any 巻; a unique-content extra when matched by (著作_id, title). Apparatus is never content, so already_owned is NULL for it. A 巻 with no entries returns no rows (spec catalog/contents)';
+
+
+--
+-- Name: 購入; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."購入" (
+    id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    purchase_date timestamp with time zone,
+    store_transaction_id text,
+    order_url text,
+    status public.purchase_status,
+    shipping_method text,
+    notes text,
+    shipping_jpy numeric(10,0),
+    fees_jpy numeric(10,0),
+    total_jpy numeric(10,0),
+    total_usd numeric(10,2),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases';
+
+
+--
+-- Name: COLUMN "購入".store_transaction_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
+
+
+--
+-- Name: COLUMN "購入".order_url; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
+
+
+--
+-- Name: effective_rate(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.effective_rate(public."購入") RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $_$
+    SELECT CASE
+        WHEN $1.total_jpy > 0 AND $1.total_usd > 0
+            THEN ($1.total_usd / $1.total_jpy)::numeric(8, 4)
+    END
+$_$;
+
+
+--
+-- Name: FUNCTION effective_rate(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen, total_usd / total_jpy, to 4 places; NULL unless both totals are positive. Computed, not stored (ADR-006 §6)';
 
 
 --
@@ -1281,6 +1384,69 @@ COMMENT ON VIEW public.content_gaps IS 'Per (著作, language) with any entry in
 
 
 --
+-- Name: devices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.devices (
+    device_name text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT devices_device_name_check CHECK ((btrim(device_name) <> ''::text))
+);
+
+
+--
+-- Name: TABLE devices; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.devices IS 'Where digital copies are kept: a lookup table, because devices change over time (ADR-001 §18)';
+
+
+--
+-- Name: digital_item_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.digital_item_details (
+    "個別資料_id" integer NOT NULL,
+    device_name text NOT NULL,
+    file_path text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE digital_item_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.digital_item_details IS 'Where a digital copy is kept (ADR-001 §18)';
+
+
+--
+-- Name: digital_release_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.digital_release_details (
+    "体現形_id" integer NOT NULL,
+    bookwalker_url text,
+    kindle_url text,
+    kobo_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE digital_release_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.digital_release_details IS 'Store pages of an オンライン資料 体現形 (ADR-001 §3). That the 体現形''s キャリア種別 is オンライン資料 is not enforced';
+
+
+--
 -- Name: discovery_source; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1378,6 +1544,71 @@ CREATE TABLE public.doujinshi (
 --
 
 COMMENT ON COLUMN public.doujinshi."著作_id" IS 'The 著作 this is a fanwork of, if any';
+
+
+--
+-- Name: doujinshi_covers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.doujinshi_covers (
+    id integer NOT NULL,
+    doujinshi_id integer NOT NULL,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    is_main boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT doujinshi_covers_image_mime_check CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
+);
+
+
+--
+-- Name: TABLE doujinshi_covers; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.doujinshi_covers IS 'A doujinshi''s cover images in Storage, as 書影 for 体現形; at most one is the main cover';
+
+
+--
+-- Name: doujinshi_covers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.doujinshi_covers_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: doujinshi_covers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.doujinshi_covers_id_seq OWNED BY public.doujinshi_covers.id;
+
+
+--
+-- Name: doujinshi_creator; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.doujinshi_creator (
+    doujinshi_id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    credited_name text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT doujinshi_creator_credited_name_check CHECK ((btrim(credited_name) <> ''::text))
+);
+
+
+--
+-- Name: COLUMN doujinshi_creator.credited_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.doujinshi_creator.credited_name IS 'The name as credited, such as a circle pen name, when it differs from the 個人''s (ADR-001 §7)';
 
 
 --
@@ -1490,6 +1721,122 @@ CREATE TABLE public.events (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: magazine_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.magazine_details (
+    "著作_id" integer NOT NULL,
+    schedule text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE magazine_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.magazine_details IS 'A row: this 著作 is a magazine, whose issues are 巻 of edition_type magazine. No discriminator column on 著作 (ADR-001 §14, §16). Its audience is a 対象利用者 term (付与)';
+
+
+--
+-- Name: COLUMN magazine_details.schedule; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.magazine_details.schedule IS 'Publication schedule, free text (weekly, monthly, irregular, …)';
+
+
+--
+-- Name: physical_item_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.physical_item_details (
+    "個別資料_id" integer NOT NULL,
+    storage_location text,
+    storage_ordinal integer,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE physical_item_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.physical_item_details IS 'Where a physical copy is shelved or boxed (ADR-001 §18)';
+
+
+--
+-- Name: physical_release_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.physical_release_details (
+    "体現形_id" integer NOT NULL,
+    trim_size text,
+    page_count integer,
+    weight_g integer,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT physical_release_details_page_count_check CHECK ((page_count > 0)),
+    CONSTRAINT physical_release_details_weight_g_check CHECK ((weight_g > 0))
+);
+
+
+--
+-- Name: TABLE physical_release_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.physical_release_details IS 'Physical details of a 冊子 体現形 (ADR-001 §3). That the 体現形''s キャリア種別 is 冊子 is not enforced';
+
+
+--
+-- Name: publisher_relationships; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.publisher_relationships (
+    "出版社_id" integer NOT NULL,
+    "related_出版社_id" integer NOT NULL,
+    relationship text DEFAULT 'is owned by'::text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT publisher_relationships_not_self_check CHECK (("出版社_id" <> "related_出版社_id")),
+    CONSTRAINT publisher_relationships_relationship_check CHECK ((btrim(relationship) <> ''::text))
+);
+
+
+--
+-- Name: TABLE publisher_relationships; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.publisher_relationships IS 'An edge of the publisher graph: joint ventures, mergers, ownership. relationship is free text until the taxonomy is understood (ADR-001 §8)';
+
+
+--
+-- Name: purchase_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_item (
+    "購入_id" integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    price_jpy numeric(10,0),
+    price_usd numeric(10,2),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_item; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
 
 
 --
@@ -1986,6 +2333,204 @@ COMMENT ON COLUMN public.seen_identifier.identifier IS 'As the worker normalizes
 
 
 --
+-- Name: series_scanlations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.series_scanlations (
+    scanlation_url text NOT NULL,
+    "著作_id" integer NOT NULL,
+    title_language public.language NOT NULL,
+    title text NOT NULL,
+    scanlation_language public.language DEFAULT 'en'::public.language NOT NULL,
+    scanlation_team text[],
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT series_scanlations_language_check CHECK (((title_language = scanlation_language) OR ((title_language = 'rj'::public.language) AND (scanlation_language = ANY (ARRAY['en'::public.language, 'ja'::public.language]))))),
+    CONSTRAINT series_scanlations_scanlation_url_check CHECK ((btrim(scanlation_url) <> ''::text))
+);
+
+
+--
+-- Name: TABLE series_scanlations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.series_scanlations IS 'A scanlation of a 著作, under one of its series_titles, which must exist first';
+
+
+--
+-- Name: CONSTRAINT series_scanlations_language_check ON series_scanlations; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT series_scanlations_language_check ON public.series_scanlations IS 'The title''s language matches the scanlation''s, except that a romaji title may name an English or Japanese scanlation (ADR-001 §19)';
+
+
+--
+-- Name: series_titles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.series_titles (
+    "著作_id" integer NOT NULL,
+    title_language public.language DEFAULT 'ja'::public.language NOT NULL,
+    title text NOT NULL,
+    official boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT series_titles_title_check CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: TABLE series_titles; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.series_titles IS 'Variant titles of a 著作 in any language, publishers'' and scanlators'' alike; one language may have several. 表現形.title holds the title of each language''s 表現形';
+
+
+--
+-- Name: COLUMN series_titles.official; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.series_titles.official IS 'A publisher''s title, as opposed to a scanlator''s';
+
+
+--
+-- Name: shipping_methods; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shipping_methods (
+    method_name text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shipping_methods_method_name_check CHECK ((btrim(method_name) <> ''::text))
+);
+
+
+--
+-- Name: TABLE shipping_methods; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shipping_methods IS 'How a 購入 reached the owner';
+
+
+--
+-- Name: stories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stories (
+    id integer NOT NULL,
+    "著作_id" integer NOT NULL,
+    story_type public.story_type NOT NULL,
+    chapter_number numeric,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT stories_chapter_number_check CHECK ((((story_type = 'chapter'::public.story_type) AND (chapter_number IS NOT NULL)) OR ((story_type <> 'chapter'::public.story_type) AND (chapter_number IS NULL))))
+);
+
+
+--
+-- Name: TABLE stories; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.stories IS 'A chapter or other piece of a 著作, for chapter-level detail after the trip. 内容細目 records what each 巻 contains';
+
+
+--
+-- Name: stories_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.stories_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: stories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.stories_id_seq OWNED BY public.stories.id;
+
+
+--
+-- Name: story_creator; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.story_creator (
+    story_id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    level public."関連_level" GENERATED ALWAYS AS ('著作'::public."関連_level") STORED NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE story_creator; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.story_creator IS 'A 個人 credited on a story, under a 著作-level 関連指示子 (which replaces roles)';
+
+
+--
+-- Name: COLUMN story_creator.level; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.story_creator.level IS 'Always 著作: with the composite FK, admits only 著作-level designators. A constant (generated) discriminator, as 内容細目.contents_type_role (ADR-006 §7)';
+
+
+--
+-- Name: story_titles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.story_titles (
+    story_id integer NOT NULL,
+    title_language public.language DEFAULT 'ja'::public.language NOT NULL,
+    title text NOT NULL,
+    official boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT story_titles_title_check CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: COLUMN story_titles.official; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.story_titles.official IS 'A publisher''s title, as opposed to a scanlator''s';
+
+
+--
+-- Name: trim_sizes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trim_sizes (
+    trim_size text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trim_sizes_trim_size_check CHECK ((btrim(trim_size) <> ''::text))
+);
+
+
+--
+-- Name: TABLE trim_sizes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.trim_sizes IS 'Trim sizes of physical 体現形: a lookup table rather than an enum, because sizes are added over time (ADR-001 §17)';
+
+
+--
 -- Name: 個人; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2167,6 +2712,27 @@ CREATE SEQUENCE public.vocabulary_id_seq
 --
 
 ALTER SEQUENCE public.vocabulary_id_seq OWNED BY public.vocabulary.id;
+
+
+--
+-- Name: volume_titles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.volume_titles (
+    "巻_id" integer NOT NULL,
+    title_language public.language NOT NULL,
+    title text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT volume_titles_title_check CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: TABLE volume_titles; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.volume_titles IS 'A 巻''s title in another language, at most one per language';
 
 
 --
@@ -2869,6 +3435,26 @@ ALTER SEQUENCE public."表現形_id_seq" OWNED BY public."表現形".id;
 
 
 --
+-- Name: 購入_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."購入_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 購入_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."購入_id_seq" OWNED BY public."購入".id;
+
+
+--
 -- Name: 関連_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -2972,6 +3558,20 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public.doujinshi ALTER COLUMN id SET DEFAULT nextval('public.doujinshi_id_seq'::regclass);
+
+
+--
+-- Name: doujinshi_covers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_covers ALTER COLUMN id SET DEFAULT nextval('public.doujinshi_covers_id_seq'::regclass);
+
+
+--
+-- Name: stories id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stories ALTER COLUMN id SET DEFAULT nextval('public.stories_id_seq'::regclass);
 
 
 --
@@ -3087,10 +3687,41 @@ ALTER TABLE ONLY public."表現形" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: 購入 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入" ALTER COLUMN id SET DEFAULT nextval('public."購入_id_seq"'::regclass);
+
+
+--
 -- Name: 関連 id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."関連" ALTER COLUMN id SET DEFAULT nextval('public."関連_id_seq"'::regclass);
+
+
+--
+-- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.devices
+    ADD CONSTRAINT devices_pkey PRIMARY KEY (device_name);
+
+
+--
+-- Name: digital_item_details digital_item_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.digital_item_details
+    ADD CONSTRAINT digital_item_details_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: digital_release_details digital_release_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.digital_release_details
+    ADD CONSTRAINT digital_release_details_pkey PRIMARY KEY ("体現形_id");
 
 
 --
@@ -3114,6 +3745,37 @@ COMMENT ON CONSTRAINT discovery_source_natural_key ON public.discovery_source IS
 
 ALTER TABLE ONLY public.discovery_source
     ADD CONSTRAINT discovery_source_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: doujinshi_covers doujinshi_covers_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_covers
+    ADD CONSTRAINT doujinshi_covers_image_path_key UNIQUE (image_path);
+
+
+--
+-- Name: CONSTRAINT doujinshi_covers_image_path_key ON doujinshi_covers; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT doujinshi_covers_image_path_key ON public.doujinshi_covers IS 'Natural key: the Storage object (ADR-006 §2)';
+
+
+--
+-- Name: doujinshi_covers doujinshi_covers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_covers
+    ADD CONSTRAINT doujinshi_covers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: doujinshi_creator doujinshi_creator_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_creator
+    ADD CONSTRAINT doujinshi_creator_pkey PRIMARY KEY (doujinshi_id, "個人_id");
 
 
 --
@@ -3141,6 +3803,46 @@ ALTER TABLE ONLY public.events
 
 
 --
+-- Name: magazine_details magazine_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.magazine_details
+    ADD CONSTRAINT magazine_details_pkey PRIMARY KEY ("著作_id");
+
+
+--
+-- Name: physical_item_details physical_item_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.physical_item_details
+    ADD CONSTRAINT physical_item_details_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: physical_release_details physical_release_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.physical_release_details
+    ADD CONSTRAINT physical_release_details_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: publisher_relationships publisher_relationships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.publisher_relationships
+    ADD CONSTRAINT publisher_relationships_pkey PRIMARY KEY ("出版社_id", "related_出版社_id");
+
+
+--
+-- Name: purchase_item purchase_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_item
+    ADD CONSTRAINT purchase_item_pkey PRIMARY KEY ("購入_id", "個別資料_id");
+
+
+--
 -- Name: section_シリーズ section_シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3165,6 +3867,77 @@ ALTER TABLE ONLY public.seen_identifier
 
 
 --
+-- Name: series_scanlations series_scanlations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.series_scanlations
+    ADD CONSTRAINT series_scanlations_pkey PRIMARY KEY (scanlation_url);
+
+
+--
+-- Name: series_titles series_titles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.series_titles
+    ADD CONSTRAINT series_titles_pkey PRIMARY KEY ("著作_id", title_language, title);
+
+
+--
+-- Name: shipping_methods shipping_methods_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shipping_methods
+    ADD CONSTRAINT shipping_methods_pkey PRIMARY KEY (method_name);
+
+
+--
+-- Name: stories stories_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stories
+    ADD CONSTRAINT stories_natural_key UNIQUE NULLS NOT DISTINCT ("著作_id", story_type, chapter_number);
+
+
+--
+-- Name: CONSTRAINT stories_natural_key ON stories; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT stories_natural_key ON public.stories IS 'Natural key: a chapter by its number; any other piece by its type, so at most one of each type per 著作 until the 掲載 domain gives pieces their own identity. Pending owner review (ADR-006 §2)';
+
+
+--
+-- Name: stories stories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stories
+    ADD CONSTRAINT stories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: story_creator story_creator_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_creator
+    ADD CONSTRAINT story_creator_pkey PRIMARY KEY (story_id, "個人_id", "関連指示子");
+
+
+--
+-- Name: story_titles story_titles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_titles
+    ADD CONSTRAINT story_titles_pkey PRIMARY KEY (story_id, title_language, title);
+
+
+--
+-- Name: trim_sizes trim_sizes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trim_sizes
+    ADD CONSTRAINT trim_sizes_pkey PRIMARY KEY (trim_size);
+
+
+--
 -- Name: vocabulary vocabulary_id_role_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3186,6 +3959,14 @@ ALTER TABLE ONLY public.vocabulary
 
 ALTER TABLE ONLY public.vocabulary
     ADD CONSTRAINT vocabulary_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: volume_titles volume_titles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.volume_titles
+    ADD CONSTRAINT volume_titles_pkey PRIMARY KEY ("巻_id", title_language);
 
 
 --
@@ -3585,6 +4366,29 @@ COMMENT ON CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON pu
 
 
 --
+-- Name: 購入 購入_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入"
+    ADD CONSTRAINT "購入_natural_key" UNIQUE NULLS NOT DISTINCT ("小売店_id", purchase_date, store_transaction_id);
+
+
+--
+-- Name: CONSTRAINT "購入_natural_key" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_natural_key" ON public."購入" IS 'Natural key: the store, the time and the store''s transaction id; at most one undated purchase without a transaction id per store (an open cart). Pending owner review (ADR-006 §2)';
+
+
+--
+-- Name: 購入 購入_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入"
+    ADD CONSTRAINT "購入_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: 関連 関連_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3616,6 +4420,34 @@ ALTER TABLE ONLY public."関連指示子"
 
 
 --
+-- Name: digital_item_details_device_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details USING btree (device_name);
+
+
+--
+-- Name: doujinshi_covers_doujinshi_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX doujinshi_covers_doujinshi_id_idx ON public.doujinshi_covers USING btree (doujinshi_id);
+
+
+--
+-- Name: doujinshi_covers_one_main_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX doujinshi_covers_one_main_idx ON public.doujinshi_covers USING btree (doujinshi_id) WHERE is_main;
+
+
+--
+-- Name: doujinshi_creator_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "doujinshi_creator_個人_id_idx" ON public.doujinshi_creator USING btree ("個人_id");
+
+
+--
 -- Name: doujinshi_event_name_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3630,6 +4462,27 @@ CREATE INDEX "doujinshi_著作_id_idx" ON public.doujinshi USING btree ("著作_
 
 
 --
+-- Name: physical_release_details_trim_size_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX physical_release_details_trim_size_idx ON public.physical_release_details USING btree (trim_size);
+
+
+--
+-- Name: publisher_relationships_related_出版社_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "publisher_relationships_related_出版社_id_idx" ON public.publisher_relationships USING btree ("related_出版社_id");
+
+
+--
+-- Name: purchase_item_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "purchase_item_個別資料_id_idx" ON public.purchase_item USING btree ("個別資料_id");
+
+
+--
 -- Name: section_シリーズ_シリーズ_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3641,6 +4494,27 @@ CREATE INDEX "section_シリーズ_シリーズ_id_idx" ON public."section_シ�
 --
 
 CREATE INDEX "section_統制語_統制語_id_idx" ON public."section_統制語" USING btree ("統制語_id");
+
+
+--
+-- Name: series_scanlations_title_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btree ("著作_id", title_language, title);
+
+
+--
+-- Name: story_creator_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "story_creator_個人_id_idx" ON public.story_creator USING btree ("個人_id");
+
+
+--
+-- Name: story_creator_関連指示子_level_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "story_creator_関連指示子_level_idx" ON public.story_creator USING btree ("関連指示子", level);
 
 
 --
@@ -3777,6 +4651,13 @@ CREATE INDEX "表現形_著作_id_idx" ON public."表現形" USING btree ("著�
 
 
 --
+-- Name: 購入_shipping_method_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "購入_shipping_method_idx" ON public."購入" USING btree (shipping_method);
+
+
+--
 -- Name: 関連_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3889,10 +4770,45 @@ CREATE TRIGGER "section_統制語_check_role" BEFORE INSERT OR UPDATE OF "統制
 
 
 --
+-- Name: devices set_devices_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_devices_modified_at BEFORE UPDATE ON public.devices FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: digital_item_details set_digital_item_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_digital_item_details_modified_at BEFORE UPDATE ON public.digital_item_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: digital_release_details set_digital_release_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_digital_release_details_modified_at BEFORE UPDATE ON public.digital_release_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: discovery_source set_discovery_source_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER set_discovery_source_modified_at BEFORE UPDATE ON public.discovery_source FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: doujinshi_covers set_doujinshi_covers_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_doujinshi_covers_modified_at BEFORE UPDATE ON public.doujinshi_covers FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: doujinshi_creator set_doujinshi_creator_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_doujinshi_creator_modified_at BEFORE UPDATE ON public.doujinshi_creator FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -3917,6 +4833,41 @@ CREATE TRIGGER set_events_modified_at BEFORE UPDATE ON public.events FOR EACH RO
 
 
 --
+-- Name: magazine_details set_magazine_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_magazine_details_modified_at BEFORE UPDATE ON public.magazine_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: physical_item_details set_physical_item_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_physical_item_details_modified_at BEFORE UPDATE ON public.physical_item_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: physical_release_details set_physical_release_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_physical_release_details_modified_at BEFORE UPDATE ON public.physical_release_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: publisher_relationships set_publisher_relationships_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_publisher_relationships_modified_at BEFORE UPDATE ON public.publisher_relationships FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_item set_purchase_item_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_item FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: section_シリーズ set_section_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3938,10 +4889,66 @@ CREATE TRIGGER set_seen_identifier_modified_at BEFORE UPDATE ON public.seen_iden
 
 
 --
+-- Name: series_scanlations set_series_scanlations_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_series_scanlations_modified_at BEFORE UPDATE ON public.series_scanlations FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: series_titles set_series_titles_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_series_titles_modified_at BEFORE UPDATE ON public.series_titles FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shipping_methods set_shipping_methods_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shipping_methods_modified_at BEFORE UPDATE ON public.shipping_methods FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: stories set_stories_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_stories_modified_at BEFORE UPDATE ON public.stories FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: story_creator set_story_creator_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_story_creator_modified_at BEFORE UPDATE ON public.story_creator FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: story_titles set_story_titles_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_story_titles_modified_at BEFORE UPDATE ON public.story_titles FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: trim_sizes set_trim_sizes_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_trim_sizes_modified_at BEFORE UPDATE ON public.trim_sizes FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: vocabulary set_vocabulary_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER set_vocabulary_modified_at BEFORE UPDATE ON public.vocabulary FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: volume_titles set_volume_titles_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_volume_titles_modified_at BEFORE UPDATE ON public.volume_titles FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -4085,6 +5092,13 @@ CREATE TRIGGER "set_表現形_modified_at" BEFORE UPDATE ON public."表現形" F
 
 
 --
+-- Name: 購入 set_購入_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_購入_modified_at" BEFORE UPDATE ON public."購入" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 関連 set_関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4106,11 +5120,59 @@ CREATE TRIGGER "統制語_check_section_role" BEFORE UPDATE OF role ON public."�
 
 
 --
+-- Name: digital_item_details digital_item_details_device_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.digital_item_details
+    ADD CONSTRAINT digital_item_details_device_name_fkey FOREIGN KEY (device_name) REFERENCES public.devices(device_name) ON DELETE RESTRICT;
+
+
+--
+-- Name: digital_item_details digital_item_details_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.digital_item_details
+    ADD CONSTRAINT "digital_item_details_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: digital_release_details digital_release_details_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.digital_release_details
+    ADD CONSTRAINT "digital_release_details_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: discovery_source discovery_source_表現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.discovery_source
     ADD CONSTRAINT "discovery_source_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: doujinshi_covers doujinshi_covers_doujinshi_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_covers
+    ADD CONSTRAINT doujinshi_covers_doujinshi_id_fkey FOREIGN KEY (doujinshi_id) REFERENCES public.doujinshi(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: doujinshi_creator doujinshi_creator_doujinshi_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_creator
+    ADD CONSTRAINT doujinshi_creator_doujinshi_id_fkey FOREIGN KEY (doujinshi_id) REFERENCES public.doujinshi(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: doujinshi_creator doujinshi_creator_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_creator
+    ADD CONSTRAINT "doujinshi_creator_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
 
 
 --
@@ -4135,6 +5197,70 @@ ALTER TABLE ONLY public.doujinshi
 
 ALTER TABLE ONLY public.edition_run
     ADD CONSTRAINT "edition_run_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: magazine_details magazine_details_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.magazine_details
+    ADD CONSTRAINT "magazine_details_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: physical_item_details physical_item_details_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.physical_item_details
+    ADD CONSTRAINT "physical_item_details_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: physical_release_details physical_release_details_trim_size_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.physical_release_details
+    ADD CONSTRAINT physical_release_details_trim_size_fkey FOREIGN KEY (trim_size) REFERENCES public.trim_sizes(trim_size) ON DELETE RESTRICT;
+
+
+--
+-- Name: physical_release_details physical_release_details_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.physical_release_details
+    ADD CONSTRAINT "physical_release_details_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: publisher_relationships publisher_relationships_related_出版社_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.publisher_relationships
+    ADD CONSTRAINT "publisher_relationships_related_出版社_id_fkey" FOREIGN KEY ("related_出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: publisher_relationships publisher_relationships_出版社_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.publisher_relationships
+    ADD CONSTRAINT "publisher_relationships_出版社_id_fkey" FOREIGN KEY ("出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_item purchase_item_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_item
+    ADD CONSTRAINT "purchase_item_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_item purchase_item_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_item
+    ADD CONSTRAINT "purchase_item_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
 
 
 --
@@ -4167,6 +5293,70 @@ ALTER TABLE ONLY public."section_統制語"
 
 ALTER TABLE ONLY public."section_統制語"
     ADD CONSTRAINT "section_統制語_統制語_id_fkey" FOREIGN KEY ("統制語_id") REFERENCES public."統制語"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: series_scanlations series_scanlations_title_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.series_scanlations
+    ADD CONSTRAINT series_scanlations_title_fkey FOREIGN KEY ("著作_id", title_language, title) REFERENCES public.series_titles("著作_id", title_language, title) ON DELETE RESTRICT;
+
+
+--
+-- Name: series_titles series_titles_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.series_titles
+    ADD CONSTRAINT "series_titles_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: stories stories_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stories
+    ADD CONSTRAINT "stories_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: story_creator story_creator_story_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_creator
+    ADD CONSTRAINT story_creator_story_id_fkey FOREIGN KEY (story_id) REFERENCES public.stories(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: story_creator story_creator_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_creator
+    ADD CONSTRAINT "story_creator_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: story_creator story_creator_関連指示子_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_creator
+    ADD CONSTRAINT "story_creator_関連指示子_fkey" FOREIGN KEY ("関連指示子", level) REFERENCES public."関連指示子"(name, level) ON DELETE RESTRICT;
+
+
+--
+-- Name: story_titles story_titles_story_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.story_titles
+    ADD CONSTRAINT story_titles_story_id_fkey FOREIGN KEY (story_id) REFERENCES public.stories(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: volume_titles volume_titles_巻_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.volume_titles
+    ADD CONSTRAINT "volume_titles_巻_id_fkey" FOREIGN KEY ("巻_id") REFERENCES public."巻"(id) ON DELETE RESTRICT;
 
 
 --
@@ -4383,6 +5573,22 @@ ALTER TABLE ONLY public."統制語"
 
 ALTER TABLE ONLY public."表現形"
     ADD CONSTRAINT "表現形_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 購入 購入_shipping_method_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入"
+    ADD CONSTRAINT "購入_shipping_method_fkey" FOREIGN KEY (shipping_method) REFERENCES public.shipping_methods(method_name) ON DELETE RESTRICT;
+
+
+--
+-- Name: 購入 購入_小売店_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入"
+    ADD CONSTRAINT "購入_小売店_id_fkey" FOREIGN KEY ("小売店_id") REFERENCES public."小売店"(id) ON DELETE RESTRICT;
 
 
 --
