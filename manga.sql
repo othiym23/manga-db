@@ -52,6 +52,17 @@ CREATE TYPE public.authority_level AS ENUM (
 
 
 --
+-- Name: discovery_source_kind; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.discovery_source_kind AS ENUM (
+    'publisher_series_page',
+    'ndl_search',
+    'openbd'
+);
+
+
+--
 -- Name: edition_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -213,7 +224,8 @@ COMMENT ON TYPE public."関連_level" IS 'The collection-model level a credit at
 --
 
 CREATE FUNCTION public."assert_体現形_シリーズ_rules"(target integer) RETURNS void
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 DECLARE
     pub integer;
@@ -228,7 +240,9 @@ BEGIN
     -- UPDATE so two side-table writes for one 体現形 also serialize.
     SELECT t.出版社_id INTO pub FROM 体現形 AS t WHERE t.id = target FOR NO KEY UPDATE;
     IF NOT FOUND THEN
-        RETURN;
+        -- Fail closed: a rule that cannot see its 体現形 must not pass.
+        RAISE EXCEPTION 'シリーズ rules: 体現形 % not found', target
+            USING ERRCODE = '23514';
     END IF;
 
     SELECT m.シリーズ_id, s.出版社_id
@@ -280,7 +294,7 @@ $$;
 -- Name: FUNCTION "assert_体現形_シリーズ_rules"(target integer); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public."assert_体現形_シリーズ_rules"(target integer) IS 'Raises 23514 unless 体現形 target meets the side-table rules: its シリーズ belongs to its 出版社; it is not both a member and under review; its recorded mark belongs to its シリーズ or, with no シリーズ, to its 出版社 (ADR-006)';
+COMMENT ON FUNCTION public."assert_体現形_シリーズ_rules"(target integer) IS 'Raises 23514 unless 体現形 target meets the side-table rules: its シリーズ belongs to its 出版社; it is not both a member and under review; its recorded mark belongs to its シリーズ or, with no シリーズ, to its 出版社 (ADR-006). Also raises 23514 when target is not found (fail closed). SECURITY DEFINER, so row-level security cannot hide a row from it';
 
 
 --
@@ -288,7 +302,7 @@ COMMENT ON FUNCTION public."assert_体現形_シリーズ_rules"(target integer)
 --
 
 CREATE FUNCTION public."assign_個別資料_copy_number"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
@@ -418,7 +432,8 @@ COMMENT ON FUNCTION public.chapter_range(public."内容細目") IS '[first, last
 --
 
 CREATE FUNCTION public."check_シリーズ_出版社"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
     PERFORM assert_体現形_シリーズ_rules(m.体現形_id)
@@ -434,11 +449,15 @@ $$;
 --
 
 CREATE FUNCTION public."check_体現形_シリーズ"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
-    PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
-    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id THEN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
+        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
         PERFORM assert_体現形_シリーズ_rules(OLD.体現形_id);
     END IF;
     RETURN NULL;
@@ -451,7 +470,8 @@ $$;
 --
 
 CREATE FUNCTION public."check_体現形_シリーズ_delete"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
     -- Serialize with concurrent rule checks for this 体現形 (see the assert).
@@ -477,10 +497,13 @@ $$;
 --
 
 CREATE FUNCTION public."check_体現形_シリーズ_review"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
-    PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
+    END IF;
     RETURN NULL;
 END;
 $$;
@@ -491,10 +514,13 @@ $$;
 --
 
 CREATE FUNCTION public."check_体現形_出版社"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
-    PERFORM assert_体現形_シリーズ_rules(NEW.id);
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.id) THEN
+        PERFORM assert_体現形_シリーズ_rules(NEW.id);
+    END IF;
     RETURN NULL;
 END;
 $$;
@@ -505,11 +531,15 @@ $$;
 --
 
 CREATE FUNCTION public."check_体現形_結合商標"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
-    PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
-    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id THEN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
+        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
         PERFORM assert_体現形_シリーズ_rules(OLD.体現形_id);
     END IF;
     RETURN NULL;
@@ -522,7 +552,8 @@ $$;
 --
 
 CREATE FUNCTION public."check_結合商標_owner"() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
     PERFORM assert_体現形_シリーズ_rules(r.体現形_id)
@@ -1250,6 +1281,80 @@ COMMENT ON VIEW public.content_gaps IS 'Per (著作, language) with any entry in
 
 
 --
+-- Name: discovery_source; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discovery_source (
+    id integer NOT NULL,
+    "表現形_id" integer NOT NULL,
+    kind public.discovery_source_kind NOT NULL,
+    locator text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    needs_jp_egress boolean DEFAULT false NOT NULL,
+    last_checked_at timestamp with time zone,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discovery_source_locator_check CHECK ((btrim(locator) <> ''::text))
+);
+
+
+--
+-- Name: TABLE discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discovery_source IS 'A place discovery checks for new 巻 of one 表現形: a publisher series page, an NDL Search query, an openBD lookup (spec catalog/discovery-bookkeeping)';
+
+
+--
+-- Name: COLUMN discovery_source.locator; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_source.locator IS 'URL or query, as the worker for this kind reads it';
+
+
+--
+-- Name: COLUMN discovery_source.enabled; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_source.enabled IS 'Routine discovery skips a disabled source. Defaults to true, unlike the false default for other booleans: a source is added to be checked';
+
+
+--
+-- Name: COLUMN discovery_source.needs_jp_egress; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_source.needs_jp_egress IS 'Requests must leave through the Japanese exit (gluetun), because the site blocks non-JP addresses (ADR-003 §4)';
+
+
+--
+-- Name: COLUMN discovery_source.last_checked_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_source.last_checked_at IS 'When discovery last read this source; NULL until the first check';
+
+
+--
+-- Name: discovery_source_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.discovery_source_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: discovery_source_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.discovery_source_id_seq OWNED BY public.discovery_source.id;
+
+
+--
 -- Name: doujinshi; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1293,6 +1398,57 @@ CREATE SEQUENCE public.doujinshi_id_seq
 --
 
 ALTER SEQUENCE public.doujinshi_id_seq OWNED BY public.doujinshi.id;
+
+
+--
+-- Name: 著作; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    "ヨミ" public.katakana_text,
+    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
+    mangaupdates_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: due_discovery_source; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.due_discovery_source WITH (security_invoker='true') AS
+ SELECT s.id,
+    s."表現形_id",
+    e."著作_id",
+    s.kind,
+    s.locator,
+    s.needs_jp_egress,
+    s.last_checked_at
+   FROM ((public.discovery_source s
+     JOIN public."表現形" e ON ((s."表現形_id" = e.id)))
+     JOIN public."著作" w ON ((e."著作_id" = w.id)))
+  WHERE (s.enabled AND (w."連載状況" <> ALL (ARRAY['完結'::public."連載状況", '打ち切り'::public."連載状況"])))
+  ORDER BY s.last_checked_at NULLS FIRST, s.id;
+
+
+--
+-- Name: VIEW due_discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.due_discovery_source IS 'Routine discovery''s source list: enabled sources of 表現形 whose 著作 is not 完結 or 打ち切り, least recently checked first (spec catalog/discovery-bookkeeping)';
 
 
 --
@@ -1408,31 +1564,6 @@ CREATE TABLE public."出版社" (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
-
---
--- Name: 著作; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."著作" (
-    id integer NOT NULL,
-    title text NOT NULL,
-    "ヨミ" public.katakana_text,
-    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
-    mangaupdates_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
 
 
 --
@@ -1821,6 +1952,34 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public.section_purchase_list IS 'Wanted copies (purchase_list) per 小売店 section, one row per section and copy: matched by an effective classification term of the copy''s 巻, or through the wanted copy''s own 体現形''s シリーズ (another edition of the 著作 in that シリーズ does not count: shops shelve by edition) (spec catalog/store-layout)';
+
+
+--
+-- Name: seen_identifier; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.seen_identifier (
+    source_kind public.discovery_source_kind NOT NULL,
+    identifier text NOT NULL,
+    first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT seen_identifier_identifier_check CHECK ((btrim(identifier) <> ''::text))
+);
+
+
+--
+-- Name: TABLE seen_identifier; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.seen_identifier IS 'An external identifier (ISBN or publisher product code) a source kind has already returned, so discovery adds only new volumes. Per kind, so openBD and NDL can each record one ISBN. Record with INSERT … ON CONFLICT DO NOTHING';
+
+
+--
+-- Name: COLUMN seen_identifier.identifier; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.seen_identifier.identifier IS 'As the worker normalizes it: an ISBN as 13 digits, a product code as the source prints it';
 
 
 --
@@ -2799,6 +2958,13 @@ COMMENT ON VIEW public."電子単行本" IS '体現形 whose キャリア種別 
 
 
 --
+-- Name: discovery_source id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('public.discovery_source_id_seq'::regclass);
+
+
+--
 -- Name: doujinshi id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2925,6 +3091,29 @@ ALTER TABLE ONLY public."関連" ALTER COLUMN id SET DEFAULT nextval('public."�
 
 
 --
+-- Name: discovery_source discovery_source_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discovery_source
+    ADD CONSTRAINT discovery_source_natural_key UNIQUE ("表現形_id", kind, locator);
+
+
+--
+-- Name: CONSTRAINT discovery_source_natural_key ON discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT discovery_source_natural_key ON public.discovery_source IS 'Natural key: a kind and locator at most once per 表現形 (ADR-006 §2)';
+
+
+--
+-- Name: discovery_source discovery_source_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discovery_source
+    ADD CONSTRAINT discovery_source_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: doujinshi doujinshi_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2962,6 +3151,14 @@ ALTER TABLE ONLY public."section_シリーズ"
 
 ALTER TABLE ONLY public."section_統制語"
     ADD CONSTRAINT "section_統制語_pkey" PRIMARY KEY (section_id, "統制語_id");
+
+
+--
+-- Name: seen_identifier seen_identifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seen_identifier
+    ADD CONSTRAINT seen_identifier_pkey PRIMARY KEY (source_kind, identifier);
 
 
 --
@@ -3689,6 +3886,13 @@ CREATE TRIGGER "section_統制語_check_role" BEFORE INSERT OR UPDATE OF "統制
 
 
 --
+-- Name: discovery_source set_discovery_source_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discovery_source_modified_at BEFORE UPDATE ON public.discovery_source FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: doujinshi set_doujinshi_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3721,6 +3925,13 @@ CREATE TRIGGER "set_section_シリーズ_modified_at" BEFORE UPDATE ON public."s
 --
 
 CREATE TRIGGER "set_section_統制語_modified_at" BEFORE UPDATE ON public."section_統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: seen_identifier set_seen_identifier_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_seen_identifier_modified_at BEFORE UPDATE ON public.seen_identifier FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -3889,6 +4100,14 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 --
 
 CREATE TRIGGER "統制語_check_section_role" BEFORE UPDATE OF role ON public."統制語" FOR EACH ROW EXECUTE FUNCTION public."統制語_check_section_role"();
+
+
+--
+-- Name: discovery_source discovery_source_表現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discovery_source
+    ADD CONSTRAINT "discovery_source_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
 
 
 --
@@ -4202,6 +4421,40 @@ ALTER TABLE ONLY public."関連"
 ALTER TABLE ONLY public."関連"
     ADD CONSTRAINT "関連_関連指示子_fkey" FOREIGN KEY ("関連指示子", level) REFERENCES public."関連指示子"(name, level) ON DELETE RESTRICT;
 
+
+--
+-- Name: 個別資料 discovery_inserts_pending; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY discovery_inserts_pending ON public."個別資料" FOR INSERT TO discovery_worker WITH CHECK ((status = 'pending'::public.item_status));
+
+
+--
+-- Name: POLICY discovery_inserts_pending ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY discovery_inserts_pending ON public."個別資料" IS 'Discovery cannot want on the owner''s behalf: its copies enter as pending (ADR-003 §8)';
+
+
+--
+-- Name: 個別資料 owner_full_access; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_full_access ON public."個別資料" TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: POLICY owner_full_access ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_full_access ON public."個別資料" IS 'Minimal: keeps the owner''s app (authenticated) as it was before row-level security. The deployment change owns the app''s policies';
+
+
+--
+-- Name: 個別資料; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public."個別資料" ENABLE ROW LEVEL SECURITY;
 
 --
 -- PostgreSQL database dump complete
