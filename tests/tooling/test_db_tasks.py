@@ -366,7 +366,13 @@ def test_naming_check_lists_every_kind(tmp_path):
         "CREATE FUNCTION things_fn() RETURNS TABLE (y_シリーズ integer)\n"
         "LANGUAGE sql AS 'SELECT 1';\n"
         "CREATE TYPE things_kind AS ENUM ('z_シリーズ');\n"
-        "CREATE DOMAIN d_シリーズ AS integer;\n",
+        "CREATE DOMAIN d_シリーズ AS integer;\n"
+        "CREATE FUNCTION things_arg(x_シリーズ integer) RETURNS integer\n"
+        "LANGUAGE sql AS 'SELECT 1';\n"
+        "CREATE FUNCTION things_mixed(a_シリーズ integer, OUT b_シリーズ integer)\n"
+        "LANGUAGE sql AS 'SELECT 1';\n"
+        "CREATE FUNCTION things_unnamed(integer) RETURNS integer\n"
+        "LANGUAGE sql AS 'SELECT 1';\n",
         PASSING,
     )
     glossary = tmp_path / "glossary.md"
@@ -381,8 +387,14 @@ def test_naming_check_lists_every_kind(tmp_path):
         "naming: function column things_fn.y_シリーズ: mixes English and Japanese",
         "naming: enum value things_kind.z_シリーズ: mixes English and Japanese",
         "naming: domain d_シリーズ: mixes English and Japanese",
+        "naming: function argument things_arg.x_シリーズ: mixes English and Japanese",
+        "naming: function argument things_mixed.a_シリーズ: mixes English and Japanese",
+        "naming: function column things_mixed.b_シリーズ: mixes English and Japanese",
     ]:
         assert line in out(done), out(done)
+    # Review Focus 1 and 3: each argument once, unnamed arguments skipped.
+    assert out(done).count("things_mixed.b_シリーズ") == 1, out(done)
+    assert "things_unnamed" not in out(done), out(done)
 
 
 def test_naming_check_passes_compliant_schema(tmp_path):

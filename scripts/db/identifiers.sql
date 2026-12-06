@@ -43,14 +43,18 @@ WHERE
     AND p.oid NOT IN (SELECT objid FROM not_extension)
 UNION ALL
 SELECT
-    'function column',
+    -- proargmodes is NULL when every argument is an input (i); v is too.
+    CASE
+        WHEN coalesce(u.argmode, 'i') IN ('i', 'v') THEN 'function argument'
+        ELSE 'function column'
+    END,
     p.proname || '.' || u.argname
 FROM pg_proc AS p
 CROSS JOIN ours
 CROSS JOIN LATERAL unnest(p.proargnames, p.proargmodes) AS u (argname, argmode)
 WHERE
     p.pronamespace = ours.ns
-    AND u.argmode IN ('o', 't', 'b')
+    AND u.argname <> ''
     AND p.oid NOT IN (SELECT objid FROM not_extension)
 UNION ALL
 SELECT

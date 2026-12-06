@@ -1,10 +1,10 @@
 """Check schema identifiers against the ADR-008 naming rule.
 
 Reads `kind<TAB>name` lines on stdin (scripts/db/test.sh lists the catalog:
-tables, views, their columns as `table.column`, functions, their result columns
-as `function.column`, types, domains, and enum values as `type.value`) and the
-glossary given by --glossary. Prints one `naming:` line per problem and exits 1
-when there is any:
+tables, views, their columns as `table.column`, functions, their input
+arguments and result columns as `function.name`, types, domains, and enum values
+as `type.value`) and the glossary given by --glossary. Prints one `naming:` line per problem and exits 1
+when there is any, or when stdin lists no identifiers at all:
 
 - a name whose words are partly English and partly Japanese (rule 5);
 - a Japanese word with no sourced glossary row (rule 6).
@@ -82,6 +82,9 @@ def main(argv: list[str]) -> int:
         if "\t" in line:
             kind, name = line.split("\t", 1)
             identifiers.append((kind, name))
+    if not identifiers:
+        print("naming: the catalog listed no identifiers")
+        return 1
     lines = problems(identifiers, sourced_terms(args.glossary.read_text()))
     for line in lines:
         print(line)
