@@ -142,6 +142,8 @@ name some of these tables). Domain docs: `docs/domain/glossary.md`,
 - pgTAP tests across `supabase/tests/`, including `000_harness`'s exemption
   lists (they name `section_統制語`, `doujinshi` and `stories`), and the pytest
   fixtures that name schema objects.
+- `scripts/migrate-publishers.py`, the one loader that names a renamed column
+  (`related_出版社_id` → `関連先_出版社_id`).
 - `scripts/sqlfluff_ja.py` (#32); the new naming check and its tests.
 - `docs/domain/glossary.md` (rows record whether a source is a standard or
   usage), `docs/adrs/` (ADR-008 new; ADR-004 and the index at archive),
