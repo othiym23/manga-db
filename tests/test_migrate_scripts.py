@@ -119,7 +119,7 @@ def test_publisher_sql_targets_new_names(publishers):
     rel = publishers.INSERT_RELATIONSHIP_SQL
     assert "publisher_relationships" in rel
     assert "出版社_id" in rel
-    assert "related_出版社_id" in rel
+    assert "関連先_出版社_id" in rel
     assert "related_publisher_id" not in rel
 
 

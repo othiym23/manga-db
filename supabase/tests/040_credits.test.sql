@@ -43,7 +43,7 @@ AS $$ SELECT id FROM 表現形 WHERE 著作_id = work AND language = lang $$;
 -- Shared fixtures
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (400, '一迅社', 'Ichijinsha');
 
-INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント) VALUES
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES
 (401, '作家一', 'サッカイチ', 'Sakka Ichi', '作家一'),
 (402, '翻訳者', 'ホンヤクシャ', 'Hon''yakusha', '翻訳者'),
 (430, '編集者', 'ヘンシュウシャ', 'Henshuusha', '編集者'),
@@ -51,7 +51,7 @@ INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典�
 (450, '本名作家', 'ホンミョウサッカ', 'Honmyou Sakka', '本名作家'),
 (460, '不明作家', 'フメイサッカ', 'Fumei Sakka', '不明作家');
 
-INSERT INTO 個人 (id, 優先名称, 優先名称の読み, namae_romaji, 典拠形アクセス・ポイント)
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント)
 SELECT 410 + n, '絵師' || n, 'エシ', 'Eshi ' || n, '絵師' || n FROM generate_series(1, 12) AS n;
 
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
@@ -68,20 +68,20 @@ INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント)
 SELECT 4100 + n, 'アンソロジー寄稿' || n, 'アンソロジー寄稿' || n FROM generate_series(1, 12) AS n;
 
-SELECT pg_temp.vol(4001, 'ja', 'tankoubon', '1');
-SELECT pg_temp.vol(4002, 'ja', 'tankoubon', '1');
-SELECT pg_temp.vol(4002, 'en', 'tankoubon', '1');
-SELECT pg_temp.vol(4100, 'ja', 'anthology', '1');
-SELECT pg_temp.vol(4200, 'ja', 'anthology', '1');
+SELECT pg_temp.vol(4001, 'ja', '単行本', '1');
+SELECT pg_temp.vol(4002, 'ja', '単行本', '1');
+SELECT pg_temp.vol(4002, 'en', '単行本', '1');
+SELECT pg_temp.vol(4100, 'ja', 'アンソロジー', '1');
+SELECT pg_temp.vol(4200, 'ja', 'アンソロジー', '1');
 
 -- The anthology 巻: twelve contributions, then 寄稿作 (4301) as the thirteenth.
 INSERT INTO 内容細目 (巻_id, position, 著作_id)
-SELECT pg_temp.vol(4100, 'ja', 'anthology', '1'), n, 4100 + n FROM generate_series(1, 12) AS n;
+SELECT pg_temp.vol(4100, 'ja', 'アンソロジー', '1'), n, 4100 + n FROM generate_series(1, 12) AS n;
 INSERT INTO 内容細目 (巻_id, position, 著作_id) VALUES
-(pg_temp.vol(4100, 'ja', 'anthology', '1'), 13, 4301),
-(pg_temp.vol(4200, 'ja', 'anthology', '1'), 1, 4301),
-(pg_temp.vol(4200, 'ja', 'anthology', '1'), 2, 4302),
-(pg_temp.vol(4200, 'ja', 'anthology', '1'), 3, 4400);
+(pg_temp.vol(4100, 'ja', 'アンソロジー', '1'), 13, 4301),
+(pg_temp.vol(4200, 'ja', 'アンソロジー', '1'), 1, 4301),
+(pg_temp.vol(4200, 'ja', 'アンソロジー', '1'), 2, 4302),
+(pg_temp.vol(4200, 'ja', 'アンソロジー', '1'), 3, 4400);
 
 --
 -- Structure and seed
@@ -157,7 +157,7 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$
         INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id)
-        SELECT 401, '著者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4001, 'ja', 'tankoubon', '1')
+        SELECT 401, '著者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4001, 'ja', '単行本', '1')
     $$,
     '23503',
     'insert or update on table "関連" violates foreign key constraint "関連_関連指示子_fkey"',
@@ -221,14 +221,14 @@ SELECT throws_ok(
 SELECT lives_ok(
     $$
         INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id)
-        SELECT 402, '装丁者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4002, 'en', 'tankoubon', '1')
+        SELECT 402, '装丁者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4002, 'en', '単行本', '1')
     $$,
     'Person and role are separate: a 体現形 credit is accepted'
 );
 SELECT throws_ok(
     $$
         INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id)
-        SELECT 402, '装丁者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4002, 'en', 'tankoubon', '1')
+        SELECT 402, '装丁者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4002, 'en', '単行本', '1')
     $$,
     '23505',
     NULL,
@@ -249,7 +249,7 @@ SELECT hasnt_column('関連', '巻_id', 'No direct volume credit: 関連 has no 
 SELECT throws_ok(
     format(
         $$ INSERT INTO 関連 (個人_id, 関連指示子, 巻_id) VALUES (401, '著者', %s) $$,
-        pg_temp.vol(4001, 'ja', 'tankoubon', '1')
+        pg_temp.vol(4001, 'ja', '単行本', '1')
     ),
     '42703',
     NULL,
@@ -292,7 +292,7 @@ SELECT bag_eq(
             SELECT 個人_id, 関連指示子, came_from, 著作_id FROM 巻_関連
             WHERE 巻_id = %s AND 個人_id IN (430, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422)
         $$,
-        pg_temp.vol(4100, 'ja', 'anthology', '1')
+        pg_temp.vol(4100, 'ja', 'アンソロジー', '1')
     ),
     $$
         SELECT 430 AS 個人_id, '編者' AS 関連指示子, '表現形' AS came_from, 4100 AS 著作_id
@@ -304,7 +304,7 @@ SELECT bag_eq(
 SELECT bag_eq(
     format(
         $$ SELECT 個人_id, 関連指示子, came_from FROM 巻_関連 WHERE 巻_id = %s $$,
-        pg_temp.vol(4001, 'ja', 'tankoubon', '1')
+        pg_temp.vol(4001, 'ja', '単行本', '1')
     ),
     $$ VALUES (401, '著者', '著作'), (401, '美術制作者', '著作') $$,
     'Derived volume credits: a 巻''s own 著作 credits come from 著作, once each'
@@ -312,7 +312,7 @@ SELECT bag_eq(
 SELECT set_eq(
     format(
         $$ SELECT 個人_id, 関連指示子, came_from, 著作_id FROM 巻_関連 WHERE 巻_id = %s $$,
-        pg_temp.vol(4002, 'en', 'tankoubon', '1')
+        pg_temp.vol(4002, 'en', '単行本', '1')
     ),
     $$ VALUES (401, '訳者', '表現形', 4002), (402, '装丁者', '体現形', 4002) $$,
     'Derived volume credits: 表現形 and 体現形 credits come from their level'
@@ -325,21 +325,21 @@ SELECT set_eq(
 INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (440, '美術制作者', 4301);
 
 SELECT set_eq(
-    $$ SELECT 著作_id, 巻_id, via FROM 個人_works WHERE 個人_id = 440 $$,
+    $$ SELECT 著作_id, 巻_id, via FROM 個人_巻 WHERE 個人_id = 440 $$,
     format(
         $$ VALUES (4301, %s, '内容細目'), (4301, %s, '内容細目') $$,
-        pg_temp.vol(4100, 'ja', 'anthology', '1'),
-        pg_temp.vol(4200, 'ja', 'anthology', '1')
+        pg_temp.vol(4100, 'ja', 'アンソロジー', '1'),
+        pg_temp.vol(4200, 'ja', 'アンソロジー', '1')
     ),
     'Contributor''s anthology appearances: that contribution and both 巻, and no other contributions'
 );
 SELECT set_eq(
-    $$ SELECT 著作_id, 巻_id, via FROM 個人_works WHERE 個人_id = 401 $$,
+    $$ SELECT 著作_id, 巻_id, via FROM 個人_巻 WHERE 個人_id = 401 $$,
     format(
         $$ VALUES (4001, %s, 'direct'), (4100, %s, 'direct'), (4002, %s, 'direct') $$,
-        pg_temp.vol(4001, 'ja', 'tankoubon', '1'),
-        pg_temp.vol(4100, 'ja', 'anthology', '1'),
-        pg_temp.vol(4002, 'en', 'tankoubon', '1')
+        pg_temp.vol(4001, 'ja', '単行本', '1'),
+        pg_temp.vol(4100, 'ja', 'アンソロジー', '1'),
+        pg_temp.vol(4002, 'en', '単行本', '1')
     ),
     'Works by a creator: 表現形 credits list that 表現形''s 巻 only'
 );
@@ -351,7 +351,7 @@ SELECT set_eq(
 INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (460, 'unknown', 4500);
 
 SELECT set_eq(
-    $$ SELECT 個人_id, 優先名称, 著作_id, title FROM unknown_関連 $$,
+    $$ SELECT 個人_id, 優先名称, 著作_id, title FROM 関連_不明 $$,
     $$ VALUES (460, '不明作家', 4500, '役割不明') $$,
     'Review queue: unknown credits are listed with their 著作 and 個人'
 );
@@ -360,7 +360,7 @@ SELECT lives_ok(
     'Review queue: an unknown credit can be given its role'
 );
 SELECT is_empty(
-    $$ SELECT 1 FROM unknown_関連 $$,
+    $$ SELECT 1 FROM 関連_不明 $$,
     'Review queue: a credit leaves the queue once its role is known'
 );
 

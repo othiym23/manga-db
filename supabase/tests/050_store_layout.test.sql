@@ -23,11 +23,11 @@ BEGIN
         INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
         SELECT work, 'ja', true, w.典拠形アクセス・ポイント || '. ja' FROM 著作 AS w WHERE w.id = work
         RETURNING id INTO e;
-        INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, 'tankoubon');
+        INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, '単行本');
     END IF;
-    SELECT id INTO v FROM 巻 WHERE 表現形_id = e AND edition_type = 'tankoubon' AND 巻次 = vol;
+    SELECT id INTO v FROM 巻 WHERE 表現形_id = e AND edition_type = '単行本' AND 巻次 = vol;
     IF v IS NULL THEN
-        INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, 'tankoubon', vol) RETURNING id INTO v;
+        INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, '単行本', vol) RETURNING id INTO v;
     END IF;
     INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示) VALUES (v, '冊子', pub, '通常版') RETURNING id INTO t;
     IF series IS NOT NULL THEN
@@ -83,12 +83,12 @@ INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
 -- 944: 百合 on the 著作, excluded on 巻 2.
 -- 945: in ジャンプコミックス and 百合: matches by term and by シリーズ.
 INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES
-(930, 940, 'owner'),
-(931, 941, 'owner'),
-(930, 942, 'owner'),
-(930, 943, 'owner'),
-(930, 944, 'owner'),
-(930, 945, 'owner');
+(930, 940, '所有者'),
+(931, 941, '所有者'),
+(930, 942, '所有者'),
+(930, 943, '所有者'),
+(930, 944, '所有者'),
+(930, 945, '所有者');
 
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (3000, pg_temp.book(940, '1', 900, 910), 'want'),
@@ -101,7 +101,7 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (3007, pg_temp.book(945, '1', 901, 911), 'want');
 
 INSERT INTO 付与 (統制語_id, 巻_id, source, excluded)
-SELECT 930, k.id, 'owner', true
+SELECT 930, k.id, '所有者', true
 FROM 巻 AS k
 INNER JOIN 表現形 AS h ON k.表現形_id = h.id
 WHERE h.著作_id = 944 AND k.巻次 = '2';
@@ -139,46 +139,46 @@ SELECT is(
 
 -- Store sections
 
-INSERT INTO 小売店_section (id, 小売店_id, floor_label, name, display_order) VALUES
+INSERT INTO 小売店_売場 (id, 小売店_id, floor_label, name, display_order) VALUES
 (960, 950, '8F', '百合', 1),
 (961, 950, '7F', '少年コミック', 2),
 (962, 950, '7F', '百合・GL', 3),
 (963, 950, '6F', 'ジャンプ', 4);
 
 SELECT throws_ok(
-    $$ INSERT INTO 小売店_section (小売店_id, floor_label, name, display_order) VALUES (950, '8F', '百合', 9) $$,
+    $$ INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) VALUES (950, '8F', '百合', 9) $$,
     '23505',
     NULL,
     'Duplicate section rejected: same floor label and name in the same 小売店'
 );
 
 SELECT lives_ok(
-    $$ INSERT INTO 小売店_section (小売店_id, floor_label, name, display_order) VALUES (951, '8F', '百合', 1) $$,
+    $$ INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) VALUES (951, '8F', '百合', 1) $$,
     'The same floor label and name in another 小売店 is accepted'
 );
 
 SELECT lives_ok(
-    $$ INSERT INTO 小売店_section (小売店_id, floor_label, name, display_order) VALUES (950, '7F', '百合', 5) $$,
+    $$ INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) VALUES (950, '7F', '百合', 5) $$,
     'The same name on another floor of the same 小売店 is accepted'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 小売店_section (小売店_id, floor_label, name, display_order) VALUES (950, '5F', '画集', 1) $$,
+    $$ INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) VALUES (950, '5F', '画集', 1) $$,
     '23505',
     NULL,
     'Two sections of one 小売店 cannot share a display order'
 );
 
-SET CONSTRAINTS 小売店_section_display_order_key DEFERRED;
-UPDATE 小売店_section SET display_order = 4 WHERE id = 961;
-UPDATE 小売店_section SET display_order = 2 WHERE id = 963;
+SET CONSTRAINTS 小売店_売場_display_order_key DEFERRED;
+UPDATE 小売店_売場 SET display_order = 4 WHERE id = 961;
+UPDATE 小売店_売場 SET display_order = 2 WHERE id = 963;
 SELECT lives_ok(
-    $$ SET CONSTRAINTS 小売店_section_display_order_key IMMEDIATE $$,
+    $$ SET CONSTRAINTS 小売店_売場_display_order_key IMMEDIATE $$,
     'Two sections swap display order in one transaction'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 小売店_section (小売店_id, floor_label, name, display_order) VALUES (950, ' ', '空', 10) $$,
+    $$ INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) VALUES (950, ' ', '空', 10) $$,
     '23514',
     NULL,
     'A blank floor label is rejected'
@@ -193,28 +193,28 @@ SELECT throws_ok(
 
 -- Where series and terms are found
 
-INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES
+INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES
 (960, 930, '著作の形式'),
 (961, 931, '対象利用者');
-INSERT INTO section_シリーズ (section_id, シリーズ_id) VALUES (963, 911);
+INSERT INTO 売場_シリーズ (売場_id, シリーズ_id) VALUES (963, 911);
 
 SELECT throws_ok(
     $$
-        INSERT INTO section_統制語 (section_id, 統制語_id, role)
-        SELECT 962, id, role FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
+        INSERT INTO 売場_統制語 (売場_id, 統制語_id, role)
+        SELECT 962, id, role FROM 統制語 WHERE role = '内容細目_種別' AND label = 'unclassified'
     $$,
     '23514',
-    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
+    'new row for relation "売場_統制語" violates check constraint "売場_統制語_role_check"',
     'A contents type term cannot be found in a section'
 );
 
 SELECT throws_ok(
     $$
-        INSERT INTO section_統制語 (section_id, 統制語_id, role)
-        SELECT 962, id, '著作の形式' FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
+        INSERT INTO 売場_統制語 (売場_id, 統制語_id, role)
+        SELECT 962, id, '著作の形式' FROM 統制語 WHERE role = '内容細目_種別' AND label = 'unclassified'
     $$,
     '23503',
-    'insert or update on table "section_統制語" violates foreign key constraint "section_統制語_統制語_id_role_fkey"',
+    'insert or update on table "売場_統制語" violates foreign key constraint "売場_統制語_統制語_id_role_fkey"',
     'A contents type term given another role is rejected by the composite FK'
 );
 
@@ -257,7 +257,7 @@ SELECT is(
 
 -- 少年 is also found in the 6F section, so 3002 (少年, in ジャンプコミックス) matches
 -- it by term and by シリーズ.
-INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES (963, 931, '対象利用者');
+INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES (963, 931, '対象利用者');
 SELECT is(
     (SELECT count(*) FROM section_purchase_list WHERE section_id = 963 AND 個別資料_id = 3002),
     1::bigint,
@@ -306,20 +306,20 @@ SELECT ok(
 
 SELECT throws_ok(
     $$
-        UPDATE section_統制語 SET 統制語_id = (
-            SELECT id FROM 統制語 WHERE role = 'contents_type' AND label = 'unclassified'
+        UPDATE 売場_統制語 SET 統制語_id = (
+            SELECT id FROM 統制語 WHERE role = '内容細目_種別' AND label = 'unclassified'
         )
-        WHERE section_id = 961 AND 統制語_id = 931
+        WHERE 売場_id = 961 AND 統制語_id = 931
     $$,
     '23503',
-    'insert or update on table "section_統制語" violates foreign key constraint "section_統制語_統制語_id_role_fkey"',
+    'insert or update on table "売場_統制語" violates foreign key constraint "売場_統制語_統制語_id_role_fkey"',
     'A section''s term cannot be repointed to a contents type term'
 );
 
 -- Layout is editable data
 
-DELETE FROM section_統制語 WHERE section_id = 960 AND 統制語_id = 930;
-INSERT INTO section_統制語 (section_id, 統制語_id, role) VALUES (962, 930, '著作の形式');
+DELETE FROM 売場_統制語 WHERE 売場_id = 960 AND 統制語_id = 930;
+INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES (962, 930, '著作の形式');
 
 SELECT is(
     pg_temp.shelf(962),
@@ -334,27 +334,27 @@ SELECT is(
 );
 
 -- A term found in a section cannot later become a contents type: the role
--- change cascades into section_統制語, where the CHECK rejects it.
+-- change cascades into 売場_統制語, where the CHECK rejects it.
 INSERT INTO vocabulary (id, name, maintainer, authority_level, role) VALUES
-(922, 'Contents (test)', 'owner', 'personal', 'contents_type');
+(922, 'Contents (test)', 'owner', 'personal', '内容細目_種別');
 
 SELECT throws_ok(
-    $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 930 $$,
+    $$ UPDATE 統制語 SET vocabulary_id = 922, role = '内容細目_種別' WHERE id = 930 $$,
     '23514',
-    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
+    'new row for relation "売場_統制語" violates check constraint "売場_統制語_role_check"',
     'A term found in a section cannot be moved into a contents type vocabulary'
 );
 
 SELECT lives_ok(
-    $$ UPDATE 統制語 SET vocabulary_id = 922, role = 'contents_type' WHERE id = 932 $$,
+    $$ UPDATE 統制語 SET vocabulary_id = 922, role = '内容細目_種別' WHERE id = 932 $$,
     'A term found in no section can be moved into a contents type vocabulary'
 );
 
--- A vocabulary's role change cascades through 統制語 into section_統制語.
+-- A vocabulary's role change cascades through 統制語 into 売場_統制語.
 SELECT throws_ok(
-    $$ UPDATE vocabulary SET role = 'contents_type' WHERE id = 921 $$,
+    $$ UPDATE vocabulary SET role = '内容細目_種別' WHERE id = 921 $$,
     '23514',
-    'new row for relation "section_統制語" violates check constraint "section_統制語_role_check"',
+    'new row for relation "売場_統制語" violates check constraint "売場_統制語_role_check"',
     'A vocabulary cannot become contents types while one of its terms is found in a section'
 );
 
@@ -364,7 +364,7 @@ SELECT lives_ok(
 );
 
 SELECT is(
-    (SELECT array_agg(DISTINCT role::text) FROM section_統制語 WHERE 統制語_id = 931),
+    (SELECT array_agg(DISTINCT role::text) FROM 売場_統制語 WHERE 統制語_id = 931),
     '{著作の形式}'::text [],
     'A vocabulary''s role change reaches the section terms through the cascading FKs'
 );

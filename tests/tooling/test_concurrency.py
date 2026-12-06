@@ -56,8 +56,8 @@ INSERT INTO シリーズ (id, 出版社_id, name) VALUES (1, 1, 'MFコミック�
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (1, '競合テスト', '競合テスト');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
 VALUES (1, 1, 'ja', true, '競合テスト. ja');
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (1, 'tankoubon');
-INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (1, 1, 'tankoubon', '1');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (1, '単行本');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (1, 1, '単行本', '1');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (4, 1, '冊子', 1, '通常版');
 """
 

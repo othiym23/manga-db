@@ -67,18 +67,18 @@ CREATE TYPE public.discovery_source_kind AS ENUM (
 --
 
 CREATE TYPE public.edition_type AS ENUM (
-    'magazine',
-    'omnibus',
-    'anthology',
-    'kanzenban',
-    'tankoubon',
-    'bunkoban',
-    'aizouban',
-    'wideban',
-    'copybon',
-    'shinsoban',
+    '雑誌',
+    '合本',
+    'アンソロジー',
+    '完全版',
+    '単行本',
+    '文庫版',
+    '愛蔵版',
+    'ワイド版',
+    'コピー本',
+    '新装版',
     '2-in-1',
-    'chapbook'
+    '小冊子'
 );
 
 
@@ -162,25 +162,6 @@ CREATE TYPE public.read_status AS ENUM (
 
 
 --
--- Name: serialization_status; Type: TYPE; Schema: public; Owner: -
---
-
-CREATE TYPE public.serialization_status AS ENUM (
-    'ongoing',
-    'completed',
-    'cancelled',
-    'hiatus'
-);
-
-
---
--- Name: TYPE serialization_status; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TYPE public.serialization_status IS 'Whether a 著作 is still being serialized. English because no standard defines these values (ADR-004); the Japanese display labels are in serialization_status_label';
-
-
---
 -- Name: story_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -223,7 +204,7 @@ CREATE TYPE public.territory AS ENUM (
 CREATE TYPE public.vocabulary_role AS ENUM (
     '対象利用者',
     '著作の形式',
-    'contents_type'
+    '内容細目_種別'
 );
 
 
@@ -238,20 +219,39 @@ CREATE TYPE public."キャリア種別" AS ENUM (
 
 
 --
--- Name: 付与_source; Type: TYPE; Schema: public; Owner: -
+-- Name: 付与_出所; Type: TYPE; Schema: public; Owner: -
 --
 
-CREATE TYPE public."付与_source" AS ENUM (
-    'owner',
-    'import'
+CREATE TYPE public."付与_出所" AS ENUM (
+    '所有者',
+    '取込'
 );
 
 
 --
--- Name: 関連_level; Type: TYPE; Schema: public; Owner: -
+-- Name: 連載状況; Type: TYPE; Schema: public; Owner: -
 --
 
-CREATE TYPE public."関連_level" AS ENUM (
+CREATE TYPE public."連載状況" AS ENUM (
+    '連載中',
+    '完結',
+    '打ち切り',
+    '休載'
+);
+
+
+--
+-- Name: TYPE "連載状況"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public."連載状況" IS 'Whether a 著作 is still being serialized: 連載中, 完結, 打ち切り or 休載, words in established publisher and dictionary usage (ADR-008 §3)';
+
+
+--
+-- Name: 関連_実体; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."関連_実体" AS ENUM (
     '著作',
     '表現形',
     '体現形'
@@ -259,119 +259,10 @@ CREATE TYPE public."関連_level" AS ENUM (
 
 
 --
--- Name: TYPE "関連_level"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TYPE "関連_実体"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TYPE public."関連_level" IS 'The collection-model level a credit attaches to; 付録C.2 groups its designators the same way (#C.2.1 著作, #C.2.2 表現形, #C.2.3 体現形)';
-
-
---
--- Name: assert_体現形_シリーズ_rules(integer); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."assert_体現形_シリーズ_rules"(target integer) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-    pub integer;
-    member_series integer;
-    member_pub integer;
-    is_member boolean;
-    mark_series integer;
-    mark_pub integer;
-BEGIN
-    -- Row locks make a concurrent writer of any row read here wait, then
-    -- re-check against committed state. The 体現形 row is locked FOR NO KEY
-    -- UPDATE so two side-table writes for one 体現形 also serialize.
-    SELECT t.出版社_id INTO pub FROM 体現形 AS t WHERE t.id = target FOR NO KEY UPDATE;
-    IF NOT FOUND THEN
-        -- Fail closed: a rule that cannot see its 体現形 must not pass.
-        RAISE EXCEPTION 'シリーズ rules: 体現形 % not found', target
-            USING ERRCODE = '23514';
-    END IF;
-
-    SELECT m.シリーズ_id, s.出版社_id
-    INTO member_series, member_pub
-    FROM 体現形_シリーズ AS m
-    INNER JOIN シリーズ AS s ON m.シリーズ_id = s.id
-    WHERE m.体現形_id = target
-    FOR SHARE OF s;
-    is_member := FOUND;
-
-    IF is_member AND member_pub <> pub THEN
-        RAISE EXCEPTION
-            'シリーズ membership: シリーズ % belongs to 出版社 %, but 体現形 % links to 出版社 %',
-            member_series, member_pub, target, pub
-            USING ERRCODE = '23514';
-    END IF;
-
-    IF is_member AND EXISTS (SELECT 1 FROM 体現形_シリーズ_review AS r WHERE r.体現形_id = target) THEN
-        RAISE EXCEPTION
-            'シリーズ review: 体現形 % cannot be both a シリーズ member and awaiting シリーズ review',
-            target
-            USING ERRCODE = '23514';
-    END IF;
-
-    SELECT k.シリーズ_id, k.出版社_id
-    INTO mark_series, mark_pub
-    FROM 体現形_結合商標 AS r
-    INNER JOIN 結合商標 AS k ON r.結合商標_id = k.id
-    WHERE r.体現形_id = target
-    FOR SHARE OF k;
-    IF FOUND THEN
-        IF is_member AND mark_series IS DISTINCT FROM member_series THEN
-            RAISE EXCEPTION
-                'recorded mark: the mark of 体現形 % must belong to its シリーズ %',
-                target, member_series
-                USING ERRCODE = '23514';
-        ELSIF NOT is_member AND mark_pub IS DISTINCT FROM pub THEN
-            RAISE EXCEPTION
-                'recorded mark: 体現形 % has no シリーズ, so its mark must belong to its 出版社 %',
-                target, pub
-                USING ERRCODE = '23514';
-        END IF;
-    END IF;
-END;
-$$;
-
-
---
--- Name: FUNCTION "assert_体現形_シリーズ_rules"(target integer); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public."assert_体現形_シリーズ_rules"(target integer) IS 'Raises 23514 unless 体現形 target meets the side-table rules: its シリーズ belongs to its 出版社; it is not both a member and under review; its recorded mark belongs to its シリーズ or, with no シリーズ, to its 出版社 (ADR-006). Also raises 23514 when target is not found (fail closed). SECURITY DEFINER, so row-level security cannot hide a row from it';
-
-
---
--- Name: assign_個別資料_copy_number(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."assign_個別資料_copy_number"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    -- Sees rows inserted earlier by the same statement, so a multi-row insert
-    -- numbers its copies in turn. Concurrent inserts can pick the same number;
-    -- the unique constraint rejects the second (under SERIALIZABLE, a retry).
-    IF NEW.copy_number IS NULL THEN
-        SELECT coalesce(max(c.copy_number), 0) + 1 INTO NEW.copy_number
-        FROM 個別資料 AS c
-        WHERE
-            c.体現形_id IS NOT DISTINCT FROM NEW.体現形_id
-            AND c.doujinshi_id IS NOT DISTINCT FROM NEW.doujinshi_id;
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: FUNCTION "assign_個別資料_copy_number"(); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public."assign_個別資料_copy_number"() IS 'Assigns the next copy number within the same 体現形 or doujinshi when an insert gives none';
+COMMENT ON TYPE public."関連_実体" IS 'The collection-model level a credit attaches to; 付録C.2 groups its designators the same way (#C.2.1 著作, #C.2.2 表現形, #C.2.3 体現形)';
 
 
 SET default_tablespace = '';
@@ -389,14 +280,14 @@ CREATE TABLE public."内容細目" (
     "著作_id" integer,
     first_chapter numeric,
     last_chapter numeric,
-    "contents_type_統制語_id" integer,
-    contents_type_role public.vocabulary_role GENERATED ALWAYS AS ('contents_type'::public.vocabulary_role) STORED,
+    "種別_統制語_id" integer,
+    contents_type_role public.vocabulary_role GENERATED ALWAYS AS ('内容細目_種別'::public.vocabulary_role) STORED,
     title text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT "内容細目_first_chapter_check" CHECK ((first_chapter = trunc(first_chapter))),
-    CONSTRAINT "内容細目_kind_check" CHECK ((((first_chapter IS NOT NULL) AND (last_chapter IS NOT NULL) AND ("contents_type_統制語_id" IS NULL) AND (first_chapter <= last_chapter)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NULL) AND ("著作_id" IS NOT NULL)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("contents_type_統制語_id" IS NOT NULL)))),
+    CONSTRAINT "内容細目_kind_check" CHECK ((((first_chapter IS NOT NULL) AND (last_chapter IS NOT NULL) AND ("種別_統制語_id" IS NULL) AND (first_chapter <= last_chapter)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("種別_統制語_id" IS NULL) AND ("著作_id" IS NOT NULL)) OR ((first_chapter IS NULL) AND (last_chapter IS NULL) AND ("種別_統制語_id" IS NOT NULL)))),
     CONSTRAINT "内容細目_last_chapter_check" CHECK ((last_chapter = trunc(last_chapter))),
     CONSTRAINT "内容細目_position_check" CHECK (("position" > 0)),
     CONSTRAINT "内容細目_title_check" CHECK ((btrim(title) <> ''::text))
@@ -421,7 +312,7 @@ COMMENT ON COLUMN public."内容細目"."position" IS 'Order within the 巻; the
 -- Name: COLUMN "内容細目"."著作_id"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."内容細目"."著作_id" IS 'Whole work: the 著作 contained. Chapter range or extra: defaults to the 巻''s 著作 (fill_内容細目)';
+COMMENT ON COLUMN public."内容細目"."著作_id" IS 'Whole work: the 著作 contained. Chapter range or extra: defaults to the 巻''s 著作 (内容細目_補完)';
 
 
 --
@@ -435,14 +326,14 @@ COMMENT ON COLUMN public."内容細目".first_chapter IS 'Whole numbers only (ow
 -- Name: COLUMN "内容細目".contents_type_role; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always contents_type: with the composite FK, admits only 統制語 of that role. A constant (generated) discriminator, owner-approved (ADR-006 §7; 2026-12-05: declarative constraints over triggers); not an FD: line, as the harness cannot express an empty determinant';
+COMMENT ON COLUMN public."内容細目".contents_type_role IS 'Always 内容細目_種別: with the composite FK, admits only 統制語 of that role. A constant (generated) discriminator, owner-approved (ADR-006 §7; 2026-12-05: declarative constraints over triggers); not an FD: line, as the harness cannot express an empty determinant';
 
 
 --
 -- Name: COLUMN "内容細目".title; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title) within one language. Required unless the contents type is apparatus (fill_内容細目)';
+COMMENT ON COLUMN public."内容細目".title IS 'Extra: as printed, or descriptive. Extras match across editions by (著作_id, title) within one language. Required unless the contents type is apparatus (内容細目_補完)';
 
 
 --
@@ -474,165 +365,6 @@ COMMENT ON FUNCTION public.chapter_range(public."内容細目") IS '[first, last
 
 
 --
--- Name: check_シリーズ_出版社(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_シリーズ_出版社"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    PERFORM assert_体現形_シリーズ_rules(m.体現形_id)
-    FROM 体現形_シリーズ AS m
-    WHERE m.シリーズ_id = NEW.id;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_体現形_シリーズ(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_体現形_シリーズ"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
-        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
-    END IF;
-    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
-        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
-        PERFORM assert_体現形_シリーズ_rules(OLD.体現形_id);
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_体現形_シリーズ_delete(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_体現形_シリーズ_delete"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    -- Serialize with concurrent rule checks for this 体現形 (see the assert).
-    PERFORM 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id FOR NO KEY UPDATE;
-    IF EXISTS (
-        SELECT 1
-        FROM 体現形_結合商標 AS r
-        INNER JOIN 結合商標 AS k ON r.結合商標_id = k.id
-        WHERE r.体現形_id = OLD.体現形_id AND k.シリーズ_id = OLD.シリーズ_id
-    ) THEN
-        RAISE EXCEPTION
-            'シリーズ membership removal: 体現形 % records a mark of シリーズ %; remove the mark first',
-            OLD.体現形_id, OLD.シリーズ_id
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN OLD;
-END;
-$$;
-
-
---
--- Name: check_体現形_シリーズ_review(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_体現形_シリーズ_review"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
-        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_体現形_出版社(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_体現形_出版社"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.id) THEN
-        PERFORM assert_体現形_シリーズ_rules(NEW.id);
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_体現形_結合商標(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_体現形_結合商標"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
-        PERFORM assert_体現形_シリーズ_rules(NEW.体現形_id);
-    END IF;
-    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
-        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
-        PERFORM assert_体現形_シリーズ_rules(OLD.体現形_id);
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_結合商標_owner(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_結合商標_owner"() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    PERFORM assert_体現形_シリーズ_rules(r.体現形_id)
-    FROM 体現形_結合商標 AS r
-    WHERE r.結合商標_id = NEW.id;
-    RETURN NULL;
-END;
-$$;
-
-
---
--- Name: check_統制語_counts_as_content(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."check_統制語_counts_as_content"() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.counts_as_content AND EXISTS (
-        SELECT 1 FROM 内容細目 AS e
-        WHERE e.contents_type_統制語_id = NEW.id AND e.title IS NULL
-    ) THEN
-        RAISE EXCEPTION
-            'contents type %: untitled extras use it, so it cannot count as content; title them first',
-            NEW.label
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-
---
 -- Name: duplicate_content(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -655,14 +387,14 @@ CREATE FUNCTION public.duplicate_content("体現形_id" integer) RETURNS TABLE("
         SELECT
             e.著作_id,
             e.chapter_range,
-            e.contents_type_統制語_id,
+            e.種別_統制語_id,
             e.title,
             u.counts_as_content
         FROM 内容細目 AS e
         INNER JOIN 巻 AS k ON e.巻_id = k.id
         INNER JOIN 表現形 AS h ON k.表現形_id = h.id
         INNER JOIN scanned AS s ON h.language = s.language
-        LEFT JOIN 統制語 AS u ON e.contents_type_統制語_id = u.id
+        LEFT JOIN 統制語 AS u ON e.種別_統制語_id = u.id
         WHERE EXISTS (
             SELECT 1
             FROM 体現形 AS t
@@ -682,7 +414,7 @@ CREATE FUNCTION public.duplicate_content("体現形_id" integer) RETURNS TABLE("
                 @> e.chapter_range,
                 false
             )
-            WHEN e.contents_type_統制語_id IS NOT NULL THEN
+            WHEN e.種別_統制語_id IS NOT NULL THEN
                 CASE WHEN u.counts_as_content THEN EXISTS (
                     SELECT 1 FROM owned AS o
                     WHERE o.counts_as_content AND o.著作_id = e.著作_id AND o.title = e.title
@@ -690,13 +422,13 @@ CREATE FUNCTION public.duplicate_content("体現形_id" integer) RETURNS TABLE("
             ELSE EXISTS (
                 SELECT 1 FROM owned AS o
                 WHERE
-                    o.chapter_range IS NULL AND o.contents_type_統制語_id IS NULL
+                    o.chapter_range IS NULL AND o.種別_統制語_id IS NULL
                     AND o.著作_id = e.著作_id
             )
         END
     FROM scanned AS s
     INNER JOIN 内容細目 AS e ON s.巻_id = e.巻_id
-    LEFT JOIN 統制語 AS u ON e.contents_type_統制語_id = u.id
+    LEFT JOIN 統制語 AS u ON e.種別_統制語_id = u.id
     ORDER BY e.position
 $$;
 
@@ -780,45 +512,6 @@ COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen,
 
 
 --
--- Name: fill_内容細目(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."fill_内容細目"() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    -- A chapter range or an extra belongs to the 巻's own 著作 unless given.
-    IF NEW.著作_id IS NULL AND (
-        NEW.first_chapter IS NOT NULL
-        OR NEW.last_chapter IS NOT NULL
-        OR NEW.contents_type_統制語_id IS NOT NULL
-    ) THEN
-        SELECT h.著作_id INTO NEW.著作_id
-        FROM 巻 AS k
-        INNER JOIN 表現形 AS h ON k.表現形_id = h.id
-        WHERE k.id = NEW.巻_id;
-    END IF;
-
-    IF NEW.contents_type_統制語_id IS NOT NULL AND NEW.title IS NULL AND EXISTS (
-        SELECT 1 FROM 統制語 AS u
-        WHERE u.id = NEW.contents_type_統制語_id AND u.counts_as_content
-    ) THEN
-        RAISE EXCEPTION 'contents entry: an extra whose type counts as content needs a title'
-            USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: FUNCTION "fill_内容細目"(); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public."fill_内容細目"() IS 'Defaults 著作_id of a chapter range or extra to the 巻''s 著作 (a column default cannot read another table), and raises 23514 for an untitled extra whose type counts as content';
-
-
---
 -- Name: isbn13_is_valid(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -840,7 +533,7 @@ $_$;
 -- Name: isbn_lookup(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作_title" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_ids" integer[], "個別資料_statuses" public.item_status[])
+CREATE FUNCTION public.isbn_lookup(isbn text) RETURNS TABLE("体現形_id" integer, normalized_isbn text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作の優先タイトル" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_id" integer[], item_statuses public.item_status[])
     LANGUAGE plpgsql STABLE
     AS $$
 #variable_conflict use_column
@@ -868,7 +561,7 @@ BEGIN
         s.表現形_id,
         s.language,
         s.著作_id,
-        s.著作_title,
+        s.著作の優先タイトル,
         s.シリーズ,
         s.シリーズ内番号,
         s.出版社,
@@ -877,12 +570,12 @@ BEGIN
         s.成年コミック,
         coalesce(array_agg(c.id ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
         coalesce(array_agg(c.status ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}')
-    FROM 体現形_summary AS s
+    FROM 体現形_一覧 AS s
     LEFT JOIN 個別資料 AS c ON s.体現形_id = c.体現形_id
     WHERE s.isbn = code
     GROUP BY
         s.体現形_id, s.isbn, s.巻_id, s.巻次, s.版表示, s.edition_type, s.表現形_id, s.language,
-        s.著作_id, s.著作_title, s.シリーズ, s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別,
+        s.著作_id, s.著作の優先タイトル, s.シリーズ, s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別,
         s.成年コミック;
 END;
 $$;
@@ -892,7 +585,7 @@ $$;
 -- Name: FUNCTION isbn_lookup(isbn text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形 with its 版表示 and its 巻, 表現形 and 著作 ids: one row per 体現形, its 個別資料 as arrays (empty when none). A 192… code raises 22023 with DETAIL price_barcode; any other invalid input raises 22023; NULL returns no rows';
+COMMENT ON FUNCTION public.isbn_lookup(isbn text) IS 'Normalizes a scanned or typed ISBN and returns the matching 体現形 with its 版表示 and its 巻, 表現形 and 著作 ids: one row per 体現形, its 個別資料 as arrays (個別資料_id, item_statuses; empty when none). A 192… code raises 22023 with DETAIL price_barcode; any other invalid input raises 22023; NULL returns no rows';
 
 
 --
@@ -945,22 +638,6 @@ COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits
 
 
 --
--- Name: normalize_体現形_isbn(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public."normalize_体現形_isbn"() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.isbn IS NOT NULL THEN
-        NEW.isbn := isbn_normalize(NEW.isbn);
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
 -- Name: update_modified_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -976,6 +653,329 @@ $$;
 
 
 --
+-- Name: シリーズ_出版社_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."シリーズ_出版社_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM 体現形_シリーズ_規則_検査(m.体現形_id)
+    FROM 体現形_シリーズ AS m
+    WHERE m.シリーズ_id = NEW.id;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 体現形_isbn_正規化(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_isbn_正規化"() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.isbn IS NOT NULL THEN
+        NEW.isbn := isbn_normalize(NEW.isbn);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: 体現形_シリーズ_削除_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_シリーズ_削除_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    -- Serialize with concurrent rule checks for this 体現形 (see the assert).
+    PERFORM 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id FOR NO KEY UPDATE;
+    IF EXISTS (
+        SELECT 1
+        FROM 体現形_結合商標 AS r
+        INNER JOIN 結合商標 AS k ON r.結合商標_id = k.id
+        WHERE r.体現形_id = OLD.体現形_id AND k.シリーズ_id = OLD.シリーズ_id
+    ) THEN
+        RAISE EXCEPTION
+            'シリーズ membership removal: 体現形 % records a mark of シリーズ %; remove the mark first',
+            OLD.体現形_id, OLD.シリーズ_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+
+--
+-- Name: 体現形_シリーズ_未確認_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_シリーズ_未確認_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(NEW.体現形_id);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 体現形_シリーズ_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_シリーズ_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(NEW.体現形_id);
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
+        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(OLD.体現形_id);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 体現形_シリーズ_規則_検査(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_シリーズ_規則_検査"(target integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    pub integer;
+    member_series integer;
+    member_pub integer;
+    is_member boolean;
+    mark_series integer;
+    mark_pub integer;
+BEGIN
+    -- Row locks make a concurrent writer of any row read here wait, then
+    -- re-check against committed state. The 体現形 row is locked FOR NO KEY
+    -- UPDATE so two side-table writes for one 体現形 also serialize.
+    SELECT t.出版社_id INTO pub FROM 体現形 AS t WHERE t.id = target FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        -- Fail closed: a rule that cannot see its 体現形 must not pass.
+        RAISE EXCEPTION 'シリーズ rules: 体現形 % not found', target
+            USING ERRCODE = '23514';
+    END IF;
+
+    SELECT m.シリーズ_id, s.出版社_id
+    INTO member_series, member_pub
+    FROM 体現形_シリーズ AS m
+    INNER JOIN シリーズ AS s ON m.シリーズ_id = s.id
+    WHERE m.体現形_id = target
+    FOR SHARE OF s;
+    is_member := FOUND;
+
+    IF is_member AND member_pub <> pub THEN
+        RAISE EXCEPTION
+            'シリーズ membership: シリーズ % belongs to 出版社 %, but 体現形 % links to 出版社 %',
+            member_series, member_pub, target, pub
+            USING ERRCODE = '23514';
+    END IF;
+
+    IF is_member AND EXISTS (SELECT 1 FROM 体現形_シリーズ_未確認 AS r WHERE r.体現形_id = target) THEN
+        RAISE EXCEPTION
+            'シリーズ review: 体現形 % cannot be both a シリーズ member and awaiting シリーズ review',
+            target
+            USING ERRCODE = '23514';
+    END IF;
+
+    SELECT k.シリーズ_id, k.出版社_id
+    INTO mark_series, mark_pub
+    FROM 体現形_結合商標 AS r
+    INNER JOIN 結合商標 AS k ON r.結合商標_id = k.id
+    WHERE r.体現形_id = target
+    FOR SHARE OF k;
+    IF FOUND THEN
+        IF is_member AND mark_series IS DISTINCT FROM member_series THEN
+            RAISE EXCEPTION
+                'recorded mark: the mark of 体現形 % must belong to its シリーズ %',
+                target, member_series
+                USING ERRCODE = '23514';
+        ELSIF NOT is_member AND mark_pub IS DISTINCT FROM pub THEN
+            RAISE EXCEPTION
+                'recorded mark: 体現形 % has no シリーズ, so its mark must belong to its 出版社 %',
+                target, pub
+                USING ERRCODE = '23514';
+        END IF;
+    END IF;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "体現形_シリーズ_規則_検査"(target integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."体現形_シリーズ_規則_検査"(target integer) IS 'Raises 23514 unless 体現形 target meets the side-table rules: its シリーズ belongs to its 出版社; it is not both a member and under review; its recorded mark belongs to its シリーズ or, with no シリーズ, to its 出版社 (ADR-006). Also raises 23514 when target is not found (fail closed). SECURITY DEFINER, so row-level security cannot hide a row from it';
+
+
+--
+-- Name: 体現形_出版社_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_出版社_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(NEW.id);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 体現形_結合商標_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."体現形_結合商標_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = NEW.体現形_id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(NEW.体現形_id);
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.体現形_id <> NEW.体現形_id
+        AND EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = OLD.体現形_id) THEN
+        PERFORM 体現形_シリーズ_規則_検査(OLD.体現形_id);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 個別資料_番号_付与(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."個別資料_番号_付与"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    -- Sees rows inserted earlier by the same statement, so a multi-row insert
+    -- numbers its copies in turn. Concurrent inserts can pick the same number;
+    -- the unique constraint rejects the second (under SERIALIZABLE, a retry).
+    IF NEW.copy_number IS NULL THEN
+        SELECT coalesce(max(c.copy_number), 0) + 1 INTO NEW.copy_number
+        FROM 個別資料 AS c
+        WHERE
+            c.体現形_id IS NOT DISTINCT FROM NEW.体現形_id
+            AND c.同人誌_id IS NOT DISTINCT FROM NEW.同人誌_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "個別資料_番号_付与"(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."個別資料_番号_付与"() IS 'Assigns the next copy number within the same 体現形 or 同人誌 when an insert gives none';
+
+
+--
+-- Name: 内容細目_補完(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."内容細目_補完"() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    -- A chapter range or an extra belongs to the 巻's own 著作 unless given.
+    IF NEW.著作_id IS NULL AND (
+        NEW.first_chapter IS NOT NULL
+        OR NEW.last_chapter IS NOT NULL
+        OR NEW.種別_統制語_id IS NOT NULL
+    ) THEN
+        SELECT h.著作_id INTO NEW.著作_id
+        FROM 巻 AS k
+        INNER JOIN 表現形 AS h ON k.表現形_id = h.id
+        WHERE k.id = NEW.巻_id;
+    END IF;
+
+    IF NEW.種別_統制語_id IS NOT NULL AND NEW.title IS NULL AND EXISTS (
+        SELECT 1 FROM 統制語 AS u
+        WHERE u.id = NEW.種別_統制語_id AND u.counts_as_content
+    ) THEN
+        RAISE EXCEPTION 'contents entry: an extra whose type counts as content needs a title'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION "内容細目_補完"(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."内容細目_補完"() IS 'Defaults 著作_id of a chapter range or extra to the 巻''s 著作 (a column default cannot read another table), and raises 23514 for an untitled extra whose type counts as content';
+
+
+--
+-- Name: 結合商標_帰属_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."結合商標_帰属_検査"() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM 体現形_シリーズ_規則_検査(r.体現形_id)
+    FROM 体現形_結合商標 AS r
+    WHERE r.結合商標_id = NEW.id;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: 統制語_検査(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."統制語_検査"() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.counts_as_content AND EXISTS (
+        SELECT 1 FROM 内容細目 AS e
+        WHERE e.種別_統制語_id = NEW.id AND e.title IS NULL
+    ) THEN
+        RAISE EXCEPTION
+            'contents type %: untitled extras use it, so it cannot count as content; title them first',
+            NEW.label
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: 体現形; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -984,7 +984,7 @@ CREATE TABLE public."体現形" (
     "巻_id" integer NOT NULL,
     "キャリア種別" public."キャリア種別" NOT NULL,
     isbn text,
-    "書籍jan" text,
+    "書籍JANコード" text,
     "出版者" text,
     "頒布者" text,
     "出版社_id" integer NOT NULL,
@@ -999,7 +999,7 @@ CREATE TABLE public."体現形" (
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
     "版表示" text NOT NULL,
     CONSTRAINT "体現形_isbn_check" CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
-    CONSTRAINT "体現形_書籍jan_check" CHECK (("書籍jan" ~ '^(192|491)[0-9]{10}$'::text)),
+    CONSTRAINT "体現形_書籍JANコード_check" CHECK (("書籍JANコード" ~ '^(192|491)[0-9]{10}$'::text)),
     CONSTRAINT "体現形_版表示_check" CHECK ((btrim("版表示") <> ''::text))
 );
 
@@ -1008,14 +1008,14 @@ CREATE TABLE public."体現形" (
 -- Name: COLUMN "体現形".isbn; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."体現形".isbn IS 'ISBN-13 only, normalized on write by normalize_体現形_isbn(); ISBN-10 is converted';
+COMMENT ON COLUMN public."体現形".isbn IS 'ISBN-13 only, normalized on write by 体現形_isbn_正規化(); ISBN-10 is converted';
 
 
 --
--- Name: COLUMN "体現形"."書籍jan"; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN "体現形"."書籍JANコード"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."体現形"."書籍jan" IS 'The second (price and classification) barcode (ADR-001 §12)';
+COMMENT ON COLUMN public."体現形"."書籍JANコード" IS 'The second (price and classification) barcode (ADR-001 §12)';
 
 
 --
@@ -1060,7 +1060,7 @@ COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printe
 CREATE TABLE public."個別資料" (
     id integer NOT NULL,
     "体現形_id" integer,
-    doujinshi_id integer,
+    "同人誌_id" integer,
     status public.item_status NOT NULL,
     read_status public.read_status DEFAULT 'unread'::public.read_status NOT NULL,
     purchase_date timestamp with time zone,
@@ -1069,7 +1069,7 @@ CREATE TABLE public."個別資料" (
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
     copy_number integer NOT NULL,
     CONSTRAINT "個別資料_copy_number_check" CHECK ((copy_number > 0)),
-    CONSTRAINT "個別資料_target_check" CHECK ((num_nonnulls("体現形_id", doujinshi_id) = 1))
+    CONSTRAINT "個別資料_target_check" CHECK ((num_nonnulls("体現形_id", "同人誌_id") = 1))
 );
 
 
@@ -1077,14 +1077,14 @@ CREATE TABLE public."個別資料" (
 -- Name: TABLE "個別資料"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."個別資料" IS 'One owned or wanted copy of a 体現形 or a doujinshi';
+COMMENT ON TABLE public."個別資料" IS 'One owned or wanted copy of a 体現形 or a 同人誌';
 
 
 --
 -- Name: COLUMN "個別資料".copy_number; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."個別資料".copy_number IS '1, 2, … within the 体現形 or doujinshi; assigned on insert when not given';
+COMMENT ON COLUMN public."個別資料".copy_number IS '1, 2, … within the 体現形 or 同人誌; assigned on insert when not given';
 
 
 --
@@ -1131,7 +1131,7 @@ CREATE TABLE public."統制語" (
     counts_as_content boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "統制語_counts_as_content_check" CHECK (((NOT counts_as_content) OR (role = 'contents_type'::public.vocabulary_role)))
+    CONSTRAINT "統制語_counts_as_content_check" CHECK (((NOT counts_as_content) OR (role = '内容細目_種別'::public.vocabulary_role)))
 );
 
 
@@ -1213,13 +1213,13 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
          SELECT e."著作_id",
             h.language,
             public.chapter_range(e.*) AS chapter_range,
-            e."contents_type_統制語_id",
+            e."種別_統制語_id" AS "contents_type_統制語_id",
             e.title,
             u.counts_as_content
            FROM (((public."内容細目" e
              JOIN public."巻" k ON ((e."巻_id" = k.id)))
              JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             LEFT JOIN public."統制語" u ON ((e."contents_type_統制語_id" = u.id)))
+             LEFT JOIN public."統制語" u ON ((e."種別_統制語_id" = u.id)))
           WHERE (EXISTS ( SELECT 1
                    FROM (public."体現形" t
                      JOIN public."個別資料" c ON ((t.id = c."体現形_id")))
@@ -1290,7 +1290,7 @@ CREATE VIEW public.contents_unknown WITH (security_invoker='true') AS
 -- Name: VIEW contents_unknown; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.contents_unknown IS 'Owned 巻 with no contents entries: their contents are unknown, not missing; coverage falls back to run_所持 for them (spec catalog/contents)';
+COMMENT ON VIEW public.contents_unknown IS 'Owned 巻 with no contents entries: their contents are unknown, not missing; coverage falls back to edition_run_holdings for them (spec catalog/contents)';
 
 
 --
@@ -1304,11 +1304,11 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
             public.chapter_range(e.*) AS chapter_range,
             e.title,
             u.counts_as_content,
-            ((public.chapter_range(e.*) IS NULL) AND (e."contents_type_統制語_id" IS NULL)) AS is_whole_work
+            ((public.chapter_range(e.*) IS NULL) AND (e."種別_統制語_id" IS NULL)) AS is_whole_work
            FROM (((public."内容細目" e
              JOIN public."巻" k ON ((e."巻_id" = k.id)))
              JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             LEFT JOIN public."統制語" u ON ((e."contents_type_統制語_id" = u.id)))
+             LEFT JOIN public."統制語" u ON ((e."種別_統制語_id" = u.id)))
         ), pairs AS (
          SELECT n."著作_id",
             n.language
@@ -1346,7 +1346,7 @@ CREATE VIEW public.content_gaps WITH (security_invoker='true') AS
           WHERE ((x."著作_id" = p."著作_id") AND (x.language = p.language) AND (NOT (x.title = ANY (COALESCE(c.owned_extras, '{}'::text[])))))), '{}'::text[]) AS missing_extras,
     COALESCE(( SELECT array_agg(u."巻_id" ORDER BY u."巻_id") AS array_agg
            FROM public.contents_unknown u
-          WHERE ((u."著作_id" = p."著作_id") AND (u.language = p.language))), '{}'::integer[]) AS "contents_unknown_巻"
+          WHERE ((u."著作_id" = p."著作_id") AND (u.language = p.language))), '{}'::integer[]) AS "内容細目_不明_巻"
    FROM (((pairs p
      LEFT JOIN known_chapters kc ON ((p."著作_id" = kc."著作_id")))
      LEFT JOIN known_whole_works kw ON ((p."著作_id" = kw."著作_id")))
@@ -1498,117 +1498,6 @@ ALTER SEQUENCE public.discovery_source_id_seq OWNED BY public.discovery_source.i
 
 
 --
--- Name: doujinshi; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.doujinshi (
-    id integer NOT NULL,
-    title text NOT NULL,
-    "著作_id" integer,
-    event_name text,
-    content_rating text,
-    circle_name text,
-    publication_date date,
-    purchase_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: COLUMN doujinshi."著作_id"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.doujinshi."著作_id" IS 'The 著作 this is a fanwork of, if any';
-
-
---
--- Name: doujinshi_covers; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.doujinshi_covers (
-    id integer NOT NULL,
-    doujinshi_id integer NOT NULL,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    is_main boolean DEFAULT false NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT doujinshi_covers_image_mime_check CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
-);
-
-
---
--- Name: TABLE doujinshi_covers; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.doujinshi_covers IS 'A doujinshi''s cover images in Storage, as 書影 for 体現形; at most one is the main cover';
-
-
---
--- Name: doujinshi_covers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.doujinshi_covers_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: doujinshi_covers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.doujinshi_covers_id_seq OWNED BY public.doujinshi_covers.id;
-
-
---
--- Name: doujinshi_creator; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.doujinshi_creator (
-    doujinshi_id integer NOT NULL,
-    "個人_id" integer NOT NULL,
-    credited_name text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT doujinshi_creator_credited_name_check CHECK ((btrim(credited_name) <> ''::text))
-);
-
-
---
--- Name: COLUMN doujinshi_creator.credited_name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.doujinshi_creator.credited_name IS 'The name as credited, such as a circle pen name, when it differs from the 個人''s (ADR-001 §7)';
-
-
---
--- Name: doujinshi_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.doujinshi_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: doujinshi_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.doujinshi_id_seq OWNED BY public.doujinshi.id;
-
-
---
 -- Name: 著作; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1616,7 +1505,7 @@ CREATE TABLE public."著作" (
     id integer NOT NULL,
     title text NOT NULL,
     "ヨミ" public.katakana_text,
-    serialization_status public.serialization_status DEFAULT 'ongoing'::public.serialization_status NOT NULL,
+    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
     mangaupdates_url text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1648,7 +1537,7 @@ CREATE VIEW public.due_discovery_source WITH (security_invoker='true') AS
    FROM ((public.discovery_source s
      JOIN public."表現形" e ON ((s."表現形_id" = e.id)))
      JOIN public."著作" w ON ((e."著作_id" = w.id)))
-  WHERE (s.enabled AND (w.serialization_status <> ALL (ARRAY['completed'::public.serialization_status, 'cancelled'::public.serialization_status])))
+  WHERE (s.enabled AND (w."連載状況" <> ALL (ARRAY['完結'::public."連載状況", '打ち切り'::public."連載状況"])))
   ORDER BY s.last_checked_at NULLS FIRST, s.id;
 
 
@@ -1656,7 +1545,7 @@ CREATE VIEW public.due_discovery_source WITH (security_invoker='true') AS
 -- Name: VIEW due_discovery_source; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.due_discovery_source IS 'Routine discovery''s source list: enabled sources of 表現形 whose 著作 is not completed or cancelled, least recently checked first (spec catalog/discovery-bookkeeping)';
+COMMENT ON VIEW public.due_discovery_source IS 'Routine discovery''s source list: enabled sources of 表現形 whose 著作 is not 完結 or 打ち切り, least recently checked first (spec catalog/discovery-bookkeeping)';
 
 
 --
@@ -1685,6 +1574,29 @@ COMMENT ON TABLE public.edition_run IS 'A run: the 巻 of one 表現形 in one e
 --
 
 COMMENT ON COLUMN public.edition_run."既刊" IS 'Volumes published, maintained by hand or by discovery';
+
+
+--
+-- Name: edition_run_holdings; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.edition_run_holdings WITH (security_invoker='true') AS
+ SELECT r."表現形_id",
+    r.edition_type,
+    r."既刊",
+    count(DISTINCT k.id) FILTER (WHERE (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status]))) AS "所蔵"
+   FROM (((public.edition_run r
+     LEFT JOIN public."巻" k ON (((r."表現形_id" = k."表現形_id") AND (r.edition_type = k.edition_type))))
+     LEFT JOIN public."体現形" t ON ((k.id = t."巻_id")))
+     LEFT JOIN public."個別資料" c ON ((t.id = c."体現形_id")))
+  GROUP BY r."表現形_id", r.edition_type, r."既刊";
+
+
+--
+-- Name: VIEW edition_run_holdings; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.edition_run_holdings IS 'Per run: 既刊 (stored) and 所蔵, derived from 個別資料 in an owned status';
 
 
 --
@@ -1778,12 +1690,12 @@ COMMENT ON TABLE public.physical_release_details IS 'Physical details of a 冊�
 
 CREATE TABLE public.publisher_relationships (
     "出版社_id" integer NOT NULL,
-    "related_出版社_id" integer NOT NULL,
+    "関連先_出版社_id" integer NOT NULL,
     relationship text DEFAULT 'is owned by'::text NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT publisher_relationships_not_self_check CHECK (("出版社_id" <> "related_出版社_id")),
+    CONSTRAINT publisher_relationships_not_self_check CHECK (("出版社_id" <> "関連先_出版社_id")),
     CONSTRAINT publisher_relationships_relationship_check CHECK ((btrim(relationship) <> ''::text))
 );
 
@@ -1891,10 +1803,10 @@ CREATE TABLE public."出版社" (
 
 
 --
--- Name: 体現形_summary; Type: VIEW; Schema: public; Owner: -
+-- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public."体現形_summary" WITH (security_invoker='true') AS
+CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
  SELECT t.id AS "体現形_id",
     t."巻_id",
     k."巻次",
@@ -1902,7 +1814,7 @@ CREATE VIEW public."体現形_summary" WITH (security_invoker='true') AS
     k."表現形_id",
     h.language,
     h."著作_id",
-    w.title AS "著作_title",
+    w.title AS "著作の優先タイトル",
     t."キャリア種別",
     t."版表示",
     t.isbn,
@@ -1924,10 +1836,10 @@ CREATE VIEW public."体現形_summary" WITH (security_invoker='true') AS
 
 
 --
--- Name: VIEW "体現形_summary"; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."体現形_summary" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
+COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
 
 
 --
@@ -1945,7 +1857,7 @@ CREATE VIEW public.purchase_list WITH (security_invoker='true') AS
     s.edition_type,
     s.language,
     s."著作_id",
-    s."著作_title",
+    s."著作の優先タイトル",
     s."シリーズ_id",
     s."シリーズ",
     s."シリーズ内番号",
@@ -1955,7 +1867,7 @@ CREATE VIEW public.purchase_list WITH (security_invoker='true') AS
     s."キャリア種別",
     s."成年コミック"
    FROM (public."個別資料" c
-     JOIN public."体現形_summary" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
   WHERE (c.status = ANY (ARRAY['pending'::public.item_status, 'research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'proxy request'::public.item_status, 'ordered'::public.item_status]));
 
 
@@ -1982,7 +1894,7 @@ CREATE TABLE public."シリーズ_統制語" (
 -- Name: TABLE "シリーズ_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."シリーズ_統制語" IS 'A シリーズ''s default terms, of any role. Applied when queried (著作_effective_統制語), never copied into 付与';
+COMMENT ON TABLE public."シリーズ_統制語" IS 'A シリーズ''s default terms, of any role. Applied when queried (著作_実効_統制語), never copied into 付与';
 
 
 --
@@ -1994,14 +1906,14 @@ CREATE TABLE public."付与" (
     "統制語_id" integer NOT NULL,
     "著作_id" integer,
     "巻_id" integer,
-    source public."付与_source" NOT NULL,
+    source public."付与_出所" NOT NULL,
     "出典" text,
     retrieved_on date,
     excluded boolean DEFAULT false NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "付与_import_provenance_check" CHECK (((source = 'owner'::public."付与_source") OR (("出典" IS NOT NULL) AND (retrieved_on IS NOT NULL)))),
+    CONSTRAINT "付与_import_provenance_check" CHECK (((source = '所有者'::public."付与_出所") OR (("出典" IS NOT NULL) AND (retrieved_on IS NOT NULL)))),
     CONSTRAINT "付与_target_check" CHECK ((num_nonnulls("著作_id", "巻_id") = 1))
 );
 
@@ -2042,10 +1954,10 @@ COMMENT ON CONSTRAINT "付与_target_check" ON public."付与" IS 'Exclusive FK:
 
 
 --
--- Name: 付与_applied; Type: VIEW; Schema: public; Owner: -
+-- Name: 付与_実効; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public."付与_applied" WITH (security_invoker='true') AS
+CREATE VIEW public."付与_実効" WITH (security_invoker='true') AS
  SELECT DISTINCT ON ("統制語_id", "著作_id", "巻_id") id AS "付与_id",
     "統制語_id",
     "著作_id",
@@ -2057,17 +1969,17 @@ CREATE VIEW public."付与_applied" WITH (security_invoker='true') AS
 
 
 --
--- Name: VIEW "付与_applied"; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW "付与_実効"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."付与_applied" IS 'The 付与 in force per term and target: where the owner and an import both assign a term to the same target, only the owner''s row, inclusion or exclusion, counts (spec catalog/classification)';
+COMMENT ON VIEW public."付与_実効" IS 'The 付与 in force per term and target: where the 所有者 and a 取込 both assign a term to the same target, only the 所有者 row, inclusion or exclusion, counts (spec catalog/classification)';
 
 
 --
--- Name: 著作_effective_統制語; Type: VIEW; Schema: public; Owner: -
+-- Name: 著作_実効_統制語; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public."著作_effective_統制語" WITH (security_invoker='true') AS
+CREATE VIEW public."著作_実効_統制語" WITH (security_invoker='true') AS
  SELECT e."著作_id",
     e."統制語_id",
     u.role,
@@ -2087,26 +1999,26 @@ CREATE VIEW public."著作_effective_統制語" WITH (security_invoker='true') A
             a."統制語_id",
             'direct'::text AS text,
             NULL::integer AS int4
-           FROM public."付与_applied" a
+           FROM public."付与_実効" a
           WHERE ((a."著作_id" IS NOT NULL) AND (NOT a.excluded))) e
      JOIN public."統制語" u ON ((e."統制語_id" = u.id)))
   WHERE (NOT (EXISTS ( SELECT 1
-           FROM public."付与_applied" x
+           FROM public."付与_実効" x
           WHERE (x.excluded AND (x."著作_id" = e."著作_id") AND (x."統制語_id" = e."統制語_id")))));
 
 
 --
--- Name: VIEW "著作_effective_統制語"; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW "著作_実効_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."著作_effective_統制語" IS 'A 著作''s effective terms: (defaults of every シリーズ of its 体現形 ∪ direct inclusions) − direct exclusions, with the owner''s 付与 deciding over an import''s (付与_applied). One row per term and origin: inherited rows name their シリーズ, so a term inherited from two シリーズ, or both inherited and direct, has several rows (spec catalog/classification)';
+COMMENT ON VIEW public."著作_実効_統制語" IS 'A 著作''s effective terms: (defaults of every シリーズ of its 体現形 ∪ direct inclusions) − direct exclusions, with the 所有者 付与 deciding over a 取込 (付与_実効). One row per term and origin: inherited rows name their シリーズ, so a term inherited from two シリーズ, or both inherited and direct, has several rows (spec catalog/classification)';
 
 
 --
--- Name: 巻_effective_統制語; Type: VIEW; Schema: public; Owner: -
+-- Name: 巻_実効_統制語; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public."巻_effective_統制語" WITH (security_invoker='true') AS
+CREATE VIEW public."巻_実効_統制語" WITH (security_invoker='true') AS
  SELECT "巻_id",
     "統制語_id",
     role,
@@ -2119,26 +2031,26 @@ CREATE VIEW public."巻_effective_統制語" WITH (security_invoker='true') AS
             w."シリーズ_id"
            FROM ((public."巻" k
              JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             JOIN public."著作_effective_統制語" w ON ((h."著作_id" = w."著作_id")))
+             JOIN public."著作_実効_統制語" w ON ((h."著作_id" = w."著作_id")))
         UNION ALL
          SELECT a."巻_id",
             a."統制語_id",
             u.role,
             'direct'::text AS text,
             NULL::integer AS int4
-           FROM (public."付与_applied" a
+           FROM (public."付与_実効" a
              JOIN public."統制語" u ON ((a."統制語_id" = u.id)))
           WHERE ((a."巻_id" IS NOT NULL) AND (NOT a.excluded))) e
   WHERE (NOT (EXISTS ( SELECT 1
-           FROM public."付与_applied" x
+           FROM public."付与_実効" x
           WHERE (x.excluded AND (x."巻_id" = e."巻_id") AND (x."統制語_id" = e."統制語_id")))));
 
 
 --
--- Name: VIEW "巻_effective_統制語"; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW "巻_実効_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."巻_effective_統制語" IS 'A 巻''s effective terms: its 著作''s effective terms ∪ the 巻''s inclusions − the 巻''s exclusions, owner over import. Terms from the 著作 keep the 著作''s origin; direct means assigned to the 著作 or to the 巻 (spec catalog/classification)';
+COMMENT ON VIEW public."巻_実効_統制語" IS 'A 巻''s effective terms: its 著作''s effective terms ∪ the 巻''s inclusions − the 巻''s exclusions, 所有者 over 取込. Terms from the 著作 keep the 著作''s origin; direct means assigned to the 著作 or to the 巻 (spec catalog/classification)';
 
 
 --
@@ -2156,7 +2068,7 @@ CREATE VIEW public.purchase_list_terms WITH (security_invoker='true') AS
     p.edition_type,
     p.language,
     p."著作_id",
-    p."著作_title",
+    p."著作の優先タイトル",
     p."シリーズ_id",
     p."シリーズ",
     p."シリーズ内番号",
@@ -2173,7 +2085,7 @@ CREATE VIEW public.purchase_list_terms WITH (security_invoker='true') AS
      JOIN public."体現形" t ON ((p."体現形_id" = t.id)))
      JOIN ( SELECT DISTINCT e."巻_id",
             e."統制語_id"
-           FROM public."巻_effective_統制語" e) x ON ((t."巻_id" = x."巻_id")))
+           FROM public."巻_実効_統制語" e) x ON ((t."巻_id" = x."巻_id")))
      JOIN public."統制語" u ON ((x."統制語_id" = u.id)));
 
 
@@ -2185,34 +2097,11 @@ COMMENT ON VIEW public.purchase_list_terms IS 'purchase_list × the effective te
 
 
 --
--- Name: run_所持; Type: VIEW; Schema: public; Owner: -
+-- Name: 売場_シリーズ; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE VIEW public."run_所持" WITH (security_invoker='true') AS
- SELECT r."表現形_id",
-    r.edition_type,
-    r."既刊",
-    count(DISTINCT k.id) FILTER (WHERE (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status]))) AS "所持"
-   FROM (((public.edition_run r
-     LEFT JOIN public."巻" k ON (((r."表現形_id" = k."表現形_id") AND (r.edition_type = k.edition_type))))
-     LEFT JOIN public."体現形" t ON ((k.id = t."巻_id")))
-     LEFT JOIN public."個別資料" c ON ((t.id = c."体現形_id")))
-  GROUP BY r."表現形_id", r.edition_type, r."既刊";
-
-
---
--- Name: VIEW "run_所持"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."run_所持" IS 'Per run: 既刊 (stored) and 所持, derived from 個別資料 in an owned status';
-
-
---
--- Name: section_シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."section_シリーズ" (
-    section_id integer NOT NULL,
+CREATE TABLE public."売場_シリーズ" (
+    "売場_id" integer NOT NULL,
     "シリーズ_id" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
@@ -2220,53 +2109,53 @@ CREATE TABLE public."section_シリーズ" (
 
 
 --
--- Name: TABLE "section_シリーズ"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "売場_シリーズ"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."section_シリーズ" IS 'A シリーズ (レーベル) found in a section';
+COMMENT ON TABLE public."売場_シリーズ" IS 'A シリーズ (レーベル) found in a section';
 
 
 --
--- Name: section_統制語; Type: TABLE; Schema: public; Owner: -
+-- Name: 売場_統制語; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public."section_統制語" (
-    section_id integer NOT NULL,
+CREATE TABLE public."売場_統制語" (
+    "売場_id" integer NOT NULL,
     "統制語_id" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
     role public.vocabulary_role NOT NULL,
-    CONSTRAINT "section_統制語_role_check" CHECK ((role <> 'contents_type'::public.vocabulary_role))
+    CONSTRAINT "売場_統制語_role_check" CHECK ((role <> '内容細目_種別'::public.vocabulary_role))
 );
 
 
 --
--- Name: TABLE "section_統制語"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "売場_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."section_統制語" IS 'A classification term (audience, genre or form; never a contents type) found in a section
+COMMENT ON TABLE public."売場_統制語" IS 'A classification term (audience, genre or form; never a contents type) found in a section
 FD: 統制語_id -> role';
 
 
 --
--- Name: COLUMN "section_統制語".role; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN "売場_統制語".role; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."section_統制語".role IS 'Always its term''s role: a discriminator column under the composite FK to 統制語 (id, role), which cascades a role change here, where the CHECK rejects contents_type. Declarative, so race-free under any isolation level (ADR-006 §7; owner decision 2026-12-05)';
-
-
---
--- Name: CONSTRAINT "section_統制語_role_check" ON "section_統制語"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "section_統制語_role_check" ON public."section_統制語" IS 'Only classification terms are found in sections, never contents types';
+COMMENT ON COLUMN public."売場_統制語".role IS 'Always its term''s role: a discriminator column under the composite FK to 統制語 (id, role), which cascades a role change here, where the CHECK rejects 内容細目_種別. Declarative, so race-free under any isolation level (ADR-006 §7; owner decision 2026-12-05)';
 
 
 --
--- Name: 小売店_section; Type: TABLE; Schema: public; Owner: -
+-- Name: CONSTRAINT "売場_統制語_role_check" ON "売場_統制語"; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public."小売店_section" (
+COMMENT ON CONSTRAINT "売場_統制語_role_check" ON public."売場_統制語" IS 'Only classification terms are found in sections, never contents types';
+
+
+--
+-- Name: 小売店_売場; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."小売店_売場" (
     id integer NOT NULL,
     "小売店_id" integer NOT NULL,
     floor_label text NOT NULL,
@@ -2274,30 +2163,30 @@ CREATE TABLE public."小売店_section" (
     display_order integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "小売店_section_floor_label_check" CHECK ((btrim(floor_label) <> ''::text)),
-    CONSTRAINT "小売店_section_name_check" CHECK ((btrim(name) <> ''::text))
+    CONSTRAINT "小売店_売場_floor_label_check" CHECK ((btrim(floor_label) <> ''::text)),
+    CONSTRAINT "小売店_売場_name_check" CHECK ((btrim(name) <> ''::text))
 );
 
 
 --
--- Name: TABLE "小売店_section"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "小売店_売場"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."小売店_section" IS 'A floor section of a 小売店, such as 8F 百合: where the owner stands while shopping';
-
-
---
--- Name: COLUMN "小売店_section".floor_label; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."小売店_section".floor_label IS 'Floor as signposted in the store, e.g. 8F, B1';
+COMMENT ON TABLE public."小売店_売場" IS 'A floor section of a 小売店, such as 8F 百合: where the owner stands while shopping';
 
 
 --
--- Name: COLUMN "小売店_section".display_order; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN "小売店_売場".floor_label; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."小売店_section".display_order IS 'Order of the section within its 小売店, for walking the store floor by floor';
+COMMENT ON COLUMN public."小売店_売場".floor_label IS 'Floor as signposted in the store, e.g. 8F, B1';
+
+
+--
+-- Name: COLUMN "小売店_売場".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店_売場".display_order IS 'Order of the section within its 小売店, for walking the store floor by floor';
 
 
 --
@@ -2320,7 +2209,7 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
     p.edition_type,
     p.language,
     p."著作_id",
-    p."著作_title",
+    p."著作の優先タイトル",
     p."シリーズ_id",
     p."シリーズ",
     p."シリーズ内番号",
@@ -2329,19 +2218,19 @@ CREATE VIEW public.section_purchase_list WITH (security_invoker='true') AS
     p."出版者",
     p."キャリア種別",
     p."成年コミック"
-   FROM ((( SELECT st.section_id,
+   FROM ((( SELECT st."売場_id" AS section_id,
             pt."個別資料_id"
-           FROM (public."section_統制語" st
+           FROM (public."売場_統制語" st
              JOIN public.purchase_list_terms pt ON ((st."統制語_id" = pt."統制語_id")))
         UNION
-         SELECT ss.section_id,
+         SELECT ss."売場_id" AS section_id,
             pl."個別資料_id"
-           FROM ((((public."section_シリーズ" ss
+           FROM ((((public."売場_シリーズ" ss
              JOIN public."体現形_シリーズ" ts ON ((ss."シリーズ_id" = ts."シリーズ_id")))
              JOIN public."体現形" a ON ((ts."体現形_id" = a.id)))
              JOIN public."体現形" b ON (((a."巻_id" = b."巻_id") AND (a."版表示" = b."版表示"))))
              JOIN public.purchase_list pl ON ((b.id = pl."体現形_id")))) m
-     JOIN public."小売店_section" sec ON ((m.section_id = sec.id)))
+     JOIN public."小売店_売場" sec ON ((m.section_id = sec.id)))
      JOIN public.purchase_list p ON ((m."個別資料_id" = p."個別資料_id")));
 
 
@@ -2378,29 +2267,6 @@ COMMENT ON TABLE public.seen_identifier IS 'An external identifier (ISBN or publ
 --
 
 COMMENT ON COLUMN public.seen_identifier.identifier IS 'As the worker normalizes it: an ISBN as 13 digits, a product code as the source prints it';
-
-
---
--- Name: serialization_status_label; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.serialization_status_label (
-    serialization_status public.serialization_status NOT NULL,
-    label_ja text NOT NULL,
-    label_en text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE serialization_status_label; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.serialization_status_label IS 'Display labels for serialization_status. The Japanese words have no source, so they are labels, not identifiers (ADR-004).
-FD: serialization_status -> label_ja, label_en
-FD: label_ja -> serialization_status, label_en
-FD: label_en -> serialization_status, label_ja';
 
 
 --
@@ -2537,7 +2403,7 @@ CREATE TABLE public.story_creator (
     story_id integer NOT NULL,
     "個人_id" integer NOT NULL,
     "関連指示子" text NOT NULL,
-    level public."関連_level" GENERATED ALWAYS AS ('著作'::public."関連_level") STORED NOT NULL,
+    level public."関連_実体" GENERATED ALWAYS AS ('著作'::public."関連_実体") STORED NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
@@ -2599,151 +2465,6 @@ CREATE TABLE public.trim_sizes (
 --
 
 COMMENT ON TABLE public.trim_sizes IS 'Trim sizes of physical 体現形: a lookup table rather than an enum, because sizes are added over time (ADR-001 §17)';
-
-
---
--- Name: 個人; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."個人" (
-    id integer NOT NULL,
-    "優先名称" text NOT NULL,
-    "優先名称の読み" public.katakana_text NOT NULL,
-    namae_romaji text NOT NULL,
-    circle_names text[],
-    pseudonyms text[],
-    mangadex_url text,
-    mangaupdates_url text,
-    x_url text,
-    bluesky_url text,
-    pixiv_url text,
-    booth_url text,
-    skeb_url text,
-    linktree_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
-
-
---
--- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Katakana reading of the 優先名称 (NCR2018 §6.1.5; ADR-001 §10)';
-
-
---
--- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
-
-
---
--- Name: 関連; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."関連" (
-    id integer NOT NULL,
-    "個人_id" integer NOT NULL,
-    "関連指示子" text NOT NULL,
-    "著作_id" integer,
-    "表現形_id" integer,
-    "体現形_id" integer,
-    level public."関連_level" GENERATED ALWAYS AS (
-CASE
-    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_level"
-    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_level"
-    ELSE '体現形'::public."関連_level"
-END) STORED,
-    credited_name text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text)),
-    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
-);
-
-
---
--- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
-FD: 著作_id, 表現形_id, 体現形_id -> level';
-
-
---
--- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
-
-
---
--- Name: COLUMN "関連".credited_name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."関連".credited_name IS 'The name as printed on this credit, such as a pen name used in one anthology. Absent: the 個人''s own name applies (optional attribute, ADR-006 §4)';
-
-
---
--- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
-
-
---
--- Name: unknown_関連; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."unknown_関連" WITH (security_invoker='true') AS
- SELECT a.id AS "関連_id",
-    a."個人_id",
-    p."優先名称",
-    a.level,
-    a."著作_id",
-    w.title,
-    a."表現形_id",
-    a."体現形_id",
-    a.credited_name,
-    a.notes
-   FROM ((public."関連" a
-     JOIN public."個人" p ON ((a."個人_id" = p.id)))
-     LEFT JOIN public."著作" w ON ((a."著作_id" = w.id)))
-  WHERE (a."関連指示子" = 'unknown'::text);
-
-
---
--- Name: VIEW "unknown_関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."unknown_関連" IS 'Review queue: credits with role unknown (Airtable''s role-less 著者 links load on the 著作), with the 個人 and 著作; give each its role by updating 関連指示子 (spec catalog/credits)';
 
 
 --
@@ -2841,53 +2562,6 @@ ALTER SEQUENCE public."シリーズ_id_seq" OWNED BY public."シリーズ".id;
 
 
 --
--- Name: 体現形_シリーズ_review; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_シリーズ_review" (
-    "体現形_id" integer NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_シリーズ_review"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_シリーズ_review" IS 'The owner does not yet know whether a シリーズ is printed on this 体現形 (ADR-006)';
-
-
---
--- Name: シリーズ_review_queue; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."シリーズ_review_queue" WITH (security_invoker='true') AS
- SELECT s."体現形_id",
-    s.isbn,
-    s."巻次",
-    s."版表示",
-    s.edition_type,
-    s."著作_id",
-    s."著作_title",
-    s."出版社_id",
-    s."出版社",
-    s."出版者",
-    q.notes,
-    q.created_at AS queued_at
-   FROM (public."体現形_シリーズ_review" q
-     JOIN public."体現形_summary" s ON ((q."体現形_id" = s."体現形_id")));
-
-
---
--- Name: VIEW "シリーズ_review_queue"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."シリーズ_review_queue" IS '体現形 whose シリーズ the owner has yet to check';
-
-
---
 -- Name: 付与_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -2925,7 +2599,144 @@ CREATE TABLE public."付属・付加" (
 -- Name: TABLE "付属・付加"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."付属・付加" IS '関連先_体現形_id was issued with 記述対象_体現形_id, with no relationship between their contents: a bonus such as a shop 小冊子 (NCR2018 付録C.1 #C.1.3.4 付属・付加 (体現形)). The bonus is its own 巻 in a chapbook run, with its own 個別資料, so it never counts toward the main run''s 所持';
+COMMENT ON TABLE public."付属・付加" IS '関連先_体現形_id was issued with 記述対象_体現形_id, with no relationship between their contents: a bonus such as a shop 小冊子 (NCR2018 付録C.1 #C.1.3.4 付属・付加 (体現形)). The bonus is its own 巻 in a 小冊子 run, with its own 個別資料, so it never counts toward the main run''s 所蔵';
+
+
+--
+-- Name: 体現形_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."体現形_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 体現形_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."体現形_id_seq" OWNED BY public."体現形".id;
+
+
+--
+-- Name: 体現形_オンライン資料; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_オンライン資料" WITH (security_invoker='true') AS
+ SELECT "体現形_id",
+    "巻_id",
+    "巻次",
+    edition_type,
+    "表現形_id",
+    language,
+    "著作_id",
+    "著作の優先タイトル",
+    "キャリア種別",
+    "版表示",
+    isbn,
+    "シリーズ_id",
+    "シリーズ",
+    "シリーズ内番号",
+    "出版社_id",
+    "出版社",
+    "出版者",
+    "頒布者",
+    "成年コミック"
+   FROM public."体現形_一覧"
+  WHERE ("キャリア種別" = 'オンライン資料'::public."キャリア種別");
+
+
+--
+-- Name: VIEW "体現形_オンライン資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_オンライン資料" IS 'Every 体現形 whose キャリア種別 is オンライン資料, of any edition type, downloaded or access-only';
+
+
+--
+-- Name: 体現形_シリーズ_未確認; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_シリーズ_未確認" (
+    "体現形_id" integer NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_シリーズ_未確認"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_シリーズ_未確認" IS 'The owner does not yet know whether a シリーズ is printed on this 体現形 (ADR-006)';
+
+
+--
+-- Name: 体現形_シリーズ_未確認_一覧; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_シリーズ_未確認_一覧" WITH (security_invoker='true') AS
+ SELECT s."体現形_id",
+    s.isbn,
+    s."巻次",
+    s."版表示",
+    s.edition_type,
+    s."著作_id",
+    s."著作の優先タイトル",
+    s."出版社_id",
+    s."出版社",
+    s."出版者",
+    q.notes,
+    q.created_at AS queued_at
+   FROM (public."体現形_シリーズ_未確認" q
+     JOIN public."体現形_一覧" s ON ((q."体現形_id" = s."体現形_id")));
+
+
+--
+-- Name: VIEW "体現形_シリーズ_未確認_一覧"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_シリーズ_未確認_一覧" IS '体現形 whose シリーズ the owner has yet to check';
+
+
+--
+-- Name: 体現形_冊子; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_冊子" WITH (security_invoker='true') AS
+ SELECT "体現形_id",
+    "巻_id",
+    "巻次",
+    edition_type,
+    "表現形_id",
+    language,
+    "著作_id",
+    "著作の優先タイトル",
+    "キャリア種別",
+    "版表示",
+    isbn,
+    "シリーズ_id",
+    "シリーズ",
+    "シリーズ内番号",
+    "出版社_id",
+    "出版社",
+    "出版者",
+    "頒布者",
+    "成年コミック"
+   FROM public."体現形_一覧"
+  WHERE ("キャリア種別" = '冊子'::public."キャリア種別");
+
+
+--
+-- Name: VIEW "体現形_冊子"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_冊子" IS 'Every 体現形 whose キャリア種別 is 冊子, of any edition type';
 
 
 --
@@ -2983,10 +2794,10 @@ COMMENT ON COLUMN public."結合商標".display_order IS 'Lowest first: a 体現
 
 
 --
--- Name: 体現形_effective_結合商標; Type: VIEW; Schema: public; Owner: -
+-- Name: 体現形_実効_結合商標; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public."体現形_effective_結合商標" WITH (security_invoker='true') AS
+CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true') AS
  SELECT "体現形_id",
     "結合商標_id"
    FROM ( SELECT t.id AS "体現形_id",
@@ -3010,23 +2821,65 @@ CREATE VIEW public."体現形_effective_結合商標" WITH (security_invoker='tr
 
 
 --
--- Name: 体現形_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+-- Name: 個人; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE SEQUENCE public."体現形_id_seq"
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
+CREATE TABLE public."個人" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.katakana_text NOT NULL,
+    "優先名称_ローマ字読み形" text NOT NULL,
+    circle_names text[],
+    pseudonyms text[],
+    mangadex_url text,
+    mangaupdates_url text,
+    x_url text,
+    bluesky_url text,
+    pixiv_url text,
+    booth_url text,
+    skeb_url text,
+    linktree_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
 
 
 --
--- Name: 体現形_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+-- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
 --
 
-ALTER SEQUENCE public."体現形_id_seq" OWNED BY public."体現形".id;
+COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
+
+
+--
+-- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Katakana reading of the 優先名称 (NCR2018 §6.1.5; ADR-001 §10)';
+
+
+--
+-- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
 
 
 --
@@ -3050,10 +2903,65 @@ ALTER SEQUENCE public."個人_id_seq" OWNED BY public."個人".id;
 
 
 --
--- Name: 個人_works; Type: VIEW; Schema: public; Owner: -
+-- Name: 関連; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE VIEW public."個人_works" WITH (security_invoker='true') AS
+CREATE TABLE public."関連" (
+    id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    "著作_id" integer,
+    "表現形_id" integer,
+    "体現形_id" integer,
+    level public."関連_実体" GENERATED ALWAYS AS (
+CASE
+    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_実体"
+    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_実体"
+    ELSE '体現形'::public."関連_実体"
+END) STORED,
+    credited_name text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text)),
+    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
+);
+
+
+--
+-- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
+FD: 著作_id, 表現形_id, 体現形_id -> level';
+
+
+--
+-- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
+
+
+--
+-- Name: COLUMN "関連".credited_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".credited_name IS 'The name as printed on this credit, such as a pen name used in one anthology. Absent: the 個人''s own name applies (optional attribute, ADR-006 §4)';
+
+
+--
+-- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
+
+
+--
+-- Name: 個人_巻; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."個人_巻" WITH (security_invoker='true') AS
  WITH credit AS (
          SELECT a."個人_id",
             a."著作_id" AS "credited_著作_id",
@@ -3106,10 +3014,10 @@ CREATE VIEW public."個人_works" WITH (security_invoker='true') AS
 
 
 --
--- Name: VIEW "個人_works"; Type: COMMENT; Schema: public; Owner: -
+-- Name: VIEW "個人_巻"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."個人_works" IS 'Per 個人, each 巻 containing a 著作 they are credited on (directly, or through a credit on one of its 表現形 or 体現形): via direct (the 巻 of the credited 著作, 表現形 or 体現形) or via 内容細目 (another 巻 whose contents include the credited 著作). A credited 著作 in no 巻 has no row; 関連 lists every credit (spec catalog/credits)';
+COMMENT ON VIEW public."個人_巻" IS 'Per 個人, each 巻 containing a 著作 they are credited on (directly, or through a credit on one of its 表現形 or 体現形): via direct (the 巻 of the credited 著作, 表現形 or 体現形) or via 内容細目 (another 巻 whose contents include the credited 著作). A credited 著作 in no 巻 has no row; 関連 lists every credit (spec catalog/credits)';
 
 
 --
@@ -3173,6 +3081,117 @@ ALTER SEQUENCE public."出版社_id_seq" OWNED BY public."出版社".id;
 
 
 --
+-- Name: 同人誌; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    "著作_id" integer,
+    event_name text,
+    content_rating text,
+    circle_name text,
+    publication_date date,
+    purchase_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: COLUMN "同人誌"."著作_id"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌"."著作_id" IS 'The 著作 this is a fanwork of, if any';
+
+
+--
+-- Name: 同人誌_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."同人誌_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 同人誌_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."同人誌_id_seq" OWNED BY public."同人誌".id;
+
+
+--
+-- Name: 同人誌_書影; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_書影" (
+    id integer NOT NULL,
+    "同人誌_id" integer NOT NULL,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    is_main boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "同人誌_書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
+);
+
+
+--
+-- Name: TABLE "同人誌_書影"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_書影" IS 'A 同人誌''s cover images in Storage, as 書影 for 体現形; at most one is the main cover';
+
+
+--
+-- Name: 同人誌_書影_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."同人誌_書影_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 同人誌_書影_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."同人誌_書影_id_seq" OWNED BY public."同人誌_書影".id;
+
+
+--
+-- Name: 同人誌_関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_関連" (
+    "同人誌_id" integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    credited_name text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "同人誌_関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "同人誌_関連".credited_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌_関連".credited_name IS 'The name as credited, such as a circle pen name, when it differs from the 個人''s (ADR-001 §7)';
+
+
+--
 -- Name: 小売店; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3223,10 +3242,10 @@ ALTER SEQUENCE public."小売店_id_seq" OWNED BY public."小売店".id;
 
 
 --
--- Name: 小売店_section_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+-- Name: 小売店_売場_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
-CREATE SEQUENCE public."小売店_section_id_seq"
+CREATE SEQUENCE public."小売店_売場_id_seq"
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -3236,10 +3255,10 @@ CREATE SEQUENCE public."小売店_section_id_seq"
 
 
 --
--- Name: 小売店_section_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+-- Name: 小売店_売場_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
 --
 
-ALTER SEQUENCE public."小売店_section_id_seq" OWNED BY public."小売店_section".id;
+ALTER SEQUENCE public."小売店_売場_id_seq" OWNED BY public."小売店_売場".id;
 
 
 --
@@ -3380,7 +3399,7 @@ CREATE VIEW public."紙単行本" WITH (security_invoker='true') AS
     "表現形_id",
     language,
     "著作_id",
-    "著作_title",
+    "著作の優先タイトル",
     "キャリア種別",
     "版表示",
     isbn,
@@ -3392,15 +3411,15 @@ CREATE VIEW public."紙単行本" WITH (security_invoker='true') AS
     "出版者",
     "頒布者",
     "成年コミック"
-   FROM public."体現形_summary"
-  WHERE ("キャリア種別" = '冊子'::public."キャリア種別");
+   FROM public."体現形_一覧"
+  WHERE (("キャリア種別" = '冊子'::public."キャリア種別") AND (edition_type = '単行本'::public.edition_type));
 
 
 --
 -- Name: VIEW "紙単行本"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."紙単行本" IS '体現形 whose キャリア種別 is 冊子';
+COMMENT ON VIEW public."紙単行本" IS '体現形 of a 単行本 巻 whose キャリア種別 is 冊子: the paper 単行本 (trade usage)';
 
 
 --
@@ -3524,12 +3543,40 @@ ALTER SEQUENCE public."関連_id_seq" OWNED BY public."関連".id;
 
 
 --
+-- Name: 関連_不明; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."関連_不明" WITH (security_invoker='true') AS
+ SELECT a.id AS "関連_id",
+    a."個人_id",
+    p."優先名称",
+    a.level,
+    a."著作_id",
+    w.title,
+    a."表現形_id",
+    a."体現形_id",
+    a.credited_name,
+    a.notes
+   FROM ((public."関連" a
+     JOIN public."個人" p ON ((a."個人_id" = p.id)))
+     LEFT JOIN public."著作" w ON ((a."著作_id" = w.id)))
+  WHERE (a."関連指示子" = 'unknown'::text);
+
+
+--
+-- Name: VIEW "関連_不明"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."関連_不明" IS 'Review queue: credits with role unknown (Airtable''s role-less 著者 links load on the 著作), with the 個人 and 著作; give each its role by updating 関連指示子 (spec catalog/credits)';
+
+
+--
 -- Name: 関連指示子; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public."関連指示子" (
     name text NOT NULL,
-    level public."関連_level" NOT NULL,
+    level public."関連_実体" NOT NULL,
     source text NOT NULL,
     jpo_onix_code text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -3573,7 +3620,7 @@ CREATE VIEW public."電子単行本" WITH (security_invoker='true') AS
     "表現形_id",
     language,
     "著作_id",
-    "著作_title",
+    "著作の優先タイトル",
     "キャリア種別",
     "版表示",
     isbn,
@@ -3585,15 +3632,15 @@ CREATE VIEW public."電子単行本" WITH (security_invoker='true') AS
     "出版者",
     "頒布者",
     "成年コミック"
-   FROM public."体現形_summary"
-  WHERE ("キャリア種別" = 'オンライン資料'::public."キャリア種別");
+   FROM public."体現形_一覧"
+  WHERE (("キャリア種別" = 'オンライン資料'::public."キャリア種別") AND (edition_type = '単行本'::public.edition_type));
 
 
 --
 -- Name: VIEW "電子単行本"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."電子単行本" IS '体現形 whose キャリア種別 is オンライン資料';
+COMMENT ON VIEW public."電子単行本" IS '体現形 of a 単行本 巻 whose キャリア種別 is オンライン資料: the digital edition of a 単行本, as against 分冊版 and 単話 releases (trade usage)';
 
 
 --
@@ -3601,20 +3648,6 @@ COMMENT ON VIEW public."電子単行本" IS '体現形 whose キャリア種別 
 --
 
 ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('public.discovery_source_id_seq'::regclass);
-
-
---
--- Name: doujinshi id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi ALTER COLUMN id SET DEFAULT nextval('public.doujinshi_id_seq'::regclass);
-
-
---
--- Name: doujinshi_covers id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_covers ALTER COLUMN id SET DEFAULT nextval('public.doujinshi_covers_id_seq'::regclass);
 
 
 --
@@ -3681,6 +3714,20 @@ ALTER TABLE ONLY public."出版社" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: 同人誌 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌" ALTER COLUMN id SET DEFAULT nextval('public."同人誌_id_seq"'::regclass);
+
+
+--
+-- Name: 同人誌_書影 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_書影" ALTER COLUMN id SET DEFAULT nextval('public."同人誌_書影_id_seq"'::regclass);
+
+
+--
 -- Name: 小売店 id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3688,10 +3735,10 @@ ALTER TABLE ONLY public."小売店" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
--- Name: 小売店_section id; Type: DEFAULT; Schema: public; Owner: -
+-- Name: 小売店_売場 id; Type: DEFAULT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."小売店_section" ALTER COLUMN id SET DEFAULT nextval('public."小売店_section_id_seq"'::regclass);
+ALTER TABLE ONLY public."小売店_売場" ALTER COLUMN id SET DEFAULT nextval('public."小売店_売場_id_seq"'::regclass);
 
 
 --
@@ -3798,45 +3845,6 @@ ALTER TABLE ONLY public.discovery_source
 
 
 --
--- Name: doujinshi_covers doujinshi_covers_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_covers
-    ADD CONSTRAINT doujinshi_covers_image_path_key UNIQUE (image_path);
-
-
---
--- Name: CONSTRAINT doujinshi_covers_image_path_key ON doujinshi_covers; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT doujinshi_covers_image_path_key ON public.doujinshi_covers IS 'Natural key: the Storage object (ADR-006 §2)';
-
-
---
--- Name: doujinshi_covers doujinshi_covers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_covers
-    ADD CONSTRAINT doujinshi_covers_pkey PRIMARY KEY (id);
-
-
---
--- Name: doujinshi_creator doujinshi_creator_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_creator
-    ADD CONSTRAINT doujinshi_creator_pkey PRIMARY KEY (doujinshi_id, "個人_id");
-
-
---
--- Name: doujinshi doujinshi_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi
-    ADD CONSTRAINT doujinshi_pkey PRIMARY KEY (id);
-
-
---
 -- Name: edition_run edition_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3881,7 +3889,7 @@ ALTER TABLE ONLY public.physical_release_details
 --
 
 ALTER TABLE ONLY public.publisher_relationships
-    ADD CONSTRAINT publisher_relationships_pkey PRIMARY KEY ("出版社_id", "related_出版社_id");
+    ADD CONSTRAINT publisher_relationships_pkey PRIMARY KEY ("出版社_id", "関連先_出版社_id");
 
 
 --
@@ -3893,51 +3901,11 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
--- Name: section_シリーズ section_シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_シリーズ"
-    ADD CONSTRAINT "section_シリーズ_pkey" PRIMARY KEY (section_id, "シリーズ_id");
-
-
---
--- Name: section_統制語 section_統制語_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_統制語"
-    ADD CONSTRAINT "section_統制語_pkey" PRIMARY KEY (section_id, "統制語_id");
-
-
---
 -- Name: seen_identifier seen_identifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.seen_identifier
     ADD CONSTRAINT seen_identifier_pkey PRIMARY KEY (source_kind, identifier);
-
-
---
--- Name: serialization_status_label serialization_status_label_label_en_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.serialization_status_label
-    ADD CONSTRAINT serialization_status_label_label_en_key UNIQUE (label_en);
-
-
---
--- Name: serialization_status_label serialization_status_label_label_ja_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.serialization_status_label
-    ADD CONSTRAINT serialization_status_label_label_ja_key UNIQUE (label_ja);
-
-
---
--- Name: serialization_status_label serialization_status_label_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.serialization_status_label
-    ADD CONSTRAINT serialization_status_label_pkey PRIMARY KEY (serialization_status);
 
 
 --
@@ -4116,11 +4084,11 @@ ALTER TABLE ONLY public."体現形_シリーズ"
 
 
 --
--- Name: 体現形_シリーズ_review 体現形_シリーズ_review_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: 体現形_シリーズ_未確認 体現形_シリーズ_未確認_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."体現形_シリーズ_review"
-    ADD CONSTRAINT "体現形_シリーズ_review_pkey" PRIMARY KEY ("体現形_id");
+ALTER TABLE ONLY public."体現形_シリーズ_未確認"
+    ADD CONSTRAINT "体現形_シリーズ_未確認_pkey" PRIMARY KEY ("体現形_id");
 
 
 --
@@ -4159,7 +4127,7 @@ COMMENT ON CONSTRAINT "個人_典拠形アクセス・ポイント_key" ON publi
 --
 
 ALTER TABLE ONLY public."個別資料"
-    ADD CONSTRAINT "個別資料_natural_key" UNIQUE NULLS NOT DISTINCT ("体現形_id", doujinshi_id, copy_number);
+    ADD CONSTRAINT "個別資料_natural_key" UNIQUE NULLS NOT DISTINCT ("体現形_id", "同人誌_id", copy_number);
 
 
 --
@@ -4217,6 +4185,61 @@ ALTER TABLE ONLY public."出版社"
 
 
 --
+-- Name: 同人誌 同人誌_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌"
+    ADD CONSTRAINT "同人誌_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 同人誌_書影 同人誌_書影_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_書影"
+    ADD CONSTRAINT "同人誌_書影_image_path_key" UNIQUE (image_path);
+
+
+--
+-- Name: CONSTRAINT "同人誌_書影_image_path_key" ON "同人誌_書影"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "同人誌_書影_image_path_key" ON public."同人誌_書影" IS 'Natural key: the Storage object (ADR-006 §2)';
+
+
+--
+-- Name: 同人誌_書影 同人誌_書影_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_書影"
+    ADD CONSTRAINT "同人誌_書影_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 同人誌_関連 同人誌_関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_関連"
+    ADD CONSTRAINT "同人誌_関連_pkey" PRIMARY KEY ("同人誌_id", "個人_id");
+
+
+--
+-- Name: 売場_シリーズ 売場_シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_シリーズ"
+    ADD CONSTRAINT "売場_シリーズ_pkey" PRIMARY KEY ("売場_id", "シリーズ_id");
+
+
+--
+-- Name: 売場_統制語 売場_統制語_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_統制語"
+    ADD CONSTRAINT "売場_統制語_pkey" PRIMARY KEY ("売場_id", "統制語_id");
+
+
+--
 -- Name: 小売店 小売店_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4240,41 +4263,41 @@ ALTER TABLE ONLY public."小売店"
 
 
 --
--- Name: 小売店_section 小売店_section_display_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: 小売店_売場 小売店_売場_display_order_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."小売店_section"
-    ADD CONSTRAINT "小売店_section_display_order_key" UNIQUE ("小売店_id", display_order) DEFERRABLE;
-
-
---
--- Name: CONSTRAINT "小売店_section_display_order_key" ON "小売店_section"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "小売店_section_display_order_key" ON public."小売店_section" IS 'Second candidate key: one section per position in a 小売店''s walking order. Trade-off: inserting or moving a section shifts other positions, so it is deferrable and the shift happens within one transaction';
+ALTER TABLE ONLY public."小売店_売場"
+    ADD CONSTRAINT "小売店_売場_display_order_key" UNIQUE ("小売店_id", display_order) DEFERRABLE;
 
 
 --
--- Name: 小売店_section 小売店_section_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: CONSTRAINT "小売店_売場_display_order_key" ON "小売店_売場"; Type: COMMENT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."小売店_section"
-    ADD CONSTRAINT "小売店_section_natural_key" UNIQUE ("小売店_id", floor_label, name);
-
-
---
--- Name: CONSTRAINT "小売店_section_natural_key" ON "小売店_section"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "小売店_section_natural_key" ON public."小売店_section" IS 'Natural key: a floor label and name are unique within a 小売店 (spec catalog/store-layout)';
+COMMENT ON CONSTRAINT "小売店_売場_display_order_key" ON public."小売店_売場" IS 'Second candidate key: one section per position in a 小売店''s walking order. Trade-off: inserting or moving a section shifts other positions, so it is deferrable and the shift happens within one transaction';
 
 
 --
--- Name: 小売店_section 小売店_section_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: 小売店_売場 小売店_売場_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."小売店_section"
-    ADD CONSTRAINT "小売店_section_pkey" PRIMARY KEY (id);
+ALTER TABLE ONLY public."小売店_売場"
+    ADD CONSTRAINT "小売店_売場_natural_key" UNIQUE ("小売店_id", floor_label, name);
+
+
+--
+-- Name: CONSTRAINT "小売店_売場_natural_key" ON "小売店_売場"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "小売店_売場_natural_key" ON public."小売店_売場" IS 'Natural key: a floor label and name are unique within a 小売店 (spec catalog/store-layout)';
+
+
+--
+-- Name: 小売店_売場 小売店_売場_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_売場"
+    ADD CONSTRAINT "小売店_売場_pkey" PRIMARY KEY (id);
 
 
 --
@@ -4486,41 +4509,6 @@ CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details
 
 
 --
--- Name: doujinshi_covers_doujinshi_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX doujinshi_covers_doujinshi_id_idx ON public.doujinshi_covers USING btree (doujinshi_id);
-
-
---
--- Name: doujinshi_covers_one_main_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX doujinshi_covers_one_main_idx ON public.doujinshi_covers USING btree (doujinshi_id) WHERE is_main;
-
-
---
--- Name: doujinshi_creator_個人_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "doujinshi_creator_個人_id_idx" ON public.doujinshi_creator USING btree ("個人_id");
-
-
---
--- Name: doujinshi_event_name_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX doujinshi_event_name_idx ON public.doujinshi USING btree (event_name);
-
-
---
--- Name: doujinshi_著作_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "doujinshi_著作_id_idx" ON public.doujinshi USING btree ("著作_id");
-
-
---
 -- Name: physical_release_details_trim_size_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4528,10 +4516,10 @@ CREATE INDEX physical_release_details_trim_size_idx ON public.physical_release_d
 
 
 --
--- Name: publisher_relationships_related_出版社_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: publisher_relationships_関連先_出版社_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "publisher_relationships_related_出版社_id_idx" ON public.publisher_relationships USING btree ("related_出版社_id");
+CREATE INDEX "publisher_relationships_関連先_出版社_id_idx" ON public.publisher_relationships USING btree ("関連先_出版社_id");
 
 
 --
@@ -4539,20 +4527,6 @@ CREATE INDEX "publisher_relationships_related_出版社_id_idx" ON public.publis
 --
 
 CREATE INDEX "purchase_item_個別資料_id_idx" ON public.purchase_item USING btree ("個別資料_id");
-
-
---
--- Name: section_シリーズ_シリーズ_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "section_シリーズ_シリーズ_id_idx" ON public."section_シリーズ" USING btree ("シリーズ_id");
-
-
---
--- Name: section_統制語_統制語_id_role_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "section_統制語_統制語_id_role_idx" ON public."section_統制語" USING btree ("統制語_id", role);
 
 
 --
@@ -4640,13 +4614,6 @@ CREATE INDEX "体現形_結合商標_結合商標_id_idx" ON public."体現形_�
 
 
 --
--- Name: 個別資料_doujinshi_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "個別資料_doujinshi_id_idx" ON public."個別資料" USING btree (doujinshi_id);
-
-
---
 -- Name: 個別資料_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4654,10 +4621,17 @@ CREATE INDEX "個別資料_体現形_id_idx" ON public."個別資料" USING btre
 
 
 --
--- Name: 内容細目_contents_type_統制語_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: 個別資料_同人誌_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "内容細目_contents_type_統制語_id_idx" ON public."内容細目" USING btree ("contents_type_統制語_id", contents_type_role);
+CREATE INDEX "個別資料_同人誌_id_idx" ON public."個別資料" USING btree ("同人誌_id");
+
+
+--
+-- Name: 内容細目_種別_統制語_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "内容細目_種別_統制語_id_idx" ON public."内容細目" USING btree ("種別_統制語_id", contents_type_role);
 
 
 --
@@ -4665,6 +4639,55 @@ CREATE INDEX "内容細目_contents_type_統制語_id_idx" ON public."内容細�
 --
 
 CREATE INDEX "内容細目_著作_id_idx" ON public."内容細目" USING btree ("著作_id");
+
+
+--
+-- Name: 同人誌_event_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "同人誌_event_name_idx" ON public."同人誌" USING btree (event_name);
+
+
+--
+-- Name: 同人誌_書影_one_main_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "同人誌_書影_one_main_idx" ON public."同人誌_書影" USING btree ("同人誌_id") WHERE is_main;
+
+
+--
+-- Name: 同人誌_書影_同人誌_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "同人誌_書影_同人誌_id_idx" ON public."同人誌_書影" USING btree ("同人誌_id");
+
+
+--
+-- Name: 同人誌_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "同人誌_著作_id_idx" ON public."同人誌" USING btree ("著作_id");
+
+
+--
+-- Name: 同人誌_関連_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "同人誌_関連_個人_id_idx" ON public."同人誌_関連" USING btree ("個人_id");
+
+
+--
+-- Name: 売場_シリーズ_シリーズ_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "売場_シリーズ_シリーズ_id_idx" ON public."売場_シリーズ" USING btree ("シリーズ_id");
+
+
+--
+-- Name: 売場_統制語_統制語_id_role_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "売場_統制語_統制語_id_role_idx" ON public."売場_統制語" USING btree ("統制語_id", role);
 
 
 --
@@ -4752,83 +4775,6 @@ CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree (
 
 
 --
--- Name: 個別資料 assign_個別資料_copy_number; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "assign_個別資料_copy_number" BEFORE INSERT ON public."個別資料" FOR EACH ROW EXECUTE FUNCTION public."assign_個別資料_copy_number"();
-
-
---
--- Name: シリーズ check_シリーズ_出版社; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_シリーズ_出版社" AFTER UPDATE OF "出版社_id" ON public."シリーズ" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_シリーズ_出版社"();
-
-
---
--- Name: 体現形_シリーズ check_体現形_シリーズ; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_体現形_シリーズ" AFTER INSERT OR UPDATE ON public."体現形_シリーズ" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_体現形_シリーズ"();
-
-
---
--- Name: 体現形_シリーズ check_体現形_シリーズ_delete; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "check_体現形_シリーズ_delete" BEFORE DELETE ON public."体現形_シリーズ" FOR EACH ROW EXECUTE FUNCTION public."check_体現形_シリーズ_delete"();
-
-
---
--- Name: 体現形_シリーズ_review check_体現形_シリーズ_review; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_体現形_シリーズ_review" AFTER INSERT OR UPDATE ON public."体現形_シリーズ_review" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_体現形_シリーズ_review"();
-
-
---
--- Name: 体現形 check_体現形_出版社; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_体現形_出版社" AFTER UPDATE OF "出版社_id" ON public."体現形" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_体現形_出版社"();
-
-
---
--- Name: 体現形_結合商標 check_体現形_結合商標; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_体現形_結合商標" AFTER INSERT OR UPDATE ON public."体現形_結合商標" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_体現形_結合商標"();
-
-
---
--- Name: 結合商標 check_結合商標_owner; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_結合商標_owner" AFTER UPDATE OF "シリーズ_id", "出版社_id" ON public."結合商標" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_結合商標_owner"();
-
-
---
--- Name: 統制語 check_統制語_counts_as_content; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER "check_統制語_counts_as_content" AFTER UPDATE OF counts_as_content ON public."統制語" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."check_統制語_counts_as_content"();
-
-
---
--- Name: 内容細目 fill_内容細目; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "fill_内容細目" BEFORE INSERT OR UPDATE ON public."内容細目" FOR EACH ROW EXECUTE FUNCTION public."fill_内容細目"();
-
-
---
--- Name: 体現形 normalize_体現形_isbn; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "normalize_体現形_isbn" BEFORE INSERT OR UPDATE OF isbn ON public."体現形" FOR EACH ROW EXECUTE FUNCTION public."normalize_体現形_isbn"();
-
-
---
 -- Name: devices set_devices_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4854,27 +4800,6 @@ CREATE TRIGGER set_digital_release_details_modified_at BEFORE UPDATE ON public.d
 --
 
 CREATE TRIGGER set_discovery_source_modified_at BEFORE UPDATE ON public.discovery_source FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: doujinshi_covers set_doujinshi_covers_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_doujinshi_covers_modified_at BEFORE UPDATE ON public.doujinshi_covers FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: doujinshi_creator set_doujinshi_creator_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_doujinshi_creator_modified_at BEFORE UPDATE ON public.doujinshi_creator FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: doujinshi set_doujinshi_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_doujinshi_modified_at BEFORE UPDATE ON public.doujinshi FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -4927,31 +4852,10 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 
 
 --
--- Name: section_シリーズ set_section_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "set_section_シリーズ_modified_at" BEFORE UPDATE ON public."section_シリーズ" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: section_統制語 set_section_統制語_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER "set_section_統制語_modified_at" BEFORE UPDATE ON public."section_統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
 -- Name: seen_identifier set_seen_identifier_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER set_seen_identifier_modified_at BEFORE UPDATE ON public.seen_identifier FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: serialization_status_label set_serialization_status_label_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_serialization_status_label_modified_at BEFORE UPDATE ON public.serialization_status_label FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5060,10 +4964,10 @@ CREATE TRIGGER "set_体現形_シリーズ_modified_at" BEFORE UPDATE ON public.
 
 
 --
--- Name: 体現形_シリーズ_review set_体現形_シリーズ_review_modified_at; Type: TRIGGER; Schema: public; Owner: -
+-- Name: 体現形_シリーズ_未確認 set_体現形_シリーズ_未確認_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER "set_体現形_シリーズ_review_modified_at" BEFORE UPDATE ON public."体現形_シリーズ_review" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+CREATE TRIGGER "set_体現形_シリーズ_未確認_modified_at" BEFORE UPDATE ON public."体現形_シリーズ_未確認" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5102,6 +5006,41 @@ CREATE TRIGGER "set_出版社_modified_at" BEFORE UPDATE ON public."出版社" F
 
 
 --
+-- Name: 同人誌 set_同人誌_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_modified_at" BEFORE UPDATE ON public."同人誌" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 同人誌_書影 set_同人誌_書影_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_書影_modified_at" BEFORE UPDATE ON public."同人誌_書影" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 同人誌_関連 set_同人誌_関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_関連_modified_at" BEFORE UPDATE ON public."同人誌_関連" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 売場_シリーズ set_売場_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_売場_シリーズ_modified_at" BEFORE UPDATE ON public."売場_シリーズ" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 売場_統制語 set_売場_統制語_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_売場_統制語_modified_at" BEFORE UPDATE ON public."売場_統制語" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 小売店 set_小売店_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5109,10 +5048,10 @@ CREATE TRIGGER "set_小売店_modified_at" BEFORE UPDATE ON public."小売店" F
 
 
 --
--- Name: 小売店_section set_小売店_section_modified_at; Type: TRIGGER; Schema: public; Owner: -
+-- Name: 小売店_売場 set_小売店_売場_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER "set_小売店_section_modified_at" BEFORE UPDATE ON public."小売店_section" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+CREATE TRIGGER "set_小売店_売場_modified_at" BEFORE UPDATE ON public."小売店_売場" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5179,6 +5118,83 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 
 
 --
+-- Name: シリーズ シリーズ_出版社_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "シリーズ_出版社_検査" AFTER UPDATE OF "出版社_id" ON public."シリーズ" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."シリーズ_出版社_検査"();
+
+
+--
+-- Name: 体現形 体現形_isbn_正規化; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "体現形_isbn_正規化" BEFORE INSERT OR UPDATE OF isbn ON public."体現形" FOR EACH ROW EXECUTE FUNCTION public."体現形_isbn_正規化"();
+
+
+--
+-- Name: 体現形_シリーズ 体現形_シリーズ_削除_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "体現形_シリーズ_削除_検査" BEFORE DELETE ON public."体現形_シリーズ" FOR EACH ROW EXECUTE FUNCTION public."体現形_シリーズ_削除_検査"();
+
+
+--
+-- Name: 体現形_シリーズ_未確認 体現形_シリーズ_未確認_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "体現形_シリーズ_未確認_検査" AFTER INSERT OR UPDATE ON public."体現形_シリーズ_未確認" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."体現形_シリーズ_未確認_検査"();
+
+
+--
+-- Name: 体現形_シリーズ 体現形_シリーズ_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "体現形_シリーズ_検査" AFTER INSERT OR UPDATE ON public."体現形_シリーズ" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."体現形_シリーズ_検査"();
+
+
+--
+-- Name: 体現形 体現形_出版社_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "体現形_出版社_検査" AFTER UPDATE OF "出版社_id" ON public."体現形" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."体現形_出版社_検査"();
+
+
+--
+-- Name: 体現形_結合商標 体現形_結合商標_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "体現形_結合商標_検査" AFTER INSERT OR UPDATE ON public."体現形_結合商標" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."体現形_結合商標_検査"();
+
+
+--
+-- Name: 個別資料 個別資料_番号_付与; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "個別資料_番号_付与" BEFORE INSERT ON public."個別資料" FOR EACH ROW EXECUTE FUNCTION public."個別資料_番号_付与"();
+
+
+--
+-- Name: 内容細目 内容細目_補完; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "内容細目_補完" BEFORE INSERT OR UPDATE ON public."内容細目" FOR EACH ROW EXECUTE FUNCTION public."内容細目_補完"();
+
+
+--
+-- Name: 結合商標 結合商標_帰属_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "結合商標_帰属_検査" AFTER UPDATE OF "シリーズ_id", "出版社_id" ON public."結合商標" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."結合商標_帰属_検査"();
+
+
+--
+-- Name: 統制語 統制語_検査; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER "統制語_検査" AFTER UPDATE OF counts_as_content ON public."統制語" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."統制語_検査"();
+
+
+--
 -- Name: digital_item_details digital_item_details_device_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5208,46 +5224,6 @@ ALTER TABLE ONLY public.digital_release_details
 
 ALTER TABLE ONLY public.discovery_source
     ADD CONSTRAINT "discovery_source_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
-
-
---
--- Name: doujinshi_covers doujinshi_covers_doujinshi_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_covers
-    ADD CONSTRAINT doujinshi_covers_doujinshi_id_fkey FOREIGN KEY (doujinshi_id) REFERENCES public.doujinshi(id) ON DELETE RESTRICT;
-
-
---
--- Name: doujinshi_creator doujinshi_creator_doujinshi_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_creator
-    ADD CONSTRAINT doujinshi_creator_doujinshi_id_fkey FOREIGN KEY (doujinshi_id) REFERENCES public.doujinshi(id) ON DELETE RESTRICT;
-
-
---
--- Name: doujinshi_creator doujinshi_creator_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi_creator
-    ADD CONSTRAINT "doujinshi_creator_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
-
-
---
--- Name: doujinshi doujinshi_event_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi
-    ADD CONSTRAINT doujinshi_event_name_fkey FOREIGN KEY (event_name) REFERENCES public.events(event_name) ON DELETE RESTRICT;
-
-
---
--- Name: doujinshi doujinshi_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.doujinshi
-    ADD CONSTRAINT "doujinshi_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
 
 
 --
@@ -5291,19 +5267,19 @@ ALTER TABLE ONLY public.physical_release_details
 
 
 --
--- Name: publisher_relationships publisher_relationships_related_出版社_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.publisher_relationships
-    ADD CONSTRAINT "publisher_relationships_related_出版社_id_fkey" FOREIGN KEY ("related_出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
-
-
---
 -- Name: publisher_relationships publisher_relationships_出版社_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.publisher_relationships
     ADD CONSTRAINT "publisher_relationships_出版社_id_fkey" FOREIGN KEY ("出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: publisher_relationships publisher_relationships_関連先_出版社_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.publisher_relationships
+    ADD CONSTRAINT "publisher_relationships_関連先_出版社_id_fkey" FOREIGN KEY ("関連先_出版社_id") REFERENCES public."出版社"(id) ON DELETE RESTRICT;
 
 
 --
@@ -5320,38 +5296,6 @@ ALTER TABLE ONLY public.purchase_item
 
 ALTER TABLE ONLY public.purchase_item
     ADD CONSTRAINT "purchase_item_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
-
-
---
--- Name: section_シリーズ section_シリーズ_section_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_シリーズ"
-    ADD CONSTRAINT "section_シリーズ_section_id_fkey" FOREIGN KEY (section_id) REFERENCES public."小売店_section"(id) ON DELETE RESTRICT;
-
-
---
--- Name: section_シリーズ section_シリーズ_シリーズ_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_シリーズ"
-    ADD CONSTRAINT "section_シリーズ_シリーズ_id_fkey" FOREIGN KEY ("シリーズ_id") REFERENCES public."シリーズ"(id) ON DELETE RESTRICT;
-
-
---
--- Name: section_統制語 section_統制語_section_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_統制語"
-    ADD CONSTRAINT "section_統制語_section_id_fkey" FOREIGN KEY (section_id) REFERENCES public."小売店_section"(id) ON DELETE RESTRICT;
-
-
---
--- Name: section_統制語 section_統制語_統制語_id_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."section_統制語"
-    ADD CONSTRAINT "section_統制語_統制語_id_role_fkey" FOREIGN KEY ("統制語_id", role) REFERENCES public."統制語"(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --
@@ -5483,14 +5427,6 @@ ALTER TABLE ONLY public."付属・付加"
 
 
 --
--- Name: 体現形_シリーズ_review 体現形_シリーズ_review_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."体現形_シリーズ_review"
-    ADD CONSTRAINT "体現形_シリーズ_review_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
-
-
---
 -- Name: 体現形_シリーズ 体現形_シリーズ_シリーズ_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5504,6 +5440,14 @@ ALTER TABLE ONLY public."体現形_シリーズ"
 
 ALTER TABLE ONLY public."体現形_シリーズ"
     ADD CONSTRAINT "体現形_シリーズ_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 体現形_シリーズ_未確認 体現形_シリーズ_未確認_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."体現形_シリーズ_未確認"
+    ADD CONSTRAINT "体現形_シリーズ_未確認_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --
@@ -5539,14 +5483,6 @@ ALTER TABLE ONLY public."体現形_結合商標"
 
 
 --
--- Name: 個別資料 個別資料_doujinshi_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."個別資料"
-    ADD CONSTRAINT "個別資料_doujinshi_id_fkey" FOREIGN KEY (doujinshi_id) REFERENCES public.doujinshi(id) ON DELETE RESTRICT;
-
-
---
 -- Name: 個別資料 個別資料_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5555,11 +5491,11 @@ ALTER TABLE ONLY public."個別資料"
 
 
 --
--- Name: 内容細目 内容細目_contents_type_統制語_id_contents_type_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 個別資料 個別資料_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."内容細目"
-    ADD CONSTRAINT "内容細目_contents_type_統制語_id_contents_type_role_fkey" FOREIGN KEY ("contents_type_統制語_id", contents_type_role) REFERENCES public."統制語"(id, role) ON DELETE RESTRICT;
+ALTER TABLE ONLY public."個別資料"
+    ADD CONSTRAINT "個別資料_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
 
 
 --
@@ -5571,6 +5507,14 @@ ALTER TABLE ONLY public."内容細目"
 
 
 --
+-- Name: 内容細目 内容細目_種別_統制語_id_contents_type_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."内容細目"
+    ADD CONSTRAINT "内容細目_種別_統制語_id_contents_type_role_fkey" FOREIGN KEY ("種別_統制語_id", contents_type_role) REFERENCES public."統制語"(id, role) ON DELETE RESTRICT;
+
+
+--
 -- Name: 内容細目 内容細目_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5579,11 +5523,83 @@ ALTER TABLE ONLY public."内容細目"
 
 
 --
--- Name: 小売店_section 小売店_section_小売店_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 同人誌 同人誌_event_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."小売店_section"
-    ADD CONSTRAINT "小売店_section_小売店_id_fkey" FOREIGN KEY ("小売店_id") REFERENCES public."小売店"(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public."同人誌"
+    ADD CONSTRAINT "同人誌_event_name_fkey" FOREIGN KEY (event_name) REFERENCES public.events(event_name) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_書影 同人誌_書影_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_書影"
+    ADD CONSTRAINT "同人誌_書影_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌 同人誌_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌"
+    ADD CONSTRAINT "同人誌_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_関連 同人誌_関連_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_関連"
+    ADD CONSTRAINT "同人誌_関連_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_関連 同人誌_関連_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_関連"
+    ADD CONSTRAINT "同人誌_関連_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 売場_シリーズ 売場_シリーズ_シリーズ_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_シリーズ"
+    ADD CONSTRAINT "売場_シリーズ_シリーズ_id_fkey" FOREIGN KEY ("シリーズ_id") REFERENCES public."シリーズ"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 売場_シリーズ 売場_シリーズ_売場_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_シリーズ"
+    ADD CONSTRAINT "売場_シリーズ_売場_id_fkey" FOREIGN KEY ("売場_id") REFERENCES public."小売店_売場"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 売場_統制語 売場_統制語_売場_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_統制語"
+    ADD CONSTRAINT "売場_統制語_売場_id_fkey" FOREIGN KEY ("売場_id") REFERENCES public."小売店_売場"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 売場_統制語 売場_統制語_統制語_id_role_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."売場_統制語"
+    ADD CONSTRAINT "売場_統制語_統制語_id_role_fkey" FOREIGN KEY ("統制語_id", role) REFERENCES public."統制語"(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: 小売店_売場 小売店_売場_小売店_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."小売店_売場"
+    ADD CONSTRAINT "小売店_売場_小売店_id_fkey" FOREIGN KEY ("小売店_id") REFERENCES public."小売店"(id) ON DELETE RESTRICT;
 
 
 --

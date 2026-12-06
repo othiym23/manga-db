@@ -20,11 +20,11 @@ BEGIN
         INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
         SELECT work, 'ja', true, w.典拠形アクセス・ポイント || '. ja' FROM 著作 AS w WHERE w.id = work
         RETURNING id INTO e;
-        INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, 'tankoubon');
+        INSERT INTO edition_run (表現形_id, edition_type) VALUES (e, '単行本');
     END IF;
-    SELECT id INTO v FROM 巻 WHERE 表現形_id = e AND edition_type = 'tankoubon' AND 巻次 = vol;
+    SELECT id INTO v FROM 巻 WHERE 表現形_id = e AND edition_type = '単行本' AND 巻次 = vol;
     IF v IS NULL THEN
-        INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, 'tankoubon', vol) RETURNING id INTO v;
+        INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (e, '単行本', vol) RETURNING id INTO v;
     END IF;
     INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示) VALUES (v, '冊子', pub, '通常版') RETURNING id INTO t;
     IF series IS NOT NULL THEN
@@ -58,7 +58,7 @@ AS $$
         ),
         '{}'
     )
-    FROM 著作_effective_統制語 AS e
+    FROM 著作_実効_統制語 AS e
     INNER JOIN 統制語 AS u ON e.統制語_id = u.id
     WHERE e.著作_id = work
 $$;
@@ -70,7 +70,7 @@ LANGUAGE sql
 STABLE
 AS $$
     SELECT coalesce(array_agg(DISTINCT u.label ORDER BY u.label), '{}')
-    FROM 巻_effective_統制語 AS e
+    FROM 巻_実効_統制語 AS e
     INNER JOIN 統制語 AS u ON e.統制語_id = u.id
     WHERE e.巻_id = vol
 $$;
@@ -178,7 +178,7 @@ SELECT results_eq(
         SELECT v.authority_level::text, v.maintainer, u.counts_as_content
         FROM 統制語 AS u
         INNER JOIN vocabulary AS v ON u.vocabulary_id = v.id
-        WHERE v.role = 'contents_type' AND u.label = 'unclassified'
+        WHERE v.role = '内容細目_種別' AND u.label = 'unclassified'
     $$,
     $$ VALUES ('personal', 'owner', true) $$,
     'The migration seeds contents type unclassified, counting as content'
@@ -222,7 +222,7 @@ SELECT pg_temp.book(811, '1', 101);
 
 SELECT throws_ok(
     format(
-        $$ INSERT INTO 付与 (統制語_id, 著作_id, 巻_id, source) VALUES (703, 805, %s, 'owner') $$,
+        $$ INSERT INTO 付与 (統制語_id, 著作_id, 巻_id, source) VALUES (703, 805, %s, '所有者') $$,
         pg_temp.vol(805, '1')
     ),
     '23514',
@@ -230,20 +230,20 @@ SELECT throws_ok(
     'Assignment to both a work and a volume rejected'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 付与 (統制語_id, source) VALUES (703, 'owner') $$,
+    $$ INSERT INTO 付与 (統制語_id, source) VALUES (703, '所有者') $$,
     '23514',
     NULL,
     'An assignment with neither a work nor a volume is rejected'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, 出典) VALUES (703, 805, 'import', 'MangaUpdates') $$,
+    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, 出典) VALUES (703, 805, '取込', 'MangaUpdates') $$,
     '23514',
     NULL,
     'Import without retrieval date rejected'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, retrieved_on) VALUES (703, 805, 'import', '2026-12-05') $$,
+    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, retrieved_on) VALUES (703, 805, '取込', '2026-12-05') $$,
     '23514',
     NULL,
     'An import without a source name is rejected'
@@ -252,8 +252,8 @@ SELECT throws_ok(
 SELECT lives_ok(
     $$
         INSERT INTO 付与 (統制語_id, 著作_id, source, 出典, retrieved_on, excluded) VALUES
-        (703, 805, 'owner', NULL, NULL, false),
-        (703, 805, 'import', 'MangaUpdates', '2026-12-05', true)
+        (703, 805, '所有者', NULL, NULL, false),
+        (703, 805, '取込', 'MangaUpdates', '2026-12-05', true)
     $$,
     'Owner and import assign the same term: both accepted'
 );
@@ -263,11 +263,11 @@ SELECT results_eq(
         WHERE 統制語_id = 703 AND 著作_id = 805
         ORDER BY source
     $$,
-    $$ VALUES ('import', 'MangaUpdates', true), ('owner', NULL::text, false) $$,
+    $$ VALUES ('取込', 'MangaUpdates', true), ('所有者', NULL::text, false) $$,
     'Owner and import assign the same term: each reports its own source'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (703, 805, 'owner', true) $$,
+    $$ INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (703, 805, '所有者', true) $$,
     '23505',
     NULL,
     'One source cannot assign the same term to the same target twice'
@@ -281,21 +281,21 @@ SELECT is(
     'Label defaults in two roles: 4コマ and 青年, both inherited from まんがタイムKRコミックス'
 );
 
-INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES (703, 801, 'owner');
+INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES (703, 801, '所有者');
 SELECT is(
     pg_temp.work_terms(801),
     '{4コマ|著作の形式|inherited|200,百合|著作の形式|direct|-,青年|対象利用者|inherited|200}'::text [],
     'Direct terms add to inherited ones: 百合 is reported as direct'
 );
 
-INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (702, 802, 'owner', true);
+INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (702, 802, '所有者', true);
 SELECT is(
     pg_temp.work_terms(802),
     '{青年|対象利用者|inherited|200}'::text [],
     'Excluding an inherited term: only 青年 remains'
 );
 
-INSERT INTO 付与 (統制語_id, 巻_id, source, excluded) VALUES (702, pg_temp.vol(810, '2'), 'owner', true);
+INSERT INTO 付与 (統制語_id, 巻_id, source, excluded) VALUES (702, pg_temp.vol(810, '2'), '所有者', true);
 SELECT is(
     pg_temp.vol_labels(pg_temp.vol(810, '2')),
     '{青年}'::text [],
@@ -311,7 +311,7 @@ SELECT is(
     '{4コマ|著作の形式|inherited|200,青年|対象利用者|inherited|200}'::text [],
     'Volume-level exclusion: the 著作 itself keeps 4コマ'
 );
-INSERT INTO 付与 (統制語_id, 巻_id, source) VALUES (703, pg_temp.vol(810, '1'), 'owner');
+INSERT INTO 付与 (統制語_id, 巻_id, source) VALUES (703, pg_temp.vol(810, '1'), '所有者');
 SELECT is(
     pg_temp.vol_labels(pg_temp.vol(810, '1')),
     '{4コマ,百合,青年}'::text [],
@@ -325,15 +325,15 @@ SELECT is(
     'Owner overrides an import: 百合 is among the 著作''s effective terms'
 );
 INSERT INTO 付与 (統制語_id, 著作_id, source, 出典, retrieved_on, excluded) VALUES
-(703, 811, 'import', 'MangaUpdates', '2026-12-05', false),
-(703, 811, 'owner', NULL, NULL, true);
+(703, 811, '取込', 'MangaUpdates', '2026-12-05', false),
+(703, 811, '所有者', NULL, NULL, true);
 SELECT is(
     pg_temp.work_terms(811),
     '{}'::text [],
     'Owner overrides an import: an owner exclusion beats an imported inclusion'
 );
 INSERT INTO 付与 (統制語_id, 著作_id, source, 出典, retrieved_on) VALUES
-(700, 811, 'import', 'MangaUpdates', '2026-12-05');
+(700, 811, '取込', 'MangaUpdates', '2026-12-05');
 SELECT is(
     pg_temp.work_terms(811),
     '{青年|対象利用者|direct|-}'::text [],
@@ -341,11 +341,11 @@ SELECT is(
 );
 
 INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES
-(700, 803, 'owner', false),
-(701, 803, 'owner', true);
+(700, 803, '所有者', false),
+(701, 803, '所有者', true);
 SELECT results_eq(
     $$
-        SELECT u.label FROM 著作_effective_統制語 AS e
+        SELECT u.label FROM 著作_実効_統制語 AS e
         INNER JOIN 統制語 AS u ON e.統制語_id = u.id
         WHERE e.著作_id = 803 AND e.role = '対象利用者'
     $$,
@@ -359,7 +359,7 @@ SELECT is(
     '{4コマ|著作の形式|inherited|203,青年|対象利用者|inherited|202}'::text [],
     'A 著作 whose 体現形 span 電撃コミックス and 電撃コミックスNEXT has both defaults'
 );
-INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (702, 804, 'owner', true);
+INSERT INTO 付与 (統制語_id, 著作_id, source, excluded) VALUES (702, 804, '所有者', true);
 SELECT is(
     pg_temp.work_terms(804),
     '{青年|対象利用者|inherited|202}'::text [],
@@ -374,9 +374,9 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (903, pg_temp.book(808, '1', 100, 202), 'want'),
 (904, pg_temp.book(809, '1', 101), 'want');
 INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES
-(703, 806, 'owner'),
-(703, 807, 'owner'),
-(703, 808, 'owner');
+(703, 806, '所有者'),
+(703, 807, '所有者'),
+(703, 808, '所有者');
 
 SELECT results_eq(
     $$
@@ -399,15 +399,15 @@ SELECT results_eq(
 -- Serialization status
 
 SELECT throws_ok(
-    $$ INSERT INTO 著作 (title, serialization_status) VALUES ('不正', '連載終了') $$,
+    $$ INSERT INTO 著作 (title, 連載状況) VALUES ('不正', '連載終了') $$,
     '22P02',
     NULL,
     'Invalid status rejected'
 );
 SELECT is(
-    (SELECT serialization_status::text FROM 著作 WHERE id = 800),
-    'ongoing',
-    'A 著作''s serialization_status defaults to ongoing'
+    (SELECT 連載状況::text FROM 著作 WHERE id = 800),
+    '連載中',
+    'A 著作''s 連載状況 defaults to ongoing'
 );
 
 -- Review Focus 5: deletes are refused while referenced.

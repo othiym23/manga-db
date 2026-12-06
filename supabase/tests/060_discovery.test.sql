@@ -33,19 +33,19 @@ INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (961, '一迅社', 'Ichijinsha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (970, 960, 'MFコミックス');
 
-INSERT INTO 著作 (id, title, serialization_status, 典拠形アクセス・ポイント) VALUES
-(980, '連載中の作品', 'ongoing', '連載中の作品'),
-(981, '完結した作品', 'completed', '完結した作品'),
-(982, '打ち切りの作品', 'cancelled', '打ち切りの作品'),
-(983, '休載中の作品', 'hiatus', '休載中の作品');
+INSERT INTO 著作 (id, title, 連載状況, 典拠形アクセス・ポイント) VALUES
+(980, '連載中の作品', '連載中', '連載中の作品'),
+(981, '完結した作品', '完結', '完結した作品'),
+(982, '打ち切りの作品', '打ち切り', '打ち切りの作品'),
+(983, '休載中の作品', '休載', '休載中の作品');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
 (980, 980, 'ja', true, '連載中の作品. ja'),
 (981, 981, 'ja', true, '完結した作品. ja'),
 (982, 982, 'ja', true, '打ち切りの作品. ja'),
 (983, 983, 'ja', true, '休載中の作品. ja'),
 (984, 980, 'en', false, '連載中の作品. en');
-INSERT INTO edition_run (表現形_id, edition_type) VALUES (980, 'tankoubon');
-INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (980, 980, 'tankoubon', '1');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES (980, '単行本');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (980, 980, '単行本', '1');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (980, 980, '冊子', 960, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (980, 980, 'pending');
 
@@ -121,7 +121,7 @@ SELECT throws_ok(
 SELECT lives_ok(
     $$SELECT pg_temp.as_role('discovery_worker', $sql$
         WITH v AS (
-            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, 'tankoubon', '2') RETURNING id
+            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, '単行本', '2') RETURNING id
         ),
         t AS (
             INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示, isbn)
@@ -139,14 +139,14 @@ SELECT lives_ok(
 SELECT lives_ok(
     $$SELECT pg_temp.as_role('discovery_worker', $sql$
         WITH v AS (
-            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, 'tankoubon', '3') RETURNING id
+            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, '単行本', '3') RETURNING id
         ),
         t AS (
             INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示)
             SELECT v.id, '冊子', 961, '通常版' FROM v
             RETURNING id
         )
-        INSERT INTO 体現形_シリーズ_review (体現形_id) SELECT t.id FROM t
+        INSERT INTO 体現形_シリーズ_未確認 (体現形_id) SELECT t.id FROM t
     $sql$)$$,
     'discovery_worker may queue a discovered 体現形 for シリーズ review'
 );
@@ -260,14 +260,14 @@ SELECT set_eq(
         AND p.prosecdef
         AND p.proconfig @> ARRAY['search_path=public, pg_temp']
         AND p.proname IN (
-            'assert_体現形_シリーズ_rules', 'check_体現形_シリーズ', 'check_体現形_シリーズ_review',
-            'check_体現形_結合商標', 'check_体現形_シリーズ_delete', 'check_体現形_出版社',
-            'check_シリーズ_出版社', 'check_結合商標_owner', 'assign_個別資料_copy_number'
+            '体現形_シリーズ_規則_検査', '体現形_シリーズ_検査', '体現形_シリーズ_未確認_検査',
+            '体現形_結合商標_検査', '体現形_シリーズ_削除_検査', '体現形_出版社_検査',
+            'シリーズ_出版社_検査', '結合商標_帰属_検査', '個別資料_番号_付与'
         )$$,
     ARRAY[
-        'assert_体現形_シリーズ_rules', 'check_体現形_シリーズ', 'check_体現形_シリーズ_review',
-        'check_体現形_結合商標', 'check_体現形_シリーズ_delete', 'check_体現形_出版社',
-        'check_シリーズ_出版社', 'check_結合商標_owner', 'assign_個別資料_copy_number'
+        '体現形_シリーズ_規則_検査', '体現形_シリーズ_検査', '体現形_シリーズ_未確認_検査',
+        '体現形_結合商標_検査', '体現形_シリーズ_削除_検査', '体現形_出版社_検査',
+        'シリーズ_出版社_検査', '結合商標_帰属_検査', '個別資料_番号_付与'
     ],
     'The cross-table rule and copy-numbering functions are SECURITY DEFINER with search_path public, pg_temp'
 );
@@ -276,7 +276,7 @@ SELECT is_empty(
     $$SELECT r.rolname
       FROM pg_roles AS r
       WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'discovery_worker')
-        AND has_function_privilege(r.oid, 'assert_体現形_シリーズ_rules(integer)', 'EXECUTE')$$,
+        AND has_function_privilege(r.oid, '体現形_シリーズ_規則_検査(integer)', 'EXECUTE')$$,
     'The rule assert cannot be called directly by anon, authenticated, service_role or discovery_worker'
 );
 
@@ -291,13 +291,13 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    SET CONSTRAINTS check_体現形_シリーズ DEFERRED;
-    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (985, 980, 'tankoubon', '5');
+    SET CONSTRAINTS 体現形_シリーズ_検査 DEFERRED;
+    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (985, 980, '単行本', '5');
     INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (985, 985, '冊子', 960, '通常版');
     INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (985, 970);
     DELETE FROM 体現形_シリーズ WHERE 体現形_id = 985;
     DELETE FROM 体現形 WHERE id = 985;
-    SET CONSTRAINTS check_体現形_シリーズ IMMEDIATE;
+    SET CONSTRAINTS 体現形_シリーズ_検査 IMMEDIATE;
 END;
 $$;
 
@@ -306,12 +306,12 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    SET CONSTRAINTS check_体現形_出版社 DEFERRED;
-    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (986, 980, 'tankoubon', '6');
+    SET CONSTRAINTS 体現形_出版社_検査 DEFERRED;
+    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (986, 980, '単行本', '6');
     INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (986, 986, '冊子', 960, '通常版');
     UPDATE 体現形 SET 出版社_id = 961 WHERE id = 986;
     DELETE FROM 体現形 WHERE id = 986;
-    SET CONSTRAINTS check_体現形_出版社 IMMEDIATE;
+    SET CONSTRAINTS 体現形_出版社_検査 IMMEDIATE;
 END;
 $$;
 
@@ -320,17 +320,17 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    SET CONSTRAINTS check_体現形_シリーズ_review, check_体現形_結合商標 DEFERRED;
+    SET CONSTRAINTS 体現形_シリーズ_未確認_検査, 体現形_結合商標_検査 DEFERRED;
     INSERT INTO 結合商標 (id, シリーズ_id, image_path, image_mime, display_order)
     VALUES (987, 970, 'marks/987.png', 'image/png', 1);
-    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (987, 980, 'tankoubon', '7');
+    INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (987, 980, '単行本', '7');
     INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (987, 987, '冊子', 960, '通常版');
-    INSERT INTO 体現形_シリーズ_review (体現形_id) VALUES (987);
+    INSERT INTO 体現形_シリーズ_未確認 (体現形_id) VALUES (987);
     INSERT INTO 体現形_結合商標 (体現形_id, 結合商標_id) VALUES (987, 987);
     DELETE FROM 体現形_結合商標 WHERE 体現形_id = 987;
-    DELETE FROM 体現形_シリーズ_review WHERE 体現形_id = 987;
+    DELETE FROM 体現形_シリーズ_未確認 WHERE 体現形_id = 987;
     DELETE FROM 体現形 WHERE id = 987;
-    SET CONSTRAINTS check_体現形_シリーズ_review, check_体現形_結合商標 IMMEDIATE;
+    SET CONSTRAINTS 体現形_シリーズ_未確認_検査, 体現形_結合商標_検査 IMMEDIATE;
 END;
 $$;
 
@@ -350,7 +350,7 @@ SELECT lives_ok(
 );
 
 SELECT throws_ok(
-    'SELECT assert_体現形_シリーズ_rules(-1)',
+    'SELECT 体現形_シリーズ_規則_検査(-1)',
     '23514',
     NULL,
     'The rule assert fails closed when its 体現形 is not found'
@@ -359,7 +359,7 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$SELECT pg_temp.as_role('discovery_worker', $sql$
         WITH v AS (
-            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, 'tankoubon', '4') RETURNING id
+            INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (980, '単行本', '4') RETURNING id
         ),
         t AS (
             INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示)
@@ -385,9 +385,9 @@ SELECT set_eq(
     ARRAY[
         '著作:SELECT', '表現形:SELECT', 'edition_run:SELECT', '巻:SELECT', '体現形:SELECT',
         '出版社:SELECT', 'シリーズ:SELECT', '結合商標:SELECT', '体現形_シリーズ:SELECT',
-        '体現形_シリーズ_review:SELECT', '体現形_結合商標:SELECT',
+        '体現形_シリーズ_未確認:SELECT', '体現形_結合商標:SELECT',
         'discovery_source:SELECT', 'seen_identifier:SELECT', 'due_discovery_source:SELECT',
-        '巻:INSERT', '体現形:INSERT', '体現形_シリーズ:INSERT', '体現形_シリーズ_review:INSERT',
+        '巻:INSERT', '体現形:INSERT', '体現形_シリーズ:INSERT', '体現形_シリーズ_未確認:INSERT',
         '個別資料:INSERT', 'seen_identifier:INSERT',
         '巻_id_seq:USAGE', '体現形_id_seq:USAGE', '個別資料_id_seq:USAGE'
     ],

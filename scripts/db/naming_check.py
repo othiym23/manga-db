@@ -11,7 +11,7 @@ when there is any:
 
 Constraint, index, trigger and sequence names are not listed: rule 5 exempts
 PostgreSQL's naming patterns for them when their parts comply. The affixes
-`_id` and `_fk` and the Latin codes ISBN and JAN are not words.
+`_id` and `_fk` and the Latin codes ISBN and JAN (in any case) are not words.
 """
 
 import argparse
@@ -20,10 +20,10 @@ import re
 import sys
 from pathlib import Path
 
-_JAPANESE = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]")
+_JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
 _LATIN = re.compile(r"[A-Za-z]")
 _SPLIT = re.compile(r"[_\s-]+")
-_NOT_WORDS = {"id", "fk", "ISBN", "JAN"}
+_NOT_WORDS = {"ID", "FK", "ISBN", "JAN"}
 
 
 def _load_glossary_module():
@@ -36,7 +36,7 @@ def _load_glossary_module():
 
 def words(name: str) -> list[str]:
     """The words of one identifier, without the exempt affixes and codes."""
-    return [w for w in _SPLIT.split(name) if w and w not in _NOT_WORDS]
+    return [w for w in _SPLIT.split(name) if w and w.upper() not in _NOT_WORDS]
 
 
 def _is_japanese(word: str) -> bool:

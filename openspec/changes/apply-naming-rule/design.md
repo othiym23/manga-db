@@ -84,7 +84,7 @@ row before a migration uses it.
 | `check_統制語_counts_as_content`            | `統制語_検査`                          |                                                                          |
 | `assign_個別資料_copy_number`               | `個別資料_番号_付与`                   | 番号: usage (精選版); 付与: existing row                                 |
 | `fill_内容細目`                             | `内容細目_補完`                        | 補完: usage (精選版, 大辞泉)                                             |
-| `normalize_体現形_isbn`                     | `体現形_ISBN_正規化`                   | 正規化: usage (大辞泉); ISBN exempt                                      |
+| `normalize_体現形_isbn`                     | `体現形_isbn_正規化`                   | 正規化: usage (大辞泉); ISBN exempt                                      |
 | type `付与_source`                          | `付与_出所`                            | 出所: usage (精選版, 大辞泉)                                             |
 | its values `owner`, `import`                | `所有者`, `取込`                       | usage (大辞泉; 精選版)                                                   |
 | type `関連_level`                           | `関連_実体`                            | 実体: standard (NCR2018 §0.3.1)                                          |

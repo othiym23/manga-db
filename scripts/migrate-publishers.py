@@ -65,7 +65,7 @@ INSERT_PUBLISHER_SQL = """
 
 INSERT_RELATIONSHIP_SQL = """
     INSERT INTO publisher_relationships
-        (出版社_id, related_出版社_id, relationship)
+        (出版社_id, 関連先_出版社_id, relationship)
     VALUES (%(child)s, %(parent)s, %(rel)s)
     ON CONFLICT DO NOTHING
 """

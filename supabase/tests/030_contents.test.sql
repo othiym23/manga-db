@@ -64,7 +64,7 @@ CREATE FUNCTION pg_temp.term(lbl text)
 RETURNS integer
 LANGUAGE sql
 STABLE
-AS $$ SELECT id FROM 統制語 WHERE role = 'contents_type' AND label = lbl $$;
+AS $$ SELECT id FROM 統制語 WHERE role = '内容細目_種別' AND label = lbl $$;
 
 -- duplicate_content() for a labelled 体現形 as 'position:already_owned', in
 -- order; NULL (apparatus) shows as 'null'.
@@ -89,7 +89,7 @@ INSERT INTO 統制語 (vocabulary_id, role, label, counts_as_content)
 SELECT v.id, v.role, x.label, x.counts
 FROM vocabulary AS v
 CROSS JOIN (VALUES ('描き下ろし', true), ('目次', false), ('あとがき', false)) AS x (label, counts)
-WHERE v.role = 'contents_type' AND v.maintainer = 'owner' AND v.name = 'contents_type';
+WHERE v.role = '内容細目_種別' AND v.maintainer = 'owner' AND v.name = 'contents_type';
 
 INSERT INTO vocabulary (id, name, maintainer, authority_level, role) VALUES
 (3990, 'Audience', 'owner', 'personal', '対象利用者');
@@ -101,7 +101,7 @@ INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
 (3100, '百合アンソロジー', '百合アンソロジー'),
 (3200, '読切', '読切'),
 (3201, '短編集', '短編集'),
-(3210, '未所持の読切', '未所持の読切'),
+(3210, '未所蔵の読切', '未所蔵の読切'),
 (3300, '目次違い', '目次違い'),
 (3400, 'Omnibus series', 'Omnibus series'),
 (3450, '連番', '連番'),
@@ -117,14 +117,14 @@ INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント)
 SELECT 3100 + n, 'アンソロジー寄稿' || n, 'アンソロジー寄稿' || n FROM generate_series(1, 12) AS n;
 
-SELECT pg_temp.book('a1', 3001, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('a2', 3001, 'ja', 'tankoubon', '2');
+SELECT pg_temp.book('a1', 3001, 'ja', '単行本', '1');
+SELECT pg_temp.book('a2', 3001, 'ja', '単行本', '2');
 
 -- Ordered contents list per volume
 
 SELECT throws_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title)
+        INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title)
         VALUES (pg_temp.vol('a1'), 1, 1, 9, pg_temp.term('描き下ろし'), 'おまけ')
     $$,
     '23514',
@@ -176,7 +176,7 @@ SELECT throws_ok(
     'Inverted range rejected: 9–1'
 );
 
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('a1'), 1, 1, 9, NULL, NULL),
 (pg_temp.vol('a1'), 2, NULL, NULL, pg_temp.term('unclassified'), '9.5');
 
@@ -184,7 +184,7 @@ SELECT results_eq(
     $$
         SELECT e.position, e.著作_id, e.chapter_range::text, u.label, e.title
         FROM 内容細目 AS e
-        LEFT JOIN 統制語 AS u ON e.contents_type_統制語_id = u.id
+        LEFT JOIN 統制語 AS u ON e.種別_統制語_id = u.id
         WHERE e.巻_id = pg_temp.vol('a1')
         ORDER BY e.position
     $$,
@@ -207,7 +207,7 @@ SELECT is(
 
 SELECT lives_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, 著作_id, contents_type_統制語_id, title)
+        INSERT INTO 内容細目 (巻_id, position, 著作_id, 種別_統制語_id, title)
         VALUES (pg_temp.vol('a2'), 2, 3002, pg_temp.term('描き下ろし'), '連載B 番外編')
     $$,
     'An extra may belong to another 著作 (a 番外編 of another series)'
@@ -220,7 +220,7 @@ SELECT is(
 
 SELECT throws_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, contents_type_統制語_id)
+        INSERT INTO 内容細目 (巻_id, position, 種別_統制語_id)
         VALUES (pg_temp.vol('a2'), 3, pg_temp.term('描き下ろし'))
     $$,
     '23514',
@@ -240,7 +240,7 @@ SELECT throws_ok(
 
 SELECT lives_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, contents_type_統制語_id)
+        INSERT INTO 内容細目 (巻_id, position, 種別_統制語_id)
         VALUES (pg_temp.vol('a2'), 3, pg_temp.term('目次'))
     $$,
     'An apparatus extra may omit its title'
@@ -255,7 +255,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, contents_type_統制語_id, title)
+        INSERT INTO 内容細目 (巻_id, position, 種別_統制語_id, title)
         VALUES (pg_temp.vol('a2'), 4, 3991, '女性')
     $$,
     '23503',
@@ -265,7 +265,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
     $$
-        INSERT INTO 内容細目 (巻_id, position, contents_type_統制語_id, title)
+        INSERT INTO 内容細目 (巻_id, position, 種別_統制語_id, title)
         VALUES (pg_temp.vol('a2'), 4, pg_temp.term('描き下ろし'), ' ')
     $$,
     '23514',
@@ -295,7 +295,7 @@ SELECT lives_ok(
 
 -- Anthology contents
 
-SELECT pg_temp.book('anth', 3100, 'ja', 'anthology', '1');
+SELECT pg_temp.book('anth', 3100, 'ja', 'アンソロジー', '1');
 
 SELECT lives_ok(
     $$
@@ -319,8 +319,8 @@ SELECT results_eq(
 
 -- One-shot reprinted as a bonus
 
-SELECT pg_temp.book('tanpen', 3201, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('a3', 3001, 'ja', 'tankoubon', '3');
+SELECT pg_temp.book('tanpen', 3201, 'ja', '単行本', '1');
+SELECT pg_temp.book('a3', 3001, 'ja', '単行本', '3');
 
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 著作_id) VALUES
 (pg_temp.vol('tanpen'), 1, NULL, NULL, 3200),
@@ -372,10 +372,10 @@ SELECT results_eq(
 
 -- Apparatus does not count toward completeness
 
-SELECT pg_temp.book('mokuji', 3300, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('nomokuji', 3300, 'ja', 'shinsoban', '1');
+SELECT pg_temp.book('mokuji', 3300, 'ja', '単行本', '1');
+SELECT pg_temp.book('nomokuji', 3300, 'ja', '新装版', '1');
 
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('mokuji'), 1, NULL, NULL, pg_temp.term('目次'), '目次'),
 (pg_temp.vol('mokuji'), 2, 1, 5, NULL, NULL),
 (pg_temp.vol('nomokuji'), 1, 1, 5, NULL, NULL);
@@ -417,10 +417,10 @@ SELECT results_eq(
 
 -- Omnibus covers singles
 
-SELECT pg_temp.book('omni', 3400, 'en', 'omnibus', '1');
-SELECT pg_temp.book('en1', 3400, 'en', 'tankoubon', '1');
-SELECT pg_temp.book('en2', 3400, 'en', 'tankoubon', '2');
-SELECT pg_temp.book('en3', 3400, 'en', 'tankoubon', '3');
+SELECT pg_temp.book('omni', 3400, 'en', '合本', '1');
+SELECT pg_temp.book('en1', 3400, 'en', '単行本', '1');
+SELECT pg_temp.book('en2', 3400, 'en', '単行本', '2');
+SELECT pg_temp.book('en3', 3400, 'en', '単行本', '3');
 
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter) VALUES
 (pg_temp.vol('omni'), 1, 1, 27),
@@ -448,8 +448,8 @@ SELECT is(
 
 -- Ranges 1–9 and 10–18 merge
 
-SELECT pg_temp.book('r1', 3450, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('r2', 3450, 'ja', 'tankoubon', '2');
+SELECT pg_temp.book('r1', 3450, 'ja', '単行本', '1');
+SELECT pg_temp.book('r2', 3450, 'ja', '単行本', '2');
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter) VALUES
 (pg_temp.vol('r1'), 1, 1, 9),
 (pg_temp.vol('r2'), 1, 10, 18);
@@ -469,9 +469,9 @@ SELECT is(
 
 -- Edition-only extra is a gap
 
-SELECT pg_temp.book('reg2', 3500, 'ja', 'tankoubon', '2');
-SELECT pg_temp.book('shin2', 3500, 'ja', 'shinsoban', '2');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+SELECT pg_temp.book('reg2', 3500, 'ja', '単行本', '2');
+SELECT pg_temp.book('shin2', 3500, 'ja', '新装版', '2');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('reg2'), 1, 6, 10, NULL, NULL),
 (pg_temp.vol('reg2'), 2, NULL, NULL, pg_temp.term('描き下ろし'), 'おまけ漫画'),
 (pg_temp.vol('shin2'), 1, 6, 10, NULL, NULL);
@@ -485,10 +485,10 @@ SELECT results_eq(
 
 -- Edition-only decimal chapter is a gap
 
-SELECT pg_temp.book('s1', 3600, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('k1', 3600, 'ja', 'kanzenban', '1');
-SELECT pg_temp.book('ai1', 3600, 'ja', 'aizouban', '1');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+SELECT pg_temp.book('s1', 3600, 'ja', '単行本', '1');
+SELECT pg_temp.book('k1', 3600, 'ja', '完全版', '1');
+SELECT pg_temp.book('ai1', 3600, 'ja', '愛蔵版', '1');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('s1'), 1, 1, 9, NULL, NULL),
 (pg_temp.vol('k1'), 1, 1, 9, NULL, NULL),
 (pg_temp.vol('k1'), 2, NULL, NULL, pg_temp.term('unclassified'), '9.5'),
@@ -517,8 +517,8 @@ SELECT results_eq(
 
 -- Languages are separate
 
-SELECT pg_temp.book('ja1', 3700, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('en51', 3700, 'en', 'tankoubon', '6');
+SELECT pg_temp.book('ja1', 3700, 'ja', '単行本', '1');
+SELECT pg_temp.book('en51', 3700, 'en', '単行本', '6');
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter) VALUES
 (pg_temp.vol('ja1'), 1, 1, 50),
 (pg_temp.vol('en51'), 1, 51, 100);
@@ -544,9 +544,9 @@ SELECT results_eq(
 
 -- Extras compared within their language
 
-SELECT pg_temp.book('xja1', 4100, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('xen1', 4100, 'en', 'tankoubon', '1');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+SELECT pg_temp.book('xja1', 4100, 'ja', '単行本', '1');
+SELECT pg_temp.book('xen1', 4100, 'en', '単行本', '1');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('xja1'), 1, 1, 5, NULL, NULL),
 (pg_temp.vol('xja1'), 2, NULL, NULL, pg_temp.term('描き下ろし'), 'おまけ漫画'),
 (pg_temp.vol('xen1'), 1, 1, 5, NULL, NULL),
@@ -564,9 +564,9 @@ SELECT results_eq(
 
 -- Scanning a 完全版
 
-SELECT pg_temp.book('reg5', 3800, 'ja', 'tankoubon', '5');
-SELECT pg_temp.book('kan3', 3800, 'ja', 'kanzenban', '3');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id) VALUES
+SELECT pg_temp.book('reg5', 3800, 'ja', '単行本', '5');
+SELECT pg_temp.book('kan3', 3800, 'ja', '完全版', '3');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id) VALUES
 (pg_temp.vol('reg5'), 1, 37, 45, NULL),
 (pg_temp.vol('kan3'), 1, 37, 45, NULL),
 (pg_temp.vol('kan3'), 2, NULL, NULL, pg_temp.term('あとがき'));
@@ -600,8 +600,8 @@ SELECT is(
 );
 
 -- An owned copy of the scanned 体現形 does not mask its own new content.
-SELECT pg_temp.book('kan4', 3800, 'ja', 'kanzenban', '4');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+SELECT pg_temp.book('kan4', 3800, 'ja', '完全版', '4');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('kan4'), 1, 46, 54, NULL, NULL),
 (pg_temp.vol('kan4'), 2, NULL, NULL, pg_temp.term('描き下ろし'), '完全版4 描き下ろし');
 SELECT pg_temp.own('kan4');
@@ -613,7 +613,7 @@ SELECT is(
 );
 
 -- A second 体現形 of the same 巻 (a 特装版 beside the 通常版) is another owned copy.
-SELECT pg_temp.book('kan4b', 3800, 'ja', 'kanzenban', '4', '特装版');
+SELECT pg_temp.book('kan4b', 3800, 'ja', '完全版', '4', '特装版');
 SELECT is(
     pg_temp.dup('kan4b'),
     ARRAY['1:true', '2:true'],
@@ -627,8 +627,8 @@ SELECT is(
 
 -- Volume with no contents
 
-SELECT pg_temp.book('unknown1', 3900, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('unknown2', 3900, 'ja', 'tankoubon', '2');
+SELECT pg_temp.book('unknown1', 3900, 'ja', '単行本', '1');
+SELECT pg_temp.book('unknown2', 3900, 'ja', '単行本', '2');
 SELECT pg_temp.own('unknown1');
 SELECT pg_temp.own('unknown2', 'want');
 
@@ -637,34 +637,34 @@ SELECT results_eq(
         SELECT u.巻_id, u.著作_id, u.language::text, u.edition_type::text
         FROM contents_unknown AS u WHERE u.著作_id = 3900
     $$,
-    $$ VALUES (pg_temp.vol('unknown1'), 3900, 'ja', 'tankoubon') $$,
+    $$ VALUES (pg_temp.vol('unknown1'), 3900, 'ja', '単行本') $$,
     'Volume with no contents: the owned 巻 is listed as contents-unknown'
 );
 SELECT is(
     (
-        SELECT r.所持::integer FROM run_所持 AS r
+        SELECT r.所蔵::integer FROM edition_run_holdings AS r
         INNER JOIN 表現形 AS h ON r.表現形_id = h.id
-        WHERE h.著作_id = 3900 AND r.edition_type = 'tankoubon'
+        WHERE h.著作_id = 3900 AND r.edition_type = '単行本'
     ),
     1,
-    'Volume with no contents: it contributes to 所持'
+    'Volume with no contents: it contributes to 所蔵'
 );
 SELECT results_eq(
     $$
-        SELECT g.missing_chapters::text, g.missing_whole_works, g.missing_extras, g.contents_unknown_巻
+        SELECT g.missing_chapters::text, g.missing_whole_works, g.missing_extras, g.内容細目_不明_巻
         FROM content_gaps AS g WHERE g.著作_id = 3900
     $$,
     $$ VALUES ('{}', '{}'::integer [], '{}'::text [], ARRAY[pg_temp.vol('unknown1')]) $$,
     'Volume with no contents: nothing is reported missing, and the 巻 is flagged contents-unknown'
 );
 
-SELECT pg_temp.book('cu1', 3950, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('cuk1', 3950, 'ja', 'kanzenban', '1');
+SELECT pg_temp.book('cu1', 3950, 'ja', '単行本', '1');
+SELECT pg_temp.book('cuk1', 3950, 'ja', '完全版', '1');
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter) VALUES (pg_temp.vol('cuk1'), 1, 1, 27);
 SELECT pg_temp.own('cu1');
 SELECT results_eq(
     $$
-        SELECT g.missing_chapters::text, g.contents_unknown_巻
+        SELECT g.missing_chapters::text, g.内容細目_不明_巻
         FROM content_gaps AS g WHERE g.著作_id = 3950 AND g.language = 'ja'
     $$,
     $$ VALUES ('{[1,28)}', ARRAY[pg_temp.vol('cu1')]) $$,
@@ -677,9 +677,9 @@ SELECT is_empty(
 
 -- Shop bonus wanted separately
 
-SELECT pg_temp.book('main', 4000, 'ja', 'tankoubon', '1');
-SELECT pg_temp.book('bonus', 4000, 'ja', 'chapbook', 'アニメイト特典 小冊子 1');
-INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, contents_type_統制語_id, title) VALUES
+SELECT pg_temp.book('main', 4000, 'ja', '単行本', '1');
+SELECT pg_temp.book('bonus', 4000, 'ja', '小冊子', 'アニメイト特典 小冊子 1');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter, 種別_統制語_id, title) VALUES
 (pg_temp.vol('main'), 1, 1, 6, NULL, NULL),
 (pg_temp.vol('bonus'), 1, NULL, NULL, pg_temp.term('描き下ろし'), 'アニメイト特典 描き下ろし');
 SELECT pg_temp.own('main');
@@ -699,11 +699,11 @@ SELECT results_eq(
 );
 SELECT results_eq(
     $$
-        SELECT r.edition_type::text, r.所持::integer FROM run_所持 AS r
+        SELECT r.edition_type::text, r.所蔵::integer FROM edition_run_holdings AS r
         INNER JOIN 表現形 AS h ON r.表現形_id = h.id
         WHERE h.著作_id = 4000 ORDER BY r.edition_type::text
     $$,
-    $$ VALUES ('chapbook', 0), ('tankoubon', 1) $$,
+    $$ VALUES ('単行本', 1), ('小冊子', 0) $$,
     'Shop bonus wanted separately: the main 体現形''s ownership is unaffected'
 );
 SELECT is(

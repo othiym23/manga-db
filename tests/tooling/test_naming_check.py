@@ -44,7 +44,7 @@ def test_conventional_names_pass():
 def test_controlled_vocabulary_code_passes():
     sourced = {"体現形", "書籍JANコード", "正規化"}
     assert problems([("column", "体現形.書籍JANコード")], sourced) == []
-    assert problems([("function", "体現形_ISBN_正規化")], sourced) == []
+    assert problems([("function", "体現形_isbn_正規化")], sourced) == []
 
 
 def test_enum_value_checked():
@@ -93,3 +93,9 @@ GLOSSARY = """## Terms
 
 def test_sourced_terms_skips_none_and_unsourced():
     assert naming_check.sourced_terms(GLOSSARY) == {"著作"}
+
+
+def test_codes_exempt_in_any_case():
+    # Postgres folds unquoted names to lower case: 体現形_isbn_正規化.
+    assert words("体現形_isbn_正規化") == ["体現形", "正規化"]
+    assert problems([("function", "体現形_isbn_正規化")], {"体現形", "正規化"}) == []
