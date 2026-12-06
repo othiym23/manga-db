@@ -35,8 +35,13 @@ the implementation ledger and the final review (2026-12-05).
   associated 著作 (ADR-006 §7).
 - The stories natural key, in the 掲載 (magazine contents) change.
 - Optionally decompose the discriminator tables (ADR-006 §7, rule 5).
-- Wanted doujinshi copies are not on `purchase_list` (its INNER JOIN to
-  体現形): pending an owner answer.
+- Doujinshi on the shopping list: wanted doujinshi copies are not on
+  `purchase_list` (its INNER JOIN to 体現形). Owner decision 2026-12-05:
+  post-trip, with its own design pass, since every store (even different
+  Mandarake branches) arranges doujinshi differently and the views are
+  undecided. May move earlier if the pre-trip work finishes early.
+- `isbn_normalize` rejects a typed `ISBN` prefix (`ISBN978-…`); strip it in the
+  PWA or the function.
 - Release-detail tables are not checked against the 体現形's キャリア種別.
 - `巻_関連` has no 体現形 column, so 体現形-level credits merge across editions.
 
