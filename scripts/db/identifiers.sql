@@ -43,7 +43,8 @@ WHERE
     AND p.oid NOT IN (SELECT objid FROM not_extension)
 UNION ALL
 SELECT
-    -- proargmodes is NULL when every argument is an input (i); v is too.
+    -- proargmodes is NULL when every argument is IN. IN (i) and VARIADIC (v)
+    -- are inputs; OUT, TABLE and INOUT (o, t, b) are result columns.
     CASE
         WHEN coalesce(u.argmode, 'i') IN ('i', 'v') THEN 'function argument'
         ELSE 'function column'

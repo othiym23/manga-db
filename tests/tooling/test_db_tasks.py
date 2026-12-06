@@ -392,9 +392,36 @@ def test_naming_check_lists_every_kind(tmp_path):
         "naming: function column things_mixed.b_シリーズ: mixes English and Japanese",
     ]:
         assert line in out(done), out(done)
-    # Review Focus 1 and 3: each argument once, unnamed arguments skipped.
+    # Review Focus 1: each argument once.
     assert out(done).count("things_mixed.b_シリーズ") == 1, out(done)
-    assert "things_unnamed" not in out(done), out(done)
+
+
+IDENTIFIERS = REPO / "scripts" / "db" / "identifiers.sql"
+
+
+def test_identifiers_skip_unnamed_arguments(tmp_path):
+    # Review Focus 3: an unnamed argument, alone or beside named ones, lists
+    # no `function.` line; the named argument is still listed.
+    query = IDENTIFIERS.read_text().rstrip().rstrip(";")
+    mig, tst = dirs(
+        tmp_path,
+        "CREATE FUNCTION things_unnamed(integer) RETURNS integer\n"
+        "LANGUAGE sql AS 'SELECT 1';\n"
+        "CREATE FUNCTION things_partly(a integer, integer) RETURNS integer\n"
+        "LANGUAGE sql AS 'SELECT 1';\n",
+    )
+    (tst / "001_identifiers.test.sql").write_text(
+        tap(
+            f"SELECT is_empty($q$ SELECT * FROM ({query}\n) AS i (kind, name)"
+            " WHERE name LIKE '%.' $q$, 'no unnamed argument is listed');\n"
+            f'SELECT results_eq($q$ SELECT name COLLATE "default" FROM ({query}\n) AS i (kind, name)'
+            " WHERE name LIKE 'things_partly.%' $q$,"
+            " $q$ VALUES ('things_partly.a') $q$, 'the named argument is listed');",
+            plan=2,
+        )
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode == 0, out(done)
 
 
 def test_naming_check_passes_compliant_schema(tmp_path):

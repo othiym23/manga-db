@@ -1,10 +1,11 @@
 """Check schema identifiers against the ADR-008 naming rule.
 
 Reads `kind<TAB>name` lines on stdin (scripts/db/test.sh lists the catalog:
-tables, views, their columns as `table.column`, functions, their input
-arguments and result columns as `function.name`, types, domains, and enum values
-as `type.value`) and the glossary given by --glossary. Prints one `naming:` line per problem and exits 1
-when there is any, or when stdin lists no identifiers at all:
+tables, views, their columns as `table.column`, functions, their input arguments
+and result columns as `function.name`, types, domains, and enum values as
+`type.value`) and the glossary given by --glossary. Exits 1, printing a
+`naming:` line, when stdin lists no identifiers. Otherwise prints one `naming:`
+line per problem, and exits 1 if there is any:
 
 - a name whose words are partly English and partly Japanese (rule 5);
 - a Japanese word with no sourced glossary row (rule 6).
