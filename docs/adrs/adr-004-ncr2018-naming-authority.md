@@ -1,6 +1,6 @@
 # ADR-004: NCR2018 as the naming authority for material taxonomy
 
-**Status:** Accepted **Date:** 2026-12-05 **Change:**
+**Status:** Superseded by ADR-008 (2026-12-06) **Date:** 2026-12-05 **Change:**
 `adopt-ncr2018-collection-model`
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-008: Naming authority and one language per name
 
-**Status:** Proposed **Date:** 2026-12-06 **Change:** `apply-naming-rule`
+**Status:** Accepted **Date:** 2026-12-06 **Change:** `apply-naming-rule`
 **Supersedes:** ADR-004
 
 ## Context
