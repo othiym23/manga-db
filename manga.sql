@@ -708,7 +708,7 @@ COMMENT ON FUNCTION public.duplicate_content("体現形_id" integer) IS 'For a s
 CREATE TABLE public."購入" (
     id integer NOT NULL,
     "小売店_id" integer NOT NULL,
-    purchase_date timestamp with time zone,
+    purchased_at timestamp with time zone,
     store_transaction_id text,
     order_url text,
     status public.purchase_status,
@@ -727,7 +727,14 @@ CREATE TABLE public."購入" (
 -- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases';
+COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has dates only may offset purchased_at by one minute per collision within one store and day, to be corrected later from receipts (owner decision 2026-12-05)';
+
+
+--
+-- Name: COLUMN "購入".purchased_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".purchased_at IS 'When the purchase was made, to the time on the receipt: one shopping day can visit several stores. NULL while the purchase is an open cart';
 
 
 --
@@ -2435,7 +2442,7 @@ CREATE TABLE public.stories (
 -- Name: TABLE stories; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.stories IS 'A chapter or other piece of a 著作, for chapter-level detail after the trip. 内容細目 records what each 巻 contains';
+COMMENT ON TABLE public.stories IS 'A chapter or other piece of a 著作, for chapter-level detail after the trip. 内容細目 records what each 巻 contains. No natural key until the post-trip 掲載 change defines one (owner-approved exemption, 2026-12-05; ADR-006 §7)';
 
 
 --
@@ -2484,7 +2491,7 @@ COMMENT ON TABLE public.story_creator IS 'A 個人 credited on a story, under a 
 -- Name: COLUMN story_creator.level; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.story_creator.level IS 'Always 著作: with the composite FK, admits only 著作-level designators. A constant (generated) discriminator, as 内容細目.contents_type_role (ADR-006 §7)';
+COMMENT ON COLUMN public.story_creator.level IS 'Always 著作: with the composite FK, admits only 著作-level designators. A constant (generated) discriminator, as 内容細目.contents_type_role; owner-approved 2026-12-05 (ADR-006 §7)';
 
 
 --
@@ -3891,21 +3898,6 @@ ALTER TABLE ONLY public.shipping_methods
 
 
 --
--- Name: stories stories_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stories
-    ADD CONSTRAINT stories_natural_key UNIQUE NULLS NOT DISTINCT ("著作_id", story_type, chapter_number);
-
-
---
--- Name: CONSTRAINT stories_natural_key ON stories; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT stories_natural_key ON public.stories IS 'Natural key: a chapter by its number; any other piece by its type, so at most one of each type per 著作 until the 掲載 domain gives pieces their own identity. Pending owner review (ADR-006 §2)';
-
-
---
 -- Name: stories stories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4370,14 +4362,14 @@ COMMENT ON CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON pu
 --
 
 ALTER TABLE ONLY public."購入"
-    ADD CONSTRAINT "購入_natural_key" UNIQUE NULLS NOT DISTINCT ("小売店_id", purchase_date, store_transaction_id);
+    ADD CONSTRAINT "購入_natural_key" UNIQUE NULLS NOT DISTINCT ("小売店_id", purchased_at, store_transaction_id);
 
 
 --
 -- Name: CONSTRAINT "購入_natural_key" ON "購入"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON CONSTRAINT "購入_natural_key" ON public."購入" IS 'Natural key: the store, the time and the store''s transaction id; at most one undated purchase without a transaction id per store (an open cart). Pending owner review (ADR-006 §2)';
+COMMENT ON CONSTRAINT "購入_natural_key" ON public."購入" IS 'Natural key: the store, the time of purchase and the store''s transaction id; at most one purchase with neither time nor transaction id per store (an open cart) (ADR-006 §2; owner decision 2026-12-05)';
 
 
 --
@@ -4501,6 +4493,13 @@ CREATE INDEX "section_統制語_統制語_id_idx" ON public."section_統制語" 
 --
 
 CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btree ("著作_id", title_language, title);
+
+
+--
+-- Name: stories_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "stories_著作_id_idx" ON public.stories USING btree ("著作_id");
 
 
 --

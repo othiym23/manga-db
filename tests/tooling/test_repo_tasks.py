@@ -68,6 +68,17 @@ def test_sql_lint_failure_names_file_and_rule(tmp_path):
     assert "CP01" in done.stdout + done.stderr
 
 
+def test_sql_lint_fails_on_unparsable_sql(tmp_path):
+    # A statement sqlfluff cannot parse must fail the check, so no ignore
+    # setting can let a file pass without being linted.
+    sql = tmp_path / "broken.sql"
+    sql.write_text("CREATE TABLLE t (x integer);\n")
+    done = mise("run", "check:sql", "--", str(sql))
+    assert done.returncode != 0
+    assert "broken.sql" in done.stdout + done.stderr
+    assert "PRS" in done.stdout + done.stderr
+
+
 def test_invalid_spec_fails(tmp_path):
     (tmp_path / "openspec").mkdir()
     shutil.copy(REPO / "openspec/config.yaml", tmp_path / "openspec/config.yaml")

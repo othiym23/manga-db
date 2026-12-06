@@ -33,14 +33,20 @@ tables and reopen approved design decisions.
    its `COMMENT ON TABLE` as a `3NF:` line.
 2. **Natural keys (2026-12-05).** A table with a surrogate key (`id`) also has a
    natural key: a non-partial UNIQUE constraint on NOT NULL columns other than
-   `id` (or `UNIQUE NULLS NOT DISTINCT` for an exactly-one pair). Bibliographic
-   entities use NCR2018's 典拠形アクセス・ポイント (authorized access point),
-   which is made unique with qualifiers; copies use a copy number. Each table
-   declares its non-key functional dependencies in `COMMENT ON TABLE` as
-   `FD: a, b -> c` lines. The test suite checks that every surrogate-keyed table
-   has a natural key and that every declared determinant is a superkey. A table
-   with no honest natural key is listed in the test's exemption list with its
-   reason, approved by the owner.
+   `id`, or a `NULLS NOT DISTINCT` unique constraint that includes at least one
+   NOT NULL column other than the surrogate (for example an exactly-one pair
+   plus a NOT NULL column). Bibliographic entities use
+   NCR2018's 典拠形アクセス・ポイント (authorized access point), which is made
+   unique with qualifiers; copies use a copy number. Each table declares its
+   non-key functional dependencies in `COMMENT ON TABLE` as `FD: a, b -> c`
+   lines. The test suite checks that every surrogate-keyed table has a natural
+   key and that every declared determinant is a superkey. A table with no honest
+   natural key is listed in the test's exemption list with its reason, approved
+   by the owner. Where a key includes a time, it is a `timestamptz` to the
+   precision the source records (for example `購入.purchased_at`, the time on
+   the receipt), not a date; a loader whose source has dates only may offset
+   times by one minute per collision, to be corrected later (owner decision
+   2026-12-05).
 3. **Interim rule (from now on).** A missing entity or relationship is never
    stored as a null. It is decomposed instead:
    - the relationship moves to its own table keyed by the dependent row (for
@@ -75,14 +81,18 @@ tables and reopen approved design decisions.
    - `doujinshi` has no natural key until the post-trip doujinshi change, which
      must define one, most likely from some subset of title, circle, venue of
      sale and associated 著作.
+   - `stories` has no natural key until the post-trip magazine-contents (掲載)
+     change, which must define one; extras per 巻 are recorded in 内容細目
+     meanwhile.
    - `統制語 vocabulary_id -> role` is the role copy described under
      Consequences.
-   - `関連 著作_id, 表現形_id, 体現形_id -> level` and
-     `内容細目.contents_type_role` (a generated constant) are composite-FK
-     discriminator columns, as `統制語.role`: owner decision 2026-12-05,
-     declarative constraints over triggers. `contents_type_role` has no `FD:`
-     line, because the harness cannot express an empty determinant; its column
-     comment cites this section.
+   - `関連 著作_id, 表現形_id, 体現形_id -> level`,
+     `内容細目.contents_type_role` and `story_creator.level` (both generated
+     constants) are composite-FK discriminator columns, as `統制語.role`: owner
+     decisions 2026-12-05, declarative constraints over triggers.
+     `contents_type_role` and `story_creator.level` have no `FD:` line, because
+     the harness cannot express an empty determinant; their column comments cite
+     this section.
    - Decomposing these tables instead remains an option for the post-trip rework
      (rule 5).
 

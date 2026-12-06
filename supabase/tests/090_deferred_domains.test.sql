@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(69);
+SELECT plan(75);
 
 -- Deferred domains (design: Existing tables): the old schema's remaining
 -- tables, carried over with their names and their foreign keys re-pointed to
@@ -138,9 +138,29 @@ SELECT results_eq(
 -- 購入.effective_rate is computed, not stored (ADR-006 §6).
 SELECT hasnt_column('購入', 'effective_rate', '購入 stores no effective_rate column');
 INSERT INTO 小売店 (id, title) VALUES (900, 'CDJapan');
-INSERT INTO 購入 (id, 小売店_id, purchase_date, total_jpy, total_usd) VALUES
-(900, 900, '2026-12-01', 10000, 65.00),
-(901, 900, '2026-12-02', 10000, NULL);
+INSERT INTO 購入 (id, 小売店_id, purchased_at, total_jpy, total_usd) VALUES
+(900, 900, '2026-12-01 11:05+09', 10000, 65.00),
+(901, 900, '2026-12-01 14:30+09', 10000, NULL);
+-- 購入 records the time of purchase: one shopping day visits several stores.
+SELECT hasnt_column('購入', 'purchase_date', '購入 has no purchase_date (renamed purchased_at)');
+SELECT col_type_is('購入', 'purchased_at', 'timestamp with time zone', '購入.purchased_at is a timestamptz');
+SELECT lives_ok(
+    $$ INSERT INTO 購入 (小売店_id, purchased_at) VALUES (900, '2026-12-01 16:45+09') $$,
+    'Several purchases at one 小売店 on one day, at different times'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 購入 (小売店_id, purchased_at) VALUES (900, '2026-12-01 11:05+09') $$,
+    '23505',
+    NULL,
+    'A second purchase at the same 小売店 and time, with no transaction id, is rejected'
+);
+INSERT INTO 購入 (小売店_id) VALUES (900);
+SELECT throws_ok(
+    $$ INSERT INTO 購入 (小売店_id) VALUES (900) $$,
+    '23505',
+    NULL,
+    'At most one open cart (no time, no transaction id) per 小売店'
+);
 SELECT is(
     (SELECT p.effective_rate FROM 購入 AS p WHERE p.id = 900),
     0.0065::numeric(8, 4),
@@ -166,6 +186,14 @@ SELECT throws_ok(
     '23503',
     NULL,
     'story_creator rejects a 表現形-level designator'
+);
+
+-- stories has no natural key (owner-approved exemption): pieces of one 著作
+-- of the same type are allowed.
+INSERT INTO stories (著作_id, story_type) VALUES (900, 'afterword');
+SELECT lives_ok(
+    $$ INSERT INTO stories (著作_id, story_type) VALUES (900, 'afterword') $$,
+    'A 著作 can have several afterwords'
 );
 
 -- A chapter needs its number; other story types have none.

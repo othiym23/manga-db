@@ -232,19 +232,15 @@ CREATE TABLE stories (
     CONSTRAINT stories_chapter_number_check CHECK (
         (story_type = 'chapter' AND chapter_number IS NOT NULL)
         OR (story_type <> 'chapter' AND chapter_number IS NULL)
-    ),
-    CONSTRAINT stories_natural_key UNIQUE NULLS NOT DISTINCT (著作_id, story_type, chapter_number)
+    )
 );
 
--- 著作_id is indexed by the leading column of stories_natural_key.
+CREATE INDEX stories_著作_id_idx ON stories (著作_id);
 
 COMMENT ON TABLE stories IS
 'A chapter or other piece of a 著作, for chapter-level detail after the trip. 内容細目 records '
-'what each 巻 contains';
-COMMENT ON CONSTRAINT stories_natural_key ON stories IS
-'Natural key: a chapter by its number; any other piece by its type, so at most one of each type '
-'per 著作 until the 掲載 domain gives pieces their own identity. Pending owner review '
-'(ADR-006 §2)';
+'what each 巻 contains. No natural key until the post-trip 掲載 change defines one (owner-approved '
+'exemption, 2026-12-05; ADR-006 §7)';
 
 CREATE TABLE story_titles (
     story_id integer NOT NULL REFERENCES stories (id) ON DELETE RESTRICT,
@@ -279,7 +275,7 @@ COMMENT ON TABLE story_creator IS
 'A 個人 credited on a story, under a 著作-level 関連指示子 (which replaces roles)';
 COMMENT ON COLUMN story_creator.level IS
 'Always 著作: with the composite FK, admits only 著作-level designators. A constant (generated) '
-'discriminator, as 内容細目.contents_type_role (ADR-006 §7)';
+'discriminator, as 内容細目.contents_type_role; owner-approved 2026-12-05 (ADR-006 §7)';
 
 --
 -- Magazines
@@ -343,7 +339,7 @@ COMMENT ON COLUMN doujinshi_creator.credited_name IS
 CREATE TABLE 購入 (
     id serial PRIMARY KEY,
     小売店_id integer NOT NULL REFERENCES 小売店 (id) ON DELETE RESTRICT,
-    purchase_date timestamptz,
+    purchased_at timestamptz,
     store_transaction_id text,
     order_url text,
     status purchase_status,
@@ -355,18 +351,25 @@ CREATE TABLE 購入 (
     total_usd numeric(10, 2),
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT 購入_natural_key UNIQUE NULLS NOT DISTINCT (小売店_id, purchase_date, store_transaction_id)
+    CONSTRAINT 購入_natural_key UNIQUE NULLS NOT DISTINCT (小売店_id, purchased_at, store_transaction_id)
 );
 
 -- 小売店_id is indexed by the leading column of 購入_natural_key.
 CREATE INDEX 購入_shipping_method_idx ON 購入 (shipping_method);
 
-COMMENT ON TABLE 購入 IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases';
+COMMENT ON TABLE 購入 IS
+'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has '
+'dates only may offset purchased_at by one minute per collision within one store and day, to be '
+'corrected later from receipts (owner decision 2026-12-05)';
+COMMENT ON COLUMN 購入.purchased_at IS
+'When the purchase was made, to the time on the receipt: one shopping day can visit several '
+'stores. NULL while the purchase is an open cart';
 COMMENT ON COLUMN 購入.store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
 COMMENT ON COLUMN 購入.order_url IS 'The order''s page, where the store keeps past orders';
 COMMENT ON CONSTRAINT 購入_natural_key ON 購入 IS
-'Natural key: the store, the time and the store''s transaction id; at most one undated purchase '
-'without a transaction id per store (an open cart). Pending owner review (ADR-006 §2)';
+'Natural key: the store, the time of purchase and the store''s transaction id; at most one '
+'purchase with neither time nor transaction id per store (an open cart) (ADR-006 §2; owner '
+'decision 2026-12-05)';
 
 -- Derived values are computed, not stored (ADR-006 §6): p.effective_rate
 -- reads like a column, and PostgREST exposes it as a computed field.

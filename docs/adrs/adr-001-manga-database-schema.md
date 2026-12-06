@@ -46,14 +46,16 @@ materialized views for common access patterns. At current data scale (~3000
 items), the joins are negligible.
 
 **Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** the hierarchy follows
-NCR2018's Group 1 entities (§0.3.1) and gains the level rejected above:
-**著作 → 表現形 → 巻 →
-体現形 → 個別資料**. The Airtable base holds about 170 English volumes, and a
-translation is a different 表現形 (NCR2018 §0.3.1 b), so Series could no longer
-subsume Expression. 表現形 records a 著作's language and whether it is the
-original; each 表現形 numbers its own 巻, with each edition type (tankōbon,
-文庫版, …) a separate run. "What do I own of this 著作" now joins five tables;
-views (`紙単行本`, `purchase_list`, `run_所持`) hide the joins.
+NCR2018's Group 1 entities (§0.3.1) and gains the level rejected above.
+
+The chain is now **著作 → 表現形 → 巻 → 体現形 → 個別資料**.
+
+The Airtable base holds about 170 English volumes, and a translation is a
+different 表現形 (NCR2018 §0.3.1 b), so Series could no longer subsume
+Expression. 表現形 records a 著作's language and whether it is the original;
+each 表現形 numbers its own 巻, with each edition type (tankōbon, 文庫版, …) a
+separate run. "What do I own of this 著作" now joins five tables; views
+(`紙単行本`, `purchase_list`, `run_所持`) hide the joins.
 
 ---
 
@@ -123,11 +125,10 @@ attributes at the level where they naturally vary.
   publication — one volume can have both physical and digital releases.
 
 **Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** the detail tables are
-keyed on `体現形_id`.
-体現形 now records its carrier as キャリア種別 (冊子 or オンライン資料, NCR2018
-§2.16), so `physical_release_details` belongs to a 冊子 体現形 and
-`digital_release_details` to an オンライン資料 one; that pairing is not yet
-enforced by a constraint.
+keyed on `体現形_id`. 体現形 now records its carrier as キャリア種別 (冊子 or
+オンライン資料, NCR2018 §2.16), so `physical_release_details` belongs to a 冊子
+体現形 and `digital_release_details` to an オンライン資料 one; that pairing is
+not yet enforced by a constraint.
 
 ---
 
@@ -193,11 +194,14 @@ for the common "who is the mangaka of this series" query, or whether this should
 always be derived from volume/story-level credits.
 
 **Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** this is settled.
-Credits are 関連 rows (NCR2018 ch. 44) between a 個人 and exactly
-one 著作, 表現形 or 体現形, under a
-関連指示子 (NCR2018 付録C.2) valid at that level: 著者, 美術制作者 and 編纂者
-on the 著作; 訳者, 編者, 挿絵者 and レタラー on the 表現形; 装丁者 on the
-体現形. "Who is the mangaka of this series" is a 著作-level credit, so no
+Credits are 関連 rows (NCR2018 ch. 44) between a 個人 and exactly one 著作,
+表現形 or 体現形, under a 関連指示子 (NCR2018 付録C.2) valid at that level:
+
+- 著作: 著者, 美術制作者, 編纂者;
+- 表現形: 訳者, 編者, 挿絵者, レタラー;
+- 体現形: 装丁者.
+
+"Who is the mangaka of this series" is a 著作-level credit, so no
 `series_creator` table is needed. `volume_creator` is dropped: a 巻's credits
 are derived (`巻_関連`) from its 著作, the 著作 in its contents, its 表現形 and
 its 体現形. `story_creator` remains, with its role a 著作-level 関連指示子 in
@@ -280,11 +284,10 @@ from different places. Language is an inherent property of the text. Market is a
 property of the publisher and its distribution agreements.
 
 **Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** language moves from
-the release to the
-表現形: `表現形.language` replaces `release_language`, since a translation is a
-different 表現形, not a different release. Territory remains on 出版社 and
-小売店 (`country`); `series_publisher.licensed_territories` is gone with
-`series_publisher` (§15).
+the release to the 表現形: `表現形.language` replaces `release_language`, since
+a translation is a different 表現形, not a different release. Territory remains
+on 出版社 and 小売店 (`country`); `series_publisher.licensed_territories` is
+gone with `series_publisher` (§15).
 
 ---
 
@@ -380,13 +383,12 @@ attribution as any other volume.
   (demographic, publication schedule) belongs in a `magazine_details` table
   linked from the series, not repeated on each volume.
 
-**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** a magazine is a 著作,
-and each issue is a
-巻 of `edition_type` `magazine` under the magazine's 表現形, with 内容細目
-entries for what it contains. `magazine_details` is keyed on `著作_id`. Its
-`demographic` column is dropped: a magazine's audience is a 対象利用者 term
-assigned to the 著作 (付与), like any other 著作's. 巻次 is `text` sorted by an
-ICU natural collation, so `25.2` sorts before `25.10`.
+**Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** a magazine is a
+著作, and each issue is a 巻 of `edition_type` `magazine` under the magazine's
+表現形, with 内容細目 entries for what it contains. `magazine_details` is keyed
+on `著作_id`. Its `demographic` column is dropped: a magazine's audience is a
+対象利用者 term assigned to the 著作 (付与), like any other 著作's. 巻次 is
+`text` sorted by an ICU natural collation, so `25.2` sorts before `25.10`.
 
 ---
 
@@ -412,11 +414,10 @@ joining through `series_publisher` and filtering on
 than reading a single column.
 
 **Amended 2026-12-05 (`adopt-ncr2018-collection-model`):** `series_publisher` is
-dropped. Each
-体現形 links its 出版社 directly (`体現形.出版社_id`), so "who publishes
-this 著作
-in the US" follows its English 表現形's 体現形. A publisher's series page
-becomes a `discovery_source` locator on the 表現形 it lists.
+dropped. Each 体現形 links its 出版社 directly (`体現形.出版社_id`), so "who
+publishes this 著作 in the US" follows its English 表現形's 体現形. A
+publisher's series page becomes a `discovery_source` locator on the 表現形 it
+lists.
 
 ---
 

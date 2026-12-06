@@ -136,11 +136,13 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
 - **Formatting:** sqlfluff (`mise run check:sql`). Keywords UPPER, identifiers
   and types lower, 4-space indent, trailing commas.
 - **Normal form (ADR-006):** target BCNF. Every surrogate-keyed table also has a
-  natural key (non-partial UNIQUE on NOT NULL columns, or NULLS NOT DISTINCT for
-  an exactly-one pair); non-key dependencies are declared as `FD:` lines in
-  `COMMENT ON TABLE`. A missing relationship is a row in a side table, never a
-  NULL. Derived values are functions over the row type, not stored generated
-  columns. `db:test` enforces keys and `FD:` lines; exemptions need the owner.
+  natural key (non-partial UNIQUE on NOT NULL columns other than the surrogate,
+  or a `NULLS NOT DISTINCT` unique constraint that includes at least one NOT
+  NULL column other than the surrogate); non-key dependencies are declared as
+  `FD:` lines in `COMMENT ON TABLE`. A missing relationship is a row in a side
+  table, never a NULL. Derived values are functions over the row type, not
+  stored generated columns. `db:test` enforces keys and `FD:` lines; exemptions
+  need the owner.
 - **Transactions (ADR-007):** every writing role defaults to SERIALIZABLE;
   clients retry on SQLSTATE `40001`.
 - **Japanese identifiers:** names must come from `docs/domain/glossary.md`. Add
