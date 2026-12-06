@@ -46,6 +46,8 @@ for durable decisions, and **`docs/domain/`** for industry knowledge.
   or reopen the proposal.
 - Completion requires a scenario → test mapping for every `#### Scenario:` in
   the change's spec deltas.
+- Pending work, follow-ups and owner questions go in **GitHub issues**, never in
+  TODO or follow-up files in the repo.
 
 ## Version control: jj (colocated)
 

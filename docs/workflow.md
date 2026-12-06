@@ -20,6 +20,7 @@ which question it answers.
 | Exactly which steps, files, and tests?          | `openspec/changes/<id>/plan.md`                | superpowers `writing-plans`      | Archived with the change          |
 | How far along are we?                           | `openspec/changes/<id>/tasks.md`               | `/opsx:propose`, then rewritten  | Archived with the change          |
 | What did we decide that outlives one change?    | `docs/adrs/adr-NNN-*.md`                       | Hand-written, Claude drafts      | Permanent, superseded not deleted |
+| What is left for later, or for the owner?       | GitHub issues, labelled                        | Filed when the work is found     | Closed when done                  |
 | How does the Japanese publishing industry work? | `docs/domain/`                                 | Researched, human-curated        | Permanent, revised in place       |
 | How do we work here?                            | `CLAUDE.md`, this file, `openspec/config.yaml` | Hand-written                     | Permanent                         |
 
@@ -121,6 +122,11 @@ Before claiming completion (superpowers `verification-before-completion`):
 - The full test suite passes, and the schema loads cleanly into a fresh Postgres
   (see CLAUDE.md).
 - `openspec validate <id> --strict` passes.
+
+- Work the change leaves for later changes or for the owner is filed as GitHub
+  issues (labels such as `deploy`, `loaders`, `post-trip`, `owner`), not kept in
+  files in the change folder. `tasks.md` tracks only the change's own plan
+  tasks.
 
 **Gate 4:** owner reviews the result.
 

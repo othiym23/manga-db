@@ -19,7 +19,7 @@ def load():
 
 # Scenario: Clean pull request passes CI
 # Verified by the first green run of this workflow on GitHub after the first
-# push, not by a local test; record that run's URL (follow-ups.md, CI).
+# push, not by a local test: https://github.com/othiym23/manga-db/actions/runs/47600396097 (PR #5).
 
 
 def test_name_and_triggers():

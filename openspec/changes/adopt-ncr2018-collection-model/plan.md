@@ -585,7 +585,7 @@ a CI gate on migrations, required on `main` for administrators too.
       Scenario mapping: "Migration without a natural key fails CI" is covered by
       Task 6b's `test_surrogate_key_without_a_natural_key_fails_the_run` (the
       command CI runs) plus the workflow test; "Clean pull request passes CI" by
-      the first green run, recorded in `follow-ups.md` (CI).
+      the first green run (PR #5, run 47600396097).
 - [ ] **Step 5: Commit** — `ci: run check and db:test on GitHub Actions`.
 
 ### Task 7: Credits

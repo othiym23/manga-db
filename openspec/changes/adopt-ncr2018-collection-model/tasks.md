@@ -5,8 +5,7 @@ its behavior is implemented and its scenario tests pass.
 
 - [x] 1.1 mise task runner with Markdown lint and format (plan Task 1)
 - [ ] 1.2 Glossary rows for the new identifiers, owner review (plan Task 2) —
-      rows added; owner verification of the `unverified` rows is open
-      (follow-ups.md)
+      rows added; owner verification of the `unverified` rows is open (#26)
 - [x] 2.1 pgTAP harness, migrations layout, generated manga.sql (plan Task 3)
 - [x] 2.2 Collection model (plan Task 4)
 - [x] 2.3 Classification vocabularies with provenance (plan Task 5)
@@ -19,5 +18,5 @@ its behavior is implemented and its scenario tests pass.
 - [x] 2.8 Deferred domains, dropped tables, CLAUDE.md and ADR-001 (plan Task 10)
 - [x] 3.1 Update migrate-publishers.py and migrate-stores.py (plan Task 11)
 
-Carry-forward work for later changes and the owner:
-[follow-ups.md](follow-ups.md).
+Carry-forward work for later changes and the owner is tracked as GitHub issues
+#6–#26 (labels `deploy`, `loaders`, `post-trip`, `owner`).
