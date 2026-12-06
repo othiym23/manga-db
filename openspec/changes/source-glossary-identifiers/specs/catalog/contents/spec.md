@@ -1,3 +1,5 @@
+# Spec Delta
+
 ## RENAMED Requirements
 
 - FROM: `### Requirement: Bonus items as 付録`
