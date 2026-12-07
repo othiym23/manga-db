@@ -12,6 +12,7 @@ Usage:
 Default output: data/anki/漫画女神-glossary.apkg (data/ is gitignored).
 """
 
+import html
 import re
 import sys
 from dataclasses import dataclass
@@ -108,6 +109,16 @@ def _clean(cell: str) -> str:
     return text.replace("`", "").replace("**", "").strip()
 
 
+_AUTOLINK = re.compile(r"&lt;(https?://\S+?)&gt;")
+
+
+def _html(text: str) -> str:
+    """Anki fields are HTML: escape the text, then turn Markdown autolinks
+    (<https://…>) into links. Unescaped, an autolink reads as an unknown tag
+    and Anki hides it."""
+    return _AUTOLINK.sub(r'<a href="\1">\1</a>', html.escape(text))
+
+
 def _section_name(heading: str) -> str:
     """'Identifiers and codes (see `identifiers.md`)' → 'Identifiers and codes'."""
     return re.sub(r"\s*\(see [^)]*\)\s*$", "", heading).strip()
@@ -156,14 +167,17 @@ def build_deck(entries: list[Entry]) -> genanki.Deck:
             genanki.Note(
                 model=MODEL,
                 fields=[
-                    e.term,
-                    e.reading,
-                    e.gloss,
-                    e.definition,
-                    e.source,
-                    e.schema,
-                    e.section,
-                    e.status,
+                    _html(f)
+                    for f in (
+                        e.term,
+                        e.reading,
+                        e.gloss,
+                        e.definition,
+                        e.source,
+                        e.schema,
+                        e.section,
+                        e.status,
+                    )
                 ],
                 guid=genanki.guid_for(e.term, e.reading),
                 tags=[
