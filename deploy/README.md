@@ -207,11 +207,12 @@ Mac: `ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open
 ### Lost TOTP factor
 
 1Password syncs the TOTP, so this needs every device to be lost. On euterpe,
-list the users with the service key from `.env`:
+list the users with the service key from `.env`, through the API listener on
+euterpe's loopback (the host can't reach its own sidecar over the tailnet):
 
 ```sh
 cd /volume1/docker/manga-megami
-sudo sh -c '. ./.env; curl -sS "$SUPABASE_PUBLIC_URL/auth/v1/admin/users" \
+sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" \
   -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
 ```
 

@@ -36,7 +36,7 @@ pytestmark = [
 ]
 
 API = "http://127.0.0.1:18000"
-DB_PORT = 15432
+DB_PORT = 25432  # not 15432: deploy:tunnel holds that one
 EMAIL = "owner@example.invalid"
 PASSWORD = "stack-test-" + secrets.token_hex(8)
 

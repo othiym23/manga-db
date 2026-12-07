@@ -6,6 +6,9 @@
 #
 # Usage: create_owner.sh [DEPLOY_DIR]   (default /volume1/docker/manga-megami)
 #
+# It calls Envoy's API listener on euterpe's loopback (127.0.0.1:18000; set
+# API_URL to override): the host can't reach its own sidecar over the tailnet.
+#
 # The password may hold any character: jq builds the JSON. The service key and
 # the password never appear on a command line (ps): curl reads its headers from
 # a private temp file and the body from stdin.
@@ -20,10 +23,10 @@ if [ ! -r "$env_file" ]; then
     echo "create_owner: cannot read $env_file (run as root)" >&2
     exit 1
 fi
-url=$(sed -n 's/^SUPABASE_PUBLIC_URL=//p' "$env_file")
+url=${API_URL:-http://127.0.0.1:18000}
 key=$(sed -n 's/^SERVICE_ROLE_KEY=//p' "$env_file")
-if [ -z "$url" ] || [ -z "$key" ]; then
-    echo "create_owner: $env_file lacks SUPABASE_PUBLIC_URL or SERVICE_ROLE_KEY" >&2
+if [ -z "$key" ]; then
+    echo "create_owner: $env_file lacks SERVICE_ROLE_KEY" >&2
     exit 1
 fi
 

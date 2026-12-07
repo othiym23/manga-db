@@ -25,10 +25,7 @@ echo '{"id":"u1","email":"o@example.invalid","role":"authenticated","aud":"authe
 def run(tmp_path):
     deploy = tmp_path / "deploy"
     deploy.mkdir()
-    (deploy / ".env").write_text(
-        "POSTGRES_PASSWORD=pg\nSERVICE_ROLE_KEY=svc.key.sig\n"
-        "SUPABASE_PUBLIC_URL=https://manga-megami.example.ts.net\n"
-    )
+    (deploy / ".env").write_text("POSTGRES_PASSWORD=pg\nSERVICE_ROLE_KEY=svc.key.sig\n")
     rec = tmp_path / "rec"
     rec.mkdir()
     curl = tmp_path / "curl"
@@ -62,7 +59,9 @@ def test_posts_escaped_json_to_admin_api(run):
         "email_confirm": True,
     }
     argv = (rec / "argv").read_text()
-    assert "https://manga-megami.example.ts.net/auth/v1/admin/users" in argv
+    # The host can't reach its own sidecar over the tailnet: Envoy's API
+    # listener on euterpe's loopback instead.
+    assert "http://127.0.0.1:18000/auth/v1/admin/users" in argv
     headers = (rec / "headers").read_text().splitlines()
     assert "apikey: svc.key.sig" in headers
     assert "Authorization: Bearer svc.key.sig" in headers

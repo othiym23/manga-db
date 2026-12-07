@@ -187,9 +187,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-    # The API listener (8000) is reached by ts on the compose network only.
+    # The API listener (8000) reaches the tailnet only through ts. It is also
+    # on euterpe's loopback (18000) for admin scripts there (create_owner.sh,
+    # recovery): the host can't reach its own sidecar over the tailnet.
     # The Studio listener (8001) is for an ssh tunnel, never the tailnet.
     ports:
+      - 127.0.0.1:18000:8000
       - 127.0.0.1:8001:8001
     volumes:
       - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro

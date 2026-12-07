@@ -78,7 +78,17 @@ def test_only_db_and_studio_listener_published(config):
         for name, svc in config["services"].items()
         for p in svc.get("ports") or []
     }
-    assert published == {("db", 5432), ("api-gw", 8001)}
+    assert published == {("db", 5432), ("api-gw", 8000), ("api-gw", 8001)}
+
+
+def test_api_listener_on_host_loopback_for_admin_scripts(config):
+    # euterpe's host can't reach its own sidecar over the tailnet (2026-12-06),
+    # so create_owner.sh and the recovery steps use 127.0.0.1:18000.
+    ports = {
+        (p["host_ip"], p["published"], p["target"])
+        for p in config["services"]["api-gw"]["ports"]
+    }
+    assert ("127.0.0.1", "18000", 8000) in ports
 
 
 def test_db_avoids_dsms_postgres(config):
