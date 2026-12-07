@@ -65,3 +65,7 @@ run = "scripts/db/dump.sh"
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
+
+[tasks."deploy:migrate"]
+description = "Apply new migrations to a database (DSN from --dsn or MIGRATE_DSN; CLI-compatible history)"
+run = "uv run --locked python scripts/deploy/migrate.py"
