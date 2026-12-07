@@ -142,6 +142,10 @@ Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
 Deferred until after the trip: 電子単行本, 書籍, 同人誌, サークル, 雑誌, 号,
 掲載, and 購入/小売店 history.
 
+**Amended 2026-12-06** (owner, at the `airtable-loaders` proposal): 書籍 moves
+into step 3. Few light novels are licensed in the US, and the owner is hunting
+several in Japan.
+
 After the trip, a contents-enrichment change will populate the per-巻 contents
 lists automatically. Entering them by hand is prohibitively laborious (owner,
 2026-12-05). Candidate sources:
