@@ -3,6 +3,12 @@
 **Status:** Proposed **Date:** 2026-12-04 **Change:** none yet (governs the
 first five changes listed below)
 
+**Amended 2026-12-06** by the OpenSpec change `deploy-supabase-euterpe` (§1, §2,
+roadmap step 2, Consequences), on the owner's decisions of that date. Each
+amended section keeps its original decision and adds an **Amended** paragraph;
+where they differ, the amendment governs. The deploy procedure is
+`deploy/README.md`.
+
 ## Context
 
 The application is named **漫画女神**. Its owner travels to Japan around
@@ -42,9 +48,30 @@ Forces:
    and pg-meta only on demand. Omit Realtime, Analytics/Logflare, Edge
    Functions, and Auth. Target: under 1 GB RSS for the whole stack. Measure this
    after deployment.
+
+   **Amended:** the gateway is Envoy, as upstream Supabase now ships it, not
+   Kong. Auth (GoTrue) is deployed (see §2); it idles at about 11 MiB. Studio
+   and pg-meta sit behind a compose profile on a separate Envoy listener that is
+   published on euterpe's loopback only and reached through an ssh tunnel.
+   Measured on euterpe on 2026-12-06, idle after the smoke test, the stack used
+   404 MiB in all (db 115, imgproxy 79, storage 73, rest 46, Tailscale sidecar
+   42, Envoy 37, auth 11), well under the 1 GB target.
+
 2. **Access control is the tailnet.** The app is reachable only over Tailscale.
    It is single-user, so GoTrue/Auth is not deployed. Tailscale Serve provides
    the HTTPS that the camera API requires.
+
+   **Amended:** the boundary is the owner, signed in with a second factor. The
+   tailnet still limits who can reach the API, but `anon` has no privilege in
+   `public`, and a schema check fails if it gains one, so the anon key that
+   ships in the PWA opens nothing. Signing in takes a password plus TOTP, with
+   WebAuthn as an optional second factor; SMS factors and passkeys are off, and
+   sign-up is disabled. A password-only (`aal1`) session gets nothing: PostgREST
+   refuses it in a pre-request function (`require_second_factor`), and the
+   Storage policy requires `aal2`. The API has its own tailnet name,
+   `manga-megami`, served by a Tailscale sidecar container with Tailscale Serve
+   for HTTPS.
+
 3. **Client.** The client is an installable, offline-first web app (PWA) using
    `supabase-js` against PostgREST. It caches the purchase list and owned ISBNs
    in IndexedDB, queues writes while offline, and scans barcodes in the browser
@@ -81,6 +108,12 @@ Each item is a separate OpenSpec change. Items 1 and 2 may run in parallel.
    (結合商標 and cover images) have no foreign key to the rows that name them,
    so this step adds a check for missing and orphaned images. Writes run at
    SERIALIZABLE (ADR-007), so the PWA and loaders retry on SQLSTATE `40001`.
+
+   **Amended:** the gluetun JP egress moves to step 4, because only the workers
+   use it. The Storage buckets take the tables' English glossary names
+   (`cover_image`, `doujinshi_cover_image`, `composite_mark`): Storage refuses
+   non-ASCII bucket names.
+
 3. Re-runnable loaders for 出版社, レーベル, 作品, 著者, 紙単行本, and covers,
    with ISBN recovery from URLs and an NDL lookup for the rest. Airtable stays
    the source of truth until cutover.
@@ -126,6 +159,10 @@ lists automatically. Entering them by hand is prohibitively laborious (owner,
 - PostgREST runs without user auth, so the anon role's grants **are** the
   security boundary inside the tailnet. Keep it read-mostly, and give writes
   only to the tables the PWA edits.
+
+  **Amended:** superseded by §2 as amended. `anon` has no grants; the owner's
+  `authenticated` session at `aal2` reads and writes.
+
 - The PWA must be served over HTTPS (Tailscale Serve) for `getUserMedia`.
 - A Mullvad subscription is needed. The workers must handle a VPN tunnel that is
   down: fail closed and retry, never fall back to a US IP.
