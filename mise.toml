@@ -41,7 +41,7 @@ run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
 [tasks."check:sql"]
 description = "Lint SQL migrations with sqlfluff (.sqlfluff; Japanese names via scripts/sqlfluff_ja.py)"
 usage = 'arg "[files]" var=#true'
-run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/}"
+run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/ supabase/storage/}"
 
 [tasks."check:actions"]
 description = "Lint GitHub Actions workflows (actionlint)"

@@ -86,3 +86,82 @@ def pg_dsn():
         yield dsn
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+STORAGE_IMAGE = "supabase/storage-api:v1.98.7"
+
+
+@pytest.fixture(scope="module")
+def storage_db():
+    """A database with Storage's schema (storage-api run once as a migrator)
+    and every migration in supabase/migrations applied, as on euterpe."""
+    if not docker_available():
+        pytest.skip("Docker is not available")
+    import migrate
+
+    tag = secrets.token_hex(4)
+    net, pg, st = (f"manga-db-test-storage-{tag}{s}" for s in ("-net", "-pg", "-st"))
+    try:
+        subprocess.run(
+            ["docker", "network", "create", net], check=True, capture_output=True
+        )
+        _, dsn = start_postgres(pg, network=net)
+        with psycopg.connect(dsn.replace("postgres:test", "supabase_admin:test")) as c:
+            c.execute("ALTER ROLE supabase_storage_admin WITH PASSWORD 'test'")
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "-d",
+                "--name",
+                st,
+                "--network",
+                net,
+                "-e",
+                "ANON_KEY=x",
+                "-e",
+                "SERVICE_KEY=x",
+                "-e",
+                "AUTH_JWT_SECRET=storage-test-secret-storage-test-secret",
+                "-e",
+                f"DATABASE_URL=postgres://supabase_storage_admin:test@{pg}:5432/postgres",
+                "-e",
+                "STORAGE_PUBLIC_URL=http://localhost",
+                "-e",
+                "FILE_SIZE_LIMIT=52428800",
+                "-e",
+                "STORAGE_BACKEND=file",
+                "-e",
+                "GLOBAL_S3_BUCKET=stub",
+                "-e",
+                "FILE_STORAGE_BACKEND_PATH=/var/lib/storage",
+                "-e",
+                "TENANT_ID=stub",
+                "-e",
+                "REGION=local",
+                "-e",
+                "ENABLE_IMAGE_TRANSFORMATION=false",
+                STORAGE_IMAGE,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        deadline = time.monotonic() + 90
+        with psycopg.connect(dsn) as c:
+            while not c.execute(
+                "SELECT to_regclass('storage.objects') IS NOT NULL"
+            ).fetchone()[0]:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("storage-api did not create storage.objects")
+                time.sleep(1)
+        subprocess.run(["docker", "rm", "-f", st], capture_output=True, check=False)
+        assert (
+            migrate.main(["--dsn", dsn, "--dir", str(REPO / "supabase" / "migrations")])
+            == 0
+        )
+        yield dsn
+    finally:
+        subprocess.run(["docker", "rm", "-f", st, pg], capture_output=True, check=False)
+        subprocess.run(
+            ["docker", "network", "rm", net], capture_output=True, check=False
+        )

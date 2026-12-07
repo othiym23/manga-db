@@ -10,7 +10,11 @@ added with ADD COLUMN IF NOT EXISTS; files match `<digits>_<name>.sql`.
 Each file runs in its own transaction, together with the insert recording it,
 so a file is recorded only when it commits. The first failure stops the run.
 
-Usage: migrate.py --dsn DSN [--dir supabase/migrations] [--dry-run]
+Usage: migrate.py --dsn DSN [--dir supabase/migrations] [--storage FILE]
+                  [--dry-run]
+
+--storage FILE runs an idempotent SQL file (supabase/storage/setup.sql) after
+the migrations, every time, in one transaction, without recording it.
 The DSN may also come from the MIGRATE_DSN environment variable.
 """
 
@@ -94,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dsn", default=os.environ.get("MIGRATE_DSN"))
     parser.add_argument("--dir", type=Path, default=Path("supabase/migrations"))
+    parser.add_argument("--storage", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if not args.dsn:
@@ -112,6 +117,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAILED {migration.path.name}: {e}")
                 return 1
             print(f"applied {migration.path.name}")
+        if args.storage and not args.dry_run:
+            try:
+                with conn.transaction():
+                    conn.execute(args.storage.read_text().encode())
+            except psycopg.Error as e:
+                print(f"FAILED {args.storage.name}: {e}")
+                return 1
+            print(f"applied {args.storage.name} (storage setup)")
     return 0
 
 
