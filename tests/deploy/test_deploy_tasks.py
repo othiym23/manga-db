@@ -30,9 +30,10 @@ def test_sync_never_sends_secrets_or_state():
 
 def test_sync_sources_and_target():
     args = argv("deploy:sync")
-    assert args[-3:] == [
+    assert args[-4:] == [
         "deploy/",
         "scripts/deploy/backup.sh",
+        "scripts/deploy/create_owner.sh",
         "ogd@euterpe:/volume1/docker/manga-megami/",
     ]
 

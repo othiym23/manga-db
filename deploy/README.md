@@ -31,7 +31,7 @@ Below, `<tailnet>` is the tailnet's DNS name (admin console, DNS page).
 
 The 1Password item `manga-megami` holds the owner's email and password, the TOTP
 (one-time password field), and two extra fields copied from euterpe's `.env` in
-step 3: `anon_key` and `postgres_password`.
+step 3: `ANON_KEY` and `POSTGRES_PASSWORD`.
 
 ### 1. OWNER: Tailscale admin console
 
@@ -52,8 +52,8 @@ sudo chown ogd /volume1/docker/manga-megami
 
 Then, on the Mac: `mise run deploy:sync`.
 
-Expected: rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`
-and `backup.sh`, and nothing named `.env`.
+Expected: rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`,
+`backup.sh` and `create_owner.sh`, and nothing named `.env`.
 
 ### 3. OWNER: the `.env`
 
@@ -78,13 +78,15 @@ sudo chown root:root .env && sudo chmod 600 .env
 sudo grep -E '^(ANON_KEY|POSTGRES_PASSWORD)=' .env
 ```
 
-Copy those two values into the 1Password item as `anon_key` and
-`postgres_password`.
+Copy those two values into the 1Password item, labelled `ANON_KEY` and
+`POSTGRES_PASSWORD`.
 
 ### 4. OWNER: start the stack
 
 ```sh
 cd /volume1/docker/manga-megami
+# DSM's Docker won't create missing bind-mount folders.
+sudo mkdir -p volumes/db/data volumes/storage tailscale/state
 sudo /usr/local/bin/docker compose up -d
 sudo /usr/local/bin/docker compose ps
 ```
@@ -95,10 +97,23 @@ with key expiry disabled.
 
 ### 5. Mac: migrate, then the worker's password
 
+DSM's sshd allows TCP forwarding only for root and admin, so the tunnel opens
+but every connection through it fails ("administratively prohibited"). Once, as
+root on euterpe, allow local forwarding for ogd:
+
+```sh
+cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak-20261206
+printf '\nMatch User ogd\n\tAllowTcpForwarding local\n' >> /etc/ssh/sshd_config
+/usr/bin/sshd -t && systemctl restart sshd
+```
+
+DSM may rewrite `sshd_config` when SSH settings change in Control Panel or on a
+DSM update; if the tunnel fails again, check that the block is still there.
+
 In one terminal: `mise run deploy:tunnel` (leave it running). In another:
 
 ```sh
-env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres" \
+env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
   mise run deploy:migrate -- --storage supabase/storage/setup.sql
 ```
 
@@ -113,27 +128,21 @@ psql "postgresql://postgres@127.0.0.1:15432/postgres" -c '\password discovery_wo
 
 ### 6. The owner account and its second factor
 
-**OWNER**, on euterpe, create the account. Use a password without `"` or `\`,
-and type it at the prompt so it stays out of shell history:
+**OWNER**, on euterpe, create the account. `create_owner.sh` (synced in step 2)
+prompts for the email and the password twice; the password may hold any
+character, and neither it nor the service key appears on a command line:
 
 ```sh
-cd /volume1/docker/manga-megami
-read -r -p 'Email: ' OWNER_EMAIL; read -r -s -p 'Password: ' OWNER_PASSWORD; echo
-sudo env OWNER_EMAIL="$OWNER_EMAIL" OWNER_PASSWORD="$OWNER_PASSWORD" sh -c '. ./.env;
-  curl -sS -X POST "$SUPABASE_PUBLIC_URL/auth/v1/admin/users" \
-    -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
-    -H "Content-Type: application/json" \
-    -d "{\"email\":\"$OWNER_EMAIL\",\"password\":\"$OWNER_PASSWORD\",\"email_confirm\":true}"'
-unset OWNER_PASSWORD
+sudo bash /volume1/docker/manga-megami/create_owner.sh
 ```
 
-Expected: a JSON user with `"role":"authenticated"`.
+Expected: one line, `{"id":"…","email":"…","role":"authenticated"}`.
 
 Then, on the Mac, enroll TOTP:
 
 ```sh
 uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net \
-  --anon-key "$(op item get manga-megami --fields label=anon_key --reveal)" \
+  --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
   --email "$(op item get manga-megami --fields label=username)"
 ```
 
@@ -149,9 +158,9 @@ With the tunnel still up:
 ```sh
 env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" \
   mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net \
-  --anon-key "$(op item get manga-megami --fields label=anon_key --reveal)" \
+  --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
   --email "$(op item get manga-megami --fields label=username)" \
-  --dsn "postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres"
+  --dsn "postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres"
 ```
 
 Expected: nine `PASS` lines and exit status 0. The checks use two TOTP codes, so
@@ -178,7 +187,7 @@ Mac), `mise run deploy:sync`, and `sudo /usr/local/bin/docker compose up -d`.
 ### 10. Mac: Storage check
 
 ```sh
-env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres" \
+env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
   mise run deploy:storage-check
 ```
 
