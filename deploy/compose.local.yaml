@@ -1,0 +1,8 @@
+# Local override for tests (tests/deploy/test_stack.py): no Tailscale sidecar,
+# and the API listener published on 127.0.0.1:18000 instead.
+services:
+  ts:
+    profiles: ["never"]
+  api-gw:
+    ports:
+      - 127.0.0.1:18000:8000

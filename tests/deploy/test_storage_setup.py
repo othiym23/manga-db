@@ -3,6 +3,7 @@ reachable only by an aal2 session (spec platform/api-access, "Password-only
 session cannot read Storage")."""
 
 import json
+import re
 
 import migrate
 import psycopg
@@ -96,3 +97,21 @@ def test_setup_is_idempotent(storage):
             )
             == 0
         )
+
+
+# storage-api v1.98.7, src/storage/limits.ts VALID_BUCKET_NAME: ASCII only.
+# The stack test (Task 8) found 書影 refused with InvalidBucketName.
+STORAGE_API_BUCKET_NAME = re.compile(r"^[A-Za-z0-9_!.*'() &$=@;:+,?-]*$")
+
+
+def test_bucket_names_pass_storage_api_check():
+    for bucket in BUCKETS:
+        assert 0 < len(bucket) < 101 and STORAGE_API_BUCKET_NAME.match(bucket), bucket
+
+
+def test_setup_sql_lists_exactly_the_buckets():
+    sql = (REPO / "supabase" / "storage" / "setup.sql").read_text()
+    inserted = re.findall(r"\('([^']+)', '\1', false\)", sql)
+    assert sorted(inserted) == sorted(BUCKETS)
+    for in_list in re.findall(r"bucket_id IN \(([^)]*)\)", sql):
+        assert sorted(re.findall(r"'([^']+)'", in_list)) == sorted(BUCKETS)

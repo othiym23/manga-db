@@ -165,3 +165,13 @@ def storage_db():
         subprocess.run(
             ["docker", "network", "rm", net], capture_output=True, check=False
         )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Stack tests run only when asked for with -m stack."""
+    if "stack" in (config.getoption("-m") or ""):
+        return
+    skip = pytest.mark.skip(reason="whole-stack test; run with -m stack")
+    for item in items:
+        if "stack" in item.keywords:
+            item.add_marker(skip)

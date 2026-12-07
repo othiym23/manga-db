@@ -5,12 +5,13 @@
 -- has started (checked 2026-12-06).
 --
 -- The bucket list matches scripts/deploy/storage_buckets.py: one private
--- bucket per table whose image_path points into it.
+-- bucket per table whose image_path points into it, named with the table's
+-- English glossary name: storage-api accepts only ASCII bucket names.
 
 INSERT INTO storage.buckets (id, name, public) VALUES
-    ('書影', '書影', false),
-    ('同人誌_書影', '同人誌_書影', false),
-    ('結合商標', '結合商標', false)
+    ('cover_image', 'cover_image', false),
+    ('doujinshi_cover_image', 'doujinshi_cover_image', false),
+    ('composite_mark', 'composite_mark', false)
 ON CONFLICT (id) DO NOTHING;
 
 -- Only the signed-in owner with a second factor (aal2) reaches the objects
@@ -21,14 +22,14 @@ DROP POLICY IF EXISTS manga_megami_owner_aal2 ON storage.objects;
 CREATE POLICY manga_megami_owner_aal2 ON storage.objects
 FOR ALL TO authenticated
 USING (
-    bucket_id IN ('書影', '同人誌_書影', '結合商標')
+    bucket_id IN ('cover_image', 'doujinshi_cover_image', 'composite_mark')
     AND coalesce(
         nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal',
         ''
     ) = 'aal2'
 )
 WITH CHECK (
-    bucket_id IN ('書影', '同人誌_書影', '結合商標')
+    bucket_id IN ('cover_image', 'doujinshi_cover_image', 'composite_mark')
     AND coalesce(
         nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal',
         ''

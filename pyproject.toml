@@ -22,4 +22,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-markers = ["docker: needs a running Docker daemon (skipped when `docker info` fails)"]
+markers = [
+    "docker: needs a running Docker daemon (skipped when `docker info` fails)",
+    "stack: brings up the whole compose stack (minutes); runs only with -m stack",
+]
