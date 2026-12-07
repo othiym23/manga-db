@@ -11,7 +11,7 @@ both rather than restating them.
 | ------------------------------------------------ | -------------------------------------------------------------- | ---------------------- |
 | [001](adr-001-manga-database-schema.md)          | Manga database schema design (§1–§20)                          | Accepted (in progress) |
 | [002](adr-002-development-workflow.md)           | Development workflow: OpenSpec, superpowers, ADRs, domain docs | Accepted               |
-| [003](adr-003-manga-megami-architecture.md)      | 漫画女神 architecture and trip-first roadmap                   | Proposed               |
+| [003](adr-003-manga-megami-architecture.md)      | 漫画女神 architecture and trip-first roadmap                   | Accepted (in progress) |
 | [004](adr-004-ncr2018-naming-authority.md)       | NCR2018 as the naming authority for material taxonomy          | Superseded by 008      |
 | [005](adr-005-migrations-and-schema-snapshot.md) | Migrations as the schema's source, with a generated snapshot   | Accepted               |
 | [006](adr-006-normalization-and-nulls.md)        | Normalization target and the use of nulls                      | Accepted               |

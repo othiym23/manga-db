@@ -1,13 +1,16 @@
 # ADR-003: 漫画女神 architecture and trip-first roadmap
 
-**Status:** Proposed **Date:** 2026-12-04 **Change:** none yet (governs the
-first five changes listed below)
+**Status:** Accepted (in progress) **Date:** 2026-12-04, accepted 2026-12-06
+**Change:** none of its own. It governs the roadmap's changes: so far step 1
+(`adopt-ncr2018-collection-model` through `rename-yomi`) and step 2
+(`deploy-supabase-euterpe`). §3–§5 and §8 bind steps 3–5, which are not yet
+built.
 
 **Amended 2026-12-06** by the OpenSpec change `deploy-supabase-euterpe` (§1, §2,
-roadmap step 2, Consequences), on the owner's decisions of that date. Each
-amended section keeps its original decision and adds an **Amended** paragraph;
-where they differ, the amendment governs. The deploy procedure is
-`deploy/README.md`.
+roadmap step 2, Consequences), on the owner's decisions of that date, and again
+on acceptance (§4, §6, Consequences). Each amended section keeps its original
+decision and adds an **Amended** paragraph; where they differ, the amendment
+governs. The deploy procedure is `deploy/README.md`.
 
 ## Context
 
@@ -26,9 +29,10 @@ Forces:
 - **Time.** About three weeks, for five pieces of work, each going through the
   ADR-002 gates.
 - **Hosting.** euterpe is a Synology DS1621+ (Ryzen V1500B, 8 threads, 20 GB
-  RAM, about 12 GB free on 2026-12-04). It already runs the pvr and kagee
-  compose stacks and Plex, and is reachable over Tailscale. On the trip, the
-  owner's devices join the tailnet through a GL.iNet Mudi 7 travel router.
+  RAM; about 12 GB was free on 2026-12-04, before this stack). It already runs
+  the pvr and kagee compose stacks and Plex, and is reachable over Tailscale. On
+  the trip, the owner's devices join the tailnet through a GL.iNet Mudi 7 travel
+  router.
 - **Geoblocking.** Some sites refuse IPs outside Japan, giving security as the
   reason. Confirmed 2026-12-04/05: s-manga.net (Shueisha), melonbooks.co.jp and
   animate-onlineshop.jp. Others filter automated clients or refuse
@@ -84,6 +88,15 @@ Forces:
    Mullvad-owned Tokyo servers (`OWNED_ONLY=yes`). Workers join gluetun's
    network namespace. NDL Search and openBD are called directly. Routing is per
    source class, not per failure, because the blocks are intermittent.
+
+   **Amended:** the Japanese exit is Mullvad (WireGuard) and/or ExpressVPN
+   (OpenVPN); gluetun supports both. Different geoblocks catch different VPNs,
+   and the owner has recently had to switch between the two within a single
+   transaction. So a source may need a second provider when the first is
+   refused, and one lookup may span both. Each exit is still Japanese: falling
+   back means another provider's Tokyo exit, never a non-JP IP. How the workers
+   choose and switch providers is step 4's design.
+
 5. **The store layout is data.** Floors and their genre, demographic, and
    レーベル assignments are rows the owner can edit from the phone. They are not
    code.
@@ -91,6 +104,12 @@ Forces:
    hierarchy is kept. Airtable's per-format tables (紙単行本, 電子単行本, 書籍)
    become formats at the release level, not tables. The Japanese name for each
    level comes from `docs/domain/glossary.md`.
+
+   **Amended:** superseded in part. The hierarchy is now NCR2018's five levels,
+   **著作 → 表現形 → 巻 → 体現形 → 個別資料** (ADR-001 §1 as amended
+   2026-12-05), named under ADR-008. The point that per-format Airtable tables
+   become formats rather than tables still holds, at the 体現形 level.
+
 7. **Genre is separate from demographic.** 少年/青年/少女/女性 audience
    classifications and genres such as 百合 are modeled separately. Both are
    pre-filled from レーベル where possible.
@@ -164,8 +183,9 @@ lists automatically. Entering them by hand is prohibitively laborious (owner,
   `authenticated` session at `aal2` reads and writes.
 
 - The PWA must be served over HTTPS (Tailscale Serve) for `getUserMedia`.
-- A Mullvad subscription is needed. The workers must handle a VPN tunnel that is
-  down: fail closed and retry, never fall back to a US IP.
+- A Mullvad and/or ExpressVPN subscription is needed (§4 as amended). The
+  workers must handle a VPN tunnel that is down: fail closed and retry, never
+  fall back to a US IP.
 - About 790 volumes need an ISBN lookup before the barcode check can match them.
   Prioritize the 232 `want`/`queued` volumes.
 - `issue #1` (ICU in the Supabase Postgres image) must be resolved in change 2.
