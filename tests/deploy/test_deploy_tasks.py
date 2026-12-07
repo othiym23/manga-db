@@ -42,6 +42,6 @@ def test_tunnel_forwards_loopback_postgres():
         "ssh",
         "-N",
         "-L",
-        "15432:127.0.0.1:5432",
+        "15432:127.0.0.1:54322",
         "ogd@euterpe",
     ]

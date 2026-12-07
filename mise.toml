@@ -72,7 +72,7 @@ run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --e
 
 [tasks."deploy:tunnel"]
 description = "Forward 127.0.0.1:15432 to euterpe's Postgres (runs until stopped)"
-run = "ssh -N -L 15432:127.0.0.1:5432 ogd@euterpe"
+run = "ssh -N -L 15432:127.0.0.1:54322 ogd@euterpe"
 
 [tasks."deploy:migrate"]
 description = "Apply new migrations to a database (DSN from --dsn or MIGRATE_DSN; CLI-compatible history)"

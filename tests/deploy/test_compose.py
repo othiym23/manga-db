@@ -81,6 +81,12 @@ def test_only_db_and_studio_listener_published(config):
     assert published == {("db", 5432), ("api-gw", 8001)}
 
 
+def test_db_avoids_dsms_postgres(config):
+    # DSM's own PostgreSQL holds 127.0.0.1:5432 on euterpe (2026-12-06).
+    (port,) = config["services"]["db"]["ports"]
+    assert (port["host_ip"], port["published"]) == ("127.0.0.1", "54322")
+
+
 def test_services_trimmed(config):
     assert set(config["services"]) == SERVICES
 

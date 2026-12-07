@@ -7,7 +7,7 @@
 #
 # Exposure: nothing binds to 0.0.0.0. The Tailscale sidecar (ts) serves the
 # API listener as https://manga-megami.<tailnet>.ts.net/; db (for the ssh
-# tunnel) and Envoy's Studio listener are published on 127.0.0.1 only.
+# tunnel, on 54322) and Envoy's Studio listener are published on 127.0.0.1 only.
 
 name: manga-megami
 
@@ -16,8 +16,9 @@ services:
     image: supabase/postgres:17.12.0.006
     restart: unless-stopped
     mem_limit: 512m
+    # 54322, not 5432: DSM's own PostgreSQL holds 127.0.0.1:5432 on euterpe.
     ports:
-      - 127.0.0.1:5432:5432
+      - 127.0.0.1:54322:5432
     volumes:
       - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
       - ./db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro

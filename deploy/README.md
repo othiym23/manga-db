@@ -38,8 +38,10 @@ step 3: `anon_key` and `postgres_password`.
 1. DNS page: enable **HTTPS certificates**.
 2. Access controls: add `"tag:manga-megami": ["autogroup:admin"]` under
    `tagOwners`.
-3. Settings → Keys: generate an auth key that is **one-off**, **pre-approved**
-   and tagged `tag:manga-megami`. Keep it for step 3.
+3. Settings → Keys: generate an auth key: not reusable, not ephemeral, tagged
+   `tag:manga-megami`, expiring in 1 day. (The form shows "Pre-approved" only
+   when device approval is on; if it is, turn it on.) A tagged node's key never
+   expires. Keep the auth key for step 3.
 
 ### 2. OWNER: the directory on euterpe
 
@@ -88,8 +90,8 @@ sudo /usr/local/bin/docker compose ps
 ```
 
 Expected: db, rest, auth, storage, imgproxy and api-gw are `(healthy)`, ts is
-`Up`, and `manga-megami` appears in the admin console's machine list. There,
-choose **Disable key expiry** for it.
+`Up`, and `manga-megami` appears in the admin console's machine list, tagged and
+with key expiry disabled.
 
 ### 5. Mac: migrate, then the worker's password
 
