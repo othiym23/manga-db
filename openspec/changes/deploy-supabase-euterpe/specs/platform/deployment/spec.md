@@ -59,7 +59,7 @@ the owner, it SHALL check that the purchase list reads, `isbn_lookup` runs,
 requests run SERIALIZABLE, and the `natural_sort` collation sorts `25.2` before
 `25.10`. Without signing in, it SHALL check that `anon` cannot read 体現形 and
 that sign-up is refused; signed in with only a password, that 体現形 cannot be
-read.
+read; and that Studio is not served on the tailnet hostname.
 
 #### Scenario: Healthy deployment passes
 

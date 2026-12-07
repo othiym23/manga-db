@@ -111,11 +111,17 @@ appear in the repository or in any migration.
 
 ### Requirement: API requests run serializable
 
-A request PostgREST runs on behalf of `authenticated` or `discovery_worker`
-SHALL run at SERIALIZABLE isolation (ADR-007).
+A request PostgREST runs on behalf of `authenticated`, and a session
+`discovery_worker` opens directly, SHALL run at SERIALIZABLE isolation
+(ADR-007).
 
 #### Scenario: Isolation seen through the API
 
 - **WHEN** the smoke test, signed in as the owner, calls an RPC that returns
   `current_setting('transaction_isolation')`
 - **THEN** it returns `serializable`
+
+#### Scenario: Worker sessions default to serializable
+
+- **WHEN** a session logs in as `discovery_worker`
+- **THEN** its `transaction_isolation` is `serializable`
