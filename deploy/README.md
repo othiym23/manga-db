@@ -157,10 +157,10 @@ With the tunnel still up:
 
 ```sh
 env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" \
+  SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
+  SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
   mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net \
-  --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
-  --email "$(op item get manga-megami --fields label=username)" \
-  --dsn "postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres"
+  --email "$(op item get manga-megami --fields label=username)"
 ```
 
 Expected: nine `PASS` lines and exit status 0. The checks use two TOTP codes, so

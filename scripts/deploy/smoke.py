@@ -189,12 +189,18 @@ def sql_runner(dsn: str) -> Callable[[str], object]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", required=True)
-    parser.add_argument("--anon-key", required=True)
+    # The anon key and DSN may come from the environment, since mise echoes a
+    # task's command line (and the DSN holds the Postgres password).
+    parser.add_argument("--anon-key", default=os.environ.get("SMOKE_ANON_KEY"))
     parser.add_argument("--email", required=True)
-    parser.add_argument("--dsn", required=True)
+    parser.add_argument("--dsn", default=os.environ.get("SMOKE_DSN"))
     parser.add_argument("--otp-command", default="op item get manga-megami --otp")
     parser.add_argument("--skip", action="append", default=[])
     args = parser.parse_args(argv)
+    if not args.anon_key or not args.dsn:
+        parser.error(
+            "--anon-key (or SMOKE_ANON_KEY) and --dsn (or SMOKE_DSN) are required"
+        )
     password = os.environ.get("SMOKE_PASSWORD")
     if not password:
         parser.error("SMOKE_PASSWORD is required")

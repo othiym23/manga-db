@@ -137,3 +137,20 @@ def test_check_names():
         "studio not served on tailnet",
         "sms factor refused",
     ]
+
+
+def test_main_reads_dsn_and_anon_key_from_env(monkeypatch):
+    # mise echoes a task's command line, so secrets go in the environment.
+    seen = {}
+
+    def fake_run(ctx, skip=frozenset()):
+        seen["anon_key"] = ctx.anon_key
+        return 0
+
+    monkeypatch.setattr(smoke, "run", fake_run)
+    monkeypatch.setattr(smoke, "sql_runner", lambda dsn: seen.setdefault("dsn", dsn))
+    monkeypatch.setenv("SMOKE_PASSWORD", "pw")
+    monkeypatch.setenv("SMOKE_DSN", "postgresql://x")
+    monkeypatch.setenv("SMOKE_ANON_KEY", "anon.key")
+    assert smoke.main(["--url", "https://h", "--email", "o@example.invalid"]) == 0
+    assert seen == {"dsn": "postgresql://x", "anon_key": "anon.key"}
