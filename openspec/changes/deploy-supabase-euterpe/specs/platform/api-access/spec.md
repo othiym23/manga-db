@@ -1,0 +1,121 @@
+# Spec Delta
+
+## Purpose
+
+Defines who may use the API and what each database role may do through it. The
+owner signs in and works as `authenticated`; `anon`, whose key ships in the PWA,
+can do nothing; `discovery_worker` does only discovery's work.
+
+## ADDED Requirements
+
+### Requirement: Anonymous access refused
+
+The `anon` role SHALL have no privilege on any table, view, sequence or function
+in the `public` schema. A schema check SHALL fail, naming the object, when
+`anon` holds any such privilege.
+
+#### Scenario: Catalogue read refused
+
+- **WHEN** a session running as `anon` selects from 体現形
+- **THEN** it is refused with insufficient privilege
+
+#### Scenario: ISBN lookup refused
+
+- **WHEN** a session running as `anon` calls `isbn_lookup`
+- **THEN** it is refused with insufficient privilege
+
+#### Scenario: New table left open to anon fails the check
+
+- **WHEN** a migration adds a table and `anon` keeps the default grants on it
+- **THEN** the schema checks fail, naming the table
+
+### Requirement: The signed-in owner works with the collection
+
+A session running as `authenticated` whose token shows a verified second factor
+(`aal2`) SHALL be able to read every catalogue table and read view, run
+`isbn_lookup`, and insert, update and delete rows in the collection, including
+個別資料.
+
+#### Scenario: Purchase list visible when signed in
+
+- **WHEN** a 個別資料 with status `want` exists and a session runs as
+  `authenticated` at `aal2`
+- **THEN** `purchase_list` returns that copy's row
+
+#### Scenario: Triage a discovered copy
+
+- **WHEN** a session running as `authenticated` at `aal2` updates a `pending`
+  個別資料 to `want`
+- **THEN** the update succeeds
+
+#### Scenario: ISBN lookup shows ownership
+
+- **WHEN** a session running as `authenticated` at `aal2` calls `isbn_lookup`
+  with the ISBN of an owned 体現形
+- **THEN** the result includes that 体現形's 個別資料 ids and statuses
+
+### Requirement: Only the owner can sign in
+
+The deployed Auth service SHALL refuse new sign-ups. Signing in with the owner's
+account SHALL return a session whose role is `authenticated`.
+
+#### Scenario: Sign-up refused
+
+- **WHEN** a client asks the deployed Auth service to sign up a new email
+- **THEN** the request is refused
+
+#### Scenario: Owner signs in
+
+- **WHEN** the owner signs in with their email and password and then verifies a
+  TOTP code
+- **THEN** the returned access token's role is `authenticated` and its assurance
+  level is `aal2`
+
+### Requirement: Second factor required
+
+A session running as `authenticated` whose token shows only a password sign-in
+(`aal1`) SHALL be refused every read and write in the `public` schema and in
+Storage. The owner's account SHALL be able to enroll a TOTP factor, and MAY
+enroll a WebAuthn factor; SMS factors SHALL NOT be enabled.
+
+#### Scenario: Password-only session refused
+
+- **WHEN** a session running as `authenticated` at `aal1` selects from 体現形
+- **THEN** it returns no rows or is refused, and cannot write
+
+#### Scenario: Password-only session cannot read Storage
+
+- **WHEN** a session at `aal1` downloads an object from a project bucket
+- **THEN** the download is refused
+
+#### Scenario: SMS factor refused
+
+- **WHEN** the owner tries to enroll a phone factor
+- **THEN** the Auth service refuses the enrollment
+
+### Requirement: Discovery worker login
+
+The `discovery_worker` role SHALL be able to log in. Its password SHALL NOT
+appear in the repository or in any migration.
+
+#### Scenario: Role can log in
+
+- **WHEN** the migrations have been applied
+- **THEN** `discovery_worker` has the LOGIN attribute
+
+#### Scenario: No password in migrations
+
+- **WHEN** the repository's migrations are searched for a password on
+  `discovery_worker`
+- **THEN** none is found
+
+### Requirement: API requests run serializable
+
+A request PostgREST runs on behalf of `authenticated` or `discovery_worker`
+SHALL run at SERIALIZABLE isolation (ADR-007).
+
+#### Scenario: Isolation seen through the API
+
+- **WHEN** the smoke test, signed in as the owner, calls an RPC that returns
+  `current_setting('transaction_isolation')`
+- **THEN** it returns `serializable`
