@@ -100,6 +100,7 @@ CREATE TYPE public.item_status AS ENUM (
     'shelved',
     'boxed',
     'stored',
+    'superseded',
     'duplicate',
     'damaged'
 );
@@ -402,7 +403,7 @@ CREATE FUNCTION public.duplicate_content("体現形_id" integer) RETURNS TABLE("
             WHERE
                 t.巻_id = k.id
                 AND t.id <> duplicate_content.体現形_id
-                AND c.status IN ('purchased', 'shelved', 'boxed', 'stored')
+                AND is_owned(c.status)
         )
     )
 
@@ -509,6 +510,24 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen, total_usd / total_jpy, to 4 places; NULL unless both totals are positive. Computed, not stored (ADR-006 §6)';
+
+
+--
+-- Name: is_owned(public.item_status); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_owned(status public.item_status) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT status::text IN ('purchased', 'shelved', 'boxed', 'stored', 'superseded')
+$$;
+
+
+--
+-- Name: FUNCTION is_owned(status public.item_status); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_owned(status public.item_status) IS 'The owned set: purchased, shelved, boxed, stored, superseded (ADR-001 §7; airtable-loaders)';
 
 
 --
@@ -1271,7 +1290,7 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
           WHERE (EXISTS ( SELECT 1
                    FROM (public."体現形" t
                      JOIN public."個別資料" c ON ((t.id = c."体現形_id")))
-                  WHERE ((t."巻_id" = k.id) AND (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status])))))
+                  WHERE ((t."巻_id" = k.id) AND public.is_owned(c.status))))
         ), parts AS (
          SELECT o."著作_id",
             o.language,
@@ -1283,16 +1302,16 @@ CREATE VIEW public.content_coverage WITH (security_invoker='true') AS
         UNION ALL
          SELECT o."著作_id",
             o.language,
-            NULL::int4range,
-            o."著作_id",
-            NULL::text
+            NULL::int4range AS int4range,
+            o."著作_id" AS whole_work,
+            NULL::text AS text
            FROM owned o
           WHERE ((o.chapter_range IS NULL) AND (o."種別_統制語_id" IS NULL))
         UNION ALL
          SELECT o."著作_id",
             o.language,
-            NULL::int4range,
-            NULL::integer,
+            NULL::int4range AS int4range,
+            NULL::integer AS int4,
             o.title
            FROM owned o
           WHERE o.counts_as_content
@@ -1329,7 +1348,7 @@ CREATE VIEW public.contents_unknown WITH (security_invoker='true') AS
   WHERE ((EXISTS ( SELECT 1
            FROM (public."体現形" t
              JOIN public."個別資料" c ON ((t.id = c."体現形_id")))
-          WHERE ((t."巻_id" = k.id) AND (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status]))))) AND (NOT (EXISTS ( SELECT 1
+          WHERE ((t."巻_id" = k.id) AND public.is_owned(c.status)))) AND (NOT (EXISTS ( SELECT 1
            FROM public."内容細目" e
           WHERE (e."巻_id" = k.id)))));
 
@@ -1632,7 +1651,7 @@ CREATE VIEW public.edition_run_holdings WITH (security_invoker='true') AS
  SELECT r."表現形_id",
     r.edition_type,
     r."既刊",
-    count(DISTINCT k.id) FILTER (WHERE (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status]))) AS "所蔵"
+    count(DISTINCT k.id) FILTER (WHERE public.is_owned(c.status)) AS "所蔵"
    FROM (((public.edition_run r
      LEFT JOIN public."巻" k ON (((r."表現形_id" = k."表現形_id") AND (r.edition_type = k.edition_type))))
      LEFT JOIN public."体現形" t ON ((k.id = t."巻_id")))
