@@ -169,7 +169,8 @@ the run may wait for a fresh 30-second window between them.
 ### 8. OWNER: nightly backups
 
 DSM → Control Panel → Task Scheduler → Create → Scheduled Task → User-defined
-script: user `root`, daily at 04:00, command
+script: user `root`, daily at 04:27 (another backup job starts at 04:00, so the
+two don't contend for the disks), command
 `bash /volume1/docker/manga-megami/backup.sh`. Select it and choose **Run**.
 
 Expected: `/volume1/docker/manga-megami/backups/manga-YYYYMMDD.dump`. The newest
@@ -181,8 +182,10 @@ Expected: `/volume1/docker/manga-megami/backups/manga-YYYYMMDD.dump`. The newest
 sudo /usr/local/bin/docker stats --no-stream
 ```
 
-Set each `mem_limit` in `compose.yaml` to about 1.5× its measured value (on the
-Mac), `mise run deploy:sync`, and `sudo /usr/local/bin/docker compose up -d`.
+Compare with the table under [Memory](#memory). Raise a `mem_limit` in
+`compose.yaml` (on the Mac) only where idle use is already near it; don't lower
+limits to match idle use. Then `mise run deploy:sync` and
+`sudo /usr/local/bin/docker compose up -d`.
 
 ### 10. Mac: Storage check
 
@@ -230,13 +233,20 @@ sudo /usr/local/bin/docker exec -i manga-megami-db-1 pg_restore --clean --if-exi
 
 ## Memory
 
-Measured locally on 2026-12-06 after the stack test, in MiB:
+Measured with `docker stats --no-stream`, in MiB. Locally after the stack test,
+and on euterpe idle after the smoke test (2026-12-06):
 
-| Service  | Used | Limit |
-| -------- | ---: | ----: |
-| db       |   73 |   512 |
-| rest     |   33 |   128 |
-| auth     |   22 |    64 |
-| storage  |   84 |   256 |
-| imgproxy |   29 |   256 |
-| api-gw   |   54 |   128 |
+| Service  | Local | euterpe | Limit |
+| -------- | ----: | ------: | ----: |
+| db       |    73 |     115 |   512 |
+| rest     |    33 |      46 |   128 |
+| auth     |    22 |      11 |    64 |
+| storage  |    84 |      73 |   256 |
+| imgproxy |    29 |      79 |   256 |
+| api-gw   |    54 |      37 |   128 |
+| ts       |     — |      42 |    96 |
+| Total    |   295 |     404 |  1440 |
+
+The limits are ceilings, not reservations: lowering them frees nothing, and only
+risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
+grows. Step 9 raises only a limit that idle use already crowds.
