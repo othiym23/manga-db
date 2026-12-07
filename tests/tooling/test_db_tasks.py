@@ -463,3 +463,15 @@ def test_anon_check_names_open_table(tmp_path):
     ]
     assert offenders, out(done)
     assert all("open_to_anon" in line for line in offenders), offenders
+
+
+def test_no_password_in_migrations():
+    # Spec platform/api-access, "No password in migrations": passwords are set
+    # on euterpe, never in the repository.
+    pattern = re.compile(r"PASSWORD\s+'|ENCRYPTED\s+PASSWORD", re.IGNORECASE)
+    offenders = [
+        p.name
+        for p in sorted(MIGRATIONS.glob("*.sql"))
+        if pattern.search(p.read_text())
+    ]
+    assert offenders == []
