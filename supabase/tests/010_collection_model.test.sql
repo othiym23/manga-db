@@ -71,7 +71,7 @@ INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (103, '講談社', 'Kodansha'),
 (104, '集英社', 'Shueisha');
 
-INSERT INTO シリーズ (id, 出版社_id, name, ヨミ) VALUES
+INSERT INTO シリーズ (id, 出版社_id, name, 読み) VALUES
 (200, 100, 'MFコミックス', 'エムエフコミックス'),
 (201, 101, '百合姫コミックス', 'ユリヒメコミックス'),
 (202, 100, '電撃コミックス', 'デンゲキコミックス'),
@@ -85,7 +85,7 @@ INSERT INTO 結合商標 (id, シリーズ_id, 出版社_id, image_path, image_m
 (303, NULL, 103, 'marks/kodansha.png', 'image/png', NULL, 1),
 (304, 202, NULL, 'marks/dengeki.png', 'image/png', NULL, 1);
 
-INSERT INTO 著作 (id, title, ヨミ, 典拠形アクセス・ポイント) VALUES
+INSERT INTO 著作 (id, title, 読み, 典拠形アクセス・ポイント) VALUES
 (400, 'やがて君になる', 'ヤガテキミニナル', 'やがて君になる'),
 (401, '雑誌の巻次', NULL, '雑誌の巻次'),
 (402, '太田の本', NULL, '太田の本'),
