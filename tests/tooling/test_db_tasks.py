@@ -498,3 +498,35 @@ def test_no_password_in_migrations():
         if pattern.search(p.read_text())
     ]
     assert offenders == []
+
+
+def test_dump_includes_ingest(tmp_path):
+    # airtable-loaders: the load ledger is in the schema snapshot.
+    snap = tmp_path / "manga.sql"
+    done = subprocess.run(
+        ["mise", "run", "db:dump", "--", "--out", str(snap)],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, out(done)
+    text = snap.read_text()
+    assert "CREATE TABLE ingest.load_target" in text
+    assert "CREATE TABLE ingest.load_source" in text
+
+
+def test_harness_checks_ingest_keys(tmp_path):
+    # airtable-loaders: the harness's natural-key check covers schema ingest.
+    mig = tmp_path / "migrations"
+    tst = tmp_path / "tests"
+    shutil.copytree(MIGRATIONS, mig)
+    tst.mkdir()
+    shutil.copy(HARNESS, tst)
+    (mig / "99999999999999_ingest_t.sql").write_text(
+        "CREATE TABLE ingest.t (id serial PRIMARY KEY, x text);\n"
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode != 0, out(done)
+    assert "every surrogate-keyed table declares an alternate key" in out(done)
+    assert "ingest.t" in out(done), out(done)

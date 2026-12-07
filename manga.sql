@@ -20,6 +20,13 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: ingest; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA ingest;
+
+
+--
 -- Name: public; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -1040,6 +1047,59 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+
+--
+-- Name: load_source; Type: TABLE; Schema: ingest; Owner: -
+--
+
+CREATE TABLE ingest.load_source (
+    source_table text NOT NULL,
+    source_record text NOT NULL,
+    target_table text NOT NULL,
+    part text DEFAULT ''::text NOT NULL,
+    target_key jsonb NOT NULL,
+    CONSTRAINT load_source_source_record_airtable_id CHECK ((source_record ~ '^rec[A-Za-z0-9]{14}$'::text)),
+    CONSTRAINT load_source_target_table_not_empty CHECK ((target_table <> ''::text))
+);
+
+
+--
+-- Name: TABLE load_source; Type: COMMENT; Schema: ingest; Owner: -
+--
+
+COMMENT ON TABLE ingest.load_source IS 'Which Airtable record produced which target row. part tells apart several rows
+of one table from one record (empty otherwise). Two twin records can point at
+the same target, hence a separate table from load_target (ADR-006). Invisible to
+PostgREST (PGRST_DB_SCHEMAS: public); no role but postgres has access
+(airtable-loaders)
+FD: source_table, source_record, target_table, part -> target_key';
+
+
+--
+-- Name: load_target; Type: TABLE; Schema: ingest; Owner: -
+--
+
+CREATE TABLE ingest.load_target (
+    target_table text NOT NULL,
+    target_key jsonb NOT NULL,
+    from_source jsonb NOT NULL,
+    written jsonb NOT NULL,
+    written_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT load_target_target_table_not_empty CHECK ((target_table <> ''::text))
+);
+
+
+--
+-- Name: TABLE load_target; Type: COMMENT; Schema: ingest; Owner: -
+--
+
+COMMENT ON TABLE ingest.load_target IS 'One row per database row a loader wrote. target_key is that row''s primary key
+as jsonb (some targets have composite keys). from_source holds the values
+Airtable gave for the managed columns at the last load; written holds the values
+the loaders last wrote. Invisible to PostgREST (PGRST_DB_SCHEMAS: public); no
+role but postgres has access (airtable-loaders)
+FD: target_table, target_key -> from_source, written, written_at';
 
 
 --
@@ -3865,6 +3925,22 @@ ALTER TABLE ONLY public."関連" ALTER COLUMN id SET DEFAULT nextval('public."�
 
 
 --
+-- Name: load_source load_source_pkey; Type: CONSTRAINT; Schema: ingest; Owner: -
+--
+
+ALTER TABLE ONLY ingest.load_source
+    ADD CONSTRAINT load_source_pkey PRIMARY KEY (source_table, source_record, target_table, part);
+
+
+--
+-- Name: load_target load_target_pkey; Type: CONSTRAINT; Schema: ingest; Owner: -
+--
+
+ALTER TABLE ONLY ingest.load_target
+    ADD CONSTRAINT load_target_pkey PRIMARY KEY (target_table, target_key);
+
+
+--
 -- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5259,6 +5335,14 @@ CREATE CONSTRAINT TRIGGER "結合商標_帰属_検査" AFTER UPDATE OF "シリ�
 --
 
 CREATE CONSTRAINT TRIGGER "統制語_検査" AFTER UPDATE OF counts_as_content ON public."統制語" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION public."統制語_検査"();
+
+
+--
+-- Name: load_source load_source_target_table_target_key_fkey; Type: FK CONSTRAINT; Schema: ingest; Owner: -
+--
+
+ALTER TABLE ONLY ingest.load_source
+    ADD CONSTRAINT load_source_target_table_target_key_fkey FOREIGN KEY (target_table, target_key) REFERENCES ingest.load_target(target_table, target_key) ON DELETE RESTRICT;
 
 
 --

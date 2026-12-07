@@ -1,5 +1,5 @@
 # Shared by test.sh and dump.sh (sourced). Starts a throwaway supabase/postgres
-# container, applies migrations and dumps the public schema (ADR-005).
+# container, applies migrations and dumps the public and ingest schemas (ADR-005).
 # shellcheck shell=bash
 
 IMAGE="supabase/postgres:17.12.0.006"
@@ -63,11 +63,11 @@ apply_migrations() {
     done <<<"$list"
 }
 
-# Writes the snapshot (header + schema-only dump of public) to stdout.
+# Writes the snapshot (header + schema-only dump of public and ingest) to stdout.
 # Deterministic: random \restrict keys (pg_dump 17.6+) are dropped.
 dump_schema() {
     echo "$SNAPSHOT_HEADER"
     docker exec "$CONTAINER" pg_dump -U postgres -h localhost \
-        --schema-only --schema=public --no-owner --no-privileges |
+        --schema-only --schema=public --schema=ingest --no-owner --no-privileges |
         grep -v -e '^\\restrict ' -e '^\\unrestrict '
 }

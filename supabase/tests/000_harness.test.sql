@@ -90,7 +90,7 @@ SELECT is_empty(
         SELECT conname FROM pg_constraint
         WHERE
             contype = 'f'
-            AND connamespace = 'public'::regnamespace
+            AND connamespace IN (SELECT n.oid FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest'))
             AND confdeltype <> 'r'
     $$,
     'Foreign key without RESTRICT fails the run'
@@ -101,7 +101,7 @@ SELECT is_empty(
     $$
         SELECT c.relname::text FROM pg_class AS c
         WHERE
-            c.relnamespace = 'public'::regnamespace
+            c.relnamespace IN (SELECT n.oid FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest'))
             AND c.relkind = 'v'
             AND NOT coalesce(c.reloptions @> '{security_invoker=true}', false)
     $$,
@@ -244,7 +244,7 @@ SELECT is_empty(
         INNER JOIN pg_attribute AS pk ON c.conrelid = pk.attrelid AND c.conkey[1] = pk.attnum
         LEFT JOIN pg_attrdef AS d ON c.conrelid = d.adrelid AND pk.attnum = d.adnum
         WHERE
-            c.contype = 'p' AND n.nspname = 'public' AND cardinality(c.conkey) = 1
+            c.contype = 'p' AND n.nspname IN ('public', 'ingest') AND cardinality(c.conkey) = 1
             -- (1) Surrogate keys only: the PK column is identity or has a
             -- nextval() default. Single-column natural PKs and 1:1 side tables
             -- keyed by their owner's id are not flagged.
@@ -295,7 +295,7 @@ SELECT is_empty(
     'Every natural-key exemption names a surrogate-keyed table that still lacks a key'
 );
 
--- One row per comment line of a table in public that is labelled FD: or 3NF:
+-- One row per comment line of a table in public or ingest that is labelled FD: or 3NF:
 -- (any case, any spacing) or contains ->. parts holds an FD line's two sides.
 CREATE TEMPORARY VIEW comment_dependency AS
 SELECT
@@ -311,7 +311,7 @@ FROM pg_class AS c
 CROSS JOIN LATERAL regexp_split_to_table(obj_description(c.oid, 'pg_class'), '\n') AS r (raw)
 CROSS JOIN LATERAL (SELECT regexp_replace(r.raw, '^\s+|\s+$', '', 'g') AS line) AS l
 WHERE
-    c.relnamespace = 'public'::regnamespace
+    c.relnamespace IN (SELECT n.oid FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest'))
     AND c.relkind IN ('r', 'p')
     AND (l.line ~* '^(FD|3NF)\s*:' OR l.line LIKE '%->%');
 
