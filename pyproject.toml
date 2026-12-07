@@ -14,6 +14,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "genanki>=0.13.1",
+    "pyotp>=2.12.4",
     "pytest>=9.2.0",
     "pyyaml>=6",
     "ruff>=0.15.5",

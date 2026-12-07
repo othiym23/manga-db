@@ -73,3 +73,7 @@ run = "uv run --locked python scripts/deploy/migrate.py"
 [tasks."deploy:storage-check"]
 description = "List image paths with no Storage object and objects no row names (DSN from --dsn or STORAGE_CHECK_DSN)"
 run = "uv run --locked python scripts/deploy/storage_check.py"
+
+[tasks."deploy:smoke"]
+description = "Smoke-test the deployed stack (needs the tunnel, SMOKE_PASSWORD and 1Password's op; see deploy/README.md)"
+run = "uv run --locked python scripts/deploy/smoke.py"

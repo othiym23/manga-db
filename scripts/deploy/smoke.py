@@ -1,0 +1,219 @@
+"""Smoke test for the deployed stack (spec platform/deployment, "Live smoke
+test"; spec platform/api-access).
+
+Signed in at aal2 it checks the owner's reads, isbn_lookup and isolation; it
+also checks that anon, sign-up, password-only (aal1) sessions, Studio on the
+tailnet and SMS factors are all refused. natural_sort is checked over the
+database tunnel. Prints PASS/FAIL per check; exits 1 if any fails.
+
+Usage: smoke.py --url URL --anon-key KEY --email EMAIL --dsn DSN
+       [--otp-command 'op item get manga-megami --otp'] [--skip NAME ...]
+       (password from SMOKE_PASSWORD)
+"""
+
+import argparse
+import os
+import shlex
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import owner_mfa
+import psycopg
+import requests
+
+TIMEOUT = 20
+KNOWN_ISBN = "9784088820798"
+
+
+class CheckFailed(Exception):
+    pass
+
+
+@dataclass
+class Context:
+    base_url: str
+    anon_key: str
+    email: str
+    password: str
+    otp: Callable[[], str]
+    sql: Callable[[str], object]
+    _tokens: dict = field(default_factory=dict)
+
+    def token(self, level: str) -> str:
+        """An access token: 'anon', 'aal1' or 'aal2' (signed in once each)."""
+        if level == "anon":
+            return self.anon_key
+        if level not in self._tokens:
+            if level == "aal1":
+                session = owner_mfa.sign_in(
+                    self.base_url, self.anon_key, self.email, self.password
+                )
+            else:
+                session = owner_mfa.sign_in_aal2(
+                    self.base_url, self.anon_key, self.email, self.password, self.otp()
+                )
+            self._tokens[level] = session["access_token"]
+        return self._tokens[level]
+
+    def request(self, method: str, path: str, level: str, **kw) -> requests.Response:
+        headers = {
+            "apikey": self.anon_key,
+            "Authorization": f"Bearer {self.token(level)}",
+        }
+        with requests.Session() as s:
+            return s.request(
+                method, f"{self.base_url}{path}", headers=headers, timeout=TIMEOUT, **kw
+            )
+
+
+def _refused(r: requests.Response, what: str) -> None:
+    if r.ok:
+        raise CheckFailed(f"{what} returned {r.status_code}, expected a refusal")
+
+
+def _ok(r: requests.Response, what: str) -> None:
+    if not r.ok:
+        raise CheckFailed(f"{what} returned {r.status_code}: {r.text[:200]}")
+
+
+def anon_cannot_read(ctx: Context) -> None:
+    _refused(
+        ctx.request("GET", "/rest/v1/体現形", "anon", params={"limit": 1}), "anon read"
+    )
+
+
+def signup_refused(ctx: Context) -> None:
+    r = ctx.request(
+        "POST",
+        "/auth/v1/signup",
+        "anon",
+        json={"email": "smoke-signup@example.invalid", "password": "smoke-signup-pw-1"},
+    )
+    _refused(r, "sign-up")
+
+
+def aal1_cannot_read(ctx: Context) -> None:
+    _refused(
+        ctx.request("GET", "/rest/v1/体現形", "aal1", params={"limit": 1}), "aal1 read"
+    )
+
+
+def aal2_reads_purchase_list(ctx: Context) -> None:
+    _ok(
+        ctx.request("GET", "/rest/v1/purchase_list", "aal2", params={"limit": 1}),
+        "purchase_list",
+    )
+
+
+def aal2_runs_isbn_lookup(ctx: Context) -> None:
+    r = ctx.request(
+        "POST", "/rest/v1/rpc/isbn_lookup", "aal2", json={"isbn": KNOWN_ISBN}
+    )
+    _ok(r, "isbn_lookup")
+    if not isinstance(r.json(), list):
+        raise CheckFailed(f"isbn_lookup returned {r.text[:200]}")
+
+
+def requests_serializable(ctx: Context) -> None:
+    r = ctx.request("POST", "/rest/v1/rpc/transaction_isolation", "aal2", json={})
+    _ok(r, "transaction_isolation")
+    if r.json() != "serializable":
+        raise CheckFailed(f"isolation is {r.json()!r}")
+
+
+def natural_sort(ctx: Context) -> None:
+    if ctx.sql("SELECT '25.2' < '25.10' COLLATE natural_sort") is not True:
+        raise CheckFailed("natural_sort does not order 25.2 before 25.10")
+
+
+def studio_not_on_tailnet(ctx: Context) -> None:
+    r = ctx.request("GET", "/project/default", "anon", allow_redirects=False)
+    if r.status_code == 200:
+        raise CheckFailed("Studio answered on the tailnet hostname")
+
+
+def sms_factor_refused(ctx: Context) -> None:
+    r = ctx.request(
+        "POST",
+        "/auth/v1/factors",
+        "aal1",
+        json={"factor_type": "phone", "phone": "+15555550100"},
+    )
+    _refused(r, "phone factor enrollment")
+
+
+Check = tuple[str, Callable[[Context], None]]
+CHECKS: list[Check] = [
+    ("anon cannot read 体現形", anon_cannot_read),
+    ("sign-up refused", signup_refused),
+    ("aal1 cannot read 体現形", aal1_cannot_read),
+    ("aal2 reads purchase_list", aal2_reads_purchase_list),
+    ("aal2 runs isbn_lookup", aal2_runs_isbn_lookup),
+    ("requests run serializable", requests_serializable),
+    ("natural_sort orders 25.2 before 25.10", natural_sort),
+    ("studio not served on tailnet", studio_not_on_tailnet),
+    ("sms factor refused", sms_factor_refused),
+]
+
+
+def run(ctx: Context, skip: frozenset[str] = frozenset()) -> int:
+    failed = 0
+    for name, check in CHECKS:
+        if name in skip:
+            continue
+        try:
+            check(ctx)
+        except (
+            CheckFailed,
+            requests.RequestException,
+            psycopg.Error,
+            LookupError,
+        ) as e:
+            print(f"FAIL {name}: {e}")
+            failed += 1
+        else:
+            print(f"PASS {name}")
+    return 1 if failed else 0
+
+
+def sql_runner(dsn: str) -> Callable[[str], object]:
+    def query(q: str) -> object:
+        with psycopg.connect(dsn) as conn:
+            return conn.execute(q).fetchone()[0]
+
+    return query
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--anon-key", required=True)
+    parser.add_argument("--email", required=True)
+    parser.add_argument("--dsn", required=True)
+    parser.add_argument("--otp-command", default="op item get manga-megami --otp")
+    parser.add_argument("--skip", action="append", default=[])
+    args = parser.parse_args(argv)
+    password = os.environ.get("SMOKE_PASSWORD")
+    if not password:
+        parser.error("SMOKE_PASSWORD is required")
+
+    def otp() -> str:
+        return subprocess.run(
+            shlex.split(args.otp_command), capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    ctx = Context(
+        args.url.rstrip("/"),
+        args.anon_key,
+        args.email,
+        password,
+        otp,
+        sql_runner(args.dsn),
+    )
+    return run(ctx, frozenset(args.skip))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
