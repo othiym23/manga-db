@@ -22,6 +22,200 @@ To update: fetch a newer upstream, rerun `trim_envoy.py`, diff
 `uv run --locked pytest -m stack tests/deploy/test_stack.py`, and update the
 commit above.
 
+## Deploying to euterpe
+
+Steps marked **OWNER** need root on euterpe (docker needs sudo with a password)
+or the Tailscale admin console. The others run on the Mac from the repo root.
+Docker on euterpe is `/usr/local/bin/docker`; it is not on the ssh user's PATH.
+Below, `<tailnet>` is the tailnet's DNS name (admin console, DNS page).
+
+The 1Password item `manga-megami` holds the owner's email and password, the TOTP
+(one-time password field), and two extra fields copied from euterpe's `.env` in
+step 3: `anon_key` and `postgres_password`.
+
+### 1. OWNER: Tailscale admin console
+
+1. DNS page: enable **HTTPS certificates**.
+2. Access controls: add `"tag:manga-megami": ["autogroup:admin"]` under
+   `tagOwners`.
+3. Settings → Keys: generate an auth key that is **one-off**, **pre-approved**
+   and tagged `tag:manga-megami`. Keep it for step 3.
+
+### 2. OWNER: the directory on euterpe
+
+```sh
+sudo mkdir -p /volume1/docker/manga-megami
+sudo chown ogd /volume1/docker/manga-megami
+```
+
+Then, on the Mac: `mise run deploy:sync`.
+
+Expected: rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`
+and `backup.sh`, and nothing named `.env`.
+
+### 3. OWNER: the `.env`
+
+On the Mac, generate the secrets straight into a file on euterpe:
+
+```sh
+uv run python scripts/deploy/gen_keys.py | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.env'
+```
+
+On euterpe, append the rest (see `.env.example`), then hand the file to root:
+
+```sh
+cd /volume1/docker/manga-megami
+cat >> .env <<'END'
+TS_AUTHKEY=<the auth key from step 1>
+SUPABASE_PUBLIC_URL=https://manga-megami.<tailnet>.ts.net
+WEBAUTHN_RP_ID=manga-megami.<tailnet>.ts.net
+DASHBOARD_USERNAME=supabase
+JWT_EXPIRY=3600
+END
+sudo chown root:root .env && sudo chmod 600 .env
+sudo grep -E '^(ANON_KEY|POSTGRES_PASSWORD)=' .env
+```
+
+Copy those two values into the 1Password item as `anon_key` and
+`postgres_password`.
+
+### 4. OWNER: start the stack
+
+```sh
+cd /volume1/docker/manga-megami
+sudo /usr/local/bin/docker compose up -d
+sudo /usr/local/bin/docker compose ps
+```
+
+Expected: db, rest, auth, storage, imgproxy and api-gw are `(healthy)`, ts is
+`Up`, and `manga-megami` appears in the admin console's machine list. There,
+choose **Disable key expiry** for it.
+
+### 5. Mac: migrate, then the worker's password
+
+In one terminal: `mise run deploy:tunnel` (leave it running). In another:
+
+```sh
+env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres" \
+  mise run deploy:migrate -- --storage supabase/storage/setup.sql
+```
+
+Expected: `applied <file>.sql` for each migration, then
+`applied setup.sql (storage setup)`. A rerun prints only the storage line.
+
+Then set discovery_worker's password (psql sends only a hash):
+
+```sh
+psql "postgresql://postgres@127.0.0.1:15432/postgres" -c '\password discovery_worker'
+```
+
+### 6. The owner account and its second factor
+
+**OWNER**, on euterpe, create the account. Use a password without `"` or `\`,
+and type it at the prompt so it stays out of shell history:
+
+```sh
+cd /volume1/docker/manga-megami
+read -r -p 'Email: ' OWNER_EMAIL; read -r -s -p 'Password: ' OWNER_PASSWORD; echo
+sudo env OWNER_EMAIL="$OWNER_EMAIL" OWNER_PASSWORD="$OWNER_PASSWORD" sh -c '. ./.env;
+  curl -sS -X POST "$SUPABASE_PUBLIC_URL/auth/v1/admin/users" \
+    -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" \
+    -H "Content-Type: application/json" \
+    -d "{\"email\":\"$OWNER_EMAIL\",\"password\":\"$OWNER_PASSWORD\",\"email_confirm\":true}"'
+unset OWNER_PASSWORD
+```
+
+Expected: a JSON user with `"role":"authenticated"`.
+
+Then, on the Mac, enroll TOTP:
+
+```sh
+uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net \
+  --anon-key "$(op item get manga-megami --fields label=anon_key --reveal)" \
+  --email "$(op item get manga-megami --fields label=username)"
+```
+
+It asks for the password, prints an `otpauth://` URI, and waits. Paste the URI
+into the item's one-time password field, then enter the code 1Password shows.
+
+Expected: `TOTP factor verified.`
+
+### 7. Mac: smoke test
+
+With the tunnel still up:
+
+```sh
+env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" \
+  mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net \
+  --anon-key "$(op item get manga-megami --fields label=anon_key --reveal)" \
+  --email "$(op item get manga-megami --fields label=username)" \
+  --dsn "postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres"
+```
+
+Expected: nine `PASS` lines and exit status 0. The checks use two TOTP codes, so
+the run may wait for a fresh 30-second window between them.
+
+### 8. OWNER: nightly backups
+
+DSM → Control Panel → Task Scheduler → Create → Scheduled Task → User-defined
+script: user `root`, daily at 04:00, command
+`bash /volume1/docker/manga-megami/backup.sh`. Select it and choose **Run**.
+
+Expected: `/volume1/docker/manga-megami/backups/manga-YYYYMMDD.dump`. The newest
+14 are kept.
+
+### 9. OWNER: memory
+
+```sh
+sudo /usr/local/bin/docker stats --no-stream
+```
+
+Set each `mem_limit` in `compose.yaml` to about 1.5× its measured value (on the
+Mac), `mise run deploy:sync`, and `sudo /usr/local/bin/docker compose up -d`.
+
+### 10. Mac: Storage check
+
+```sh
+env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=postgres_password --reveal)@127.0.0.1:15432/postgres" \
+  mise run deploy:storage-check
+```
+
+Expected: `storage: consistent`.
+
+## Studio
+
+Studio is never on the tailnet. On euterpe:
+`sudo /usr/local/bin/docker compose --profile studio up -d studio meta`. On the
+Mac: `ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open
+<http://127.0.0.1:8001> and sign in as `supabase` with `DASHBOARD_PASSWORD` from
+`.env`. Stop it afterwards with
+`sudo /usr/local/bin/docker compose stop studio meta`.
+
+## Recovery
+
+### Lost TOTP factor
+
+1Password syncs the TOTP, so this needs every device to be lost. On euterpe,
+list the users with the service key from `.env`:
+
+```sh
+cd /volume1/docker/manga-megami
+sudo sh -c '. ./.env; curl -sS "$SUPABASE_PUBLIC_URL/auth/v1/admin/users" \
+  -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
+```
+
+Note the owner's `id`. With the same two headers, `GET`
+`/auth/v1/admin/users/<id>/factors`, then `DELETE`
+`/auth/v1/admin/users/<id>/factors/<factor_id>` for the TOTP factor. Enroll
+again with `owner_mfa.py` (step 6).
+
+### Restore a backup
+
+```sh
+cd /volume1/docker/manga-megami
+sudo /usr/local/bin/docker exec -i manga-megami-db-1 pg_restore --clean --if-exists -U postgres -d postgres < backups/manga-YYYYMMDD.dump
+```
+
 ## Memory
 
 Measured locally on 2026-12-06 after the stack test, in MiB:
