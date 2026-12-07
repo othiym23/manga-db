@@ -3,6 +3,9 @@
 **Status:** Accepted **Date:** 2026-12-05 **Change:**
 `adopt-ncr2018-collection-model`
 
+**Amended 2026-12-06** by `deploy-supabase-euterpe`: Decision 4 (the live check,
+issue #8) and Decision 5 (Studio and pg-meta, issue #9).
+
 ## Context
 
 漫画女神's first consumer is a PWA with a single user, plus a discovery worker
@@ -29,6 +32,14 @@ Throughput is not a concern for one user.
    and 結合商標 rows they read (`FOR SHARE`, `FOR NO KEY UPDATE`) stay as a
    second line of defence for sessions that run at a weaker level, such as an ad
    hoc psql session.
+
+4. **Verified live (issue #8, 2026-12-06).** Signed in at `aal2`, the smoke test
+   calls `transaction_isolation()` through PostgREST on euterpe and gets
+   `serializable`: requests inherit the `authenticated` role's setting.
+5. **Studio and pg-meta stay at SERIALIZABLE (issue #9).** They connect as
+   `postgres` and do not retry on `40001`. They run on demand for one user, so a
+   serialization failure there just means retrying the action by hand. No role
+   is exempted.
 
 ## Alternatives considered
 

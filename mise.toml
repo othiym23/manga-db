@@ -41,7 +41,7 @@ run = ["uv run --locked ruff check", "uv run --locked ruff format --check"]
 [tasks."check:sql"]
 description = "Lint SQL migrations with sqlfluff (.sqlfluff; Japanese names via scripts/sqlfluff_ja.py)"
 usage = 'arg "[files]" var=#true'
-run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/}"
+run = "uv run --locked python scripts/sqlfluff_ja.py lint --config .sqlfluff ${usage_files:-supabase/migrations/ supabase/storage/}"
 
 [tasks."check:actions"]
 description = "Lint GitHub Actions workflows (actionlint)"
@@ -65,3 +65,23 @@ run = "scripts/db/dump.sh"
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
+
+[tasks."deploy:sync"]
+description = "Copy deploy/ and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
+run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ deploy/ scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
+
+[tasks."deploy:tunnel"]
+description = "Forward 127.0.0.1:15432 to euterpe's Postgres (runs until stopped)"
+run = "ssh -N -L 15432:127.0.0.1:54322 ogd@euterpe"
+
+[tasks."deploy:migrate"]
+description = "Apply new migrations to a database (DSN from --dsn or MIGRATE_DSN; CLI-compatible history)"
+run = "uv run --locked python scripts/deploy/migrate.py"
+
+[tasks."deploy:storage-check"]
+description = "List image paths with no Storage object and objects no row names (DSN from --dsn or STORAGE_CHECK_DSN)"
+run = "uv run --locked python scripts/deploy/storage_check.py"
+
+[tasks."deploy:smoke"]
+description = "Smoke-test the deployed stack (needs the tunnel, SMOKE_PASSWORD and 1Password's op; see deploy/README.md)"
+run = "uv run --locked python scripts/deploy/smoke.py"

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(29);
+SELECT plan(30);
 
 -- natural_sort collation
 SELECT is(
@@ -106,6 +106,51 @@ SELECT is_empty(
             AND NOT coalesce(c.reloptions @> '{security_invoker=true}', false)
     $$,
     'Views run with the caller''s rights'
+);
+
+-- ADR-003 (amended): anon, whose key ships in the PWA, holds no privilege on
+-- anything in public. Offenders are listed as kind, name and privilege.
+SELECT is_empty(
+    $$
+        SELECT 'table ' || c.oid::regclass || ' ' || p.priv
+        FROM pg_class AS c
+        CROSS JOIN
+            unnest(
+                ARRAY[
+                    'SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                    'TRUNCATE', 'REFERENCES', 'TRIGGER'
+                ]
+            ) AS p (priv)
+        WHERE
+            c.relnamespace = 'public'::regnamespace
+            AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+            AND (
+                has_table_privilege('anon', c.oid, p.priv)
+                -- A grant on one column opens that column just as well.
+                OR (
+                    p.priv IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+                    AND has_any_column_privilege('anon', c.oid, p.priv)
+                )
+            )
+        UNION ALL
+        SELECT 'sequence ' || c.oid::regclass || ' USAGE'
+        FROM pg_class AS c
+        WHERE
+            c.relnamespace = 'public'::regnamespace
+            -- CASE keeps the planner from calling this on non-sequences.
+            AND CASE
+                WHEN c.relkind = 'S'
+                    THEN has_sequence_privilege('anon', c.oid, 'USAGE')
+                ELSE false
+            END
+        UNION ALL
+        SELECT 'function ' || f.oid::regprocedure || ' EXECUTE'
+        FROM pg_proc AS f
+        WHERE
+            f.pronamespace = 'public'::regnamespace
+            AND has_function_privilege('anon', f.oid, 'EXECUTE')
+    $$,
+    'anon has no privilege in public'
 );
 
 -- ADR-006 §2: keys and normal form.

@@ -1,5 +1,6 @@
 """Behaviour tests for the db:test / db:dump mise tasks (need Docker)."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -436,3 +437,64 @@ def test_naming_check_passes_compliant_schema(tmp_path):
         "--migrations", str(mig), "--tests", str(tst), "--glossary", str(glossary)
     )
     assert done.returncode == 0, out(done)
+
+
+def test_anon_check_names_open_table(tmp_path):
+    # Spec platform/api-access, "New table left open to anon fails the check":
+    # the real migrations plus one table that grants anon something. (New
+    # tables no longer get anon's default grants, since migration
+    # 20261206001400 changed postgres's default privileges.) The harness must
+    # name that table and nothing else.
+    mig = tmp_path / "migrations"
+    tst = tmp_path / "tests"
+    shutil.copytree(REPO / "supabase" / "migrations", mig)
+    tst.mkdir()
+    shutil.copy(REPO / "supabase" / "tests" / "000_harness.test.sql", tst)
+    (mig / "99999999999999_open.sql").write_text(
+        "CREATE TABLE open_to_anon (id int PRIMARY KEY);\n"
+        "GRANT SELECT ON open_to_anon TO anon;\n"
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode != 0, out(done)
+    offenders = [
+        line
+        for line in out(done).splitlines()
+        if re.search(r'^#\s+\("(table|sequence|function) ', line)
+    ]
+    assert offenders, out(done)
+    assert all("open_to_anon" in line for line in offenders), offenders
+
+
+def test_anon_check_names_column_grant(tmp_path):
+    # A column-level grant opens that column to the anon key just as surely;
+    # has_table_privilege alone doesn't see it (final review, 2026-12-06).
+    mig = tmp_path / "migrations"
+    tst = tmp_path / "tests"
+    shutil.copytree(REPO / "supabase" / "migrations", mig)
+    tst.mkdir()
+    shutil.copy(REPO / "supabase" / "tests" / "000_harness.test.sql", tst)
+    (mig / "99999999999999_open.sql").write_text(
+        "CREATE TABLE open_column (id int PRIMARY KEY, note text);\n"
+        "GRANT SELECT (note) ON open_column TO anon;\n"
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode != 0, out(done)
+    offenders = [
+        line
+        for line in out(done).splitlines()
+        if re.search(r'^#\s+\("(table|sequence|function) ', line)
+    ]
+    assert offenders, out(done)
+    assert all("open_column" in line for line in offenders), offenders
+
+
+def test_no_password_in_migrations():
+    # Spec platform/api-access, "No password in migrations": passwords are set
+    # on euterpe, never in the repository.
+    pattern = re.compile(r"PASSWORD\s+'|ENCRYPTED\s+PASSWORD", re.IGNORECASE)
+    offenders = [
+        p.name
+        for p in sorted(MIGRATIONS.glob("*.sql"))
+        if pattern.search(p.read_text())
+    ]
+    assert offenders == []

@@ -1,0 +1,190 @@
+"""Static checks of deploy/compose.yaml (design: The stack, Reaching it)."""
+
+import json
+import re
+import subprocess
+
+import pytest
+
+from conftest import REPO, docker_available
+
+DEPLOY = REPO / "deploy"
+SERVICES = {
+    "db",
+    "rest",
+    "auth",
+    "storage",
+    "imgproxy",
+    "api-gw",
+    "ts",
+    "studio",
+    "meta",
+}
+
+pytestmark = [
+    pytest.mark.docker,
+    pytest.mark.skipif(not docker_available(), reason="Docker is not available"),
+]
+
+
+@pytest.fixture(scope="module")
+def config(tmp_path_factory):
+    """`docker compose config` with every variable from .env.example set to a
+    dummy value."""
+    env = tmp_path_factory.mktemp("env") / ".env"
+    names = re.findall(
+        r"^([A-Z_][A-Z0-9_]*)=", (DEPLOY / ".env.example").read_text(), re.M
+    )
+    env.write_text("".join(f"{n}=dummy-{n.lower()}\n" for n in names))
+    done = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(DEPLOY / "compose.yaml"),
+            "--env-file",
+            str(env),
+            "--profile",
+            "studio",
+            "config",
+            "--format",
+            "json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def env(config, service):
+    return config["services"][service].get("environment") or {}
+
+
+def test_project_name(config):
+    assert config["name"] == "manga-megami"
+
+
+def test_no_wildcard_ports(config):
+    for name, svc in config["services"].items():
+        for port in svc.get("ports") or []:
+            assert port.get("host_ip") == "127.0.0.1", (name, port)
+
+
+def test_only_db_and_studio_listener_published(config):
+    published = {
+        (name, p["target"])
+        for name, svc in config["services"].items()
+        for p in svc.get("ports") or []
+    }
+    assert published == {("db", 5432), ("api-gw", 8000), ("api-gw", 8001)}
+
+
+def test_api_listener_on_host_loopback_for_admin_scripts(config):
+    # euterpe's host can't reach its own sidecar over the tailnet (2026-12-06),
+    # so create_owner.sh and the recovery steps use 127.0.0.1:18000.
+    ports = {
+        (p["host_ip"], p["published"], p["target"])
+        for p in config["services"]["api-gw"]["ports"]
+    }
+    assert ("127.0.0.1", "18000", 8000) in ports
+
+
+def test_db_avoids_dsms_postgres(config):
+    # DSM's own PostgreSQL holds 127.0.0.1:5432 on euterpe (2026-12-06).
+    (port,) = config["services"]["db"]["ports"]
+    assert (port["host_ip"], port["published"]) == ("127.0.0.1", "54322")
+
+
+def test_services_trimmed(config):
+    assert set(config["services"]) == SERVICES
+
+
+def test_studio_behind_profile(config):
+    for name in ("studio", "meta"):
+        assert config["services"][name].get("profiles") == ["studio"]
+
+
+def test_images_pinned(config):
+    images = {n: s["image"] for n, s in config["services"].items()}
+    assert images["db"] == "supabase/postgres:17.12.0.006"
+    assert images["auth"] == "supabase/gotrue:v2.199.0"
+    assert images["ts"] == "tailscale/tailscale:v1.106.4"
+    for name, image in images.items():
+        assert ":" in image and not image.endswith(":latest"), (name, image)
+
+
+def test_auth_settings(config):
+    e = env(config, "auth")
+    assert e["GOTRUE_DISABLE_SIGNUP"] == "true"
+    assert e["GOTRUE_EXTERNAL_PHONE_ENABLED"] == "false"
+    assert e["GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED"] == "false"
+    for flag in (
+        "GOTRUE_MFA_TOTP_ENROLL_ENABLED",
+        "GOTRUE_MFA_TOTP_VERIFY_ENABLED",
+        "GOTRUE_MFA_WEB_AUTHN_ENROLL_ENABLED",
+        "GOTRUE_MFA_WEB_AUTHN_VERIFY_ENABLED",
+    ):
+        assert e[flag] == "true", flag
+    assert e.get("GOTRUE_MFA_PHONE_ENROLL_ENABLED", "false") == "false"
+    assert not any(k.startswith("GOTRUE_SMTP_") for k in e)
+
+
+def test_pre_request_set(config):
+    e = env(config, "rest")
+    assert e["PGRST_DB_PRE_REQUEST"] == "public.require_second_factor"
+    assert e["PGRST_DB_SCHEMAS"] == "public"
+
+
+def test_every_service_has_mem_limit(config):
+    for name, svc in config["services"].items():
+        assert svc.get("mem_limit"), name
+
+
+def test_ts_sidecar(config):
+    e = env(config, "ts")
+    assert e["TS_HOSTNAME"] == "manga-megami"
+    assert e["TS_USERSPACE"] == "true"
+    assert e["TS_SERVE_CONFIG"] == "/config/serve.json"
+
+
+def test_serve_config_only_api():
+    serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
+    assert serve["TCP"] == {"443": {"HTTPS": True}}
+    handlers = [h for web in serve["Web"].values() for h in web["Handlers"].values()]
+    assert handlers == [{"Proxy": "http://api-gw:8000"}]
+
+
+def test_local_override_publishes_api_and_drops_ts(tmp_path):
+    names = re.findall(
+        r"^([A-Z_][A-Z0-9_]*)=", (DEPLOY / ".env.example").read_text(), re.M
+    )
+    envf = tmp_path / ".env"
+    envf.write_text("".join(f"{n}=x\n" for n in names))
+    done = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(DEPLOY / "compose.yaml"),
+            "-f",
+            str(DEPLOY / "compose.local.yaml"),
+            "--env-file",
+            str(envf),
+            "config",
+            "--format",
+            "json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    cfg = json.loads(done.stdout)
+    assert "ts" not in cfg["services"]
+    ports = {
+        (p["host_ip"], p["published"], p["target"])
+        for p in cfg["services"]["api-gw"]["ports"]
+    }
+    assert ("127.0.0.1", "18000", 8000) in ports

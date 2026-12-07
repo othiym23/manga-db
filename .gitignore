@@ -8,3 +8,8 @@ data/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# deploy/ on euterpe: secrets and data
+deploy/.env
+deploy/volumes/
+deploy/tailscale/state/

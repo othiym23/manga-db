@@ -1,0 +1,5 @@
+# Local override for tests (tests/deploy/test_stack.py): no Tailscale sidecar.
+# The API listener is on 127.0.0.1:18000 in compose.yaml itself.
+services:
+  ts:
+    profiles: ["never"]

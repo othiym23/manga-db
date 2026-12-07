@@ -638,6 +638,54 @@ COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits
 
 
 --
+-- Name: require_second_factor(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.require_second_factor() RETURNS void
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF current_user = 'authenticated'
+        AND coalesce(
+            coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb ->> 'aal',
+            ''
+        ) <> 'aal2'
+    THEN
+        RAISE EXCEPTION 'second factor required'
+            USING ERRCODE = '42501';
+    END IF;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION require_second_factor(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.require_second_factor() IS 'PostgREST pre-request: refuses authenticated requests whose token lacks a verified second factor (aal2). anon cannot execute it, so anon requests stop here too (ADR-003 §2, amended; spec platform/api-access)';
+
+
+--
+-- Name: transaction_isolation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.transaction_isolation() RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+    SELECT current_setting('transaction_isolation');
+$$;
+
+
+--
+-- Name: FUNCTION transaction_isolation(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.transaction_isolation() IS 'The isolation level of the calling request, for the live smoke test (ADR-007 §1)';
+
+
+--
 -- Name: update_modified_at(); Type: FUNCTION; Schema: public; Owner: -
 --
 
