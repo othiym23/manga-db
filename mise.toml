@@ -69,3 +69,7 @@ run = "uv run python scripts/glossary-anki.py"
 [tasks."deploy:migrate"]
 description = "Apply new migrations to a database (DSN from --dsn or MIGRATE_DSN; CLI-compatible history)"
 run = "uv run --locked python scripts/deploy/migrate.py"
+
+[tasks."deploy:storage-check"]
+description = "List image paths with no Storage object and objects no row names (DSN from --dsn or STORAGE_CHECK_DSN)"
+run = "uv run --locked python scripts/deploy/storage_check.py"
