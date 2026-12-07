@@ -77,3 +77,39 @@ def test_real_glossary_parses_every_table_row():
         and not line.startswith("| --")
     ]
     assert len(glossary_anki.parse_glossary(text)) == len(table_rows)
+
+
+AUTOLINK = SAMPLE.replace(
+    "| 手引き2025 p.24 |",
+    "| 手引き2025 p.24; <https://example.jp/a?b=1&c=2> |",
+).replace("A distinct work.", "Works & expressions, 1 < 2.")
+
+
+def _fields(text):
+    return glossary_anki.build_deck(glossary_anki.parse_glossary(text)).notes
+
+
+def test_autolink_becomes_a_clickable_link():
+    # A bare <https://…> autolink reached Anki as an unknown HTML tag, which
+    # hid the URL (genanki UserWarning, 2026-12-06).
+    source = _fields(AUTOLINK)[0].fields[4]
+    assert source == (
+        '手引き2025 p.24; <a href="https://example.jp/a?b=1&amp;c=2">'
+        "https://example.jp/a?b=1&amp;c=2</a>"
+    )
+
+
+def test_plain_text_is_html_escaped():
+    assert _fields(AUTOLINK)[1].fields[3] == "Works &amp; expressions, 1 &lt; 2."
+
+
+def test_real_glossary_builds_without_html_warnings():
+    import warnings
+
+    text = (Path(__file__).parents[1] / "docs" / "domain" / "glossary.md").read_text()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        deck = glossary_anki.build_deck(glossary_anki.parse_glossary(text))
+        for note in deck.notes:
+            note._check_invalid_html_tags_in_fields()
+    assert any('<a href="https://' in f for n in deck.notes for f in n.fields)
