@@ -129,9 +129,14 @@ def natural_sort(ctx: Context) -> None:
 
 
 def studio_not_on_tailnet(ctx: Context) -> None:
+    # The API listener answers every unrouted path with a plain 404
+    # (trim_envoy.NOT_FOUND). Studio sits behind basic auth, so a leaked route
+    # would answer 401 (or a redirect, or 200): anything but 404 fails.
     r = ctx.request("GET", "/project/default", "anon", allow_redirects=False)
-    if r.status_code == 200:
-        raise CheckFailed("Studio answered on the tailnet hostname")
+    if r.status_code != 404 or "basic" in r.headers.get("WWW-Authenticate", "").lower():
+        raise CheckFailed(
+            f"/project/default answered {r.status_code} on the tailnet hostname, expected 404"
+        )
 
 
 def sms_factor_refused(ctx: Context) -> None:

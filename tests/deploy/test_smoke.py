@@ -125,6 +125,14 @@ def test_skip_omits_a_check(api, ctx, capsys):
     assert "studio not served on tailnet" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("status", [200, 301, 401])
+def test_studio_answering_on_tailnet_fails(api, ctx, capsys, status):
+    # Studio sits behind basic auth: a leak answers 401, not only 200.
+    api.overrides[("GET", "/project/default", ANON)] = response(status, {})
+    assert smoke.run(ctx) == 1
+    assert "FAIL studio not served on tailnet" in capsys.readouterr().out
+
+
 def test_check_names():
     assert [name for name, _ in smoke.CHECKS] == [
         "anon cannot read 体現形",

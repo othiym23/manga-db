@@ -124,7 +124,14 @@ SELECT is_empty(
         WHERE
             c.relnamespace = 'public'::regnamespace
             AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
-            AND has_table_privilege('anon', c.oid, p.priv)
+            AND (
+                has_table_privilege('anon', c.oid, p.priv)
+                -- A grant on one column opens that column just as well.
+                OR (
+                    p.priv IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+                    AND has_any_column_privilege('anon', c.oid, p.priv)
+                )
+            )
         UNION ALL
         SELECT 'sequence ' || c.oid::regclass || ' USAGE'
         FROM pg_class AS c

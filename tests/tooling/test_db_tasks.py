@@ -465,6 +465,29 @@ def test_anon_check_names_open_table(tmp_path):
     assert all("open_to_anon" in line for line in offenders), offenders
 
 
+def test_anon_check_names_column_grant(tmp_path):
+    # A column-level grant opens that column to the anon key just as surely;
+    # has_table_privilege alone doesn't see it (final review, 2026-12-06).
+    mig = tmp_path / "migrations"
+    tst = tmp_path / "tests"
+    shutil.copytree(REPO / "supabase" / "migrations", mig)
+    tst.mkdir()
+    shutil.copy(REPO / "supabase" / "tests" / "000_harness.test.sql", tst)
+    (mig / "99999999999999_open.sql").write_text(
+        "CREATE TABLE open_column (id int PRIMARY KEY, note text);\n"
+        "GRANT SELECT (note) ON open_column TO anon;\n"
+    )
+    done = db_test("--migrations", str(mig), "--tests", str(tst))
+    assert done.returncode != 0, out(done)
+    offenders = [
+        line
+        for line in out(done).splitlines()
+        if re.search(r'^#\s+\("(table|sequence|function) ', line)
+    ]
+    assert offenders, out(done)
+    assert all("open_column" in line for line in offenders), offenders
+
+
 def test_no_password_in_migrations():
     # Spec platform/api-access, "No password in migrations": passwords are set
     # on euterpe, never in the repository.

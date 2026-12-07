@@ -173,8 +173,15 @@ script: user `root`, daily at 04:27 (another backup job starts at 04:00, so the
 two don't contend for the disks), command
 `bash /volume1/docker/manga-megami/backup.sh`. Select it and choose **Run**.
 
-Expected: `/volume1/docker/manga-megami/backups/manga-YYYYMMDD.dump`. The newest
-14 are kept.
+Expected: in `/volume1/docker/manga-megami/backups/` (mode 700), a pair of
+mode-600 files, `manga-YYYYMMDD.dump` and `manga-YYYYMMDD.roles.sql`. The newest
+14 pairs are kept. They hold password hashes and the TOTP secret, so they stay
+root-only.
+
+Off-NAS copies: the HyperBackup task must include
+`/volume1/docker/manga-megami/backups` (the dumps) and
+`/volume1/docker/manga-megami/volumes/storage` (cover and mark images, which no
+dump contains).
 
 ### 9. OWNER: memory
 
@@ -226,10 +233,28 @@ again with `owner_mfa.py` (step 6).
 
 ### Restore a backup
 
+`restore.sh` restores a nightly pair into a **fresh** database: roles first
+(`pg_dump` leaves out discovery_worker and the roles' serializable defaults),
+then the dump as `supabase_admin`, in one transaction that stops at the first
+error. `test_stack.py::test_restore_drill` runs this exact pair of scripts.
+Restoring as `postgres` instead fails: it lost every account in the drill.
+
+As root on euterpe:
+
 ```sh
 cd /volume1/docker/manga-megami
-sudo /usr/local/bin/docker exec -i manga-megami-db-1 pg_restore --clean --if-exists -U postgres -d postgres < backups/manga-YYYYMMDD.dump
+/usr/local/bin/docker compose down
+mv volumes/db/data volumes/db/data.before-restore
+mkdir -p volumes/db/data
+/usr/local/bin/docker compose up -d --wait db
+bash restore.sh backups/manga-YYYYMMDD
+/usr/local/bin/docker compose up -d
 ```
+
+Expected: `restore: restored backups/manga-YYYYMMDD (1 users, N migrations)`.
+Then run the smoke test (step 7). Images come back from HyperBackup's copy of
+`volumes/storage`, not from the dump. Once all is well, delete
+`volumes/db/data.before-restore`.
 
 ## Memory
 

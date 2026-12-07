@@ -410,6 +410,18 @@ resources:
                 envoy.filters.http.basic_auth:
                   '@type': type.googleapis.com/envoy.config.route.v3.FilterConfig
                   disabled: true
+            - name: not-found
+              match:
+                prefix: /
+              direct_response:
+                status: 404
+              typed_per_filter_config:
+                envoy.filters.http.basic_auth:
+                  '@type': type.googleapis.com/envoy.config.route.v3.FilterConfig
+                  disabled: true
+                envoy.filters.http.rbac:
+                  '@type': type.googleapis.com/envoy.config.route.v3.FilterConfig
+                  disabled: true
         http_filters:
         - name: envoy.filters.http.cors
           typed_config:

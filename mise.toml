@@ -67,8 +67,8 @@ description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
 
 [tasks."deploy:sync"]
-description = "Copy deploy/, backup.sh and create_owner.sh to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
-run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ deploy/ scripts/deploy/backup.sh scripts/deploy/create_owner.sh ogd@euterpe:/volume1/docker/manga-megami/"
+description = "Copy deploy/ and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
+run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ deploy/ scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
 
 [tasks."deploy:tunnel"]
 description = "Forward 127.0.0.1:15432 to euterpe's Postgres (runs until stopped)"

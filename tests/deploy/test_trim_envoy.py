@@ -56,7 +56,12 @@ def test_api_listener_keeps_only_api_routes():
     api, _ = trim_envoy.trim_lds(UPSTREAM)["resources"]
     assert api["name"] == "supabase"
     assert api["address"]["socket_address"]["port_value"] == 8000
-    assert names(api) == ["auth-v1-protected", "storage-v1", "rest-v1-protected"]
+    assert names(api) == [
+        "auth-v1-protected",
+        "storage-v1",
+        "rest-v1-protected",
+        "not-found",
+    ]
 
 
 def test_studio_listener_on_8001_with_studio_routes():
@@ -85,9 +90,25 @@ def test_committed_config_has_no_studio_on_api_listener():
 
     lds = yaml.safe_load((ENVOY / "lds.template.yaml").read_text())
     api, studio = lds["resources"]
-    clusters = {trim_envoy._cluster(r) for r in trim_envoy._routes(api)}
+    clusters = {trim_envoy._cluster(r) for r in trim_envoy._routes(api)} - {None}
     assert clusters == {"auth", "rest", "storage"}
+    assert trim_envoy._routes(api)[-1] == trim_envoy.NOT_FOUND
     assert studio["address"]["socket_address"]["port_value"] == 8001
+
+
+def test_api_listener_ends_with_plain_404():
+    # Unrouted paths otherwise hit the listener-wide basic-auth filter and get
+    # 401 + a Basic challenge, the same answer a leaked Studio route would give;
+    # the smoke test needs them to be told apart.
+    api, studio = trim_envoy.trim_lds(UPSTREAM)["resources"]
+    last = trim_envoy._routes(api)[-1]
+    assert last["match"] == {"prefix": "/"}
+    assert last["direct_response"]["status"] == 404
+    # Both listener-wide gates are off for it: basic auth would answer 401, and
+    # RBAC 403 (seen on the local stack, 2026-12-06). A bare 404 exposes nothing.
+    for gate in ("envoy.filters.http.basic_auth", "envoy.filters.http.rbac"):
+        assert last["typed_per_filter_config"][gate]["disabled"] is True, gate
+    assert all(r["name"] != "not-found" for r in trim_envoy._routes(studio))
 
 
 def principal(var):

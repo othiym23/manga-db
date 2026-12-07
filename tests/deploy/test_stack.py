@@ -94,6 +94,8 @@ def stack(tmp_path_factory):
         )
         yield {
             "keys": keys,
+            "project": project,
+            "workdir": workdir,
             "dsn": f"postgresql://postgres:{keys['POSTGRES_PASSWORD']}@127.0.0.1:{DB_PORT}/postgres",
         }
         stats = os.environ.get("STACK_STATS_FILE")
@@ -200,3 +202,121 @@ def test_aal2_token_and_storage(stack, owner):
 def test_db_reachable_only_on_loopback(stack):
     with psycopg.connect(stack["dsn"]) as c:
         assert c.execute("SELECT 1").fetchone() == (1,)
+
+
+def _psql(container: str, query: str) -> str:
+    return subprocess.run(
+        [
+            "docker",
+            "exec",
+            container,
+            "psql",
+            "-U",
+            "supabase_admin",
+            "-d",
+            "postgres",
+            "-qAt",
+            "-c",
+            query,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+# Every public table's row count, as one comparable string.
+ROW_COUNTS = """
+SELECT string_agg(format('%s=%s', c.oid::regclass,
+    (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s', c.oid::regclass), false, true, '')))[1]),
+    ',' ORDER BY c.oid::regclass::text)
+FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+"""
+
+DRILL_QUERIES = [
+    "SELECT count(*) FROM auth.users",
+    "SELECT count(*) FROM auth.mfa_factors",
+    "SELECT count(*) FROM storage.objects",
+    "SELECT count(*) FROM storage.buckets",
+    "SELECT count(*) FROM pg_policies",
+    "SELECT count(*) FROM supabase_migrations.schema_migrations",
+    "SELECT rolname || ':' || array_to_string(rolconfig, ',') FROM pg_roles "
+    "WHERE rolname IN ('authenticated', 'authenticator', 'discovery_worker') ORDER BY 1",
+    "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'discovery_worker'",
+    ROW_COUNTS,
+]
+
+
+def test_restore_drill(stack, owner, tmp_path):
+    """backup.sh then restore.sh into a fresh db container: everything comes
+    back (final review, 2026-12-06: the README's first restore command lost
+    every account and 730 objects)."""
+    source = f"{stack['project']}-db-1"
+    backups = tmp_path / "backups"
+    done = subprocess.run(
+        ["/bin/bash", str(REPO / "scripts" / "deploy" / "backup.sh"), str(backups)],
+        env={
+            **os.environ,
+            "DUMP_CMD": f"docker exec {source} pg_dump -Fc -U postgres postgres",
+            "ROLES_CMD": f"docker exec {source} pg_dumpall --roles-only -U supabase_admin",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    (dump,) = backups.glob("manga-*.dump")
+
+    target = f"{stack['project']}-restore"
+    db = stack["workdir"] / "db"
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            target,
+            "-e",
+            f"POSTGRES_PASSWORD={stack['keys']['POSTGRES_PASSWORD']}",
+            "-e",
+            "JWT_EXP=3600",
+            "-v",
+            f"{db / 'roles.sql'}:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro",
+            "-v",
+            f"{db / 'jwt.sql'}:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro",
+            "supabase/postgres:17.12.0.006",
+            "postgres",
+            "-c",
+            "config_file=/etc/postgresql/postgresql.conf",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    try:
+        # Init runs on a socket-only server; TCP answers once the real one is up.
+        deadline = time.time() + 120
+        while (
+            subprocess.run(
+                ["docker", "exec", target, "pg_isready", "-h", "127.0.0.1"],
+                capture_output=True,
+                check=False,
+            ).returncode
+            != 0
+        ):
+            assert time.time() < deadline, "restore target never became ready"
+            time.sleep(1)
+        done = subprocess.run(
+            ["/bin/bash", str(REPO / "scripts" / "deploy" / "restore.sh"), str(dump)],
+            env={**os.environ, "DB_CONTAINER": target, "DOCKER": "docker"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "restore: restored" in done.stdout
+        for query in DRILL_QUERIES:
+            assert _psql(target, query) == _psql(source, query), query
+        assert _psql(target, "SELECT count(*) FROM auth.users") == "1"
+    finally:
+        subprocess.run(["docker", "rm", "-f", target], capture_output=True, check=False)
