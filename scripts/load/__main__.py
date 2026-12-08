@@ -180,6 +180,16 @@ def run_isbn(args: argparse.Namespace) -> int:
     return 0
 
 
+def positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a positive integer")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -192,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         help="skip covers and label marks (no Storage needed)",
     )
     isbn = sub.add_parser("isbn", help="recover ISBNs (NDL)")
-    isbn.add_argument("--limit", type=int, help="look up at most N volumes")
+    isbn.add_argument("--limit", type=positive_int, help="look up at most N volumes")
     args = parser.parse_args(argv)
     if args.command == "isbn":
         return run_isbn(args)  # LOAD_DSN only: no Airtable credentials

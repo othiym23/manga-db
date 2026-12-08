@@ -81,9 +81,11 @@ def test_source_fetch_sorts_by_id():
 
 
 def test_isbn_needs_only_load_dsn(cli, monkeypatch, capsys):
-    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    called = []
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: called.append(1))
     monkeypatch.delenv("LOAD_DSN", raising=False)
     assert cli.main(["isbn"]) == 2
+    assert called == []
     assert "LOAD_DSN is required" in capsys.readouterr().err
 
 
@@ -261,3 +263,11 @@ def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "紙単行本: 1 records loaded" in out
     assert "書籍: 1 records loaded" in out
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "x"])
+def test_isbn_limit_must_be_positive(cli, value, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["isbn", "--limit", value])
+    assert exit_.value.code == 2
+    assert "positive integer" in capsys.readouterr().err

@@ -49,6 +49,7 @@ class Candidate:
     volume: str | None
     publisher: str
     isbns: frozenset[str]
+    edition: str | None = None  # dcndl:edition ("限定版"), absent for a plain one
 
 
 def _text(item: ET.Element, tag: str) -> str | None:
@@ -76,6 +77,7 @@ def parse(xml: bytes) -> list[Candidate]:
                 _text(item, "dcndl:volume"),
                 " / ".join(publishers),
                 frozenset(isbns),
+                _text(item, "dcndl:edition"),
             )
         )
     return out
@@ -83,6 +85,7 @@ def parse(xml: bytes) -> list[Candidate]:
 
 def total_results(xml: bytes) -> int:
     found = ET.fromstring(xml).find(".//os:totalResults", _NS)
+    # A non-integer count raises ValueError; callers treat that as ParseError.
     return int(found.text) if found is not None and found.text else 0
 
 
@@ -119,16 +122,27 @@ def _publisher_matches(candidate: str, publisher: str) -> bool:
     return bool(want) and want in _norm(candidate)
 
 
+PLAIN = "通常版"
+
+
+def _is_plain(c: Candidate) -> bool:
+    return c.edition is None or _norm(c.edition) in ("", PLAIN)
+
+
 def decide(
     candidates: list[Candidate],
     work_title: str,
     volume: str,
     publisher: str,
     isbns_in_use: set[str],
+    edition: str = PLAIN,
 ) -> tuple[str | None, list[Candidate]]:
     """(isbn, review_candidates). isbn is set only when exactly one ISBN
-    belongs to records matching title, 巻次 and 出版社 and no other 体現形
-    holds it; otherwise the candidates matching title and 巻次 are returned
+    belongs to records matching title, 巻次 and 出版社, no other 体現形
+    holds it, the 体現形's 版表示 is 通常版 and every matching record is
+    plain (no dcndl:edition, or 通常版): NDL's special editions cannot be
+    told from the plain one by title, so anything else is reviewed (the 体現形
+    column is NOT NULL, 通常版 is its "no edition"). Otherwise the candidates matching title and 巻次 are returned
     for review. Candidates without an ISBN are dropped."""
     want = _norm_volume(volume)
     same_volume = [
@@ -140,7 +154,11 @@ def decide(
         if _publisher_matches(c.publisher, publisher)
         for n in c.isbns
     }
-    if len(sure) == 1:
+    sure_records = [
+        c for c in same_volume if _publisher_matches(c.publisher, publisher)
+    ]
+    plain = _norm(edition) == PLAIN and all(_is_plain(c) for c in sure_records)
+    if len(sure) == 1 and plain:
         (only,) = sure
         if only not in isbns_in_use:
             return only, []
@@ -210,7 +228,7 @@ class Client:
             try:
                 found += parse(body)
                 total = total_results(body)
-            except ET.ParseError:
+            except ET.ParseError, ValueError:
                 self.failures += 1
                 return None
             index += PAGE
@@ -220,13 +238,13 @@ class Client:
 
 
 _SELECT = """
-SELECT t.id, w.title, k."巻次", p.native_name
+SELECT t.id, w.title, k."巻次", p.native_name, t."版表示"
 FROM "体現形" AS t
 INNER JOIN "巻" AS k ON k.id = t."巻_id"
 INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
 INNER JOIN "著作" AS w ON w.id = e."著作_id"
 INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
-WHERE t.isbn IS NULL
+WHERE t.isbn IS NULL AND e.language = 'ja' AND t."キャリア種別" = '冊子'
 ORDER BY EXISTS (
     SELECT 1 FROM "個別資料" AS i
     WHERE i."体現形_id" = t.id AND i.status IN ('want', 'queued')
@@ -249,19 +267,20 @@ def _source_of(conn: psycopg.Connection, row_id: int) -> tuple[str, str]:
 
 
 def _describe(c: Candidate) -> str:
-    return f"{c.title} / {c.publisher} / {', '.join(sorted(c.isbns))}"
+    edition = f" [{c.edition}]" if c.edition else ""
+    return f"{c.title}{edition} / {c.publisher} / {', '.join(sorted(c.isbns))}"
 
 
 def _decide_one(
     conn: psycopg.Connection,
-    row: tuple[int, str, str, str],
+    row: tuple[int, str, str, str, str],
     candidates: list[Candidate],
 ) -> tuple[str | None, list[Candidate]] | None:
     """One decision, in one transaction; the caller commits. None: the row is
     gone or has an ISBN now, nothing to decide."""
     # First statement of the transaction: a SERIALIZABLE one (ADR-007).
     conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-    row_id, title, volume, publisher = row
+    row_id, title, volume, publisher, edition = row
     current = conn.execute(
         'SELECT isbn FROM "体現形" WHERE id = %s', (row_id,)
     ).fetchone()
@@ -274,7 +293,7 @@ def _decide_one(
             'SELECT isbn FROM "体現形" WHERE isbn = ANY(%s)', (sorted(wanted),)
         )
     }
-    number, review = decide(candidates, title, volume, publisher, in_use)
+    number, review = decide(candidates, title, volume, publisher, in_use, edition)
     if number is None:
         return None, review
     conn.execute('UPDATE "体現形" SET isbn = %s WHERE id = %s', (number, row_id))
@@ -299,9 +318,14 @@ def run(
     if limit is not None:
         rows = rows[:limit]
     set_count = 0
+    searched: dict[tuple[str, str], list[Candidate]] = {}  # one search a series
     for row in rows:
-        row_id, title, volume, publisher = row
-        candidates = client.search(title, publisher)
+        row_id, title, volume, publisher, edition = row
+        if (title, publisher) not in searched:
+            found = client.search(title, publisher)
+            if found is not None:
+                searched[(title, publisher)] = found
+        candidates = searched.get((title, publisher))
         if candidates is None:
             if client.gave_up:
                 print(
@@ -331,7 +355,7 @@ def run(
             table,
             record,
             target=_label(row_id),
-            detail=f"{title} {volume} ({publisher}): "
+            detail=f"{title} {volume} ({publisher}, 版表示 {edition}): "
             + ("candidates" if review else "no NDL match"),
             candidates="; ".join(_describe(c) for c in review),
         )

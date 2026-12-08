@@ -16,6 +16,7 @@ from report import Kind, Report
 from test_load_volumes import (
     AMAZON,
     ISBN,
+    US_LABEL,
     JP_PUB,
     book,
     execute,
@@ -104,6 +105,38 @@ def test_decide_on_volume_field_fixture():
     assert ndl.decide(found, "少女終末旅行", "3", "新潮社", set())[0] == n(
         "978-4-10-771874-7"
     )
+
+
+def test_special_edition_record_goes_to_review():
+    # Recorded: 少女終末旅行 6 is the 限定版 (dcndl:edition); a plain 体現形
+    # must not take its ISBN.
+    found = ndl.parse(fixture("shoujo-shumatsu-volume-field.xml"))
+    isbn, review = ndl.decide(found, "少女終末旅行", "6", "新潮社", set())
+    assert isbn is None
+    assert [c.edition for c in review] == ["限定版"]
+    assert ndl.decide(found, "少女終末旅行", "5", "新潮社", set())[0] is not None
+
+
+def test_manifestation_with_an_edition_goes_to_review():
+    found = ndl.parse(fixture("shoujo-shumatsu-volume-field.xml"))
+    isbn, review = ndl.decide(found, "少女終末旅行", "3", "新潮社", set(), "限定版")
+    assert isbn is None
+    assert len(review) == 1
+
+
+def test_plain_edition_label_is_plain():
+    plain = cand("A 1", None, "集英社", "9784088820798")
+    labelled = Candidate("A 1", None, "集英社", plain.isbns, "通常版")
+    assert ndl.decide([labelled], "A", "1", "集英社", set())[0] == "9784088820798"
+
+
+def test_non_integer_total_is_unavailable():
+    bad = fixture("dandadan-shueisha.xml").replace(
+        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>many<"
+    )
+    c, _ = client(FakeSession(Reply(200, bad)), min_interval=0)
+    assert c.search("A", "B") is None
+    assert c.failures == 1
 
 
 def test_decide_on_light_novel_fixture():
@@ -460,3 +493,58 @@ def test_isbn_survives_next_load(migrated_db):
     assert isbns(migrated_db) == [("1", ISBN)]
     assert not kinds(report, Kind.KEPT_EDITED)
     assert [i for i in report.items if i.kind != Kind.UNKNOWN_CREDIT] == []
+
+
+@pytest.mark.docker
+def test_one_search_per_series(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+    fake = FakeClient(
+        default=[
+            cand("A 1", None, "講談社", "9784088820798"),
+            cand("A 2", None, "講談社", "9784088854083"),
+        ]
+    )
+    lookup(migrated_db, fake)
+    assert fake.calls == [("A", "講談社")]
+    assert isbns(migrated_db) == [("1", "9784088820798"), ("2", "9784088854083")]
+
+
+@pytest.mark.docker
+def test_english_edition_is_not_queried(migrated_db):
+    w = work("W1", "めぞん一刻", **{"licensed?": True, "licensed title": "Maison"})
+    load(migrated_db, records([w], [manga("V1", w, 5, "Maison 5", label=US_LABEL)]))
+    fake = FakeClient(default=[])
+    report = lookup(migrated_db, fake)
+    assert fake.calls == [] and report.items == []
+
+
+@pytest.mark.docker
+def test_edition_volume_goes_to_review_in_db(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    execute(migrated_db, 'UPDATE "体現形" SET "版表示" = \'限定版\'')
+    report = lookup(
+        migrated_db, FakeClient(default=[cand("A 1", None, "講談社", ISBN)])
+    )
+    assert isbns(migrated_db) == [("1", None)]
+    (item,) = kinds(report, Kind.ISBN_REVIEW)
+    assert "版表示 限定版" in item.detail
+
+
+@pytest.mark.docker
+def test_own_row_gaining_an_isbn_is_left_alone(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+
+    class Racing(FakeClient):
+        def search(self, title, publisher):
+            found = super().search(title, publisher)
+            execute(migrated_db, 'UPDATE "体現形" SET isbn = %s', ("9784088854083",))
+            return found
+
+    before = rows(migrated_db, "SELECT written FROM ingest.load_target")
+    report = lookup(migrated_db, Racing(default=[cand("A 1", None, "講談社", ISBN)]))
+    assert isbns(migrated_db) == [("1", "9784088854083")]
+    assert rows(migrated_db, "SELECT written FROM ingest.load_target") == before
+    assert report.items == []
