@@ -39,7 +39,9 @@ class Desired:
     part: str  # "" unless one record yields several rows of target_table
     natural: dict[str, Any]  # natural-key columns -> values, to find a row
     values: dict[str, Any]  # every managed column -> value (includes natural)
-    sticky: frozenset[str] = field(default=frozenset())  # written once only
+    # Written once only, then the owner's: never updated, and an edit to one
+    # in Postgres does not make the row KEPT_EDITED.
+    sticky: frozenset[str] = field(default=frozenset())
 
 
 def _default(value: Any) -> Any:
@@ -381,7 +383,11 @@ def _apply_one(
     if _leaves_shared_row(conn, d, key, source, current, by_ref):
         _unlink(conn, d, key)
         return _apply_unlinked(conn, d, source, report)
-    edited = sorted(c for c, v in written.items() if current.get(c) != v)
+    # A sticky column is the owner's once written: an edit to it is not one
+    # that must hold back the rest of the row.
+    edited = sorted(
+        c for c, v in written.items() if c not in d.sticky and current.get(c) != v
+    )
     if edited:
         report.add(
             Kind.KEPT_EDITED,

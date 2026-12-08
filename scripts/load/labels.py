@@ -84,18 +84,24 @@ def plan(
 def publisher_ids(
     conn: psycopg.Connection, publisher_records: list[dict[str, Any]]
 ) -> dict[str, int]:
-    """Airtable 出版社 record id -> 出版社.id, for records loaded in this run.
+    """Airtable 出版社 record id -> 出版社.id, for records loaded in this run
+    whose row still exists.
 
     A publisher that is skipped or gone stays in the ledger but must not
-    resolve, so only the records publishers.plan would write count.
+    resolve, so only the records publishers.plan would write count; nor does
+    one deleted in Postgres (KEPT_DELETED), whose id a new row cannot
+    reference.
     """
     current = {d.source_record for d in publishers.plan(publisher_records, Report())}
+    alive = {
+        r[0] for r in conn.execute(f'SELECT id FROM "{publishers.TARGET}"').fetchall()
+    }
     return {
         record: key["id"]
         for record, key in ledger.target_keys(
             conn, publishers.SOURCE, publishers.TARGET
         ).items()
-        if record in current
+        if record in current and key["id"] in alive
     }
 
 

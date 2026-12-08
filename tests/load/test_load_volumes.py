@@ -594,3 +594,111 @@ def test_deleted_manifestation_is_only_kept_deleted(migrated_db):
             for i in report.items
             if i.kind != Kind.UNKNOWN_CREDIT
         ] == [(Kind.KEPT_DELETED, "体現形")]
+
+
+def test_gap_run_follows_its_record_to_another_expression(migrated_db):
+    # A gap run's ledger part names its 表現形 (ruling T7 I-a): a record that
+    # moves to another 表現形 gets a new run, and the old one is reported, not
+    # MOVED onto the new 表現形 (which would leave the edition UNRESOLVED).
+    w = work("W1", "めぞん一刻", **{"licensed?": True, "licensed title": "Maison"})
+    wide = manga("V1", w, 1, "めぞん一刻（ワイド版）①")
+    plain = manga("V2", w, 1, "めぞん一刻 1")
+    run(migrated_db, records([w], [wide, plain]))
+    moved = manga("V1", w, 1, "Maison Ikkoku (ワイド版) 1", label=US_LABEL)
+    for _ in range(2):
+        report = run(migrated_db, records([w], [moved, plain]))
+        assert not kinds(report, Kind.MOVED)
+        assert not kinds(report, Kind.UNRESOLVED)
+        gone = kinds(report, Kind.GONE)
+        assert [(i.source_record, i.detail.split(" part ")[0]) for i in gone] == [
+            (moved["id"], "no longer produced: edition_run")
+        ]
+        assert rows(
+            migrated_db,
+            'SELECT e.language::text FROM edition_run r JOIN "表現形" e '
+            "ON e.id = r.\"表現形_id\" WHERE r.edition_type = 'ワイド版' ORDER BY 1",
+        ) == [("en",), ("ja",)]
+        assert (
+            "めぞん一刻",
+            "en",
+            "ワイド版",
+            "1",
+            "Maison Ikkoku (ワイド版) 1",
+        ) in rows(migrated_db, VOLUME_QUERY)
+
+
+class _Bucket:
+    """A stand-in Storage: every upload succeeds."""
+
+    def exists(self, bucket, path):
+        return False
+
+    def upload(self, bucket, path, data, mime):
+        pass
+
+
+def test_owner_switching_the_main_cover_is_not_kept_edited(migrated_db):
+    # is_main is sticky (the owner picks the main cover): switching it in
+    # Postgres must not report KEPT_EDITED or hold back the rest of the row.
+    import storage
+
+    files = {"u1": (b"\xff\xd8one", "image/jpeg"), "u2": (b"\xff\xd8two", "image/jpeg")}
+    images = storage.Images(_Bucket(), fetch=lambda url: files[url])
+    covers = [
+        {"url": u, "type": "image/jpeg", "filename": f"{u}.jpg"} for u in ("u1", "u2")
+    ]
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1", 書影=covers)
+
+    def load_with_images():
+        run(migrated_db, records([w], [v]))  # every step; covers below
+        with psycopg.connect(migrated_db) as conn:
+            report = Report()
+            volumes.step(conn, records([w], [v]), report, images)
+            conn.commit()
+        return report
+
+    load_with_images()
+    mains = 'SELECT image_path, is_main FROM "書影" ORDER BY image_path'
+    first = rows(migrated_db, mains)
+    assert sorted(m for _, m in first) == [False, True]
+    other = next(path for path, main in first if not main)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute('UPDATE "書影" SET is_main = false')
+        conn.execute('UPDATE "書影" SET is_main = true WHERE image_path = %s', (other,))
+    report = load_with_images()
+    assert not kinds(report, Kind.KEPT_EDITED)
+    assert rows(migrated_db, mains) == [(path, not main) for path, main in first]
+
+
+def test_volume_of_publisher_deleted_in_postgres_is_unresolved(migrated_db):
+    # labels.publisher_ids leaves out a 出版社 deleted in the app: its label
+    # and volumes are UNRESOLVED, with no FK violation.
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1")
+    with psycopg.connect(migrated_db) as conn:
+        publishers.step(conn, records([w]), Report())
+        conn.commit()
+        conn.execute('DELETE FROM "出版社" WHERE native_name = %s', ("講談社",))
+        conn.commit()
+    report = run(migrated_db, records([w], [v]))
+    assert [i.source_record for i in kinds(report, Kind.UNRESOLVED)] == [v["id"]]
+    assert count(migrated_db, "体現形") == 0
+
+
+def test_studio_proteus_tpb_gets_its_own_english_run(migrated_db):
+    w = work("W1", "攻殻機動隊", **{"licensed?": True, "licensed title": "GitS"})
+    plain = manga("V1", w, 1, "Ghost in the Shell", label=US_LABEL)
+    tpb = manga("V2", w, 1, "Ghost in the Shell [Studio Proteus TPB]", label=US_LABEL)
+    report = run(migrated_db, records([w], [plain, tpb]))
+    assert not kinds(report, Kind.MERGED)
+    assert rows(
+        migrated_db,
+        "SELECT e.language::text, r.edition_type::text FROM edition_run r "
+        'JOIN "表現形" e ON e.id = r."表現形_id" '
+        "WHERE e.language = 'en' ORDER BY 1, 2",
+    ) == [("en", "ワイド版"), ("en", "単行本")]
+    assert [r[2:5] for r in rows(migrated_db, VOLUME_QUERY)] == [
+        ("ワイド版", "1", "Ghost in the Shell [Studio Proteus TPB]"),
+        ("単行本", "1", "Ghost in the Shell"),
+    ]

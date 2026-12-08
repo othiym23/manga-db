@@ -83,18 +83,21 @@ def test_spinoff_never_matches():
 
 def test_decide_on_dandadan_fixture():
     found = ndl.parse(fixture("dandadan-shueisha.xml"))
-    assert ndl.decide(found, "ダンダダン", "27", "集英社", set()) == (
+    assert ndl.decide(found, "ダンダダン", "27", "集英社", set(), ndl.PLAIN) == (
         "9784088854083",
         [],
     )
-    assert ndl.decide(found, "ダンダダン", "10", "集英社", set())[0] == "9784088835037"
-    isbn, review = ndl.decide(found, "ダンダダン", "99", "集英社", set())
+    assert (
+        ndl.decide(found, "ダンダダン", "10", "集英社", set(), ndl.PLAIN)[0]
+        == "9784088835037"
+    )
+    isbn, review = ndl.decide(found, "ダンダダン", "99", "集英社", set(), ndl.PLAIN)
     assert (isbn, review) == (None, [])
 
 
 def test_decide_publisher_must_match():
     found = ndl.parse(fixture("dandadan-shueisha.xml"))
-    isbn, review = ndl.decide(found, "ダンダダン", "27", "講談社", set())
+    isbn, review = ndl.decide(found, "ダンダダン", "27", "講談社", set(), ndl.PLAIN)
     assert isbn is None
     assert [c.title for c in review] == ["ダンダダン 27"]
 
@@ -102,7 +105,7 @@ def test_decide_publisher_must_match():
 def test_decide_on_volume_field_fixture():
     found = ndl.parse(fixture("shoujo-shumatsu-volume-field.xml"))
     assert len(found) == 6
-    assert ndl.decide(found, "少女終末旅行", "3", "新潮社", set())[0] == n(
+    assert ndl.decide(found, "少女終末旅行", "3", "新潮社", set(), ndl.PLAIN)[0] == n(
         "978-4-10-771874-7"
     )
 
@@ -111,10 +114,13 @@ def test_special_edition_record_goes_to_review():
     # Recorded: 少女終末旅行 6 is the 限定版 (dcndl:edition); a plain 体現形
     # must not take its ISBN.
     found = ndl.parse(fixture("shoujo-shumatsu-volume-field.xml"))
-    isbn, review = ndl.decide(found, "少女終末旅行", "6", "新潮社", set())
+    isbn, review = ndl.decide(found, "少女終末旅行", "6", "新潮社", set(), ndl.PLAIN)
     assert isbn is None
     assert [c.edition for c in review] == ["限定版"]
-    assert ndl.decide(found, "少女終末旅行", "5", "新潮社", set())[0] is not None
+    assert (
+        ndl.decide(found, "少女終末旅行", "5", "新潮社", set(), ndl.PLAIN)[0]
+        is not None
+    )
 
 
 def test_manifestation_with_an_edition_goes_to_review():
@@ -127,7 +133,10 @@ def test_manifestation_with_an_edition_goes_to_review():
 def test_plain_edition_label_is_plain():
     plain = cand("A 1", None, "集英社", "9784088820798")
     labelled = Candidate("A 1", None, "集英社", plain.isbns, "通常版")
-    assert ndl.decide([labelled], "A", "1", "集英社", set())[0] == "9784088820798"
+    assert (
+        ndl.decide([labelled], "A", "1", "集英社", set(), ndl.PLAIN)[0]
+        == "9784088820798"
+    )
 
 
 def test_non_integer_total_is_unavailable():
@@ -142,13 +151,18 @@ def test_non_integer_total_is_unavailable():
 def test_decide_on_light_novel_fixture():
     found = ndl.parse(fixture("kusuriya-lightnovel.xml"))
     title = "薬屋のひとりごと"
-    assert ndl.decide(found, title, "2", "主婦の友社", set())[0] == n(
+    assert ndl.decide(found, title, "2", "主婦の友社", set(), ndl.PLAIN)[0] == n(
         "978-4-07-410821-3"
     )
     # "[1]" is volume 1.
-    assert ndl.decide(found, title, "1", "主婦の友社", set())[0] == "9784072981986"
+    assert (
+        ndl.decide(found, title, "1", "主婦の友社", set(), ndl.PLAIN)[0]
+        == "9784072981986"
+    )
     # Two records for volume 11, both by 主婦の友インフォス: review, no guess.
-    isbn, review = ndl.decide(found, title, "11", "主婦の友インフォス", set())
+    isbn, review = ndl.decide(
+        found, title, "11", "主婦の友インフォス", set(), ndl.PLAIN
+    )
     assert isbn is None
     assert sorted(i for c in review for i in c.isbns) == [
         n("978-4-07-448226-9"),
@@ -159,7 +173,7 @@ def test_decide_on_light_novel_fixture():
 def test_several_candidates_go_to_review():
     a = cand("A 1", None, "集英社", "9784088820798")
     b = cand("A", "1", "集英社", "9784088854083")
-    isbn, review = ndl.decide([a, b], "A", "1", "集英社", set())
+    isbn, review = ndl.decide([a, b], "A", "1", "集英社", set(), ndl.PLAIN)
     assert isbn is None
     assert review == [a, b]
 
@@ -167,7 +181,12 @@ def test_several_candidates_go_to_review():
 def test_single_match_sets_isbn():
     a = cand("A 1", None, "集英社", "9784088820798")
     assert ndl.decide(
-        [a, cand("A 2", None, "集英社", "9784088854083")], "A", "1", "集英社", set()
+        [a, cand("A 2", None, "集英社", "9784088854083")],
+        "A",
+        "1",
+        "集英社",
+        set(),
+        ndl.PLAIN,
     ) == (
         "9784088820798",
         [],
@@ -176,12 +195,12 @@ def test_single_match_sets_isbn():
 
 def test_isbn_in_use_is_not_reused():
     a = cand("A 1", None, "集英社", "9784088820798")
-    isbn, review = ndl.decide([a], "A", "1", "集英社", {"9784088820798"})
+    isbn, review = ndl.decide([a], "A", "1", "集英社", {"9784088820798"}, ndl.PLAIN)
     assert (isbn, review) == (None, [a])
 
 
 def test_candidate_without_isbn_is_dropped():
-    assert ndl.decide([cand("A 1")], "A", "1", "集英社", set()) == (None, [])
+    assert ndl.decide([cand("A 1")], "A", "1", "集英社", set(), ndl.PLAIN) == (None, [])
 
 
 # --- the client --------------------------------------------------------------
@@ -548,3 +567,11 @@ def test_own_row_gaining_an_isbn_is_left_alone(migrated_db):
     assert isbns(migrated_db) == [("1", "9784088854083")]
     assert rows(migrated_db, "SELECT written FROM ingest.load_target") == before
     assert report.items == []
+
+
+def test_decide_requires_the_edition():
+    # The 体現形's 版表示 decides whether a match may be set: never defaulted.
+    import inspect
+
+    edition = inspect.signature(ndl.decide).parameters["edition"]
+    assert edition.default is inspect.Parameter.empty

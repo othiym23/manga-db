@@ -286,7 +286,8 @@ There are two migrations, both through `supabase/migrations/` with pgTAP tests:
   because finished tables are no-ops.
 - **Report:**
   - A CSV per run in `data/review/` (gitignored), one row per item. Columns:
-    kind, source table and record, target, detail, candidates.
+    kind, source table and record, target, detail, candidates, and title (the
+    record's Airtable primary field, so an item can be found without its id).
   - Kinds: skipped, merged, unresolved link, kept-edited, gone-from-Airtable,
     unknown credit, duplicate pairing, superseded, edition-from-title, ISBN
     conflict, ISBN review.

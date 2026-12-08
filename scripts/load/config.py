@@ -16,6 +16,18 @@ AIRTABLE_TABLES = {
     "書籍": "tblRFkA38JTMTPbrs",
 }
 
+# Each source table's primary field (airtable_schema.json): the record's title
+# in the review CSV.
+PRIMARY_FIELD = {
+    "出版社": "会社名",
+    "stores": "name",
+    "レーベル": "spine text",
+    "著者": "名前",
+    "作品": "原題",
+    "紙単行本": "単行本のタイトル",
+    "書籍": "単行本のタイトル",
+}
+
 # Airtable Country select values -> territory enum values.
 COUNTRY_MAP = {
     "日本": "jp",
@@ -42,6 +54,9 @@ IMPRINT_EDITION = {
 ENGLISH_EDITIONS = {
     ("めぞん一刻", "Collector’s Edition"): "ワイド版",
     ("めぞん一刻", "Collector's Edition"): "ワイド版",
+    # Dark Horse's original oversized trade paperback (Airtable
+    # recga7rSL0BafEP9p): the owner's provisional call, 2026-12-07.
+    ("攻殻機動隊", "Studio Proteus"): "ワイド版",
 }
 
 # Hosts that refuse non-JP addresses; requests to them go out through a JP

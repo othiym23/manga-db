@@ -130,6 +130,27 @@ def test_label_of_skipped_publisher_is_unresolved(migrated_db):
     assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
 
 
+@pytest.mark.docker
+def test_label_of_publisher_deleted_in_postgres_is_unresolved(migrated_db):
+    # The 出版社 row was deleted in the app (nothing referenced it yet): a new
+    # label linking it is UNRESOLVED, not an FK violation that aborts the run.
+    import publishers
+
+    pub = rec("P", **{"会社名": "白泉社"})
+    lab = rec("1", **{"imprint name": "X", "出版社": [pub["id"]]})
+    with psycopg.connect(migrated_db) as conn:
+        publishers.step(conn, {"出版社": [pub]}, Report())
+        conn.commit()
+        conn.execute('DELETE FROM "出版社"')
+        conn.commit()
+    report = run(migrated_db, {"出版社": [pub], "レーベル": [lab]})
+    assert [(i.kind, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, f"出版社 {pub['id']} was not loaded")
+    ]
+    with psycopg.connect(migrated_db) as conn:
+        assert labels.publisher_ids(conn, [pub]) == {}
+
+
 def test_step_is_registered():
     import importlib.util
 

@@ -88,7 +88,8 @@ Pipeline: extract via the Airtable API, transform dicts in memory with pure
 functions, then insert in dependency order, recording Airtable record ID → new
 PK in the ledger (`ingest.load_source`; read it with `ledger.target_keys`). Run
 one step with `mise run load -- --only 出版社`. Airtable attachment URLs expire
-after about 2 hours, so download attachments in parallel within the same run.
+after about 2 hours, so attachments are downloaded within the run that fetched
+the records, one at a time.
 
 The `ingest` schema is the load ledger only (`load_target`, `load_source`):
 never put app data in it. PostgREST exposes only `public`, and no API role has

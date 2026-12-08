@@ -232,12 +232,20 @@ class Lookups:
         )
 
 
+# Decimal places kept in a 巻次 from a number field (書籍 巻数 is decimal):
+# enough for 25.25, few enough to drop float noise (1.5000001).
+_巻次_PLACES = 4
+
+
 def format_巻次(n: float | int | None) -> str:
-    """3.0 -> "3", 8.5 -> "8.5", None (a single-volume work) -> "1"."""
+    """3.0 -> "3", 8.5 -> "8.5", 1.5000001 -> "1.5", None (a single-volume
+    work) -> "1"."""
     if n is None:
         return "1"
-    value = float(n)
-    return str(int(value)) if value.is_integer() else str(value)
+    value = round(float(n), _巻次_PLACES)
+    if value.is_integer():
+        return str(int(value))
+    return f"{value:.{_巻次_PLACES}f}".rstrip("0")
 
 
 def _listed_english_edition(title: str, work_title: str) -> str | None:
@@ -493,8 +501,9 @@ def group_editions(
                     v.source_table,
                     v.record_id,
                     MANIFESTATION,
-                    f"same 作品/巻次/label as {', '.join(others)} with a "
-                    "different title; none of them loads",
+                    "same 著作, language, edition type, 巻次, 出版社 and 版表示 "
+                    f"as {', '.join(others)} with a different title; "
+                    "none of them loads",
                     " ".join(others),
                 )
             continue
@@ -647,6 +656,9 @@ class Ids:
         )
 
 
+# The constraint triggers that check a 体現形's 出版社 against its シリーズ.
+_SERIES_CHECKS = '"体現形_出版社_検査", "体現形_シリーズ_検査"'
+
 # The edition's tables from the top: what an unplaced edition does not write.
 _BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM, COVER)
 
@@ -735,7 +747,13 @@ def _report_copies(edition: Edition, report: Report) -> None:
 
 def _run_rows(placed: Sequence[_Placed], ids: Ids) -> list[Desired]:
     """edition_run rows the 作品 step does not write (ruling R10): 既刊 is
-    not managed here."""
+    not managed here.
+
+    The ledger part names the run's 表現形 and edition type,
+    "run:<表現形 id>:<edition_type>", as the 作品 step's run parts do (ruling
+    T7 I-a): the ledger never rewrites a primary key, so a record that moves to
+    another 表現形 yields a new run, and the old one is reported no longer
+    produced."""
     rows = []
     for x in placed:
         if x.run in ids.planned_runs:
@@ -746,7 +764,7 @@ def _run_rows(placed: Sequence[_Placed], ids: Ids) -> list[Desired]:
                 v.source_table,
                 v.record_id,
                 RUN,
-                f"run:{x.primary.edition_type}",
+                f"run:{x.expression}:{x.primary.edition_type}",
                 natural,
                 natural,
             )
@@ -1118,6 +1136,10 @@ def load(
         else:
             block(x.edition, _BELOW_PLACE[2:])
     manifestation_rows = _manifestation_rows(conn, with_volume, report)
+    # A record moved to another publisher's label changes its 体現形's 出版社
+    # before its シリーズ membership follows: check the pair once both are
+    # written (the triggers are DEFERRABLE).
+    conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} DEFERRED")
     keys = ledger.apply(conn, manifestation_rows, report)
     with_manifestation = []
     for x, _ in with_volume:
@@ -1166,6 +1188,7 @@ def load(
     credit_rows = _credit_rows(credits, ids, report)
     stages = [runs_wanted, volume_rows, manifestation_rows, members, items]
     ledger.apply(conn, _by_record(members), report)
+    conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} IMMEDIATE")
     ledger.apply(conn, _by_record(items), report)
     ledger.apply(conn, credit_rows, report)
     if images is None:

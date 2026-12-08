@@ -144,13 +144,25 @@ def run_load(args: argparse.Namespace) -> int:
                 status = 1
                 break
             for n in names:
-                print(f"{n}: {len(records[n])} records loaded")
+                print(f"{n}: {len(records[n])} records read")
 
-    path = rep.write_csv(REVIEW_DIR)
+    path = rep.write_csv(REVIEW_DIR, titles(records))
     for kind, count in sorted(rep.counts().items()):
         print(f"{kind.value}: {count}")
     print(f"report: {path}")
     return status or rep.exit_status(args.allow_skips)
+
+
+def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], str]:
+    """(source table, record id) -> the record's primary field, for the CSV."""
+    return {
+        (table, r["id"]): str(
+            r["fields"].get(config.PRIMARY_FIELD[table]) or ""
+        ).strip()
+        for table, rows in records.items()
+        if table in config.PRIMARY_FIELD
+        for r in rows
+    }
 
 
 def run_isbn(args: argparse.Namespace) -> int:

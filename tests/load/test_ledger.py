@@ -177,6 +177,25 @@ def test_sticky_column_never_updated(migrated_db):
     assert report.items == []
 
 
+def test_owner_edit_of_sticky_column_is_not_kept_edited(migrated_db):
+    # A sticky column is the owner's after the first write: editing it in
+    # Postgres must not freeze the rest of the row as KEPT_EDITED.
+    sticky = frozenset({"english_name"})
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisha", sticky=sticky)])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """UPDATE "出版社" SET english_name = 'SHUEISHA Inc.' """
+            "WHERE native_name = '集英社'"
+        )
+    _, report = run(
+        migrated_db, [pub(REC_A, "集英社", "Shueisha", "us", sticky=sticky)]
+    )
+    got = row(migrated_db, "集英社")
+    assert got[2] == "SHUEISHA Inc."  # the owner's edit stays
+    assert got[3] == "us"  # a non-sticky Airtable change still lands
+    assert report.items == []
+
+
 def test_two_sources_one_target(migrated_db):
     desired = [pub(REC_A, "集英社"), pub(REC_B, "集英社")]
     keys, report = run(migrated_db, desired)

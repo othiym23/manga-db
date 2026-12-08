@@ -38,7 +38,18 @@ def test_csv_lists_every_item(tmp_path):
     assert path.name.startswith("load-") and path.suffix == ".csv"
     lines = path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 3
-    assert lines[0] == "kind,source_table,source_record,target,detail,candidates"
+    assert lines[0] == "kind,source_table,source_record,target,detail,candidates,title"
     rows = list(csv.reader(lines))
     assert rows[1][0] == "skipped" and rows[1][4] == "no レーベル, really"
     assert rows[2][5] == "a|b"
+
+
+def test_csv_title_is_the_source_records(tmp_path):
+    r = Report()
+    r.add(Kind.SKIPPED, "紙単行本", "rec1")
+    r.add(Kind.GONE, "紙単行本", "rec2")  # no longer in Airtable: no title
+    r.add(Kind.ISBN_REVIEW, "", "")  # no source record
+    path = r.write_csv(tmp_path, titles={("紙単行本", "rec1"): "宝石の国１３"})
+    rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
+    assert [row[6] for row in rows[1:]] == ["宝石の国１３", "", ""]
+    assert all(len(row) == 7 for row in rows)

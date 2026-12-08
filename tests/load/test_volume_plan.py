@@ -95,6 +95,29 @@ def test_format_kanji():
     assert format_巻次(12) == "12"
 
 
+def test_format_kanji_decimal_without_float_noise():
+    # 書籍 巻数 is a decimal field (安達としまむら's omake): never "1.5000001"
+    # or "1.0".
+    assert [format_巻次(x) for x in (1.5, 1.5000001, 2.0, 0.9999999)] == [
+        "1.5",
+        "1.5",
+        "2",
+        "1",
+    ]
+    assert format_巻次(25.25) == "25.25"
+
+
+def test_book_with_decimal_volume_number():
+    w = work("W1", "安達としまむら")
+    whole, omake = (
+        book("B1", w, "安達としまむら", 1),
+        book("B2", w, "安達としまむら SS", 1.5),
+    )
+    _, report, by_id = run([w], [], [whole, omake])
+    assert (by_id[whole["id"]].巻次, by_id[omake["id"]].巻次) == ("1", "1.5")
+    assert not kinds(report, Kind.MERGED)
+
+
 def test_volume_edition_rules():
     assert volume_edition("宝石の国１３", "宝石の国", "ja", None, "紙単行本") == (
         "単行本",
@@ -230,7 +253,10 @@ def test_same_kanji_different_titles_is_merge():
     merged = kinds(report, Kind.MERGED)
     assert sorted(i.source_record for i in merged) == [a["id"], b["id"]]
     assert merged[0].candidates == b["id"]
-    assert "different title" in merged[0].detail
+    assert merged[0].detail == (
+        f"same 著作, language, edition type, 巻次, 出版社 and 版表示 as {b['id']} "
+        "with a different title; none of them loads"
+    )
     assert report.exit_status(allow_skips=False) == 1
 
 
@@ -382,6 +408,20 @@ def test_listed_english_edition():
     assert by_id[old["id"]].edition_type == "単行本"
     assert edition_of(p, ce["id"]) is not edition_of(p, old["id"])
     assert not kinds(report, Kind.ENGLISH_EDITION_UNKNOWN)
+    assert not kinds(report, Kind.MERGED)
+
+
+def test_studio_proteus_tpb_is_its_own_english_edition():
+    # Owner ruling (provisional, 2026-12-07): the Studio Proteus TPB is the
+    # oversized Dark Horse trade paperback, a ワイド版; it no longer MERGEs with
+    # the plain English volume 1.
+    w = work("W1", "攻殻機動隊", **{"licensed?": True})
+    plain = manga("M1", w, 1, "Ghost in the Shell", label=US_LABEL)
+    tpb = manga("M2", w, 1, "Ghost in the Shell [Studio Proteus TPB]", label=US_LABEL)
+    p, report, by_id = run([w], [plain, tpb])
+    assert by_id[tpb["id"]].edition_type == "ワイド版"
+    assert by_id[plain["id"]].edition_type == "単行本"
+    assert edition_of(p, tpb["id"]) is not edition_of(p, plain["id"])
     assert not kinds(report, Kind.MERGED)
 
 

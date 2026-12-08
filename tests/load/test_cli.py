@@ -196,7 +196,7 @@ class FakeConn:
         self.rollbacks += 1
 
 
-def run_with_steps(cli, monkeypatch, tmp_path, steps, only):
+def run_with_steps(cli, monkeypatch, tmp_path, steps, only, fake_fetch=True):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
@@ -204,11 +204,12 @@ def run_with_steps(cli, monkeypatch, tmp_path, steps, only):
     monkeypatch.setenv("BASE_ID", "y")
     conn = FakeConn()
     monkeypatch.setattr(cli.db, "connect", lambda dsn: conn)
-    monkeypatch.setattr(
-        source,
-        "fetch",
-        lambda api, base, tables: {t: [rec("1")] for t in tables},
-    )
+    if fake_fetch:
+        monkeypatch.setattr(
+            source,
+            "fetch",
+            lambda api, base, tables: {t: [rec("1")] for t in tables},
+        )
     monkeypatch.setattr(cli, "STEPS", steps)
     return cli.main(["load", "--no-images", "--only", *only]), conn
 
@@ -233,6 +234,37 @@ def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
     assert len(csvs) == 1
     assert csvs[0].read_text(encoding="utf-8").count("recX") == 1
     assert status == 1  # the one SKIPPED item fails the run
+
+
+def test_report_titles_come_from_the_primary_field(cli, monkeypatch, tmp_path):
+    import csv
+
+    def step(conn, all_records, report):
+        report.add(Kind.SKIPPED, "紙単行本", all_records["紙単行本"][0]["id"])
+
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {
+            t: [rec("1", **{config.PRIMARY_FIELD[t]: f" {t} title "})] for t in tables
+        },
+    )
+    run_with_steps(cli, monkeypatch, tmp_path, {"紙単行本": step}, ["紙単行本"], False)
+    (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
+    assert rows[0][-1] == "title"
+    assert rows[1][-1] == "紙単行本 title"
+
+
+def test_primary_fields_match_the_airtable_schema():
+    import json
+
+    schema = json.loads((REPO / "airtable_schema.json").read_text(encoding="utf-8"))
+    by_id = {t["id"]: t for t in schema["tables"]}
+    for name, table_id in config.AIRTABLE_TABLES.items():
+        table = by_id[table_id]
+        (primary,) = [f for f in table["fields"] if f["id"] == table["primaryFieldId"]]
+        assert config.PRIMARY_FIELD[name] == primary["name"]
 
 
 def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path):
@@ -261,8 +293,8 @@ def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
     assert conn.commits == 1
     assert status == 0
     out = capsys.readouterr().out
-    assert "紙単行本: 1 records loaded" in out
-    assert "書籍: 1 records loaded" in out
+    assert "紙単行本: 1 records read" in out
+    assert "書籍: 1 records read" in out
 
 
 @pytest.mark.parametrize("value", ["0", "-3", "x"])

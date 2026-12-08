@@ -135,7 +135,7 @@ def decide(
     volume: str,
     publisher: str,
     isbns_in_use: set[str],
-    edition: str = PLAIN,
+    edition: str,
 ) -> tuple[str | None, list[Candidate]]:
     """(isbn, review_candidates). isbn is set only when exactly one ISBN
     belongs to records matching title, 巻次 and 出版社, no other 体現形

@@ -2,6 +2,7 @@
 
 import csv
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -14,6 +15,7 @@ HEADER = [
     "target",
     "detail",
     "candidates",
+    "title",  # the source record's Airtable primary field, when there is one
 ]
 
 
@@ -69,8 +71,17 @@ class Report:
     def counts(self) -> dict[Kind, int]:
         return dict(Counter(item.kind for item in self.items))
 
-    def write_csv(self, directory: Path) -> Path:
-        """Write every item to <directory>/load-<UTC timestamp>.csv."""
+    def write_csv(
+        self,
+        directory: Path,
+        titles: Mapping[tuple[str, str], str] | None = None,
+    ) -> Path:
+        """Write every item to <directory>/load-<UTC timestamp>.csv.
+
+        titles: (source table, record id) -> the record's title, so the owner
+        can find it without looking the id up; empty for an item with no
+        source record or one no longer in Airtable."""
+        titles = titles or {}
         directory.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         path = directory / f"load-{stamp}.csv"
@@ -86,6 +97,7 @@ class Report:
                         item.target,
                         item.detail,
                         item.candidates,
+                        titles.get((item.source_table, item.source_record), ""),
                     ]
                 )
         return path
