@@ -46,7 +46,7 @@ def run_load(args: argparse.Namespace) -> int:
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
         return 2
-    tables = args.only or list(config.AIRTABLE_TABLES)
+    tables = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
     rep = report_mod.Report()
 
     api = pyairtable.Api(os.environ["AIRTABLE_PAT"])
@@ -70,7 +70,7 @@ def run_load(args: argparse.Namespace) -> int:
                 conn.commit()
 
             try:
-                db.retry_serializable(work)
+                db.retry_serializable(work, on_retry=conn.rollback)
             except psycopg.Error as err:
                 conn.rollback()
                 print(f"{name}: failed ({type(err).__name__})", file=sys.stderr)

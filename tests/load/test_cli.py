@@ -110,3 +110,19 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
             text += path.read_text(encoding="utf-8", errors="replace")
     for sentinel in ("patSENTINEL", "pwSENTINEL", "skSENTINEL"):
         assert sentinel not in text
+
+
+def test_only_keeps_load_order(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    seen = []
+
+    def fake_fetch(api, base_id, tables):
+        seen.append(list(tables))
+        return {t: [] for t in tables}
+
+    monkeypatch.setattr(source, "fetch", fake_fetch)
+    cli.main(["load", "--only", "紙単行本", "出版社"])
+    assert seen == [["出版社", "紙単行本"]]
