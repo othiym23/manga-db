@@ -494,3 +494,73 @@ def test_uploaded_file_without_row_gets_its_row(stack, loader, tmp_path):
     assert loader(records, files, tmp_path) == 0
     assert _stored(stack, "cover_image") == before
     assert [c[0] for c in _covers(stack, "作品u1")] == [path]
+
+
+def _review_rows(tmp_path) -> list[dict]:
+    import csv
+
+    path = max((tmp_path / "data" / "review").glob("load-*.csv"))
+    with path.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def test_replaced_cover_keeps_the_old_main(stack, loader, tmp_path):
+    """A replaced cover loads as a non-main row; the old one stays main and is
+    reported as no longer produced (the run does not fail)."""
+    files = {
+        "mem://old": (JPEG + b"old", "image/jpeg"),
+        "mem://new": (JPEG + b"new", "image/jpeg"),
+    }
+    assert loader(_source("p1", "mem://old"), files, tmp_path) == 0
+    ((old, _, old_main),) = _covers(stack, "作品p1")
+    assert old_main is True
+    assert loader(_source("p1", "mem://new"), files, tmp_path) == 0
+    covers = {path: main for path, _, main in _covers(stack, "作品p1")}
+    assert len(covers) == 2 and covers[old] is True
+    assert list(covers.values()).count(True) == 1
+    assert any(
+        r["kind"] == "gone" and "no longer produced" in r["detail"]
+        for r in _review_rows(tmp_path)
+    )
+    # and a third run with no change is quiet and still succeeds
+    assert loader(_source("p1", "mem://new"), files, tmp_path) == 0
+    assert len(_covers(stack, "作品p1")) == 2
+
+
+def test_removing_the_first_logo_does_not_fail_the_run(stack, loader, tmp_path):
+    files = {
+        "mem://cover-l": (JPEG + b"l", "image/jpeg"),
+        "mem://a": (PNG + b"a", "image/png"),
+        "mem://b": (PNG + b"b", "image/png"),
+    }
+    both = _source("l1", "mem://cover-l")
+    both["レーベル"][0]["fields"]["レーベルロゴ"] = [
+        _attachment("mem://a", "image/png", "a.png"),
+        _attachment("mem://b", "image/png", "b.png"),
+    ]
+    assert loader(both, files, tmp_path) == 0
+    only_b = _source("l1", "mem://cover-l")
+    only_b["レーベル"][0]["fields"]["レーベルロゴ"] = [
+        _attachment("mem://b", "image/png", "b.png")
+    ]
+    assert loader(only_b, files, tmp_path) == 0
+    orders = _count(
+        stack,
+        'SELECT array_agg(display_order ORDER BY display_order) FROM "結合商標" '
+        'WHERE "シリーズ_id" = (SELECT id FROM "シリーズ" WHERE name = \'レーベルl1\')',
+    )
+    assert orders == ([0, 1],)
+
+
+def test_storage_preflight_against_live_stack(stack, owner):
+    import storage
+
+    sk = stack["keys"]["SERVICE_ROLE_KEY"]
+    up = storage.Uploader(f"{API}/storage/v1", sk)
+    for bucket in storage.BUCKETS:
+        up.check_bucket(bucket)
+    with pytest.raises(RuntimeError, match="Bucket not found"):
+        up.check_bucket("no_such_bucket")
+    with pytest.raises(RuntimeError) as err:
+        storage.Uploader(f"{API}/storage/v1", "not-a-key").check_bucket("cover_image")
+    assert "not-a-key" not in str(err.value)

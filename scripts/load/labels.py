@@ -100,6 +100,7 @@ def publisher_ids(
 
 
 def _mark_rows(
+    conn: psycopg.Connection,
     images: storage.Images,
     records: list[dict[str, Any]],
     desired: list[Desired],
@@ -111,24 +112,43 @@ def _mark_rows(
     source of every record that has it."""
     fields = {r["id"]: r["fields"] for r in records}
     rows: list[Desired] = []
-    bucket = storage.TABLE_BUCKET[MARK]
-    taken: dict[int, dict[str, int]] = {}
+    stored: dict[str, list[storage.Stored]] = {}
+    paths: dict[int, list[str]] = {}
     for d in sorted(desired, key=lambda d: d.source_record):
         found = series.get((SOURCE, d.source_record, TARGET, ""))
         if found is None:
             continue
         series_id = found["id"]
-        for s in images.store(
-            bucket,
+        got = images.store(
+            MARK,
             series_id,
             fields[d.source_record].get("レーベルロゴ") or [],
             report,
             SOURCE,
             d.source_record,
-            MARK,
-        ):
-            seen = taken.setdefault(series_id, {})
-            order = seen.setdefault(s.path, len(seen))
+        )
+        stored[d.source_record] = got
+        for s in got:
+            if s.path not in paths.setdefault(series_id, []):
+                paths[series_id].append(s.path)
+    orders = {
+        series_id: storage.assign_orders(
+            listed,
+            dict(
+                conn.execute(
+                    'SELECT image_path, display_order FROM "結合商標" '
+                    'WHERE "シリーズ_id" = %s',
+                    (series_id,),
+                ).fetchall()
+            ),
+        )
+        for series_id, listed in paths.items()
+    }
+    for d in sorted(desired, key=lambda d: d.source_record):
+        found = series.get((SOURCE, d.source_record, TARGET, ""))
+        if found is None:
+            continue
+        for s in stored[d.source_record]:
             natural = {"image_path": s.path}
             rows.append(
                 Desired(
@@ -139,11 +159,13 @@ def _mark_rows(
                     natural,
                     natural
                     | {
-                        "シリーズ_id": series_id,
+                        "シリーズ_id": found["id"],
                         "出版社_id": None,
                         "image_mime": s.mime,
-                        "display_order": order,
+                        "display_order": orders[found["id"]][s.path],
                     },
+                    # Written at insert: never renumbered under the owner.
+                    frozenset({"display_order"}),
                 )
             )
     return rows
@@ -162,7 +184,9 @@ def load(
     desired = plan(records, ids, report)
     series = ledger.apply(conn, desired, report)
     if images is not None:
-        ledger.apply(conn, _mark_rows(images, records, desired, series, report), report)
+        ledger.apply(
+            conn, _mark_rows(conn, images, records, desired, series, report), report
+        )
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
     return {
         record: key["id"]

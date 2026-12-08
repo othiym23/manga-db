@@ -30,10 +30,15 @@ class Session:
         self.head_status = head
         self.post_reply = post or Reply(200, {"Key": "cover_image/x"})
         self.calls = []
+        self.get_reply = Reply(200, {"id": "cover_image"})
 
     def head(self, url, headers, timeout):
         self.calls.append(("HEAD", url, headers))
         return Reply(self.head_status)
+
+    def get(self, url, headers, timeout):
+        self.calls.append(("GET", url, headers))
+        return self.get_reply
 
     def post(self, url, headers, data, timeout):
         self.calls.append(("POST", url, headers, data))
@@ -126,13 +131,12 @@ def test_store_skips_unsupported_mime_and_keeps_the_rest():
     img = images({"u1": (JPEG, "image/jpeg"), "u2": (b"gif", "image/gif")}, up)
     report = Report()
     out = img.store(
-        "cover_image",
+        "書影",
         3,
         [att("u2", "image/gif", "x.gif"), att("u1")],
         report,
         "紙単行本",
         "rec1",
-        "書影",
     )
     assert [s.index for s in out] == [1]
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
@@ -143,9 +147,7 @@ def test_store_skips_unsupported_mime_and_keeps_the_rest():
 def test_store_same_bytes_is_one_object():
     up = Counting()
     img = images({"u1": (JPEG, "image/jpeg"), "u2": (JPEG, "image/jpeg")}, up)
-    out = img.store(
-        "cover_image", 3, [att("u1"), att("u2")], Report(), "紙単行本", "r", "書影"
-    )
+    out = img.store("書影", 3, [att("u1"), att("u2")], Report(), "紙単行本", "r")
     assert len(out) == 1 and len(up.uploads) == 1
 
 
@@ -153,7 +155,7 @@ def test_store_does_not_upload_what_exists():
     path = storage.object_path(3, JPEG, "image/jpeg")
     up = Counting(present=[path])
     img = images({"u1": (JPEG, "image/jpeg")}, up)
-    out = img.store("cover_image", 3, [att("u1")], Report(), "紙単行本", "r", "書影")
+    out = img.store("書影", 3, [att("u1")], Report(), "紙単行本", "r")
     assert [s.path for s in out] == [path] and up.uploads == []
 
 
@@ -168,7 +170,126 @@ def test_store_reports_a_failed_download_and_goes_on():
     up = Counting()
     report = Report()
     out = storage.Images(up, fetch=fetch).store(
-        "cover_image", 3, [att("bad"), att("ok")], report, "紙単行本", "r", "書影"
+        "書影", 3, [att("bad"), att("ok")], report, "紙単行本", "r"
     )
     assert len(out) == 1
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
+
+
+def test_svg_is_allowed_for_marks_only():
+    svg = (b"<svg/>", "image/svg+xml")
+    up = Counting()
+    mark = images({"u": svg}, up).store(
+        "結合商標", 3, [att("u", "image/svg+xml", "l.svg")], Report(), "レーベル", "r"
+    )
+    assert mark[0].path.endswith(".svg") and mark[0].mime == "image/svg+xml"
+    report = Report()
+    cover = images({"u": svg}, up).store(
+        "書影", 3, [att("u", "image/svg+xml", "l.svg")], report, "紙単行本", "r"
+    )
+    assert cover == [] and [i.kind for i in report.items] == [Kind.SKIPPED]
+
+
+def test_check_bucket_reports_status_without_the_key():
+    up = storage.Uploader("http://h", "SECRETKEY", Session())
+    up.check_bucket("cover_image")
+    assert up.session.calls[0][1] == "http://h/bucket/cover_image"
+    session = Session()
+    session.get_reply = Reply(400, {"statusCode": "404", "error": "Bucket not found"})
+    with pytest.raises(RuntimeError) as err:
+        storage.Uploader("http://h", "SECRETKEY", session).check_bucket("x")
+    assert "400" in str(err.value) and "Bucket not found" in str(err.value)
+    assert "SECRETKEY" not in str(err.value)
+
+
+def test_store_skip_detail_carries_storage_error_but_not_urls():
+    import requests
+
+    class Failing(Counting):
+        def exists(self, bucket, path):
+            raise RuntimeError("Storage upload to cover_image failed: HTTP 413")
+
+    report = Report()
+    images({"u": (JPEG, "image/jpeg")}, Failing()).store(
+        "書影", 3, [att("u")], report, "紙単行本", "r"
+    )
+    assert "HTTP 413" in report.items[0].detail
+
+    def fetch(url):
+        raise requests.ConnectionError("https://dl.airtable.com/signed-SECRET")
+
+    report = Report()
+    storage.Images(Counting(), fetch=fetch).store(
+        "書影", 3, [att("u")], report, "紙単行本", "r"
+    )
+    assert "SECRET" not in report.items[0].detail
+    assert "ConnectionError" in report.items[0].detail
+
+
+class FakeResponse:
+    def __init__(self, status, content=b"", mime="image/jpeg"):
+        self.status_code = status
+        self.content = content
+        self.headers = {"Content-Type": mime}
+
+    def raise_for_status(self):
+        import requests
+
+        if self.status_code >= 400:
+            raise requests.HTTPError(response=self)
+
+
+def _get(monkeypatch, replies):
+    calls = []
+
+    def get(url, timeout):
+        calls.append(url)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(storage.requests, "get", get)
+    return calls
+
+
+def test_download_retries_connection_errors_and_5xx(monkeypatch):
+    import requests
+
+    calls = _get(
+        monkeypatch,
+        [requests.ConnectionError("x"), FakeResponse(503), FakeResponse(200, JPEG)],
+    )
+    slept = []
+    assert storage.download("u", sleep=slept.append) == (JPEG, "image/jpeg")
+    assert len(calls) == 3 and slept == [1.0, 2.0]
+
+
+def test_download_gives_up_after_three_attempts(monkeypatch):
+    import requests
+
+    calls = _get(monkeypatch, [FakeResponse(500)] * 3)
+    with pytest.raises(requests.HTTPError):
+        storage.download("u", sleep=lambda s: None)
+    assert len(calls) == 3
+
+
+def test_download_does_not_retry_4xx(monkeypatch):
+    import requests
+
+    calls = _get(monkeypatch, [FakeResponse(404)])
+    with pytest.raises(requests.HTTPError):
+        storage.download("u", sleep=lambda s: None)
+    assert len(calls) == 1
+
+
+def test_main_cover_goes_to_the_candidate_unless_another_is_main():
+    assert storage.main_cover("1/a.jpg", other_main=False) == "1/a.jpg"
+    assert storage.main_cover("1/a.jpg", other_main=True) is None
+    assert storage.main_cover(None, other_main=False) is None
+
+
+def test_assign_orders_keeps_stored_and_appends_new():
+    assert storage.assign_orders(["a", "b"], {}) == {"a": 0, "b": 1}
+    # the first logo was removed from Airtable: b keeps 1, new c follows
+    assert storage.assign_orders(["b", "c"], {"a": 0, "b": 1}) == {"b": 1, "c": 2}

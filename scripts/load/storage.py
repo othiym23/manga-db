@@ -18,6 +18,10 @@ bucket:
 - POST  the same path again, x-upsert false:    HTTP 400, JSON
   {"statusCode": "409", "error": "Duplicate",
   "message": "The resource already exists", "code": "KeyAlreadyExists"}.
+- GET   bucket/<bucket> (preflight), service key: 200 {"id": "cover_image",
+  "name": ..., "public": false, ...}. A missing bucket: HTTP 400, JSON
+  statusCode "404" (code NoSuchBucket). A rejected key: HTTP 400, JSON
+  statusCode "403" (code AccessDenied, "Invalid Compact JWS").
 - POST  to a missing bucket:                    HTTP 400, JSON statusCode "404",
   code NoSuchBucket.
 
@@ -27,6 +31,7 @@ success.
 
 import hashlib
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,11 +43,16 @@ from report import Kind, Report
 
 # scripts/deploy holds the bucket names; the loaders run as `python scripts/load`.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "deploy"))
+from storage_buckets import BUCKETS as BUCKETS  # noqa: E402
 from storage_buckets import TABLE_BUCKET as TABLE_BUCKET  # noqa: E402
 
-# Allowed MIME types of 書影; 結合商標 also allows image/svg+xml, which Airtable
-# attachments are not expected to be (the loader follows the narrower list).
-EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+# Allowed MIME types per target table, as each table's CHECK allows.
+RASTER = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+ALLOWED: dict[str, dict[str, str]] = {
+    "書影": RASTER,
+    "結合商標": RASTER | {"image/svg+xml": "svg"},
+}
+EXTENSIONS = RASTER | {"image/svg+xml": "svg"}
 
 TIMEOUT = 60
 
@@ -52,9 +62,32 @@ def object_path(row_id: int, data: bytes, mime: str) -> str:
     return f"{row_id}/{hashlib.sha256(data).hexdigest()}.{EXTENSIONS[mime]}"
 
 
-def download(url: str) -> tuple[bytes, str]:
-    """The bytes at url and the MIME type the server states for them."""
-    response = requests.get(url, timeout=TIMEOUT)
+ATTEMPTS = 3
+BACKOFF = 1.0  # seconds; doubled after each failed attempt
+
+
+def download(
+    url: str,
+    attempts: int = ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[bytes, str]:
+    """The bytes at url and the MIME type the server states for them.
+
+    Connection errors, timeouts and 5xx are retried (up to `attempts` tries,
+    sleeping BACKOFF, 2 x BACKOFF, ...); a 4xx is not."""
+    for attempt in range(1, attempts + 1):
+        try:
+            response = requests.get(url, timeout=TIMEOUT)
+            if response.status_code >= 500:
+                response.raise_for_status()
+            break
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as err:
+            retryable = not isinstance(err, requests.HTTPError) or (
+                err.response is not None and err.response.status_code >= 500
+            )
+            if not retryable or attempt == attempts:
+                raise
+            sleep(BACKOFF * 2 ** (attempt - 1))
     response.raise_for_status()
     mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
     return response.content, mime
@@ -88,6 +121,20 @@ class Uploader:
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._key}", "apikey": self._key}
+
+    def check_bucket(self, bucket: str) -> None:
+        """Raise RuntimeError (no key in it) unless the key can read the bucket."""
+        response = self.session.get(
+            f"{self.base_url}/bucket/{bucket}", headers=self._headers(), timeout=TIMEOUT
+        )
+        if response.status_code == 200:
+            return
+        try:
+            body = response.json()
+            why = f" ({body.get('error')})" if isinstance(body, dict) else ""
+        except ValueError:
+            why = ""
+        raise RuntimeError(f"Storage bucket {bucket}: HTTP {response.status_code}{why}")
 
     def exists(self, bucket: str, path: str) -> bool:
         response = self.session.head(
@@ -134,24 +181,26 @@ class Images:
 
     def store(
         self,
-        bucket: str,
+        table: str,
         row_id: int,
         attachments: list[dict[str, Any]],
         report: Report,
         source_table: str,
         record: str,
-        target: str,
     ) -> list[Stored]:
         """Download, address and upload each attachment of one record, in
         Airtable's order. An attachment of another MIME type, or one that
         cannot be fetched or uploaded, is SKIPPED; the others still load.
         Two attachments with the same bytes give one entry (the first)."""
         out: list[Stored] = []
+        bucket = TABLE_BUCKET[table]
+        allowed = ALLOWED[table]
+        target = table
         seen: set[str] = set()
         for index, attachment in enumerate(attachments):
             name = attachment.get("filename", f"attachment {index}")
             stated = (attachment.get("type") or "").lower()
-            if stated and stated not in EXTENSIONS:
+            if stated and stated not in allowed:
                 report.add(
                     Kind.SKIPPED, source_table, record, target, f"{name}: MIME {stated}"
                 )
@@ -159,7 +208,7 @@ class Images:
             try:
                 data, served = (self.fetch or download)(attachment["url"])
                 mime = stated or served
-                if mime not in EXTENSIONS:
+                if mime not in allowed:
                     report.add(
                         Kind.SKIPPED,
                         source_table,
@@ -172,13 +221,10 @@ class Images:
                 if path not in seen and not self.uploader.exists(bucket, path):
                     self.uploader.upload(bucket, path, data, mime)
             except (requests.RequestException, RuntimeError, KeyError) as err:
-                report.add(
-                    Kind.SKIPPED,
-                    source_table,
-                    record,
-                    target,
-                    f"{name}: {type(err).__name__}",
-                )
+                # A RuntimeError's text is ours and holds no key; a requests
+                # error's text holds the signed Airtable URL: type name only.
+                why = str(err) if isinstance(err, RuntimeError) else type(err).__name__
+                report.add(Kind.SKIPPED, source_table, record, target, f"{name}: {why}")
                 continue
             if path not in seen:
                 seen.add(path)
@@ -189,3 +235,19 @@ class Images:
 def sha(path: str) -> str:
     """The sha256 part of an object path, the ledger part of its row."""
     return path.rsplit("/", 1)[1].split(".")[0]
+
+
+def main_cover(candidate: str | None, other_main: bool) -> str | None:
+    """The path to insert as main cover, or None. A 体現形 that has a main row
+    other than the candidate keeps it; the owner switches it in the app."""
+    return None if other_main else candidate
+
+
+def assign_orders(paths: list[str], existing: dict[str, int]) -> dict[str, int]:
+    """display_order per path: a mark already stored keeps its order, a new
+    one gets the series' current max + 1 (0 if it has none), in list order."""
+    orders = dict(existing)
+    for path in paths:
+        if path not in orders:
+            orders[path] = max(orders.values(), default=-1) + 1
+    return {p: orders[p] for p in paths}

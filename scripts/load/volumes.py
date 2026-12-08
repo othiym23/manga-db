@@ -870,6 +870,7 @@ _ATTACHMENT_FIELD = {MANGA: "書影", BOOK: "cover"}
 
 
 def _cover_rows(
+    conn: psycopg.Connection,
     images: storage.Images,
     placed: Sequence[tuple[_Placed, int]],
     attachments: Mapping[tuple[str, str], list[dict[str, Any]]],
@@ -878,24 +879,29 @@ def _cover_rows(
     """書影 rows: every copy's distinct attachments, uploaded as they are
     read (Airtable's URLs expire). Same bytes are one path and one row, with
     every copy that has them as a source. Only the edition primary's first
-    attachment is the main cover (at most one per 体現形)."""
+    attachment is the main cover when the 体現形 has no other main; is_main is
+    written at insert only."""
     rows: list[Desired] = []
-    bucket = storage.TABLE_BUCKET[COVER]
     for x, manifestation_id in placed:
         stored = {
             v.record_id: images.store(
-                bucket,
+                COVER,
                 manifestation_id,
                 attachments.get((v.source_table, v.record_id), []),
                 report,
                 v.source_table,
                 v.record_id,
-                COVER,
             )
             for v in x.edition.volumes
         }
         first = stored[x.primary.record_id]
-        main = first[0].path if first else None
+        candidate = first[0].path if first else None
+        other_main = conn.execute(
+            'SELECT EXISTS (SELECT 1 FROM "書影" WHERE "体現形_id" = %s '
+            "AND is_main AND image_path IS DISTINCT FROM %s)",
+            (manifestation_id, candidate),
+        ).fetchone()[0]
+        main = storage.main_cover(candidate, other_main)
         for v in x.edition.volumes:
             for s in stored[v.record_id]:
                 natural = {"image_path": s.path}
@@ -912,6 +918,9 @@ def _cover_rows(
                             "image_mime": s.mime,
                             "is_main": s.path == main,
                         },
+                        # Never demoted or promoted: the owner picks the main
+                        # cover (a second main would break 書影_one_main_idx).
+                        frozenset({"is_main"}),
                     )
                 )
     return _by_record(rows)
@@ -1163,7 +1172,9 @@ def load(
         for e in editions:
             block(e, [COVER])
     else:
-        cover_rows = _cover_rows(images, with_manifestation, attachments or {}, report)
+        cover_rows = _cover_rows(
+            conn, images, with_manifestation, attachments or {}, report
+        )
         ledger.apply(conn, cover_rows, report)
         stages.append(cover_rows)
     wanted = {

@@ -19,6 +19,7 @@ from typing import Any
 import dotenv
 import psycopg
 import pyairtable
+import requests
 
 import config
 import db
@@ -83,7 +84,18 @@ def run_load(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        images = storage.Images(storage.Uploader(url, key))
+        uploader = storage.Uploader(url, key)
+        try:
+            for bucket in storage.BUCKETS:
+                uploader.check_bucket(bucket)
+        except RuntimeError as err:
+            print(f"Storage check failed: {err}", file=sys.stderr)
+            return 2
+        except requests.RequestException as err:
+            # The error text can name the URL; the type is enough.
+            print(f"Storage unreachable: {type(err).__name__}", file=sys.stderr)
+            return 2
+        images = storage.Images(uploader)
     steps = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
     rep = report_mod.Report()
 

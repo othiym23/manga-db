@@ -7,6 +7,7 @@ import pytest
 
 import config
 import source
+import storage
 from conftest import REPO, rec
 from report import Kind
 
@@ -92,6 +93,7 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("BASE_ID", "appSENTINEL")
     monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
+    monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
     monkeypatch.setenv(
         "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
     )
@@ -127,6 +129,24 @@ def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
     monkeypatch.setattr(source, "fetch", no_fetch)
     assert cli.main(["load"]) == 2
     assert "STORAGE_URL" in capsys.readouterr().err
+
+
+def test_failed_storage_check_exits_2_before_fetching(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
+
+    def refuse(self, bucket):
+        raise RuntimeError(f"Storage bucket {bucket}: HTTP 400 (Unauthorized)")
+
+    monkeypatch.setattr(storage.Uploader, "check_bucket", refuse)
+    monkeypatch.setattr(
+        source, "fetch", lambda *a, **k: pytest.fail("fetched before the check")
+    )
+    assert cli.main(["load"]) == 2
+    err = capsys.readouterr().err
+    assert "HTTP 400" in err and "skSENTINEL" not in err
 
 
 def test_no_images_needs_no_storage_env(cli, monkeypatch, capsys):
