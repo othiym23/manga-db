@@ -333,3 +333,40 @@ def test_json_normalizes_like_postgres(migrated_db, value, expected):
         with psycopg.connect(migrated_db) as conn:
             pg = conn.execute("SELECT to_jsonb(%s)", (value,)).fetchone()[0]
         assert ledger.to_json(value) == pg
+
+
+def _run_desired(dsn, edition_type, expression):
+    natural = {"表現形_id": expression, "edition_type": edition_type}
+    d = Desired("作品", REC_A, "edition_run", "ja", natural, natural | {"既刊": 3})
+    return run(dsn, [d])
+
+
+def test_primary_key_change_rekeys_the_ledger(migrated_db):
+    # edition_run's natural key is its primary key: an update that changes it
+    # must move the ledger to the new key, or the next run sees a deleted row.
+    with psycopg.connect(migrated_db) as conn:
+        (work,) = conn.execute(
+            'INSERT INTO "著作" (title, "典拠形アクセス・ポイント") '
+            "VALUES ('X', 'X') RETURNING id"
+        ).fetchone()
+        a, b = (
+            conn.execute(
+                'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+                "VALUES (%s, %s, %s) RETURNING id",
+                (work, lang, f"X. {lang}"),
+            ).fetchone()[0]
+            for lang in ("ja", "en")
+        )
+        conn.commit()
+    _run_desired(migrated_db, "単行本", a)
+    keys, report = _run_desired(migrated_db, "新装版", b)
+    assert report.items == []
+    new = {"表現形_id": b, "edition_type": "新装版"}
+    assert keys == {("作品", REC_A, "edition_run", "ja"): new}
+    with psycopg.connect(migrated_db) as conn:
+        assert target_keys(conn, "作品", "edition_run", "ja") == {REC_A: new}
+        assert conn.execute(
+            "SELECT count(*) FROM ingest.load_target WHERE target_table = 'edition_run'"
+        ).fetchone() == (1,)
+    _, report = _run_desired(migrated_db, "新装版", b)
+    assert report.items == []

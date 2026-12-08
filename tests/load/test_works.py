@@ -187,6 +187,17 @@ def test_first_creator_is_lowest_volume_then_record_id():
     assert p.著作[0].values[AP] == "佐藤花子. A"
 
 
+def test_first_creator_skips_volumes_without_creators():
+    w = work("1", "A")
+    vols = [
+        manga("V1", w["id"], 1, creators=()),
+        manga("V3", w["id"], 3, creators=(YAMADA,)),
+        manga("V2", w["id"], 2, creators=(SATO,)),
+    ]
+    p, _ = plan([w], vols)
+    assert p.著作[0].values[AP] == "佐藤花子. A"
+
+
 def test_unloaded_first_creator_is_unresolved():
     w = work("1", "A")
     p, report = plan([w], [manga("V1", w["id"], 1, creators=("recUNKNOWN0000000",))])
@@ -376,6 +387,24 @@ def test_novelization_is_own_work():
     assert report.items == []
 
 
+def test_novelization_on_english_label_gets_english_expression():
+    w = work("1", "X")
+    books = [
+        book("B1", w["id"], "小説 X １", 1),
+        book("B2", w["id"], "Novel X 1", 1, label=US_LABEL),
+        book("B3", w["id"], "小説 X ２", 2),
+    ]
+    p, _ = plan([w], [manga("V1", w["id"], 1)], books)
+    novel_ja, novel_en = f"novel:{w['id']}:小説 X", f"novel:{w['id']}:Novel X"
+    got = {(e.work, e.language): (e.part, e.title) for e in p.expressions}
+    assert got[(novel_ja, "ja")] == ("novel:小説 X", "小説 X")
+    assert (novel_ja, "en") not in got
+    assert got[(novel_en, "ja")] == ("novel:Novel X", "Novel X")
+    assert got[(novel_en, "en")] == ("novel-en:Novel X", None)
+    runs = {(r.work, r.language): (r.part, r.edition_type) for r in p.runs}
+    assert runs[(novel_en, "en")] == ("novel-en:Novel X", "単行本")
+
+
 def test_light_novel_only_work_uses_books():
     w = work("1", "L", 日本版既刊=3)
     p, _ = plan([w], [], [book("B1", w["id"], "L １", 1)])
@@ -420,14 +449,18 @@ def person(suffix, name):
 
 
 def all_records(work_records, manga_records=(), book_records=(), people_records=()):
-    pub = rec("PJ", 会社名="集英社", Country="日本")
-    label = rec(
-        "LJ", **{"imprint name": "マーガレットコミックス", "出版社": [pub["id"]]}
-    )
+    jp = rec("PJ", 会社名="集英社", Country="日本")
+    us = rec("PU", 会社名="Viz", Country="USA")
+    labels = [
+        rec("LJ", **{"imprint name": "マーガレットコミックス", "出版社": [jp["id"]]}),
+        rec("LU", **{"imprint name": "Viz Signature", "出版社": [us["id"]]}),
+        rec("LB", **{"imprint name": "Sneaker Bunko", "出版社": [jp["id"]]}),
+    ]
+    assert [lab["id"] for lab in labels] == [JP_LABEL, US_LABEL, BUNKO_LABEL]
     return {
-        "出版社": [pub],
+        "出版社": [jp, us],
         "stores": [],
-        "レーベル": [label],
+        "レーベル": labels,
         "著者": list(people_records),
         "作品": list(work_records),
         "紙単行本": list(manga_records),
@@ -455,6 +488,8 @@ SAMPLE_PEOPLE = [person("P1", "山田太郎")]
 
 
 def sample():
+    """An original with English, a novelization, a joining edition with English
+    volumes, and an edition without an original."""
     original = work(
         "1",
         "X",
@@ -466,29 +501,40 @@ def sample():
             "JP series page": "https://www.s-manga.net/x",
         },
     )
-    edition = work("2", "X（新装版）", 日本版既刊=5)
+    edition = work("2", "X（新装版）", 日本版既刊=5, 英語版既刊=2)
     other = work("3", "Y（小学館完全版）")
-    return [original, edition, other], [manga("V1", original["id"], 1)]
+    vols = [
+        manga("V1", original["id"], 1),
+        manga("V2", edition["id"], 1, label=US_LABEL),
+    ]
+    books = [book("B1", original["id"], "小説 X １", 1)]
+    people_records = [*SAMPLE_PEOPLE, person("P2", "佐藤花子")]
+    return [original, edition, other], vols, books, people_records
 
 
 @pytest.mark.docker
 def test_load_writes_works(migrated_db):
-    work_records, vols = sample()
-    report = run(
-        migrated_db, all_records(work_records, vols, people_records=SAMPLE_PEOPLE)
-    )
+    work_records, vols, books, people_records = sample()
+    report = run(migrated_db, all_records(work_records, vols, books, people_records))
     assert sorted(i.kind for i in report.items) == [Kind.EDITION_FROM_TITLE] * 2
-    assert rows(
-        migrated_db, f'SELECT title, "連載状況"::text, "{AP}" FROM "著作" ORDER BY id'
-    ) == [("X", "連載中", "山田太郎. X"), ("Y", "連載中", "Y")]
-    assert rows(
-        migrated_db,
-        f'SELECT w.title, e.language::text, e.is_original, e.title, e."{AP}" '
-        'FROM "表現形" e JOIN "著作" w ON w.id = e."著作_id" ORDER BY e.id',
+    assert sorted(
+        rows(migrated_db, f'SELECT title, "連載状況"::text, "{AP}" FROM "著作"')
     ) == [
-        ("X", "ja", True, "X", "山田太郎. X. 日本語"),
+        ("X", "連載中", "山田太郎. X"),
+        ("Y", "連載中", "Y"),
+        ("小説 X", "連載中", "佐藤花子. 小説 X"),
+    ]
+    assert sorted(
+        rows(
+            migrated_db,
+            f'SELECT w.title, e.language::text, e.is_original, e.title, e."{AP}" '
+            'FROM "表現形" e JOIN "著作" w ON w.id = e."著作_id"',
+        )
+    ) == [
         ("X", "en", False, "X!", "山田太郎. X. 英語"),
+        ("X", "ja", True, "X", "山田太郎. X. 日本語"),
         ("Y", "ja", True, "Y", "Y. 日本語"),
+        ("小説 X", "ja", True, "小説 X", "佐藤花子. 小説 X. 日本語"),
     ]
     assert rows(
         migrated_db,
@@ -497,9 +543,11 @@ def test_load_writes_works(migrated_db):
         'JOIN "著作" w ON w.id = e."著作_id" ORDER BY 1, 2, 3',
     ) == [
         ("X", "en", "単行本", 4),
+        ("X", "en", "新装版", 2),
         ("X", "ja", "単行本", 10),
         ("X", "ja", "新装版", 5),
         ("Y", "ja", "完全版", None),
+        ("小説 X", "ja", "文庫版", None),
     ]
     assert rows(
         migrated_db,
@@ -511,8 +559,8 @@ def test_load_writes_works(migrated_db):
 
 @pytest.mark.docker
 def test_rerun_unchanged_is_noop(migrated_db):
-    work_records, vols = sample()
-    records = all_records(work_records, vols, people_records=SAMPLE_PEOPLE)
+    work_records, vols, books, people_records = sample()
+    records = all_records(work_records, vols, books, people_records)
     run(migrated_db, records)
     before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
     report = run(migrated_db, records)
@@ -521,16 +569,16 @@ def test_rerun_unchanged_is_noop(migrated_db):
     assert rows(migrated_db, "SELECT count(*) FROM discovery_source") == [(1,)]
 
 
+AP_QUERY = f'SELECT "{AP}" FROM "著作" UNION ALL SELECT "{AP}" FROM "表現形" ORDER BY 1'
+
+
 @pytest.mark.docker
 def test_access_points_stable_across_reruns(migrated_db):
     # Access points are stable across re-runs (著作 and 表現形)
     a, b = work("A", "同じ"), work("B", "同じ")
     records = all_records([a, b])
     run(migrated_db, records)
-    query = (
-        f'SELECT "{AP}" FROM "著作" UNION ALL SELECT "{AP}" FROM "表現形" ORDER BY 1'
-    )
-    first = rows(migrated_db, query)
+    first = rows(migrated_db, AP_QUERY)
     assert first == [
         ("同じ",),
         ("同じ (2)",),
@@ -545,7 +593,20 @@ def test_access_points_stable_across_reruns(migrated_db):
     )
     report = run(migrated_db, records)
     assert report.items == []
-    assert rows(migrated_db, query) == first
+    assert rows(migrated_db, AP_QUERY) == first
+
+
+@pytest.mark.docker
+def test_sample_access_points_stable_across_reruns(migrated_db):
+    work_records, vols, books, people_records = sample()
+    run(migrated_db, all_records(work_records, vols, books, people_records))
+    first = rows(migrated_db, AP_QUERY)
+    assert len(first) == 7  # 3 著作, 4 表現形
+    reversed_records = all_records(
+        work_records[::-1], vols[::-1], books, people_records[::-1]
+    )
+    run(migrated_db, reversed_records)
+    assert rows(migrated_db, AP_QUERY) == first
 
 
 @pytest.mark.docker
@@ -566,30 +627,67 @@ def test_gone_work_is_reported(migrated_db):
 
 @pytest.mark.docker
 def test_expression_keys(migrated_db):
-    original = work("1", "X", **{"licensed?": True})
-    edition = work("2", "X（新装版）")
-    vols = [manga("V1", original["id"], 1)]
-    books = [book("B1", original["id"], "小説 X １", 1)]
-    records = all_records(
-        [original, edition], vols, books, people_records=SAMPLE_PEOPLE
-    )
-    records["著者"].append(person("P2", "佐藤花子"))
+    work_records, vols, books, people_records = sample()
+    original, edition, _ = work_records
+    records = all_records(work_records, vols, books, people_records)
     run(migrated_db, records)
     with psycopg.connect(migrated_db) as conn:
-        keys = works.expression_keys(conn)
-    ids = dict(
-        rows(
-            migrated_db,
-            'SELECT e."典拠形アクセス・ポイント", e.id FROM "表現形" e',
-        )
-    )
+        keys = works.expression_keys(conn, works.current_plan(conn, records))
+    ids = dict(rows(migrated_db, f'SELECT "{AP}", id FROM "表現形"'))
     novel = f"novel:{original['id']}:小説 X"
+    y = work_records[2]["id"]
     assert keys == {
         (original["id"], "ja"): {"id": ids["山田太郎. X. 日本語"]},
         (original["id"], "en"): {"id": ids["山田太郎. X. 英語"]},
         (edition["id"], "ja"): {"id": ids["山田太郎. X. 日本語"]},
+        (edition["id"], "en"): {"id": ids["山田太郎. X. 英語"]},
         (novel, "ja"): {"id": ids["佐藤花子. 小説 X. 日本語"]},
+        (y, "ja"): {"id": ids["Y. 日本語"]},
     }
+
+
+@pytest.mark.docker
+def test_edition_joins_an_original_added_later(migrated_db):
+    edition = work("2", "X（完全版）", 日本版既刊=5)
+    run(migrated_db, all_records([edition]))
+    original = work("1", "X", 日本版既刊=10)
+    records = all_records([original, edition])
+    report = run(migrated_db, records)
+    assert sorted((i.kind, i.source_record, i.detail) for i in report.items) == sorted(
+        [
+            (
+                Kind.EDITION_FROM_TITLE,
+                edition["id"],
+                f"edition 完全版; joins 作品 {original['id']}",
+            ),
+            (
+                Kind.GONE,
+                edition["id"],
+                "no longer produced: 表現形 part ja; kept in Postgres",
+            ),
+            (Kind.GONE, edition["id"], "no longer produced: 著作; kept in Postgres"),
+        ]
+    )
+    with psycopg.connect(migrated_db) as conn:
+        keys = works.expression_keys(conn, works.current_plan(conn, records))
+    ids = dict(rows(migrated_db, f'SELECT "{AP}", id FROM "表現形"'))
+    assert keys[(edition["id"], "ja")] == {"id": ids["X (2). 日本語"]}
+    assert keys[(original["id"], "ja")] == {"id": ids["X (2). 日本語"]}
+    # the edition's run moved onto the original's 表現形
+    assert rows(
+        migrated_db,
+        'SELECT e."典拠形アクセス・ポイント", r.edition_type::text, r."既刊" '
+        'FROM edition_run r JOIN "表現形" e ON e.id = r."表現形_id" ORDER BY 1, 2',
+    ) == [("X (2). 日本語", "単行本", 10), ("X (2). 日本語", "完全版", 5)]
+    # a third run changes nothing and still lists the stale rows
+    before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
+    report = run(migrated_db, records)
+    assert sorted(i.kind for i in report.items) == [
+        Kind.EDITION_FROM_TITLE,
+        Kind.GONE,
+        Kind.GONE,
+    ]
+    assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
 
 
 def test_step_is_registered():

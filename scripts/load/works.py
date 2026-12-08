@@ -19,8 +19,10 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   some volumes use are Task 10's.
 - A 書籍 whose 作品 also has 紙単行本 is a novelization (ruling R7): one 著作
   per distinct novel_title of those 書籍, keyed "novel:<作品 id>:<novel title>",
-  with a Japanese 表現形 and one run (no 既刊). Its ledger part, for 著作, 表現形
-  and edition_run alike, is "novel:<novel title>".
+  with a Japanese 表現形 and one run (no 既刊), plus an English 表現形 and run
+  when any of those 書籍 is on an `en` label. Its ledger part, for 著作 and the
+  ja 表現形 and run, is "novel:<novel title>"; "novel-en:<novel title>" for the
+  English ones.
 - `JP series page` becomes one `publisher_series_page` discovery source on the
   Japanese 表現形; needs_jp_egress when the host is (a subdomain of) one in
   config.JP_EGRESS_HOSTS. `enabled` is left to its default and not managed.
@@ -29,12 +31,16 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   `. 英語`. Collisions get " (2)", " (3)", … in record-id order; a row already
   loaded keeps its access point (people.py's existing/taken split). The first
   creator is the first linked 著者 (紙単行本) or 作家 (書籍) of the volume with
-  the lowest 巻次 / 巻数 (none counts as 1), ties broken by record id. A first
+  the lowest 巻次 / 巻数 (none counts as 1) that has any creator, ties broken
+  by record id; volumes without creators are passed over. A first
   creator whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a
   wrong access point is never made sticky.
 
 Ledger parts: 著作 "" (or "novel:<title>"); 表現形 and edition_run the language,
-"ja" or "en" (or "novel:<title>"); discovery_source "".
+"ja" or "en" (or "novel:<title>" / "novel-en:<title>"); discovery_source "".
+Ledger rows of a present 作品 that the current plan no longer produces (an
+edition that now joins its original, a renamed novel, a dropped English
+表現形) are reported as GONE and kept.
 
 For the volume steps (Tasks 9 and 10):
 
@@ -42,11 +48,13 @@ For the volume steps (Tasks 9 and 10):
 - novel_title(title) -> str, the novel 著作's title and key part
 - WorkPlan.work_key: 作品 id (or novel key) -> the work key its volumes load
   under; a joining edition maps to its original's 作品 id
-- expression_keys(conn) -> {(work key, language): 表現形 primary key}, read from
-  the ledger. A joining edition's own 作品 id is included (through its
-  edition_run), so volumes can look up (their 作品 id, language) directly.
+- current_plan(conn, all_records) -> WorkPlan, the plan load() follows
+- expression_keys(conn, plan) -> {(work key, language): 表現形 primary key} for
+  every key in plan.work_key, so a joining edition's own 作品 id resolves to
+  its original's 表現形.
 """
 
+import json
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -72,6 +80,7 @@ DISCOVERY = "discovery_source"
 AP = "典拠形アクセス・ポイント"
 LANGUAGE_NAMES = {"ja": "日本語", "en": "英語"}
 NOVEL = "novel:"
+NOVEL_EN = "novel-en:"
 
 _EDITION = re.compile(
     r"^(?P<title>.*?)\s*[（(][^（）()]*?"
@@ -280,9 +289,10 @@ def plan(
                     )
         return config.DEFAULT_EDITION
 
-    def creator_of(volume: dict[str, Any] | None, link: str) -> str | None:
-        linked = [] if volume is None else volume["fields"].get(link, [])
-        return linked[0] if linked else None
+    def first_creator(vols: list[dict[str, Any]], link: str, number: str) -> str | None:
+        credited = [v for v in vols if v["fields"].get(link)]
+        first = _first(credited, number)
+        return None if first is None else first["fields"][link][0]
 
     def resolvable(record: str, part: str, creator: str | None) -> bool:
         if creator is None or creator in creator_aps or (record, part) in existing:
@@ -320,8 +330,9 @@ def plan(
         vols = volumes.get(record_id, WorkVolumes([], []))
         main = vols.manga or vols.books
         link = "著者" if vols.manga else "作家"
-        first = _first(main, "巻次" if vols.manga else "巻数")
-        creator = creator_of(first, link)
+        number = "巻次" if vols.manga else "巻数"
+        first = _first(main, number)
+        creator = first_creator(main, link, number)
         if not resolvable(record_id, "", creator):
             continue
         english = is_english(fields, main)
@@ -378,16 +389,26 @@ def plan(
                 part = NOVEL + name
                 key = work_key(record_id, part)
                 first_book = _first(groups[name], "巻数")
-                creator = creator_of(first_book, "作家")
+                creator = first_creator(groups[name], "作家", "巻数")
                 if not resolvable(record_id, part, creator):
                     continue
+                english = is_english({}, groups[name])
                 planned[key] = _Work(
-                    record_id, part, name, {"title": name}, creator, {"ja"}, None
+                    record_id,
+                    part,
+                    name,
+                    {"title": name},
+                    creator,
+                    {"ja", "en"} if english else {"ja"},
+                    None,
                 )
                 result.work_key[key] = key
-                run_specs.append(
-                    Run(key, "ja", imprint_edition(first_book), None, record_id, part)
-                )
+                book_edition = imprint_edition(first_book)
+                run_specs.append(Run(key, "ja", book_edition, None, record_id, part))
+                if english:
+                    run_specs.append(
+                        Run(key, "en", book_edition, None, record_id, NOVEL_EN + name)
+                    )
 
     for record, original, edition in joins:
         record_id, fields = record["id"], record["fields"]
@@ -459,7 +480,7 @@ def plan(
                     key,
                     language,
                     w.record,
-                    w.part or language,
+                    _expression_part(w.part, language),
                     w.title if language == "ja" else w.en_title,
                 )
             )
@@ -468,8 +489,16 @@ def plan(
     return result
 
 
+def _expression_part(work_part: str, language: str) -> str:
+    """Ledger part of a 表現形 (and its 作品-level run): the language for a
+    作品's own 著作; "novel:<title>" (ja) or "novel-en:<title>" for a novel."""
+    if work_part == "":
+        return language
+    return work_part if language == "ja" else NOVEL_EN + work_part[len(NOVEL) :]
+
+
 def _expression_ref(expression: Expression) -> tuple[str, str]:
-    return (expression.work, expression.language)
+    return (expression.source_record, expression.part)
 
 
 def expression_rows(
@@ -482,7 +511,7 @@ def expression_rows(
     """表現形 rows for the planned expressions whose 著作 exists.
 
     work_ids / work_aps: work key -> 著作.id / its access point in the database.
-    existing: (work key, language) -> the access point its 表現形 already has.
+    existing: (作品 id, part) -> the access point its 表現形 already has.
     """
     expressions = [e for e in p.expressions if e.work in work_ids]
 
@@ -578,27 +607,27 @@ def _ledger(conn: psycopg.Connection, target_table: str) -> dict[tuple[str, str]
     return {(record, part): key for record, part, key in rows}
 
 
-def _expression_key(record: str, part: str) -> tuple[str, str]:
-    """(work key, language) of a 表現形 or edition_run ledger part."""
-    if part.startswith(NOVEL):
-        return (work_key(record, part), "ja")
-    return (record, part)
+def expression_keys(
+    conn: psycopg.Connection, p: WorkPlan
+) -> dict[tuple[str, str], dict]:
+    """(work key, language) -> 表現形 primary key, for every key in p.work_key.
 
-
-def expression_keys(conn: psycopg.Connection) -> dict[tuple[str, str], dict]:
-    """(work key, language) -> 表現形 primary key, from the ledger.
-
-    A joining edition 作品 wrote no 表現形, only an edition_run on its
-    original's; that run supplies (edition 作品 id, language).
+    Follows the current plan, not every ledger row: a joining edition's 作品
+    id resolves to its original's 表現形, even if the edition once had its own.
+    p comes from load() or current_plan().
     """
-    result = {
-        _expression_key(record, part): key
-        for (record, part), key in _ledger(conn, EXPRESSION).items()
+    loaded = _ledger(conn, EXPRESSION)
+    by_work = {
+        (e.work, e.language): loaded[_expression_ref(e)]
+        for e in p.expressions
+        if _expression_ref(e) in loaded
     }
-    for (record, part), key in sorted(_ledger(conn, RUN).items()):
-        if not part.startswith(NOVEL):
-            result.setdefault((record, part), {"id": key["表現形_id"]})
-    return result
+    return {
+        (key, language): by_work[(work, language)]
+        for key, work in p.work_key.items()
+        for language in LANGUAGE_NAMES
+        if (work, language) in by_work
+    }
 
 
 def _access_points(conn: psycopg.Connection, table: str) -> dict[int, str]:
@@ -620,7 +649,7 @@ def creator_access_points(
     }
 
 
-def load(
+def _plan(
     conn: psycopg.Connection,
     all_records: dict[str, list[dict[str, Any]]],
     report: Report,
@@ -631,7 +660,7 @@ def load(
         for ref, key in _ledger(conn, WORK).items()
         if key["id"] in work_aps_by_id
     }
-    p = plan(
+    return plan(
         all_records[SOURCE],
         volumes_by_work(all_records["紙単行本"], all_records["書籍"]),
         creator_access_points(conn, all_records[people.SOURCE]),
@@ -640,6 +669,57 @@ def load(
         taken=work_aps_by_id.values(),
         existing=existing,
     )
+
+
+def current_plan(
+    conn: psycopg.Connection, all_records: dict[str, list[dict[str, Any]]]
+) -> WorkPlan:
+    """The plan load() follows, recomputed (report items dropped): for the
+    volume steps, with expression_keys."""
+    return _plan(conn, all_records, Report())
+
+
+def _wanted(p: WorkPlan) -> set[tuple[str, str, str]]:
+    """(target table, 作品 id, part) of every row this plan produces."""
+    return (
+        {(WORK, d.source_record, d.part) for d in p.著作}
+        | {(EXPRESSION, e.source_record, e.part) for e in p.expressions}
+        | {(RUN, r.source_record, r.part) for r in p.runs}
+        | {(DISCOVERY, s.source_record, "") for s in p.sources}
+    )
+
+
+def report_no_longer_produced(
+    conn: psycopg.Connection, p: WorkPlan, present: set[str], report: Report
+) -> None:
+    """GONE for ledger rows of present 作品 that this plan no longer produces
+    (an edition that now joins its original, a renamed novel, a dropped
+    English 表現形). The rows stay in Postgres."""
+    wanted = _wanted(p)
+    rows = conn.execute(
+        "SELECT target_table, source_record, part, target_key "
+        "FROM ingest.load_source WHERE source_table = %s "
+        "ORDER BY source_record, target_table, part",
+        (SOURCE,),
+    ).fetchall()
+    for table, record, part, key in rows:
+        if record in present and (table, record, part) not in wanted:
+            what = table + (f" part {part}" if part else "")
+            report.add(
+                Kind.GONE,
+                SOURCE,
+                record,
+                target=f"{table} {json.dumps(key, ensure_ascii=False, sort_keys=True)}",
+                detail=f"no longer produced: {what}; kept in Postgres",
+            )
+
+
+def load(
+    conn: psycopg.Connection,
+    all_records: dict[str, list[dict[str, Any]]],
+    report: Report,
+) -> WorkPlan:
+    p = _plan(conn, all_records, report)
     keys = ledger.apply(conn, p.著作, report)
     work_ids = {work_key(r[1], r[3]): key["id"] for r, key in keys.items()}
     work_aps_by_id = _access_points(conn, WORK)
@@ -647,7 +727,7 @@ def load(
 
     expression_aps_by_id = _access_points(conn, EXPRESSION)
     expression_existing = {
-        _expression_key(*ref): expression_aps_by_id[key["id"]]
+        ref: expression_aps_by_id[key["id"]]
         for ref, key in _ledger(conn, EXPRESSION).items()
         if key["id"] in expression_aps_by_id
     }
@@ -658,10 +738,13 @@ def load(
         ),
         report,
     )
-    expression_ids = {_expression_key(r[1], r[3]): key["id"] for r, key in keys.items()}
+    by_ref = {_expression_ref(e): (e.work, e.language) for e in p.expressions}
+    expression_ids = {by_ref[(r[1], r[3])]: key["id"] for r, key in keys.items()}
     ledger.apply(conn, run_rows(p, expression_ids), report)
     ledger.apply(conn, source_rows(p, expression_ids), report)
-    ledger.report_gone(conn, SOURCE, {r["id"] for r in all_records[SOURCE]}, report)
+    present = {r["id"] for r in all_records[SOURCE]}
+    ledger.report_gone(conn, SOURCE, present, report)
+    report_no_longer_produced(conn, p, present, report)
     return p
 
 

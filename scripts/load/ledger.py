@@ -235,8 +235,10 @@ def _refresh(
     from_source: dict[str, Any],
     written: dict[str, Any],
     report: Report,
-) -> None:
-    """Bring an unedited row in line with an Airtable change."""
+) -> Key:
+    """Bring an unedited row in line with an Airtable change; returns the
+    row's primary key, which changes when a natural-key column is part of it
+    (edition_run): the ledger then moves to the new key."""
     update = {
         c: d.values[c]
         for c, v in source.items()
@@ -256,27 +258,52 @@ def _refresh(
                 detail="natural key now names another row",
                 candidates=_label(d, other),
             )
-            return
+            return key
     if update:
         cond, params = _where_key(key)
         columns = list(update)
-        (stored,) = conn.execute(
-            sql.SQL("UPDATE {} SET {} WHERE {} RETURNING {}").format(
+        stored, new_key = conn.execute(
+            sql.SQL("UPDATE {} SET {} WHERE {} RETURNING {}, {}").format(
                 _table(d.target_table),
                 sql.SQL(", ").join(
                     sql.SQL("{} = %s").format(sql.Identifier(c)) for c in columns
                 ),
                 cond,
                 _object(columns),
+                _object(pk_columns(conn, d.target_table)),
             ),
             [update[c] for c in columns] + params,
         ).fetchone()
         written = written | stored
+        if new_key != key:
+            _rekey(conn, d.target_table, key, new_key)
+            key = new_key
     conn.execute(
         "UPDATE ingest.load_target "
         "SET from_source = %s, written = %s, written_at = now() "
         "WHERE target_table = %s AND target_key = %s",
         (Jsonb(source), Jsonb(written), d.target_table, Jsonb(key)),
+    )
+    return key
+
+
+def _rekey(conn: psycopg.Connection, table: str, old: Key, new: Key) -> None:
+    """Point the ledger at a row whose primary key was updated."""
+    conn.execute(
+        "INSERT INTO ingest.load_target "
+        "(target_table, target_key, from_source, written, written_at) "
+        "SELECT target_table, %s, from_source, written, written_at "
+        "FROM ingest.load_target WHERE target_table = %s AND target_key = %s",
+        (Jsonb(new), table, Jsonb(old)),
+    )
+    conn.execute(
+        "UPDATE ingest.load_source SET target_key = %s "
+        "WHERE target_table = %s AND target_key = %s",
+        (Jsonb(new), table, Jsonb(old)),
+    )
+    conn.execute(
+        "DELETE FROM ingest.load_target WHERE target_table = %s AND target_key = %s",
+        (table, Jsonb(old)),
     )
 
 
@@ -330,7 +357,7 @@ def _apply_one(
         if others := _disagreeing_twins(conn, d, key, source, by_ref):
             _twin_disagrees(d, key, report, "disagrees with " + ", ".join(others))
             return key
-        _refresh(conn, d, key, source, from_source, written, report)
+        return _refresh(conn, d, key, source, from_source, written, report)
     return key
 
 
