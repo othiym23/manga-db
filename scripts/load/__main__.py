@@ -21,6 +21,8 @@ import pyairtable
 
 import config
 import db
+import labels
+import people
 import publishers
 import report as report_mod
 import source
@@ -35,6 +37,8 @@ Step = Callable[
 STEPS: dict[str, Step] = {
     "出版社": publishers.step,
     "stores": stores.step,
+    "レーベル": labels.step,
+    "著者": people.step,
 }
 
 REVIEW_DIR = Path("data/review")
