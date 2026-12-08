@@ -1,0 +1,120 @@
+"""The stores step: Airtable 販売店 -> 小売店 (ruling R2: source name `stores`)."""
+
+import psycopg
+import pytest
+
+import importlib.util
+
+import stores
+from conftest import REPO, rec
+from report import Kind, Report
+
+
+def plan_one(**fields):
+    report = Report()
+    return stores.plan([rec("1", **fields)], report), report
+
+
+def test_store_row_uses_小売店_columns():
+    (d,), report = plan_one(
+        name="アニメイト", URL="https://animate.co.jp", country="日本", Notes="n"
+    )
+    assert (d.source_table, d.target_table, d.part) == ("stores", "小売店", "")
+    assert d.natural == {"title": "アニメイト", "store_location": None}
+    assert d.values == {
+        "title": "アニメイト",
+        "store_location": None,
+        "homepage_url": "https://animate.co.jp",
+        "country": "jp",
+        "notes": "n",
+    }
+    assert report.items == []
+
+
+@pytest.mark.parametrize("fields", [{"URL": "https://x"}, {"name": "  "}])
+def test_blank_name_is_skipped(fields):
+    desired, report = plan_one(**fields)
+    assert desired == []
+    assert [i.kind for i in report.items] == [Kind.SKIPPED]
+    assert "no name" in report.items[0].detail
+
+
+def test_blank_country_defaults_to_jp():
+    (d,), _ = plan_one(name="x")
+    assert d.values["country"] == "jp"
+
+
+def test_usa_maps_to_us():
+    (d,), _ = plan_one(name="x", country="USA")
+    assert d.values["country"] == "us"
+
+
+def test_unknown_country_is_skipped_with_reason():
+    desired, report = plan_one(name="x", country="Mars")
+    assert desired == []
+    assert report.items[0].kind is Kind.SKIPPED
+    assert "Mars" in report.items[0].detail
+
+
+def test_same_name_is_merged_and_reported():
+    records = [
+        rec("A", name="Animate", Notes="first"),
+        rec("B", name="Animate", Notes="second"),
+    ]
+    report = Report()
+    desired = stores.plan(records, report)
+    (item,) = report.items
+    assert item.kind is Kind.MERGED
+    assert item.source_record == records[1]["id"]
+    assert records[0]["id"] in item.detail
+    assert desired[0].values == desired[1].values
+    assert desired[1].values["notes"] == "first"
+
+
+def run(dsn, records):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        ids = stores.load(conn, records, report)
+        conn.commit()
+    return ids, report
+
+
+@pytest.mark.docker
+def test_load_writes_stores(migrated_db):
+    a = rec("1", name="アニメイト", country="日本")
+    ids, report = run(migrated_db, [a])
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT title, store_location, country FROM 小売店 WHERE id = %s",
+            (ids[a["id"]],),
+        ).fetchone() == ("アニメイト", None, "jp")
+    ids2, _ = run(migrated_db, [a])
+    assert ids2 == ids
+
+
+@pytest.mark.docker
+def test_store_edit_survives_rerun(
+    migrated_db,
+):  # The publisher and store loaders follow the same rule
+    records = [rec("1", name="Animate", Notes="from Airtable")]
+    ids, _ = run(migrated_db, records)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            "UPDATE 小売店 SET notes = 'mine' WHERE id = %s", (ids[records[0]["id"]],)
+        )
+        conn.commit()
+    records[0]["fields"]["Notes"] = "changed"
+    _, report = run(migrated_db, records)
+    assert [i.kind for i in report.items] == [Kind.KEPT_EDITED]
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute("SELECT notes FROM 小売店").fetchone() == ("mine",)
+
+
+def test_step_is_registered():
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_reg2", REPO / "scripts" / "load" / "__main__.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.STEPS["stores"] is stores.step

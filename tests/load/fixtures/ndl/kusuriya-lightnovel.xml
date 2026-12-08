@@ -1,0 +1,1271 @@
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" version="2.0">
+  <channel>
+    <title>薬屋のひとりごと 主婦の友社 - 国立国会図書館サーチ OpenSearch</title>
+    <link>https://ios-v2-prod-eks-alb.ndlsearch.ndl.go.jp/api/opensearch?title=%e8%96%ac%e5%b1%8b%e3%81%ae%e3%81%b2%e3%81%a8%e3%82%8a%e3%81%94%e3%81%a8&amp;publisher=%e4%b8%bb%e5%a9%a6%e3%81%ae%e5%8f%8b%e7%a4%be&amp;cnt=50</link>
+    <description>Search results for title=薬屋のひとりごと publisher=主婦の友社 cnt=50</description>
+    <language>ja</language>
+    <openSearch:totalResults>25</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>50</openSearch:itemsPerPage>
+    <item>
+      <title>薬屋のひとりごと画集</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033270540</link>
+      <description><![CDATA[<p>イマジカインフォス,2024,978-4-07-456898-7<p><ul><li>タイトル：薬屋のひとりごと画集</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト ガシュウ</li><li>責任表示：しのとうこ 著</li><li>NDC(10)：726.5</li></ul>]]></description>
+      <author>しの, とうこ,しのとうこ 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033270540</guid>
+      <pubDate>Wed, 7 Feb 2024 23:13:23 +0900</pubDate>
+      <dc:title>薬屋のひとりごと画集</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト ガシュウ</dcndl:titleTranscription>
+      <dc:creator>しの, とうこ</dc:creator>
+      <dcndl:creatorTranscription>シノ, トウコ</dcndl:creatorTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.2</dcterms:issued>
+      <dcndl:price>2700円</dcndl:price>
+      <dc:extent>159p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-456898-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033270540</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23939555</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34567189</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">Y89</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.5</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000000002343"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015483111"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033270540"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971993809760621996"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07456898000000000007"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074568987"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I025691306</link>
+      <description><![CDATA[<p>主婦の友社,2014,978-4-07-298198-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I025691306</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:27 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2014</dc:date>
+      <dcterms:issued>2014.9</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>318p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-298198-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">025691306</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22456149</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33142282</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <dc:description>2012年刊の改稿</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008000852422"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920215169"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=467450&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113192689"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2554787&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1817448"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000000781788/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110050024/"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.gifu.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102928424"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103161057"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001410046506"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4287236/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000013148462"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000453614"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102687815"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1102041628"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1103643889"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101254475"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002289531"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I025691306"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3620803"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3950641"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4175384"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07298198000000000004"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784072981986"/>
+      <dc:description> 2014</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと猫猫の調合書</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034689165</link>
+      <description><![CDATA[<p>イマジカインフォス,2026,978-4-07-463444-6<p><ul><li>タイトル：薬屋のひとりごと猫猫の調合書</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト マオマオ ノ レシピ</li><li>責任表示：日向夏 著,真楠ヨウ 料理</li><li>NDC(10)：596</li></ul>]]></description>
+      <author>真楠, ヨウ,日向夏 著,真楠ヨウ 料理</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034689165</guid>
+      <pubDate>Wed, 24 Jun 2026 00:33:46 +0900</pubDate>
+      <dc:title>薬屋のひとりごと猫猫の調合書</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト マオマオ ノ レシピ</dcndl:titleTranscription>
+      <dc:creator>真楠, ヨウ</dc:creator>
+      <dcndl:creatorTranscription>マクス, ヨウ</dcndl:creatorTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.6</dcterms:issued>
+      <dcndl:price>2000円</dcndl:price>
+      <dc:extent>159p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-463444-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034689165</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24269430</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34862746</dc:identifier>
+      <dc:subject>料理</dc:subject>
+      <dc:subject xsi:type="dcndl:NDLC">Y73</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">596</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009921255666"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3554325&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1126007789"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3964517&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001822895/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002000097787"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002000124825"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001567997"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120594760"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110902981"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1120124705"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003366501"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034689165"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4910321"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4926710"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B17279575"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970590174356667786"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07463444000000000002"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074634446"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031225649</link>
+      <description><![CDATA[<p>10,主婦の友インフォス,2021,978-4-07-447215-4<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031225649</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:19 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>10</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.2</dcterms:issued>
+      <dcndl:price>680円</dcndl:price>
+      <dc:extent>366p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-447215-4</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031225649</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23492217</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34164536</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001554683"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920825528"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3076143&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113849637"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3465984&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2524567"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001386654/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000133236/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103743388"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002010087016"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4768951/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014984295"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001097496"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120185479"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120386074"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812466045"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110483251"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110565703"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101975779"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002916178"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031225649"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4269142"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4407454"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4487681"/>
+      <rdfs:seeAlso rdf:resource="https://mina.ndl.go.jp/books/R100000049-I033259373"/>
+      <rdfs:seeAlso rdf:resource="https://mina.ndl.go.jp/books/R100000073-I12996482"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971993809766675341"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07447215000000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074472154"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031411939</link>
+      <description><![CDATA[<p>11,主婦の友インフォス,2021,978-4-07-448440-9<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031411939</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:18 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>11</dcndl:volume>
+      <dcndl:edition>ドラマCD付き限定特装版</dcndl:edition>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.5</dcterms:issued>
+      <dcndl:price>2500円</dcndl:price>
+      <dc:extent>398p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-448440-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031411939</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23603319</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34200810</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">YU21</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031411939"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074484409"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031401877</link>
+      <description><![CDATA[<p>11,主婦の友インフォス,2021,978-4-07-448226-9<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031401877</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:19 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>11</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.5</dcterms:issued>
+      <dcndl:price>680円</dcndl:price>
+      <dc:extent>398p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-448226-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031401877</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23527016</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34200278</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001581990"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920847977"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3101433&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113873490"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3497064&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2546630"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001413100/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000151182/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103765289"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002110009024"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4787302/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015029441"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001121203"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120207306"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120404659"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812489888"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110505571"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110611001"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102010466"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002940447"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031401877"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4312191"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4497619"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4518786"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970023484952235782"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07448226000000000003"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074482269"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032282663</link>
+      <description><![CDATA[<p>12,主婦の友インフォス,2022,978-4-07-452386-3<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリ ゴト</li><li>責任表示：日向夏</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032282663</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:14 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリ ゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>12</dcndl:volume>
+      <dcndl:edition>ドラマCD付き限定特装版</dcndl:edition>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.8</dcterms:issued>
+      <dcndl:price>3000円</dcndl:price>
+      <dc:extent>428 p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-452386-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032282663</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23785470</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">YU21</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032282663"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074523863"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032277294</link>
+      <description><![CDATA[<p>12,主婦の友インフォス,2022,978-4-07-452400-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032277294</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:15 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>12</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.8</dcterms:issued>
+      <dcndl:price>720円</dcndl:price>
+      <dc:extent>428p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-452400-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032277294</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23719812</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34365849</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001696707"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920953451"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3219577&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113985157"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3622613&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2647981"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001527978/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000232584/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103864792"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002210031983"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4870640/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015237493"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001229650"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120306559"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120489792"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812606480"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110606018"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110908925"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102128497"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003051665"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032277294"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4462253"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4516998"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4774971"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970867909883291700"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07452400000000000002"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074524006"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000136-I1971712334777096000</link>
+      <description><![CDATA[<p>[1],主婦の友社,2014,9784072981986<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000136-I1971712334777096000</guid>
+      <pubDate>Fri, 27 Nov 2026 12:39:07 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>[1]</dcndl:volume>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2014</dc:date>
+      <dcterms:issued>2014.9-</dcterms:issued>
+      <dc:identifier xsi:type="dcndl:ISBN">9784072981986</dc:identifier>
+      <dc:identifier xsi:type="dcndl:ISBN13">9784072981986</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NIIBibID">BB24531396</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <dc:description>2019年6月刊以降の発行者: 主婦の友インフォス</dc:description>
+      <dc:description>第27刷(2023.10)以降の発行者: イマジカインフォス</dc:description>
+      <dc:description>2019年6月刊以降の発売元: 主婦の友社</dc:description>
+      <dc:description>1: p. 2: 350p. 3: 398p. 4: 383p. 5: 367p</dc:description>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334777096000"/>
+      <dc:description> 2014</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032653310</link>
+      <description><![CDATA[<p>13,主婦の友インフォス,2023,978-4-07-454379-3<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032653310</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:12 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>13</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.3</dcterms:issued>
+      <dcndl:price>700円</dcndl:price>
+      <dc:extent>237p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-454379-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032653310</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23873139</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34443836</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001749117"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009921000908"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3271885&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1122034928"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3676682&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2692711"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001574226/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000267407/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103910421"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002210088246"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4908079/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015330556"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001279866"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120351708"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120528745"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812656088"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110651997"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1111083574"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102181874"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003100528"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032653310"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4533676"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971430859804569384"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334781238334"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07454379000000000009"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074543793"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033059603</link>
+      <description><![CDATA[<p>14,イマジカインフォス,2023,978-4-07-455775-2<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033059603</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:11 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>14</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.10</dcterms:issued>
+      <dcndl:price>720円</dcndl:price>
+      <dc:extent>398p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-455775-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033059603</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23893188</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34524808</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <dc:description>13までの出版者: 主婦の友インフォス</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001800430"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009921047924"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3324801&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1122086070"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3729733&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2739592"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001620652/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000304513/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103955378"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002310047730"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4948447/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015424325"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001333950"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120396321"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120567871"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812706091"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110697421"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1111223871"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102235299"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003149352"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033059603"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4601796"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4610923"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971430859806098100"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07455775000000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074557752"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033384447</link>
+      <description><![CDATA[<p>15,イマジカインフォス,2024,978-4-07-456728-7<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033384447</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:10 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>15</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.4</dcterms:issued>
+      <dcndl:price>720円</dcndl:price>
+      <dc:extent>270p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-456728-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033384447</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23963882</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34589362</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001845733"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009921089680"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3371257&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1123017873"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3775680&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2778296"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001661127/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000335603/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000000015756"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002310098116"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4982588/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000015506276"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001380569"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120436104"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120600782"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812750285"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110738101"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1111328797"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102281944"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003192110"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033384447"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4659066"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4667664"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971430859807477767"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07456728000000000009"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074567287"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034103099</link>
+      <description><![CDATA[<p>16,イマジカインフォス,2025,978-4-07-461882-8<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034103099</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:06 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>16</dcndl:volume>
+      <dcndl:edition>アニメ第1期シナリオ集付き限定特装版</dcndl:edition>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.6</dcterms:issued>
+      <dcndl:price>4400円</dcndl:price>
+      <dc:extent>319 p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-461882-8</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034103099</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24188741</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <dc:description>付属資料: 397 p (21 cm) : アニメ第1期薬屋のひとりごとシナリオ集</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034103099"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074618828"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034093533</link>
+      <description><![CDATA[<p>16,イマジカインフォス,2025,978-4-07-461876-7<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034093533</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:07 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>16</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.6</dcterms:issued>
+      <dcndl:price>760円</dcndl:price>
+      <dc:extent>319p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-461876-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034093533</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24132305</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34740169</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>頒布</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001944711"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009921182504"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=3473330&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1125011688"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3884177&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001751027/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000405611/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002000020223"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002510014304"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/5058429/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1002000038522"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001485630"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120524516"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120676271"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812848971"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110829369"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1111535483"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1120053166"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000003289641"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034093533"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4798556"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4798938"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970304959903160462"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07461876000000000009"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074618767"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I026043127</link>
+      <description><![CDATA[<p>2,主婦の友社,2015,978-4-07-410821-3<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I026043127</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:26 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>2</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2015</dc:date>
+      <dcterms:issued>2015.2</dcterms:issued>
+      <dcndl:price>600円</dcndl:price>
+      <dc:extent>350p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-410821-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">026043127</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22526130</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33211824</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008000902311"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920259918"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=508494&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113237199"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2603063&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1851870"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000000822201/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110081681/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103201643"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001410095336"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4317766/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000013407787"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000496742"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102728965"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1102074212"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1103685407"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1103805194"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101308944"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002331354"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I026043127"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3620808"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3950892"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4175386"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07410821000000000003"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074108213"/>
+      <dc:description> 2015</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I026499489</link>
+      <description><![CDATA[<p>3,主婦の友社,2015,978-4-07-401176-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I026499489</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:26 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>3</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2015</dc:date>
+      <dcterms:issued>2015.7</dcterms:issued>
+      <dcndl:price>620円</dcndl:price>
+      <dc:extent>398p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-401176-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">026499489</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22589620</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33298580</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008000951214"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920303500"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=551196&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113283181"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2656181&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1887576"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000000863919/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110115011/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103244282"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001510027778"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4350159/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000013544045"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000540845"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102771109"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1102107696"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1103728443"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1103868005"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101368626"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002375573"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I026499489"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3738674"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3958869"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4184363"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07401176000000000006"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074011766"/>
+      <dc:description> 2015</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I026738640</link>
+      <description><![CDATA[<p>4,主婦の友社,2015,978-4-07-403100-9<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I026738640</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:26 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>4</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2015</dc:date>
+      <dcterms:issued>2015.10</dcterms:issued>
+      <dcndl:price>620円</dcndl:price>
+      <dc:extent>383p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-403100-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">026738640</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22634331</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33341110</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008000980746"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920328753"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=575717&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113309391"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2689812&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1907530"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000000888426/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110133319/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103268655"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001510056956"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4368212/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000013769189"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000566682"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102796000"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1102125712"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110001864"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1103906914"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101400919"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002402450"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I026738640"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3748036"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3964826"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4187841"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07403100000000000005"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074031009"/>
+      <dc:description> 2015</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I027251308</link>
+      <description><![CDATA[<p>5,主婦の友社,2016,978-4-07-416947-4<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I027251308</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:25 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>5</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2016</dc:date>
+      <dcterms:issued>2016.5</dcterms:issued>
+      <dcndl:price>600円</dcndl:price>
+      <dc:extent>367p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-416947-4</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">027251308</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22724317</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33438580</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001048893"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920389460"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2567893&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113375447"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2776748&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1955939"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000000947091/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110179688/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103327015"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001610011917"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4415560/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014087144"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000629899"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102855215"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120022924"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812014515"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110061161"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1103998395"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101472086"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002464299"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027251308"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3748037"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4023180"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4194699"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07416947000000000008"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074169474"/>
+      <dc:description> 2016</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I027731444</link>
+      <description><![CDATA[<p>6,主婦の友社,2016,978-4-07-420788-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I027731444</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:25 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>6</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2016</dc:date>
+      <dcterms:issued>2016.12</dcterms:issued>
+      <dcndl:price>600円</dcndl:price>
+      <dc:extent>366p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-420788-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">027731444</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22825343</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33531853</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001112696"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920445657"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2639505&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113439481"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2852319&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=1999523"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001001217/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110221235/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103380945"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001610076872"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4462130/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014214191"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000687971"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1102909951"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120071831"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812072790"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110115476"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1104084155"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101539983"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002521286"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027731444"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3812440"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4051787"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4194781"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07420788000000000006"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074207886"/>
+      <dc:description> 2016</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I028826862</link>
+      <description><![CDATA[<p>7,主婦の友社,2018,978-4-07-429772-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I028826862</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:24 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>7</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2018</dc:date>
+      <dcterms:issued>2018.3</dcterms:issued>
+      <dcndl:price>600円</dcndl:price>
+      <dc:extent>333p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-429772-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">028826862</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23020028</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33729076</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH841</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001247784"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920564147"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2779007&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113567317"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3012130&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2092448"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001115478/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110318108/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103493403"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001710098418"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4559625/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014456268"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000808366"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1103029938"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120173447"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110229515"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110166624"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101676656"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002640659"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I028826862"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=3952977"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4051788"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4194805"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07429772000000000008"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074297726"/>
+      <dc:description> 2018</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I029519366</link>
+      <description><![CDATA[<p>8,主婦の友インフォス,2019,978-4-07-436884-6<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I029519366</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:21 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>8</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社 (発売)</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2019</dc:date>
+      <dcterms:issued>2019.3</dcterms:issued>
+      <dcndl:price>630円</dcndl:price>
+      <dc:extent>351p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-436884-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">029519366</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23180622</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">33887863</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <dc:description>7までの出版者: 主婦の友社</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001355773"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920657387"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2885854&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113667836"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3168993&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2164718"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001208983/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110393809/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103581063"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001810101373"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4635077/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014645936"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000910055"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120017329"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120249843"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812290453"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110318287"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110314863"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101794045"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002733704"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I029519366"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4054189"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4120950"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4237519"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07436884000000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074368846"/>
+      <dc:description> 2019</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I030262356</link>
+      <description><![CDATA[<p>9,主婦の友インフォス,2020,978-4-07-441030-9<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I030262356</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:20 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>9</dcndl:volume>
+      <dcndl:edition>ドラマCD付き限定特装版</dcndl:edition>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社 (発売)</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2020</dc:date>
+      <dcterms:issued>2020.3</dcterms:issued>
+      <dcndl:price>2400円</dcndl:price>
+      <dc:extent>399p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-441030-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">030262356</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23438502</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">YU21</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I030262356"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074410309"/>
+      <dc:description> 2020</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I030254000</link>
+      <description><![CDATA[<p>9,主婦の友インフォス,2020,978-4-07-442420-7<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 [著]</li><li>シリーズ名：ヒーロー文庫</li><li>シリーズ名（読み）：ヒーロー ブンコ</li><li>NDC(10)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 [著]</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I030254000</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:21 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:volume>9</dcndl:volume>
+      <dcndl:seriesTitle>ヒーロー文庫</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ヒーロー ブンコ</dcndl:seriesTitleTranscription>
+      <dc:publisher>主婦の友インフォス</dc:publisher>
+      <dc:publisher>主婦の友社 (発売)</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2020</dc:date>
+      <dcterms:issued>2020.3</dcterms:issued>
+      <dcndl:price>650円</dcndl:price>
+      <dc:extent>399p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-442420-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">030254000</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23349417</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34038455</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH971</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001460928"/>
+      <rdfs:seeAlso rdf:resource="https://www.apl.pref.akita.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009920746943"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2986698&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113764929"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=3362998&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib.sagamihara.kanagawa.jp/TOSHOW/asp/WwShousaiKen.aspx?FCode=2450962"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.ishikawa.lg.jp/wo/opc_srh/srh_detail/1000001301598/"/>
+      <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1000072270/"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103667125"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001910114149"/>
+      <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4706608/"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014824705"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007001009351"/>
+      <rdfs:seeAlso rdf:resource="http://www.lib.wakayama-c.ed.jp/winj/opac/switch-detail-iccap.do?bibid=1120107609"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.pref.tottori.jp/winj/opac/switch-detail-iccap.do?bibid=1120323113"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812382496"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110406001"/>
+      <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1110445450"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1101892733"/>
+      <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002831616"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I030254000"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4139370"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4182719"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4239798"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/07442420000000000003"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074424207"/>
+      <dc:description> 2020</dc:description>
+    </item>
+    <item>
+      <title>薬屋のひとりごと</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I023938906</link>
+      <description><![CDATA[<p>主婦の友社,2012,978-4-07-285379-5<p><ul><li>タイトル：薬屋のひとりごと</li><li>タイトル（読み）：クスリヤ ノ ヒトリゴト</li><li>責任表示：日向夏 著</li><li>シリーズ名：Ray Books</li><li>NDC(9)：913.6</li></ul>]]></description>
+      <author>日向, 夏,日向夏 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I023938906</guid>
+      <pubDate>Thu, 16 Jul 2026 18:27:28 +0900</pubDate>
+      <dc:title>薬屋のひとりごと</dc:title>
+      <dcndl:titleTranscription>クスリヤ ノ ヒトリゴト</dcndl:titleTranscription>
+      <dc:creator>日向, 夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガ, ナツ</dcndl:creatorTranscription>
+      <dcndl:seriesTitle>Ray Books</dcndl:seriesTitle>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2012</dc:date>
+      <dcterms:issued>2012.10</dcterms:issued>
+      <dcndl:price>790円</dcndl:price>
+      <dc:extent>255p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-07-285379-5</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">023938906</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22156145</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">32817528</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">KH166</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">913.6</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=272210&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2329255&amp;ctg=1"/>
+      <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000012596987"/>
+      <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000238484"/>
+      <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009811596292"/>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1103443014"/>
+      <rdfs:seeAlso rdf:resource="https://www.toshokan.city.fukuoka.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1100989006"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I023938906"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=1992849"/>
+      <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=2013566"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970586434846024212"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784072853795"/>
+      <dc:description> 2012</dc:description>
+    </item>
+    <item>
+      <title>小説 薬屋のひとりごと 亡妃の秘宝</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000137-I9784074643950</link>
+      <description><![CDATA[<p>イマジカインフォス,2026-12-09,9784074643950<p><ul><li>タイトル：小説 薬屋のひとりごと 亡妃の秘宝</li><li>タイトル（読み）：ショウセツクスリヤノヒトリゴトボウヒノヒホウ</li><li>責任表示：日向夏 著・文・その他</li></ul>]]></description>
+      <author>日向夏,日向夏 著・文・その他</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000137-I9784074643950</guid>
+      <pubDate>Thu, 12 Nov 2026 18:50:00 +0900</pubDate>
+      <dc:title>小説 薬屋のひとりごと 亡妃の秘宝</dc:title>
+      <dcndl:titleTranscription>ショウセツクスリヤノヒトリゴトボウヒノヒホウ</dcndl:titleTranscription>
+      <dc:creator>日向夏</dc:creator>
+      <dcndl:creatorTranscription>ヒュウガナツ</dcndl:creatorTranscription>
+      <dc:publisher>イマジカインフォス</dc:publisher>
+      <dc:publisher>主婦の友社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026-12-09</dc:date>
+      <dcterms:issued>2026-12-09</dcterms:issued>
+      <dcndl:price>860</dcndl:price>
+      <dc:extent>260p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">9784074643950</dc:identifier>
+      <dc:identifier xsi:type="dcndl:ISBN13">9784074643950</dc:identifier>
+      <dc:subject>劇場版</dc:subject>
+      <dc:description>発売</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784074643950"/>
+      <dc:description> 2026-12-09</dc:description>
+    </item>
+  </channel>
+</rss>

@@ -85,3 +85,11 @@ run = "uv run --locked python scripts/deploy/storage_check.py"
 [tasks."deploy:smoke"]
 description = "Smoke-test the deployed stack (needs the tunnel, SMOKE_PASSWORD and 1Password's op; see deploy/README.md)"
 run = "uv run --locked python scripts/deploy/smoke.py"
+
+[tasks.load]
+description = "Load the Airtable base into Postgres (LOAD_DSN; --only TABLE ... and --allow-skips after --)"
+run = "uv run --locked python scripts/load load"
+
+[tasks."load:isbn"]
+description = "Recover ISBNs from NDL for loaded volumes (LOAD_DSN)"
+run = "uv run --locked python scripts/load isbn"

@@ -1,0 +1,305 @@
+import builtins
+import importlib.util
+from pathlib import Path
+
+import dotenv
+import pytest
+
+import config
+import source
+import storage
+from conftest import REPO, rec
+from report import Kind
+
+LOAD = REPO / "scripts" / "load"
+MODULES = sorted(p.name for p in LOAD.glob("*.py"))
+
+
+@pytest.mark.parametrize("filename", MODULES)
+def test_import_does_not_touch_env(filename, monkeypatch):
+    touched: list[str] = []
+    real_open = builtins.open
+
+    def spy_open(file, *args, **kwargs):
+        touched.append(str(file))
+        return real_open(file, *args, **kwargs)
+
+    def spy_dotenv(*args, **kwargs):
+        touched.append("load_dotenv")
+        return False
+
+    monkeypatch.setattr(builtins, "open", spy_open)
+    monkeypatch.setattr(dotenv, "load_dotenv", spy_dotenv)
+    monkeypatch.delenv("AIRTABLE_PAT", raising=False)
+    monkeypatch.delenv("BASE_ID", raising=False)
+    spec = importlib.util.spec_from_file_location(
+        "probe_" + Path(filename).stem, LOAD / filename
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert not [p for p in touched if ".env" in p or p == "load_dotenv"]
+
+
+@pytest.fixture
+def cli():
+    spec = importlib.util.spec_from_file_location("load_cli", LOAD / "__main__.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_modules_present():
+    assert {"__main__.py", "config.py", "report.py", "db.py", "source.py"} <= set(
+        MODULES
+    )
+
+
+def test_config_values():
+    import config
+
+    assert config.COUNTRY_MAP["日本"] == "jp"
+    assert config.LANGUAGE_FOR_COUNTRY["uk"] == "en"
+    assert "fr" not in config.LANGUAGE_FOR_COUNTRY
+    assert config.IMPRINT_EDITION["Hero Bunko"] == "文庫版"
+    assert config.ENGLISH_EDITIONS[("めぞん一刻", "Collector’s Edition")] == "ワイド版"
+    assert config.ENGLISH_EDITIONS[("めぞん一刻", "Collector's Edition")] == "ワイド版"
+    assert "s-manga.net" in config.JP_EGRESS_HOSTS
+
+
+def test_source_fetch_sorts_by_id():
+    class Table:
+        def all(self):
+            return [rec("3"), rec("1"), rec("2")]
+
+    class Api:
+        def table(self, base, table_id):
+            assert (base, table_id) == ("appX", "tblcutLTtqrybBlGz")
+            return Table()
+
+    out = source.fetch(Api(), "appX", ["出版社"])
+    assert [r["id"][-1] for r in out["出版社"]] == ["1", "2", "3"]
+
+
+def test_isbn_needs_only_load_dsn(cli, monkeypatch, capsys):
+    called = []
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: called.append(1))
+    monkeypatch.delenv("LOAD_DSN", raising=False)
+    assert cli.main(["isbn"]) == 2
+    assert called == []
+    assert "LOAD_DSN is required" in capsys.readouterr().err
+
+
+def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("AIRTABLE_PAT", "patSENTINEL123")
+    monkeypatch.setenv("BASE_ID", "appSENTINEL")
+    monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
+    monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
+    monkeypatch.setenv(
+        "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
+    )
+    fetched = []
+
+    def fake_fetch(api, base_id, tables):
+        fetched.append(list(tables))
+        return {t: [rec("1", 会社名="白泉社")] for t in tables}
+
+    monkeypatch.setattr(source, "fetch", fake_fetch)
+    status = cli.main(["load", "--only", "出版社"])
+    assert fetched == [list(config.AIRTABLE_TABLES)]  # --only never narrows fetch
+    assert status == 1  # the database is unreachable
+    seen = capsys.readouterr()
+    text = seen.out + seen.err
+    assert "127.0.0.1:1" in text
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            text += path.read_text(encoding="utf-8", errors="replace")
+    for sentinel in ("patSENTINEL", "pwSENTINEL", "skSENTINEL"):
+        assert sentinel not in text
+
+
+def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.delenv("STORAGE_URL", raising=False)
+    monkeypatch.delenv("STORAGE_SERVICE_KEY", raising=False)
+
+    def no_fetch(*a, **k):
+        raise AssertionError("fetched before checking Storage")
+
+    monkeypatch.setattr(source, "fetch", no_fetch)
+    assert cli.main(["load"]) == 2
+    assert "STORAGE_URL" in capsys.readouterr().err
+
+
+def test_failed_storage_check_exits_2_before_fetching(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
+
+    def refuse(self, bucket):
+        raise RuntimeError(f"Storage bucket {bucket}: HTTP 400 (Unauthorized)")
+
+    monkeypatch.setattr(storage.Uploader, "check_bucket", refuse)
+    monkeypatch.setattr(
+        source, "fetch", lambda *a, **k: pytest.fail("fetched before the check")
+    )
+    assert cli.main(["load"]) == 2
+    err = capsys.readouterr().err
+    assert "HTTP 400" in err and "skSENTINEL" not in err
+
+
+def test_no_images_needs_no_storage_env(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    monkeypatch.delenv("STORAGE_URL", raising=False)
+    monkeypatch.setattr(source, "fetch", lambda api, b, tables: {t: [] for t in tables})
+    cli.main(["load", "--no-images", "--only", "出版社"])
+    assert "--no-images" in capsys.readouterr().err
+
+
+def test_only_keeps_load_order(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    seen = []
+
+    def fake_fetch(api, base_id, tables):
+        seen.append(list(tables))
+        return {t: [] for t in tables}
+
+    monkeypatch.setattr(source, "fetch", fake_fetch)
+    cli.main(["load", "--no-images", "--only", "紙単行本", "出版社"])
+    assert seen == [list(config.AIRTABLE_TABLES)]
+
+
+class FakeConn:
+    def __init__(self):
+        self.commits = self.rollbacks = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+
+def run_with_steps(cli, monkeypatch, tmp_path, steps, only, fake_fetch=True):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    conn = FakeConn()
+    monkeypatch.setattr(cli.db, "connect", lambda dsn: conn)
+    if fake_fetch:
+        monkeypatch.setattr(
+            source,
+            "fetch",
+            lambda api, base, tables: {t: [rec("1")] for t in tables},
+        )
+    monkeypatch.setattr(cli, "STEPS", steps)
+    return cli.main(["load", "--no-images", "--only", *only]), conn
+
+
+def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
+    import psycopg
+
+    calls = []
+
+    def flaky(conn, all_records, report):
+        report.add(Kind.SKIPPED, "出版社", "recX")
+        calls.append(1)
+        if len(calls) == 1:
+            raise psycopg.errors.SerializationFailure("retry me")
+
+    status, conn = run_with_steps(
+        cli, monkeypatch, tmp_path, {"出版社": flaky}, ["出版社"]
+    )
+    assert len(calls) == 2
+    assert conn.rollbacks == 1
+    csvs = list((tmp_path / "data" / "review").glob("load-*.csv"))
+    assert len(csvs) == 1
+    assert csvs[0].read_text(encoding="utf-8").count("recX") == 1
+    assert status == 1  # the one SKIPPED item fails the run
+
+
+def test_report_titles_come_from_the_primary_field(cli, monkeypatch, tmp_path):
+    import csv
+
+    def step(conn, all_records, report):
+        report.add(Kind.SKIPPED, "紙単行本", all_records["紙単行本"][0]["id"])
+
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {
+            t: [rec("1", **{config.PRIMARY_FIELD[t]: f" {t} title "})] for t in tables
+        },
+    )
+    run_with_steps(cli, monkeypatch, tmp_path, {"紙単行本": step}, ["紙単行本"], False)
+    (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
+    assert rows[0][-1] == "title"
+    assert rows[1][-1] == "紙単行本 title"
+
+
+def test_primary_fields_match_the_airtable_schema():
+    import json
+
+    schema = json.loads((REPO / "airtable_schema.json").read_text(encoding="utf-8"))
+    by_id = {t["id"]: t for t in schema["tables"]}
+    for name, table_id in config.AIRTABLE_TABLES.items():
+        table = by_id[table_id]
+        (primary,) = [f for f in table["fields"] if f["id"] == table["primaryFieldId"]]
+        assert config.PRIMARY_FIELD[name] == primary["name"]
+
+
+def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path):
+    seen = []
+
+    def step(conn, all_records, report):
+        seen.append(sorted(all_records))
+
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, {"stores": step}, ["stores"])
+    assert seen == [sorted(config.AIRTABLE_TABLES)]
+    assert status == 0
+
+
+def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
+    # One step function under two table names runs once per run (ruling R11)
+    calls = []
+
+    def both(conn, all_records, report):
+        calls.append(1)
+
+    steps = {"紙単行本": both, "書籍": both}
+    status, conn = run_with_steps(
+        cli, monkeypatch, tmp_path, steps, ["書籍", "紙単行本"]
+    )
+    assert len(calls) == 1
+    assert conn.commits == 1
+    assert status == 0
+    out = capsys.readouterr().out
+    assert "紙単行本: 1 records read" in out
+    assert "書籍: 1 records read" in out
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "x"])
+def test_isbn_limit_must_be_positive(cli, value, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["isbn", "--limit", value])
+    assert exit_.value.code == 2
+    assert "positive integer" in capsys.readouterr().err

@@ -203,6 +203,76 @@ env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields
 
 Expected: `storage: consistent`.
 
+### 11. Mac: load the Airtable data
+
+Run this from the Mac. Airtable credentials come from `.env` (never printed);
+the database and Storage settings come from the environment.
+
+**Before the first load, the owner fixes these in Airtable** (design.md of the
+`airtable-loaders` change):
+
+- Split 「Japanese-English Bilingual Books」 into one 作品 per book, linked to
+  the インプリント of that name.
+- Change 初学館 to 小学館 if it is a typo.
+- Check for duplicate store and company names (#25).
+- Fix the 巻次 typos that make two different books look like one: ゆるキャン△
+  アンソロジーコミック１/２, 深夜食堂２４–２７, 藤本タツキ短編集 17−21/22−26,
+  凪のお暇１１/１２, 大ダーク８/９, 夢の端々 上/下, and the other items a dry
+  run lists as MERGED. Until then the run exits 1 (see below).
+
+The dry run of 2026-12-07 (`--no-images` into a throwaway database) found these
+too; each one fails the run (exit 1). The list, with record ids, is in the
+dry-run fixes issue (#54):
+
+- The 9 著者 whose ヨミ is not katakana (SKIPPED), which leave their 作品 and
+  volumes UNRESOLVED.
+- The 5 records with no レーベル (SKIPPED).
+- The MERGED 巻次 groups: records with the same 著作, language, edition type,
+  巻次, 出版社 and 版表示 but different titles.
+- The 出版社 and レーベル name twins (河出書房新社 twice; five レーベル names
+  repeated under one 出版社): MERGED, so they fail the run as well.
+
+With the tunnel from step 5 still up:
+
+```sh
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
+  STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 \
+  STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" \
+  mise run load
+```
+
+`mise run load -- --only 作品 紙単行本` runs chosen source tables only,
+`--no-images` skips covers and label marks (then no Storage settings are
+needed), and `--allow-skips` makes skipped, merged and unresolved items stop
+failing the exit status. A check of every Storage bucket (all three:
+`cover_image`, `composite_mark` and `doujinshi_cover_image`) runs before
+anything is fetched; a failed check exits 2.
+
+The volume step (紙単行本 and 書籍) is one SERIALIZABLE transaction, and with
+images it includes about 2,000 cover downloads and uploads. Airtable's
+attachment URLs expire about 2 hours after the records are fetched. Do the first
+load with images on a good connection, with the app idle (a concurrent write can
+force a retry, which starts the step over). A failure is recoverable: run
+`mise run load` again; finished steps are no-ops.
+
+Read `data/review/<run>.csv` (gitignored; one row per item: kind, source table
+and record, target, detail, candidates, and the record's Airtable title). Exit
+status 1 means skipped, merged or unresolved items; the other kinds are
+informational. Fix a skipped or merged item in Airtable, fix other data in the
+app (app edits survive re-runs), then run `mise run load` again: finished tables
+are no-ops.
+
+Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
+so it is slow):
+
+```sh
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
+  mise run load:isbn -- --limit 100
+```
+
+Its review list (several candidates, an ISBN already in use) lands in
+`data/review/` too. NDL trouble never changes the exit status.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

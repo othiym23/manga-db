@@ -1,0 +1,1239 @@
+"""Steps 紙単行本 and 書籍: records -> Volumes -> Editions -> rows.
+
+Planning (resolve, group_editions, plan_credits, plan) is pure: no database,
+no environment. Writing (Ids, load, step) follows, with covers (書影) when
+step is given Images.
+
+Rules (spec ingestion/airtable-loaders; design.md §3):
+
+- A record loads under its one 作品 and one レーベル (紙単行本) or インプリント
+  (書籍). None, or more than one, is SKIPPED, as is a label linking other than
+  one 出版社 or whose 出版社 country has no language ("no language for
+  country fr"). A 作品 the 作品 step did not plan is UNRESOLVED.
+- Language: the label's 出版社 country through config.LANGUAGE_FOR_COUNTRY.
+- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1".
+- Edition type (volume_edition): a parenthesized edition in the 作品 title,
+  else for 書籍 the インプリント's (config.IMPRINT_EDITION), else for
+  紙単行本 one in the volume title (before or after its volume number), else an
+  English edition phrase listed for the 作品 (config.ENGLISH_EDITIONS), else
+  単行本. An English title naming an "Edition" that is not listed is reported
+  ENGLISH_EDITION_UNKNOWN. 版表示 is 通常版 unless the volume title has a
+  special-edition marker (特装版, 限定版, 特別版, 豪華版) in parentheses or
+  trailing it: 「宝石の国１３（特装版）」, 「女の園の星５特装版」 and
+  「雨宮さん3巻　特別版」.
+- Novelizations: a 書籍 whose 作品 also has 紙単行本 loads under the novel's
+  work key works.work_key(作品 id, "novel:" + novel_title(title)); on an
+  English label it is SKIPPED (as in the 作品 step).
+- Status: Airtable's, which must be an item_status value. `duplicate` with a
+  twin (another record of the same table with the same 作品, 巻次 and label)
+  stays `duplicate`; without one it becomes `superseded`
+  (SUPERSEDED). read?: config.READ_STATUS, empty -> unread, anything else
+  SKIPPED; 書籍 are unread.
+- ISBN: 紙単行本 from its Amazon and publisher URLs (isbn.from_urls); two
+  different ones -> none, ISBN_CONFLICT. 書籍 have no URL fields.
+- Editions (future 体現形): volumes with the same (著作 work key, language,
+  edition type, 巻次, 出版社, 版表示). Within one, records cluster when they
+  share an ISBN or an NFKC title with any 版表示 marker removed. More than one
+  cluster makes every record of the key MERGED (a 巻次 typo), and none loads.
+  One cluster with several ISBNs (same title) gives one 体現形 per ISBN, each
+  record reported ISBN_REVIEW; its ISBN-less records are MERGED (ambiguous).
+  Otherwise the cluster is one 体現形. Copies are ordered non-duplicate first,
+  then by record id, with COPY_PAIRING for each copy after the first (the only
+  source of pairing items).
+- Credits: 紙単行本 著者 -> `unknown` on the 著作, reported UNKNOWN_CREDIT once
+  per 著作 and 個人; 書籍 作家 -> 著者 on the 著作, 挿絵画家 -> 挿絵者 on the
+  volume's 表現形.
+
+Volume.work_id is a key of WorkPlan.work_key (controller ruling R9): the 作品
+id, or the novel key. Editions and credits group by the resolved 著作,
+work_key[work_id], so records of a joining edition 作品 and of its original
+meet.
+"""
+
+import json
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date
+from typing import Any, NamedTuple
+
+import psycopg
+
+import config
+import isbn as isbn_mod
+import labels
+import ledger
+import people
+import publishers
+import storage
+import works
+from ledger import Desired
+from report import Kind, Report
+
+MANGA = "紙単行本"
+BOOK = "書籍"
+VOLUME = "巻"
+MANIFESTATION = "体現形"
+ITEM = "個別資料"
+COVER = "書影"
+CREDIT = "関連"
+TSUJOBAN = "通常版"
+UNKNOWN_ROLE = "unknown"
+BOOK_ROLES = (("作家", "著者"), ("挿絵画家", "挿絵者"))
+EXPRESSION_ROLES = frozenset({"挿絵者"})
+
+_LABEL_FIELD = {MANGA: "レーベル", BOOK: "インプリント"}
+_NUMBER_FIELD = {MANGA: "巻次", BOOK: "巻数"}
+_MARKERS = "特装版|限定版|特別版|豪華版"
+# On NFKC text, where full-width parentheses and spaces are ASCII: a marker in
+# parentheses anywhere, or trailing the title after optional spaces.
+_SPECIAL = re.compile(
+    rf"\s*[(][^()]*?(?P<edition>{_MARKERS})\s*[)]|\s*(?P<trailing>{_MARKERS})\s*$"
+)
+# _SPECIAL on raw text: full-width parentheses and the ideographic space too.
+_SPECIAL_RAW = re.compile(
+    rf"\s*[(（][^()（）]*?(?:{_MARKERS})\s*[)）]|\s*(?:{_MARKERS})\s*$"
+)
+_EDITION_WORD = re.compile(r"\bEdition\b", re.IGNORECASE)
+
+
+def _nfkc(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).strip()
+
+
+def strip_版表示(title: str) -> str:
+    """A volume title without its 版表示 marker, otherwise as written:
+    「宝石の国１３（特装版）」 -> 「宝石の国１３」."""
+    return _SPECIAL_RAW.sub("", title).strip()
+
+
+def _text(value: str | None) -> str | None:
+    return (value or "").strip() or None
+
+
+def _date(value: str | None) -> date | None:
+    """An Airtable date field ("2023-07-21") as a date."""
+    return date.fromisoformat(value) if value else None
+
+
+@dataclass(frozen=True)
+class Volume:
+    """One Airtable 紙単行本 or 書籍 record, resolved."""
+
+    source_table: str  # "紙単行本" | "書籍"
+    record_id: str
+    work_id: str  # key of WorkPlan.work_key: 作品 id or novel key
+    title: str  # 単行本のタイトル
+    language: str  # "ja" | "en"
+    edition_type: str
+    巻次: str
+    版表示: str
+    label_id: str  # Airtable レーベル / インプリント id
+    publisher_id: str  # Airtable 出版社 id (the label's)
+    isbn: str | None
+    status: str  # item_status, after the duplicate mapping
+    read_status: str
+    creators: tuple[tuple[str, str], ...]  # (Airtable 著者 id, 関連指示子)
+    出版者: str | None = None  # 発行元表記
+    amazon_url: str | None = None
+    publisher_url: str | None = None
+    release_date: date | None = None  # 紙単行本 release date, 書籍 publish date
+    purchase_date: date | None = None  # earliest 購入日 (from purchase)
+
+
+@dataclass(frozen=True)
+class Edition:
+    """One future 体現形: its copies, primary first."""
+
+    volumes: tuple[Volume, ...]
+
+
+@dataclass(frozen=True)
+class Credit:
+    """One 関連 row: on the 著作 (language None) or a 表現形."""
+
+    work: str  # resolved 著作 work key (a value of WorkPlan.work_key)
+    language: str | None
+    creator: str  # Airtable 著者 id
+    role: str  # 関連指示子
+    source_table: str  # the first volume giving it
+    record_id: str
+    # every (source table, record id) giving it, first included: each is a
+    # ledger source, so losing the first volume moves nothing
+    sources: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class VolumePlan:
+    editions: list[Edition] = field(default_factory=list)
+    credits: list[Credit] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LabelRef:
+    publisher_id: str | None  # None when the label links other than one 出版社
+    country: str | None  # territory, or the raw Airtable Country if unmapped
+    name: str  # imprint name, else spine text
+
+
+@dataclass(frozen=True)
+class Lookups:
+    labels: Mapping[str, LabelRef]
+    work_titles: Mapping[str, str]  # 作品 id -> 原題
+    has_manga: frozenset[str]  # 作品 ids with 紙単行本
+    work_key: Mapping[str, str]  # WorkPlan.work_key
+    twins: Mapping[tuple[str, str, str, str], tuple[str, ...]]
+    # (source table, 作品 id, 巻次, label id) -> record ids, sorted
+
+    @classmethod
+    def build(
+        cls,
+        all_records: Mapping[str, list[dict[str, Any]]],
+        work_key: Mapping[str, str],
+    ) -> "Lookups":
+        """From the Airtable records (出版社, レーベル, 作品, 紙単行本, 書籍) and
+        the 作品 step's plan (works.current_plan(...).work_key)."""
+        country = {
+            p["id"]: p["fields"].get("Country") or None for p in all_records["出版社"]
+        }
+        names = works.label_info(all_records["レーベル"], [])
+        labels = {}
+        for record in all_records["レーベル"]:
+            links = record["fields"].get("出版社", [])
+            publisher = links[0] if len(links) == 1 else None
+            raw = country.get(publisher) if publisher else None
+            labels[record["id"]] = LabelRef(
+                publisher,
+                config.COUNTRY_MAP.get(raw or "", raw),
+                names[record["id"]].name,
+            )
+        titles = {
+            r["id"]: (r["fields"].get("原題") or "").strip()
+            for r in all_records["作品"]
+        }
+        by_work = works.volumes_by_work(all_records[MANGA], all_records[BOOK])
+        twins: dict[tuple[str, str, str, str], list[str]] = {}
+        for table in (MANGA, BOOK):
+            for record in sorted(all_records[table], key=lambda r: r["id"]):
+                fields = record["fields"]
+                linked = fields.get("作品", [])
+                label = fields.get(_LABEL_FIELD[table], [])
+                if len(linked) == 1 and len(label) == 1:
+                    number = format_巻次(fields.get(_NUMBER_FIELD[table]))
+                    key = (table, linked[0], number, label[0])
+                    twins.setdefault(key, []).append(record["id"])
+        return cls(
+            labels,
+            titles,
+            frozenset(w for w, v in by_work.items() if v.manga),
+            dict(work_key),
+            {k: tuple(v) for k, v in twins.items()},
+        )
+
+
+# Decimal places kept in a 巻次 from a number field (書籍 巻数 is decimal):
+# enough for 25.25, few enough to drop float noise (1.5000001).
+_巻次_PLACES = 4
+
+
+def format_巻次(n: float | int | None) -> str:
+    """3.0 -> "3", 8.5 -> "8.5", 1.5000001 -> "1.5", None (a single-volume
+    work) -> "1"."""
+    if n is None:
+        return "1"
+    value = round(float(n), _巻次_PLACES)
+    if value.is_integer():
+        return str(int(value))
+    return f"{value:.{_巻次_PLACES}f}".rstrip("0")
+
+
+def _listed_english_edition(title: str, work_title: str) -> str | None:
+    work = works.split_edition(_nfkc(work_title))[0]
+    for (listed_work, phrase), edition in sorted(config.ENGLISH_EDITIONS.items()):
+        if _nfkc(listed_work) == work and (phrase in title or phrase in _nfkc(title)):
+            return edition
+    return None
+
+
+def volume_edition(
+    title: str,
+    work_title: str,
+    language: str,
+    imprint: str | None,
+    source_table: str,
+) -> tuple[str, str]:
+    """(edition_type, 版表示) of a volume; see the module docstring."""
+    text = _nfkc(title)
+    special = _SPECIAL.search(text)
+    版表示 = (special["edition"] or special["trailing"]) if special else TSUJOBAN
+    _, work_edition = works.split_edition(_nfkc(work_title))
+    if work_edition is not None:
+        return work_edition, 版表示
+    if source_table == BOOK:
+        return config.IMPRINT_EDITION.get(imprint or "", config.DEFAULT_EDITION), 版表示
+    # The edition may come before the volume number: 「X（ワイド版）①」.
+    for candidate in (text, works.novel_title(text)):
+        _, edition = works.split_edition(candidate)
+        if edition is not None:
+            return edition, 版表示
+    if language == "en" and (listed := _listed_english_edition(title, work_title)):
+        return listed, 版表示
+    return config.DEFAULT_EDITION, 版表示
+
+
+def resolve(
+    record: dict[str, Any], source_table: str, ctx: Lookups, report: Report
+) -> Volume | None:
+    """The Volume a record loads as, or None (reported) when it does not load."""
+    record_id, fields = record["id"], record["fields"]
+
+    def skip(detail: str) -> None:
+        report.add(Kind.SKIPPED, source_table, record_id, VOLUME, detail)
+
+    linked = fields.get("作品", [])
+    if len(linked) != 1:
+        return skip(f"links {len(linked)} 作品")
+    work = linked[0]
+    label_field = _LABEL_FIELD[source_table]
+    label_links = fields.get(label_field, [])
+    if not label_links:
+        return skip(f"no {label_field}")
+    if len(label_links) > 1:
+        return skip(f"links {len(label_links)} {label_field}")
+    label_id = label_links[0]
+    label = ctx.labels.get(label_id)
+    if label is None:
+        report.add(
+            Kind.UNRESOLVED,
+            source_table,
+            record_id,
+            VOLUME,
+            f"{label_field} {label_id} not found",
+        )
+        return None
+    if label.publisher_id is None:
+        return skip(f"{label_field} {label_id} links no single 出版社")
+    language = config.LANGUAGE_FOR_COUNTRY.get(label.country or "")
+    if language is None:
+        return skip(f"no language for country {label.country or '(none)'}")
+
+    status = fields.get("status")
+    if not status:
+        return skip("no status")
+    if status not in config.ITEM_STATUSES:
+        return skip(f"status {status!r} is not an item_status value")
+    if source_table == MANGA:
+        read = fields.get("read?")
+        read_status = "unread" if not read else config.READ_STATUS.get(read)
+        if read_status is None:
+            return skip(f"read? {read!r} has no read_status mapping")
+    else:
+        read_status = "unread"
+
+    title = (fields.get("単行本のタイトル") or "").strip()
+    novel = source_table == BOOK and work in ctx.has_manga
+    if novel and language != "ja":
+        return skip("English novelization not supported yet")
+    work_id = (
+        works.work_key(work, works.NOVEL + works.novel_title(title)) if novel else work
+    )
+    if work_id not in ctx.work_key:
+        report.add(
+            Kind.UNRESOLVED,
+            source_table,
+            record_id,
+            VOLUME,
+            f"作品 {work} was not loaded" + (f" (novel {work_id})" if novel else ""),
+        )
+        return None
+
+    # A novel's run takes its edition from the インプリント (works.plan).
+    work_title = "" if novel else ctx.work_titles.get(work, "")
+    edition_type, 版表示 = volume_edition(
+        title, work_title, language, label.name, source_table
+    )
+    if (
+        language == "en"
+        and _EDITION_WORD.search(title)
+        and _listed_english_edition(title, work_title) is None
+    ):
+        report.add(
+            Kind.ENGLISH_EDITION_UNKNOWN,
+            source_table,
+            record_id,
+            VOLUME,
+            f"「{title}」 names an edition not in config.ENGLISH_EDITIONS; "
+            f"loaded as {edition_type}",
+        )
+
+    number = format_巻次(fields.get(_NUMBER_FIELD[source_table]))
+    found: str | None = None
+    if source_table == MANGA:
+        found, conflict = isbn_mod.from_urls(
+            fields.get("Amazon page"), fields.get("publisher page")
+        )
+        if conflict:
+            report.add(
+                Kind.ISBN_CONFLICT,
+                source_table,
+                record_id,
+                MANIFESTATION,
+                "Amazon and publisher URLs give different ISBNs; neither is stored",
+            )
+
+    if status == "duplicate":
+        twins = [
+            r
+            for r in ctx.twins.get((source_table, work, number, label_id), ())
+            if r != record_id
+        ]
+        if not twins:
+            status = "superseded"
+            report.add(
+                Kind.SUPERSEDED,
+                source_table,
+                record_id,
+                ITEM,
+                "duplicate without a twin (same 作品, 巻次 and label): "
+                "loads as superseded",
+            )
+
+    if source_table == MANGA:
+        creators = tuple((a, UNKNOWN_ROLE) for a in fields.get("著者", []))
+    else:
+        creators = tuple(
+            (a, role) for link, role in BOOK_ROLES for a in fields.get(link, [])
+        )
+    purchases = sorted(fields.get("購入日 (from purchase)") or [])
+    return Volume(
+        source_table,
+        record_id,
+        work_id,
+        title,
+        language,
+        edition_type,
+        number,
+        版表示,
+        label_id,
+        label.publisher_id,
+        found,
+        status,
+        read_status,
+        creators,
+        _text(fields.get("発行元表記")),
+        _text(fields.get("Amazon page")),
+        _text(fields.get("publisher page")),
+        _date(fields.get("release date") or fields.get("publish date")),
+        _date(purchases[0]) if purchases else None,
+    )
+
+
+def _title_key(title: str) -> str | None:
+    """A title compared for copies: NFKC, without a 版表示 marker."""
+    return _SPECIAL.sub("", _nfkc(title)).strip() or None
+
+
+def _clusters(vols: list[Volume]) -> list[list[Volume]]:
+    """The volumes of one key, joined by a shared ISBN or a shared title
+    (_title_key); each cluster in record-id order."""
+    parent = list(range(len(vols)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for same in (lambda v: v.isbn, lambda v: _title_key(v.title)):
+        first: dict[str, int] = {}
+        for i, v in enumerate(vols):
+            if (value := same(v)) is not None:
+                parent[find(i)] = find(first.setdefault(value, i))
+    clusters: dict[int, list[Volume]] = {}
+    for i, v in enumerate(vols):
+        clusters.setdefault(find(i), []).append(v)
+    return sorted(clusters.values(), key=lambda c: c[0].record_id)
+
+
+def _edition(vols: list[Volume], report: Report) -> Edition:
+    """Copies of one 体現形, non-duplicate first; COPY_PAIRING per later copy."""
+    ordered = sorted(vols, key=lambda v: (v.status == "duplicate", v.record_id))
+    primary = ordered[0]
+    for n, v in enumerate(ordered[1:], start=2):
+        report.add(
+            Kind.COPY_PAIRING,
+            v.source_table,
+            v.record_id,
+            ITEM,
+            f"copy {n} of the 体現形 of {primary.record_id}",
+            primary.record_id,
+        )
+    return Edition(tuple(ordered))
+
+
+def group_editions(
+    volumes: Sequence[Volume], report: Report, work_key: Mapping[str, str]
+) -> list[Edition]:
+    """Group volumes into future 体現形 (see the module docstring).
+
+    work_key: WorkPlan.work_key, to group by the resolved 著作 (ruling R9).
+    """
+    by_key: dict[tuple[str, ...], list[Volume]] = {}
+    for v in sorted(volumes, key=lambda v: v.record_id):
+        key = (
+            work_key[v.work_id],
+            v.language,
+            v.edition_type,
+            v.巻次,
+            v.publisher_id,
+            v.版表示,
+        )
+        by_key.setdefault(key, []).append(v)
+    editions = []
+    for key in sorted(by_key):
+        vols = by_key[key]
+        clusters = _clusters(vols)
+        if len(clusters) > 1:
+            for v in vols:
+                others = [o.record_id for o in vols if o is not v]
+                report.add(
+                    Kind.MERGED,
+                    v.source_table,
+                    v.record_id,
+                    MANIFESTATION,
+                    "same 著作, language, edition type, 巻次, 出版社 and 版表示 "
+                    f"as {', '.join(others)} with a different title; "
+                    "none of them loads",
+                    " ".join(others),
+                )
+            continue
+        isbns = sorted({v.isbn for v in vols if v.isbn is not None})
+        if len(isbns) <= 1:
+            editions.append(_edition(vols, report))
+            continue
+        for v in vols:
+            if v.isbn is None:
+                report.add(
+                    Kind.MERGED,
+                    v.source_table,
+                    v.record_id,
+                    MANIFESTATION,
+                    "ambiguous: several ISBNs share this title "
+                    f"({', '.join(isbns)}); not loaded",
+                    " ".join(o.record_id for o in vols if o is not v),
+                )
+        for number in isbns:
+            group = [v for v in vols if v.isbn == number]
+            for v in group:
+                report.add(
+                    Kind.ISBN_REVIEW,
+                    v.source_table,
+                    v.record_id,
+                    MANIFESTATION,
+                    f"same title, different ISBNs: {', '.join(isbns)}",
+                    " ".join(o.record_id for o in vols if o.isbn not in (None, number)),
+                )
+            editions.append(_edition(group, report))
+    return editions
+
+
+def plan_credits(
+    editions: Sequence[Edition], work_key: Mapping[str, str], report: Report
+) -> list[Credit]:
+    """One Credit per (著作, 表現形 language or None, 個人, role), from the
+    volumes that load; UNKNOWN_CREDIT once per 著作 and 個人."""
+    credits: dict[tuple[str, str | None, str, str], Credit] = {}
+    sources: dict[tuple[str, str | None, str, str], list[tuple[str, str]]] = {}
+    vols = sorted((v for e in editions for v in e.volumes), key=lambda v: v.record_id)
+    for v in vols:
+        work = work_key[v.work_id]
+        for creator, role in v.creators:
+            language = v.language if role in EXPRESSION_ROLES else None
+            key = (work, language, creator, role)
+            sources.setdefault(key, []).append((v.source_table, v.record_id))
+            if key in credits:
+                continue
+            credits[key] = Credit(
+                work, language, creator, role, v.source_table, v.record_id
+            )
+            if role == UNKNOWN_ROLE:
+                report.add(
+                    Kind.UNKNOWN_CREDIT,
+                    v.source_table,
+                    v.record_id,
+                    CREDIT,
+                    f"著者 {creator} on 著作 {work}: no role in Airtable, "
+                    "loaded as unknown",
+                )
+    return [replace(c, sources=tuple(sources[k])) for k, c in credits.items()]
+
+
+def plan(
+    all_records: Mapping[str, list[dict[str, Any]]], ctx: Lookups, report: Report
+) -> VolumePlan:
+    """Resolve every 紙単行本 and 書籍 record (by record id), group the
+    volumes into editions, and collect their credits."""
+    resolved = []
+    for table in (MANGA, BOOK):
+        for record in sorted(all_records[table], key=lambda r: r["id"]):
+            if (v := resolve(record, table, ctx, report)) is not None:
+                resolved.append(v)
+    editions = group_editions(resolved, report, ctx.work_key)
+    return VolumePlan(editions, plan_credits(editions, ctx.work_key, report))
+
+
+# --- writing ------------------------------------------------------------------
+
+RUN = "edition_run"
+SERIES_MEMBER = "体現形_シリーズ"
+CARRIER = "冊子"
+# Values a copy may give differently from its edition's primary volume; the
+# 体現形 keeps the primary's (design.md §3, "Twins").
+_COPY_FIELDS = ("出版者", "amazon_url", "publisher_url", "release_date")
+
+
+@dataclass(frozen=True)
+class Ids:
+    """Database ids of what earlier steps loaded in this run."""
+
+    publishers: Mapping[str, int]  # Airtable 出版社 id -> 出版社.id
+    series: Mapping[str, int]  # Airtable レーベル id -> シリーズ.id
+    people: Mapping[str, int]  # Airtable 著者 id -> 個人.id
+    works: Mapping[str, int]  # resolved work key -> 著作.id
+    expressions: Mapping[tuple[str, str], int]  # (work key, language) -> 表現形.id
+    # (表現形.id, edition_type) of every edition_run the 作品 step writes
+    planned_runs: frozenset[tuple[int, str]] = frozenset()
+
+    @classmethod
+    def build(
+        cls,
+        conn: psycopg.Connection,
+        all_records: Mapping[str, list[dict[str, Any]]],
+        wp: works.WorkPlan,
+    ) -> "Ids":
+        """From the ledger, restricted to records this run loads (not skipped,
+        not gone) and to rows that still exist."""
+
+        def existing(table: str) -> set[int]:
+            rows = conn.execute(f'SELECT id FROM "{table}"').fetchall()
+            return {r[0] for r in rows}
+
+        def loaded(source: str, target: str, current: set[str]) -> dict[str, int]:
+            alive = existing(target)
+            return {
+                record: key["id"]
+                for record, key in ledger.target_keys(conn, source, target).items()
+                if record in current and key["id"] in alive
+            }
+
+        publisher_ids = labels.publisher_ids(conn, all_records[publishers.SOURCE])
+        label_records = {
+            d.source_record
+            for d in labels.plan(all_records[labels.SOURCE], publisher_ids, Report())
+        }
+        people_records = {
+            d.source_record
+            for d in people.plan(all_records[people.SOURCE], set(), Report())
+        }
+        alive_works = existing(works.WORK)
+        alive_expressions = existing(works.EXPRESSION)
+        expressions = {
+            k: v["id"]
+            for k, v in works.expression_keys(conn, wp).items()
+            if v["id"] in alive_expressions
+        }
+        return cls(
+            publisher_ids,
+            loaded(labels.SOURCE, labels.TARGET, label_records),
+            loaded(people.SOURCE, people.TARGET, people_records),
+            {k: i for k, i in works.work_ids(conn, wp).items() if i in alive_works},
+            expressions,
+            frozenset(
+                (expressions[(r.work, r.language)], r.edition_type)
+                for r in wp.runs
+                if (r.work, r.language) in expressions
+            ),
+        )
+
+
+# The constraint triggers that check a 体現形's 出版社 against its シリーズ.
+_SERIES_CHECKS = '"体現形_出版社_検査", "体現形_シリーズ_検査"'
+
+# The edition's tables from the top: what an unplaced edition does not write.
+_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM, COVER)
+
+
+class Produced(NamedTuple):
+    wanted: set[ledger.SourceRef]  # every row reference this run produced
+    blocked: set[tuple[str, str, str]]  # (source table, record, target table)
+
+
+@dataclass(frozen=True)
+class _Placed:
+    """An edition whose parents resolved: where its rows go."""
+
+    edition: Edition
+    expression: int  # 表現形.id
+    publisher: int  # 出版社.id
+    series: int  # シリーズ.id
+
+    @property
+    def primary(self) -> Volume:
+        return self.edition.volumes[0]
+
+    @property
+    def run(self) -> tuple[int, str]:
+        return (self.expression, self.primary.edition_type)
+
+    @property
+    def volume_key(self) -> tuple[int, str, str]:
+        return (self.expression, self.primary.edition_type, self.primary.巻次)
+
+
+def _by_record(desired: list[Desired]) -> list[Desired]:
+    return sorted(desired, key=lambda d: (d.source_record, d.source_table, d.part))
+
+
+def _unresolved(edition: Edition, report: Report, detail: str) -> None:
+    for v in edition.volumes:
+        report.add(Kind.UNRESOLVED, v.source_table, v.record_id, MANIFESTATION, detail)
+
+
+def _place(editions: Sequence[Edition], ids: Ids, report: Report) -> list[_Placed]:
+    placed = []
+    for e in sorted(editions, key=lambda e: e.volumes[0].record_id):
+        p = e.volumes[0]
+        expression = ids.expressions.get((p.work_id, p.language))
+        publisher = ids.publishers.get(p.publisher_id)
+        series = ids.series.get(p.label_id)
+        missing = [
+            what
+            for what, found in (
+                (f"表現形 ({p.work_id}, {p.language})", expression),
+                (f"出版社 {p.publisher_id}", publisher),
+                (f"シリーズ of label {p.label_id}", series),
+            )
+            if found is None
+        ]
+        if expression is None or publisher is None or series is None:
+            _unresolved(e, report, "not loaded: " + ", ".join(missing))
+            continue
+        placed.append(_Placed(e, expression, publisher, series))
+    return placed
+
+
+def _report_copies(edition: Edition, report: Report) -> None:
+    """TWIN_DISAGREES for a copy giving a value other than the primary's.
+
+    A copy that leaves a field empty agrees: nothing of it is lost."""
+    primary = edition.volumes[0]
+    for v in edition.volumes[1:]:
+        differ = [
+            f
+            for f in _COPY_FIELDS
+            if getattr(v, f) is not None and getattr(v, f) != getattr(primary, f)
+        ]
+        if differ:
+            report.add(
+                Kind.TWIN_DISAGREES,
+                v.source_table,
+                v.record_id,
+                MANIFESTATION,
+                f"copy of {primary.record_id}'s 体現形 gives other "
+                f"{', '.join(differ)}; the 体現形 keeps {primary.record_id}'s",
+                primary.record_id,
+            )
+
+
+def _run_rows(placed: Sequence[_Placed], ids: Ids) -> list[Desired]:
+    """edition_run rows the 作品 step does not write (ruling R10): 既刊 is
+    not managed here.
+
+    The ledger part names the run's 表現形 and edition type,
+    "run:<表現形 id>:<edition_type>", as the 作品 step's run parts do (ruling
+    T7 I-a): the ledger never rewrites a primary key, so a record that moves to
+    another 表現形 yields a new run, and the old one is reported no longer
+    produced."""
+    rows = []
+    for x in placed:
+        if x.run in ids.planned_runs:
+            continue
+        natural = {"表現形_id": x.expression, "edition_type": x.primary.edition_type}
+        rows += [
+            Desired(
+                v.source_table,
+                v.record_id,
+                RUN,
+                f"run:{x.expression}:{x.primary.edition_type}",
+                natural,
+                natural,
+            )
+            for v in x.edition.volumes
+        ]
+    return _by_record(rows)
+
+
+def _volume_rows(placed: Sequence[_Placed]) -> list[Desired]:
+    """The 巻 of each edition, from every copy. Editions sharing a 巻 (a
+    特装版 and its 通常版) pass the same values: the title of the 通常版's
+    primary, else of the lowest record id, without a 版表示 marker."""
+    by_key: dict[tuple[int, str, str], list[_Placed]] = {}
+    for x in placed:
+        by_key.setdefault(x.volume_key, []).append(x)
+    rows = []
+    for (expression, edition_type, number), group in by_key.items():
+        title_from = min(
+            group, key=lambda x: (x.primary.版表示 != TSUJOBAN, x.primary.record_id)
+        ).primary
+        natural = {
+            "表現形_id": expression,
+            "edition_type": edition_type,
+            "巻次": number,
+        }
+        values = natural | {"title": strip_版表示(title_from.title) or None}
+        rows += [
+            Desired(v.source_table, v.record_id, VOLUME, "", natural, values)
+            for x in group
+            for v in x.edition.volumes
+        ]
+    return _by_record(rows)
+
+
+def _copy_numbers(
+    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+) -> dict[tuple[str, str], int]:
+    """(source table, record id) -> copy_number, stable across runs.
+
+    A record already loaded onto the same 体現形 keeps the number it was given
+    (from the ledger's from_source, so an edit or deletion in Postgres does
+    not free it). A new copy takes the next number above every number in use
+    on that 体現形, in the edition's order. Copies are never renumbered."""
+    given = {
+        (table, record): source
+        for table, record, source in conn.execute(
+            "SELECT s.source_table, s.source_record, t.from_source "
+            "FROM ingest.load_source AS s "
+            "INNER JOIN ingest.load_target AS t USING (target_table, target_key) "
+            "WHERE s.target_table = %s AND s.part = '' "
+            "AND s.source_table = ANY(%s)",
+            (ITEM, [MANGA, BOOK]),
+        ).fetchall()
+    }
+    ids = [m for _, m in placed]
+    in_use: dict[int, set[int]] = {m: set() for m in ids}
+    for m, number in conn.execute(
+        'SELECT "体現形_id", copy_number FROM "個別資料" WHERE "体現形_id" = ANY(%s)',
+        (ids,),
+    ).fetchall():
+        in_use[m].add(number)
+    for source in given.values():
+        if source.get("体現形_id") in in_use:
+            in_use[source["体現形_id"]].add(source["copy_number"])
+    numbers: dict[tuple[str, str], int] = {}
+    for x, m in placed:
+        taken: set[int] = set()
+        fresh = []
+        for v in x.edition.volumes:
+            ref = (v.source_table, v.record_id)
+            source = given.get(ref)
+            if (
+                source is not None
+                and source.get("体現形_id") == m
+                and source["copy_number"] not in taken
+            ):
+                numbers[ref] = source["copy_number"]
+                taken.add(source["copy_number"])
+            else:
+                fresh.append(ref)
+        for ref in fresh:
+            numbers[ref] = max(in_use[m] | taken, default=0) + 1
+            taken.add(numbers[ref])
+    return numbers
+
+
+def report_no_longer_produced(
+    conn: psycopg.Connection,
+    source_table: str,
+    present: set[str],
+    produced: "Produced",
+    report: Report,
+) -> None:
+    """GONE for ledger rows of present records that this run did not produce
+    (a credit whose role changed, a volume moved to another 体現形). The rows
+    stay in Postgres; compare works.report_no_longer_produced. Rows blocked
+    by a row above them (already reported) are not listed again."""
+    rows = conn.execute(
+        "SELECT source_record, target_table, part, target_key "
+        "FROM ingest.load_source WHERE source_table = %s "
+        "ORDER BY source_record, target_table, part",
+        (source_table,),
+    ).fetchall()
+    for record, table, part, key in rows:
+        if (
+            record in present
+            and (source_table, record, table, part) not in produced.wanted
+            and (source_table, record, table) not in produced.blocked
+        ):
+            what = table + (f" part {part}" if part else "")
+            report.add(
+                Kind.GONE,
+                source_table,
+                record,
+                target=f"{table} {json.dumps(key, ensure_ascii=False, sort_keys=True)}",
+                detail=f"no longer produced: {what}; kept in Postgres",
+            )
+
+
+_ATTACHMENT_FIELD = {MANGA: "書影", BOOK: "cover"}
+
+
+def _cover_rows(
+    conn: psycopg.Connection,
+    images: storage.Images,
+    placed: Sequence[tuple[_Placed, int]],
+    attachments: Mapping[tuple[str, str], list[dict[str, Any]]],
+    report: Report,
+) -> list[Desired]:
+    """書影 rows: every copy's distinct attachments, uploaded as they are
+    read (Airtable's URLs expire). Same bytes are one path and one row, with
+    every copy that has them as a source. Only the edition primary's first
+    attachment is the main cover when the 体現形 has no other main; is_main is
+    written at insert only."""
+    rows: list[Desired] = []
+    for x, manifestation_id in placed:
+        stored = {
+            v.record_id: images.store(
+                COVER,
+                manifestation_id,
+                attachments.get((v.source_table, v.record_id), []),
+                report,
+                v.source_table,
+                v.record_id,
+            )
+            for v in x.edition.volumes
+        }
+        first = stored[x.primary.record_id]
+        candidate = first[0].path if first else None
+        other_main = conn.execute(
+            'SELECT EXISTS (SELECT 1 FROM "書影" WHERE "体現形_id" = %s '
+            "AND is_main AND image_path IS DISTINCT FROM %s)",
+            (manifestation_id, candidate),
+        ).fetchone()[0]
+        main = storage.main_cover(candidate, other_main)
+        for v in x.edition.volumes:
+            for s in stored[v.record_id]:
+                natural = {"image_path": s.path}
+                rows.append(
+                    Desired(
+                        v.source_table,
+                        v.record_id,
+                        COVER,
+                        storage.sha(s.path),
+                        natural,
+                        natural
+                        | {
+                            "体現形_id": manifestation_id,
+                            "image_mime": s.mime,
+                            "is_main": s.path == main,
+                        },
+                        # Never demoted or promoted: the owner picks the main
+                        # cover (a second main would break 書影_one_main_idx).
+                        frozenset({"is_main"}),
+                    )
+                )
+    return _by_record(rows)
+
+
+def _isbn(edition: Edition) -> str | None:
+    """The edition's ISBN: one at most among its copies (group_editions)."""
+    return next((v.isbn for v in edition.volumes if v.isbn is not None), None)
+
+
+def _manifestation_rows(
+    conn: psycopg.Connection,
+    placed: Sequence[tuple[_Placed, int]],
+    report: Report,
+) -> list[Desired]:
+    """One 体現形 per edition, with its primary volume's values; every copy
+    is a source of it, so the primary may change without a GONE row. An ISBN
+    already on
+    another 体現形 (UNIQUE), or claimed by an earlier record of this run, is
+    reported ISBN_CONFLICT and left off."""
+    rows = []
+    for x, volume_id in placed:
+        p = x.primary
+        natural = {
+            "巻_id": volume_id,
+            "キャリア種別": CARRIER,
+            "出版社_id": x.publisher,
+            "版表示": p.版表示,
+            "isbn": _isbn(x.edition),
+        }
+        values = natural | {
+            "出版者": p.出版者,
+            "amazon_url": p.amazon_url,
+            "publisher_url": p.publisher_url,
+            "release_date": p.release_date,
+        }
+        rows += [
+            Desired(v.source_table, v.record_id, MANIFESTATION, "", natural, values)
+            for v in x.edition.volumes
+        ]
+    rows = _by_record(rows)
+
+    isbns = sorted({d.natural["isbn"] for d in rows if d.natural["isbn"]})
+    held = {
+        isbn: (row_id, natural)
+        for isbn, row_id, natural in conn.execute(
+            "SELECT isbn, id, jsonb_build_object('巻_id', \"巻_id\", "
+            "'キャリア種別', \"キャリア種別\", '出版社_id', \"出版社_id\", "
+            "'版表示', \"版表示\", 'isbn', isbn) "
+            'FROM "体現形" WHERE isbn = ANY(%s)',
+            (isbns,),
+        ).fetchall()
+    }
+    linked = {
+        (table, record): key["id"]
+        for table in (MANGA, BOOK)
+        for record, key in ledger.target_keys(conn, table, MANIFESTATION).items()
+    }
+    claimed: dict[str, dict[str, Any]] = {}
+    result = []
+    for d in rows:
+        number = d.natural["isbn"]
+        conflict = None
+        if number is not None:
+            if number in claimed and claimed[number] != d.natural:
+                conflict = "another record of this run"
+            elif number in held:
+                row_id, natural = held[number]
+                mine = linked.get((d.source_table, d.source_record))
+                if row_id != mine and natural != ledger.to_json(d.natural):
+                    conflict = f"体現形 {row_id}"
+        if conflict is not None:
+            report.add(
+                Kind.ISBN_CONFLICT,
+                d.source_table,
+                d.source_record,
+                MANIFESTATION,
+                f"ISBN {number} is already on {conflict}; loaded without it",
+            )
+            natural = d.natural | {"isbn": None}
+            d = Desired(
+                d.source_table,
+                d.source_record,
+                MANIFESTATION,
+                d.part,
+                natural,
+                d.values | {"isbn": None},
+            )
+        elif number is not None:
+            claimed.setdefault(number, d.natural)
+        result.append(d)
+    return result
+
+
+def _credit_rows(credits: Sequence[Credit], ids: Ids, report: Report) -> list[Desired]:
+    rows = []
+    for c in credits:
+        person = ids.people.get(c.creator)
+        work = ids.works.get(c.work)
+        expression = (
+            ids.expressions.get((c.work, c.language))
+            if c.language is not None
+            else None
+        )
+        if person is None or work is None or (c.language and expression is None):
+            missing = "個人" if person is None else "著作 or 表現形"
+            report.add(
+                Kind.UNRESOLVED,
+                c.source_table,
+                c.record_id,
+                CREDIT,
+                f"{c.role} 著者 {c.creator} on {c.work}: {missing} not loaded",
+            )
+            continue
+        natural = {
+            "個人_id": person,
+            "関連指示子": c.role,
+            "著作_id": None if c.language else work,
+            "表現形_id": expression,
+            "体現形_id": None,
+        }
+        rows += [
+            Desired(table, record, CREDIT, f"{c.creator}:{c.role}", natural, natural)
+            for table, record in c.sources or ((c.source_table, c.record_id),)
+        ]
+    return _by_record(rows)
+
+
+def load(
+    conn: psycopg.Connection,
+    editions: list[Edition],
+    ids: Ids,
+    report: Report,
+    credits: Sequence[Credit] = (),
+    images: storage.Images | None = None,
+    attachments: Mapping[tuple[str, str], list[dict[str, Any]]] | None = None,
+) -> "Produced":
+    """Write the planned editions and credits, in stages through ledger.apply:
+    edition_run (gaps only) -> 巻 -> 体現形 -> 体現形_シリーズ -> 個別資料 ->
+    関連. Every copy of an edition is a source of its run, 巻, 体現形 and
+    membership (identical values), so a change of primary moves nothing. A
+    row the ledger does not return (deleted in Postgres, reported
+    KEPT_DELETED) stops the rows below it.
+
+    Returns the ledger references of every row this run produced, and the
+    (source table, record, target table) it could not write because a row
+    above was blocked (UNRESOLVED or KEPT_DELETED), for
+    report_no_longer_produced.
+
+    With images, each copy's attachments (attachments: (source table, record)
+    -> Airtable attachment list) become 書影 rows. Without, cover rows are
+    left alone and not reported as no longer produced."""
+    placed = _place(editions, ids, report)
+    for x in placed:
+        _report_copies(x.edition, report)
+
+    runs_wanted = _run_rows(placed, ids)
+    ledger.apply(conn, runs_wanted, report)
+    runs = {
+        (r[0], r[1])
+        for r in conn.execute(
+            'SELECT "表現形_id", edition_type::text FROM edition_run'
+        ).fetchall()
+    }
+    blocked: set[tuple[str, str, str]] = set()
+
+    def block(edition: Edition, below: Sequence[str]) -> None:
+        blocked.update(
+            (v.source_table, v.record_id, t) for v in edition.volumes for t in below
+        )
+
+    placed_editions = {x.edition for x in placed}
+    for e in editions:
+        if e not in placed_editions:
+            block(e, _BELOW_PLACE)
+    with_run = []
+    for x in placed:
+        if x.run in runs:
+            with_run.append(x)
+        else:
+            _unresolved(x.edition, report, f"edition_run {x.run} does not exist")
+            block(x.edition, _BELOW_PLACE[1:])
+
+    volume_rows = _volume_rows(with_run)
+    keys = ledger.apply(conn, volume_rows, report)
+
+    def key(v: Volume, table: str, part: str = "") -> int | None:
+        found = keys.get((v.source_table, v.record_id, table, part))
+        return None if found is None else found["id"]
+
+    with_volume = []
+    for x in with_run:
+        if (volume_id := key(x.primary, VOLUME)) is not None:
+            with_volume.append((x, volume_id))
+        else:
+            block(x.edition, _BELOW_PLACE[2:])
+    manifestation_rows = _manifestation_rows(conn, with_volume, report)
+    # A record moved to another publisher's label changes its 体現形's 出版社
+    # before its シリーズ membership follows: check the pair once both are
+    # written (the triggers are DEFERRABLE).
+    conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} DEFERRED")
+    keys = ledger.apply(conn, manifestation_rows, report)
+    with_manifestation = []
+    for x, _ in with_volume:
+        if (manifestation_id := key(x.primary, MANIFESTATION)) is not None:
+            with_manifestation.append((x, manifestation_id))
+        else:
+            block(x.edition, _BELOW_PLACE[3:])
+
+    numbers = _copy_numbers(conn, with_manifestation)
+    members, items = [], []
+    for x, manifestation_id in with_manifestation:
+        natural = {"体現形_id": manifestation_id}
+        members += [
+            Desired(
+                v.source_table,
+                v.record_id,
+                SERIES_MEMBER,
+                "",
+                natural,
+                natural | {"シリーズ_id": x.series},
+            )
+            for v in x.edition.volumes
+        ]
+        for v in x.edition.volumes:
+            number = numbers[(v.source_table, v.record_id)]
+            natural = {
+                "体現形_id": manifestation_id,
+                "同人誌_id": None,
+                "copy_number": number,
+            }
+            items.append(
+                Desired(
+                    v.source_table,
+                    v.record_id,
+                    ITEM,
+                    "",
+                    natural,
+                    natural
+                    | {
+                        "status": v.status,
+                        "read_status": v.read_status,
+                        "purchase_date": v.purchase_date,
+                    },
+                )
+            )
+    credit_rows = _credit_rows(credits, ids, report)
+    stages = [runs_wanted, volume_rows, manifestation_rows, members, items]
+    ledger.apply(conn, _by_record(members), report)
+    conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} IMMEDIATE")
+    ledger.apply(conn, _by_record(items), report)
+    ledger.apply(conn, credit_rows, report)
+    if images is None:
+        for e in editions:
+            block(e, [COVER])
+    else:
+        cover_rows = _cover_rows(
+            conn, images, with_manifestation, attachments or {}, report
+        )
+        ledger.apply(conn, cover_rows, report)
+        stages.append(cover_rows)
+    wanted = {
+        (d.source_table, d.source_record, d.target_table, d.part)
+        for stage in [*stages, credit_rows]
+        for d in stage
+    }
+    return Produced(wanted, blocked)
+
+
+def step(
+    conn: psycopg.Connection,
+    all_records: dict[str, list[dict[str, Any]]],
+    report: Report,
+    images: storage.Images | None = None,
+) -> None:
+    """Steps 紙単行本 and 書籍 together (ruling R11): plan both tables, write,
+    then report records gone from either."""
+    # works.plan's own items were reported by the 作品 step.
+    wp = works.current_plan(conn, all_records)
+    vp = plan(all_records, Lookups.build(all_records, wp.work_key), report)
+    attachments = {
+        (table, r["id"]): r["fields"].get(_ATTACHMENT_FIELD[table]) or []
+        for table in (MANGA, BOOK)
+        for r in all_records[table]
+    }
+    produced = load(
+        conn,
+        vp.editions,
+        Ids.build(conn, all_records, wp),
+        report,
+        vp.credits,
+        images,
+        attachments,
+    )
+    for table in (MANGA, BOOK):
+        present = {r["id"] for r in all_records[table]}
+        ledger.report_gone(conn, table, present, report)
+        report_no_longer_produced(conn, table, present, produced, report)

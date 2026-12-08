@@ -1,0 +1,209 @@
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" version="2.0">
+  <channel>
+    <title>少女終末旅行 新潮社 - 国立国会図書館サーチ OpenSearch</title>
+    <link>https://ios-v2-prod-eks-alb.ndlsearch.ndl.go.jp/api/opensearch?title=%e5%b0%91%e5%a5%b3%e7%b5%82%e6%9c%ab%e6%97%85%e8%a1%8c&amp;publisher=%e6%96%b0%e6%bd%ae%e7%a4%be&amp;cnt=50</link>
+    <description>Search results for title=少女終末旅行 publisher=新潮社 cnt=50</description>
+    <language>ja</language>
+    <openSearch:totalResults>6</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>50</openSearch:itemsPerPage>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I025891733</link>
+      <description><![CDATA[<p>1,新潮社,2014,978-4-10-771781-8<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(9)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I025891733</guid>
+      <pubDate>Mon, 6 Dec 2021 19:54:24 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>1</dcndl:volume>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2014</dc:date>
+      <dcterms:issued>2014.11</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>152p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-771781-8</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">025891733</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22488498</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I025891733"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/10F90230100000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107717818"/>
+      <dc:description> 2014</dc:description>
+    </item>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I026563977</link>
+      <description><![CDATA[<p>2,新潮社,2015,978-4-10-771830-3<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(9)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I026563977</guid>
+      <pubDate>Mon, 13 Dec 2021 22:59:24 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>2</dcndl:volume>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2015</dc:date>
+      <dcterms:issued>2015.7</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>154p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-771830-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">026563977</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22594392</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I026563977"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/10F90268100000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107718303"/>
+      <dc:description> 2015</dc:description>
+    </item>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I027101798</link>
+      <description><![CDATA[<p>3,新潮社,2016,978-4-10-771874-7<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(9)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I027101798</guid>
+      <pubDate>Mon, 20 Dec 2021 19:01:19 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>3</dcndl:volume>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2016</dc:date>
+      <dcterms:issued>2016.2</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>154p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-771874-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">027101798</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22692223</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027101798"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/10F90332100000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107718747"/>
+      <dc:description> 2016</dc:description>
+    </item>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I027721743</link>
+      <description><![CDATA[<p>4,新潮社,2016,978-4-10-771929-4<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(9)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I027721743</guid>
+      <pubDate>Tue, 18 Jan 2022 22:27:17 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>4</dcndl:volume>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2016</dc:date>
+      <dcterms:issued>2016.11</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>154p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-771929-4</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">027721743</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22813905</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC9">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027721743"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/10F90398100000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107719294"/>
+      <dc:description> 2016</dc:description>
+    </item>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I028478307</link>
+      <description><![CDATA[<p>5,新潮社,2017,978-4-10-772009-2<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I028478307</guid>
+      <pubDate>Tue, 18 Jan 2022 01:06:21 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>5</dcndl:volume>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2017</dc:date>
+      <dcterms:issued>2017.9</dcterms:issued>
+      <dcndl:price>580円</dcndl:price>
+      <dc:extent>154p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-772009-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">028478307</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">22943236</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I028478307"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/10F90505100000000000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107720092"/>
+      <dc:description> 2017</dc:description>
+    </item>
+    <item>
+      <title>少女終末旅行</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I028853776</link>
+      <description><![CDATA[<p>6,新潮社,2018,978-4-10-772019-1<p><ul><li>タイトル：少女終末旅行</li><li>タイトル（読み）：ショウジョ シュウマツ リョコウ</li><li>責任表示：つくみず 著</li><li>シリーズ名：Bunch comics</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>つくみず,つくみず 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I028853776</guid>
+      <pubDate>Mon, 24 Jan 2022 18:44:03 +0900</pubDate>
+      <dc:title>少女終末旅行</dc:title>
+      <dcndl:titleTranscription>ショウジョ シュウマツ リョコウ</dcndl:titleTranscription>
+      <dc:creator>つくみず</dc:creator>
+      <dcndl:creatorTranscription>ツクミズ</dcndl:creatorTranscription>
+      <dcndl:volume>6</dcndl:volume>
+      <dcndl:edition>限定版</dcndl:edition>
+      <dcndl:seriesTitle>Bunch comics</dcndl:seriesTitle>
+      <dc:publisher>新潮社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2018</dc:date>
+      <dcterms:issued>2018.3</dcterms:issued>
+      <dcndl:price>1400円</dcndl:price>
+      <dc:extent>143p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-10-772019-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">028853776</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23026950</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I028853776"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784107720191"/>
+      <dc:description> 2018</dc:description>
+    </item>
+  </channel>
+</rss>

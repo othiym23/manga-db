@@ -3,7 +3,7 @@
 -- Constraints, indexes, triggers and sequences are not listed (rule 5).
 WITH
 ours AS (
-    SELECT 'public'::regnamespace AS ns
+    SELECT n.oid AS ns FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest')
 ),
 
 not_extension AS (

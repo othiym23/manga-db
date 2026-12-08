@@ -1,0 +1,439 @@
+"""The ledger writer: re-runs keep edits made in Postgres (spec ingestion/
+airtable-loaders, "Re-runs keep edits made in Postgres"; design decision 1)."""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+import ledger
+from ledger import Desired, apply, pk_columns, report_gone, target_keys
+from report import Kind, Report
+
+pytestmark = pytest.mark.docker
+
+SRC = "出版社"
+REC_A = "rec" + "A".rjust(14, "0")
+REC_B = "rec" + "B".rjust(14, "0")
+REC_C = "rec" + "C".rjust(14, "0")
+
+LEDGER_TABLES = [
+    ("public", "出版社"),
+    ("ingest", "load_target"),
+    ("ingest", "load_source"),
+]
+
+
+def pub(record, native, english="Shueisha", country="jp", sticky=frozenset()):
+    return Desired(
+        source_table=SRC,
+        source_record=record,
+        target_table="出版社",
+        part="",
+        natural={"native_name": native},
+        values={"native_name": native, "english_name": english, "country": country},
+        sticky=sticky,
+    )
+
+
+def run(dsn, desired):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        keys = apply(conn, desired, report)
+        conn.commit()
+    return keys, report
+
+
+def row(dsn, native):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            'SELECT id, native_name, english_name, country::text FROM "出版社" '
+            "WHERE native_name = %s",
+            (native,),
+        ).fetchone()
+
+
+def counters(conn):
+    """Rows inserted, updated and deleted in this transaction, per table."""
+    rows = conn.execute(
+        "SELECT schemaname, relname, n_tup_ins, n_tup_upd, n_tup_del "
+        "FROM pg_stat_xact_user_tables "
+        "WHERE (schemaname, relname) IN (('public', '出版社'), "
+        "('ingest', 'load_target'), ('ingest', 'load_source'))"
+    ).fetchall()
+    found = {(r[0], r[1]): r[2:] for r in rows}
+    return {t: found.get(t, (0, 0, 0)) for t in LEDGER_TABLES}
+
+
+def kinds(report):
+    return [(i.kind, i.source_record) for i in report.items]
+
+
+def test_rerun_without_changes_is_noop(migrated_db):
+    desired = [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")]
+    with psycopg.connect(migrated_db) as conn:
+        first = Report()
+        keys1 = apply(conn, desired, first)
+        # The counters see this transaction's writes: the check below is not vacuous.
+        assert counters(conn)[("public", "出版社")][0] == 2
+        assert counters(conn)[("ingest", "load_target")][0] == 2
+        assert counters(conn)[("ingest", "load_source")][0] == 2
+        conn.commit()
+    with psycopg.connect(migrated_db) as conn:
+        second = Report()
+        keys2 = apply(conn, desired, second)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+        conn.commit()
+    assert first.items == [] and second.items == []
+    assert keys1 == keys2
+    assert set(keys1) == {
+        (SRC, REC_A, "出版社", ""),
+        (SRC, REC_B, "出版社", ""),
+    }
+    assert keys1[(SRC, REC_A, "出版社", "")] == {"id": row(migrated_db, "集英社")[0]}
+
+
+def test_airtable_fix_reaches_untouched_row(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisya")])
+    _, report = run(migrated_db, [pub(REC_A, "集英社", "Shueisha")])
+    assert row(migrated_db, "集英社")[2] == "Shueisha"
+    assert report.items == []
+    # Both snapshots now hold the fix: a third run is a no-op.
+    with psycopg.connect(migrated_db) as conn:
+        apply(conn, [pub(REC_A, "集英社", "Shueisha")], Report())
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+
+
+def test_edit_in_postgres_survives(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisya")])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """UPDATE "出版社" SET english_name = 'SHUEISHA Inc.' """
+            "WHERE native_name = '集英社'"
+        )
+    _, report = run(migrated_db, [pub(REC_A, "集英社", "Shueisha")])
+    assert row(migrated_db, "集英社")[2] == "SHUEISHA Inc."
+    assert kinds(report) == [(Kind.KEPT_EDITED, REC_A)]
+
+
+def test_row_deleted_in_postgres_stays_deleted(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("""DELETE FROM "出版社" WHERE native_name = '集英社'""")
+    keys, report = run(migrated_db, [pub(REC_A, "集英社")])
+    assert row(migrated_db, "集英社") is None
+    assert kinds(report) == [(Kind.KEPT_DELETED, REC_A)]
+    assert keys == {}
+
+
+def test_new_record_is_inserted_on_rerun(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    keys, report = run(
+        migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")]
+    )
+    assert row(migrated_db, "講談社")[2] == "Kodansha"
+    assert report.items == []
+    assert keys[(SRC, REC_B, "出版社", "")] == {"id": row(migrated_db, "講談社")[0]}
+
+
+def test_state_lives_in_database(migrated_db, tmp_path, monkeypatch):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    monkeypatch.chdir(tmp_path)
+    with psycopg.connect(migrated_db) as conn:
+        report = Report()
+        apply(conn, [pub(REC_A, "集英社")], report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_empty_airtable_value_never_blanks_written(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisha")])
+    # A loader step sets english_name and records it in written.
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """UPDATE "出版社" SET english_name = 'Shueisha (NDL)' """
+            "WHERE native_name = '集英社'"
+        )
+        conn.execute(
+            "UPDATE ingest.load_target SET written = written || %s "
+            "WHERE target_table = '出版社'",
+            (Jsonb({"english_name": "Shueisha (NDL)"}),),
+        )
+    _, report = run(migrated_db, [pub(REC_A, "集英社", None, "us")])
+    got = row(migrated_db, "集英社")
+    assert got[2] == "Shueisha (NDL)"
+    assert got[3] == "us"  # the rest of the Airtable change still lands
+    assert report.items == []
+
+
+def test_sticky_column_never_updated(migrated_db):
+    sticky = frozenset({"english_name"})
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisha", sticky=sticky)])
+    _, report = run(migrated_db, [pub(REC_A, "集英社", "Other", sticky=sticky)])
+    assert row(migrated_db, "集英社")[2] == "Shueisha"
+    assert report.items == []
+
+
+def test_owner_edit_of_sticky_column_is_not_kept_edited(migrated_db):
+    # A sticky column is the owner's after the first write: editing it in
+    # Postgres must not freeze the rest of the row as KEPT_EDITED.
+    sticky = frozenset({"english_name"})
+    run(migrated_db, [pub(REC_A, "集英社", "Shueisha", sticky=sticky)])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """UPDATE "出版社" SET english_name = 'SHUEISHA Inc.' """
+            "WHERE native_name = '集英社'"
+        )
+    _, report = run(
+        migrated_db, [pub(REC_A, "集英社", "Shueisha", "us", sticky=sticky)]
+    )
+    got = row(migrated_db, "集英社")
+    assert got[2] == "SHUEISHA Inc."  # the owner's edit stays
+    assert got[3] == "us"  # a non-sticky Airtable change still lands
+    assert report.items == []
+
+
+def test_two_sources_one_target(migrated_db):
+    desired = [pub(REC_A, "集英社"), pub(REC_B, "集英社")]
+    keys, report = run(migrated_db, desired)
+    with psycopg.connect(migrated_db) as conn:
+        n_rows = conn.execute('SELECT count(*) FROM "出版社"').fetchone()[0]
+        n_sources = conn.execute("SELECT count(*) FROM ingest.load_source").fetchone()[
+            0
+        ]
+        n_targets = conn.execute("SELECT count(*) FROM ingest.load_target").fetchone()[
+            0
+        ]
+    assert (n_rows, n_sources, n_targets) == (1, 2, 1)
+    assert keys[(SRC, REC_A, "出版社", "")] == keys[(SRC, REC_B, "出版社", "")]
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        apply(conn, desired, Report())
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+
+
+def english(dsn, native):
+    return row(dsn, native)[2]
+
+
+def test_disagreeing_twins_never_flip_the_row(migrated_db):
+    # Twin records find one row by natural key but disagree on english_name.
+    desired = [pub(REC_A, "集英社", "Shueisha"), pub(REC_B, "集英社", "SHUEISHA")]
+    _, first = run(migrated_db, desired)
+    assert english(migrated_db, "集英社") == "Shueisha"
+    assert kinds(first) == [(Kind.TWIN_DISAGREES, REC_B)]
+    for _ in range(2):
+        with psycopg.connect(migrated_db) as conn:
+            report = Report()
+            apply(conn, desired, report)
+            assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+            conn.commit()
+        assert english(migrated_db, "集英社") == "Shueisha"
+        assert kinds(report) == [(Kind.TWIN_DISAGREES, REC_B)]
+
+
+def test_agreeing_twins_take_an_airtable_fix(migrated_db):
+    run(
+        migrated_db,
+        [pub(REC_A, "集英社", "Shueisya"), pub(REC_B, "集英社", "Shueisya")],
+    )
+    fixed = [pub(REC_A, "集英社", "Shueisha"), pub(REC_B, "集英社", "Shueisha")]
+    _, report = run(migrated_db, fixed)
+    assert english(migrated_db, "集英社") == "Shueisha"
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        apply(conn, fixed, Report())
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+
+
+def test_timestamptz_compare_ignores_session_time_zone(migrated_db):
+    created = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+
+    def desired():
+        d = pub(REC_A, "集英社")
+        return [Desired(**{**d.__dict__, "values": d.values | {"created_at": created}})]
+
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("SET TimeZone = 'UTC'")
+        apply(conn, desired(), Report())
+        conn.commit()
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("SET TimeZone = 'Asia/Tokyo'")
+        conn.commit()
+        report = Report()
+        apply(conn, desired(), report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
+
+
+def test_existing_row_is_adopted_not_overwritten(migrated_db):
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """INSERT INTO "出版社" (native_name, english_name) """
+            "VALUES ('集英社', 'Hand-entered')"
+        )
+    _, report = run(migrated_db, [pub(REC_A, "集英社", "Shueisha")])
+    assert row(migrated_db, "集英社")[2] == "Hand-entered"
+    assert report.items == []
+    # written is the row as found, so a re-run sees no edit and changes nothing.
+    with psycopg.connect(migrated_db) as conn:
+        report = Report()
+        apply(conn, [pub(REC_A, "集英社", "Shueisha")], report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
+
+
+def test_moved_natural_key_is_reported(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")])
+    # REC_A's natural key now names the row REC_B produced.
+    _, report = run(
+        migrated_db, [pub(REC_A, "講談社"), pub(REC_B, "講談社", "Kodansha")]
+    )
+    assert kinds(report) == [(Kind.MOVED, REC_A)]
+    assert row(migrated_db, "集英社") is not None
+    assert row(migrated_db, "講談社")[2] == "Kodansha"
+
+
+def test_natural_key_change_without_clash_is_updated(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    _, report = run(migrated_db, [pub(REC_A, "株式会社集英社")])
+    assert row(migrated_db, "集英社") is None
+    assert row(migrated_db, "株式会社集英社") is not None
+    assert report.items == []
+
+
+def test_gone_record_is_reported(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")])
+    report = Report()
+    with psycopg.connect(migrated_db) as conn:
+        report_gone(conn, SRC, {REC_A}, report)
+    assert kinds(report) == [(Kind.GONE, REC_B)]
+    assert row(migrated_db, "講談社") is not None
+
+
+def test_target_keys_reads_the_ledger(migrated_db):
+    keys, _ = run(
+        migrated_db,
+        [pub(REC_A, "集英社"), pub(REC_B, "講談社", "Kodansha")],
+    )
+    with psycopg.connect(migrated_db) as conn:
+        got = target_keys(conn, SRC, "出版社")
+        assert target_keys(conn, SRC, "出版社", part="other") == {}
+        assert target_keys(conn, "stores", "出版社") == {}
+    assert got == {
+        REC_A: keys[(SRC, REC_A, "出版社", "")],
+        REC_B: keys[(SRC, REC_B, "出版社", "")],
+    }
+
+
+def test_pk_columns_reads_composite_keys_in_order(migrated_db):
+    with psycopg.connect(migrated_db) as conn:
+        assert pk_columns(conn, "出版社") == ["id"]
+        assert pk_columns(conn, "edition_run") == ["表現形_id", "edition_type"]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (date(2026, 12, 7), "2026-12-07"),
+        (Decimal("1.50"), 1.5),
+        (Decimal("3"), 3),
+        (("a", "b"), ["a", "b"]),
+        (None, None),
+    ],
+)
+def test_json_normalizes_like_postgres(migrated_db, value, expected):
+    assert ledger.to_json(value) == expected
+    if isinstance(value, date | Decimal):
+        # Postgres's own jsonb rendering of the same value, loaded back, agrees.
+        with psycopg.connect(migrated_db) as conn:
+            pg = conn.execute("SELECT to_jsonb(%s)", (value,)).fetchone()[0]
+        assert ledger.to_json(value) == pg
+
+
+def _run_desired(dsn, edition_type, expression):
+    natural = {"表現形_id": expression, "edition_type": edition_type}
+    d = Desired("作品", REC_A, "edition_run", "ja", natural, natural | {"既刊": 3})
+    return run(dsn, [d])
+
+
+def test_primary_key_change_is_moved_not_written(migrated_db):
+    # edition_run's natural key is its primary key, which other rows (巻)
+    # reference: the ledger never rewrites it, it reports MOVED and keeps the row.
+    with psycopg.connect(migrated_db) as conn:
+        (work,) = conn.execute(
+            'INSERT INTO "著作" (title, "典拠形アクセス・ポイント") '
+            "VALUES ('X', 'X') RETURNING id"
+        ).fetchone()
+        a, b = (
+            conn.execute(
+                'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+                "VALUES (%s, %s, %s) RETURNING id",
+                (work, lang, f"X. {lang}"),
+            ).fetchone()[0]
+            for lang in ("ja", "en")
+        )
+        conn.commit()
+    _run_desired(migrated_db, "単行本", a)
+    old = {"表現形_id": a, "edition_type": "単行本"}
+    for _ in range(2):
+        keys, report = _run_desired(migrated_db, "新装版", b)
+        assert kinds(report) == [(Kind.MOVED, REC_A)]
+        assert "primary key" in report.items[0].detail
+        assert keys == {("作品", REC_A, "edition_run", "ja"): old}
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            'SELECT "表現形_id", edition_type::text FROM edition_run'
+        ).fetchall() == [(a, "単行本")]
+        assert target_keys(conn, "作品", "edition_run", "ja") == {REC_A: old}
+
+
+def test_source_leaving_a_shared_row_is_relinked(migrated_db):
+    # REC_B's natural key changes while REC_A still wants the shared row.
+    keys, _ = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    shared = keys[(SRC, REC_A, "出版社", "")]
+    moved = [pub(REC_A, "集英社"), pub(REC_B, "講談社")]
+    keys, report = run(migrated_db, moved)
+    assert report.items == []
+    assert keys[(SRC, REC_A, "出版社", "")] == shared
+    assert keys[(SRC, REC_B, "出版社", "")] != shared
+    assert row(migrated_db, "集英社") is not None
+    assert row(migrated_db, "講談社") is not None
+    with psycopg.connect(migrated_db) as conn:
+        assert target_keys(conn, SRC, "出版社") == {
+            REC_A: shared,
+            REC_B: keys[(SRC, REC_B, "出版社", "")],
+        }
+    with psycopg.connect(migrated_db) as conn:
+        report = Report()
+        apply(conn, moved, report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
+
+
+def test_relinked_source_adopts_the_row_its_key_names(migrated_db):
+    run(
+        migrated_db,
+        [pub(REC_A, "集英社"), pub(REC_B, "集英社"), pub(REC_C, "講談社")],
+    )
+    keys, report = run(
+        migrated_db,
+        [pub(REC_A, "集英社"), pub(REC_B, "講談社"), pub(REC_C, "講談社")],
+    )
+    assert report.items == []
+    assert keys[(SRC, REC_B, "出版社", "")] == keys[(SRC, REC_C, "出版社", "")]
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute('SELECT count(*) FROM "出版社"').fetchone() == (2,)
+
+
+def test_all_sources_leaving_together_refresh_in_place(migrated_db):
+    keys, _ = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    fixed = [pub(REC_A, "株式会社集英社"), pub(REC_B, "株式会社集英社")]
+    new_keys, report = run(migrated_db, fixed)
+    assert report.items == []
+    assert new_keys == keys
+    assert row(migrated_db, "集英社") is None
+    assert row(migrated_db, "株式会社集英社") is not None
