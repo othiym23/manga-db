@@ -47,3 +47,36 @@ ENGLISH_EDITIONS = {
 # Hosts that refuse non-JP addresses; requests to them go out through a JP
 # egress (docs/domain/source-access.md).
 JP_EGRESS_HOSTS = ("s-manga.net", "melonbooks.co.jp", "animate-onlineshop.jp")
+
+# The item_status enum (manga.sql). Every Airtable 紙単行本 and 書籍 status is
+# one of these (airtable_schema.json, 2026-12-04); `stored` and `superseded`
+# have no Airtable counterpart.
+ITEM_STATUSES = frozenset(
+    {
+        "digital-only",
+        "out of print",
+        "pending",
+        "research",
+        "queued",
+        "want",
+        "in cart",
+        "proxy request",
+        "ordered",
+        "purchased",
+        "shelved",
+        "boxed",
+        "stored",
+        "superseded",
+        "duplicate",
+        "damaged",
+    }
+)
+
+# Airtable 紙単行本 `read?` choices -> read_status enum values. A value not
+# listed here skips its record; an empty `read?` is unread.
+READ_STATUS = {
+    "unread": "unread",
+    "EN scanlation": "read in scanlation",
+    "EN licensed": "read licensed",
+    "日本語": "read in Japanese",
+}
