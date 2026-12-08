@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Last verified: 2026-12-06
+Last verified: 2026-12-07
 
 ## Project overview
 
@@ -66,7 +66,9 @@ procedure is in `docs/workflow.md`.
   `supabase/postgres:17.12.0.006` has ICU, which the `natural_sort` collation
   on 巻次 needs (text that must sort `25.2` before `25.10`; verified 2026-12-05,
   issue #1).
-- **Migration tooling:** Python 3.14 (uv), pyairtable, psycopg 3. No pandas.
+- **Migration tooling:** Python 3.14 (uv), pyairtable, psycopg 3. No pandas. The
+  loaders are the package `scripts/load/`; running them against euterpe is in
+  `deploy/README.md` step 11.
 - **Tool versions:** mise (`mise.toml`), plus the uv lockfile for Python tools
   (ruff, pytest, sqlfluff). OpenSpec CLI runs as `mise exec -- openspec …`.
 - **Testing:** pgTAP for the schema (`mise run db:test`), pytest for Python
@@ -88,7 +90,9 @@ mise run check:md-lint -- <file>.md  # one check on given files (also check:md-f
 mise run anki                        # build the glossary Anki deck
 mise run db:test                     # migrations + pgTAP + snapshot check (Docker)
 mise run db:dump                     # regenerate manga.sql from the migrations
-mise run load -- --only 出版社        # run one loader step (LOAD_DSN)
+mise run load                        # Airtable -> Postgres (LOAD_DSN, STORAGE_*)
+mise run load -- --only 出版社        # one source table; also --no-images, --allow-skips
+mise run load:isbn                   # NDL ISBN lookup (LOAD_DSN only)
 uv run python scripts/<script>.py    # run another migration script
 mise exec -- openspec list           # active changes
 mise run deploy:sync                 # copy deploy/ to euterpe (never .env)

@@ -203,6 +203,55 @@ env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields
 
 Expected: `storage: consistent`.
 
+### 11. Mac: load the Airtable data
+
+Run this from the Mac. Airtable credentials come from `.env` (never printed);
+the database and Storage settings come from the environment.
+
+**Before the first load, the owner fixes these in Airtable** (design.md of the
+`airtable-loaders` change):
+
+- Split 「Japanese-English Bilingual Books」 into one 作品 per book, linked to
+  the インプリント of that name.
+- Change 初学館 to 小学館 if it is a typo.
+- Check for duplicate store and company names (#25).
+- Fix the 巻次 typos that make two different books look like one: ゆるキャン△
+  アンソロジーコミック１/２, 深夜食堂２４–２７, 藤本タツキ短編集 17−21/22−26,
+  凪のお暇１１/１２, 大ダーク８/９, 夢の端々 上/下, and the other items a dry
+  run lists as MERGED. Until then the run exits 1 (see below).
+
+With the tunnel from step 5 still up:
+
+```sh
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
+  STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 \
+  STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" \
+  mise run load
+```
+
+`mise run load -- --only 作品 紙単行本` runs chosen source tables only,
+`--no-images` skips covers and label marks (then no Storage settings are
+needed), and `--allow-skips` makes skipped, merged and unresolved items stop
+failing the exit status. A check of both Storage buckets runs before anything is
+fetched; a failed check exits 2.
+
+Read `data/review/<run>.csv` (gitignored; one row per item: kind, source table
+and record, target, detail, candidates). Exit status 1 means skipped, merged or
+unresolved items; the other kinds are informational. Fix a skipped or merged
+item in Airtable, fix other data in the app (app edits survive re-runs), then
+run `mise run load` again: finished tables are no-ops.
+
+Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
+so it is slow):
+
+```sh
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
+  mise run load:isbn -- --limit 100
+```
+
+Its review list (several candidates, an ISBN already in use) lands in
+`data/review/` too. NDL trouble never changes the exit status.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

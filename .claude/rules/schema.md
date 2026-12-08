@@ -90,6 +90,10 @@ PK in the ledger (`ingest.load_source`; read it with `ledger.target_keys`). Run
 one step with `mise run load -- --only 出版社`. Airtable attachment URLs expire
 after about 2 hours, so download attachments in parallel within the same run.
 
+The `ingest` schema is the load ledger only (`load_target`, `load_source`):
+never put app data in it. PostgREST exposes only `public`, and no API role has
+grants on `ingest`; the loaders run as `postgres`.
+
 ## Scale
 
 About 3,000 個別資料, 500 個人, 100 著作, 50 出版社, and 30 シリーズ. Everything
