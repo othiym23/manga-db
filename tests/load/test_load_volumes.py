@@ -457,3 +457,65 @@ def test_step_is_registered_for_both_tables():
     spec.loader.exec_module(module)
     assert module.STEPS["紙単行本"] is volumes.step
     assert module.STEPS["書籍"] is volumes.step
+
+
+COPIES = """
+SELECT s.source_record, i.copy_number FROM ingest.load_source s
+JOIN "個別資料" i ON i.id = (s.target_key ->> 'id')::int
+WHERE s.target_table = '個別資料' ORDER BY 1
+"""
+
+
+def test_copy_numbers_stay_when_a_copy_is_added(migrated_db):
+    w = work("W1", "A")
+    v5, v7 = manga("V5", w, 1, "A1"), manga("V7", w, 1, "A1")
+    run(migrated_db, records([w], [v5, v7]))
+    assert rows(migrated_db, COPIES) == [(v5["id"], 1), (v7["id"], 2)]
+    v3 = manga("V3", w, 1, "A1")  # sorts first: the new primary
+    for _ in range(2):  # the second re-run changes nothing
+        report = run(migrated_db, records([w], [v3, v5, v7]))
+        assert not kinds(report, Kind.TWIN_DISAGREES)
+        assert not kinds(report, Kind.MOVED)
+        assert not kinds(report, Kind.GONE)
+        assert rows(migrated_db, COPIES) == [
+            (v3["id"], 3),
+            (v5["id"], 1),
+            (v7["id"], 2),
+        ]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(3,)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "体現形"') == [(1,)]
+
+
+def test_deleting_copy_one_keeps_copy_two(migrated_db):
+    w = work("W1", "A")
+    v1, v2 = manga("V1", w, 1, "A1"), manga("V2", w, 1, "A1")
+    run(migrated_db, records([w], [v1, v2]))
+    for _ in range(2):
+        report = run(migrated_db, records([w], [v2]))
+        assert [
+            (i.kind, i.source_record)
+            for i in report.items
+            if i.kind != Kind.UNKNOWN_CREDIT
+        ] == [(Kind.GONE, v1["id"])]
+        assert rows(migrated_db, COPIES) == [(v1["id"], 1), (v2["id"], 2)]
+
+
+def test_role_change_reports_the_old_credit(migrated_db):
+    w = work("W1", "B")
+    run(migrated_db, records([w], [], [book("B1", w, "B", 1, 挿絵画家=[SUZUKI["id"]])]))
+    changed = book("B1", w, "B", 1, 作家=[SATO["id"], SUZUKI["id"]])
+    report = run(migrated_db, records([w], [], [changed]))
+    gone = kinds(report, Kind.GONE)
+    assert [(i.source_record, i.detail) for i in gone] == [
+        (
+            changed["id"],
+            f"no longer produced: 関連 part {SUZUKI['id']}:挿絵者; kept in Postgres",
+        )
+    ]
+    assert len(rows(migrated_db, CREDIT_QUERY)) == 3  # the old credit is kept
+
+
+def test_volume_title_drops_the_edition_marker(migrated_db):
+    w = work("W1", "宝石の国")
+    run(migrated_db, records([w], [manga("V1", w, 13, "宝石の国１３（特装版）")]))
+    assert [r[4] for r in rows(migrated_db, VOLUME_QUERY)] == ["宝石の国１３"]

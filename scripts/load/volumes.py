@@ -49,10 +49,11 @@ work_key[work_id], so records of a joining edition 作品 and of its original
 meet.
 """
 
+import json
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -87,11 +88,21 @@ _MARKERS = "特装版|限定版|特別版|豪華版"
 _SPECIAL = re.compile(
     rf"\s*[(][^()]*?(?P<edition>{_MARKERS})\s*[)]|\s*(?P<trailing>{_MARKERS})\s*$"
 )
+# _SPECIAL on raw text: full-width parentheses and the ideographic space too.
+_SPECIAL_RAW = re.compile(
+    rf"\s*[(（][^()（）]*?(?:{_MARKERS})\s*[)）]|\s*(?:{_MARKERS})\s*$"
+)
 _EDITION_WORD = re.compile(r"\bEdition\b", re.IGNORECASE)
 
 
 def _nfkc(text: str) -> str:
     return unicodedata.normalize("NFKC", text).strip()
+
+
+def strip_版表示(title: str) -> str:
+    """A volume title without its 版表示 marker, otherwise as written:
+    「宝石の国１３（特装版）」 -> 「宝石の国１３」."""
+    return _SPECIAL_RAW.sub("", title).strip()
 
 
 def _text(value: str | None) -> str | None:
@@ -145,6 +156,9 @@ class Credit:
     role: str  # 関連指示子
     source_table: str  # the first volume giving it
     record_id: str
+    # every (source table, record id) giving it, first included: each is a
+    # ledger source, so losing the first volume moves nothing
+    sources: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -517,12 +531,14 @@ def plan_credits(
     """One Credit per (著作, 表現形 language or None, 個人, role), from the
     volumes that load; UNKNOWN_CREDIT once per 著作 and 個人."""
     credits: dict[tuple[str, str | None, str, str], Credit] = {}
+    sources: dict[tuple[str, str | None, str, str], list[tuple[str, str]]] = {}
     vols = sorted((v for e in editions for v in e.volumes), key=lambda v: v.record_id)
     for v in vols:
         work = work_key[v.work_id]
         for creator, role in v.creators:
             language = v.language if role in EXPRESSION_ROLES else None
             key = (work, language, creator, role)
+            sources.setdefault(key, []).append((v.source_table, v.record_id))
             if key in credits:
                 continue
             credits[key] = Credit(
@@ -537,7 +553,7 @@ def plan_credits(
                     f"著者 {creator} on 著作 {work}: no role in Airtable, "
                     "loaded as unknown",
                 )
-    return list(credits.values())
+    return [replace(c, sources=tuple(sources[k])) for k, c in credits.items()]
 
 
 def plan(
@@ -713,23 +729,24 @@ def _run_rows(placed: Sequence[_Placed], ids: Ids) -> list[Desired]:
         if x.run in ids.planned_runs:
             continue
         natural = {"表現形_id": x.expression, "edition_type": x.primary.edition_type}
-        rows.append(
+        rows += [
             Desired(
-                x.primary.source_table,
-                x.primary.record_id,
+                v.source_table,
+                v.record_id,
                 RUN,
                 f"run:{x.primary.edition_type}",
                 natural,
                 natural,
             )
-        )
+            for v in x.edition.volumes
+        ]
     return _by_record(rows)
 
 
 def _volume_rows(placed: Sequence[_Placed]) -> list[Desired]:
-    """One 巻 per edition's primary record. Editions sharing a 巻 (a 特装版
-    and its 通常版) pass the same values: the title of the 通常版's primary,
-    else of the lowest record id."""
+    """The 巻 of each edition, from every copy. Editions sharing a 巻 (a
+    特装版 and its 通常版) pass the same values: the title of the 通常版's
+    primary, else of the lowest record id, without a 版表示 marker."""
     by_key: dict[tuple[int, str, str], list[_Placed]] = {}
     for x in placed:
         by_key.setdefault(x.volume_key, []).append(x)
@@ -743,13 +760,93 @@ def _volume_rows(placed: Sequence[_Placed]) -> list[Desired]:
             "edition_type": edition_type,
             "巻次": number,
         }
-        values = natural | {"title": title_from.title or None}
-        for x in group:
-            p = x.primary
-            rows.append(
-                Desired(p.source_table, p.record_id, VOLUME, "", natural, values)
-            )
+        values = natural | {"title": strip_版表示(title_from.title) or None}
+        rows += [
+            Desired(v.source_table, v.record_id, VOLUME, "", natural, values)
+            for x in group
+            for v in x.edition.volumes
+        ]
     return _by_record(rows)
+
+
+def _copy_numbers(
+    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+) -> dict[tuple[str, str], int]:
+    """(source table, record id) -> copy_number, stable across runs.
+
+    A record already loaded onto the same 体現形 keeps the number it was given
+    (from the ledger's from_source, so an edit or deletion in Postgres does
+    not free it). A new copy takes the next number above every number in use
+    on that 体現形, in the edition's order. Copies are never renumbered."""
+    given = {
+        (table, record): source
+        for table, record, source in conn.execute(
+            "SELECT s.source_table, s.source_record, t.from_source "
+            "FROM ingest.load_source AS s "
+            "INNER JOIN ingest.load_target AS t USING (target_table, target_key) "
+            "WHERE s.target_table = %s AND s.part = '' "
+            "AND s.source_table = ANY(%s)",
+            (ITEM, [MANGA, BOOK]),
+        ).fetchall()
+    }
+    ids = [m for _, m in placed]
+    in_use: dict[int, set[int]] = {m: set() for m in ids}
+    for m, number in conn.execute(
+        'SELECT "体現形_id", copy_number FROM "個別資料" WHERE "体現形_id" = ANY(%s)',
+        (ids,),
+    ).fetchall():
+        in_use[m].add(number)
+    for source in given.values():
+        if source.get("体現形_id") in in_use:
+            in_use[source["体現形_id"]].add(source["copy_number"])
+    numbers: dict[tuple[str, str], int] = {}
+    for x, m in placed:
+        taken: set[int] = set()
+        fresh = []
+        for v in x.edition.volumes:
+            ref = (v.source_table, v.record_id)
+            source = given.get(ref)
+            if (
+                source is not None
+                and source.get("体現形_id") == m
+                and source["copy_number"] not in taken
+            ):
+                numbers[ref] = source["copy_number"]
+                taken.add(source["copy_number"])
+            else:
+                fresh.append(ref)
+        for ref in fresh:
+            numbers[ref] = max(in_use[m] | taken, default=0) + 1
+            taken.add(numbers[ref])
+    return numbers
+
+
+def report_no_longer_produced(
+    conn: psycopg.Connection,
+    source_table: str,
+    present: set[str],
+    wanted: set[ledger.SourceRef],
+    report: Report,
+) -> None:
+    """GONE for ledger rows of present records that this run did not produce
+    (a credit whose role changed, a volume moved to another 体現形). The rows
+    stay in Postgres; compare works.report_no_longer_produced."""
+    rows = conn.execute(
+        "SELECT source_record, target_table, part, target_key "
+        "FROM ingest.load_source WHERE source_table = %s "
+        "ORDER BY source_record, target_table, part",
+        (source_table,),
+    ).fetchall()
+    for record, table, part, key in rows:
+        if record in present and (source_table, record, table, part) not in wanted:
+            what = table + (f" part {part}" if part else "")
+            report.add(
+                Kind.GONE,
+                source_table,
+                record,
+                target=f"{table} {json.dumps(key, ensure_ascii=False, sort_keys=True)}",
+                detail=f"no longer produced: {what}; kept in Postgres",
+            )
 
 
 def _isbn(edition: Edition) -> str | None:
@@ -762,7 +859,9 @@ def _manifestation_rows(
     placed: Sequence[tuple[_Placed, int]],
     report: Report,
 ) -> list[Desired]:
-    """One 体現形 per edition, from its primary volume. An ISBN already on
+    """One 体現形 per edition, with its primary volume's values; every copy
+    is a source of it, so the primary may change without a GONE row. An ISBN
+    already on
     another 体現形 (UNIQUE), or claimed by an earlier record of this run, is
     reported ISBN_CONFLICT and left off."""
     rows = []
@@ -781,9 +880,10 @@ def _manifestation_rows(
             "publisher_url": p.publisher_url,
             "release_date": p.release_date,
         }
-        rows.append(
-            Desired(p.source_table, p.record_id, MANIFESTATION, "", natural, values)
-        )
+        rows += [
+            Desired(v.source_table, v.record_id, MANIFESTATION, "", natural, values)
+            for v in x.edition.volumes
+        ]
     rows = _by_record(rows)
 
     isbns = sorted({d.natural["isbn"] for d in rows if d.natural["isbn"]})
@@ -865,16 +965,10 @@ def _credit_rows(credits: Sequence[Credit], ids: Ids, report: Report) -> list[De
             "表現形_id": expression,
             "体現形_id": None,
         }
-        rows.append(
-            Desired(
-                c.source_table,
-                c.record_id,
-                CREDIT,
-                f"{c.creator}:{c.role}",
-                natural,
-                natural,
-            )
-        )
+        rows += [
+            Desired(table, record, CREDIT, f"{c.creator}:{c.role}", natural, natural)
+            for table, record in c.sources or ((c.source_table, c.record_id),)
+        ]
     return _by_record(rows)
 
 
@@ -884,16 +978,22 @@ def load(
     ids: Ids,
     report: Report,
     credits: Sequence[Credit] = (),
-) -> None:
+) -> set[ledger.SourceRef]:
     """Write the planned editions and credits, in stages through ledger.apply:
     edition_run (gaps only) -> 巻 -> 体現形 -> 体現形_シリーズ -> 個別資料 ->
-    関連. A row the ledger does not return (deleted in Postgres, reported
-    KEPT_DELETED) stops the rows below it."""
+    関連. Every copy of an edition is a source of its run, 巻, 体現形 and
+    membership (identical values), so a change of primary moves nothing. A
+    row the ledger does not return (deleted in Postgres, reported
+    KEPT_DELETED) stops the rows below it.
+
+    Returns the ledger references of every row this run produced, for
+    report_no_longer_produced."""
     placed = _place(editions, ids, report)
     for x in placed:
         _report_copies(x.edition, report)
 
-    ledger.apply(conn, _run_rows(placed, ids), report)
+    runs_wanted = _run_rows(placed, ids)
+    ledger.apply(conn, runs_wanted, report)
     runs = {
         (r[0], r[1])
         for r in conn.execute(
@@ -907,7 +1007,8 @@ def load(
         else:
             _unresolved(x.edition, report, f"edition_run {x.run} does not exist")
 
-    keys = ledger.apply(conn, _volume_rows(with_run), report)
+    volume_rows = _volume_rows(with_run)
+    keys = ledger.apply(conn, volume_rows, report)
 
     def key(v: Volume, table: str, part: str = "") -> int | None:
         found = keys.get((v.source_table, v.record_id, table, part))
@@ -918,28 +1019,31 @@ def load(
         for x in with_run
         if (volume_id := key(x.primary, VOLUME)) is not None
     ]
-    keys = ledger.apply(conn, _manifestation_rows(conn, with_volume, report), report)
+    manifestation_rows = _manifestation_rows(conn, with_volume, report)
+    keys = ledger.apply(conn, manifestation_rows, report)
     with_manifestation = [
         (x, manifestation_id)
         for x, _ in with_volume
         if (manifestation_id := key(x.primary, MANIFESTATION)) is not None
     ]
 
+    numbers = _copy_numbers(conn, with_manifestation)
     members, items = [], []
     for x, manifestation_id in with_manifestation:
-        p = x.primary
         natural = {"体現形_id": manifestation_id}
-        members.append(
+        members += [
             Desired(
-                p.source_table,
-                p.record_id,
+                v.source_table,
+                v.record_id,
                 SERIES_MEMBER,
                 "",
                 natural,
                 natural | {"シリーズ_id": x.series},
             )
-        )
-        for number, v in enumerate(x.edition.volumes, start=1):
+            for v in x.edition.volumes
+        ]
+        for v in x.edition.volumes:
+            number = numbers[(v.source_table, v.record_id)]
             natural = {
                 "体現形_id": manifestation_id,
                 "同人誌_id": None,
@@ -960,9 +1064,16 @@ def load(
                     },
                 )
             )
+    credit_rows = _credit_rows(credits, ids, report)
+    stages = [runs_wanted, volume_rows, manifestation_rows, members, items]
     ledger.apply(conn, _by_record(members), report)
     ledger.apply(conn, _by_record(items), report)
-    ledger.apply(conn, _credit_rows(credits, ids, report), report)
+    ledger.apply(conn, credit_rows, report)
+    return {
+        (d.source_table, d.source_record, d.target_table, d.part)
+        for stage in [*stages, credit_rows]
+        for d in stage
+    }
 
 
 def step(
@@ -975,6 +1086,10 @@ def step(
     # works.plan's own items were reported by the 作品 step.
     wp = works.current_plan(conn, all_records)
     vp = plan(all_records, Lookups.build(all_records, wp.work_key), report)
-    load(conn, vp.editions, Ids.build(conn, all_records, wp), report, vp.credits)
+    wanted = load(
+        conn, vp.editions, Ids.build(conn, all_records, wp), report, vp.credits
+    )
     for table in (MANGA, BOOK):
-        ledger.report_gone(conn, table, {r["id"] for r in all_records[table]}, report)
+        present = {r["id"] for r in all_records[table]}
+        ledger.report_gone(conn, table, present, report)
+        report_no_longer_produced(conn, table, present, wanted, report)

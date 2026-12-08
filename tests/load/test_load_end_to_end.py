@@ -147,6 +147,8 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
     conflicts = [r for r in first if r["kind"] == "isbn-conflict"]
     assert [r["source_record"] for r in conflicts] == [rec("V7")["id"]]
     before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
+    sources = rows(migrated_db, "SELECT * FROM ingest.load_source ORDER BY 1, 2, 3, 4")
+    counts = rows(migrated_db, COUNTS)
     modified = rows(
         migrated_db,
         'SELECT max(modified_at) FROM "体現形" UNION ALL '
@@ -157,6 +159,11 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
     second = report_rows(tmp_path)
     assert sorted(r["kind"] for r in second) == sorted(r["kind"] for r in first)
     assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
+    assert (
+        rows(migrated_db, "SELECT * FROM ingest.load_source ORDER BY 1, 2, 3, 4")
+        == sources
+    )
+    assert rows(migrated_db, COUNTS) == counts
     assert (
         rows(
             migrated_db,
