@@ -24,6 +24,7 @@ import requests
 import config
 import db
 import labels
+import ndl
 import people
 import publishers
 import report as report_mod
@@ -153,8 +154,30 @@ def run_load(args: argparse.Namespace) -> int:
 
 
 def run_isbn(args: argparse.Namespace) -> int:
-    print("isbn: not implemented yet", file=sys.stderr)
-    return 2
+    """NDL ISBN lookup: needs only LOAD_DSN. NDL trouble never changes the
+    exit status; the review list goes to the same CSV directory as load's."""
+    dsn = os.environ.get("LOAD_DSN")
+    if not dsn:
+        print("LOAD_DSN is required", file=sys.stderr)
+        return 2
+    try:
+        conn = db.connect(dsn)
+    except psycopg.OperationalError:
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
+    rep = report_mod.Report()
+    with conn:
+        try:
+            ndl.run(conn, ndl.Client(requests.Session()), rep, args.limit)
+        except psycopg.Error as err:
+            conn.rollback()
+            print(f"isbn: failed ({type(err).__name__})", file=sys.stderr)
+            return 1
+    path = rep.write_csv(REVIEW_DIR)
+    for kind, count in sorted(rep.counts().items()):
+        print(f"{kind.value}: {count}")
+    print(f"report: {path}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -169,10 +192,12 @@ def main(argv: list[str] | None = None) -> int:
         help="skip covers and label marks (no Storage needed)",
     )
     isbn = sub.add_parser("isbn", help="recover ISBNs (NDL)")
-    isbn.add_argument("--limit", type=int)
+    isbn.add_argument("--limit", type=int, help="look up at most N volumes")
     args = parser.parse_args(argv)
+    if args.command == "isbn":
+        return run_isbn(args)  # LOAD_DSN only: no Airtable credentials
     dotenv.load_dotenv()
-    return run_load(args) if args.command == "load" else run_isbn(args)
+    return run_load(args)
 
 
 if __name__ == "__main__":

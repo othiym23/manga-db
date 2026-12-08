@@ -1,0 +1,1085 @@
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" version="2.0">
+  <channel>
+    <title>ダンダダン 集英社 - 国立国会図書館サーチ OpenSearch</title>
+    <link>https://ios-v2-prod-eks-alb.ndlsearch.ndl.go.jp/api/opensearch?title=%e3%83%80%e3%83%b3%e3%83%80%e3%83%80%e3%83%b3&amp;publisher=%e9%9b%86%e8%8b%b1%e7%a4%be&amp;cnt=50</link>
+    <description>Search results for title=ダンダダン publisher=集英社 cnt=50</description>
+    <language>ja</language>
+    <openSearch:totalResults>29</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>50</openSearch:itemsPerPage>
+    <item>
+      <title>ダンダダン 27</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000137-I9784088854083</link>
+      <description><![CDATA[<p>集英社,2027-01-04,9784088854083<p><ul><li>タイトル：ダンダダン 27</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍 幸伸 著・文・その他</li><li>シリーズ名：ジャンプコミックス</li></ul>]]></description>
+      <author>龍 幸伸,龍 幸伸 著・文・その他</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000137-I9784088854083</guid>
+      <pubDate>Thu, 26 Nov 2026 00:36:00 +0900</pubDate>
+      <dc:title>ダンダダン 27</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ ユキノブ</dcndl:creatorTranscription>
+      <dcndl:seriesTitle>ジャンプコミックス</dcndl:seriesTitle>
+      <dc:publisher>集英社</dc:publisher>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2027-01-04</dc:date>
+      <dcterms:issued>2027-01-04</dcterms:issued>
+      <dcndl:price>560</dcndl:price>
+      <dc:extent>194p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">9784088854083</dc:identifier>
+      <dc:identifier xsi:type="dcndl:ISBN13">9784088854083</dc:identifier>
+      <dc:description>発売</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088854083"/>
+      <dc:description> 2027-01-04</dc:description>
+    </item>
+    <item>
+      <title>ダンダダンダイズカン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034224121</link>
+      <description><![CDATA[<p>集英社,2025,978-4-08-884647-7<p><ul><li>タイトル：ダンダダンダイズカン</li><li>タイトル（読み）：ダンダダン ダイズカン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス</li><li>シリーズ名（読み）：ジャンプ コミックス</li><li>NDC(10)：726.101</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034224121</guid>
+      <pubDate>Mon, 18 Aug 2025 19:33:58 +0900</pubDate>
+      <dc:title>ダンダダンダイズカン</dc:title>
+      <dcndl:titleTranscription>ダンダダン ダイズカン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:seriesTitle>ジャンプコミックス</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.8</dcterms:issued>
+      <dcndl:price>1000円</dcndl:price>
+      <dc:extent>223p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884647-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034224121</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24151460</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07550959</dc:identifier>
+      <dc:subject>漫画</dc:subject>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y88</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.101</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110870954"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034224121"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000064280200"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088846477"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031587433</link>
+      <description><![CDATA[<p>1,集英社,2021,978-4-08-882599-1<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031587433</guid>
+      <pubDate>Tue, 24 Aug 2021 00:29:21 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>1</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.8</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-882599-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031587433</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23569479</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07472235</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1153869579"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113955885"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031587433"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970023484920448821"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000015672500"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088825991"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032782176</link>
+      <description><![CDATA[<p>10,集英社,2023,978-4-08-883503-7<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032782176</guid>
+      <pubDate>Thu, 18 May 2023 02:28:07 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>10</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.5</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883503-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032782176</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23832771</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07504993</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154179420"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032782176"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000028068800"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088835037"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032960102</link>
+      <description><![CDATA[<p>11,集英社,2023,978-4-08-883599-0<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032960102</guid>
+      <pubDate>Thu, 24 Aug 2023 02:38:23 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>11</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.8</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883599-0</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032960102</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23873850</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07511106</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154221331"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032960102"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334782318232"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000030125700"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088835990"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033187616</link>
+      <description><![CDATA[<p>12,集英社,2023,978-4-08-883726-0<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033187616</guid>
+      <pubDate>Wed, 20 Dec 2023 20:53:32 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>12</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.12</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883726-0</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033187616</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23922706</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07517672</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154277543"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033187616"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970023484923260613"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000032992300"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088837260"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033236014</link>
+      <description><![CDATA[<p>13,集英社,2024,978-4-08-883841-0<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033236014</guid>
+      <pubDate>Mon, 3 Jun 2024 19:21:45 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>13</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.1</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883841-0</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033236014</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23933739</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07519498</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154293677"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033236014"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970023484923157890"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000033936000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088838410"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033403185</link>
+      <description><![CDATA[<p>14,集英社,2024,978-4-08-883897-7<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033403185</guid>
+      <pubDate>Fri, 3 May 2024 02:36:04 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>14</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.4</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>184p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883897-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033403185</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23972390</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07523985</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154352538"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033403185"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970304959900437165"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000040008100"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088838977"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033565336</link>
+      <description><![CDATA[<p>15,集英社,2024,978-4-08-884054-3<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033565336</guid>
+      <pubDate>Thu, 18 Jul 2024 19:17:35 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>15</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.7</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>186p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884054-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033565336</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24001324</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07529173</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154634562"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033565336"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971993809761325336"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000048678700"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088840543"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033722143</link>
+      <description><![CDATA[<p>16,集英社,2024,978-4-08-884227-1<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033722143</guid>
+      <pubDate>Tue, 22 Oct 2024 20:17:37 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>16</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.10</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884227-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033722143</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24037711</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07533657</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154673571"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033722143"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970869404482568451"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000052759400"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088842271"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033766715</link>
+      <description><![CDATA[<p>17,集英社,2024,978-4-08-884259-2<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033766715</guid>
+      <pubDate>Thu, 14 Nov 2024 22:13:28 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>17</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.11</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884259-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033766715</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24046877</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07536013</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154684465"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033766715"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971432354435990403"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000054249500"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088842592"/>
+      <dc:description> 2024</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033861076</link>
+      <description><![CDATA[<p>18,集英社,2025,978-4-08-884340-7<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033861076</guid>
+      <pubDate>Thu, 23 Jan 2025 01:08:30 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>18</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.1</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884340-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033861076</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24070678</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07538839</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154709118"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033861076"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970306454529147650"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000057337300"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088843407"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034012014</link>
+      <description><![CDATA[<p>19,集英社,2025,978-4-08-884470-1<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034012014</guid>
+      <pubDate>Fri, 25 Apr 2025 22:10:01 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>19</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.4</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884470-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034012014</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24108243</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07543896</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154746813"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034012014"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971995304389538824"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000060935600"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088844701"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031698296</link>
+      <description><![CDATA[<p>2,集英社,2021,978-4-08-882804-6<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031698296</guid>
+      <pubDate>Mon, 25 Oct 2021 19:43:54 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>2</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.10</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>201p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-882804-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031698296</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23597861</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07475331</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1153888162"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1113955886"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031698296"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970867909850531491"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000016960300"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088828046"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034163680</link>
+      <description><![CDATA[<p>20,集英社,2025,978-4-08-884592-0<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034163680</guid>
+      <pubDate>Thu, 31 Jul 2025 18:35:20 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>20</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.7</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884592-0</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034163680</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24145083</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07548876</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154840779"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034163680"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970024979553190528"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000063375800"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088845920"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034328175</link>
+      <description><![CDATA[<p>21,集英社,2025,978-4-08-884720-7<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034328175</guid>
+      <pubDate>Fri, 24 Oct 2025 22:40:53 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>21</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025.10</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884720-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034328175</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24177565</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07554194</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154880288"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034328175"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970024979550888734"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000065908300"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088847207"/>
+      <dc:description> 2025</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034479971</link>
+      <description><![CDATA[<p>22,集英社,2026,978-4-08-884824-2<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034479971</guid>
+      <pubDate>Tue, 20 Jan 2026 19:52:59 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>22</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.1</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-884824-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034479971</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24210815</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07559505</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154918543"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034479971"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971716461507614085"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000068474800"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088848242"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034631075</link>
+      <description><![CDATA[<p>23,集英社,2026,978-4-08-885012-2<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034631075</guid>
+      <pubDate>Mon, 20 Apr 2026 23:05:50 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>23</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.4</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-885012-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034631075</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24245079</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07564457</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1155003761"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034631075"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970590561600771463"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000070650600"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088850122"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034739127</link>
+      <description><![CDATA[<p>24,集英社,2026,978-4-08-885125-9<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034739127</guid>
+      <pubDate>Tue, 16 Jun 2026 22:27:10 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>24</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.6</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-885125-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034739127</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24266376</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07567899</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1155033979"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034739127"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970027611647350272"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000071960300"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088851259"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034903975</link>
+      <description><![CDATA[<p>25,集英社,2026,978-4-08-885188-4<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034903975</guid>
+      <pubDate>Fri, 18 Sep 2026 20:53:03 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>25</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.9</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-885188-4</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034903975</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24301069</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07572591</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034903975"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088851884"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034996699</link>
+      <description><![CDATA[<p>26,集英社,2026,978-4-08-885249-2<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034996699</guid>
+      <pubDate>Fri, 20 Nov 2026 02:12:03 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>26</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.11</dcterms:issued>
+      <dcndl:price>560円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-885249-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034996699</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24321947</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07575706</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034996699"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088852492"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031831666</link>
+      <description><![CDATA[<p>3,集英社,2021,978-4-08-882854-1<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031831666</guid>
+      <pubDate>Tue, 28 Dec 2022 20:34:55 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>3</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dcterms:issued>2021.12</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>209p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-882854-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031831666</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23625805</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07478356</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1153914717"/>
+      <rdfs:seeAlso rdf:resource="https://opac.lib.city.yokohama.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1123005202"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031831666"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970867909850437670"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000018560600"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088828541"/>
+      <dc:description> 2021</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I031999684</link>
+      <description><![CDATA[<p>4,集英社,2022,978-4-08-883046-9<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031999684</guid>
+      <pubDate>Tue, 22 Mar 2022 19:39:07 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>4</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.3</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883046-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031999684</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23656053</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07482976</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1153968495"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I031999684"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334780645147"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000019872400"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088830469"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032113491</link>
+      <description><![CDATA[<p>5,集英社,2022,978-4-08-883103-9<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032113491</guid>
+      <pubDate>Thu, 2 Jun 2022 20:58:01 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>5</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.5</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>209p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883103-9</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032113491</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23684754</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07486292</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1153996652"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032113491"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970867909850749759"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000020853600"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088831039"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032292207</link>
+      <description><![CDATA[<p>6,集英社,2022,978-4-08-883208-1<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032292207</guid>
+      <pubDate>Mon, 15 Aug 2022 19:49:04 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>6</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.8</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>193p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883208-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032292207</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23715406</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07490739</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154050943"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032292207"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1970586434873929096"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000022830400"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088832081"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032401012</link>
+      <description><![CDATA[<p>7,集英社,2022,978-4-08-883270-8<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032401012</guid>
+      <pubDate>Fri, 21 Oct 2022 19:50:02 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>7</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.10</dcterms:issued>
+      <dcndl:price>480円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883270-8</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032401012</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23745878</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07493554</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154077671"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032401012"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334780860429"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000024401400"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088832708"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032566804</link>
+      <description><![CDATA[<p>8,集英社,2023,978-4-08-883370-5<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032566804</guid>
+      <pubDate>Tue, 24 Jan 2023 01:32:49 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>8</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.1</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883370-5</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032566804</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23784998</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07498021</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154117946"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032566804"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971712334780859419"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000026183600"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088833705"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>ダンダダン</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032670853</link>
+      <description><![CDATA[<p>9,集英社,2023,978-4-08-883414-6<p><ul><li>タイトル：ダンダダン</li><li>タイトル（読み）：ダンダダン</li><li>責任表示：龍幸伸 著</li><li>シリーズ名：ジャンプコミックス. JUMP COMICS+</li><li>シリーズ名（読み）：ジャンプ コミックス. ジャンプ コミックス プラス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>龍, 幸伸,龍幸伸 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032670853</guid>
+      <pubDate>Wed, 22 Mar 2023 18:04:56 +0900</pubDate>
+      <dc:title>ダンダダン</dc:title>
+      <dcndl:titleTranscription>ダンダダン</dcndl:titleTranscription>
+      <dc:creator>龍, 幸伸</dc:creator>
+      <dcndl:creatorTranscription>タツ, ユキノブ</dcndl:creatorTranscription>
+      <dcndl:volume>9</dcndl:volume>
+      <dcndl:seriesTitle>ジャンプコミックス. JUMP COMICS+</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ジャンプ コミックス. ジャンプ コミックス プラス</dcndl:seriesTitleTranscription>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.3</dcterms:issued>
+      <dcndl:price>520円</dcndl:price>
+      <dc:extent>168p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-08-883414-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032670853</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23808994</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07501276</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1154145808"/>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032670853"/>
+      <rdfs:seeAlso rdf:resource="https://cir.nii.ac.jp/crid/1971149384827792585"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/08X10000000026971000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784088834146"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>Nonno</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I000000000429-i33818701</link>
+      <description><![CDATA[<p>[55](-)(Special ed.):2025.9 #アニメ『ダンダダン』,集英社,2025,<p><ul><li>タイトル：Nonno</li><li>タイトル（読み）：Nonno</li></ul>]]></description>
+      <author>集英社</author>
+      <category>雑誌</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I000000000429-i33818701</guid>
+      <pubDate>Fri, 22 Nov 2024 02:45:12 +0900</pubDate>
+      <dc:title>Nonno</dc:title>
+      <dcndl:titleTranscription>Nonno</dcndl:titleTranscription>
+      <dc:creator>集英社</dc:creator>
+      <dcndl:creatorTranscription>シュウエイシャ</dcndl:creatorTranscription>
+      <dcndl:volume>[55](-)(Special ed.):2025.9 #アニメ『ダンダダン』</dcndl:volume>
+      <dc:publisher>集英社</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2025</dc:date>
+      <dcterms:issued>2025</dcterms:issued>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000429</dc:identifier>
+      <dc:subject xsi:type="dcndl:NDLC">ZW5</dc:subject>
+      <dc:description>本タイトル等は最新号による</dc:description>
+      <dc:description>刊行頻度の変更あり</dc:description>
+      <dc:description>2000年10月まで特別増刊あり</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I000000000429-i33818701"/>
+      <dc:description> 2025</dc:description>
+    </item>
+  </channel>
+</rss>

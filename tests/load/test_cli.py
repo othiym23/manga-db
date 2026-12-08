@@ -80,10 +80,11 @@ def test_source_fetch_sorts_by_id():
     assert [r["id"][-1] for r in out["出版社"]] == ["1", "2", "3"]
 
 
-def test_isbn_is_a_stub(cli, monkeypatch, capsys):
+def test_isbn_needs_only_load_dsn(cli, monkeypatch, capsys):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.delenv("LOAD_DSN", raising=False)
     assert cli.main(["isbn"]) == 2
-    assert "not implemented" in capsys.readouterr().err
+    assert "LOAD_DSN is required" in capsys.readouterr().err
 
 
 def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):

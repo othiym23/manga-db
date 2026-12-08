@@ -1,0 +1,338 @@
+"""NDL Search OpenSearch lookup: fill missing 体現形 ISBNs on a sure match.
+
+Reply shape (recorded 2026-12-08, tests/load/fixtures/ndl/; first seen
+2026-12-06): an RSS channel with openSearch:totalResults, then one item per
+record with dc:title, dcndl:volume (sometimes), dc:publisher (sometimes
+repeated), and dc:identifier typed dcndl:ISBN or dcndl:ISBN13, hyphenated or
+plain. The volume is sometimes only in dc:title ("ダンダダン 27"), sometimes in
+dcndl:volume with a bare title, sometimes bracketed ("[1]"). Spin-offs share
+the title prefix (ダンダダンダイズカン). HTTP 429 carries an XML <error> body.
+
+Matching and pacing follow design.md, "NDL lookup". run never commits outside
+its own per-decision transactions and never fails the caller on NDL trouble.
+"""
+
+import re
+import sys
+import time
+import unicodedata
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import psycopg
+import requests
+
+import db
+import isbn as isbn_mod
+from report import Kind, Report
+
+ENDPOINT = "https://ndlsearch.ndl.go.jp/api/opensearch"
+USER_AGENT = "manga-db-loader/0.1"
+PAGE = 50
+MANIFESTATION = "体現形"
+
+_NS = {
+    "dc": "http://purl.org/dc/elements/1.1/",
+    "dcndl": "http://ndl.go.jp/dcndl/terms/",
+    "os": "http://a9.com/-/spec/opensearchrss/1.0/",
+    "xsi": "http://www.w3.org/2001/XMLSchema-instance",
+}
+_XSI_TYPE = "{" + _NS["xsi"] + "}type"
+_ISBN_TYPES = {"dcndl:ISBN", "dcndl:ISBN13"}
+
+
+@dataclass(frozen=True)
+class Candidate:
+    title: str
+    volume: str | None
+    publisher: str
+    isbns: frozenset[str]
+
+
+def _text(item: ET.Element, tag: str) -> str | None:
+    found = item.find(tag, _NS)
+    return None if found is None or found.text is None else found.text.strip()
+
+
+def parse(xml: bytes) -> list[Candidate]:
+    """Every item of an OpenSearch reply; an error body or empty page gives []."""
+    root = ET.fromstring(xml)
+    out = []
+    for item in root.iter("item"):
+        isbns = {
+            n
+            for ident in item.findall("dc:identifier", _NS)
+            if ident.get(_XSI_TYPE) in _ISBN_TYPES and ident.text
+            if (n := isbn_mod.normalize(ident.text)) is not None
+        }
+        publishers = dict.fromkeys(
+            p.text.strip() for p in item.findall("dc:publisher", _NS) if p.text
+        )
+        out.append(
+            Candidate(
+                _text(item, "dc:title") or "",
+                _text(item, "dcndl:volume"),
+                " / ".join(publishers),
+                frozenset(isbns),
+            )
+        )
+    return out
+
+
+def total_results(xml: bytes) -> int:
+    found = ET.fromstring(xml).find(".//os:totalResults", _NS)
+    return int(found.text) if found is not None and found.text else 0
+
+
+def _norm(s: str) -> str:
+    """NFKC with all white space removed."""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s))
+
+
+def _norm_volume(s: str) -> str:
+    """A volume for comparison: NFKC, no spaces or brackets, no leading zeros."""
+    v = re.sub(r"[\[\]()]", "", _norm(s))
+    return v.lstrip("0") or "0" if v.isdigit() else v
+
+
+def volume_of(c: Candidate, work_title: str) -> str | None:
+    """The candidate's volume, or None when it is not this 著作's volume.
+
+    The title after NFKC and space removal must be the 著作 title, alone or
+    followed by digits only; anything else (ダンダダンダイズカン) is a
+    different work. dcndl:volume wins over a number in the title."""
+    title, work = _norm(c.title), _norm(work_title)
+    if not work or not title.startswith(work):
+        return None
+    rest = title[len(work) :]
+    if rest and not rest.isdigit():
+        return None
+    if c.volume is not None and _norm(c.volume):
+        return _norm_volume(c.volume)
+    return _norm_volume(rest) if rest else None
+
+
+def _publisher_matches(candidate: str, publisher: str) -> bool:
+    want = _norm(publisher)
+    return bool(want) and want in _norm(candidate)
+
+
+def decide(
+    candidates: list[Candidate],
+    work_title: str,
+    volume: str,
+    publisher: str,
+    isbns_in_use: set[str],
+) -> tuple[str | None, list[Candidate]]:
+    """(isbn, review_candidates). isbn is set only when exactly one ISBN
+    belongs to records matching title, 巻次 and 出版社 and no other 体現形
+    holds it; otherwise the candidates matching title and 巻次 are returned
+    for review. Candidates without an ISBN are dropped."""
+    want = _norm_volume(volume)
+    same_volume = [
+        c for c in candidates if c.isbns and volume_of(c, work_title) == want
+    ]
+    sure = {
+        n
+        for c in same_volume
+        if _publisher_matches(c.publisher, publisher)
+        for n in c.isbns
+    }
+    if len(sure) == 1:
+        (only,) = sure
+        if only not in isbns_in_use:
+            return only, []
+    return None, same_volume
+
+
+class Client:
+    """One request at a time, min_interval apart; backs off on 429 and errors.
+
+    search returns None when NDL stayed unavailable after the back-off;
+    gave_up turns True after give_up_after unanswered searches in a row."""
+
+    def __init__(
+        self,
+        session: Any,
+        min_interval: float = 2.0,
+        backoff: tuple[float, ...] = (10, 30, 90),
+        give_up_after: int = 5,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.session = session
+        self.min_interval = min_interval
+        self.backoff = backoff
+        self.give_up_after = give_up_after
+        self._sleep = sleep
+        self._clock = clock
+        self._last: float | None = None
+        self.failures = 0
+
+    @property
+    def gave_up(self) -> bool:
+        return self.failures >= self.give_up_after
+
+    def _get(self, params: dict[str, Any]) -> bytes | None:
+        for delay in (*self.backoff, None):
+            if self._last is not None:
+                wait = self.min_interval - (self._clock() - self._last)
+                if wait > 0:
+                    self._sleep(wait)
+            try:
+                reply = self.session.get(
+                    ENDPOINT,
+                    params=params,
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=30,
+                )
+                self._last = self._clock()
+                if reply.status_code == 200:
+                    return reply.content
+            except requests.RequestException:
+                self._last = self._clock()
+            if delay is not None:
+                self._sleep(delay)
+        return None
+
+    def search(self, title: str, publisher: str) -> list[Candidate] | None:
+        found: list[Candidate] = []
+        index = 1
+        while True:
+            body = self._get(
+                {"title": title, "publisher": publisher, "cnt": PAGE, "idx": index}
+            )
+            if body is None:
+                self.failures += 1
+                return None
+            try:
+                found += parse(body)
+                total = total_results(body)
+            except ET.ParseError:
+                self.failures += 1
+                return None
+            index += PAGE
+            if index > total:
+                self.failures = 0
+                return found
+
+
+_SELECT = """
+SELECT t.id, w.title, k."巻次", p.native_name
+FROM "体現形" AS t
+INNER JOIN "巻" AS k ON k.id = t."巻_id"
+INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
+INNER JOIN "著作" AS w ON w.id = e."著作_id"
+INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
+WHERE t.isbn IS NULL
+ORDER BY EXISTS (
+    SELECT 1 FROM "個別資料" AS i
+    WHERE i."体現形_id" = t.id AND i.status IN ('want', 'queued')
+) DESC, t.id
+"""
+
+
+def _label(row_id: int) -> str:
+    return f'{MANIFESTATION} {{"id": {row_id}}}'
+
+
+def _source_of(conn: psycopg.Connection, row_id: int) -> tuple[str, str]:
+    found = conn.execute(
+        "SELECT source_table, source_record FROM ingest.load_source "
+        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int) "
+        "ORDER BY source_table, source_record LIMIT 1",
+        (MANIFESTATION, row_id),
+    ).fetchone()
+    return found if found else (MANIFESTATION, str(row_id))
+
+
+def _describe(c: Candidate) -> str:
+    return f"{c.title} / {c.publisher} / {', '.join(sorted(c.isbns))}"
+
+
+def _decide_one(
+    conn: psycopg.Connection,
+    row: tuple[int, str, str, str],
+    candidates: list[Candidate],
+) -> tuple[str | None, list[Candidate]] | None:
+    """One decision, in one transaction; the caller commits. None: the row is
+    gone or has an ISBN now, nothing to decide."""
+    # First statement of the transaction: a SERIALIZABLE one (ADR-007).
+    conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+    row_id, title, volume, publisher = row
+    current = conn.execute(
+        'SELECT isbn FROM "体現形" WHERE id = %s', (row_id,)
+    ).fetchone()
+    if current is None or current[0] is not None:
+        return None  # never replace an ISBN
+    wanted = {n for c in candidates for n in c.isbns}
+    in_use = {
+        r[0]
+        for r in conn.execute(
+            'SELECT isbn FROM "体現形" WHERE isbn = ANY(%s)', (sorted(wanted),)
+        )
+    }
+    number, review = decide(candidates, title, volume, publisher, in_use)
+    if number is None:
+        return None, review
+    conn.execute('UPDATE "体現形" SET isbn = %s WHERE id = %s', (number, row_id))
+    # The ledger's written snapshot learns the ISBN; from_source stays, so the
+    # next load sees Airtable unchanged and the row unedited.
+    conn.execute(
+        "UPDATE ingest.load_target SET "
+        "written = jsonb_set(written, '{isbn}', to_jsonb(%s::text)), "
+        "written_at = now() "
+        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int)",
+        (number, MANIFESTATION, row_id),
+    )
+    return number, []
+
+
+def run(
+    conn: psycopg.Connection, client: Client, report: Report, limit: int | None
+) -> None:
+    """Look up every 体現形 without an ISBN (want and queued first)."""
+    rows = conn.execute(_SELECT).fetchall()
+    conn.commit()
+    if limit is not None:
+        rows = rows[:limit]
+    set_count = 0
+    for row in rows:
+        row_id, title, volume, publisher = row
+        candidates = client.search(title, publisher)
+        if candidates is None:
+            if client.gave_up:
+                print(
+                    "NDL Search is not answering; stopping. The remaining "
+                    "volumes are left for the next run.",
+                    file=sys.stderr,
+                )
+                break
+            continue
+
+        def work(row=row, candidates=candidates):
+            result = _decide_one(conn, row, candidates)
+            conn.commit()
+            return result
+
+        decided = db.retry_serializable(work, on_retry=conn.rollback)
+        if decided is None:
+            continue
+        number, review = decided
+        if number is not None:
+            set_count += 1
+            continue
+        table, record = _source_of(conn, row_id)
+        conn.commit()
+        report.add(
+            Kind.ISBN_REVIEW,
+            table,
+            record,
+            target=_label(row_id),
+            detail=f"{title} {volume} ({publisher}): "
+            + ("candidates" if review else "no NDL match"),
+            candidates="; ".join(_describe(c) for c in review),
+        )
+    print(f"isbn: {set_count} set, {len(report.items)} for review")

@@ -1,0 +1,462 @@
+"""NDL lookup: parsing, matching, the client's pacing, and run (Docker).
+
+Fixtures are recorded live replies (tests/load/fixtures/ndl/README.md). Nothing
+here calls NDL.
+"""
+
+import psycopg
+import pytest
+import requests
+
+import isbn as isbn_mod
+import ndl
+from conftest import REPO
+from ndl import Candidate
+from report import Kind, Report
+from test_load_volumes import (
+    AMAZON,
+    ISBN,
+    JP_PUB,
+    book,
+    execute,
+    kinds,
+    manga,
+    records,
+    rows,
+    run as load,
+    work,
+)
+
+FIXTURES = REPO / "tests" / "load" / "fixtures" / "ndl"
+
+
+def fixture(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+def cand(title, volume=None, publisher="集英社", *isbns):
+    return Candidate(title, volume, publisher, frozenset(isbns))
+
+
+def n(raw: str) -> str:
+    out = isbn_mod.normalize(raw)
+    assert out is not None
+    return out
+
+
+# --- parsing and matching (live replies) -------------------------------------
+
+
+def test_parse_dandadan_fixture():
+    xml = fixture("dandadan-shueisha.xml")
+    found = ndl.parse(xml)
+    assert len(found) == 29 == ndl.total_results(xml)
+    twenty_seven = next(c for c in found if c.title == "ダンダダン 27")
+    assert twenty_seven.volume is None
+    assert twenty_seven.isbns == {"9784088854083"}  # ISBN and ISBN13 deduplicated
+    assert twenty_seven.publisher == "集英社"  # repeated dc:publisher merged
+    hyphenated = next(c for c in found if c.volume == "10")
+    assert hyphenated.isbns == {"9784088835037"}
+    assert next(c for c in found if c.title == "Nonno").isbns == frozenset()
+
+
+def test_parse_error_body_has_no_items():
+    assert ndl.parse(fixture("too-many-requests-429.xml")) == []
+
+
+@pytest.mark.parametrize("title", ["ダンダダン 27", "ダンダダン２７", "ダンダダン　27"])
+def test_volume_from_title_variants(title):
+    assert ndl.volume_of(cand(title), "ダンダダン") == "27"
+
+
+def test_volume_field_wins_and_brackets_go():
+    assert ndl.volume_of(cand("ダンダダン", "10"), "ダンダダン") == "10"
+    assert ndl.volume_of(cand("薬屋のひとりごと", "[1]"), "薬屋のひとりごと") == "1"
+
+
+def test_spinoff_never_matches():
+    spinoff = cand("ダンダダンダイズカン")
+    assert ndl.volume_of(spinoff, "ダンダダン") is None
+    assert ndl.volume_of(cand("ダンダダンダイズカン", "27"), "ダンダダン") is None
+
+
+def test_decide_on_dandadan_fixture():
+    found = ndl.parse(fixture("dandadan-shueisha.xml"))
+    assert ndl.decide(found, "ダンダダン", "27", "集英社", set()) == (
+        "9784088854083",
+        [],
+    )
+    assert ndl.decide(found, "ダンダダン", "10", "集英社", set())[0] == "9784088835037"
+    isbn, review = ndl.decide(found, "ダンダダン", "99", "集英社", set())
+    assert (isbn, review) == (None, [])
+
+
+def test_decide_publisher_must_match():
+    found = ndl.parse(fixture("dandadan-shueisha.xml"))
+    isbn, review = ndl.decide(found, "ダンダダン", "27", "講談社", set())
+    assert isbn is None
+    assert [c.title for c in review] == ["ダンダダン 27"]
+
+
+def test_decide_on_volume_field_fixture():
+    found = ndl.parse(fixture("shoujo-shumatsu-volume-field.xml"))
+    assert len(found) == 6
+    assert ndl.decide(found, "少女終末旅行", "3", "新潮社", set())[0] == n(
+        "978-4-10-771874-7"
+    )
+
+
+def test_decide_on_light_novel_fixture():
+    found = ndl.parse(fixture("kusuriya-lightnovel.xml"))
+    title = "薬屋のひとりごと"
+    assert ndl.decide(found, title, "2", "主婦の友社", set())[0] == n(
+        "978-4-07-410821-3"
+    )
+    # "[1]" is volume 1.
+    assert ndl.decide(found, title, "1", "主婦の友社", set())[0] == "9784072981986"
+    # Two records for volume 11, both by 主婦の友インフォス: review, no guess.
+    isbn, review = ndl.decide(found, title, "11", "主婦の友インフォス", set())
+    assert isbn is None
+    assert sorted(i for c in review for i in c.isbns) == [
+        n("978-4-07-448226-9"),
+        n("978-4-07-448440-9"),
+    ]
+
+
+def test_several_candidates_go_to_review():
+    a = cand("A 1", None, "集英社", "9784088820798")
+    b = cand("A", "1", "集英社", "9784088854083")
+    isbn, review = ndl.decide([a, b], "A", "1", "集英社", set())
+    assert isbn is None
+    assert review == [a, b]
+
+
+def test_single_match_sets_isbn():
+    a = cand("A 1", None, "集英社", "9784088820798")
+    assert ndl.decide(
+        [a, cand("A 2", None, "集英社", "9784088854083")], "A", "1", "集英社", set()
+    ) == (
+        "9784088820798",
+        [],
+    )
+
+
+def test_isbn_in_use_is_not_reused():
+    a = cand("A 1", None, "集英社", "9784088820798")
+    isbn, review = ndl.decide([a], "A", "1", "集英社", {"9784088820798"})
+    assert (isbn, review) == (None, [a])
+
+
+def test_candidate_without_isbn_is_dropped():
+    assert ndl.decide([cand("A 1")], "A", "1", "集英社", set()) == (None, [])
+
+
+# --- the client --------------------------------------------------------------
+
+
+class Reply:
+    def __init__(self, status, content=b""):
+        self.status_code = status
+        self.content = content
+
+
+class FakeSession:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.calls.append((url, dict(params), dict(headers)))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def client(session, **kw):
+    sleeps = []
+    c = ndl.Client(session, sleep=sleeps.append, clock=lambda: 0.0, **kw)
+    return c, sleeps
+
+
+def test_client_backs_off_on_429():
+    ok = fixture("shoujo-shumatsu-volume-field.xml")
+    session = FakeSession(
+        Reply(429, fixture("too-many-requests-429.xml")),
+        Reply(429, fixture("too-many-requests-429.xml")),
+        Reply(200, ok),
+    )
+    c, sleeps = client(session, min_interval=0)
+    found = c.search("少女終末旅行", "新潮社")
+    assert [x.volume for x in found] == ["1", "2", "3", "4", "5", "6"]
+    assert sleeps == [10, 30]
+    _, params, headers = session.calls[0]
+    assert headers == {"User-Agent": "manga-db-loader/0.1"}
+    assert params == {
+        "title": "少女終末旅行",
+        "publisher": "新潮社",
+        "cnt": 50,
+        "idx": 1,
+    }
+
+
+def test_client_retries_a_timeout_then_gives_up_with_none():
+    session = FakeSession(*[requests.Timeout() for _ in range(4)])
+    c, sleeps = client(session, min_interval=0)
+    assert c.search("A", "B") is None
+    assert sleeps == [10, 30, 90]
+    assert c.failures == 1
+
+
+def test_client_gives_up_after_consecutive_failures():
+    session = FakeSession(*[Reply(429) for _ in range(8)])
+    c, _ = client(session, min_interval=0, backoff=(1,), give_up_after=2)
+    assert c.search("A", "B") is None
+    assert not c.gave_up
+    assert c.search("A", "B") is None
+    assert c.gave_up
+
+
+def test_client_spaces_requests():
+    xml = fixture("shoujo-shumatsu-volume-field.xml")
+    session = FakeSession(Reply(200, xml), Reply(200, xml))
+    sleeps = []
+    now = [100.0]
+    c = ndl.Client(session, sleep=sleeps.append, clock=lambda: now[0])
+    c.search("A", "B")
+    c.search("A", "B")
+    assert sleeps == [2.0]
+
+
+def test_client_pages_until_exhausted():
+    # Hand-built from the recorded ダンダダン page: only totalResults is
+    # changed (29 -> 120), to exercise paging without a live 3-page reply.
+    page = fixture("dandadan-shueisha.xml").replace(
+        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>120<"
+    )
+    session = FakeSession(Reply(200, page), Reply(200, page), Reply(200, page))
+    c, _ = client(session, min_interval=0)
+    assert len(c.search("ダンダダン", "集英社")) == 87
+    assert [call[1]["idx"] for call in session.calls] == [1, 51, 101]
+
+
+# --- run, in the database ----------------------------------------------------
+
+
+class FakeClient:
+    """search(title, publisher) -> a canned list, or None; records its calls."""
+
+    def __init__(self, answers=None, default=None, gave_up_after=None):
+        self.answers = answers or {}
+        self.default = default
+        self.calls = []
+        self.failures = 0
+        self.limit = gave_up_after
+
+    @property
+    def gave_up(self):
+        return self.limit is not None and self.failures >= self.limit
+
+    def search(self, title, publisher):
+        self.calls.append((title, publisher))
+        answer = self.answers.get((title, publisher), self.default)
+        self.failures = self.failures + 1 if answer is None else 0
+        return answer
+
+
+def lookup(dsn, client, limit=None):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        ndl.run(conn, client, report, limit)
+    return report
+
+
+def isbns(dsn):
+    return rows(
+        dsn,
+        'SELECT k."巻次", t.isbn FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+        "ORDER BY 1",
+    )
+
+
+@pytest.mark.docker
+def test_single_match_sets_isbn_in_db(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    answer = [cand("A 1", None, "講談社", "9784088820798")]
+    fake = FakeClient({("A", "講談社"): answer})
+    report = lookup(migrated_db, fake)
+    assert isbns(migrated_db) == [("1", "9784088820798")]
+    assert not kinds(report, Kind.ISBN_REVIEW)
+
+
+@pytest.mark.docker
+def test_several_candidates_go_to_review_in_db(migrated_db):
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1")
+    load(migrated_db, records([w], [v]))
+    both = [
+        cand("A 1", None, "講談社", "9784088820798"),
+        cand("A", "1", "講談社", "9784088854083"),
+    ]
+    report = lookup(migrated_db, FakeClient(default=both))
+    assert isbns(migrated_db) == [("1", None)]
+    (item,) = kinds(report, Kind.ISBN_REVIEW)
+    assert (item.source_table, item.source_record) == ("紙単行本", v["id"])
+    assert "9784088820798" in item.candidates and "9784088854083" in item.candidates
+
+
+@pytest.mark.docker
+def test_undecided_without_candidates_is_still_listed(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    report = lookup(migrated_db, FakeClient(default=[]))
+    (item,) = kinds(report, Kind.ISBN_REVIEW)
+    assert item.candidates == ""
+
+
+@pytest.mark.docker
+def test_isbn_in_use_is_not_reused_in_db(migrated_db):
+    w = work("W1", "A")
+    holder = manga("V1", w, 1, "A1", **{"Amazon page": AMAZON})
+    load(migrated_db, records([w], [holder, manga("V2", w, 2, "A2")]))
+    answer = [cand("A 2", None, "講談社", ISBN)]
+    report = lookup(migrated_db, FakeClient(default=answer))
+    assert isbns(migrated_db) == [("1", ISBN), ("2", None)]
+    assert len(kinds(report, Kind.ISBN_REVIEW)) == 1
+
+
+@pytest.mark.docker
+def test_isbn_in_use_is_checked_inside_the_transaction(migrated_db):
+    # Another writer takes the ISBN between the search and the decision.
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+
+    class Racing(FakeClient):
+        def search(self, title, publisher):
+            found = super().search(title, publisher)
+            if len(self.calls) == 1:
+                execute(
+                    migrated_db,
+                    'UPDATE "体現形" SET isbn = %s WHERE id = ('
+                    'SELECT t.id FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+                    "WHERE k.\"巻次\" = '2')",
+                    (ISBN,),
+                )
+            return found
+
+    fake = Racing(default=[cand("A 1", None, "講談社", ISBN)])
+    report = lookup(migrated_db, fake)
+    assert isbns(migrated_db) == [("1", None), ("2", ISBN)]
+    assert len(kinds(report, Kind.ISBN_REVIEW)) == 1
+
+
+@pytest.mark.docker
+def test_light_novels_are_looked_up(migrated_db):
+    w = work("W1", "B")
+    b = book("B1", w, "B", 3, status="want")
+    load(migrated_db, records([w], [], [b]))
+    fake = FakeClient(default=[cand("B 3", None, "講談社", "9784088820798")])
+    lookup(migrated_db, fake)
+    assert fake.calls == [("B", JP_PUB["fields"]["会社名"])]
+    assert isbns(migrated_db) == [("3", "9784088820798")]
+
+
+@pytest.mark.docker
+def test_want_and_queued_come_first_then_id(migrated_db):
+    w = work("W1", "A")
+    vols = [
+        manga("V1", w, 1, "A1", status="shelved"),
+        manga("V2", w, 2, "A2", status="want"),
+        manga("V3", w, 3, "A3", status="shelved"),
+        manga("V4", w, 4, "A4", status="queued"),
+    ]
+    load(migrated_db, records([w], vols))
+    fake = FakeClient(default=[])
+    report = lookup(migrated_db, fake)
+    order = [i.source_record for i in kinds(report, Kind.ISBN_REVIEW)]
+    assert order == [vols[1]["id"], vols[3]["id"], vols[0]["id"], vols[2]["id"]]
+
+
+@pytest.mark.docker
+def test_limit_stops_early(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+    fake = FakeClient(default=[])
+    lookup(migrated_db, fake, limit=1)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.docker
+def test_existing_isbn_is_never_queried_or_replaced(migrated_db):
+    w = work("W1", "A")
+    load(
+        migrated_db, records([w], [manga("V1", w, 1, "A1", **{"Amazon page": AMAZON})])
+    )
+    fake = FakeClient(default=[cand("A 1", None, "講談社", "9784088854083")])
+    lookup(migrated_db, fake)
+    assert fake.calls == []
+    assert isbns(migrated_db) == [("1", ISBN)]
+
+
+@pytest.mark.docker
+def test_ndl_down_does_not_fail(migrated_db, monkeypatch, capsys):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+    fake = FakeClient(default=None, gave_up_after=1)
+    report = lookup(migrated_db, fake)
+    assert isbns(migrated_db) == [("1", None), ("2", None)]
+    assert report.items == []  # left for the next run, not for review
+    assert len(fake.calls) == 1  # gave up: no further requests
+    assert "not answering" in capsys.readouterr().err
+
+
+@pytest.mark.docker
+def test_ndl_down_exit_status_is_zero(migrated_db, monkeypatch, tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_isbn", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    monkeypatch.setattr(
+        ndl.Client, "search", lambda self, title, publisher: None, raising=True
+    )
+    assert cli.main(["isbn", "--limit", "5"]) == 0
+    assert list((tmp_path / "data" / "review").glob("load-*.csv"))
+    assert isbns(migrated_db) == [("1", None)]
+
+
+@pytest.mark.docker
+def test_isbn_survives_next_load(migrated_db):
+    w = work("W1", "A")
+    recs = records([w], [manga("V1", w, 1, "A1")])
+    load(migrated_db, recs)
+    before = rows(
+        migrated_db,
+        "SELECT from_source FROM ingest.load_target WHERE target_table = '体現形'",
+    )
+    lookup(migrated_db, FakeClient(default=[cand("A 1", None, "講談社", ISBN)]))
+    assert isbns(migrated_db) == [("1", ISBN)]
+    # from_source is unchanged; written now holds the ISBN.
+    assert (
+        rows(
+            migrated_db,
+            "SELECT from_source FROM ingest.load_target WHERE target_table = '体現形'",
+        )
+        == before
+    )
+    assert rows(
+        migrated_db,
+        "SELECT written ->> 'isbn' FROM ingest.load_target "
+        "WHERE target_table = '体現形'",
+    ) == [(ISBN,)]
+    report = load(migrated_db, recs)  # Airtable unchanged
+    assert isbns(migrated_db) == [("1", ISBN)]
+    assert not kinds(report, Kind.KEPT_EDITED)
+    assert [i for i in report.items if i.kind != Kind.UNKNOWN_CREDIT] == []
