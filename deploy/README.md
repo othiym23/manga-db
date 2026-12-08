@@ -222,7 +222,7 @@ the database and Storage settings come from the environment.
 
 The dry run of 2026-12-07 (`--no-images` into a throwaway database) found these
 too; each one fails the run (exit 1). The list, with record ids, is in the
-dry-run fixes issue (#TBD-dry-run-fixes):
+dry-run fixes issue (#54):
 
 - The 9 著者 whose ヨミ is not katakana (SKIPPED), which leave their 作品 and
   volumes UNRESOLVED.
