@@ -370,3 +370,51 @@ def test_primary_key_change_is_moved_not_written(migrated_db):
             'SELECT "表現形_id", edition_type::text FROM edition_run'
         ).fetchall() == [(a, "単行本")]
         assert target_keys(conn, "作品", "edition_run", "ja") == {REC_A: old}
+
+
+def test_source_leaving_a_shared_row_is_relinked(migrated_db):
+    # REC_B's natural key changes while REC_A still wants the shared row.
+    keys, _ = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    shared = keys[(SRC, REC_A, "出版社", "")]
+    moved = [pub(REC_A, "集英社"), pub(REC_B, "講談社")]
+    keys, report = run(migrated_db, moved)
+    assert report.items == []
+    assert keys[(SRC, REC_A, "出版社", "")] == shared
+    assert keys[(SRC, REC_B, "出版社", "")] != shared
+    assert row(migrated_db, "集英社") is not None
+    assert row(migrated_db, "講談社") is not None
+    with psycopg.connect(migrated_db) as conn:
+        assert target_keys(conn, SRC, "出版社") == {
+            REC_A: shared,
+            REC_B: keys[(SRC, REC_B, "出版社", "")],
+        }
+    with psycopg.connect(migrated_db) as conn:
+        report = Report()
+        apply(conn, moved, report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
+
+
+def test_relinked_source_adopts_the_row_its_key_names(migrated_db):
+    run(
+        migrated_db,
+        [pub(REC_A, "集英社"), pub(REC_B, "集英社"), pub(REC_C, "講談社")],
+    )
+    keys, report = run(
+        migrated_db,
+        [pub(REC_A, "集英社"), pub(REC_B, "講談社"), pub(REC_C, "講談社")],
+    )
+    assert report.items == []
+    assert keys[(SRC, REC_B, "出版社", "")] == keys[(SRC, REC_C, "出版社", "")]
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute('SELECT count(*) FROM "出版社"').fetchone() == (2,)
+
+
+def test_all_sources_leaving_together_refresh_in_place(migrated_db):
+    keys, _ = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    fixed = [pub(REC_A, "株式会社集英社"), pub(REC_B, "株式会社集英社")]
+    new_keys, report = run(migrated_db, fixed)
+    assert report.items == []
+    assert new_keys == keys
+    assert row(migrated_db, "集英社") is None
+    assert row(migrated_db, "株式会社集英社") is not None

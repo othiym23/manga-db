@@ -294,6 +294,60 @@ def _refresh(
     return key
 
 
+def _apply_unlinked(
+    conn: psycopg.Connection, d: Desired, source: dict[str, Any], report: Report
+) -> Key:
+    """A source with no row: adopt the row its natural key names, or insert."""
+    key = _find(conn, d, d.natural)
+    if key is None:
+        return _insert(conn, d, source)
+    _adopt(conn, d, key, source, report)
+    return key
+
+
+def _leaves_shared_row(
+    conn: psycopg.Connection,
+    d: Desired,
+    key: Key,
+    source: dict[str, Any],
+    current: dict[str, Any],
+    by_ref: dict[SourceRef, dict[str, Any]],
+) -> bool:
+    """Whether this source now wants another natural key than its row has,
+    while another source of the row, in this run, still wants the row's."""
+    here = {c: current.get(c) for c in d.natural}
+    if {c: source.get(c) for c in d.natural} == here:
+        return False
+    others = conn.execute(
+        "SELECT source_table, source_record, target_table, part "
+        "FROM ingest.load_source WHERE target_table = %s AND target_key = %s "
+        "AND (source_table, source_record, part) <> (%s, %s, %s)",
+        (d.target_table, Jsonb(key), d.source_table, d.source_record, d.part),
+    ).fetchall()
+    return any(
+        (ref := (t[0], t[1], t[2], t[3])) in by_ref
+        and {c: by_ref[ref].get(c) for c in d.natural} == here
+        for t in others
+    )
+
+
+def _unlink(conn: psycopg.Connection, d: Desired, key: Key) -> None:
+    """Drop this source's link to key, and the row's ledger entry if no source
+    is left. The row itself stays."""
+    conn.execute(
+        "DELETE FROM ingest.load_source WHERE source_table = %s "
+        "AND source_record = %s AND target_table = %s AND part = %s",
+        (d.source_table, d.source_record, d.target_table, d.part),
+    )
+    conn.execute(
+        "DELETE FROM ingest.load_target AS t "
+        "WHERE t.target_table = %s AND t.target_key = %s AND NOT EXISTS ("
+        "SELECT 1 FROM ingest.load_source AS s "
+        "WHERE s.target_table = t.target_table AND s.target_key = t.target_key)",
+        (d.target_table, Jsonb(key)),
+    )
+
+
 def _apply_one(
     conn: psycopg.Connection,
     d: Desired,
@@ -311,11 +365,7 @@ def _apply_one(
     ).fetchone()
 
     if linked is None:
-        key = _find(conn, d, d.natural)
-        if key is None:
-            return _insert(conn, d, source)
-        _adopt(conn, d, key, source, report)
-        return key
+        return _apply_unlinked(conn, d, source, report)
 
     key, from_source, written = linked
     current = _read(conn, d.target_table, key, set(written) | set(source))
@@ -328,6 +378,9 @@ def _apply_one(
             detail="deleted in Postgres; not recreated",
         )
         return None
+    if _leaves_shared_row(conn, d, key, source, current, by_ref):
+        _unlink(conn, d, key)
+        return _apply_unlinked(conn, d, source, report)
     edited = sorted(c for c, v in written.items() if current.get(c) != v)
     if edited:
         report.add(
@@ -360,6 +413,13 @@ def apply(
     one target (twin records) passes the same values. Twins that disagree are
     reported as TWIN_DISAGREES and the row keeps what it has; an Airtable fix
     reaches the row once every twin in this run agrees on it.
+
+    A source whose natural key leaves a shared row (a copy whose 巻次 was
+    fixed) is relinked when another source of the row in this run still
+    wants the row's natural key: its link is dropped (with the row's ledger
+    entry if no source is left) and it is resolved afresh, adopting the row
+    its new natural key names or inserting one. A sole source, or one whose
+    co-sources all want the new key, refreshes the row in place.
 
     Must run inside a transaction (autocommit off): the SET LOCALs below pin
     jsonb's rendering of timestamptz, interval and float8, so that comparisons

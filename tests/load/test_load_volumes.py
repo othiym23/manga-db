@@ -519,3 +519,78 @@ def test_volume_title_drops_the_edition_marker(migrated_db):
     w = work("W1", "宝石の国")
     run(migrated_db, records([w], [manga("V1", w, 13, "宝石の国１３（特装版）")]))
     assert [r[4] for r in rows(migrated_db, VOLUME_QUERY)] == ["宝石の国１３"]
+
+
+ITEMS_BY_RECORD = """
+SELECT s.source_record, k."巻次", t."版表示", t.isbn, i.copy_number
+FROM ingest.load_source s
+JOIN "個別資料" i ON i.id = (s.target_key ->> 'id')::int
+JOIN "体現形" t ON t.id = i."体現形_id" JOIN "巻" k ON k.id = t."巻_id"
+WHERE s.target_table = '個別資料' ORDER BY 1
+"""
+
+
+def count(dsn, table):
+    return rows(dsn, f'SELECT count(*) FROM "{table}"')[0][0]
+
+
+@pytest.mark.parametrize("leaving", ["V7", "V5"])  # a copy, or the primary
+def test_copy_leaving_its_edition_by_巻次(migrated_db, leaving):
+    w = work("W1", "A")
+    v5, v7 = manga("V5", w, 1, "A"), manga("V7", w, 1, "A")
+    run(migrated_db, records([w], [v5, v7]))
+    stays = v7 if leaving == "V5" else v5
+    left = manga(leaving, w, 2, "A")
+    for _ in range(2):
+        report = run(migrated_db, records([w], [stays, left]))
+        assert not kinds(report, Kind.TWIN_DISAGREES)
+        assert not kinds(report, Kind.MOVED)
+        assert (count(migrated_db, "巻"), count(migrated_db, "体現形")) == (2, 2)
+        by_record = {r[0]: r[1:] for r in rows(migrated_db, ITEMS_BY_RECORD)}
+        assert by_record[left["id"]] == ("2", "通常版", None, 1)
+        assert by_record[stays["id"]][0] == "1"
+
+
+def test_copy_leaving_its_edition_by_版表示(migrated_db):
+    w = work("W1", "A")
+    v5, v7 = manga("V5", w, 1, "A1"), manga("V7", w, 1, "A1")
+    run(migrated_db, records([w], [v5, v7]))
+    special = manga("V7", w, 1, "A1（特装版）")
+    for _ in range(2):
+        report = run(migrated_db, records([w], [v5, special]))
+        assert not kinds(report, Kind.TWIN_DISAGREES)
+        assert (count(migrated_db, "巻"), count(migrated_db, "体現形")) == (1, 2)
+        by_record = {r[0]: r[1:] for r in rows(migrated_db, ITEMS_BY_RECORD)}
+        assert by_record[special["id"]] == ("1", "特装版", None, 1)
+        assert by_record[v5["id"]] == ("1", "通常版", None, 1)
+
+
+def test_copy_leaving_its_edition_by_isbn(migrated_db):
+    w = work("W1", "A")
+    v5 = manga("V5", w, 1, "A1", **{"Amazon page": AMAZON})
+    v7 = manga("V7", w, 1, "A1", **{"Amazon page": AMAZON})
+    run(migrated_db, records([w], [v5, v7]))
+    other = manga("V7", w, 1, "A1", **{"publisher page": "https://x.jp/9784088854083"})
+    for _ in range(2):
+        report = run(migrated_db, records([w], [v5, other]))
+        assert not kinds(report, Kind.TWIN_DISAGREES)
+        assert (count(migrated_db, "巻"), count(migrated_db, "体現形")) == (1, 2)
+        by_record = {r[0]: r[1:] for r in rows(migrated_db, ITEMS_BY_RECORD)}
+        assert by_record[other["id"]] == ("1", "通常版", "9784088854083", 1)
+        assert by_record[v5["id"]] == ("1", "通常版", ISBN, 1)
+
+
+def test_deleted_manifestation_is_only_kept_deleted(migrated_db):
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1")
+    run(migrated_db, records([w], [v]))
+    execute(migrated_db, 'DELETE FROM "体現形_シリーズ"')
+    execute(migrated_db, 'DELETE FROM "個別資料"')
+    execute(migrated_db, 'DELETE FROM "体現形"')
+    for _ in range(2):
+        report = run(migrated_db, records([w], [v]))
+        assert [
+            (i.kind, i.target.split()[0])
+            for i in report.items
+            if i.kind != Kind.UNKNOWN_CREDIT
+        ] == [(Kind.KEPT_DELETED, "体現形")]

@@ -55,7 +55,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 
@@ -644,6 +644,15 @@ class Ids:
         )
 
 
+# The edition's tables from the top: what an unplaced edition does not write.
+_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM)
+
+
+class Produced(NamedTuple):
+    wanted: set[ledger.SourceRef]  # every row reference this run produced
+    blocked: set[tuple[str, str, str]]  # (source table, record, target table)
+
+
 @dataclass(frozen=True)
 class _Placed:
     """An edition whose parents resolved: where its rows go."""
@@ -825,12 +834,13 @@ def report_no_longer_produced(
     conn: psycopg.Connection,
     source_table: str,
     present: set[str],
-    wanted: set[ledger.SourceRef],
+    produced: "Produced",
     report: Report,
 ) -> None:
     """GONE for ledger rows of present records that this run did not produce
     (a credit whose role changed, a volume moved to another 体現形). The rows
-    stay in Postgres; compare works.report_no_longer_produced."""
+    stay in Postgres; compare works.report_no_longer_produced. Rows blocked
+    by a row above them (already reported) are not listed again."""
     rows = conn.execute(
         "SELECT source_record, target_table, part, target_key "
         "FROM ingest.load_source WHERE source_table = %s "
@@ -838,7 +848,11 @@ def report_no_longer_produced(
         (source_table,),
     ).fetchall()
     for record, table, part, key in rows:
-        if record in present and (source_table, record, table, part) not in wanted:
+        if (
+            record in present
+            and (source_table, record, table, part) not in produced.wanted
+            and (source_table, record, table) not in produced.blocked
+        ):
             what = table + (f" part {part}" if part else "")
             report.add(
                 Kind.GONE,
@@ -978,7 +992,7 @@ def load(
     ids: Ids,
     report: Report,
     credits: Sequence[Credit] = (),
-) -> set[ledger.SourceRef]:
+) -> "Produced":
     """Write the planned editions and credits, in stages through ledger.apply:
     edition_run (gaps only) -> 巻 -> 体現形 -> 体現形_シリーズ -> 個別資料 ->
     関連. Every copy of an edition is a source of its run, 巻, 体現形 and
@@ -986,7 +1000,9 @@ def load(
     row the ledger does not return (deleted in Postgres, reported
     KEPT_DELETED) stops the rows below it.
 
-    Returns the ledger references of every row this run produced, for
+    Returns the ledger references of every row this run produced, and the
+    (source table, record, target table) it could not write because a row
+    above was blocked (UNRESOLVED or KEPT_DELETED), for
     report_no_longer_produced."""
     placed = _place(editions, ids, report)
     for x in placed:
@@ -1000,12 +1016,24 @@ def load(
             'SELECT "表現形_id", edition_type::text FROM edition_run'
         ).fetchall()
     }
+    blocked: set[tuple[str, str, str]] = set()
+
+    def block(edition: Edition, below: Sequence[str]) -> None:
+        blocked.update(
+            (v.source_table, v.record_id, t) for v in edition.volumes for t in below
+        )
+
+    placed_editions = {x.edition for x in placed}
+    for e in editions:
+        if e not in placed_editions:
+            block(e, _BELOW_PLACE)
     with_run = []
     for x in placed:
         if x.run in runs:
             with_run.append(x)
         else:
             _unresolved(x.edition, report, f"edition_run {x.run} does not exist")
+            block(x.edition, _BELOW_PLACE[1:])
 
     volume_rows = _volume_rows(with_run)
     keys = ledger.apply(conn, volume_rows, report)
@@ -1014,18 +1042,20 @@ def load(
         found = keys.get((v.source_table, v.record_id, table, part))
         return None if found is None else found["id"]
 
-    with_volume = [
-        (x, volume_id)
-        for x in with_run
-        if (volume_id := key(x.primary, VOLUME)) is not None
-    ]
+    with_volume = []
+    for x in with_run:
+        if (volume_id := key(x.primary, VOLUME)) is not None:
+            with_volume.append((x, volume_id))
+        else:
+            block(x.edition, _BELOW_PLACE[2:])
     manifestation_rows = _manifestation_rows(conn, with_volume, report)
     keys = ledger.apply(conn, manifestation_rows, report)
-    with_manifestation = [
-        (x, manifestation_id)
-        for x, _ in with_volume
-        if (manifestation_id := key(x.primary, MANIFESTATION)) is not None
-    ]
+    with_manifestation = []
+    for x, _ in with_volume:
+        if (manifestation_id := key(x.primary, MANIFESTATION)) is not None:
+            with_manifestation.append((x, manifestation_id))
+        else:
+            block(x.edition, _BELOW_PLACE[3:])
 
     numbers = _copy_numbers(conn, with_manifestation)
     members, items = [], []
@@ -1069,11 +1099,12 @@ def load(
     ledger.apply(conn, _by_record(members), report)
     ledger.apply(conn, _by_record(items), report)
     ledger.apply(conn, credit_rows, report)
-    return {
+    wanted = {
         (d.source_table, d.source_record, d.target_table, d.part)
         for stage in [*stages, credit_rows]
         for d in stage
     }
+    return Produced(wanted, blocked)
 
 
 def step(
@@ -1086,10 +1117,10 @@ def step(
     # works.plan's own items were reported by the 作品 step.
     wp = works.current_plan(conn, all_records)
     vp = plan(all_records, Lookups.build(all_records, wp.work_key), report)
-    wanted = load(
+    produced = load(
         conn, vp.editions, Ids.build(conn, all_records, wp), report, vp.credits
     )
     for table in (MANGA, BOOK):
         present = {r["id"] for r in all_records[table]}
         ledger.report_gone(conn, table, present, report)
-        report_no_longer_produced(conn, table, present, wanted, report)
+        report_no_longer_produced(conn, table, present, produced, report)
