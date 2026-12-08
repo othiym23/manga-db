@@ -27,11 +27,14 @@ import publishers
 import report as report_mod
 import source
 import stores
+import volumes
 import works
 
 # Per-table steps: source table name -> step(conn, all_records, report), where
 # all_records holds every fetched table. A step writes through conn and adds
-# to report; the caller commits. Later tasks register theirs here.
+# to report; the caller commits. One step may serve several tables (紙単行本
+# and 書籍 plan together, ruling R11): it runs once per run, at the first of
+# its tables.
 Step = Callable[
     [psycopg.Connection, dict[str, list[dict[str, Any]]], report_mod.Report], None
 ]
@@ -41,6 +44,8 @@ STEPS: dict[str, Step] = {
     "レーベル": labels.step,
     "著者": people.step,
     "作品": works.step,
+    "紙単行本": volumes.step,
+    "書籍": volumes.step,
 }
 
 REVIEW_DIR = Path("data/review")
@@ -72,12 +77,17 @@ def run_load(args: argparse.Namespace) -> int:
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
+    ran: list[Step] = []
     with conn:
         for name in steps:
             step = STEPS.get(name)
             if step is None:
                 print(f"{name}: no loader yet, skipped", file=sys.stderr)
                 continue
+            if step in ran:
+                continue
+            ran.append(step)
+            names = [n for n in steps if STEPS.get(n) is step]
 
             def work(step: Step = step) -> report_mod.Report:
                 # A fresh Report per attempt: a retried attempt's items are
@@ -93,10 +103,13 @@ def run_load(args: argparse.Namespace) -> int:
                 )
             except psycopg.Error as err:
                 conn.rollback()
-                print(f"{name}: failed ({type(err).__name__})", file=sys.stderr)
+                print(
+                    f"{'+'.join(names)}: failed ({type(err).__name__})", file=sys.stderr
+                )
                 status = 1
                 break
-            print(f"{name}: {len(records[name])} records loaded")
+            for n in names:
+                print(f"{n}: {len(records[n])} records loaded")
 
     path = rep.write_csv(REVIEW_DIR)
     for kind, count in sorted(rep.counts().items()):

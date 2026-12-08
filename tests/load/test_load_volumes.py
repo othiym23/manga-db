@@ -1,0 +1,459 @@
+"""Volume writing: 巻, 体現形, 体現形_シリーズ, 個別資料, 関連 (Docker)."""
+
+import datetime as dt
+
+import psycopg
+import pytest
+
+import labels
+import people
+import publishers
+import volumes
+import works
+from conftest import rec
+from report import Kind, Report
+
+pytestmark = pytest.mark.docker
+
+JP_PUB = rec("PJ", 会社名="講談社", Country="日本")
+US_PUB = rec("PU", 会社名="VIZ Media", Country="USA")
+JP_LABEL = rec("LJ", **{"spine text": "アフタヌーンKC", "出版社": [JP_PUB["id"]]})
+US_LABEL = rec("LU", **{"imprint name": "Viz Signature", "出版社": [US_PUB["id"]]})
+HERO = rec("LH", **{"imprint name": "Hero Bunko", "出版社": [JP_PUB["id"]]})
+
+
+def person(suffix, name, yomi):
+    return rec(suffix, **{"名前": name, "ヨミ": yomi, "romaji name": "X"})
+
+
+YAMADA = person("A1", "山田太郎", "ヤマダタロウ")
+SATO = person("A2", "佐藤花子", "サトウハナコ")
+SUZUKI = person("A3", "鈴木一郎", "スズキイチロウ")
+AMAZON = "https://www.amazon.co.jp/dp/4088820797"
+ISBN = "9784088820798"
+
+
+def work(suffix, title, **fields):
+    return rec(suffix, **({"原題": title} | fields))
+
+
+def manga(suffix, work_record, number, title="", label=JP_LABEL, **fields):
+    values = {
+        "単行本のタイトル": title,
+        "作品": [work_record["id"]],
+        "巻次": number,
+        "著者": [YAMADA["id"]],
+        "レーベル": [label["id"]],
+        "status": "shelved",
+        "read?": "日本語",
+    }
+    return rec(suffix, **(values | fields))
+
+
+def book(suffix, work_record, title, number=None, label=HERO, **fields):
+    values = {
+        "単行本のタイトル": title,
+        "作品": [work_record["id"]],
+        "インプリント": [label["id"]],
+        "作家": [SATO["id"]],
+        "status": "shelved",
+    }
+    if number is not None:
+        values["巻数"] = number
+    return rec(suffix, **(values | fields))
+
+
+def records(work_records, manga_records=(), book_records=()):
+    return {
+        "出版社": [JP_PUB, US_PUB],
+        "stores": [],
+        "レーベル": [JP_LABEL, US_LABEL, HERO],
+        "著者": [YAMADA, SATO, SUZUKI],
+        "作品": list(work_records),
+        "紙単行本": list(manga_records),
+        "書籍": list(book_records),
+    }
+
+
+def run(dsn, all_records):
+    """Every step in load order, one transaction each; the volume step's
+    report."""
+    with psycopg.connect(dsn) as conn:
+        for step in (publishers.step, labels.step, people.step, works.step):
+            step(conn, all_records, Report())
+            conn.commit()
+        report = Report()
+        volumes.step(conn, all_records, report)
+        conn.commit()
+    return report
+
+
+def rows(dsn, query, params=()):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def execute(dsn, query, params=()):
+    with psycopg.connect(dsn) as conn:
+        conn.execute(query, params)
+        conn.commit()
+
+
+def kinds(report, kind):
+    return [i for i in report.items if i.kind == kind]
+
+
+VOLUME_QUERY = """
+SELECT w.title, e.language::text, k.edition_type::text, k."巻次", k.title
+FROM "巻" k JOIN "表現形" e ON e.id = k."表現形_id"
+JOIN "著作" w ON w.id = e."著作_id" ORDER BY 1, 2, 3, 4
+"""
+MANIFESTATION_QUERY = """
+SELECT k."巻次", t."キャリア種別"::text, p.native_name, t."版表示", t.isbn,
+       t."出版者", t.release_date, t.amazon_url, t.publisher_url, t."成年コミック"
+FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id"
+JOIN "出版社" p ON p.id = t."出版社_id" ORDER BY 1, 4, 5
+"""
+ITEM_QUERY = """
+SELECT k."巻次", t."版表示", i.copy_number, i.status::text, i.read_status::text,
+       i.purchase_date
+FROM "個別資料" i JOIN "体現形" t ON t.id = i."体現形_id"
+JOIN "巻" k ON k.id = t."巻_id" ORDER BY 1, 2, 3
+"""
+CREDIT_QUERY = """
+SELECT p."優先名称", c."関連指示子", c.level::text,
+       coalesce(w.title, ew.title), e.language::text
+FROM "関連" c JOIN "個人" p ON p.id = c."個人_id"
+LEFT JOIN "著作" w ON w.id = c."著作_id"
+LEFT JOIN "表現形" e ON e.id = c."表現形_id"
+LEFT JOIN "著作" ew ON ew.id = e."著作_id" ORDER BY 1, 2
+"""
+
+
+def test_japanese_volume_all_five_levels(migrated_db):
+    # A Japanese volume loads into all five levels
+    w = work("W1", "宝石の国")
+    v = manga(
+        "V1",
+        w,
+        3,
+        "宝石の国３",
+        **{
+            "Amazon page": AMAZON,
+            "publisher page": "https://example.jp/hoseki/3",
+            "発行元表記": "株式会社講談社",
+            "release date": "2023-07-21",
+            "購入日 (from purchase)": ["2023-08-02", "2023-08-01"],
+        },
+    )
+    report = run(migrated_db, records([w], [v]))
+    assert [i.kind for i in report.items] == [Kind.UNKNOWN_CREDIT]
+    assert rows(migrated_db, VOLUME_QUERY) == [
+        ("宝石の国", "ja", "単行本", "3", "宝石の国３")
+    ]
+    assert rows(migrated_db, MANIFESTATION_QUERY) == [
+        (
+            "3",
+            "冊子",
+            "講談社",
+            "通常版",
+            ISBN,
+            "株式会社講談社",
+            dt.date(2023, 7, 21),
+            AMAZON,
+            "https://example.jp/hoseki/3",
+            False,
+        )
+    ]
+    assert rows(
+        migrated_db,
+        'SELECT s.name FROM "体現形_シリーズ" m JOIN "シリーズ" s '
+        'ON s.id = m."シリーズ_id"',
+    ) == [("アフタヌーンKC",)]
+    assert rows(migrated_db, ITEM_QUERY) == [
+        (
+            "3",
+            "通常版",
+            1,
+            "shelved",
+            "read in Japanese",
+            dt.datetime(2023, 8, 1, tzinfo=dt.UTC),
+        )
+    ]
+    assert rows(migrated_db, CREDIT_QUERY) == [
+        ("山田太郎", "unknown", "著作", "宝石の国", None)
+    ]
+
+
+def test_english_volume_under_english_expression(migrated_db):
+    # An English volume loads under the English 表現形
+    w = work("W1", "めぞん一刻", **{"licensed?": True, "licensed title": "Maison"})
+    v = manga("V1", w, 5, "Maison Ikkoku, Vol. 5", label=US_LABEL)
+    run(migrated_db, records([w], [v]))
+    assert rows(migrated_db, VOLUME_QUERY) == [
+        ("めぞん一刻", "en", "単行本", "5", "Maison Ikkoku, Vol. 5")
+    ]
+    assert [r[2] for r in rows(migrated_db, MANIFESTATION_QUERY)] == ["VIZ Media"]
+
+
+def test_twin_copies_numbered(migrated_db):
+    # A `duplicate` with a twin is a second copy
+    w = work("W1", "A")
+    shelved = manga("V2", w, 1, "A１")
+    dup = manga("V1", w, 1, "A１", status="duplicate")
+    report = run(migrated_db, records([w], [dup, shelved]))
+    assert rows(migrated_db, ITEM_QUERY) == [
+        ("1", "通常版", 1, "shelved", "read in Japanese", None),
+        ("1", "通常版", 2, "duplicate", "read in Japanese", None),
+    ]
+    assert [i.source_record for i in kinds(report, Kind.COPY_PAIRING)] == [dup["id"]]
+    assert not kinds(report, Kind.TWIN_DISAGREES)
+
+
+def test_same_isbn_is_two_copies(migrated_db):
+    # Two records for the same 体現形 are two copies (the tote-bag bundle)
+    w = work("W1", "A")
+    a = manga("V1", w, 4, "A４", **{"Amazon page": AMAZON})
+    b = manga("V2", w, 4, "A４ w/canvas tote bag", **{"Amazon page": AMAZON})
+    report = run(migrated_db, records([w], [a, b]))
+    assert [(r[2], r[3]) for r in rows(migrated_db, ITEM_QUERY)] == [
+        (1, "shelved"),
+        (2, "shelved"),
+    ]
+    assert rows(migrated_db, 'SELECT isbn FROM "体現形"') == [(ISBN,)]
+    assert report.exit_status(False) == 0
+
+
+def test_copy_with_other_values_is_reported(migrated_db):
+    w = work("W1", "A")
+    a = manga("V1", w, 1, "A１", **{"発行元表記": "講談社"})
+    b = manga("V2", w, 1, "A１", status="duplicate", **{"発行元表記": "講談社（株）"})
+    report = run(migrated_db, records([w], [a, b]))
+    assert [i.source_record for i in kinds(report, Kind.TWIN_DISAGREES)] == [b["id"]]
+    assert "出版者" in kinds(report, Kind.TWIN_DISAGREES)[0].detail
+    assert rows(migrated_db, 'SELECT "出版者" FROM "体現形"') == [("講談社",)]
+
+
+def test_superseded_is_own_edition(migrated_db):
+    # A `duplicate` without a twin is a superseded edition
+    w = work("W1", "A", **{"licensed?": True})
+    old = manga("V1", w, 5, "A 5", label=US_LABEL, status="duplicate")
+    report = run(migrated_db, records([w], [old]))
+    assert [i.source_record for i in kinds(report, Kind.SUPERSEDED)] == [old["id"]]
+    assert rows(migrated_db, 'SELECT count(*) FROM "体現形"') == [(1,)]
+    assert [r[3] for r in rows(migrated_db, ITEM_QUERY)] == ["superseded"]
+
+
+def test_special_edition_shares_the_volume(migrated_db):
+    # A special edition is a separate 体現形 (of the same 巻)
+    w = work("W1", "宝石の国")
+    a = manga("V1", w, 13, "宝石の国１３")
+    b = manga("V2", w, 13, "宝石の国１３（特装版）")
+    report = run(migrated_db, records([w], [b, a]))
+    assert not kinds(report, Kind.TWIN_DISAGREES)
+    assert rows(migrated_db, VOLUME_QUERY) == [
+        ("宝石の国", "ja", "単行本", "13", "宝石の国１３")
+    ]
+    assert [r[3] for r in rows(migrated_db, MANIFESTATION_QUERY)] == [
+        "特装版",
+        "通常版",
+    ]
+
+
+def test_edition_in_volume_title_adds_its_run(migrated_db):
+    # An edition in the volume title sets the edition type; the run the 作品
+    # step does not write is written here, without 既刊
+    w = work("W1", "めぞん一刻", 日本版既刊=15)
+    a = manga("V1", w, 1, "めぞん一刻（ワイド版）①")
+    b = manga("V2", w, 2, "めぞん一刻（ワイド版）②")
+    c = manga("V3", w, 1, "めぞん一刻 1")
+    records_ = records([w], [a, b, c])
+    report = run(migrated_db, records_)
+    assert not kinds(report, Kind.TWIN_DISAGREES)
+    assert rows(
+        migrated_db,
+        'SELECT edition_type::text, "既刊" FROM edition_run ORDER BY 1',
+    ) == [("ワイド版", None), ("単行本", 15)]
+    assert [r[2:4] for r in rows(migrated_db, VOLUME_QUERY)] == [
+        ("ワイド版", "1"),
+        ("ワイド版", "2"),
+        ("単行本", "1"),
+    ]
+    before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
+    report = run(migrated_db, records_)
+    assert [i.kind for i in report.items] == [Kind.UNKNOWN_CREDIT]
+    assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
+
+
+def test_joining_edition_volumes_go_to_the_original(migrated_db):
+    # A 新装版 作品 joins its original
+    x = work("W1", "X")
+    x_new = work("W2", "X（新装版）")
+    v = manga("V1", x_new, 1, "X 新装版 1")
+    run(migrated_db, records([x, x_new], [v]))
+    assert rows(migrated_db, VOLUME_QUERY) == [("X", "ja", "新装版", "1", "X 新装版 1")]
+
+
+def test_credit_unknown_once(migrated_db):
+    # Role-less creators load as unknown credits
+    w = work("W1", "A")
+    report = run(
+        migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")])
+    )
+    assert rows(migrated_db, CREDIT_QUERY) == [
+        ("山田太郎", "unknown", "著作", "A", None)
+    ]
+    assert len(kinds(report, Kind.UNKNOWN_CREDIT)) == 1
+
+
+def test_light_novel_credits_have_roles(migrated_db):
+    # A light novel's creators load with their roles
+    w = work("W1", "B")
+    b = book("B1", w, "B", 1, 挿絵画家=[SUZUKI["id"]])
+    report = run(migrated_db, records([w], [], [b]))
+    assert not kinds(report, Kind.UNKNOWN_CREDIT)
+    assert rows(migrated_db, CREDIT_QUERY) == [
+        ("佐藤花子", "著者", "著作", "B", None),
+        ("鈴木一郎", "挿絵者", "表現形", "B", "ja"),
+    ]
+    assert [r[2] for r in rows(migrated_db, VOLUME_QUERY)] == ["文庫版"]
+    assert [r[4] for r in rows(migrated_db, ITEM_QUERY)] == ["unread"]
+
+
+def test_author_illustrator_gets_both_credits(migrated_db):
+    w = work("W1", "B")
+    b = book("B1", w, "B", 1, 挿絵画家=[SATO["id"]])
+    run(migrated_db, records([w], [], [b]))
+    assert rows(migrated_db, CREDIT_QUERY) == [
+        ("佐藤花子", "挿絵者", "表現形", "B", "ja"),
+        ("佐藤花子", "著者", "著作", "B", None),
+    ]
+
+
+def test_light_novel_publish_date_is_release_date(migrated_db):
+    w = work("W1", "B")
+    b = book("B1", w, "B", 1, **{"publish date": "2020-01-10"})
+    run(migrated_db, records([w], [], [b]))
+    assert rows(migrated_db, 'SELECT release_date FROM "体現形"') == [
+        (dt.date(2020, 1, 10),)
+    ]
+
+
+def test_isbn_on_another_manifestation_is_a_conflict(migrated_db):
+    # UNIQUE(isbn): the later record loads without it instead of failing
+    w = work("W1", "A")
+    a = manga("V1", w, 1, "A1", **{"Amazon page": AMAZON})
+    b = manga("V2", w, 2, "A2", **{"Amazon page": AMAZON})
+    records_ = records([w], [a, b])
+    report = run(migrated_db, records_)
+    assert [i.source_record for i in kinds(report, Kind.ISBN_CONFLICT)] == [b["id"]]
+    assert rows(
+        migrated_db,
+        'SELECT k."巻次", t.isbn FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+        "ORDER BY 1",
+    ) == [("1", ISBN), ("2", None)]
+    before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
+    report = run(migrated_db, records_)
+    assert [i.source_record for i in kinds(report, Kind.ISBN_CONFLICT)] == [b["id"]]
+    assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
+
+
+def test_url_isbn_conflict_reported_once(migrated_db):
+    w = work("W1", "A")
+    v = manga(
+        "V1",
+        w,
+        1,
+        "A1",
+        **{
+            "Amazon page": AMAZON,
+            "publisher page": "https://example.jp/9784088854083",
+        },
+    )
+    report = run(migrated_db, records([w], [v]))
+    assert [i.source_record for i in kinds(report, Kind.ISBN_CONFLICT)] == [v["id"]]
+    assert rows(migrated_db, 'SELECT isbn FROM "体現形"') == [(None,)]
+
+
+def test_airtable_title_fix_reaches_work(migrated_db):
+    # An Airtable fix reaches an untouched row
+    v_work = work("W1", "宝石の國")
+    v = manga("V1", v_work, 1, "宝石の国１")
+    run(migrated_db, records([v_work], [v]))
+    fixed = work("W1", "宝石の国")
+    run(migrated_db, records([fixed], [v]))
+    assert rows(migrated_db, 'SELECT title FROM "著作"') == [("宝石の国",)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "巻"') == [(1,)]
+
+
+def test_status_edit_survives(migrated_db):
+    # An edit in the app survives a re-run
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1", status="ordered")
+    run(migrated_db, records([w], [v]))
+    execute(migrated_db, "UPDATE \"個別資料\" SET status = 'boxed'")
+    report = run(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    assert rows(migrated_db, 'SELECT status::text FROM "個別資料"') == [("boxed",)]
+    edited = kinds(report, Kind.KEPT_EDITED)
+    assert [(i.source_record, i.target.split()[0]) for i in edited] == [
+        (v["id"], "個別資料")
+    ]
+
+
+def test_new_volume_on_rerun(migrated_db):
+    # A new Airtable record is added on re-run
+    w = work("W1", "A")
+    first = manga("V1", w, 1, "A1")
+    run(migrated_db, records([w], [first]))
+    report = run(migrated_db, records([w], [first, manga("V2", w, 2, "A2")]))
+    assert [i.kind for i in report.items] == [Kind.UNKNOWN_CREDIT]
+    assert [r[3] for r in rows(migrated_db, VOLUME_QUERY)] == ["1", "2"]
+    assert rows(migrated_db, 'SELECT count(*) FROM "体現形"') == [(2,)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(2,)]
+
+
+def test_deleted_copy_stays_deleted(migrated_db):
+    # A row deleted in the app stays deleted
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1")
+    run(migrated_db, records([w], [v]))
+    execute(migrated_db, 'DELETE FROM "個別資料"')
+    report = run(migrated_db, records([w], [v]))
+    assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(0,)]
+    assert [i.source_record for i in kinds(report, Kind.KEPT_DELETED)] == [v["id"]]
+
+
+def test_airtable_deletion_reported(migrated_db):
+    # A record deleted from Airtable is reported, not deleted
+    w = work("W1", "A")
+    a, b = manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")
+    run(migrated_db, records([w], [a, b]))
+    report = run(migrated_db, records([w], [a]))
+    gone = kinds(report, Kind.GONE)
+    assert [(i.source_table, i.source_record) for i in gone] == [("紙単行本", b["id"])]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(2,)]
+
+
+def test_unloaded_label_is_unresolved(migrated_db):
+    w = work("W1", "A")
+    nameless = rec("LX", **{"出版社": [JP_PUB["id"]]})  # SKIPPED by レーベル
+    v = manga("V1", w, 1, "A1", label=nameless)
+    all_records = records([w], [v])
+    all_records["レーベル"].append(nameless)
+    report = run(migrated_db, all_records)
+    assert [i.source_record for i in kinds(report, Kind.UNRESOLVED)] == [v["id"]]
+    assert rows(migrated_db, 'SELECT count(*) FROM "体現形"') == [(0,)]
+
+
+def test_step_is_registered_for_both_tables():
+    import importlib.util
+
+    from conftest import REPO
+
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_reg_volumes", REPO / "scripts" / "load" / "__main__.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.STEPS["紙単行本"] is volumes.step
+    assert module.STEPS["書籍"] is volumes.step

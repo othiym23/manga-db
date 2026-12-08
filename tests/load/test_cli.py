@@ -195,3 +195,22 @@ def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path):
     status, _ = run_with_steps(cli, monkeypatch, tmp_path, {"stores": step}, ["stores"])
     assert seen == [sorted(config.AIRTABLE_TABLES)]
     assert status == 0
+
+
+def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
+    # One step function under two table names runs once per run (ruling R11)
+    calls = []
+
+    def both(conn, all_records, report):
+        calls.append(1)
+
+    steps = {"紙単行本": both, "書籍": both}
+    status, conn = run_with_steps(
+        cli, monkeypatch, tmp_path, steps, ["書籍", "紙単行本"]
+    )
+    assert len(calls) == 1
+    assert conn.commits == 1
+    assert status == 0
+    out = capsys.readouterr().out
+    assert "紙単行本: 1 records loaded" in out
+    assert "書籍: 1 records loaded" in out

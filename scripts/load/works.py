@@ -57,6 +57,7 @@ For the volume steps (Tasks 9 and 10):
 - expression_keys(conn, plan) -> {(work key, language): 表現形 primary key} for
   every key in plan.work_key, so a joining edition's own 作品 id resolves to
   its original's 表現形.
+- work_ids(conn, plan) -> {resolved work key: 著作.id}.
 """
 
 import json
@@ -641,6 +642,17 @@ def expression_keys(
         for key, work in p.work_key.items()
         for language in LANGUAGE_NAMES
         if (work, language) in by_work
+    }
+
+
+def work_ids(conn: psycopg.Connection, p: WorkPlan) -> dict[str, int]:
+    """Resolved work key (a value of p.work_key) -> 著作.id, for the 著作 the
+    current plan produces. p comes from load() or current_plan()."""
+    wanted = set(p.work_key.values())
+    return {
+        key: target["id"]
+        for (record, part), target in _ledger(conn, WORK).items()
+        if (key := work_key(record, part)) in wanted
     }
 
 
