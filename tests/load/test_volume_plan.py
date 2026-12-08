@@ -151,7 +151,9 @@ def test_duplicate_with_twin_is_copy_two():
     edition = edition_of(p, first["id"])
     assert [v.record_id for v in edition.volumes] == [first["id"], second["id"]]
     assert by_id[second["id"]].status == "duplicate"
-    assert second["id"] in {i.source_record for i in kinds(report, Kind.COPY_PAIRING)}
+    pairing = kinds(report, Kind.COPY_PAIRING)
+    assert [i.source_record for i in pairing] == [second["id"]]
+    assert pairing[0].candidates == first["id"]
     assert not kinds(report, Kind.SUPERSEDED)
 
 
@@ -228,7 +230,85 @@ def test_same_kanji_different_titles_is_merge():
     merged = kinds(report, Kind.MERGED)
     assert sorted(i.source_record for i in merged) == [a["id"], b["id"]]
     assert merged[0].candidates == b["id"]
+    assert "different title" in merged[0].detail
     assert report.exit_status(allow_skips=False) == 1
+
+
+ISBN_A, ISBN_B = "9784063881691", "9784046077240"
+
+
+def page(isbn):
+    return {"publisher page": f"https://example.jp/product/{isbn}/"}
+
+
+def test_different_isbns_different_titles_is_merge():
+    w = work("W1", "凪のお暇")
+    a = manga("M1", w, 11, "凪のお暇１１", **page(ISBN_A))
+    b = manga("M2", w, 11, "凪のお暇１２", **page(ISBN_B))
+    p, report, _ = run([w], [a, b])
+    assert p.editions == []
+    assert sorted(i.source_record for i in kinds(report, Kind.MERGED)) == [
+        a["id"],
+        b["id"],
+    ]
+    assert not kinds(report, Kind.ISBN_REVIEW)
+
+
+def test_yurucamp_kanji_zero_two_titles_is_merge():
+    w = work("W1", "ゆるキャン△アンソロジーコミック")
+    a = manga("M1", w, 0, "ゆるキャン△アンソロジーコミック１")
+    b = manga("M2", w, 0, "ゆるキャン△アンソロジーコミック２")
+    p, report, by_id = run([w], [a, b])
+    assert p.editions == []
+    assert len(kinds(report, Kind.MERGED)) == 2
+
+
+def test_same_title_different_isbns_split_for_review():
+    w = work("W1", "陰キャギャルでもイキがりたい！")
+    a = manga("M1", w, 3, "陰キャギャルでもイキがりたい！３", **page(ISBN_A))
+    b = manga("M2", w, 3, "陰キャギャルでもイキがりたい！３", **page(ISBN_B))
+    c = manga("M3", w, 3, "陰キャギャルでもイキがりたい！３", **page(ISBN_A))
+    p, report, _ = run([w], [a, b, c])
+    assert sorted([v.record_id for v in e.volumes] for e in p.editions) == [
+        [a["id"], c["id"]],
+        [b["id"]],
+    ]
+    review = kinds(report, Kind.ISBN_REVIEW)
+    assert review and all(
+        "same title, different ISBNs" in i.detail and ISBN_A in i.detail for i in review
+    )
+    assert not kinds(report, Kind.MERGED)
+    assert report.exit_status(allow_skips=False) == 0
+
+
+def test_isbnless_record_in_multi_isbn_cluster_is_merged():
+    w = work("W1", "X")
+    a = manga("M1", w, 7, "X７", **page(ISBN_A))
+    b = manga("M2", w, 7, "X７", **page(ISBN_B))
+    c = manga("M3", w, 7, "X７")
+    p, report, _ = run([w], [a, b, c])
+    assert len(p.editions) == 2
+    [item] = kinds(report, Kind.MERGED)
+    assert item.source_record == c["id"]
+    assert "ambiguous: several ISBNs share this title" in item.detail
+
+
+@pytest.mark.parametrize(
+    ("regular", "special", "marker"),
+    [
+        ("女の園の星５", "女の園の星５特装版", "特装版"),
+        ("雨宮さん3巻", "雨宮さん3巻　特別版", "特別版"),
+    ],
+)
+def test_unparenthesized_special_edition(regular, special, marker):
+    w = work("W1", "X")
+    a = manga("M1", w, 5, regular, **page(ISBN_A))
+    b = manga("M2", w, 5, special, **page(ISBN_B))
+    p, report, by_id = run([w], [a, b])
+    assert by_id[a["id"]].版表示 == "通常版"
+    assert by_id[b["id"]].版表示 == marker
+    assert len(p.editions) == 2
+    assert not kinds(report, Kind.MERGED)
 
 
 def test_no_label_is_skipped():

@@ -17,23 +17,28 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   English edition phrase listed for the 作品 (config.ENGLISH_EDITIONS), else
   単行本. An English title naming an "Edition" that is not listed is reported
   ENGLISH_EDITION_UNKNOWN. 版表示 is 通常版 unless the volume title has a
-  parenthesized special edition: （特装版） -> 特装版.
+  special-edition marker (特装版, 限定版, 特別版, 豪華版) in parentheses or
+  trailing it: 「宝石の国１３（特装版）」, 「女の園の星５特装版」 and
+  「雨宮さん3巻　特別版」.
 - Novelizations: a 書籍 whose 作品 also has 紙単行本 loads under the novel's
   work key works.work_key(作品 id, "novel:" + novel_title(title)); on an
   English label it is SKIPPED (as in the 作品 step).
 - Status: Airtable's, which must be an item_status value. `duplicate` with a
   twin (another record of the same table with the same 作品, 巻次 and label)
-  stays `duplicate` (COPY_PAIRING); without one it becomes `superseded`
+  stays `duplicate`; without one it becomes `superseded`
   (SUPERSEDED). read?: config.READ_STATUS, empty -> unread, anything else
   SKIPPED; 書籍 are unread.
 - ISBN: 紙単行本 from its Amazon and publisher URLs (isbn.from_urls); two
   different ones -> none, ISBN_CONFLICT. 書籍 have no URL fields.
 - Editions (future 体現形): volumes with the same (著作 work key, language,
-  edition type, 巻次, 出版社, 版表示). Within one, records sharing an ISBN or
-  an NFKC title are copies (COPY_PAIRING for each copy after the first);
-  anything else makes every record of the key MERGED, and none loads. Two
-  different ISBNs never join through a shared title. Copies are ordered
-  non-duplicate first, then by record id.
+  edition type, 巻次, 出版社, 版表示). Within one, records cluster when they
+  share an ISBN or an NFKC title with any 版表示 marker removed. More than one
+  cluster makes every record of the key MERGED (a 巻次 typo), and none loads.
+  One cluster with several ISBNs (same title) gives one 体現形 per ISBN, each
+  record reported ISBN_REVIEW; its ISBN-less records are MERGED (ambiguous).
+  Otherwise the cluster is one 体現形. Copies are ordered non-duplicate first,
+  then by record id, with COPY_PAIRING for each copy after the first (the only
+  source of pairing items).
 - Credits: 紙単行本 著者 -> `unknown` on the 著作, reported UNKNOWN_CREDIT once
   per 著作 and 個人; 書籍 作家 -> 著者 on the 著作, 挿絵画家 -> 挿絵者 on the
   volume's 表現形.
@@ -68,7 +73,12 @@ EXPRESSION_ROLES = frozenset({"挿絵者"})
 
 _LABEL_FIELD = {MANGA: "レーベル", BOOK: "インプリント"}
 _NUMBER_FIELD = {MANGA: "巻次", BOOK: "巻数"}
-_SPECIAL = re.compile(r"[(][^()]*?(?P<edition>特装版|限定版|特別版|豪華版)\s*[)]")
+_MARKERS = "特装版|限定版|特別版|豪華版"
+# On NFKC text, where full-width parentheses and spaces are ASCII: a marker in
+# parentheses anywhere, or trailing the title after optional spaces.
+_SPECIAL = re.compile(
+    rf"\s*[(][^()]*?(?P<edition>{_MARKERS})\s*[)]|\s*(?P<trailing>{_MARKERS})\s*$"
+)
 _EDITION_WORD = re.compile(r"\bEdition\b", re.IGNORECASE)
 
 
@@ -209,7 +219,7 @@ def volume_edition(
     """(edition_type, 版表示) of a volume; see the module docstring."""
     text = _nfkc(title)
     special = _SPECIAL.search(text)
-    版表示 = special["edition"] if special else TSUJOBAN
+    版表示 = (special["edition"] or special["trailing"]) if special else TSUJOBAN
     _, work_edition = works.split_edition(_nfkc(work_title))
     if work_edition is not None:
         return work_edition, 版表示
@@ -331,16 +341,7 @@ def resolve(
             for r in ctx.twins.get((source_table, work, number, label_id), ())
             if r != record_id
         ]
-        if twins:
-            report.add(
-                Kind.COPY_PAIRING,
-                source_table,
-                record_id,
-                ITEM,
-                "duplicate with a twin (same 作品, 巻次 and label): a further copy",
-                " ".join(twins),
-            )
-        else:
+        if not twins:
             status = "superseded"
             report.add(
                 Kind.SUPERSEDED,
@@ -375,33 +376,46 @@ def resolve(
     )
 
 
-def _clusters(vols: list[Volume]) -> int:
-    """How many 体現形 the volumes of one key form: joined by a shared ISBN,
-    or by a shared non-empty NFKC title unless that joins two ISBNs."""
+def _title_key(title: str) -> str | None:
+    """A title compared for copies: NFKC, without a 版表示 marker."""
+    return _SPECIAL.sub("", _nfkc(title)).strip() or None
+
+
+def _clusters(vols: list[Volume]) -> list[list[Volume]]:
+    """The volumes of one key, joined by a shared ISBN or a shared title
+    (_title_key); each cluster in record-id order."""
     parent = list(range(len(vols)))
-    isbns = [{v.isbn} - {None} for v in vols]
 
     def find(i: int) -> int:
         while parent[i] != i:
             i = parent[i]
         return i
 
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra == rb or (isbns[ra] and isbns[rb] and isbns[ra] != isbns[rb]):
-            return
-        parent[rb] = ra
-        isbns[ra] |= isbns[rb]
-
-    for same in (
-        lambda v: v.isbn,
-        lambda v: _nfkc(v.title) or None,
-    ):
+    for same in (lambda v: v.isbn, lambda v: _title_key(v.title)):
         first: dict[str, int] = {}
         for i, v in enumerate(vols):
             if (value := same(v)) is not None:
-                union(first.setdefault(value, i), i)
-    return len({find(i) for i in range(len(vols))})
+                parent[find(i)] = find(first.setdefault(value, i))
+    clusters: dict[int, list[Volume]] = {}
+    for i, v in enumerate(vols):
+        clusters.setdefault(find(i), []).append(v)
+    return sorted(clusters.values(), key=lambda c: c[0].record_id)
+
+
+def _edition(vols: list[Volume], report: Report) -> Edition:
+    """Copies of one 体現形, non-duplicate first; COPY_PAIRING per later copy."""
+    ordered = sorted(vols, key=lambda v: (v.status == "duplicate", v.record_id))
+    primary = ordered[0]
+    for n, v in enumerate(ordered[1:], start=2):
+        report.add(
+            Kind.COPY_PAIRING,
+            v.source_table,
+            v.record_id,
+            ITEM,
+            f"copy {n} of the 体現形 of {primary.record_id}",
+            primary.record_id,
+        )
+    return Edition(tuple(ordered))
 
 
 def group_editions(
@@ -425,32 +439,47 @@ def group_editions(
     editions = []
     for key in sorted(by_key):
         vols = by_key[key]
-        if _clusters(vols) > 1:
-            work, language, edition_type, number, _, 版表示 = key
+        clusters = _clusters(vols)
+        if len(clusters) > 1:
             for v in vols:
+                others = [o.record_id for o in vols if o is not v]
                 report.add(
                     Kind.MERGED,
                     v.source_table,
                     v.record_id,
                     MANIFESTATION,
-                    f"same 体現形 (著作 {work}, {language}, {edition_type}, "
-                    f"巻次 {number}, {版表示}) as records with another title "
-                    "and no shared ISBN; none of them loads",
-                    " ".join(o.record_id for o in vols if o is not v),
+                    f"same 作品/巻次/label as {', '.join(others)} with a "
+                    "different title; none of them loads",
+                    " ".join(others),
                 )
             continue
-        ordered = sorted(vols, key=lambda v: (v.status == "duplicate", v.record_id))
-        primary = ordered[0]
-        for n, v in enumerate(ordered[1:], start=2):
-            report.add(
-                Kind.COPY_PAIRING,
-                v.source_table,
-                v.record_id,
-                ITEM,
-                f"copy {n} of the 体現形 of {primary.record_id}",
-                primary.record_id,
-            )
-        editions.append(Edition(tuple(ordered)))
+        isbns = sorted({v.isbn for v in vols if v.isbn is not None})
+        if len(isbns) <= 1:
+            editions.append(_edition(vols, report))
+            continue
+        for v in vols:
+            if v.isbn is None:
+                report.add(
+                    Kind.MERGED,
+                    v.source_table,
+                    v.record_id,
+                    MANIFESTATION,
+                    "ambiguous: several ISBNs share this title "
+                    f"({', '.join(isbns)}); not loaded",
+                    " ".join(o.record_id for o in vols if o is not v),
+                )
+        for number in isbns:
+            group = [v for v in vols if v.isbn == number]
+            for v in group:
+                report.add(
+                    Kind.ISBN_REVIEW,
+                    v.source_table,
+                    v.record_id,
+                    MANIFESTATION,
+                    f"same title, different ISBNs: {', '.join(isbns)}",
+                    " ".join(o.record_id for o in vols if o.isbn not in (None, number)),
+                )
+            editions.append(_edition(group, report))
     return editions
 
 
