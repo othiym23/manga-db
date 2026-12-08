@@ -169,16 +169,62 @@ def _insert(conn: psycopg.Connection, d: Desired, source: dict[str, Any]) -> Key
     return key
 
 
-def _adopt(conn: psycopg.Connection, d: Desired, key: Key, source: dict) -> None:
-    """Tie an existing row to this record; write nothing to the row."""
+def _twin_disagrees(d: Desired, key: Key, report: Report, detail: str) -> None:
+    report.add(
+        Kind.TWIN_DISAGREES,
+        d.source_table,
+        d.source_record,
+        target=_label(d, key),
+        detail=detail,
+    )
+
+
+def _adopt(
+    conn: psycopg.Connection, d: Desired, key: Key, source: dict, report: Report
+) -> None:
+    """Tie an existing row to this record; write nothing to the row.
+
+    If another record already loaded the row (a twin) and gave other values,
+    report it: the row keeps the first record's values.
+    """
     current = _read(conn, d.target_table, key, set(d.values))
-    conn.execute(
+    created = conn.execute(
         "INSERT INTO ingest.load_target "
         "(target_table, target_key, from_source, written) VALUES (%s, %s, %s, %s) "
-        "ON CONFLICT (target_table, target_key) DO NOTHING",
+        "ON CONFLICT (target_table, target_key) DO NOTHING RETURNING true",
         (d.target_table, Jsonb(key), Jsonb(source), Jsonb(current)),
-    )
+    ).fetchone()
+    if created is None:
+        (from_source,) = conn.execute(
+            "SELECT from_source FROM ingest.load_target "
+            "WHERE target_table = %s AND target_key = %s",
+            (d.target_table, Jsonb(key)),
+        ).fetchone()
+        if from_source != source:
+            _twin_disagrees(d, key, report, "another record loaded this row")
     _add_source(conn, d, key)
+
+
+def _disagreeing_twins(
+    conn: psycopg.Connection,
+    d: Desired,
+    key: Key,
+    source: dict[str, Any],
+    by_ref: dict[SourceRef, dict[str, Any]],
+) -> list[str]:
+    """Other records of this target, in this run, whose values differ."""
+    twins = conn.execute(
+        "SELECT source_table, source_record, target_table, part "
+        "FROM ingest.load_source WHERE target_table = %s AND target_key = %s "
+        "AND (source_table, source_record, part) <> (%s, %s, %s) "
+        "ORDER BY source_table, source_record, part",
+        (d.target_table, Jsonb(key), d.source_table, d.source_record, d.part),
+    ).fetchall()
+    return [
+        f"{t[0]} {t[1]}"
+        for t in twins
+        if (ref := (t[0], t[1], t[2], t[3])) in by_ref and by_ref[ref] != source
+    ]
 
 
 def _refresh(
@@ -234,8 +280,13 @@ def _refresh(
     )
 
 
-def _apply_one(conn: psycopg.Connection, d: Desired, report: Report) -> Key | None:
-    source = {c: to_json(v) for c, v in d.values.items()}
+def _apply_one(
+    conn: psycopg.Connection,
+    d: Desired,
+    source: dict[str, Any],
+    by_ref: dict[SourceRef, dict[str, Any]],
+    report: Report,
+) -> Key | None:
     linked = conn.execute(
         "SELECT s.target_key, t.from_source, t.written "
         "FROM ingest.load_source AS s "
@@ -249,7 +300,7 @@ def _apply_one(conn: psycopg.Connection, d: Desired, report: Report) -> Key | No
         key = _find(conn, d, d.natural)
         if key is None:
             return _insert(conn, d, source)
-        _adopt(conn, d, key, source)
+        _adopt(conn, d, key, source, report)
         return key
 
     key, from_source, written = linked
@@ -274,6 +325,11 @@ def _apply_one(conn: psycopg.Connection, d: Desired, report: Report) -> Key | No
         )
         return key
     if source != from_source:
+        # Twins share one from_source: refreshing from one that disagrees with
+        # another would flip the row on every run.
+        if others := _disagreeing_twins(conn, d, key, source, by_ref):
+            _twin_disagrees(d, key, report, "disagrees with " + ", ".join(others))
+            return key
         _refresh(conn, d, key, source, from_source, written, report)
     return key
 
@@ -285,10 +341,27 @@ def apply(
 
     Returns (source_table, source_record, target_table, part) -> the target's
     primary key, for every row that exists (not for rows deleted in Postgres).
+
+    Contract: callers sort desired by Airtable record id, and every source of
+    one target (twin records) passes the same values. Twins that disagree are
+    reported as TWIN_DISAGREES and the row keeps what it has; an Airtable fix
+    reaches the row once every twin in this run agrees on it.
+
+    Must run inside a transaction (autocommit off): the SET LOCALs below pin
+    jsonb's rendering of timestamptz, interval and float8, so that comparisons
+    do not depend on the session's settings.
     """
+    conn.execute("SET LOCAL TimeZone = 'UTC'")
+    conn.execute("SET LOCAL IntervalStyle = 'postgres'")
+    conn.execute("SET LOCAL extra_float_digits = 1")
+    sources = [{c: to_json(v) for c, v in d.values.items()} for d in desired]
+    by_ref = {
+        (d.source_table, d.source_record, d.target_table, d.part): source
+        for d, source in zip(desired, sources, strict=True)
+    }
     keys: dict[SourceRef, Key] = {}
-    for d in desired:
-        key = _apply_one(conn, d, report)
+    for d, source in zip(desired, sources, strict=True):
+        key = _apply_one(conn, d, source, by_ref, report)
         if key is not None:
             keys[(d.source_table, d.source_record, d.target_table, d.part)] = key
     return keys

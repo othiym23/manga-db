@@ -1,7 +1,7 @@
 """The ledger writer: re-runs keep edits made in Postgres (spec ingestion/
 airtable-loaders, "Re-runs keep edits made in Postgres"; design decision 1)."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import psycopg
@@ -194,6 +194,60 @@ def test_two_sources_one_target(migrated_db):
     with psycopg.connect(migrated_db) as conn:
         apply(conn, desired, Report())
         assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+
+
+def english(dsn, native):
+    return row(dsn, native)[2]
+
+
+def test_disagreeing_twins_never_flip_the_row(migrated_db):
+    # Twin records find one row by natural key but disagree on english_name.
+    desired = [pub(REC_A, "集英社", "Shueisha"), pub(REC_B, "集英社", "SHUEISHA")]
+    _, first = run(migrated_db, desired)
+    assert english(migrated_db, "集英社") == "Shueisha"
+    assert kinds(first) == [(Kind.TWIN_DISAGREES, REC_B)]
+    for _ in range(2):
+        with psycopg.connect(migrated_db) as conn:
+            report = Report()
+            apply(conn, desired, report)
+            assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+            conn.commit()
+        assert english(migrated_db, "集英社") == "Shueisha"
+        assert kinds(report) == [(Kind.TWIN_DISAGREES, REC_B)]
+
+
+def test_agreeing_twins_take_an_airtable_fix(migrated_db):
+    run(
+        migrated_db,
+        [pub(REC_A, "集英社", "Shueisya"), pub(REC_B, "集英社", "Shueisya")],
+    )
+    fixed = [pub(REC_A, "集英社", "Shueisha"), pub(REC_B, "集英社", "Shueisha")]
+    _, report = run(migrated_db, fixed)
+    assert english(migrated_db, "集英社") == "Shueisha"
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        apply(conn, fixed, Report())
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+
+
+def test_timestamptz_compare_ignores_session_time_zone(migrated_db):
+    created = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+
+    def desired():
+        d = pub(REC_A, "集英社")
+        return [Desired(**{**d.__dict__, "values": d.values | {"created_at": created}})]
+
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("SET TimeZone = 'UTC'")
+        apply(conn, desired(), Report())
+        conn.commit()
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("SET TimeZone = 'Asia/Tokyo'")
+        conn.commit()
+        report = Report()
+        apply(conn, desired(), report)
+        assert counters(conn) == {t: (0, 0, 0) for t in LEDGER_TABLES}
+    assert report.items == []
 
 
 def test_existing_row_is_adopted_not_overwritten(migrated_db):
