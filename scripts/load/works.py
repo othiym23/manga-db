@@ -19,10 +19,10 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   some volumes use are Task 10's.
 - A 書籍 whose 作品 also has 紙単行本 is a novelization (ruling R7): one 著作
   per distinct novel_title of those 書籍, keyed "novel:<作品 id>:<novel title>",
-  with a Japanese 表現形 and one run (no 既刊), plus an English 表現形 and run
-  when any of those 書籍 is on an `en` label. Its ledger part, for 著作 and the
-  ja 表現形 and run, is "novel:<novel title>"; "novel-en:<novel title>" for the
-  English ones.
+  with a Japanese 表現形 and one run (no 既刊). Its ledger part, for 著作 and
+  表現形, is "novel:<novel title>". Such a 書籍 on a label whose 出版社 maps to
+  `en` is SKIPPED ("English novelization not supported yet") and forms no
+  novel.
 - `JP series page` becomes one `publisher_series_page` discovery source on the
   Japanese 表現形; needs_jp_egress when the host is (a subdomain of) one in
   config.JP_EGRESS_HOSTS. `enabled` is left to its default and not managed.
@@ -36,11 +36,16 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   creator whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a
   wrong access point is never made sticky.
 
-Ledger parts: 著作 "" (or "novel:<title>"); 表現形 and edition_run the language,
-"ja" or "en" (or "novel:<title>" / "novel-en:<title>"); discovery_source "".
-Ledger rows of a present 作品 that the current plan no longer produces (an
-edition that now joins its original, a renamed novel, a dropped English
-表現形) are reported as GONE and kept.
+Ledger parts: 著作 "" (or "novel:<title>"); 表現形 the language, "ja" or "en"
+(or "novel:<title>"); discovery_source "". An edition_run's part names the
+表現形 it hangs on and its edition type: "<表現形 part>:<edition_type>", prefixed
+with "<original 作品 id>:" for a joining edition's run ("ja:単行本",
+"recX:ja:新装版", "novel:<title>:文庫版"). So a run never moves between 表現形
+(the ledger never rewrites primary keys; 巻 references edition_run): a changed
+edition or a newly found original yields a new run. Ledger rows of a present
+作品 that the current plan no longer produces (an edition that now joins its
+original, a renamed novel, a dropped English 表現形, a run of another edition
+type) are reported as GONE and kept, with any 巻 under them.
 
 For the volume steps (Tasks 9 and 10):
 
@@ -80,7 +85,6 @@ DISCOVERY = "discovery_source"
 AP = "典拠形アクセス・ポイント"
 LANGUAGE_NAMES = {"ja": "日本語", "en": "英語"}
 NOVEL = "novel:"
-NOVEL_EN = "novel-en:"
 
 _EDITION = re.compile(
     r"^(?P<title>.*?)\s*[（(][^（）()]*?"
@@ -361,7 +365,7 @@ def plan(
                 run_edition,
                 _int(fields.get("日本版既刊")),
                 record_id,
-                "ja",
+                f"ja:{run_edition}",
             )
         )
         if english:
@@ -372,7 +376,7 @@ def plan(
                     run_edition,
                     _int(fields.get("英語版既刊")),
                     record_id,
-                    "en",
+                    f"en:{run_edition}",
                 )
             )
         if url := (fields.get("JP series page") or "").strip():
@@ -382,6 +386,15 @@ def plan(
         if vols.manga and vols.books:
             groups: dict[str, list[dict[str, Any]]] = {}
             for b in vols.books:
+                if is_english({}, [b]):
+                    report.add(
+                        Kind.SKIPPED,
+                        "書籍",
+                        b["id"],
+                        WORK,
+                        "English novelization not supported yet",
+                    )
+                    continue
                 name = novel_title(b["fields"].get("単行本のタイトル") or "")
                 if name:
                     groups.setdefault(name, []).append(b)
@@ -392,23 +405,21 @@ def plan(
                 creator = first_creator(groups[name], "作家", "巻数")
                 if not resolvable(record_id, part, creator):
                     continue
-                english = is_english({}, groups[name])
                 planned[key] = _Work(
-                    record_id,
-                    part,
-                    name,
-                    {"title": name},
-                    creator,
-                    {"ja", "en"} if english else {"ja"},
-                    None,
+                    record_id, part, name, {"title": name}, creator, {"ja"}, None
                 )
                 result.work_key[key] = key
                 book_edition = imprint_edition(first_book)
-                run_specs.append(Run(key, "ja", book_edition, None, record_id, part))
-                if english:
-                    run_specs.append(
-                        Run(key, "en", book_edition, None, record_id, NOVEL_EN + name)
+                run_specs.append(
+                    Run(
+                        key,
+                        "ja",
+                        book_edition,
+                        None,
+                        record_id,
+                        f"{part}:{book_edition}",
                     )
+                )
 
     for record, original, edition in joins:
         record_id, fields = record["id"], record["fields"]
@@ -425,7 +436,12 @@ def plan(
         vols = volumes.get(record_id, WorkVolumes([], []))
         run_specs.append(
             Run(
-                original, "ja", edition, _int(fields.get("日本版既刊")), record_id, "ja"
+                original,
+                "ja",
+                edition,
+                _int(fields.get("日本版既刊")),
+                record_id,
+                f"{original}:ja:{edition}",
             )
         )
         if is_english(fields, vols.manga or vols.books):
@@ -437,7 +453,7 @@ def plan(
                     edition,
                     _int(fields.get("英語版既刊")),
                     record_id,
-                    "en",
+                    f"{original}:en:{edition}",
                 )
             )
         if url := (fields.get("JP series page") or "").strip():
@@ -490,11 +506,9 @@ def plan(
 
 
 def _expression_part(work_part: str, language: str) -> str:
-    """Ledger part of a 表現形 (and its 作品-level run): the language for a
-    作品's own 著作; "novel:<title>" (ja) or "novel-en:<title>" for a novel."""
-    if work_part == "":
-        return language
-    return work_part if language == "ja" else NOVEL_EN + work_part[len(NOVEL) :]
+    """Ledger part of a 表現形: the language for a 作品's own 著作, the work
+    part ("novel:<title>") for a novel, which is Japanese only."""
+    return work_part or language
 
 
 def _expression_ref(expression: Expression) -> tuple[str, str]:

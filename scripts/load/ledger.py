@@ -236,9 +236,11 @@ def _refresh(
     written: dict[str, Any],
     report: Report,
 ) -> Key:
-    """Bring an unedited row in line with an Airtable change; returns the
-    row's primary key, which changes when a natural-key column is part of it
-    (edition_run): the ledger then moves to the new key."""
+    """Bring an unedited row in line with an Airtable change; returns its key.
+
+    Primary-key columns are never rewritten (other rows may reference them, as
+    巻 references edition_run): such a change is reported MOVED and the row is
+    kept as it is."""
     update = {
         c: d.values[c]
         for c, v in source.items()
@@ -246,6 +248,15 @@ def _refresh(
         and c not in d.sticky
         and not (v is None and written.get(c) is not None)
     }
+    if pk_changed := sorted(c for c in update if c in key):
+        report.add(
+            Kind.MOVED,
+            d.source_table,
+            d.source_record,
+            target=_label(d, key),
+            detail="would change the primary key: " + ", ".join(pk_changed),
+        )
+        return key
     if any(c in d.natural for c in update):
         moved_to = {c: d.values[c] for c in d.natural}
         other = _find(conn, d, moved_to)
@@ -262,22 +273,18 @@ def _refresh(
     if update:
         cond, params = _where_key(key)
         columns = list(update)
-        stored, new_key = conn.execute(
-            sql.SQL("UPDATE {} SET {} WHERE {} RETURNING {}, {}").format(
+        (stored,) = conn.execute(
+            sql.SQL("UPDATE {} SET {} WHERE {} RETURNING {}").format(
                 _table(d.target_table),
                 sql.SQL(", ").join(
                     sql.SQL("{} = %s").format(sql.Identifier(c)) for c in columns
                 ),
                 cond,
                 _object(columns),
-                _object(pk_columns(conn, d.target_table)),
             ),
             [update[c] for c in columns] + params,
         ).fetchone()
         written = written | stored
-        if new_key != key:
-            _rekey(conn, d.target_table, key, new_key)
-            key = new_key
     conn.execute(
         "UPDATE ingest.load_target "
         "SET from_source = %s, written = %s, written_at = now() "
@@ -285,26 +292,6 @@ def _refresh(
         (Jsonb(source), Jsonb(written), d.target_table, Jsonb(key)),
     )
     return key
-
-
-def _rekey(conn: psycopg.Connection, table: str, old: Key, new: Key) -> None:
-    """Point the ledger at a row whose primary key was updated."""
-    conn.execute(
-        "INSERT INTO ingest.load_target "
-        "(target_table, target_key, from_source, written, written_at) "
-        "SELECT target_table, %s, from_source, written, written_at "
-        "FROM ingest.load_target WHERE target_table = %s AND target_key = %s",
-        (Jsonb(new), table, Jsonb(old)),
-    )
-    conn.execute(
-        "UPDATE ingest.load_source SET target_key = %s "
-        "WHERE target_table = %s AND target_key = %s",
-        (Jsonb(new), table, Jsonb(old)),
-    )
-    conn.execute(
-        "DELETE FROM ingest.load_target WHERE target_table = %s AND target_key = %s",
-        (table, Jsonb(old)),
-    )
 
 
 def _apply_one(

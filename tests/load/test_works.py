@@ -253,7 +253,7 @@ def test_japanese_expression_and_run_always():
     assert [
         (r.work, r.language, r.edition_type, r.既刊, r.source_record, r.part)
         for r in p.runs
-    ] == [(w["id"], "ja", "単行本", 7, w["id"], "ja")]
+    ] == [(w["id"], "ja", "単行本", 7, w["id"], "ja:単行本")]
 
 
 def test_english_expression_when_licensed_or_english_volumes():
@@ -312,8 +312,9 @@ def test_shinsoban_joins_its_original():
     assert p.work_key == {original["id"]: original["id"], edition["id"]: original["id"]}
     runs = {(r.source_record, r.part): (r.work, r.edition_type, r.既刊) for r in p.runs}
     assert runs == {
-        (original["id"], "ja"): (original["id"], "単行本", 10),
-        (edition["id"], "ja"): (original["id"], "新装版", 5),
+        (original["id"], "ja:単行本"): (original["id"], "単行本", 10),
+        # the part names the 表現形 the run hangs on: the original's
+        (edition["id"], f"{original['id']}:ja:新装版"): (original["id"], "新装版", 5),
     }
     (source,) = p.sources
     assert (source.work, source.source_record) == (original["id"], edition["id"])
@@ -382,27 +383,23 @@ def test_novelization_is_own_work():
         (key, "ja", "novel:小説 X")
     ]
     assert [(r.edition_type, r.既刊, r.part) for r in p.runs if r.work == key] == [
-        ("文庫版", None, "novel:小説 X")
+        ("文庫版", None, "novel:小説 X:文庫版")
     ]
     assert report.items == []
 
 
-def test_novelization_on_english_label_gets_english_expression():
+def test_english_novelization_is_skipped():
     w = work("1", "X")
-    books = [
-        book("B1", w["id"], "小説 X １", 1),
-        book("B2", w["id"], "Novel X 1", 1, label=US_LABEL),
-        book("B3", w["id"], "小説 X ２", 2),
+    english = book("B2", w["id"], "Novel X 1", 1, label=US_LABEL)
+    books = [book("B1", w["id"], "小説 X １", 1), english]
+    p, report = plan([w], [manga("V1", w["id"], 1)], books)
+    assert set(p.work_key) == {w["id"], f"novel:{w['id']}:小説 X"}
+    assert {e.language for e in p.expressions} == {"ja"}
+    assert [
+        (i.kind, i.source_table, i.source_record, i.detail) for i in report.items
+    ] == [
+        (Kind.SKIPPED, "書籍", english["id"], "English novelization not supported yet")
     ]
-    p, _ = plan([w], [manga("V1", w["id"], 1)], books)
-    novel_ja, novel_en = f"novel:{w['id']}:小説 X", f"novel:{w['id']}:Novel X"
-    got = {(e.work, e.language): (e.part, e.title) for e in p.expressions}
-    assert got[(novel_ja, "ja")] == ("novel:小説 X", "小説 X")
-    assert (novel_ja, "en") not in got
-    assert got[(novel_en, "ja")] == ("novel:Novel X", "Novel X")
-    assert got[(novel_en, "en")] == ("novel-en:Novel X", None)
-    runs = {(r.work, r.language): (r.part, r.edition_type) for r in p.runs}
-    assert runs[(novel_en, "en")] == ("novel-en:Novel X", "単行本")
 
 
 def test_light_novel_only_work_uses_books():
@@ -660,12 +657,17 @@ def test_edition_joins_an_original_added_later(migrated_db):
                 edition["id"],
                 f"edition 完全版; joins 作品 {original['id']}",
             ),
+            (Kind.GONE, edition["id"], "no longer produced: 著作; kept in Postgres"),
             (
                 Kind.GONE,
                 edition["id"],
                 "no longer produced: 表現形 part ja; kept in Postgres",
             ),
-            (Kind.GONE, edition["id"], "no longer produced: 著作; kept in Postgres"),
+            (
+                Kind.GONE,
+                edition["id"],
+                "no longer produced: edition_run part ja:完全版; kept in Postgres",
+            ),
         ]
     )
     with psycopg.connect(migrated_db) as conn:
@@ -673,17 +675,24 @@ def test_edition_joins_an_original_added_later(migrated_db):
     ids = dict(rows(migrated_db, f'SELECT "{AP}", id FROM "表現形"'))
     assert keys[(edition["id"], "ja")] == {"id": ids["X (2). 日本語"]}
     assert keys[(original["id"], "ja")] == {"id": ids["X (2). 日本語"]}
-    # the edition's run moved onto the original's 表現形
-    assert rows(
-        migrated_db,
-        'SELECT e."典拠形アクセス・ポイント", r.edition_type::text, r."既刊" '
-        'FROM edition_run r JOIN "表現形" e ON e.id = r."表現形_id" ORDER BY 1, 2',
-    ) == [("X (2). 日本語", "単行本", 10), ("X (2). 日本語", "完全版", 5)]
+    # a new run on the original's 表現形; the old one stays where it was
+    assert sorted(
+        rows(
+            migrated_db,
+            'SELECT e."典拠形アクセス・ポイント", r.edition_type::text, r."既刊" '
+            'FROM edition_run r JOIN "表現形" e ON e.id = r."表現形_id"',
+        )
+    ) == [
+        ("X (2). 日本語", "単行本", 10),
+        ("X (2). 日本語", "完全版", 5),
+        ("X. 日本語", "完全版", 5),
+    ]
     # a third run changes nothing and still lists the stale rows
     before = rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2")
     report = run(migrated_db, records)
     assert sorted(i.kind for i in report.items) == [
         Kind.EDITION_FROM_TITLE,
+        Kind.GONE,
         Kind.GONE,
         Kind.GONE,
     ]
