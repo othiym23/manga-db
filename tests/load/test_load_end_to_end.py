@@ -141,7 +141,7 @@ SELECT (SELECT count(*) FROM "出版社"), (SELECT count(*) FROM "小売店"),
 def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
     # A re-run with no changes is a no-op (the whole load)
     use(monkeypatch, sample())
-    assert cli.main(["load"]) == 0
+    assert cli.main(["load", "--no-images"]) == 0
     first = report_rows(tmp_path)
     assert rows(migrated_db, COUNTS) == [(2, 1, 3, 2, 3, 4, 6, 6, 7, 7, 8, 4)]
     conflicts = [r for r in first if r["kind"] == "isbn-conflict"]
@@ -155,7 +155,7 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
         'SELECT max(modified_at) FROM "個別資料"',
     )
 
-    assert cli.main(["load"]) == 0
+    assert cli.main(["load", "--no-images"]) == 0
     second = report_rows(tmp_path)
     assert sorted(r["kind"] for r in second) == sorted(r["kind"] for r in first)
     assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
@@ -183,7 +183,7 @@ def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     all_records["作品"].append(shinya)
     all_records["紙単行本"] += [a, b]
     use(monkeypatch, all_records)
-    assert cli.main(["load"]) == 1
+    assert cli.main(["load", "--no-images"]) == 1
     merged = [r for r in report_rows(tmp_path) if r["kind"] == "merged"]
     assert sorted(r["source_record"] for r in merged) == [a["id"], b["id"]]
     assert rows(
@@ -199,8 +199,8 @@ def test_only_book_table_runs_the_volume_step_once(
     cli, monkeypatch, tmp_path, migrated_db
 ):
     use(monkeypatch, sample())
-    assert cli.main(["load"]) == 0
-    assert cli.main(["load", "--only", "紙単行本", "書籍"]) == 0
+    assert cli.main(["load", "--no-images"]) == 0
+    assert cli.main(["load", "--no-images", "--only", "紙単行本", "書籍"]) == 0
     kinds = [r["kind"] for r in report_rows(tmp_path)]
     assert kinds.count("isbn-conflict") == 1
     assert kinds.count("unknown-credit") == 2

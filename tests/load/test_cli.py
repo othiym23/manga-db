@@ -90,6 +90,7 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("AIRTABLE_PAT", "patSENTINEL123")
     monkeypatch.setenv("BASE_ID", "appSENTINEL")
+    monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
     monkeypatch.setenv(
         "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
@@ -114,6 +115,31 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
         assert sentinel not in text
 
 
+def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.delenv("STORAGE_URL", raising=False)
+    monkeypatch.delenv("STORAGE_SERVICE_KEY", raising=False)
+
+    def no_fetch(*a, **k):
+        raise AssertionError("fetched before checking Storage")
+
+    monkeypatch.setattr(source, "fetch", no_fetch)
+    assert cli.main(["load"]) == 2
+    assert "STORAGE_URL" in capsys.readouterr().err
+
+
+def test_no_images_needs_no_storage_env(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    monkeypatch.delenv("STORAGE_URL", raising=False)
+    monkeypatch.setattr(source, "fetch", lambda api, b, tables: {t: [] for t in tables})
+    cli.main(["load", "--no-images", "--only", "出版社"])
+    assert "--no-images" in capsys.readouterr().err
+
+
 def test_only_keeps_load_order(cli, monkeypatch, capsys):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
@@ -126,7 +152,7 @@ def test_only_keeps_load_order(cli, monkeypatch, capsys):
         return {t: [] for t in tables}
 
     monkeypatch.setattr(source, "fetch", fake_fetch)
-    cli.main(["load", "--only", "紙単行本", "出版社"])
+    cli.main(["load", "--no-images", "--only", "紙単行本", "出版社"])
     assert seen == [list(config.AIRTABLE_TABLES)]
 
 
@@ -161,7 +187,7 @@ def run_with_steps(cli, monkeypatch, tmp_path, steps, only):
         lambda api, base, tables: {t: [rec("1")] for t in tables},
     )
     monkeypatch.setattr(cli, "STEPS", steps)
-    return cli.main(["load", "--only", *only]), conn
+    return cli.main(["load", "--no-images", "--only", *only]), conn
 
 
 def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):

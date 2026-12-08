@@ -1,7 +1,8 @@
 """Steps 紙単行本 and 書籍: records -> Volumes -> Editions -> rows.
 
 Planning (resolve, group_editions, plan_credits, plan) is pure: no database,
-no environment. Writing (Ids, load, step) follows; Task 11 adds covers.
+no environment. Writing (Ids, load, step) follows, with covers (書影) when
+step is given Images.
 
 Rules (spec ingestion/airtable-loaders; design.md §3):
 
@@ -65,6 +66,7 @@ import labels
 import ledger
 import people
 import publishers
+import storage
 import works
 from ledger import Desired
 from report import Kind, Report
@@ -74,6 +76,7 @@ BOOK = "書籍"
 VOLUME = "巻"
 MANIFESTATION = "体現形"
 ITEM = "個別資料"
+COVER = "書影"
 CREDIT = "関連"
 TSUJOBAN = "通常版"
 UNKNOWN_ROLE = "unknown"
@@ -645,7 +648,7 @@ class Ids:
 
 
 # The edition's tables from the top: what an unplaced edition does not write.
-_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM)
+_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM, COVER)
 
 
 class Produced(NamedTuple):
@@ -863,6 +866,57 @@ def report_no_longer_produced(
             )
 
 
+_ATTACHMENT_FIELD = {MANGA: "書影", BOOK: "cover"}
+
+
+def _cover_rows(
+    images: storage.Images,
+    placed: Sequence[tuple[_Placed, int]],
+    attachments: Mapping[tuple[str, str], list[dict[str, Any]]],
+    report: Report,
+) -> list[Desired]:
+    """書影 rows: every copy's distinct attachments, uploaded as they are
+    read (Airtable's URLs expire). Same bytes are one path and one row, with
+    every copy that has them as a source. Only the edition primary's first
+    attachment is the main cover (at most one per 体現形)."""
+    rows: list[Desired] = []
+    bucket = storage.TABLE_BUCKET[COVER]
+    for x, manifestation_id in placed:
+        stored = {
+            v.record_id: images.store(
+                bucket,
+                manifestation_id,
+                attachments.get((v.source_table, v.record_id), []),
+                report,
+                v.source_table,
+                v.record_id,
+                COVER,
+            )
+            for v in x.edition.volumes
+        }
+        first = stored[x.primary.record_id]
+        main = first[0].path if first else None
+        for v in x.edition.volumes:
+            for s in stored[v.record_id]:
+                natural = {"image_path": s.path}
+                rows.append(
+                    Desired(
+                        v.source_table,
+                        v.record_id,
+                        COVER,
+                        storage.sha(s.path),
+                        natural,
+                        natural
+                        | {
+                            "体現形_id": manifestation_id,
+                            "image_mime": s.mime,
+                            "is_main": s.path == main,
+                        },
+                    )
+                )
+    return _by_record(rows)
+
+
 def _isbn(edition: Edition) -> str | None:
     """The edition's ISBN: one at most among its copies (group_editions)."""
     return next((v.isbn for v in edition.volumes if v.isbn is not None), None)
@@ -992,6 +1046,8 @@ def load(
     ids: Ids,
     report: Report,
     credits: Sequence[Credit] = (),
+    images: storage.Images | None = None,
+    attachments: Mapping[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> "Produced":
     """Write the planned editions and credits, in stages through ledger.apply:
     edition_run (gaps only) -> 巻 -> 体現形 -> 体現形_シリーズ -> 個別資料 ->
@@ -1003,7 +1059,11 @@ def load(
     Returns the ledger references of every row this run produced, and the
     (source table, record, target table) it could not write because a row
     above was blocked (UNRESOLVED or KEPT_DELETED), for
-    report_no_longer_produced."""
+    report_no_longer_produced.
+
+    With images, each copy's attachments (attachments: (source table, record)
+    -> Airtable attachment list) become 書影 rows. Without, cover rows are
+    left alone and not reported as no longer produced."""
     placed = _place(editions, ids, report)
     for x in placed:
         _report_copies(x.edition, report)
@@ -1099,6 +1159,13 @@ def load(
     ledger.apply(conn, _by_record(members), report)
     ledger.apply(conn, _by_record(items), report)
     ledger.apply(conn, credit_rows, report)
+    if images is None:
+        for e in editions:
+            block(e, [COVER])
+    else:
+        cover_rows = _cover_rows(images, with_manifestation, attachments or {}, report)
+        ledger.apply(conn, cover_rows, report)
+        stages.append(cover_rows)
     wanted = {
         (d.source_table, d.source_record, d.target_table, d.part)
         for stage in [*stages, credit_rows]
@@ -1111,14 +1178,26 @@ def step(
     conn: psycopg.Connection,
     all_records: dict[str, list[dict[str, Any]]],
     report: Report,
+    images: storage.Images | None = None,
 ) -> None:
     """Steps 紙単行本 and 書籍 together (ruling R11): plan both tables, write,
     then report records gone from either."""
     # works.plan's own items were reported by the 作品 step.
     wp = works.current_plan(conn, all_records)
     vp = plan(all_records, Lookups.build(all_records, wp.work_key), report)
+    attachments = {
+        (table, r["id"]): r["fields"].get(_ATTACHMENT_FIELD[table]) or []
+        for table in (MANGA, BOOK)
+        for r in all_records[table]
+    }
     produced = load(
-        conn, vp.editions, Ids.build(conn, all_records, wp), report, vp.credits
+        conn,
+        vp.editions,
+        Ids.build(conn, all_records, wp),
+        report,
+        vp.credits,
+        images,
+        attachments,
     )
     for table in (MANGA, BOOK):
         present = {r["id"] for r in all_records[table]}

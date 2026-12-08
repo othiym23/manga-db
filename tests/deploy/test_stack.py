@@ -10,11 +10,13 @@ Set STACK_STATS_FILE to save `docker stats --no-stream` before teardown.
 """
 
 import base64
+import importlib.util
 import json
 import os
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -320,3 +322,175 @@ def test_restore_drill(stack, owner, tmp_path):
         assert _psql(target, "SELECT count(*) FROM auth.users") == "1"
     finally:
         subprocess.run(["docker", "rm", "-f", target], capture_output=True, check=False)
+
+
+# ---- covers and label marks (spec ingestion/airtable-loaders, "Covers and
+# label marks load into Storage"): the real loader against the stack's database
+# and Storage API, with Airtable attachments served from memory.
+
+JPEG = b"\xff\xd8\xff\xe0stack-cover"
+PNG = b"\x89PNG\r\n\x1a\nstack-mark"
+
+
+def _rec(suffix: str, **fields) -> dict:
+    return {"id": "rec" + suffix.rjust(14, "0"), "fields": fields}
+
+
+def _attachment(url: str, mime: str, name: str) -> dict:
+    return {"id": "att" + name, "url": url, "type": mime, "filename": name}
+
+
+@pytest.fixture
+def loader(stack, owner, monkeypatch):
+    """Run `load` (images on) against the stack with this source and these
+    downloads; returns run(records, files) -> exit status."""
+    load_dir = str(REPO / "scripts" / "load")
+    if load_dir not in sys.path:
+        sys.path.append(load_dir)
+    import dotenv
+    import source
+    import storage
+
+    spec = importlib.util.spec_from_file_location(
+        "stack_load_cli", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("AIRTABLE_PAT", "patSENTINEL")
+    monkeypatch.setenv("BASE_ID", "appSENTINEL")
+    monkeypatch.setenv("LOAD_DSN", stack["dsn"])
+    monkeypatch.setenv("STORAGE_URL", f"{API}/storage/v1")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", stack["keys"]["SERVICE_ROLE_KEY"])
+
+    def run(records, files, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(source, "fetch", lambda api, b, tables: records)
+        monkeypatch.setattr(storage, "download", lambda url: files[url])
+        return cli.main(["load"])
+
+    return run
+
+
+def _source(tag: str, cover_url: str, logo_url: str | None = None) -> dict:
+    publisher = _rec(tag + "P", 会社名=f"出版社{tag}", Country="日本")
+    logos = [_attachment(logo_url, "image/png", "logo.png")] if logo_url else []
+    label = _rec(
+        tag + "L",
+        **{"spine text": f"レーベル{tag}", "出版社": [publisher["id"]]},
+        レーベルロゴ=logos,
+    )
+    author = _rec(
+        tag + "A", **{"名前": f"著者{tag}", "ヨミ": "チョシャ", "romaji name": "C"}
+    )
+    work = _rec(tag + "W", 原題=f"作品{tag}")
+    volume = _rec(
+        tag + "V",
+        **{
+            "単行本のタイトル": f"作品{tag}１",
+            "作品": [work["id"]],
+            "巻次": 1,
+            "著者": [author["id"]],
+            "レーベル": [label["id"]],
+            "status": "shelved",
+            "read?": "日本語",
+            "書影": [_attachment(cover_url, "image/jpeg", "cover.jpg")],
+        },
+    )
+    return {
+        "出版社": [publisher],
+        "stores": [],
+        "レーベル": [label],
+        "著者": [author],
+        "作品": [work],
+        "紙単行本": [volume],
+        "書籍": [],
+    }
+
+
+def _stored(stack, bucket: str) -> list[str]:
+    with psycopg.connect(stack["dsn"]) as conn:
+        rows = conn.execute(
+            "SELECT name FROM storage.objects WHERE bucket_id = %s AND name LIKE '%%/%%' "
+            "ORDER BY name",
+            (bucket,),
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+def _count(stack, query: str) -> tuple:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(query).fetchone()
+
+
+COVERS_OF = (
+    'SELECT c.image_path, c.image_mime, c.is_main FROM "書影" AS c '
+    'JOIN "体現形" AS m ON m.id = c."体現形_id" JOIN "巻" AS k ON k.id = m."巻_id" '
+    'JOIN "表現形" AS e ON e.id = k."表現形_id" JOIN "著作" AS w ON w.id = e."著作_id" '
+    "WHERE w.title = %s ORDER BY c.image_path"
+)
+
+
+def _covers(stack, title: str) -> list[tuple]:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(COVERS_OF, (title,)).fetchall()
+
+
+def test_cover_stored_and_linked(stack, loader, tmp_path):
+    """A cover is stored and linked."""
+    records = _source("c1", "mem://cover", "mem://logo")
+    files = {"mem://cover": (JPEG, "image/jpeg"), "mem://logo": (PNG, "image/png")}
+    assert loader(records, files, tmp_path) == 0
+    ((path, mime, is_main),) = _covers(stack, "作品c1")
+    assert (mime, is_main) == ("image/jpeg", True)
+    assert path in _stored(stack, "cover_image")
+    mark = _count(
+        stack,
+        'SELECT image_path, image_mime, "出版社_id" FROM "結合商標" '
+        'WHERE "シリーズ_id" = (SELECT id FROM "シリーズ" WHERE name = \'レーベルc1\')',
+    )
+    assert mark[1:] == ("image/png", None)
+    assert mark[0] in _stored(stack, "composite_mark")
+
+
+def test_rerun_does_not_duplicate_images(stack, loader, tmp_path):
+    """A re-run does not duplicate images."""
+    records = _source("r1", "mem://cover-r1", "mem://logo-r1")
+    files = {
+        "mem://cover-r1": (JPEG + b"r1", "image/jpeg"),
+        "mem://logo-r1": (PNG + b"r1", "image/png"),
+    }
+    assert loader(records, files, tmp_path) == 0
+
+    def totals():
+        return (
+            len(_stored(stack, "cover_image")),
+            len(_stored(stack, "composite_mark")),
+            _count(stack, 'SELECT count(*) FROM "書影"')[0],
+            _count(stack, 'SELECT count(*) FROM "結合商標"')[0],
+        )
+
+    first = totals()
+    assert min(first) > 0
+    assert loader(records, files, tmp_path) == 0
+    assert totals() == first
+
+
+def test_uploaded_file_without_row_gets_its_row(stack, loader, tmp_path):
+    """An object whose row is missing (a run that failed after uploading) gets
+    its row on the next run, without a second upload."""
+    records = _source("u1", "mem://cover-u1")
+    files = {"mem://cover-u1": (JPEG + b"u1", "image/jpeg")}
+    assert loader(records, files, tmp_path) == 0
+    ((path, _, _),) = _covers(stack, "作品u1")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("DELETE FROM ingest.load_source WHERE target_table = '書影'")
+        conn.execute("DELETE FROM ingest.load_target WHERE target_table = '書影'")
+        conn.execute('DELETE FROM "書影" WHERE image_path = %s', (path,))
+        conn.commit()
+    assert _covers(stack, "作品u1") == []
+    before = _stored(stack, "cover_image")
+    assert path in before
+    assert loader(records, files, tmp_path) == 0
+    assert _stored(stack, "cover_image") == before
+    assert [c[0] for c in _covers(stack, "作品u1")] == [path]

@@ -3,7 +3,8 @@
 Natural key (出版社_id, name). name is `imprint name`, else `spine text`. A
 label whose 出版社 is missing or was not loaded this run is UNRESOLVED; one with
 no name is SKIPPED; two records with the same publisher and name are twins (the
-first keeps its values, the later is MERGED). レーベルロゴ is Task 11's.
+first keeps its values, the later is MERGED). With Images, レーベルロゴ
+attachments become 結合商標 rows of the シリーズ.
 """
 
 from typing import Any
@@ -13,11 +14,13 @@ import psycopg
 import ledger
 import publishers
 import report as report_mod
+import storage
 from ledger import Desired
 from report import Kind, Report
 
 SOURCE = "レーベル"
 TARGET = "シリーズ"
+MARK = "結合商標"
 
 
 def _name(fields: dict[str, Any]) -> str:
@@ -96,15 +99,70 @@ def publisher_ids(
     }
 
 
+def _mark_rows(
+    images: storage.Images,
+    records: list[dict[str, Any]],
+    desired: list[Desired],
+    series: dict[ledger.SourceRef, ledger.Key],
+    report: Report,
+) -> list[Desired]:
+    """結合商標 rows from レーベルロゴ. Records of one シリーズ (twins) pool
+    their logos in record-id order: display_order counts distinct files, each a
+    source of every record that has it."""
+    fields = {r["id"]: r["fields"] for r in records}
+    rows: list[Desired] = []
+    bucket = storage.TABLE_BUCKET[MARK]
+    taken: dict[int, dict[str, int]] = {}
+    for d in sorted(desired, key=lambda d: d.source_record):
+        found = series.get((SOURCE, d.source_record, TARGET, ""))
+        if found is None:
+            continue
+        series_id = found["id"]
+        for s in images.store(
+            bucket,
+            series_id,
+            fields[d.source_record].get("レーベルロゴ") or [],
+            report,
+            SOURCE,
+            d.source_record,
+            MARK,
+        ):
+            seen = taken.setdefault(series_id, {})
+            order = seen.setdefault(s.path, len(seen))
+            natural = {"image_path": s.path}
+            rows.append(
+                Desired(
+                    SOURCE,
+                    d.source_record,
+                    MARK,
+                    storage.sha(s.path),
+                    natural,
+                    natural
+                    | {
+                        "シリーズ_id": series_id,
+                        "出版社_id": None,
+                        "image_mime": s.mime,
+                        "display_order": order,
+                    },
+                )
+            )
+    return rows
+
+
 def load(
     conn: psycopg.Connection,
     records: list[dict[str, Any]],
     publisher_records: list[dict[str, Any]],
     report: Report,
+    images: storage.Images | None = None,
 ) -> dict[str, int]:
-    """Write series; returns record id -> シリーズ.id."""
+    """Write series (and, with images, their marks); returns record id ->
+    シリーズ.id."""
     ids = publisher_ids(conn, publisher_records)
-    ledger.apply(conn, plan(records, ids, report), report)
+    desired = plan(records, ids, report)
+    series = ledger.apply(conn, desired, report)
+    if images is not None:
+        ledger.apply(conn, _mark_rows(images, records, desired, series, report), report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
     return {
         record: key["id"]
@@ -116,5 +174,6 @@ def step(
     conn: psycopg.Connection,
     all_records: dict[str, list[dict[str, Any]]],
     report: report_mod.Report,
+    images: storage.Images | None = None,
 ) -> None:
-    load(conn, all_records[SOURCE], all_records[publishers.SOURCE], report)
+    load(conn, all_records[SOURCE], all_records[publishers.SOURCE], report, images)

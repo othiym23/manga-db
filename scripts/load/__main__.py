@@ -1,10 +1,11 @@
 """Load the Airtable base into Postgres.
 
-    uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips]
+    uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips] [--no-images]
     uv run --locked python scripts/load isbn [--limit N]
 
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
-(Storage). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
+(Storage; not needed with --no-images, which skips covers and label
+marks). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
 loaded in main() and never at import. No credential is ever printed.
 """
 
@@ -26,6 +27,7 @@ import people
 import publishers
 import report as report_mod
 import source
+import storage
 import stores
 import volumes
 import works
@@ -48,6 +50,9 @@ STEPS: dict[str, Step] = {
     "書籍": volumes.step,
 }
 
+# Steps that take an `images` keyword (covers, label marks).
+IMAGE_STEPS = (labels.step, volumes.step)
+
 REVIEW_DIR = Path("data/review")
 
 
@@ -65,6 +70,20 @@ def run_load(args: argparse.Namespace) -> int:
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
         return 2
+    images = None
+    if args.no_images:
+        print("--no-images: covers and label marks are skipped", file=sys.stderr)
+    else:
+        url = os.environ.get("STORAGE_URL")
+        key = os.environ.get("STORAGE_SERVICE_KEY")
+        if not url or not key:
+            print(
+                "STORAGE_URL and STORAGE_SERVICE_KEY are required "
+                "(or pass --no-images)",
+                file=sys.stderr,
+            )
+            return 2
+        images = storage.Images(storage.Uploader(url, key))
     steps = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
     rep = report_mod.Report()
 
@@ -93,7 +112,10 @@ def run_load(args: argparse.Namespace) -> int:
                 # A fresh Report per attempt: a retried attempt's items are
                 # dropped, and a committed one's are merged into the run's.
                 attempt = report_mod.Report()
-                step(conn, records, attempt)
+                if step in IMAGE_STEPS:
+                    step(conn, records, attempt, images=images)
+                else:
+                    step(conn, records, attempt)
                 conn.commit()
                 return attempt
 
@@ -129,6 +151,11 @@ def main(argv: list[str] | None = None) -> int:
     load = sub.add_parser("load", help="load source tables into Postgres")
     load.add_argument("--only", nargs="+", choices=list(config.AIRTABLE_TABLES))
     load.add_argument("--allow-skips", action="store_true")
+    load.add_argument(
+        "--no-images",
+        action="store_true",
+        help="skip covers and label marks (no Storage needed)",
+    )
     isbn = sub.add_parser("isbn", help="recover ISBNs (NDL)")
     isbn.add_argument("--limit", type=int)
     args = parser.parse_args(argv)
