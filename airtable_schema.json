@@ -941,19 +941,6 @@
           }
         },
         {
-          "id": "fldRSjmjvWD5poClG",
-          "name": "doujinshi pseudonym (from 作家)",
-          "type": "multipleLookupValues",
-          "options": {
-            "isValid": true,
-            "recordLinkFieldId": "fld4dsgNqOkDNBrI9",
-            "fieldIdInLinkedTable": "fldhCECYdlasgLRrr",
-            "result": {
-              "type": "singleLineText"
-            }
-          }
-        },
-        {
           "id": "fld4dsgNqOkDNBrI9",
           "name": "作家",
           "type": "multipleRecordLinks",
@@ -1074,7 +1061,7 @@
           "name": "巻数",
           "type": "number",
           "options": {
-            "precision": 0
+            "precision": 1
           }
         },
         {
@@ -1933,14 +1920,15 @@
           "type": "singleLineText"
         },
         {
-          "id": "fldhCECYdlasgLRrr",
-          "name": "doujinshi pseudonym",
-          "type": "singleLineText"
-        },
-        {
-          "id": "fldAe7VEiRHVn6P92",
+          "id": "fldH0yzhCKoqmymOV",
           "name": "サークル",
-          "type": "singleLineText"
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblNZ6o2JYzDKhSiN",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldN9meLJWfJLZqgT"
+          }
         },
         {
           "id": "fldciFdyZ0rrgx4wN",
@@ -2032,6 +2020,33 @@
             "prefersSingleRecordLink": false,
             "inverseLinkFieldId": "flde0bYtA67XmLoSR"
           }
+        },
+        {
+          "id": "fld4FNPRgpyDlG1zz",
+          "name": "別名",
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld4P2ykpEcLKaExG"
+          }
+        },
+        {
+          "id": "fld4P2ykpEcLKaExG",
+          "name": "From field: 別名",
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fld4FNPRgpyDlG1zz"
+          }
+        },
+        {
+          "id": "fldkrpMtjeARXn7Sa",
+          "name": "notes",
+          "type": "richText"
         }
       ]
     },
@@ -2047,8 +2062,34 @@
           "type": "singleLineText"
         },
         {
+          "id": "fldN9meLJWfJLZqgT",
+          "name": "著者",
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tbloW8fK9NsigigJ2",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldH0yzhCKoqmymOV"
+          }
+        },
+        {
+          "id": "fldcHPaUfrnBKvZhQ",
+          "name": "ヨミ",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldZsqF0uJgNErk0G",
+          "name": "romaji name",
+          "type": "singleLineText"
+        },
+        {
           "id": "fldiySp4i2xdpVj4h",
-          "name": "Twitter",
+          "name": "X",
+          "type": "url"
+        },
+        {
+          "id": "fldjzG0K13KwIuO9o",
+          "name": "メロンブックス",
           "type": "url"
         },
         {
