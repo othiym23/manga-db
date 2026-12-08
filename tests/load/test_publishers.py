@@ -229,3 +229,70 @@ def test_step_is_registered():
     spec.loader.exec_module(module)
     assert module.STEPS["出版社"] is publishers.step
     assert ledger  # imported for the sibling tests
+
+
+@pytest.mark.docker
+def test_skipped_parent_is_unresolved_even_if_loaded_before(migrated_db):
+    child = rec("1", **{"会社名": "花とゆめ社", "parent company": [rec("2")["id"]]})
+    parent = rec("2", **{"会社名": "白泉社"})
+    run(migrated_db, [child, parent])
+    parent["fields"]["会社名"] = ""  # now skipped; still in the ledger
+    _, report = run(migrated_db, [child, parent])
+    kinds = sorted(i.kind for i in report.items)
+    assert Kind.UNRESOLVED in kinds
+    assert Kind.SKIPPED in kinds
+
+
+@pytest.mark.docker
+def test_gone_parent_is_unresolved_even_if_loaded_before(migrated_db):
+    child = rec("1", **{"会社名": "花とゆめ社", "parent company": [rec("2")["id"]]})
+    parent = rec("2", **{"会社名": "白泉社"})
+    run(migrated_db, [child, parent])
+    _, report = run(migrated_db, [child])
+    kinds = [i.kind for i in report.items]
+    assert Kind.UNRESOLVED in kinds
+    assert Kind.GONE in kinds  # the parent record itself
+
+
+@pytest.mark.docker
+def test_removed_parent_link_is_reported_and_kept(migrated_db):
+    child = rec("1", **{"会社名": "花とゆめ社", "parent company": [rec("2")["id"]]})
+    parent = rec("2", **{"会社名": "白泉社"})
+    run(migrated_db, [child, parent])
+    child["fields"]["parent company"] = []
+    _, report = run(migrated_db, [child, parent])
+    (item,) = report.items
+    assert item.kind is Kind.GONE
+    assert item.source_record == child["id"]
+    assert parent["id"] in item.detail
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM publisher_relationships"
+        ).fetchone() == (1,)
+
+
+@pytest.mark.docker
+def test_relationship_rerun_is_stable_and_edit_is_kept(migrated_db):
+    child = rec("1", **{"会社名": "花とゆめ社", "parent company": [rec("2")["id"]]})
+    parent = rec("2", **{"会社名": "白泉社"})
+    run(migrated_db, [child, parent])
+    _, report = run(migrated_db, [child, parent])
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM publisher_relationships"
+        ).fetchone() == (1,)
+        before = conn.execute(
+            "SELECT modified_at FROM publisher_relationships"
+        ).fetchone()
+        conn.execute(
+            "UPDATE publisher_relationships SET relationship = 'joint venture'"
+        )
+        conn.commit()
+    _, report = run(migrated_db, [child, parent])
+    assert [i.kind for i in report.items] == [Kind.KEPT_EDITED]
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT relationship FROM publisher_relationships"
+        ).fetchone() == ("joint venture",)
+        assert before is not None
