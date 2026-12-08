@@ -21,13 +21,21 @@ import pyairtable
 
 import config
 import db
+import publishers
 import report as report_mod
 import source
+import stores
 
-# Per-table steps, filled in by later tasks: name -> step(conn, records,
-# report). A step writes through conn; the caller commits it.
-Step = Callable[[psycopg.Connection, list[dict[str, Any]], report_mod.Report], None]
-STEPS: dict[str, Step] = {}
+# Per-table steps: source table name -> step(conn, all_records, report), where
+# all_records holds every fetched table. A step writes through conn and adds
+# to report; the caller commits. Later tasks register theirs here.
+Step = Callable[
+    [psycopg.Connection, dict[str, list[dict[str, Any]]], report_mod.Report], None
+]
+STEPS: dict[str, Step] = {
+    "出版社": publishers.step,
+    "stores": stores.step,
+}
 
 REVIEW_DIR = Path("data/review")
 
@@ -46,11 +54,11 @@ def run_load(args: argparse.Namespace) -> int:
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
         return 2
-    tables = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
+    steps = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
     rep = report_mod.Report()
 
     api = pyairtable.Api(os.environ["AIRTABLE_PAT"])
-    records = source.fetch(api, os.environ["BASE_ID"], tables)
+    records = source.fetch(api, os.environ["BASE_ID"], list(config.AIRTABLE_TABLES))
 
     status = 0
     try:
@@ -59,18 +67,24 @@ def run_load(args: argparse.Namespace) -> int:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
     with conn:
-        for name in tables:
+        for name in steps:
             step = STEPS.get(name)
             if step is None:
                 print(f"{name}: no loader yet, skipped", file=sys.stderr)
                 continue
 
-            def work(step: Step = step, name: str = name) -> None:
-                step(conn, records[name], rep)
+            def work(step: Step = step) -> report_mod.Report:
+                # A fresh Report per attempt: a retried attempt's items are
+                # dropped, and a committed one's are merged into the run's.
+                attempt = report_mod.Report()
+                step(conn, records, attempt)
                 conn.commit()
+                return attempt
 
             try:
-                db.retry_serializable(work, on_retry=conn.rollback)
+                rep.items.extend(
+                    db.retry_serializable(work, on_retry=conn.rollback).items
+                )
             except psycopg.Error as err:
                 conn.rollback()
                 print(f"{name}: failed ({type(err).__name__})", file=sys.stderr)

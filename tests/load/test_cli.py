@@ -5,8 +5,10 @@ from pathlib import Path
 import dotenv
 import pytest
 
+import config
 import source
 from conftest import REPO, rec
+from report import Kind
 
 LOAD = REPO / "scripts" / "load"
 MODULES = sorted(p.name for p in LOAD.glob("*.py"))
@@ -100,7 +102,7 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
 
     monkeypatch.setattr(source, "fetch", fake_fetch)
     status = cli.main(["load", "--only", "出版社"])
-    assert fetched == [["出版社"]]
+    assert fetched == [list(config.AIRTABLE_TABLES)]  # --only never narrows fetch
     assert status == 1  # the database is unreachable
     seen = capsys.readouterr()
     text = seen.out + seen.err
@@ -125,4 +127,71 @@ def test_only_keeps_load_order(cli, monkeypatch, capsys):
 
     monkeypatch.setattr(source, "fetch", fake_fetch)
     cli.main(["load", "--only", "紙単行本", "出版社"])
-    assert seen == [["出版社", "紙単行本"]]
+    assert seen == [list(config.AIRTABLE_TABLES)]
+
+
+class FakeConn:
+    def __init__(self):
+        self.commits = self.rollbacks = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+
+def run_with_steps(cli, monkeypatch, tmp_path, steps, only):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
+    monkeypatch.setenv("AIRTABLE_PAT", "x")
+    monkeypatch.setenv("BASE_ID", "y")
+    conn = FakeConn()
+    monkeypatch.setattr(cli.db, "connect", lambda dsn: conn)
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {t: [rec("1")] for t in tables},
+    )
+    monkeypatch.setattr(cli, "STEPS", steps)
+    return cli.main(["load", "--only", *only]), conn
+
+
+def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
+    import psycopg
+
+    calls = []
+
+    def flaky(conn, all_records, report):
+        report.add(Kind.SKIPPED, "出版社", "recX")
+        calls.append(1)
+        if len(calls) == 1:
+            raise psycopg.errors.SerializationFailure("retry me")
+
+    status, conn = run_with_steps(
+        cli, monkeypatch, tmp_path, {"出版社": flaky}, ["出版社"]
+    )
+    assert len(calls) == 2
+    assert conn.rollbacks == 1
+    csvs = list((tmp_path / "data" / "review").glob("load-*.csv"))
+    assert len(csvs) == 1
+    assert csvs[0].read_text(encoding="utf-8").count("recX") == 1
+    assert status == 1  # the one SKIPPED item fails the run
+
+
+def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path):
+    seen = []
+
+    def step(conn, all_records, report):
+        seen.append(sorted(all_records))
+
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, {"stores": step}, ["stores"])
+    assert seen == [sorted(config.AIRTABLE_TABLES)]
+    assert status == 0
