@@ -2,9 +2,9 @@
 
 **Status:** Accepted (in progress) **Date:** 2026-12-04, accepted 2026-12-06
 **Change:** none of its own. It governs the roadmap's changes: so far step 1
-(`adopt-ncr2018-collection-model` through `rename-yomi`) and step 2
-(`deploy-supabase-euterpe`). §3–§5 and §8 bind steps 3–5, which are not yet
-built.
+(`adopt-ncr2018-collection-model` through `rename-yomi`), step 2
+(`deploy-supabase-euterpe`) and step 3 (`airtable-loaders`). §3–§5 and §8 bind
+steps 3–5; steps 4 and 5 are not yet built.
 
 **Amended 2026-12-06** by the OpenSpec change `deploy-supabase-euterpe` (§1, §2,
 roadmap step 2, Consequences), on the owner's decisions of that date, and again
