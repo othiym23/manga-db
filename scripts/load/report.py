@@ -1,0 +1,95 @@
+"""The review report: one row per item a loader wants the owner to look at."""
+
+import csv
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+
+HEADER = [
+    "kind",
+    "source_table",
+    "source_record",
+    "target",
+    "detail",
+    "candidates",
+]
+
+
+class Kind(StrEnum):
+    SKIPPED = "skipped"
+    MERGED = "merged"
+    UNRESOLVED = "unresolved"
+    KEPT_EDITED = "kept-edited"
+    KEPT_DELETED = "kept-deleted"
+    MOVED = "moved"
+    GONE = "gone"
+    UNKNOWN_CREDIT = "unknown-credit"
+    COPY_PAIRING = "copy-pairing"
+    SUPERSEDED = "superseded"
+    EDITION_FROM_TITLE = "edition-from-title"
+    ENGLISH_EDITION_UNKNOWN = "english-edition-unknown"
+    ISBN_CONFLICT = "isbn-conflict"
+    ISBN_REVIEW = "isbn-review"
+    TWIN_DISAGREES = "twin-disagrees"
+
+
+# Kinds that make a run exit non-zero unless --allow-skips is given.
+FAILING = {Kind.SKIPPED, Kind.MERGED, Kind.UNRESOLVED}
+
+
+@dataclass(frozen=True)
+class Item:
+    kind: Kind
+    source_table: str
+    source_record: str
+    target: str = ""
+    detail: str = ""
+    candidates: str = ""
+
+
+class Report:
+    def __init__(self) -> None:
+        self.items: list[Item] = []
+
+    def add(
+        self,
+        kind: Kind,
+        source_table: str,
+        source_record: str,
+        target: str = "",
+        detail: str = "",
+        candidates: str = "",
+    ) -> None:
+        self.items.append(
+            Item(kind, source_table, source_record, target, detail, candidates)
+        )
+
+    def counts(self) -> dict[Kind, int]:
+        return dict(Counter(item.kind for item in self.items))
+
+    def write_csv(self, directory: Path) -> Path:
+        """Write every item to <directory>/load-<UTC timestamp>.csv."""
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        path = directory / f"load-{stamp}.csv"
+        with path.open("x", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(HEADER)
+            for item in self.items:
+                writer.writerow(
+                    [
+                        item.kind.value,
+                        item.source_table,
+                        item.source_record,
+                        item.target,
+                        item.detail,
+                        item.candidates,
+                    ]
+                )
+        return path
+
+    def exit_status(self, allow_skips: bool) -> int:
+        failing = any(item.kind in FAILING for item in self.items)
+        return 1 if failing and not allow_skips else 0

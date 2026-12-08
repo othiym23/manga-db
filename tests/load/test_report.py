@@ -1,0 +1,44 @@
+import csv
+
+from report import Kind, Report
+
+
+def test_skips_fail_unless_allowed():
+    r = Report()
+    r.add(Kind.SKIPPED, "紙単行本", "rec00000000000001", detail="no レーベル")
+    assert r.exit_status(allow_skips=False) == 1
+    assert r.exit_status(allow_skips=True) == 0
+
+
+def test_merged_and_unresolved_fail():
+    for kind in (Kind.MERGED, Kind.UNRESOLVED):
+        r = Report()
+        r.add(kind, "出版社", "rec00000000000001")
+        assert r.exit_status(allow_skips=False) == 1
+
+
+def test_informational_kinds_do_not_fail():
+    r = Report()
+    r.add(Kind.KEPT_EDITED, "出版社", "rec00000000000001")
+    assert r.exit_status(allow_skips=False) == 0
+
+
+def test_counts():
+    r = Report()
+    r.add(Kind.GONE, "出版社", "rec1")
+    r.add(Kind.GONE, "出版社", "rec2")
+    assert r.counts() == {Kind.GONE: 2}
+
+
+def test_csv_lists_every_item(tmp_path):
+    r = Report()
+    r.add(Kind.SKIPPED, "紙単行本", "rec1", detail="no レーベル, really")
+    r.add(Kind.ISBN_REVIEW, "書籍", "rec2", target="巻 3", candidates="a|b")
+    path = r.write_csv(tmp_path / "data" / "review")
+    assert path.name.startswith("load-") and path.suffix == ".csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    assert lines[0] == "kind,source_table,source_record,target,detail,candidates"
+    rows = list(csv.reader(lines))
+    assert rows[1][0] == "skipped" and rows[1][4] == "no レーベル, really"
+    assert rows[2][5] == "a|b"

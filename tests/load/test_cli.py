@@ -1,0 +1,112 @@
+import builtins
+import importlib.util
+from pathlib import Path
+
+import dotenv
+import pytest
+
+import source
+from conftest import REPO, rec
+
+LOAD = REPO / "scripts" / "load"
+MODULES = sorted(p.name for p in LOAD.glob("*.py"))
+
+
+@pytest.mark.parametrize("filename", MODULES)
+def test_import_does_not_touch_env(filename, monkeypatch):
+    touched: list[str] = []
+    real_open = builtins.open
+
+    def spy_open(file, *args, **kwargs):
+        touched.append(str(file))
+        return real_open(file, *args, **kwargs)
+
+    def spy_dotenv(*args, **kwargs):
+        touched.append("load_dotenv")
+        return False
+
+    monkeypatch.setattr(builtins, "open", spy_open)
+    monkeypatch.setattr(dotenv, "load_dotenv", spy_dotenv)
+    monkeypatch.delenv("AIRTABLE_PAT", raising=False)
+    monkeypatch.delenv("BASE_ID", raising=False)
+    spec = importlib.util.spec_from_file_location(
+        "probe_" + Path(filename).stem, LOAD / filename
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert not [p for p in touched if ".env" in p or p == "load_dotenv"]
+
+
+@pytest.fixture
+def cli():
+    spec = importlib.util.spec_from_file_location("load_cli", LOAD / "__main__.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_modules_present():
+    assert {"__main__.py", "config.py", "report.py", "db.py", "source.py"} <= set(
+        MODULES
+    )
+
+
+def test_config_values():
+    import config
+
+    assert config.COUNTRY_MAP["日本"] == "jp"
+    assert config.LANGUAGE_FOR_COUNTRY["uk"] == "en"
+    assert "fr" not in config.LANGUAGE_FOR_COUNTRY
+    assert config.IMPRINT_EDITION["Hero Bunko"] == "文庫版"
+    assert config.ENGLISH_EDITIONS[("めぞん一刻", "Collector’s Edition")] == "ワイド版"
+    assert config.ENGLISH_EDITIONS[("めぞん一刻", "Collector's Edition")] == "ワイド版"
+    assert "s-manga.net" in config.JP_EGRESS_HOSTS
+
+
+def test_source_fetch_sorts_by_id():
+    class Table:
+        def all(self):
+            return [rec("3"), rec("1"), rec("2")]
+
+    class Api:
+        def table(self, base, table_id):
+            assert (base, table_id) == ("appX", "tblcutLTtqrybBlGz")
+            return Table()
+
+    out = source.fetch(Api(), "appX", ["出版社"])
+    assert [r["id"][-1] for r in out["出版社"]] == ["1", "2", "3"]
+
+
+def test_isbn_is_a_stub(cli, monkeypatch, capsys):
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    assert cli.main(["isbn"]) == 2
+    assert "not implemented" in capsys.readouterr().err
+
+
+def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("AIRTABLE_PAT", "patSENTINEL123")
+    monkeypatch.setenv("BASE_ID", "appSENTINEL")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", "skSENTINEL")
+    monkeypatch.setenv(
+        "LOAD_DSN", "postgresql://postgres:pwSENTINEL@127.0.0.1:1/postgres"
+    )
+    fetched = []
+
+    def fake_fetch(api, base_id, tables):
+        fetched.append(list(tables))
+        return {t: [rec("1", 会社名="白泉社")] for t in tables}
+
+    monkeypatch.setattr(source, "fetch", fake_fetch)
+    status = cli.main(["load", "--only", "出版社"])
+    assert fetched == [["出版社"]]
+    assert status == 1  # the database is unreachable
+    seen = capsys.readouterr()
+    text = seen.out + seen.err
+    assert "127.0.0.1:1" in text
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            text += path.read_text(encoding="utf-8", errors="replace")
+    for sentinel in ("patSENTINEL", "pwSENTINEL", "skSENTINEL"):
+        assert sentinel not in text
