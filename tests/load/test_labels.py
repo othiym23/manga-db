@@ -58,6 +58,19 @@ def test_label_with_unloaded_publisher_is_unresolved():
     assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
 
 
+def test_label_with_several_publishers_is_unresolved():
+    other = rec("Q")["id"]
+    desired, report = plan_one(
+        publishers={PUB: 7, other: 8},
+        **{"imprint name": "x", "出版社": [other, PUB]},
+    )
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.UNRESOLVED
+    assert f"links 2 出版社: {PUB}, {other}" in item.detail
+    assert report.exit_status(allow_skips=False) == 1
+
+
 def test_label_without_name_is_skipped():
     desired, report = plan_one(**{"出版社": [PUB]})
     assert desired == []

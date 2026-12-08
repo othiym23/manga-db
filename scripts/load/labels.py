@@ -35,12 +35,25 @@ def plan(
         if not name:
             report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, "no name")
             continue
-        # a label links one publisher; if several, the lowest record id wins
-        linked = sorted(p for p in fields.get("出版社", []) if p in publisher_ids)
-        if not linked:
-            why = "出版社 was not loaded" if fields.get("出版社") else "no 出版社"
+        links = fields.get("出版社", [])
+        if len(links) != 1:
+            why = (
+                f"links {len(links)} 出版社: {', '.join(sorted(links))}"
+                if links
+                else "no 出版社"
+            )
             report.add(Kind.UNRESOLVED, SOURCE, record["id"], TARGET, why)
             continue
+        if links[0] not in publisher_ids:
+            report.add(
+                Kind.UNRESOLVED,
+                SOURCE,
+                record["id"],
+                TARGET,
+                f"出版社 {links[0]} was not loaded",
+            )
+            continue
+        linked = links
         key = (publisher_ids[linked[0]], name)
         values = {
             "出版社_id": key[0],

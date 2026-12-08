@@ -64,7 +64,7 @@ def test_unset_optional_fields_are_null():
         {"ヨミ": "ヤマダ", "romaji name": "x"},  # no name
         {"名前": "x", "romaji name": "x"},  # no ヨミ
         {"名前": "x", "ヨミ": "ヤマダ"},  # no romaji
-        {"名前": "x", "ヨミ": "やまだ", "romaji name": "x"},  # hiragana
+        {"名前": "x", "ヨミ": "yamada", "romaji name": "x"},  # not kana
     ],
 )
 def test_person_missing_required_value_is_skipped(fields):
@@ -72,6 +72,12 @@ def test_person_missing_required_value_is_skipped(fields):
     assert desired == []
     (item,) = report.items
     assert item.kind is Kind.SKIPPED
+
+
+def test_hiragana_reading_loads_as_katakana():
+    (d,), report = plan_one(**FULL | {"ヨミ": "やまだ たろう"})
+    assert d.values["優先名称の読み"] == "ヤマダ タロウ"
+    assert report.items == []
 
 
 def test_collision_with_database_gets_qualifier():

@@ -3,7 +3,7 @@
 Natural key and access point: the 典拠形アクセス・ポイント, which is `名前` plus a
 qualifier on collision (access_points.assign). The column is sticky, so a
 record keeps its access point on every re-run. A record missing 名前, ヨミ or
-romaji name (all NOT NULL) or whose ヨミ is not katakana is SKIPPED. The URL
+romaji name (all NOT NULL) or whose ヨミ is not katakana (after hiragana is converted) is SKIPPED. The URL
 fields are url-typed in Airtable and stored as given.
 """
 
@@ -22,6 +22,7 @@ SOURCE = "著者"
 TARGET = "個人"
 AP = "典拠形アクセス・ポイント"
 KATAKANA = re.compile(r"^[\u30A0-\u30FF\u30FC\u30FB\s]+$")  # domain katakana_text
+HIRAGANA_TO_KATAKANA = {c: c + 0x60 for c in range(0x3041, 0x3097)}
 URLS = {
     "mangaupdates_url": "Baka Updates",
     "bluesky_url": "Bsky",
@@ -40,6 +41,8 @@ def _values(record: dict[str, Any]) -> dict[str, Any]:
     fields = record["fields"]
     name = _text(fields, "名前")
     reading = _text(fields, "ヨミ")
+    if reading is not None:
+        reading = reading.translate(HIRAGANA_TO_KATAKANA)  # lossless
     romaji = _text(fields, "romaji name")
     if name is None:
         raise ValueError("no 名前")
