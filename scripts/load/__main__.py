@@ -27,6 +27,7 @@ import publishers
 import report as report_mod
 import source
 import stores
+import works
 
 # Per-table steps: source table name -> step(conn, all_records, report), where
 # all_records holds every fetched table. A step writes through conn and adds
@@ -39,6 +40,7 @@ STEPS: dict[str, Step] = {
     "stores": stores.step,
     "レーベル": labels.step,
     "著者": people.step,
+    "作品": works.step,
 }
 
 REVIEW_DIR = Path("data/review")
