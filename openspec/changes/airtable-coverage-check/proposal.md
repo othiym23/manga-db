@@ -58,6 +58,12 @@ is lost before Airtable stops being the source of truth.
   and category counts, discarded counts, unaccounted records, and whether the
   run was partial. The cutover run's summary is committed to the repository as
   the record of the cutover's completeness.
+- **Removed links are reported (#61).** A link removed in Airtable while both
+  records remain (a pen-name pair, a circle membership, a credit) today stays in
+  Postgres with no report: the ledger notices only a whole record that
+  disappears. Each run will report every ledger row whose record loaded but
+  which no step wanted this run. Whether the run also removes the link from
+  Postgres is a Gate 1 question (design.md).
 - **Field coverage.** Every field of every loaded table in
   `airtable_schema.json` is either read by a loader or listed as ignored, with a
   reason. A test fails when a schema re-export adds a field that is in neither.
@@ -82,8 +88,9 @@ None.
 
 ### Modified Capabilities
 
-- `ingestion/airtable-loaders`: a new requirement, "Every Airtable record is
-  accounted for". Field coverage is part of it.
+- `ingestion/airtable-loaders`: two new requirements, "Every Airtable record is
+  accounted for" (field coverage is part of it) and "A link removed in Airtable
+  is reported" (#61).
 
 ## Impact
 

@@ -111,3 +111,25 @@ a field the committed schema does not list SHALL be reported as informational.
   list
 - **THEN** the report lists the table and field as informational, and the run's
   exit status is unaffected
+
+### Requirement: A link removed in Airtable is reported
+
+When a record loads in a run, but a row the ledger holds from that record in an
+earlier run is no longer wanted by any step of the run (a pen-name link, a
+circle membership, a credit or another link removed in Airtable while both
+records remain), the run SHALL report that row with the record, the target table
+and the row's key. It SHALL NOT pass silently.
+
+#### Scenario: A removed pen-name link is reported
+
+- **WHEN** a run loads a 別名 link between two 著者 records, and the owner then
+  removes that link in Airtable while keeping both records
+- **THEN** the next run reports the 個人と個人との関連 row of that pair as
+  removed in Airtable
+
+#### Scenario: A removed circle membership is reported
+
+- **WHEN** a run loads a 著者's membership of a サークル, and the owner then
+  removes the 著者 from the circle's `著者` links
+- **THEN** the next run reports the 個人_サークル row of that membership as
+  removed in Airtable

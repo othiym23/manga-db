@@ -41,6 +41,23 @@ See proposal.md, Why.
 7. **`--only` is for development and testing only.** The cutover runbook
    requires a full run.
 
+## Question for Gate 1: removed links (#61, folded in 2026-12-12)
+
+A removed link is found the same way as a record loaded only by an earlier run:
+a ledger row whose source record loaded this run, but which no step's desired
+rows include. The question is what happens to the Postgres row:
+
+- **Remove it and report the removal (recommended).** Airtable is the source of
+  truth until cutover, and you removed the link on purpose. Leaving it makes
+  Postgres disagree with Airtable, and the same report would repeat every run. A
+  link row edited in Postgres would be kept, as KEPT_EDITED rows are now.
+- **Keep it and report it every run.** Matches how a whole record gone from
+  Airtable is handled now (GONE, "kept in Postgres"), but a link has no data of
+  its own worth keeping, and the report becomes noise you must clear by hand.
+
+Either way the report item is informational and does not fail the run: the
+change is yours, not a loss.
+
 ## To be designed after Gate 1
 
 - **Accounting categories in code.** Splitting MERGED into "folded into a twin
