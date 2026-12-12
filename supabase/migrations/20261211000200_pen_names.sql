@@ -1,5 +1,5 @@
 -- adopt-creator-authority, migration 2: pen names as linked 個人
--- (specs: catalog/creator-authority; ADR-009 §3).
+-- (specs: catalog/creator-authority; ADR-009 §4).
 
 CREATE TABLE 個人と個人との関連 (
     個人_id integer NOT NULL REFERENCES 個人 (id) ON DELETE RESTRICT,
@@ -23,16 +23,16 @@ COMMENT ON TABLE 個人と個人との関連 IS
 'A relationship between two 個人 (NCR2018 付録C.4 #C.4.1), here the link between
 one creator''s pen names, each its own 個人. The pair is unique regardless of
 direction and a 個人 cannot link to itself (creator-authority: Pen names are
-linked 個人; ADR-009 §3)';
+linked 個人; ADR-009 §4)';
 
 COMMENT ON COLUMN 個人と個人との関連.関連指示子 IS
 'Relationship designator. Only 別名 so far; a CHECK rather than a link to the
 関連指示子 vocabulary, whose roles are resource-level (creator-authority: Pen
-names are linked 個人; ADR-009 §3)';
+names are linked 個人; ADR-009 §4)';
 
 COMMENT ON INDEX 個人と個人との関連_pair_key IS
 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
-A pair is linked once; ADR-009 §3)';
+A pair is linked once; ADR-009 §4)';
 
 CREATE TRIGGER set_個人と個人との関連_modified_at BEFORE UPDATE ON 個人と個人との関連
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();
@@ -52,4 +52,4 @@ FROM 個人と個人との関連;
 
 COMMENT ON VIEW 個人_別名 IS
 'Every 個人 linked to a 個人, in both directions: lists A''s linked names
-(creator-authority: Pen names are linked 個人; ADR-009 §3)';
+(creator-authority: Pen names are linked 個人; ADR-009 §4)';

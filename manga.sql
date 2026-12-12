@@ -156,7 +156,7 @@ half-width katakana; every comma is followed by exactly one half-width space
 and 「, 」 occurs at most once; no leading or trailing white space and no control
 character. Latin letters, digits, spaces and symbols are allowed. Title
 readings keep katakana_text. (collection-model: A person''s preferred name and
-its reading; ADR-009 §1)';
+its reading; ADR-009 §2)';
 
 
 --
@@ -757,7 +757,7 @@ COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify
 
 COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Reading of the 優先名称 (NCR2018 §6.1.5), written by NDL''s rules: see the domain
 name_reading (collection-model: A person''s preferred name and its reading;
-ADR-009 §1)';
+ADR-009 §2)';
 
 
 --
@@ -772,7 +772,7 @@ COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR
 --
 
 COMMENT ON COLUMN public."個人"."典拠ID" IS 'NDL authority record ID: 8 or 9 digits, no prefix; unique when present
-(collection-model: A person''s preferred name and its reading; ADR-009 §1)';
+(collection-model: A person''s preferred name and its reading; ADR-009 §6)';
 
 
 --
@@ -782,7 +782,7 @@ COMMENT ON COLUMN public."個人"."典拠ID" IS 'NDL authority record ID: 8 or 9
 COMMENT ON CONSTRAINT "個人_comma_form_check" ON public."個人" IS 'A name in family/given form carries one 「, 」 in all of 優先名称, 優先名称の読み
 and 優先名称_ローマ字読み形, and a name without it carries none in any. A
 structural check, not a spelling check: a deliberate exception to "no CHECK on
-romaji" (collection-model: Comma form must be consistent; ADR-009 §1)';
+romaji" (collection-model: Comma form must be consistent; ADR-009 §3)';
 
 
 --
@@ -807,7 +807,7 @@ $$;
 
 COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
 name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
-display form; ADR-009 §2)';
+display form; ADR-009 §3)';
 
 
 --
@@ -3108,7 +3108,7 @@ CREATE TABLE public."個人と個人との関連" (
 COMMENT ON TABLE public."個人と個人との関連" IS 'A relationship between two 個人 (NCR2018 付録C.4 #C.4.1), here the link between
 one creator''s pen names, each its own 個人. The pair is unique regardless of
 direction and a 個人 cannot link to itself (creator-authority: Pen names are
-linked 個人; ADR-009 §3)';
+linked 個人; ADR-009 §4)';
 
 
 --
@@ -3117,7 +3117,7 @@ linked 個人; ADR-009 §3)';
 
 COMMENT ON COLUMN public."個人と個人との関連"."関連指示子" IS 'Relationship designator. Only 別名 so far; a CHECK rather than a link to the
 関連指示子 vocabulary, whose roles are resource-level (creator-authority: Pen
-names are linked 個人; ADR-009 §3)';
+names are linked 個人; ADR-009 §4)';
 
 
 --
@@ -3141,7 +3141,7 @@ UNION ALL
 --
 
 COMMENT ON VIEW public."個人_別名" IS 'Every 個人 linked to a 個人, in both directions: lists A''s linked names
-(creator-authority: Pen names are linked 個人; ADR-009 §3)';
+(creator-authority: Pen names are linked 個人; ADR-009 §4)';
 
 
 --
@@ -4899,7 +4899,7 @@ CREATE UNIQUE INDEX "個人と個人との関連_pair_key" ON public."個人と�
 --
 
 COMMENT ON INDEX public."個人と個人との関連_pair_key" IS 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
-A pair is linked once; ADR-009 §3)';
+A pair is linked once; ADR-009 §4)';
 
 
 --

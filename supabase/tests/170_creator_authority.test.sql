@@ -63,7 +63,7 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$DELETE FROM 個人 WHERE 優先名称 = '筆名甲'$$,
     '23503',
-    NULL,
+    'update or delete on table "個人" violates foreign key constraint "個人と個人との関連_個人_id_fkey" on table "個人と個人との関連"',
     'a linked 個人 cannot be deleted (RESTRICT)'
 );
 
