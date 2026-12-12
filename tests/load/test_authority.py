@@ -570,7 +570,7 @@ def test_existing_id_is_never_replaced(migrated_db):
 
 
 @pytest.mark.docker
-def test_at_most_three_requests_per_person(migrated_db):
+def test_every_isbn_is_looked_up(migrated_db):
     w = work("W1", "A")
     load(
         migrated_db,
@@ -582,8 +582,10 @@ def test_at_most_three_requests_per_person(migrated_db):
     )
     session = SruSession()  # nothing catalogued
     report = lookup(migrated_db, client(session))
-    assert len(session.calls) == 3
-    assert len(review(report)) == 1
+    assert sorted(session.isbns()) == [isbn13(n) for n in range(1, 6)]
+    (item,) = review(report)
+    assert "5 NDL record" not in item.detail  # nothing catalogued: no records
+    assert item.candidates.count("ISBN") == 5
 
 
 @pytest.mark.docker
@@ -622,7 +624,7 @@ def test_oldest_publication_first_nulls_last(migrated_db):
 
 
 @pytest.mark.docker
-def test_stops_at_first_matching_book(migrated_db):
+def test_conflict_in_a_later_book_goes_to_review(migrated_db):
     w = work("W1", "A")
     load(
         migrated_db,
@@ -632,12 +634,25 @@ def test_stops_at_first_matching_book(migrated_db):
             [volume(f"V{n}", w, n, [P_YAMADA], isbn13(n)) for n in range(1, 4)],
         ),
     )
-    first = sorted(r[0] for r in rows(migrated_db, 'SELECT isbn FROM "体現形"'))
-    session = SruSession(default=reply())
-    lookup(migrated_db, client(session))
-    assert len(session.calls) == 1
-    assert session.isbns()[0] in first
-    assert ids(migrated_db) == {"山田, J太": "00960195"}
+    for n in (1, 2, 3):
+        execute(
+            migrated_db,
+            'UPDATE "体現形" SET publication_date = %s WHERE isbn = %s',
+            (dt.date(2000 + n, 1, 1), isbn13(n)),
+        )
+    match = sru([("00960195", "山田, J太", "ヤマダ, Jタ")])
+    session = SruSession(
+        {
+            isbn13(1): match,
+            isbn13(2): match,
+            isbn13(3): sru([("00000003", "山田, J太", "ヤマダ, Jタ")]),
+        }
+    )
+    report = lookup(migrated_db, client(session))
+    assert session.isbns() == [isbn13(1), isbn13(2), isbn13(3)]
+    assert ids(migrated_db) == {"山田, J太": None}
+    (item,) = review(report)
+    assert "00960195" in item.detail and "00000003" in item.detail
 
 
 @pytest.mark.docker

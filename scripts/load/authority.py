@@ -46,7 +46,6 @@ _AUTH = re.compile(r"^http://id\.ndl\.go\.jp/auth/entity/([0-9]+)$")
 _DATE = re.compile(r", (\d{4}-(?:\d{4})?)$")
 _VALID_ID = re.compile(r"^[0-9]{8,9}$")  # 個人_典拠ID_check
 PERSON = "個人"
-MAX_REQUESTS = 3  # ISBN requests per person; cached replies are free
 
 
 @dataclass(frozen=True)
@@ -193,9 +192,6 @@ class _Lookup:
         self.client = client
         self.cache: dict[str, Any] = {}
 
-    def cached(self, isbn: str) -> bool:
-        return isbn in self.cache
-
     def get(self, isbn: str) -> list[list[Agent]] | None:
         if isbn not in self.cache:
             body = self.client.get(SRU, query(isbn))
@@ -270,27 +266,21 @@ def run(
         people = people[:limit]
     lookup = _Lookup(client)
     set_count = failed_count = 0
-    for row_id, name in people:
+    for row_id, _name in people:
         isbns = list(dict.fromkeys(r[0] for r in conn.execute(_ISBNS, (row_id,))))
         conn.commit()
         detail, failed = None, None
         books: list[list[list[Agent]]] = []
         looked: list[str] = []
-        requests = 0
-        matched = False
+        # Every book of the person: a conflicting ID in any of them must be
+        # seen (owner, 2026-12-12). Each ISBN is requested once per run.
         for number in isbns:
-            if not lookup.cached(number):
-                if matched or requests >= MAX_REQUESTS:
-                    continue  # past the first match, only free replies count
-                requests += 1
             book = lookup.get(number)
             if book is None:
                 failed = number
                 break
             looked.append(number)
             books.append(book)
-            if not matched:
-                matched = bool(_matching(name, [book]))
         if failed is not None:
             if client.gave_up:
                 print(

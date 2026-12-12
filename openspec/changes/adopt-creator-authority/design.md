@@ -389,8 +389,11 @@ sourced Japanese term exists for this display form.
   - Their ISBNs come from the 体現形 reachable through `体現形_関連` (which
     includes contributions through contents; the spec delta says so too), oldest
     `publication_date` first (nulls last, then 体現形.id).
-  - At most 3 ISBN requests per person. Replies are cached for the run, so a
-    book shared by co-creators costs one request.
+  - Every ISBN of the person is looked up, so a disagreeing ID in any book is
+    seen (owner, 2026-12-12; this replaces "at most 3 requests per person,
+    stopping at the first matching book"). Replies are cached for the run, so a
+    book shared by co-creators costs one request, and a full run costs about one
+    request per ISBN in the catalogue.
   - A person whose books have no ISBN is listed as "no ISBN to look up".
 - **Match:**
   - A creator matches when NFKC(name) with spaces and commas removed, then

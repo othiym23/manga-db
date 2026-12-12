@@ -110,7 +110,8 @@ record SHALL be skipped, with the reason in the report, when:
 follows:
 
 - It takes the ISBNs of the 体現形 the 個人 is credited on, directly, through
-  their 表現形 and 著作, or through a 著作 in their contents.
+  their 表現形 and 著作, or through a 著作 in their contents, and SHALL look up
+  every one of them, so that a disagreement in any of the 個人's books is found.
 - It reads only records catalogued by NDL itself.
 - In each record it matches a creator whose name equals the 個人's 優先名称
   after NFKC normalization, ignoring spaces, the comma, and a trailing date
@@ -123,6 +124,15 @@ follows:
 - It SHALL NOT replace an existing 典拠ID.
 - When NDL cannot be reached, the run SHALL stop early with a message, and its
   exit status SHALL be unaffected.
+
+#### Scenario: A disagreement in a later book prevents the match
+
+- **WHEN** 個人 「山田, J太」 is credited on three 体現形, the NDL records of
+  the two oldest name 「山田, J太」 with authority `00960195`, and the third
+  names
+  「山田, J太」 with authority `00000003`
+- **THEN** all three ISBNs are looked up, no 典拠ID is set, and the review list
+  shows both identifiers
 
 #### Scenario: A sure match sets the 典拠ID
 
