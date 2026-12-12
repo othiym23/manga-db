@@ -93,3 +93,7 @@ run = "uv run --locked python scripts/load load"
 [tasks."load:isbn"]
 description = "Recover ISBNs from NDL for loaded volumes (LOAD_DSN)"
 run = "uv run --locked python scripts/load isbn"
+
+[tasks."load:authority"]
+description = "Link NDL 典拠ID for loaded people (LOAD_DSN)"
+run = "uv run --locked python scripts/load authority"

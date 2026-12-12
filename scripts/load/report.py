@@ -37,6 +37,7 @@ class Kind(StrEnum):
     TWIN_DISAGREES = "twin-disagrees"
     NAME_DERIVED = "name-derived"
     KANA_CONVERTED = "kana-converted"
+    AUTHORITY_REVIEW = "authority-review"
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
