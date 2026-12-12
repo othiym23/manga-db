@@ -219,6 +219,9 @@ place of the dropped `roles` table.
 
 ## 7. Circles and pseudonyms as attributes, not entities
 
+**Superseded 2026-12-11 by ADR-009 §4–§5:** pen names are linked 個人 records
+and circles are サークル records with members.
+
 **Decision:** Circle names are stored as `text[]` on the creators table and as
 `circle_name text` on the doujinshi table. Pseudonyms are stored as `text[]` on
 the creators table and as `pseudonym text` on the `doujinshi_creator` join
@@ -300,6 +303,9 @@ gone with `series_publisher` (§15).
 ---
 
 ## 10. Katakana for name readings, conforming to bibliographic standards
+
+**Amended 2026-12-11 by ADR-009 §2–§3:** a name reading uses NDL's four
+character sets with at least one katakana letter, and the 「姓, 名」 comma form.
 
 **Decision:** The `名前カナ` field stores creator name readings in katakana, not
 hiragana.
