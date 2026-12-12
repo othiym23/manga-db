@@ -18,8 +18,22 @@ pytestmark = pytest.mark.docker
 JP_PUB = rec("PJ", 会社名="講談社", Country="日本")
 US_PUB = rec("PU", 会社名="VIZ Media", Country="USA")
 JP_LABEL = rec("LJ", **{"spine text": "アフタヌーンKC", "出版社": [JP_PUB["id"]]})
-US_LABEL = rec("LU", **{"imprint name": "Viz Signature", "出版社": [US_PUB["id"]]})
-HERO = rec("LH", **{"imprint name": "Hero Bunko", "出版社": [JP_PUB["id"]]})
+US_LABEL = rec(
+    "LU",
+    **{
+        "imprint name": "Viz Signature",
+        "spine text": "VIZ SIGNATURE",
+        "出版社": [US_PUB["id"]],
+    },
+)
+HERO = rec(
+    "LH",
+    **{
+        "imprint name": "Hero Bunko",
+        "spine text": "HERO BUNKO",
+        "出版社": [JP_PUB["id"]],
+    },
+)
 
 
 def person(suffix, name, yomi):

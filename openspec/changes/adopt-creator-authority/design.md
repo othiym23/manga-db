@@ -347,6 +347,22 @@ added fields since (CLAUDE.md goal 2).
   applies to `credited_name` in migration 4 if any 関連 ledger row holds it.
   (Claude's call.)
 
+### レーベル key (folded in 2026-12-12)
+
+- `labels.py` names and keys each シリーズ by `spine text` alone; the natural
+  key stays `(出版社_id, name)`. A record with no spine text is SKIPPED ("no
+  spine text"). On the 2026-12-12 data all 173 labels have one, and none share
+  one within a 出版社, so nothing merges.
+- Cause: the airtable-loaders plan took `imprint name`, else `spine text`,
+  against the NCR2018 change's decision ("`imprint name` is dropped;
+  `spine text` is the シリーズ name as printed"). Five label pairs that share an
+  imprint name were MERGED (#54 §4), and their volumes linked to the twin's
+  シリーズ and logos.
+- `imprint name` stays in `works.label_info` and `volumes.LabelRef`, where
+  `config.IMPRINT_EDITION` maps 文庫 imprints to their 版型; it names no row.
+- A database loaded under the old key is repaired by a rerun: the ledger relinks
+  a twin whose natural key left the shared row (ledger.apply).
+
 ## Romaji display form
 
 `romaji_display(個人) → text` is a function over the row type (ADR-006: derived

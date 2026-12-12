@@ -28,10 +28,10 @@ def test_label_row_maps_fields():
         }
     )
     assert (d.source_table, d.target_table, d.part) == ("レーベル", "シリーズ", "")
-    assert d.natural == {"出版社_id": 7, "name": "花とゆめCOMICS"}
+    assert d.natural == {"出版社_id": 7, "name": "HC"}
     assert d.values == {
         "出版社_id": 7,
-        "name": "花とゆめCOMICS",
+        "name": "HC",
         "homepage_url": "https://example.jp",
         "notes": "n",
     }
@@ -39,13 +39,43 @@ def test_label_row_maps_fields():
     assert report.items == []
 
 
-def test_name_falls_back_to_spine_text():
-    (d,), _ = plan_one(**{"spine text": "HC", "出版社": [PUB]})
-    assert d.values["name"] == "HC"
+def test_name_is_spine_text_not_imprint_name():
+    (d,), _ = plan_one(
+        **{
+            "imprint name": "Big Comics",
+            "spine text": "BIG COMICS SPECIAL",
+            "出版社": [PUB],
+        }
+    )
+    assert d.values["name"] == "BIG COMICS SPECIAL"
+
+
+def test_labels_sharing_an_imprint_name_load_separately():
+    records = [
+        rec(
+            "A",
+            **{"imprint name": "Kadokawa", "spine text": "KADOKAWA", "出版社": [PUB]},
+        ),
+        rec(
+            "B",
+            **{"imprint name": "Kadokawa", "spine text": "角川書店", "出版社": [PUB]},
+        ),
+    ]
+    report = Report()
+    desired = labels.plan(records, {PUB: 7}, report)
+    assert report.items == []
+    assert [d.natural["name"] for d in desired] == ["KADOKAWA", "角川書店"]
+
+
+def test_label_with_imprint_name_but_no_spine_text_is_skipped():
+    desired, report = plan_one(**{"imprint name": "Big Comics", "出版社": [PUB]})
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED and "no spine text" in item.detail
 
 
 def test_label_without_publisher_is_unresolved():
-    desired, report = plan_one(**{"imprint name": "x"})
+    desired, report = plan_one(**{"spine text": "x"})
     assert desired == []
     (item,) = report.items
     assert item.kind is Kind.UNRESOLVED
@@ -53,7 +83,7 @@ def test_label_without_publisher_is_unresolved():
 
 
 def test_label_with_unloaded_publisher_is_unresolved():
-    desired, report = plan_one(publishers={}, **{"imprint name": "x", "出版社": [PUB]})
+    desired, report = plan_one(publishers={}, **{"spine text": "x", "出版社": [PUB]})
     assert desired == []
     assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
 
@@ -62,7 +92,7 @@ def test_label_with_several_publishers_is_unresolved():
     other = rec("Q")["id"]
     desired, report = plan_one(
         publishers={PUB: 7, other: 8},
-        **{"imprint name": "x", "出版社": [other, PUB]},
+        **{"spine text": "x", "出版社": [other, PUB]},
     )
     assert desired == []
     (item,) = report.items
@@ -79,8 +109,8 @@ def test_label_without_name_is_skipped():
 
 def test_same_publisher_and_name_are_merged():
     records = [
-        rec("A", **{"imprint name": "X", "出版社": [PUB], "Notes": "first"}),
-        rec("B", **{"imprint name": "X", "出版社": [PUB], "Notes": "second"}),
+        rec("A", **{"spine text": "X", "出版社": [PUB], "Notes": "first"}),
+        rec("B", **{"spine text": "X", "出版社": [PUB], "Notes": "second"}),
     ]
     report = Report()
     desired = labels.plan(records, {PUB: 7}, report)
@@ -100,7 +130,7 @@ def run(dsn, all_records):
 @pytest.mark.docker
 def test_load_writes_series_and_resolves_publisher(migrated_db):
     pub = rec("P", **{"会社名": "白泉社"})
-    lab = rec("1", **{"imprint name": "花とゆめCOMICS", "出版社": [pub["id"]]})
+    lab = rec("1", **{"spine text": "花とゆめCOMICS", "出版社": [pub["id"]]})
     import publishers
 
     with psycopg.connect(migrated_db) as conn:
@@ -121,7 +151,7 @@ def test_label_of_skipped_publisher_is_unresolved(migrated_db):
     import publishers
 
     pub = rec("P", **{"会社名": "白泉社"})
-    lab = rec("1", **{"imprint name": "X", "出版社": [pub["id"]]})
+    lab = rec("1", **{"spine text": "X", "出版社": [pub["id"]]})
     with psycopg.connect(migrated_db) as conn:
         publishers.step(conn, {"出版社": [pub]}, Report())
         conn.commit()
@@ -137,7 +167,7 @@ def test_label_of_publisher_deleted_in_postgres_is_unresolved(migrated_db):
     import publishers
 
     pub = rec("P", **{"会社名": "白泉社"})
-    lab = rec("1", **{"imprint name": "X", "出版社": [pub["id"]]})
+    lab = rec("1", **{"spine text": "X", "出版社": [pub["id"]]})
     with psycopg.connect(migrated_db) as conn:
         publishers.step(conn, {"出版社": [pub]}, Report())
         conn.commit()
@@ -162,3 +192,44 @@ def test_step_is_registered():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.STEPS["レーベル"] is labels.step
+
+
+@pytest.mark.docker
+def test_twins_split_by_spine_text_on_rerun(migrated_db):
+    # A database loaded under the old key holds one シリーズ for two labels
+    # that shared an imprint name; keyed on spine text, the rerun gives each
+    # its own row and reports nothing.
+    import publishers
+
+    pub = rec("P", **{"会社名": "小学館"})
+    a = rec(
+        "A",
+        **{
+            "imprint name": "Big Comics",
+            "spine text": "BIG COMICS",
+            "出版社": [pub["id"]],
+        },
+    )
+    b = rec(
+        "B",
+        **{
+            "imprint name": "Big Comics",
+            "spine text": "BIG COMICS",
+            "出版社": [pub["id"]],
+        },
+    )
+    with psycopg.connect(migrated_db) as conn:
+        publishers.step(conn, {"出版社": [pub]}, Report())
+        conn.commit()
+    first = run(migrated_db, {"出版社": [pub], "レーベル": [a, b]})
+    assert [i.kind for i in first.items] == [Kind.MERGED]
+    b["fields"]["spine text"] = "BIG COMICS SPECIAL"
+    assert run(migrated_db, {"出版社": [pub], "レーベル": [a, b]}).items == []
+    with psycopg.connect(migrated_db) as conn:
+        names = conn.execute('SELECT name FROM "シリーズ" ORDER BY name').fetchall()
+        sources = conn.execute(
+            "SELECT source_record, target_key->>'id' FROM ingest.load_source "
+            "WHERE source_table = 'レーベル' ORDER BY 1"
+        ).fetchall()
+    assert names == [("BIG COMICS",), ("BIG COMICS SPECIAL",)]
+    assert sources[0][1] != sources[1][1]

@@ -169,3 +169,25 @@ follows:
 - **WHEN** NDL names the creator 「吉田, 桃子, 1982-」 with authority
   `00000001`, and the 個人's 優先名称 is 「吉田, 桃子」
 - **THEN** the 典拠ID becomes `00000001`, and no name difference is listed
+
+### Requirement: A レーベル loads under its spine text
+
+A レーベル record SHALL load as a シリーズ named by its `spine text`, the name
+as printed. Two records SHALL load as one シリーズ only when they link the same
+出版社 and have the same spine text. A record with no spine text SHALL be
+skipped with the reason in the report. `imprint name` SHALL NOT name or identify
+a シリーズ.
+
+#### Scenario: Labels sharing an imprint name load separately
+
+- **WHEN** two レーベル records of one 出版社 share the imprint
+  name 「Kadokawa」
+  and have the spine texts 「KADOKAWA」 and 「角川書店」
+- **THEN** two シリーズ are loaded, named 「KADOKAWA」 and 「角川書店」, and
+  nothing is reported
+
+#### Scenario: A label without spine text is skipped
+
+- **WHEN** a レーベル record has an imprint name but no spine text
+- **THEN** no シリーズ is loaded for it, and it is reported as skipped for
+  having no spine text

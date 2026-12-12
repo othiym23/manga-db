@@ -63,6 +63,13 @@ it (owner, 2026-12-08).
     Every other circle loads, with or without members or 同人誌 (owner,
     2026-12-12).
   - The `doujinshi pseudonym` field is no longer read.
+- **レーベル load under their spine text** (folded in 2026-12-12). The loader
+  named each シリーズ by `imprint name`, falling back to `spine text`, and keyed
+  it on that name, so five pairs of distinct labels that share an imprint name
+  were merged (BIG COMICS and BIG COMICS SPECIAL, KADOKAWA and 角川書店, …), and
+  their volumes linked to the wrong label. The シリーズ name is the spine text,
+  as the NCR2018 change decided and the column comment says. `imprint name` is
+  still read for the 版型 of 文庫 imprints.
 - **A new ADR** supersedes ADR-001 §7 (circles and pen names as attributes) and
   amends ADR-001 §10 (katakana readings).
 
