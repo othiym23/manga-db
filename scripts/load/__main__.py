@@ -21,6 +21,7 @@ import psycopg
 import pyairtable
 import requests
 
+import circles
 import config
 import db
 import labels
@@ -47,6 +48,7 @@ STEPS: dict[str, Step] = {
     "stores": stores.step,
     "レーベル": labels.step,
     "著者": people.step,
+    "サークル": circles.step,
     "作品": works.step,
     "紙単行本": volumes.step,
     "書籍": volumes.step,

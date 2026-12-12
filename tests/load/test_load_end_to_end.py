@@ -85,6 +85,7 @@ def sample():
         "stores": [SHOP],
         "レーベル": [JP_LABEL, US_LABEL, HERO],
         "著者": [YAMADA, SATO],
+        "サークル": [],
         "作品": [hoseki, mezon, shinsou, novel],
         "紙単行本": vols,
         "書籍": books,
