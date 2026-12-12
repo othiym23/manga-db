@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(35);
+SELECT plan(62);
 
 -- Credits (spec catalog/credits): 関連 links a 個人 to one 著作, 表現形 or
 -- 体現形 under an NCR2018 関連指示子 (付録C.2) of that level.
@@ -39,6 +39,13 @@ RETURNS integer
 LANGUAGE sql
 STABLE
 AS $$ SELECT id FROM 表現形 WHERE 著作_id = work AND language = lang $$;
+
+-- The 体現形 of a 巻 with the given 版表示.
+CREATE FUNCTION pg_temp.mf(vol integer, edition text DEFAULT '通常版')
+RETURNS integer
+LANGUAGE sql
+STABLE
+AS $$ SELECT id FROM 体現形 WHERE 巻_id = vol AND 版表示 = edition $$;
 
 -- Shared fixtures
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (400, '一迅社', 'Ichijinsha');
@@ -131,12 +138,7 @@ SELECT throws_ok(
     NULL,
     'A credit with two targets is rejected'
 );
-SELECT throws_ok(
-    $$ INSERT INTO 関連 (個人_id, 関連指示子, 著作_id, credited_name) VALUES (401, '著者', 4001, ' ') $$,
-    '23514',
-    NULL,
-    'A blank credited name is rejected'
-);
+SELECT hasnt_column('関連', 'credited_name', 'Printed names left 関連 for 体現形_著者名');
 
 --
 -- Requirement: Credits attach to the level the role belongs to
@@ -234,12 +236,6 @@ SELECT throws_ok(
     NULL,
     'Duplicate credit rejected: same 個人, 体現形 and role'
 );
-SELECT throws_ok(
-    $$ INSERT INTO 関連 (個人_id, 関連指示子, 著作_id, credited_name) VALUES (401, '著者', 4001, '別名') $$,
-    '23505',
-    NULL,
-    'Duplicate credit rejected: even under another credited name'
-);
 
 --
 -- Requirement: Roles are sourced and mappable
@@ -260,23 +256,246 @@ SELECT throws_ok(
 -- Requirement: Name as credited
 --
 
-INSERT INTO 関連 (個人_id, 関連指示子, 著作_id, credited_name) VALUES
-(450, '美術制作者', 4400, '百合ペン子'),
-(450, '美術制作者', 4401, NULL);
+-- Printed names live in 体現形_著者名, one per 体現形 and 個人 whatever the
+-- roles, and must belong to a credited 個人. The credit check is a deferred
+-- constraint trigger: a write is checked at COMMIT, so the tests fire the
+-- pending checks with SET CONSTRAINTS ALL IMMEDIATE.
 
-SELECT set_eq(
-    $$
-        SELECT a.著作_id, coalesce(a.credited_name, p.優先名称)
-        FROM 関連 AS a INNER JOIN 個人 AS p ON a.個人_id = p.id
-        WHERE a.個人_id = 450
-    $$,
-    $$ VALUES (4400, '百合ペン子'), (4401, '本名作家') $$,
-    'Pen name in an anthology: the pen name is returned with that credit only'
+-- The 体現形 of a 巻 by its 著作, language, edition type and 巻次 (通常版).
+CREATE FUNCTION pg_temp.m(work integer, lang language, ed edition_type, num text, edition text DEFAULT '通常版')
+RETURNS integer
+LANGUAGE sql
+AS $$ SELECT pg_temp.mf(pg_temp.vol(work, lang, ed, num), edition) $$;
+
+-- The credit check's message for a 個人 on a 体現形.
+CREATE FUNCTION pg_temp.uncredited(person integer, manifestation integer)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT format(
+        'printed name: 個人 %s is not credited on 体現形 %s, its 表現形, its 著作 or its contents',
+        person, manifestation
+    )
+$$;
+
+INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES
+(450, '美術制作者', 4400),
+(450, '美術制作者', 4401);
+SELECT pg_temp.vol(4401, 'ja', '単行本', '1');
+
+SELECT has_table('体現形_著者名', '体現形_著者名 exists');
+SELECT col_is_pk('体現形_著者名', ARRAY['体現形_id', '個人_id'], 'One printed name per 体現形 and 個人');
+SELECT col_type_is('体現形_著者名', '読み', 'katakana_text', 'The printed reading is katakana_text');
+SELECT col_not_null('体現形_著者名', '読み', 'Every printed name has its reading');
+SELECT hasnt_column('巻_関連', 'credited_name', '巻_関連 no longer reports a printed name');
+SELECT hasnt_column('関連_不明', 'credited_name', '関連_不明 no longer reports a printed name');
+SELECT has_function(
+    'is_credited_on_manifestation', ARRAY['integer', 'integer'], 'is_credited_on_manifestation(個人_id, 体現形_id) exists'
+);
+
+-- Scenario: Pen name in an anthology
+SELECT lives_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 450, '百合ペン子', 'ユリペンコ') $$,
+        pg_temp.m(4200, 'ja', 'アンソロジー', '1')
+    ),
+    'Pen name in an anthology: a printed name is recorded for the contributor'
+);
+SELECT lives_ok(
+    'SET CONSTRAINTS ALL IMMEDIATE',
+    'Pen name in an anthology: a credit on the contribution 著作 satisfies the credit check'
 );
 SELECT set_eq(
-    $$ SELECT 著作_id, credited_name FROM 巻_関連 WHERE 個人_id = 450 $$,
-    $$ VALUES (4400, '百合ペン子') $$,
-    'Pen name in an anthology: the 巻''s derived credit carries the pen name'
+    $$ SELECT 体現形_id, 著作_id, came_from, 著者名, 読み FROM 体現形_関連 WHERE 個人_id = 450 $$,
+    format(
+        $$ VALUES (%s, 4400, '内容細目', '百合ペン子', 'ユリペンコ'), (%s, 4401, '著作', '本名作家', 'ホンミョウサッカ') $$,
+        pg_temp.m(4200, 'ja', 'アンソロジー', '1'),
+        pg_temp.m(4401, 'ja', '単行本', '1')
+    ),
+    'Pen name in an anthology: the printed name is returned for that 体現形, and the 個人''s other 体現形 shows the 優先名称'
+);
+
+-- Scenario: One printed name for several roles (401 is 著者 and 美術制作者 on 4001)
+SELECT lives_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 401, '作家壱', 'サッカイチ') $$,
+        pg_temp.m(4001, 'ja', '単行本', '1')
+    ),
+    'One printed name for several roles: one row is recorded'
+);
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 401, '作家弐', 'サッカニ') $$,
+        pg_temp.m(4001, 'ja', '単行本', '1')
+    ),
+    '23505',
+    'duplicate key value violates unique constraint "体現形_著者名_pkey"',
+    'One printed name for several roles: a second printed name for the same 体現形 and 個人 is rejected'
+);
+SELECT set_eq(
+    format(
+        $$ SELECT 関連指示子, 著者名, 読み FROM 体現形_関連 WHERE 体現形_id = %s AND 個人_id = 401 $$,
+        pg_temp.m(4001, 'ja', '単行本', '1')
+    ),
+    $$ VALUES ('著者', '作家壱', 'サッカイチ'), ('美術制作者', '作家壱', 'サッカイチ') $$,
+    'One printed name for several roles: both credits report it'
+);
+
+-- Scenario: Printed name needs a credit (402 has no credit on 4001)
+SET CONSTRAINTS ALL DEFERRED;
+SELECT lives_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 402, '別名', 'ベツメイ') $$,
+        pg_temp.m(4001, 'ja', '単行本', '1')
+    ),
+    'Printed name needs a credit: the check is deferred, so the statement itself succeeds'
+);
+SELECT throws_ok(
+    'SET CONSTRAINTS ALL IMMEDIATE',
+    '23514',
+    pg_temp.uncredited(402, pg_temp.m(4001, 'ja', '単行本', '1')),
+    'Printed name needs a credit: a printed name for an uncredited 個人 fails at COMMIT'
+);
+DELETE FROM 体現形_著者名 WHERE 個人_id = 402;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 402, '別名', 'ベツメイ') $$,
+        pg_temp.m(4001, 'ja', '単行本', '1')
+    ),
+    '23514',
+    pg_temp.uncredited(402, pg_temp.m(4001, 'ja', '単行本', '1')),
+    'Printed name needs a credit: rejected (checked at once under SET CONSTRAINTS IMMEDIATE)'
+);
+
+-- Scenario: Printed reading is katakana only (401 is 訳者 of 4002's English 表現形)
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 401, 'U35', 'ユー 35') $$,
+        pg_temp.m(4002, 'en', '単行本', '1')
+    ),
+    '23514',
+    'value for domain katakana_text violates check constraint "katakana_text_check"',
+    'Printed reading is katakana only: ユー 35 is rejected'
+);
+SELECT lives_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 401, 'U35', 'ウミコ') $$,
+        pg_temp.m(4002, 'en', '単行本', '1')
+    ),
+    'Printed reading is katakana only: ウミコ is accepted (credited on the 表現形)'
+);
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 450, ' ', 'ユリペンコ') $$,
+        pg_temp.m(4401, 'ja', '単行本', '1')
+    ),
+    '23514',
+    'new row for relation "体現形_著者名" violates check constraint "体現形_著者名_著者名_check"',
+    'A blank printed name is rejected'
+);
+
+-- Scenario: A special edition's credit stays on its own 体現形
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES
+(470, '特装作家', 'トクソウサッカ', 'Tokusou Sakka', '特装作家');
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (4600, '特装版あり', '特装版あり');
+INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示)
+VALUES (pg_temp.vol(4600, 'ja', '単行本', '1'), '冊子', 400, '特装版');
+INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (470, '著者', 4600);
+INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id) VALUES (402, '装丁者', pg_temp.m(4600, 'ja', '単行本', '1', '特装版'));
+
+SELECT set_eq(
+    format(
+        $$ SELECT 体現形_id, 個人_id, 関連指示子, came_from FROM 体現形_関連 WHERE 巻_id = %s $$,
+        pg_temp.vol(4600, 'ja', '単行本', '1')
+    ),
+    format(
+        $$ VALUES (%1$s, 470, '著者', '著作'), (%2$s, 470, '著者', '著作'), (%2$s, 402, '装丁者', '体現形') $$,
+        pg_temp.m(4600, 'ja', '単行本', '1'),
+        pg_temp.m(4600, 'ja', '単行本', '1', '特装版')
+    ),
+    'A special edition''s credit stays on its own 体現形: the 特装版 lists the 装丁者 and the 通常版 does not'
+);
+SELECT ok(
+    is_credited_on_manifestation(402, pg_temp.m(4600, 'ja', '単行本', '1', '特装版')),
+    'A special edition''s credit stays on its own 体現形: the 装丁者 is credited on the 特装版'
+);
+SELECT ok(
+    NOT is_credited_on_manifestation(402, pg_temp.m(4600, 'ja', '単行本', '1')),
+    'A special edition''s credit stays on its own 体現形: the 装丁者 is not credited on the 通常版'
+);
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO 体現形_著者名 (体現形_id, 個人_id, 著者名, 読み) VALUES (%s, 402, '別名', 'ベツメイ') $$,
+        pg_temp.m(4600, 'ja', '単行本', '1')
+    ),
+    '23514',
+    pg_temp.uncredited(402, pg_temp.m(4600, 'ja', '単行本', '1')),
+    'A special edition''s credit stays on its own 体現形: no printed name for the 装丁者 on the 通常版'
+);
+
+-- Credits changing under a printed name (450's printed name on the 4200
+-- anthology rests on the 4400 contribution; 401's on 4001 on its 著作).
+SET CONSTRAINTS ALL DEFERRED;
+DELETE FROM 関連 WHERE 個人_id = 450 AND 著作_id = 4400;
+INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (450, '美術制作者', 4400);
+SELECT lives_ok(
+    'SET CONSTRAINTS ALL IMMEDIATE',
+    'Name as credited: deleting and re-inserting a credit in one transaction keeps its printed name valid'
+);
+
+SET CONSTRAINTS ALL DEFERRED;
+DELETE FROM 関連 WHERE 個人_id = 450 AND 著作_id = 4400;
+SELECT throws_ok(
+    'SET CONSTRAINTS ALL IMMEDIATE',
+    '23514',
+    pg_temp.uncredited(450, pg_temp.m(4200, 'ja', 'アンソロジー', '1')),
+    'Name as credited: deleting the last credit orphans the printed name and fails'
+);
+INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (450, '美術制作者', 4400);
+SET CONSTRAINTS ALL IMMEDIATE;
+
+SELECT throws_ok(
+    $$ UPDATE 関連 SET 個人_id = 440 WHERE 個人_id = 450 AND 著作_id = 4400 $$,
+    '23514',
+    pg_temp.uncredited(450, pg_temp.m(4200, 'ja', 'アンソロジー', '1')),
+    'Name as credited: moving the last credit to another 個人 fails'
+);
+SELECT throws_ok(
+    format(
+        $$ DELETE FROM 内容細目 WHERE 巻_id = %s AND 著作_id = 4400 $$,
+        pg_temp.vol(4200, 'ja', 'アンソロジー', '1')
+    ),
+    '23514',
+    pg_temp.uncredited(450, pg_temp.m(4200, 'ja', 'アンソロジー', '1')),
+    'Name as credited: removing the contents entry the credit came through fails'
+);
+SELECT throws_ok(
+    format(
+        $$ UPDATE 体現形 SET 巻_id = %s, 版表示 = '移動' WHERE id = %s $$,
+        pg_temp.vol(4002, 'ja', '単行本', '1'),
+        pg_temp.m(4200, 'ja', 'アンソロジー', '1')
+    ),
+    '23514',
+    pg_temp.uncredited(450, pg_temp.m(4200, 'ja', 'アンソロジー', '1')),
+    'Name as credited: moving the 体現形 to a 巻 without the credit fails'
+);
+SELECT throws_ok(
+    format(
+        $$ UPDATE 巻 SET 表現形_id = %s, 巻次 = '2' WHERE id = %s $$,
+        pg_temp.expr(4002, 'ja'),
+        pg_temp.vol(4001, 'ja', '単行本', '1')
+    ),
+    '23514',
+    pg_temp.uncredited(401, pg_temp.m(4001, 'ja', '単行本', '1')),
+    'Name as credited: moving the 巻 to a 表現形 without the credit fails'
+);
+SELECT throws_ok(
+    format($$ UPDATE 表現形 SET 著作_id = 4500 WHERE id = %s $$, pg_temp.expr(4001, 'ja')),
+    '23514',
+    pg_temp.uncredited(401, pg_temp.m(4001, 'ja', '単行本', '1')),
+    'Name as credited: moving the 表現形 to a 著作 without the credit fails'
 );
 
 --
