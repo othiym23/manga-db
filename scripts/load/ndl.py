@@ -193,7 +193,8 @@ class Client:
     def gave_up(self) -> bool:
         return self.failures >= self.give_up_after
 
-    def _get(self, params: dict[str, Any]) -> bytes | None:
+    def get(self, endpoint: str, params: dict[str, Any]) -> bytes | None:
+        """One paced GET with back-off; the body of a 200 reply, else None."""
         for delay in (*self.backoff, None):
             if self._last is not None:
                 wait = self.min_interval - (self._clock() - self._last)
@@ -201,7 +202,7 @@ class Client:
                     self._sleep(wait)
             try:
                 reply = self.session.get(
-                    ENDPOINT,
+                    endpoint,
                     params=params,
                     headers={"User-Agent": USER_AGENT},
                     timeout=30,
@@ -219,8 +220,9 @@ class Client:
         found: list[Candidate] = []
         index = 1
         while True:
-            body = self._get(
-                {"title": title, "publisher": publisher, "cnt": PAGE, "idx": index}
+            body = self.get(
+                ENDPOINT,
+                {"title": title, "publisher": publisher, "cnt": PAGE, "idx": index},
             )
             if body is None:
                 self.failures += 1

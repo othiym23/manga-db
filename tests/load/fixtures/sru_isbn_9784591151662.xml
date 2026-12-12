@@ -1,0 +1,919 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+  <version>1.2</version>
+  <numberOfRecords>1</numberOfRecords>
+  <extraResponseData>
+    <facets>
+      <lst name="REPOSITORY_NO">
+        <int name="R100000002">1</int>
+      </lst>
+      <lst name="NDC">
+        <int name="9">1</int>
+      </lst>
+      <lst name="ISSUED_DATE">
+        <int name="2016">1</int>
+      </lst>
+      <lst name="LIBRARY">
+        <int name="さいたま市立中央図書館">1</int>
+        <int name="サピエ図書館">1</int>
+        <int name="佐賀県立図書館">1</int>
+        <int name="北海道立図書館">1</int>
+        <int name="千葉市中央図書館">1</int>
+        <int name="名古屋市図書館">1</int>
+        <int name="国立国会図書館">1</int>
+        <int name="堺市立中央図書館">1</int>
+        <int name="大分県立図書館">1</int>
+        <int name="大阪市立図書館">1</int>
+        <int name="大阪府立中央図書館">1</int>
+        <int name="大阪府立中央図書館国際児童文学館">1</int>
+        <int name="宮崎県立図書館">1</int>
+        <int name="山口県立山口図書館">1</int>
+        <int name="山梨県立図書館">1</int>
+        <int name="岡山県立図書館">1</int>
+        <int name="岩手県立図書館">1</int>
+        <int name="川崎市立図書館">1</int>
+        <int name="広島市立中央図書館">1</int>
+        <int name="徳島県立図書館">1</int>
+        <int name="愛媛県立図書館">1</int>
+        <int name="札幌市中央図書館">1</int>
+        <int name="東京都立多摩図書館">1</int>
+        <int name="滋賀県立図書館">1</int>
+        <int name="福井県立図書館">1</int>
+        <int name="茨城県立図書館">1</int>
+        <int name="長崎県立長崎図書館">1</int>
+        <int name="静岡市立中央図書館">1</int>
+        <int name="静岡県立中央図書館">1</int>
+      </lst>
+    </facets>
+  </extraResponseData>
+  <records>
+    <record>
+      <recordSchema>info:srw/schema/1/dc-v1.1</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:foaf="http://xmlns.com/foaf/0.1/" xmlns:owl="http://www.w3.org/2002/07/owl#">
+          <dcndl:BibAdminResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979">
+            <dcndl:catalogingStatus>C7</dcndl:catalogingStatus>
+            <dcndl:catalogingRule>ncr/1987</dcndl:catalogingRule>
+            <dcterms:description>type : book</dcterms:description>
+            <dcndl:bibRecordCategory>R100000002</dcndl:bibRecordCategory>
+            <dcndl:bibRecordSubCategory>114</dcndl:bibRecordSubCategory>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979#material"/>
+          </dcndl:BibAdminResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979#material">
+            <rdfs:seeAlso rdf:resource="http://id.ndl.go.jp/jpno/22797776"/>
+            <rdfs:seeAlso rdf:resource="http://id.ndl.go.jp/bib/027622979"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/JPNO">22797776</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLBibID">027622979</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/TOHANMARCNO">33510056</dcterms:identifier>
+            <rdfs:seeAlso rdf:resource="http://iss.ndl.go.jp/isbn/9784591151662"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/ISBN">978-4-591-15166-2</dcterms:identifier>
+            <dcterms:title>IQ探偵ムー赤涙島の秘密</dcterms:title>
+            <dc:title>
+              <rdf:Description>
+                <rdf:value>IQ探偵ムー赤涙島の秘密</rdf:value>
+                <dcndl:transcription>アイキュー タンテイ ムー アカナミダトウ ノ ヒミツ</dcndl:transcription>
+              </rdf:Description>
+            </dc:title>
+            <dcndl:seriesTitle>
+              <rdf:Description>
+                <rdf:value>ポプラカラフル文庫 ; ふ02-38</rdf:value>
+                <dcndl:transcription>ポプラ カラフル ブンコ ; フ-2-38</dcndl:transcription>
+              </rdf:Description>
+            </dcndl:seriesTitle>
+            <dcterms:creator>
+              <foaf:Agent rdf:about="http://id.ndl.go.jp/auth/entity/00190555">
+                <foaf:name>深沢, 美潮</foaf:name>
+                <dcndl:transcription>フカザワ, ミシオ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dcterms:creator>
+              <foaf:Agent rdf:about="http://id.ndl.go.jp/auth/entity/00960195">
+                <foaf:name>山田, J太</foaf:name>
+                <dcndl:transcription>ヤマダ, Jタ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dc:creator>深沢美潮 作</dc:creator>
+            <dc:creator>山田J太 画</dc:creator>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>ポプラ社</foaf:name>
+                <dcndl:transcription>ポプラシャ</dcndl:transcription>
+                <dcndl:location>東京</dcndl:location>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcndl:publicationPlace rdf:datatype="http://purl.org/dc/terms/ISO3166">JP</dcndl:publicationPlace>
+            <dcterms:date>2016.10</dcterms:date>
+            <dcterms:issued rdf:datatype="http://purl.org/dc/terms/W3CDTF">2016</dcterms:issued>
+            <dcterms:subject rdf:resource="http://id.ndl.go.jp/class/ndlc/Y7"/>
+            <dcterms:subject rdf:resource="http://id.ndl.go.jp/class/ndc9/913.6"/>
+            <dcterms:language rdf:datatype="http://purl.org/dc/terms/ISO639-2">jpn</dcterms:language>
+            <dcndl:price>760円</dcndl:price>
+            <dcterms:extent>190p ; 18cm</dcterms:extent>
+            <dcndl:genre>
+              <rdf:Description rdf:about="http://id.ndl.go.jp/auth/ndlgft/001347327">
+                <rdf:value>児童図書</rdf:value>
+                <dcndl:transcription>ジドウ トショ</dcndl:transcription>
+              </rdf:Description>
+            </dcndl:genre>
+            <dcndl:materialType rdf:resource="http://ndl.go.jp/ndltype/Book" rdfs:label="図書"/>
+            <dcterms:audience>児童</dcterms:audience>
+            <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979"/>
+          </dcndl:BibResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979#material">
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I01111100000735813#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I03112271659#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I08111003000179142#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I11212623423#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I12211000801490223#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I13131152893072#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I14222835165#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I18111110211134#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I19111009951552782#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22111006000146637#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I23211001610060115#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I25114450676#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I2711B13356519#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I27221007000672193#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I33111009812058043#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I34211110100985#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I35111001416493#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I36111104064165#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I38111120012223#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I41111101967791#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I42111000002506173#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I44111102631552#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000001-I45111102085422#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000038-I4027821#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000128-IB13356519#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I59115166800806114008#item"/>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784591151662#item"/>
+          </dcndl:BibResource>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I01111100000735813#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>北海道立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0111</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.pref.hokkaido.jp/wo/opc_srh/"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1100000735813</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1112159031</dcterms:identifier>
+            <dcndl:callNumber>Ｊ９１３／Ｆ</dcndl:callNumber>
+            <dcndl:availability>貸出可</dcndl:availability>
+            <dcterms:description>子どもの本コーナー（文庫）</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>札幌市中央図書館</foaf:name>
+                <dcndl:transcription>さっぽろしちゅうおうとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0121</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001094936"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1008001094936</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">2013036450</dcterms:identifier>
+            <dcndl:callNumber>J913/ﾌ/21</dcndl:callNumber>
+            <dcndl:availability>一般貸出</dcndl:availability>
+            <dcterms:description>配架場所 : 図書室</dcterms:description>
+            <dcterms:description>資料種別 : 児童書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>札幌市中央図書館</foaf:name>
+                <dcndl:transcription>さっぽろしちゅうおうとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0121</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001094936"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1008001094936</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">5012917232</dcterms:identifier>
+            <dcndl:callNumber>J913/ﾌ/</dcndl:callNumber>
+            <dcndl:availability>一般貸出</dcndl:availability>
+            <dcterms:description>配架場所 : 少年文庫</dcterms:description>
+            <dcterms:description>資料種別 : 児童書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I01211008001094936#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>札幌市中央図書館</foaf:name>
+                <dcndl:transcription>さっぽろしちゅうおうとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0121</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.sapporo.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1008001094936"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1008001094936</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">4413098882</dcterms:identifier>
+            <dcndl:callNumber>J913/ﾌ/</dcndl:callNumber>
+            <dcndl:availability>一般貸出</dcndl:availability>
+            <dcterms:description>配架場所 : 図書室</dcterms:description>
+            <dcterms:description>資料種別 : 児童書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I03112271659#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>岩手県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0311</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.pref.iwate.jp/opac/advanced-search"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">2271659</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1200737664</dcterms:identifier>
+            <dcndl:callNumber>Ｊ９１３／フカ／</dcndl:callNumber>
+            <dcndl:availability>持出可能</dcndl:availability>
+            <dcterms:description>配置場所 : 児童室</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I08111003000179142#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>茨城県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0811</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.lib.pref.ibaraki.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1003000179142"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1003000179142</dcterms:identifier>
+            <dcndl:callNumber>913/ﾌｶ/</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I11212623423#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>さいたま市立中央図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1121</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.lib.city.saitama.jp/bookdetail?num=2623423&amp;ctg=1"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">2623423</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">01290088267</dcterms:identifier>
+            <dcndl:callNumber>K 9 ﾌｶ</dcndl:callNumber>
+            <dcterms:description>配置場所 : 児童文庫</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I12211000801490223#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>千葉市中央図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.chiba.jp/licsxp-opac/WOpacTifSchCmpdDispAction.do"/>
+            <dcndl:availability>帯出可</dcndl:availability>
+            <dcterms:description>開架</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I13131152893072#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>東京都立多摩図書館</foaf:name>
+                <dcndl:transcription>とうきょうとりつたまとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1313</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://catalog.library.metro.tokyo.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1152893072"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1152893072</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">7108197070</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/JPNO">22797776</dcterms:identifier>
+            <dcndl:callNumber>913-フ2111-627</dcndl:callNumber>
+            <dcterms:description>104</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I14222835165#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>川崎市立図書館</foaf:name>
+                <dcndl:transcription>カワサキシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1422</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.kawasaki.jp/bookdetail?num=2835165&amp;ctg=1"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">2835165</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">430015580268</dcterms:identifier>
+            <dcndl:callNumber>913 ｱｲ</dcndl:callNumber>
+            <dcterms:description>配置場所 : 新書本</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I18111110211134#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>福井県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1811</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library-archives.pref.fukui.lg.jp/wo/opc_srh/srh_detail/1110211134/"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1110211134</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1021074446</dcterms:identifier>
+            <dcndl:callNumber>913/ﾌｶ</dcndl:callNumber>
+            <dcndl:availability>貸出用</dcndl:availability>
+            <dcterms:description>配置場所 : 子ども室38</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I19111009951552782#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>山梨県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">1911</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.lib.pref.yamanashi.jp/licsxp-opac/WOpacMnuTopInitAction.do"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1009951552782</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">0106681133</dcterms:identifier>
+            <dcndl:callNumber>９１３／フカ／</dcndl:callNumber>
+            <dcndl:availability>貸可複可閲可</dcndl:availability>
+            <dcterms:description>書庫６</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22111006000146637#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡県立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカケンリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2211</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.tosyokan.pref.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1006000146637"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1006000146637</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">0022968960</dcterms:identifier>
+            <dcndl:callNumber>908/ｶﾗﾌ/16.10</dcndl:callNumber>
+            <dcndl:availability>貸出禁止資料</dcndl:availability>
+            <dcterms:description>配架場所 : 書庫９</dcterms:description>
+            <dcterms:description>資料種別 : 児童一般</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">124229433</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 中／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">124229981</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 移／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">185670237</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 麻／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">188589732</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 美／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">171557221</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 西／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">142943614</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 南／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">181727498</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 長／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">114913595</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 清児／児童</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I22211001103366528#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>静岡市立中央図書館</foaf:name>
+                <dcndl:transcription>シズオカシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2221</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.toshokan.city.shizuoka.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001103366528"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001103366528</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">163179107</dcterms:identifier>
+            <dcndl:callNumber>H913/ﾌｶｻﾜ/青</dcndl:callNumber>
+            <dcterms:description>配架場所 : 興／貸文</dcterms:description>
+            <dcterms:description>資料種別 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I23211001610060115#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>名古屋市図書館</foaf:name>
+                <dcndl:transcription>ナゴヤシトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2321</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.city.nagoya.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1001610060115"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001610060115</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">0236999884</dcterms:identifier>
+            <dcndl:callNumber>CS9136//</dcndl:callNumber>
+            <dcndl:availability>帯出可</dcndl:availability>
+            <dcterms:description>配架場所 : 児童開架</dcterms:description>
+            <dcterms:description>資料種別 : 児童和書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I25114450676#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>滋賀県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2511</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.shiga-pref-library.jp/wo/opc_srh/srh_detail/4450676/"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">4450676</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">143294007</dcterms:identifier>
+            <dcndl:callNumber>J-93-ﾌ</dcndl:callNumber>
+            <dcndl:availability>貸出可能資料</dcndl:availability>
+            <dcterms:description>配置場所 : 児童室</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I2711B13356519#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪府立中央図書館</foaf:name>
+                <dcndl:transcription>オオサカフリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2711</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bib/?B13356519"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">B13356519</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1123779439</dcterms:identifier>
+            <dcndl:callNumber>J 913/15343N/フ</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">3011453549</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">6211491862</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">6011336416</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">5811369510</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">6611206464</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">7111134917</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">7211353128</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">5311149784</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">5111128434</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1024582940</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : こども</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">5511463480</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27211000014184224#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪市立図書館</foaf:name>
+                <dcndl:transcription>オオサカシリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2721</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.oml.city.osaka.lg.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000014184224"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000014184224</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">6711330263</dcterms:identifier>
+            <dcndl:callNumber>Fフカサ//</dcndl:callNumber>
+            <dcndl:availability>帯出可能</dcndl:availability>
+            <dcterms:description>配架場所 : 地域一般</dcterms:description>
+            <dcterms:description>資料種別 : 図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I27221007000672193#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>堺市立中央図書館</foaf:name>
+                <dcndl:transcription>サカイシリツチュウオウトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2722</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.lib-sakai.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1007000672193"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1007000672193</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">121471536</dcterms:identifier>
+            <dcndl:callNumber>913/ﾌｶｻ/9</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I33111009812058043#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>岡山県立図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">3311</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://opac.libnet.pref.okayama.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1009812058043"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1009812058043</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">0013595111</dcterms:identifier>
+            <dcndl:callNumber>C913/ﾌｶ/</dcndl:callNumber>
+            <dcndl:availability>貸出可</dcndl:availability>
+            <dcterms:description>配架場所 : 書庫</dcterms:description>
+            <dcterms:description>資料種別 : 図書児童</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I34211110100985#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>広島市立中央図書館</foaf:name>
+                <dcndl:transcription>ちゅうおうとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">3421</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="http://www.library.city.hiroshima.jp/winj/opac/switch-detail-iccap.do?bibid=1110100985"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1110100985</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">280097063Z</dcterms:identifier>
+            <dcndl:callNumber>913-ふ</dcndl:callNumber>
+            <dcndl:availability>持出可能</dcndl:availability>
+            <dcterms:description>所蔵場所 : 自由閲覧室</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I35111001416493#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>山口県立山口図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">3511</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://library.pref.yamaguchi.lg.jp//wo/opc_srh/srh_detail/1001416493/"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1001416493</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">007777030</dcterms:identifier>
+            <dcndl:callNumber>J/ﾌｶ</dcndl:callNumber>
+            <dcndl:availability>貸出・閲覧可</dcndl:availability>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I36111104064165#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>徳島県立図書館</foaf:name>
+                <dcndl:transcription>とくしまけんりつとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">3611</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://alislibopac.bunmori.tokushima.jp/winj/opac/switch-detail-iccap.do?bibid=1104064165"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1104064165</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">00111580071</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/JPNO">22797776</dcterms:identifier>
+            <dcndl:callNumber>913-ﾌｶ</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I38111120012223#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>愛媛県立図書館</foaf:name>
+                <dcndl:transcription>えひめけんりつとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">3811</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.ehimetosyokan.jp/winj/opac/switch-detail-iccap.do?bibid=1120012223"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1120012223</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">6100750764</dcterms:identifier>
+            <dcndl:callNumber>913-フミ-2016</dcndl:callNumber>
+            <dcndl:availability>利用可</dcndl:availability>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I41111101967791#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>佐賀県立図書館</foaf:name>
+                <dcndl:transcription>サガケンリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">4111</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www2.tosyo-saga.jp/kentosyo2/opac/switch-detail-iccap.do?bibid=1101967791"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1101967791</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">120835012</dcterms:identifier>
+            <dcndl:callNumber>/913/ﾌｶ/38</dcndl:callNumber>
+            <dcndl:availability>利用可</dcndl:availability>
+            <dcterms:description>所蔵場所 : 新館書庫１層</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I42111000002506173#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>長崎県立長崎図書館</foaf:name>
+                <dcndl:transcription>ナガサキケンリツナガサキトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">4211</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://opac.miraionlibrary.jp/licsxp-opac/WOpacMsgNewListToTifTilDetailAction.do?tilcod=1000002506173"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1000002506173</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1211012071</dcterms:identifier>
+            <dcndl:callNumber>児童文庫913.6/ﾌﾐ-16/</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I44111102631552#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大分県立図書館</foaf:name>
+                <dcndl:transcription>オオイタケンリツトショカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">4411</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://library.pref.oita.jp/winj/opac/switch-detail-iccap.do?bibid=1102631552"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1102631552</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">00013549498</dcterms:identifier>
+            <dcndl:callNumber>913-ﾌｶ</dcndl:callNumber>
+            <dcndl:availability>帯出可</dcndl:availability>
+            <dcterms:description>所蔵場所 : 子ども室</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000001-I45111102085422#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>宮崎県立図書館</foaf:name>
+                <dcndl:transcription>みやざきけんりつとしょかん</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">4511</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.lib.pref.miyazaki.lg.jp/winj/opac/switch-detail-iccap.do?bibid=1102085422"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuBibID">1102085422</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/somokuSubID">1116021054</dcterms:identifier>
+            <dcndl:callNumber>913 ﾌ-0892-25</dcndl:callNumber>
+            <dcndl:availability>利用可</dcndl:availability>
+            <dcterms:description>所蔵場所 : 児童図書</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>国立国会図書館</foaf:name>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">0000</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I027622979"/>
+            <rdfs:seeAlso rdf:resource="http://id.ndl.go.jp/bib/027622979"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLBibID">027622979</dcterms:identifier>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/JPNO">22797776</dcterms:identifier>
+            <dcndl:callNumber>Y7-N16-L271</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000038-I4027821#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>サピエ図書館</foaf:name>
+                <dcndl:transcription>サピエトショカン</dcndl:transcription>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://library.sapie.or.jp/cgi-bin/CN1MN1?S00101=J00DTL04&amp;S00222=4027821"/>
+            <dcterms:description>資料形態 : 点字資料</dcterms:description>
+            <dcterms:description>資料形態 : 点字データ</dcterms:description>
+            <dcterms:description>製作者 : 埼玉県点訳研究会</dcterms:description>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000128-IB13356519#item">
+            <dcndl:holdingAgent>
+              <foaf:Agent>
+                <foaf:name>大阪府立中央図書館国際児童文学館</foaf:name>
+                <dcndl:transcription>オオサカフリツチュウオウトショカンコクサイジドウブンガクカン</dcndl:transcription>
+                <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/NDLLibCode">2713</dcterms:identifier>
+              </foaf:Agent>
+            </dcndl:holdingAgent>
+            <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B13356519"/>
+            <dcndl:callNumber>J BL/798N</dcndl:callNumber>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I59115166800806114008#item">
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/59115166800806114008"/>
+          </dcndl:Item>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784591151662#item">
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784591151662"/>
+          </dcndl:Item>
+        </rdf:RDF>
+      </recordData>
+      <recordPosition>1</recordPosition>
+    </record>
+  </records>
+</searchRetrieveResponse>
