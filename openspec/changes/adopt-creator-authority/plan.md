@@ -77,9 +77,9 @@ the owner to check at Gate 3.
    シリーズ, not `著者名の読み`. 著者名の読み has no source, and the glossary
    records that the schema writes JPRO's ヨミ as 読み. The spec's 「著者名の読み
    (its reading)」 describes the column; the delta's wording is unchanged.
-3. **個人間の関連's second column is `関連先_個人_id`** (関連先 is sourced:
-   NCR2018 §43.0.4, with the same wording in ch. 46 for persons). The view
-   `個人_別名` returns `個人_id`, `別名_個人_id`.
+3. **個人と個人との関連's second column is `関連先_個人_id`** (関連先 is
+   sourced: NCR2018 §43.0.4, with the same wording in ch. 46 for persons). The
+   view `個人_別名` returns `個人_id`, `別名_個人_id`.
 4. **The credit function is
    `is_credited_on_manifestation(個人_id integer, 体現形_id integer) → boolean`.**
    The design's `個人_credited_on_体現形` mixes English and Japanese, which the
@@ -130,7 +130,8 @@ the owner to check at Gate 3.
 
 **Interfaces:**
 
-- Produces: sourced glossary rows for 個人間の関連, 別名, 典拠ID, サークル,
+- Produces: sourced glossary rows
+  for 個人と個人との関連, 別名, 典拠ID, サークル,
   体現形 (exists), 著者名 (exists), 関連先 (exists; add ch. 46 to its source if
   the wording is there). Revised definition of 優先名称の読み.
 
@@ -145,9 +146,9 @@ the owner to check at Gate 3.
       comments can cite `ADR-009 §N`. It supersedes ADR-001 §7 and amends
       ADR-001 §10; add one pointer line at each of those sections.
 - [ ] **Step 3: Add the glossary rows** with sources from NCR2018 (ch. 46 for
-      個人間の関連 and 別名), Web NDL Authorities (典拠ID) and the cited trade
-      source for サークル. If a term has no source, do not add it: report it and
-      stop, because Tasks 3–5 use these names.
+      個人と個人との関連 and 別名), Web NDL Authorities (典拠ID) and the cited
+      trade source for サークル. If a term has no source, do not add it: report
+      it and stop, because Tasks 3–5 use these names.
 - [ ] **Step 4: Verify.** `mise run format`, `mise run check`.
 - [ ] **Step 5: Commit**
       `docs: ADR-009 creator authority records; glossary rows`.
@@ -201,7 +202,7 @@ the owner to check at Gate 3.
 - [ ] **Step 6: Commit**
       `feat(schema): NDL name readings, 典拠ID, romaji display`.
 
-### Task 3: Migration 2: 個人間の関連
+### Task 3: Migration 2: 個人と個人との関連
 
 **Files:**
 
@@ -212,7 +213,7 @@ the owner to check at Gate 3.
 **Interfaces:**
 
 - Produces: table
-  `個人間の関連 (個人_id, 関連先_個人_id, 関連指示子, notes, created_at, modified_at)`,
+  `個人と個人との関連 (個人_id, 関連先_個人_id, 関連指示子, notes, created_at, modified_at)`,
   PK (`個人_id`, `関連先_個人_id`); view
   `個人_別名 (個人_id, 別名_個人_id, 関連指示子)`.
 
@@ -221,12 +222,12 @@ the owner to check at Gate 3.
       fails with 23505; (A, A) fails with 23514; 関連指示子 `本名` fails
       with 23514.
 - [ ] **Step 2: Run** `mise run db:test`. Expected: fail (no table).
-- [ ] **Step 3: Write the migration** per design.md "2. 個人間の関連", with the
-      unique index on `(least(個人_id, 関連先_個人_id), greatest(…))`, an index
-      on `関連先_個人_id`, the audit trigger, and `個人_別名` as
+- [ ] **Step 3: Write the migration** per design.md "2. 個人と個人との関連",
+      with the unique index on `(least(個人_id, 関連先_個人_id), greatest(…))`,
+      an index on `関連先_個人_id`, the audit trigger, and `個人_別名` as
       `security_invoker` (both directions via UNION ALL).
 - [ ] **Step 4: Verify.** `mise run db:dump`, `mise run db:test`.
-- [ ] **Step 5: Commit** `feat(schema): 個人間の関連 for pen names`.
+- [ ] **Step 5: Commit** `feat(schema): 個人と個人との関連 for pen names`.
 
 ### Task 4: Migration 3: サークル and 個人_サークル
 
@@ -407,7 +408,7 @@ the owner to check at Gate 3.
       (`uv run --locked pytest -m docker tests/load`). Expected: PASS.
 - [ ] **Step 5: Commit** `feat(load): 著者 names load in NDL form`.
 
-### Task 8: Pen names load as 個人間の関連
+### Task 8: Pen names load as 個人と個人との関連
 
 **Files:**
 
@@ -432,9 +433,9 @@ the owner to check at Gate 3.
 - [ ] **Step 3: Implement** per design.md "Pen names" and "A pair entered the
       other way round": read only `別名`; read existing pairs with one query
       before planning; apply through `ledger.apply`, then `ledger.report_gone`
-      for 著者 → 個人間の関連.
+      for 著者 → 個人と個人との関連.
 - [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(load): 別名 links load as 個人間の関連`.
+- [ ] **Step 5: Commit** `feat(load): 別名 links load as 個人と個人との関連`.
 
 ### Task 9: サークル step
 

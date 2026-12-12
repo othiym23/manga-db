@@ -60,8 +60,8 @@ cannot split so that the owner adds the comma by hand. A function,
 
 ### 4. Pen names are linked records
 
-Each pen name is its own 個人. A table 個人間の関連 links two of them with the
-relationship designator 別名 (NCR2018 付録C.4 #C.4.1), one row per unordered
+Each pen name is its own 個人. A table 個人と個人との関連 links two of them with
+the relationship designator 別名 (NCR2018 付録C.4 #C.4.1), one row per unordered
 pair (a unique index on the sorted pair), and a view `個人_別名` lists a
 person's linked names in both directions. `個人.pseudonyms` is dropped.
 
@@ -101,14 +101,13 @@ access point stays ours when an ID is set.
 ## Consequences
 
 - Four migrations follow, one capability each: name readings and 個人;
-  個人間の関連; サークル and 個人_サークル; 体現形_著者名, the credit function,
-  triggers and views. They cite this ADR as `ADR-009 §N` in `COMMENT ON`.
+  個人と個人との関連; サークル and 個人_サークル; 体現形_著者名, the credit
+  function, triggers and views. They cite this ADR as `ADR-009 §N` in
+  `COMMENT ON`.
 - ADR-001 §7 is superseded and §10 amended; each carries a pointer here.
 - The Airtable restructuring (linked 別名, サークル as a link, サークル.ヨミ)
   and the readings the owner rewrites are documented in `deploy/README.md`.
 - NDL data is reported, never applied: a wrong ID is worse than none, because
   nothing later re-checks it.
-- The glossary rows for 別名, 典拠ID and サークル are `unverified` until the
-  owner reviews them. 個人間の関連 has no glossary source yet (NCR2018 writes
-  「個人と個人との関連」, §46.1 and #C.4.1), so the migration that creates the
-  table waits on the owner's ruling.
+- The glossary rows for 個人と個人との関連, 別名, 典拠ID and サークル are
+  `unverified` until the owner reviews them.

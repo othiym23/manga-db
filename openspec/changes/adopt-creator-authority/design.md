@@ -126,7 +126,7 @@ ones.
     rule "no CHECK on romaji". Say so in the CHECK's comment.
   - Drop `pseudonyms` and `circle_names`.
 
-### 2. 個人間の関連
+### 2. 個人と個人との関連
 
 - **Columns:** `個人_id`, `関連個人_id` (both NOT NULL FKs to 個人), and
   `関連指示子` (text, NOT NULL, `CHECK (関連指示子 IN ('別名'))`), plus notes
@@ -295,8 +295,8 @@ added fields since (CLAUDE.md goal 2).
     別名 on exactly one of its records: read 別名 only. Collect unordered pairs
     of record IDs where both records loaded.
   - Emit one `Desired` per pair: `source_table` 著者, `source_record` the
-    smaller record ID, target 個人間の関連, `part` the other record ID, natural
-    key the sorted pair of 個人 IDs.
+    smaller record ID, target 個人と個人との関連, `part` the other record ID,
+    natural key the sorted pair of 個人 IDs.
   - A link to a record that didn't load is reported as UNRESOLVED.
 - **New step サークル**, running after 著者:
   - Load only the サークル records linked from at least one loaded 著者.
@@ -415,8 +415,9 @@ sourced Japanese term exists for this display form.
     katakana-character rule, comma form, linked pen names, circles as records,
     and the 典拠ID-by-ISBN lookup.
   - It is cited from `COMMENT ON` for the domain, 体現形_著者名 and
-    個人間の関連.
-- **Glossary rows, with sources:** 個人間の関連, 別名, 典拠ID, サークル and
+    個人と個人との関連.
+- **Glossary rows, with sources:**
+  個人と個人との関連, 別名, 典拠ID, サークル and
   著者名の読み. Revise 優先名称の読み's definition. Do not guess a source: if
   none is found for a term, ADR-008 says that name stays English. Report it.
 - **`docs/domain/bibliographic-data.md`:** NDL's reading rules (four character

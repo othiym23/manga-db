@@ -32,7 +32,7 @@ it (owner, 2026-12-08).
   「山田, J太」 / 「ヤマダ, Jタ」. A name without that structure is one unit, as
   イチロー is. This resolves #29.
 - **Pen names are separate 個人, linked to each other** (NDL 個人典拠 §5-1).
-  - A new 個人間の関連 table links two 個人 as 別名, once per pair.
+  - A new 個人と個人との関連 table links two 個人 as 別名, once per pair.
   - **BREAKING:** `個人.pseudonyms` is dropped.
 - **Circles become records.**
   - A new サークル table has a name, a reading (the same rules as a person's)
@@ -55,7 +55,7 @@ it (owner, 2026-12-08).
     and never rewrites Airtable-sourced values. The owner fixes Airtable, which
     stays the source of truth.
 - **Loader changes for Airtable's 著者 and サークル.**
-  - A new 著者 self-link field, 別名, becomes 個人間の関連.
+  - A new 著者 self-link field, 別名, becomes 個人と個人との関連.
   - A 名前 that still holds several names (「クズシロ／カツラギハジメ」) is
     skipped until the owner splits it in Airtable.
   - 著者's サークル text field becomes a link to the サークル table.
@@ -86,7 +86,7 @@ it (owner, 2026-12-08).
 - **Schema.** New migrations for:
   - a reading domain for names, kept separate from `katakana_text`;
   - 個人.典拠ID;
-  - the tables 個人間の関連, サークル, 個人_サークル and 体現形_著者名;
+  - the tables 個人と個人との関連, サークル, 個人_サークル and 体現形_著者名;
   - dropping 個人.pseudonyms, 個人.circle_names and 関連.credited_name;
   - the derived credit views `巻_関連` and the per-person views.
 
@@ -141,7 +141,7 @@ it (owner, 2026-12-08).
 | 優先名称の読み               | existing; definition says katakana     | update the definition to NDL's rule   |
 | 典拠形アクセス・ポイント     | existing                               | ok                                    |
 | 関連指示子                   | existing                               | ok                                    |
-| 個人間の関連                 | missing (NCR2018 relationship chapter) | add, with its source                  |
+| 個人と個人との関連           | missing (NCR2018 relationship chapter) | add, with its source                  |
 | 別名                         | missing (NDL 個人典拠 §5-1 example)    | add, with its source                  |
 | 典拠ID                       | missing (Web NDL Authorities)          | add, with its source                  |
 | サークル                     | missing (no NCR2018 term)              | add, as a trade term, citing a source |
