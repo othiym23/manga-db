@@ -30,7 +30,10 @@ it (owner, 2026-12-08).
 - **Comma form.** A name with a family/given structure is recorded as
   「姓, 名」 in 優先名称, its reading and its ローマ字読み形. NDL's examples are
   「山田, J太」 / 「ヤマダ, Jタ」. A name without that structure is one unit, as
-  イチロー is. This resolves #29.
+  イチロー is. The loader derives the comma form from romaji written
+  「SURNAME Givenname」, splitting the name and reading to match, and lists each
+  split for review; names it cannot split are skipped and reported, and only
+  those are typed in comma form by hand. This resolves #29.
 - **Pen names are separate 個人, linked to each other** (NDL 個人典拠 §5-1).
   - A new 個人と個人との関連 table links two 個人 as 別名, once per pair.
   - **BREAKING:** `個人.pseudonyms` is dropped.
@@ -103,12 +106,14 @@ it (owner, 2026-12-08).
 
 - **Loaders.** `scripts/load/people.py` (readings, comma form, 別名, サークル),
   a new `scripts/load/authority.py`, and the CLI, mise tasks and tests.
-- **Owner's Airtable work before the next load:**
+- **Owner's Airtable work before the next load** (done 2026-12-11):
   - split combined pen-name records;
   - add and fill 著者.別名;
   - convert 著者.サークル to a link field;
   - add サークル.ヨミ;
-  - put names, readings and romaji in comma form.
+  - write romaji as 「SURNAME Givenname」 where the name has a family/given
+    structure (the loader splits all three fields), and type comma form by hand
+    only for a name the loader reports it cannot split.
 
   The method goes in `deploy/README.md` and #54.
 
