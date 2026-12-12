@@ -114,9 +114,9 @@ ones.
 - **On 個人:**
   - `優先名称の読み` changes type to `name_reading`.
   - Add `典拠ID`: text, nullable, UNIQUE, `CHECK (典拠ID ~ '^[0-9]{8,9}$')`.
-    NDL's entity IDs seen so far are 8 digits, and other NDL authority IDs
-    are 9. **Name:** use `典拠ID` if the harness's script-mixing check treats
-    `ID` as an allowed code, as it does ISBN and JAN. Otherwise use
+    NDL's entity IDs have been seen with 8 digits and with 9 (live run
+    2026-12-11). **Name:** use `典拠ID` if the harness's script-mixing check
+    treats `ID` as an allowed code, as it does ISBN and JAN. Otherwise use
     `ndl_authority_id`. The builder check found no general script-mixing check
     in `db:test`, and `体現形.書籍JANコード` already mixes scripts, so `典拠ID`
     it is.
@@ -435,9 +435,10 @@ sourced Japanese term exists for this display form.
   Do not guess a source: if none is found for a term, ADR-008 says that name
   stays English. Report it.
 - **`docs/domain/bibliographic-data.md`:** NDL's reading rules (four character
-  sets, 326‖ミツル, comma form) and how authority URIs appear in DC-NDL records.
-- **`docs/domain/source-access.md`:** NDL's access terms and the frequent 429s
-  found on 2026-12-07.
+  sets, comma form) and how authority URIs appear in DC-NDL records.
+- **`docs/domain/source-access.md`:** NDL's access behaviour as observed (the
+  429s of 2026-12-07/08 and the SRU reply of 2026-12-11); no terms-of-use page
+  is read, so no published limit is recorded.
 - **Owner's Airtable instructions** go in `deploy/README.md` beside step 11,
   with a comment on #54. They cover:
   - splitting combined records and moving their work links;

@@ -2,7 +2,7 @@
 
 **Status:** draft
 
-**Last verified:** 2026-09-30
+**Last verified:** 2026-12-11
 
 ## Overview
 
@@ -216,10 +216,9 @@ and 個人に対する
 典拠形アクセス・ポイントの選択・形式基準; the database applies them in ADR-009):
 
 - A reading may use four character sets: katakana, Latin letters, Arabic digits
-  and symbols, plus ー and ・. It is not katakana only. A name written in digits
-  or Latin letters gets a spoken reading in katakana where NDL gives one: the
-  design recorded the creator 326 with the reading ミツル on 2026-12-08, so the
-  katakana letter is what the database requires, not the digits.
+  and symbols, plus ー and ・. It is not katakana only. The database also
+  requires at least one katakana letter, so a name written in Latin letters
+  needs a spoken reading in katakana (フラワーチャイルド for FLOWERCHILD).
 - Historical kana are written as pronounced
   (読みの基準 §7(1)–(3)): ヰ→イ, ヱ→エ,
   ヲ→オ, ヂ→ジ, ヅ→ズ, ヷ→ヴァ, ヸ→ヴィ, ヹ→ヴェ, ヺ→ヴォ. The name itself keeps
@@ -236,8 +235,9 @@ and 個人に対する
 **Authority URIs in DC-NDL records.** In a bibliographic record from the SRU
 interface (`https://ndlsearch.ndl.go.jp/api/sru`, `recordSchema=dcndl`), each
 `dcterms:creator` wraps one `foaf:Agent`. Its `rdf:about` is the creator's
-authority URI, `http://id.ndl.go.jp/auth/entity/<典拠ID>` (8 digits for the
-entities seen so far, 9 for some other authority IDs), `foaf:name` is the
+authority URI, `http://id.ndl.go.jp/auth/entity/<典拠ID>` (entity IDs have been
+seen with 8 digits, such as `00960195`, and with 9, such as `001261422`; the
+典拠ID CHECK allows both), `foaf:name` is the
 「姓, 名」 form and `dcndl:transcription` its reading. Publishers and libraries
 are `foaf:Agent` too, but sit outside `dcterms:creator` and have no `rdf:about`.
 A query `isbn=<13 digits> AND dpid=iss-ndl-opac` is accepted (checked live

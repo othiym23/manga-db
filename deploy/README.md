@@ -224,8 +224,6 @@ The dry run of 2026-12-07 (`--no-images` into a throwaway database) found these
 too; each one fails the run (exit 1). The list, with record ids, is in the
 dry-run fixes issue (#54):
 
-- The 9 著者 whose ヨミ is not katakana (SKIPPED), which leave their 作品 and
-  volumes UNRESOLVED.
 - The 5 records with no レーベル (SKIPPED).
 - The MERGED 巻次 groups: records with the same 著作, language, edition type,
   巻次, 出版社 and 版表示 but different titles.
