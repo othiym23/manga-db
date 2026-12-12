@@ -252,3 +252,14 @@ def test_two_circles_with_one_name_both_load(migrated_db):
         migrated_db, 'SELECT "典拠形アクセス・ポイント" FROM "サークル" ORDER BY 1'
     )
     assert aps == [("アトリエ",), ("アトリエ (2)",)]
+
+
+def test_links_of_circle_deleted_in_postgres_are_unresolved():
+    c = rec("C", **CIRCLE | {"著者": [A, B]})
+    report = Report()
+    desired = circles.plan_members([c], IDS, {}, report, {c["id"]})
+    assert desired == []
+    assert [(i.kind, i.target) for i in report.items] == [
+        (Kind.UNRESOLVED, "個人_サークル"),
+        (Kind.UNRESOLVED, "個人_サークル"),
+    ]

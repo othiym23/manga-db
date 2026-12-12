@@ -13,7 +13,9 @@ in Airtable and stored as given. Text is already trimmed by source.fetch.
 Pen names: each record id in a 著者's `別名` links two 個人 as one
 個人と個人との関連 (plan_aliases). Airtable mirrors the link into another field,
 which is not read; a pair is linked once whichever record it was made from. The
-row's ledger source is the smaller record id, `part` the other.
+row's ledger source is the smaller record id, `part` the other. A link to a
+record not loaded in this run, or whose 個人 row was deleted in Postgres, is
+UNRESOLVED (load returns only rows that exist).
 """
 
 from typing import Any
@@ -111,18 +113,34 @@ def plan(
 def load(
     conn: psycopg.Connection, records: list[dict[str, Any]], report: Report
 ) -> dict[str, int]:
-    """Write people; returns record id -> 個人.id."""
+    """Write people; returns record id -> 個人.id, for the records loaded in
+    this run whose row exists. A record skipped this run, or whose row was
+    deleted in Postgres (KEPT_DELETED), is left out: a new link to it would
+    reference a missing id."""
     keys = ledger.target_keys(conn, SOURCE, TARGET)
     by_id = dict(
         conn.execute('SELECT id, "典拠形アクセス・ポイント" FROM "個人"').fetchall()
     )
     taken = set(by_id.values())
     existing = {r: by_id[k["id"]] for r, k in keys.items() if k["id"] in by_id}
-    ledger.apply(conn, plan(records, taken, report, existing), report)
+    written = ledger.apply(conn, plan(records, taken, report, existing), report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
+    return {record: key["id"] for (_, record, _, _), key in written.items()}
+
+
+def person_ids(
+    conn: psycopg.Connection, records: list[dict[str, Any]]
+) -> dict[str, int]:
+    """Airtable 著者 record id -> 個人.id, for records loaded in this run whose
+    row still exists (as labels.publisher_ids): a record skipped this run stays
+    in the ledger, and one deleted in Postgres (KEPT_DELETED) has an id a new
+    row cannot reference."""
+    current = {d.source_record for d in plan(records, set(), Report())}
+    alive = {r[0] for r in conn.execute(f'SELECT id FROM "{TARGET}"').fetchall()}
     return {
         record: key["id"]
         for record, key in ledger.target_keys(conn, SOURCE, TARGET).items()
+        if record in current and key["id"] in alive
     }
 
 

@@ -14,7 +14,9 @@ source.fetch.
 
 Memberships are written after the circles, because their natural key holds the
 サークル id: source 著者 record, `part` the サークル record id. A link to a 著者
-that did not load as 個人 is UNRESOLVED.
+that did not load as 個人 is UNRESOLVED, as is each link of a circle whose row
+was deleted in Postgres (KEPT_DELETED). "Loaded" means loaded in this run with
+its row still present (people.person_ids), so no link points at a missing id.
 """
 
 from typing import Any
@@ -24,6 +26,7 @@ import psycopg
 import access_points
 import ledger
 import names
+import people
 from ledger import Desired
 from report import Kind, Report
 
@@ -96,9 +99,12 @@ def plan(
     report: Report,
     existing: dict[str, str] | None = None,
 ) -> list[Desired]:
-    """The サークル rows for circles linked by a loaded 著者. taken: access
-    points the database holds. existing: circle record id -> the access point
-    its row already has (kept, and reserved against new circles)."""
+    """The サークル rows for circles linked by a loaded 著者. A circle whose
+    著者 links are all to records that did not load is not loaded, and each of
+    those links is reported UNRESOLVED (a link to a record that did not load
+    is reported); a circle with no 著者 links is neither. taken: access points
+    the database holds. existing: circle record id -> the access point its row
+    already has (kept, and reserved against new circles)."""
     existing = existing or {}
     if text_link_field(authors, report):
         return []
@@ -152,11 +158,24 @@ def plan_members(
     person_ids: dict[str, int],
     circle_ids: dict[str, int],
     report: Report,
+    deleted: frozenset[str] | set[str] = frozenset(),
 ) -> list[Desired]:
     """One 個人_サークル per loaded 著者 linked from a loaded circle. A link to a
-    著者 that did not load is UNRESOLVED (when its circle did load)."""
+    著者 that did not load is UNRESOLVED (when its circle did load). deleted:
+    circles planned this run whose row was deleted in Postgres; each of their
+    著者 links is UNRESOLVED."""
     desired = []
     for record in sorted(circles, key=lambda r: r["id"]):
+        if record["id"] in deleted:
+            for member in members(record):
+                report.add(
+                    Kind.UNRESOLVED,
+                    SOURCE,
+                    record["id"],
+                    MEMBERSHIP,
+                    f"著者 link with {member}: サークル deleted in Postgres",
+                )
+            continue
         if record["id"] not in circle_ids:
             continue
         for member in members(record):
@@ -188,20 +207,19 @@ def step(
 ) -> None:
     circles = all_records[SOURCE]
     authors = all_records[MEMBER_SOURCE]
-    person_ids = {
-        r: k["id"] for r, k in ledger.target_keys(conn, MEMBER_SOURCE, "個人").items()
-    }
+    person_ids = people.person_ids(conn, authors)
     by_id = dict(conn.execute(f'SELECT id, "{AP}" FROM "{TARGET}"').fetchall())
     keys = ledger.target_keys(conn, SOURCE, TARGET)
     existing = {r: by_id[k["id"]] for r, k in keys.items() if k["id"] in by_id}
     desired = plan(circles, authors, person_ids, set(by_id.values()), report, existing)
-    ledger.apply(conn, desired, report)
+    written = ledger.apply(conn, desired, report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in circles}, report)
     if not desired:
         return
-    circle_ids = {
-        r: k["id"] for r, k in ledger.target_keys(conn, SOURCE, TARGET).items()
-    }
-    loaded = {d.source_record for d in desired}
-    circle_ids = {r: i for r, i in circle_ids.items() if r in loaded}
-    ledger.apply(conn, plan_members(circles, person_ids, circle_ids, report), report)
+    # Only circles loaded in this run whose row exists: one deleted in
+    # Postgres (KEPT_DELETED) has no key here.
+    circle_ids = {record: key["id"] for (_, record, _, _), key in written.items()}
+    deleted = {d.source_record for d in desired} - set(circle_ids)
+    ledger.apply(
+        conn, plan_members(circles, person_ids, circle_ids, report, deleted), report
+    )

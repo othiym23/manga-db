@@ -205,3 +205,86 @@ def test_only_book_table_runs_the_volume_step_once(
     kinds = [r["kind"] for r in report_rows(tmp_path)]
     assert kinds.count("isbn-conflict") == 1
     assert kinds.count("unknown-credit") == 2
+
+
+# A 個人 or サークル deleted in Postgres (KEPT_DELETED) must not resolve: a new
+# link to it is UNRESOLVED, not a ForeignKeyViolation that rolls the step back
+# and, for サークル, stops the run before 作品 and the volume steps.
+
+SUZUKI = rec("A3", **{"名前": "鈴木一郎", "ヨミ": "スズキイチロウ", "romaji name": "S"})
+
+
+def later_steps_ran(capsys):
+    out, err = capsys.readouterr()
+    assert "failed" not in err
+    assert "作品: 4 records read" in out
+    assert "紙単行本: 7 records read" in out
+
+
+def unresolved(tmp_path, target):
+    return [
+        r["source_record"]
+        for r in report_rows(tmp_path)
+        if r["kind"] == "unresolved" and r["target"] == target
+    ]
+
+
+def delete_rows(dsn, *statements):
+    with psycopg.connect(dsn) as conn:
+        for statement in statements:
+            conn.execute(statement)
+        conn.commit()
+
+
+def test_alias_to_person_deleted_in_postgres_is_unresolved(
+    cli, monkeypatch, tmp_path, migrated_db, capsys
+):
+    all_records = sample()
+    all_records["著者"].append(SUZUKI)
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 0
+    delete_rows(migrated_db, 'DELETE FROM "個人" WHERE "優先名称" = \'鈴木一郎\'')
+    capsys.readouterr()
+    yamada = rec("A1", **YAMADA["fields"] | {"別名": [SUZUKI["id"]]})
+    all_records["著者"] = [yamada, SATO, SUZUKI]
+    assert cli.main(["load", "--no-images"]) == 1
+    later_steps_ran(capsys)
+    assert unresolved(tmp_path, "個人と個人との関連") == [YAMADA["id"]]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個人と個人との関連"') == [(0,)]
+
+
+def test_membership_of_person_deleted_in_postgres_is_unresolved(
+    cli, monkeypatch, tmp_path, migrated_db, capsys
+):
+    all_records = sample()
+    all_records["著者"].append(SUZUKI)
+    circle = rec("C1", Name="アトリエ", ヨミ="アトリエ", 著者=[YAMADA["id"]])
+    all_records["サークル"] = [circle]
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 0
+    delete_rows(migrated_db, 'DELETE FROM "個人" WHERE "優先名称" = \'鈴木一郎\'')
+    capsys.readouterr()
+    circle["fields"]["著者"] = [YAMADA["id"], SUZUKI["id"]]
+    assert cli.main(["load", "--no-images"]) == 1
+    later_steps_ran(capsys)
+    assert unresolved(tmp_path, "個人_サークル") == [circle["id"]]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個人_サークル"') == [(1,)]
+
+
+def test_membership_of_circle_deleted_in_postgres_is_unresolved(
+    cli, monkeypatch, tmp_path, migrated_db, capsys
+):
+    all_records = sample()
+    all_records["著者"].append(SUZUKI)
+    circle = rec("C1", Name="アトリエ", ヨミ="アトリエ", 著者=[SUZUKI["id"]])
+    all_records["サークル"] = [circle]
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 0
+    delete_rows(migrated_db, 'DELETE FROM "個人_サークル"', 'DELETE FROM "サークル"')
+    capsys.readouterr()
+    circle["fields"]["著者"] = [YAMADA["id"], SUZUKI["id"]]
+    assert cli.main(["load", "--no-images"]) == 1
+    later_steps_ran(capsys)
+    assert unresolved(tmp_path, "個人_サークル") == [circle["id"], circle["id"]]
+    assert rows(migrated_db, 'SELECT count(*) FROM "サークル"') == [(0,)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "個人_サークル"') == [(0,)]
