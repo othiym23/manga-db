@@ -1,0 +1,113 @@
+# Proposal: Airtable coverage check
+
+## Why
+
+The 2026-12-12 dry run reported 5 skipped records. Reading its review CSV showed
+that **25 紙単行本 records do not load**. Twenty of them are in 巻次 merges
+("none of them loads"), and the run's one-line summary didn't count them as lost
+(#54).
+
+Nothing checks the load from the Airtable side. The loaders report what they
+look at. A record they never look at is invisible, and so is a whole table no
+loader reads. Today six of the base's fourteen tables are not loaded at all:
+
+- 電子単行本
+- 同人誌
+- 雑誌
+- 号
+- 掲載
+- 購入
+
+ADR-003's roadmap defers them, but nothing records them as excluded.
+
+The euterpe load is the cutover from Airtable. The owner wants proof that no row
+is lost before Airtable stops being the source of truth.
+
+## What Changes
+
+- **Coverage check after every load.** After `mise run load`, every record of
+  every table in the base is put in exactly one of these categories:
+  - **loaded:** the record has a row in `ingest.load_source`;
+  - **reported:** this run's report names the record as not loaded (SKIPPED, or
+    MERGED with none loading);
+  - **not loaded by rule:** a loader leaves it out on purpose and says why, e.g.
+    a サークル that no loaded 著者 links;
+  - **excluded:** its table is on a configured list of excluded tables, each
+    with a stated reason;
+  - **unaccounted for:** anything else.
+- **Output.** The run prints a count per category for each table. It lists every
+  unaccounted record with its table, record ID and title. The report CSV gets
+  the same rows under a new kind, `unaccounted`.
+- **Exit status.** Any unaccounted record makes the run exit non-zero, even with
+  `--allow-skips`. An unaccounted record is a loader gap, not a known data
+  problem.
+- **Field coverage.** Every field of every loaded table in
+  `airtable_schema.json` is either read by a loader or listed as ignored, with a
+  reason. A test fails when a schema re-export adds a field that is in neither.
+  At run time, a fetched record with a field the schema doesn't list is reported
+  (informational), so a field the owner added since the last export is noticed.
+- **`--only`.** A run limited with `--only` checks coverage for the tables it
+  loaded and says the check was partial.
+- **Cutover procedure.** deploy/README gets a cutover section:
+  1. Freeze Airtable edits.
+  2. Re-export `airtable_schema.json` and diff it.
+  3. Load into euterpe.
+  4. Require zero unaccounted records.
+  5. Clear #54's skips and merges by fixing Airtable, not with `--allow-skips`.
+  6. Keep the final report.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `ingestion/airtable-loaders`: a new requirement, "Every Airtable record is
+  accounted for". Field coverage is part of it.
+
+## Impact
+
+- **Code:**
+  - a coverage step in `scripts/load/` that runs after the load steps;
+  - an excluded-tables list and an ignored-fields list in `config.py`;
+  - a new report kind;
+  - the run fetches the excluded tables' record IDs too, read-only, IDs and
+    titles only;
+  - tests in `tests/load/`.
+- **Airtable API:** one extra paged read per excluded table on each run (six
+  tables today). No writes.
+- **Docs:** deploy/README step 11 and a new cutover section. CLAUDE.md Commands
+  only if a command is added.
+- **Schema:** none. The check reads `ingest.load_source` as it is.
+- **Dependency on `adopt-creator-authority`:** the サークル step and its "not
+  loaded" rule exist only on that branch. This change is proposed in a jj
+  workspace based on that branch. It is implemented after that branch merges,
+  and archived after it.
+
+## Relies on / affects
+
+- **ADR-003**, trip-first roadmap: the source of the excluded tables and their
+  reasons.
+- **ADR-006**: `ingest.load_source` and `load_target`, the ledger the check
+  reads.
+- **ADR-007**: SERIALIZABLE writes. The check only reads.
+- **ADR-009**, creator authority: the サークル "not loaded" rule.
+- `docs/domain/`: none. This is tooling, not industry knowledge.
+
+No new Japanese identifiers. Report kinds and config names are English, as the
+existing ones are.
+
+## Non-goals
+
+- **Loading the excluded tables.** Each has its own future change (ADR-003
+  roadmap). This change only makes their exclusion explicit.
+- **Fixing #54's data.** That is the owner's work in Airtable. This change makes
+  sure nothing in #54 can go unnoticed.
+- **Checking every field's value.** Field coverage only asks whether a loader
+  reads a field. It doesn't check that every value lands in a column.
+- **Freezing Airtable automatically.** The freeze is a manual step in the
+  cutover procedure.
+- **Reconciling Postgres back to Airtable.** Rows edited or deleted in Postgres
+  keep the existing KEPT_EDITED and KEPT_DELETED rules.
