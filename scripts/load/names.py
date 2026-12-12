@@ -63,21 +63,15 @@ HISTORICAL = [
     ("ヂ", "ジ"),
     ("ヅ", "ズ"),
 ]
-# Romanizations that match despite long vowels and spelling habits
-# (design.md: ou/oo/oh -> o, uu -> u, ei -> e, wi/we/wo -> i/e/o; aa and ii
-# as in the 2026-12-08 prototype, for ー: アヤーネロ "ayaanero" ~ AYANERO).
-FOLDS = [
-    ("ou", "o"),
-    ("oo", "o"),
-    ("oh", "o"),
-    ("uu", "u"),
-    ("ei", "e"),
-    ("aa", "a"),
-    ("ii", "i"),
-    ("wi", "i"),
-    ("we", "e"),
-    ("wo", "o"),
-]
+# A surname romaji matches a kana head when they agree after folding.
+# Spelling habits fold on both sides (design.md: oh -> o, wi/we/wo -> i/e/o,
+# m -> n before a labial). Long vowels fold only on the kana side, because the
+# romaji may write one short (SATO for サトウ) but a long vowel it writes
+# (SATOU) is not dropped. A separate ア or イ is not a long vowel (ヤザワ|アイ),
+# so aa and ii fold only where ー wrote them (アヤーネロ ~ AYANERO): ー is
+# removed before romanizing.
+SPELLING_FOLDS = [("oh", "o"), ("wi", "i"), ("we", "e"), ("wo", "o")]
+LONG_VOWEL_FOLDS = [("ou", "o"), ("oo", "o"), ("uu", "u"), ("ei", "e")]
 NO_START = "ー・"  # never the first character after a split
 
 
@@ -152,12 +146,22 @@ def _kana(text: str) -> str:
     return normalize_reading("".join(part["kana"] for part in _convert(text)))[0]
 
 
-def _fold(romaji: str) -> str:
+def _spelling_fold(romaji: str) -> str:
     text = unicodedata.normalize("NFKD", romaji.lower())
     text = "".join(c for c in text if c.isalpha())
-    for old, new in FOLDS:
+    for old, new in SPELLING_FOLDS:
         text = text.replace(old, new)
     return re.sub("m(?=[bmp])", "n", text)
+
+
+def _romanizes_to(text: str, surname: str) -> bool:
+    """text (kana or kanji) romanizes to surname, exactly or folded."""
+    if _hepburn(text) == surname.lower():
+        return True
+    roman = _hepburn(text.replace("ー", "")).lower()
+    for old, new in LONG_VOWEL_FOLDS:
+        roman = roman.replace(old, new)
+    return _spelling_fold(roman) == _spelling_fold(surname)
 
 
 def _left(text: str, i: int) -> str:
@@ -170,52 +174,48 @@ def _points(text: str) -> list[int]:
 
 
 def _reading_splits(reading: str, surname: str) -> list[int]:
-    exact = [
-        j for j in _points(reading) if _hepburn(_left(reading, j)) == surname.lower()
+    """Split points of reading whose head romanizes to surname, exactly or
+    folded. Both kinds count: SATO matches サト exactly but means サトウ."""
+    return [j for j in _points(reading) if _romanizes_to(_left(reading, j), surname)]
+
+
+def _kana_backed(name: str, i: int, left: str, right: str) -> bool:
+    """A half of name split at i reads as its half of the reading: by its
+    dictionary reading, or literally (kana names)."""
+    head, tail = _left(name, i), name[i:]
+    return (
+        _kana(head) == left
+        or _kana(tail) == right
+        or normalize_reading(head)[0] == left
+        or normalize_reading(tail)[0] == right
+    )
+
+
+def _pairs(name: str, reading: str, surname: str) -> list[tuple[int, int]]:
+    """(reading split, name split) pairs: those backed by kana, else those
+    whose name head romanizes to the surname."""
+    splits = _reading_splits(reading, surname)
+    backed = [
+        (j, i)
+        for j in splits
+        for i in _points(name)
+        if _kana_backed(name, i, _left(reading, j), reading[j:])
     ]
-    if exact:
-        return exact
-    folded = _fold(surname)
-    return [j for j in _points(reading) if _fold(_hepburn(_left(reading, j))) == folded]
-
-
-def _name_splits(name: str, left: str, right: str, surname: str) -> list[int]:
-    """Split points of name where a half matches its half of the reading: by
-    dictionary reading, or literally (kana names); else by romanization."""
-
-    def fits(i: int) -> bool:
-        head, tail = _left(name, i), name[i:]
-        return (
-            _kana(head) == left
-            or _kana(tail) == right
-            or normalize_reading(head)[0] == left
-            or normalize_reading(tail)[0] == right
-        )
-
-    splits = [i for i in _points(name) if fits(i)]
-    if splits:
-        return splits
-    folded = _fold(surname)
-    return [i for i in _points(name) if _fold(_hepburn(_left(name, i))) == folded]
+    if backed:
+        return backed
+    romanized = [i for i in _points(name) if _romanizes_to(_left(name, i), surname)]
+    return [(j, i) for j in splits for i in romanized]
 
 
 def _derive(name: str, reading: str, surname: str, given: str) -> Names | str:
     """The comma form of name and reading split at surname, or why not."""
     reading = reading.replace(" ", "")
     name = name.replace(" ", "").replace("　", "")
-    reading_splits = _reading_splits(reading, surname)
-    if not reading_splits:
+    if not _reading_splits(reading, surname):
         return "no single split in ヨミ: none matches the surname"
-    pairs = [
-        (j, i)
-        for j in reading_splits
-        for i in _name_splits(name, _left(reading, j), reading[j:], surname)
-    ]
+    pairs = _pairs(name, reading, surname)
     if len(pairs) != 1:
-        return (
-            f"no single split: {len(reading_splits)} in ヨミ,"
-            f" {len(pairs)} ヨミ/名前 pairs fit"
-        )
+        return f"no single split: {len(pairs)} ヨミ/名前 pairs fit"
     j, i = pairs[0]
     return Names(
         f"{_left(name, i)}{SEP}{name[i:]}",

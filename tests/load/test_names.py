@@ -59,6 +59,57 @@ def test_long_vowel_mark_folds_doubled_vowel():
     )
 
 
+SHORT_VOWEL_CASES = [
+    (("佐藤太郎", "サトウタロウ", "SATO Taro"), ("佐藤, 太郎", "サトウ, タロウ", "Sato, Taro")),
+    (("加藤ゆう", "カトウユウ", "KATO Yuu"), ("加藤, ゆう", "カトウ, ユウ", "Kato, Yuu")),
+    (("遠藤達哉", "エンドウタツヤ", "ENDO Tatsuya"),
+     ("遠藤, 達哉", "エンドウ, タツヤ", "Endo, Tatsuya")),
+    (("工藤える", "クドウエル", "KUDO Eru"), ("工藤, える", "クドウ, エル", "Kudo, Eru")),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"), SHORT_VOWEL_CASES, ids=[c[0][0] for c in SHORT_VOWEL_CASES]
+)
+def test_short_vowel_romaji_does_not_cut_long_vowel(given, expected):
+    # SATO matches サト exactly, but only サトウ is backed by the name's kana.
+    outcome = names.settle(*given)
+    assert outcome.skip is None
+    assert outcome.names == Names(*expected)
+
+
+VOWEL_START_CASES = [
+    (("矢沢あい", "ヤザワアイ", "YAZAWA Ai"), ("矢沢, あい", "ヤザワ, アイ", "Yazawa, Ai")),
+    (("蛭田亜紗子", "ヒルタアサコ", "HIRUTA Asako"),
+     ("蛭田, 亜紗子", "ヒルタ, アサコ", "Hiruta, Asako")),
+    (("ヒノサカアキ", "ヒノサカアキ", "HINOSAKA Aki"),
+     ("ヒノサカ, アキ", "ヒノサカ, アキ", "Hinosaka, Aki")),
+    (("優しい内臓", "ヤサシイナイゾウ", "YASASHII Naizou"),
+     ("優しい, 内臓", "ヤサシイ, ナイゾウ", "Yasashii, Naizou")),
+    (("サトウナンキ", "サトウナンキ", "SATOU Nanki"),
+     ("サトウ, ナンキ", "サトウ, ナンキ", "Satou, Nanki")),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"), VOWEL_START_CASES, ids=[c[0][0] for c in VOWEL_START_CASES]
+)
+def test_given_name_starting_with_a_vowel_stays_whole(given, expected):
+    # Live records (2026-12-08 prototype). A separate ア or イ is not a long
+    # vowel (only ー folds aa/ii), and a long vowel the romaji writes (SATOU)
+    # is not folded away.
+    outcome = names.settle(*given)
+    assert outcome.skip is None
+    assert outcome.names == Names(*expected)
+
+
+def test_short_vowel_kana_name_is_skipped():
+    # Both サト|ウミカ and サトウ|ミカ are backed by the literal kana.
+    outcome = names.settle("さとうみか", "サトウミカ", "SATO Mika")
+    assert outcome.names is None
+    assert "no single split" in outcome.skip
+
+
 def test_exact_split_is_marked_derived():
     assert names.settle("山本直樹", "ヤマモトナオキ", "YAMAMOTO Naoki").derived is True
 
