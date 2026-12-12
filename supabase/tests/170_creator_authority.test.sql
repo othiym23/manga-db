@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(9);
+SELECT plan(19);
 
 -- Pen names (spec catalog/creator-authority: Pen names are linked 個人;
 -- design decision 2).
@@ -65,6 +65,76 @@ SELECT throws_ok(
     '23503',
     'update or delete on table "個人" violates foreign key constraint "個人と個人との関連_個人_id_fkey" on table "個人と個人との関連"',
     'a linked 個人 cannot be deleted (RESTRICT)'
+);
+
+-- Circles (spec catalog/creator-authority: Circles have members; ADR-009 §5).
+
+SELECT has_table('サークル', 'サークル exists');
+SELECT has_table('個人_サークル', '個人_サークル exists');
+
+INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, 優先名称_ローマ字読み形)
+VALUES
+('円甲', 'エンコウ', '円甲', 'En Kou'),
+('円乙', 'エンオツ', '円乙', NULL);
+
+INSERT INTO 個人_サークル (個人_id, サークル_id)
+SELECT p.id, c.id FROM 個人 AS p, サークル AS c
+WHERE p.優先名称 = '筆名甲' AND c.優先名称 IN ('円甲', '円乙');
+
+SELECT results_eq(
+    $$SELECT p.優先名称 FROM 個人_サークル AS m JOIN サークル AS c ON c.id = m.サークル_id
+      JOIN 個人 AS p ON p.id = m.個人_id WHERE c.優先名称 = '円甲'$$,
+    $$VALUES ('筆名甲')$$,
+    'the first circle lists the 個人 as a member'
+);
+SELECT results_eq(
+    $$SELECT p.優先名称 FROM 個人_サークル AS m JOIN サークル AS c ON c.id = m.サークル_id
+      JOIN 個人 AS p ON p.id = m.個人_id WHERE c.優先名称 = '円乙'$$,
+    $$VALUES ('筆名甲')$$,
+    'the second circle lists the same 個人 as a member'
+);
+
+SELECT throws_ok(
+    $$INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+      VALUES ('円丙', '', '円丙')$$,
+    '23514',
+    'value for domain name_reading violates check constraint "name_reading_has_katakana"',
+    'an empty circle reading is rejected'
+);
+SELECT throws_ok(
+    $$INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+      VALUES ('円丙', 'ABC', '円丙')$$,
+    '23514',
+    'value for domain name_reading violates check constraint "name_reading_has_katakana"',
+    'a circle reading without katakana is rejected'
+);
+SELECT throws_ok(
+    $$INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+      VALUES (' ', 'エンヘイ', '円丙')$$,
+    '23514',
+    'new row for relation "サークル" violates check constraint "サークル_優先名称_check"',
+    'a blank circle name is rejected'
+);
+SELECT throws_ok(
+    $$INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+      VALUES ('円丙', 'エンヘイ', '円甲')$$,
+    '23505',
+    'duplicate key value violates unique constraint "サークル_典拠形アクセス・ポイント_key"',
+    'a duplicate circle access point is rejected'
+);
+SELECT throws_ok(
+    $$INSERT INTO 個人_サークル (個人_id, サークル_id)
+      SELECT p.id, c.id FROM 個人 AS p, サークル AS c
+      WHERE p.優先名称 = '筆名甲' AND c.優先名称 = '円甲'$$,
+    '23505',
+    'duplicate key value violates unique constraint "個人_サークル_pkey"',
+    'a duplicate membership is rejected'
+);
+SELECT throws_ok(
+    $$DELETE FROM サークル WHERE 優先名称 = '円甲'$$,
+    '23503',
+    'update or delete on table "サークル" violates foreign key constraint "個人_サークル_サークル_id_fkey" on table "個人_サークル"',
+    'a circle with members cannot be deleted (RESTRICT)'
 );
 
 SELECT * FROM finish();
