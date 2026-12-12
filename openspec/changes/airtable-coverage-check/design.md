@@ -20,8 +20,9 @@ See proposal.md, Why.
   two things:
   - the record folded into a twin, which loaded (出版社, レーベル, 販売店);
   - none of its group loaded (紙単行本 巻次 clusters).
-- **Rules.** Some records are left out by rule and get no report item, such as a
-  サークル that no loaded 著者 links (`adopt-creator-authority`).
+- **No silent rules.** No loader leaves a record out without a report item. The
+  one exception, サークル with no loaded member, was removed from
+  `adopt-creator-authority` on 2026-12-12.
 - **Fields.** `test_cli.py` already checks the primary fields against
   `airtable_schema.json`. Nothing checks the other fields.
 
@@ -53,8 +54,6 @@ These change the spec or the scope, so they are asked now.
 - **Accounting categories in code.** Splitting MERGED into "folded into a twin
   that loaded" (counts as loaded through the ledger) and "none of the group
   loaded" (counts as reported). Today both are the same kind.
-- **Recording not-loaded rules.** How loaders declare records left out by rule
-  without adding failing report items (an informational kind, or a per-run set).
 - **Where the field lists live.** Each loader's fields read and the ignored
   fields, probably next to `PRIMARY_FIELD` in `config.py`.
 - **Interaction with `--only` and with steps that failed and rolled back.** If a

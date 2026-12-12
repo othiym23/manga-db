@@ -10,12 +10,12 @@ the Airtable base in exactly one category:
 - **loaded:** the ledger records a row created from it;
 - **reported:** this run's report names it as not loaded (skipped, or merged
   with none of its group loading);
-- **not loaded by rule:** a loader leaves it out on purpose under a stated rule;
 - **excluded:** its table is on the configured list of excluded tables, each
   with a stated reason;
 - **unaccounted for:** anything else.
 
-The run SHALL print a count per category for each table, and SHALL list every
+A loader SHALL NOT leave a record out without naming it in the report. The run
+SHALL print a count per category for each table, and SHALL list every
 unaccounted record by table, record ID and title in its output and its report.
 Any unaccounted record SHALL make the run exit non-zero, even with
 `--allow-skips`. A run limited to some tables SHALL check only those tables and
@@ -42,7 +42,7 @@ a field the committed schema does not list SHALL be reported as informational.
 #### Scenario: A record no loader looked at fails the run
 
 - **WHEN** a loaded table has a record that is neither in the ledger nor in the
-  report, and no rule covers it
+  report
 - **THEN** the run exits non-zero and lists that record's table, record ID and
   title as unaccounted
 
@@ -56,12 +56,6 @@ a field the committed schema does not list SHALL be reported as informational.
 - **WHEN** the base has a table that no loader reads and that is not on the
   excluded list
 - **THEN** each of its records is unaccounted and the run exits non-zero
-
-#### Scenario: A circle left out by rule is accounted for
-
-- **WHEN** a サークル record is not loaded because no loaded 著者 links to it
-- **THEN** it counts as not loaded by rule, and the run's exit status is
-  unaffected
 
 #### Scenario: A partial run says so
 

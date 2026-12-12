@@ -30,11 +30,15 @@ is lost before Airtable stops being the source of truth.
   - **loaded:** the record has a row in `ingest.load_source`;
   - **reported:** this run's report names the record as not loaded (SKIPPED, or
     MERGED with none loading);
-  - **not loaded by rule:** a loader leaves it out on purpose and says why, e.g.
-    a サークル that no loaded 著者 links;
   - **excluded:** its table is on a configured list of excluded tables, each
     with a stated reason;
   - **unaccounted for:** anything else.
+
+  There is no "left out on purpose" category: a loader that leaves a record out
+  says so in the report. The one such rule, for サークル with no loaded member,
+  was removed from `adopt-creator-authority` on 2026-12-12, so that circles load
+  with or without members or 同人誌.
+
 - **Output.** The run prints a count per category for each table. It lists every
   unaccounted record with its table, record ID and title. The report CSV gets
   the same rows under a new kind, `unaccounted`.
@@ -81,8 +85,8 @@ None.
 - **Docs:** deploy/README step 11 and a new cutover section. CLAUDE.md Commands
   only if a command is added.
 - **Schema:** none. The check reads `ingest.load_source` as it is.
-- **Dependency on `adopt-creator-authority`:** the サークル step and its "not
-  loaded" rule exist only on that branch. This change is proposed in a jj
+- **Dependency on `adopt-creator-authority`:** the サークル step and the
+  pen-name links exist only on that branch. This change is proposed in a jj
   workspace based on that branch. It is implemented after that branch merges,
   and archived after it.
 
@@ -93,7 +97,8 @@ None.
 - **ADR-006**: `ingest.load_source` and `load_target`, the ledger the check
   reads.
 - **ADR-007**: SERIALIZABLE writes. The check only reads.
-- **ADR-009**, creator authority: the サークル "not loaded" rule.
+- **ADR-009**, creator authority: the サークル and pen-name tables, whose
+  records the check counts like any other.
 - `docs/domain/`: none. This is tooling, not industry knowledge.
 
 No new Japanese identifiers. Report kinds and config names are English, as the
