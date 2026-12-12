@@ -23,8 +23,7 @@ def test_person_row_maps_fields():
     (d,), report = plan_one(
         **FULL
         | {
-            "doujinshi pseudonym": "やまだ",
-            "サークル": "山田堂",
+            "notes": "**メモ**",
             "Baka Updates": "https://www.mangaupdates.com/a",
             "Bsky": "https://bsky.app/profile/a",
             "X": "https://x.com/a",
@@ -42,6 +41,7 @@ def test_person_row_maps_fields():
         "x_url": "https://x.com/a",
         "pixiv_url": "https://www.pixiv.net/users/1",
         "booth_url": "https://a.booth.pm",
+        "notes": "**メモ**",
         "典拠形アクセス・ポイント": "山田太郎",
     }
     assert d.natural == {"典拠形アクセス・ポイント": "山田太郎"}
@@ -73,6 +73,75 @@ def test_person_missing_required_value_is_skipped(fields):
 def test_hiragana_reading_loads_as_katakana():
     (d,), report = plan_one(**FULL | {"ヨミ": "やまだ たろう"})
     assert d.values["優先名称の読み"] == "ヤマダ タロウ"
+    assert report.items == []
+
+
+def one(name, reading, romaji, **more):
+    return plan_one(**{"名前": name, "ヨミ": reading, "romaji name": romaji} | more)
+
+
+def triple(d):
+    return tuple(
+        d.values[c] for c in ("優先名称", "優先名称の読み", "優先名称_ローマ字読み形")
+    )
+
+
+def test_ndl_form_reading_loads():
+    (d,), report = one("山田, J太", "ヤマダ, Jタ", "Yamada, J-ta")
+    assert triple(d) == ("山田, J太", "ヤマダ, Jタ", "Yamada, J-ta")
+    assert report.items == []
+
+
+def test_historical_kana_converted():
+    (d,), report = one("荒井啓一", "アラヰケイイチ", "Arai Keiichi")
+    assert d.values["優先名称の読み"].startswith("アライ")
+    (item,) = report.items
+    assert item.kind is Kind.KANA_CONVERTED
+    assert item.detail == "ヰ→イ"
+    assert item.source_record == d.source_record
+
+
+def test_comma_form_derived():
+    (d,), report = one("山本直樹", "ヤマモトナオキ", "YAMAMOTO Naoki")
+    assert triple(d) == ("山本, 直樹", "ヤマモト, ナオキ", "Yamamoto, Naoki")
+    (item,) = report.items
+    assert item.kind is Kind.NAME_DERIVED
+    assert "山本, 直樹" in item.detail
+
+
+def test_one_word_romaji_one_unit():
+    (d,), report = one("くずしろ", "クズシロ", "Kuzushiro")
+    assert triple(d) == ("くずしろ", "クズシロ", "Kuzushiro")
+    assert report.items == []
+
+
+def test_undecidable_split_skipped():
+    desired, report = one("イノウエ", "イノウエ", "INOUE Koharu")
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED
+    assert item.detail
+
+
+def test_combined_record_skipped():
+    desired, report = one("くずしろ", "クズシロ／カツラギハジメ", "Kuzushiro")
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED
+    assert "several names" in item.detail
+
+
+def test_inconsistent_comma_skipped():
+    desired, report = one("龍, 幸伸", "タツユキノブ", "Tatsu Yukinobu")
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED
+    assert item.detail
+
+
+def test_names_are_trimmed_before_the_rules():
+    (d,), report = one("双龍 ", " ソウリュウ", "Souryuu")
+    assert triple(d) == ("双龍", "ソウリュウ", "Souryuu")
     assert report.items == []
 
 
@@ -117,7 +186,7 @@ def access_points(dsn):
 
 @pytest.mark.docker
 def test_load_writes_people(migrated_db):
-    a = rec("A", **FULL | {"サークル": "山田堂", "X": "https://x.com/a"})
+    a = rec("A", **FULL | {"X": "https://x.com/a"})
     ids, report = run(migrated_db, [a])
     assert report.items == []
     with psycopg.connect(migrated_db) as conn:

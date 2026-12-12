@@ -35,6 +35,8 @@ class Kind(StrEnum):
     ISBN_CONFLICT = "isbn-conflict"
     ISBN_REVIEW = "isbn-review"
     TWIN_DISAGREES = "twin-disagrees"
+    NAME_DERIVED = "name-derived"
+    KANA_CONVERTED = "kana-converted"
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

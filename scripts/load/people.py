@@ -3,17 +3,21 @@
 Natural key and access point: the 典拠形アクセス・ポイント, which is `名前` plus a
 qualifier on collision (access_points.assign). The column is sticky, so a
 record keeps its access point on every re-run. A record missing 名前, ヨミ or
-romaji name (all NOT NULL) or whose ヨミ is not katakana (after hiragana is converted) is SKIPPED. The URL
-fields are url-typed in Airtable and stored as given.
+romaji name (all NOT NULL) is SKIPPED. The three names go through names.settle,
+which writes them in NDL form (reading normalized, comma form derived from the
+romaji where Airtable lacks it) or gives the reason to SKIP the record; each
+historical-kana conversion and each derived split is reported (informational).
+The `notes` rich text loads as Markdown, as given. The URL fields are url-typed
+in Airtable and stored as given. Text is already trimmed by source.fetch.
 """
 
-import re
 from typing import Any
 
 import psycopg
 
 import access_points
 import ledger
+import names
 import report as report_mod
 from ledger import Desired
 from report import Kind, Report
@@ -21,8 +25,6 @@ from report import Kind, Report
 SOURCE = "著者"
 TARGET = "個人"
 AP = "典拠形アクセス・ポイント"
-KATAKANA = re.compile(r"^[\u30A0-\u30FF\u30FC\u30FB\s]+$")  # domain katakana_text
-HIRAGANA_TO_KATAKANA = {c: c + 0x60 for c in range(0x3041, 0x3097)}
 URLS = {
     "mangaupdates_url": "Baka Updates",
     "bluesky_url": "Bsky",
@@ -36,27 +38,28 @@ def _text(fields: dict[str, Any], name: str) -> str | None:
     return (fields.get(name) or "").strip() or None
 
 
-def _values(record: dict[str, Any]) -> dict[str, Any]:
-    """個人 columns except the access point; ValueError names what is missing."""
+def _values(record: dict[str, Any]) -> tuple[dict[str, Any], names.Outcome]:
+    """個人 columns except the access point, and the outcome of the name rules;
+    ValueError says why the record is skipped."""
     fields = record["fields"]
     name = _text(fields, "名前")
     reading = _text(fields, "ヨミ")
-    if reading is not None:
-        reading = reading.translate(HIRAGANA_TO_KATAKANA)  # lossless
     romaji = _text(fields, "romaji name")
     if name is None:
         raise ValueError("no 名前")
     if reading is None:
         raise ValueError("no ヨミ")
-    if not KATAKANA.match(reading):
-        raise ValueError(f"ヨミ {reading!r} is not katakana")
     if romaji is None:
         raise ValueError("no romaji name")
+    outcome = names.settle(name, reading, romaji)
+    if outcome.names is None:
+        raise ValueError(outcome.skip)
     return {
-        "優先名称": name,
-        "優先名称の読み": reading,
-        "優先名称_ローマ字読み形": romaji,
-    } | {column: fields.get(field) or None for column, field in URLS.items()}
+        "優先名称": outcome.names.name,
+        "優先名称の読み": outcome.names.reading,
+        "優先名称_ローマ字読み形": outcome.names.romaji,
+        "notes": _text(fields, "notes"),
+    } | {column: fields.get(field) or None for column, field in URLS.items()}, outcome
 
 
 def plan(
@@ -72,9 +75,16 @@ def plan(
     values: dict[str, dict[str, Any]] = {}
     for record in sorted(records, key=lambda r: r["id"]):
         try:
-            values[record["id"]] = _values(record)
+            values[record["id"]], outcome = _values(record)
         except ValueError as err:
             report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, str(err))
+            continue
+        for note in outcome.notes:
+            report.add(Kind.KANA_CONVERTED, SOURCE, record["id"], TARGET, note)
+        if outcome.derived:
+            n = outcome.names
+            detail = " | ".join((n.name, n.reading, n.romaji))
+            report.add(Kind.NAME_DERIVED, SOURCE, record["id"], TARGET, detail)
     fresh = {r: v["優先名称"] for r, v in values.items() if r not in existing}
     assigned = access_points.assign(fresh, taken | set(existing.values()))
     assigned |= {r: ap for r, ap in existing.items() if r in values}
