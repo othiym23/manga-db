@@ -667,7 +667,7 @@ SELECT lives_ok(
 SELECT throws_ok(
     $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('FLOWERCHILD', 'FLOWERCHILD', 'Flowerchild', 'FLOWERCHILD') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_has_katakana"',
     'Reading needs a katakana character: FLOWERCHILD is rejected'
 );
 SELECT lives_ok(
@@ -676,15 +676,15 @@ SELECT lives_ok(
 );
 -- Scenario: Reading must be katakana
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', 'ふじた', 'Fujita', '藤田') $$,
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', 'ふじタ', 'Fujita', '藤田') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_script"',
     'Reading must be katakana: hiragana is rejected'
 );
 SELECT throws_ok(
     $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', '藤タ', 'Fujita', '藤田') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_script"',
     'Reading must be katakana: kanji is rejected'
 );
 -- Scenario: Name and reading are required
@@ -704,26 +704,26 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('龍, 幸伸', 'タツユキノブ', 'Tatsu, Yukinobu', '龍, 幸伸') $$,
     '23514',
-    NULL,
+    'new row for relation "個人" violates check constraint "個人_comma_form_check"',
     'Comma form must be consistent: a reading without 「, 」 beside two with one is rejected'
 );
 -- Scenario: Malformed separators are rejected
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J太', 'ヤマダ,Jタ', 'Yamada, Jta', '山田, J太') $$,
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田J太', 'ヤマダ,Jタ', 'Yamada Jta', '山田J太') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_comma"',
     'Malformed separators: a comma without a following space is rejected'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J太', 'ヤマダ，Jタ', 'Yamada, Jta', '山田, J太') $$,
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田J太', 'ヤマダ，Jタ', 'Yamada Jta', '山田J太') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_script"',
     'Malformed separators: a full-width comma is rejected'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J, 太', 'ヤマダ, J, タ', 'Yamada, J, ta', '山田, J, 太') $$,
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田J太', 'ヤマダ, J, タ', 'Yamada Jta', '山田J太') $$,
     '23514',
-    NULL,
+    'value for domain name_reading violates check constraint "name_reading_comma"',
     'Malformed separators: two 「, 」 are rejected'
 );
 -- Scenario: Title readings stay katakana only
