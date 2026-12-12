@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(30);
+SELECT plan(35);
 
 -- natural_sort collation
 SELECT is(
@@ -65,6 +65,13 @@ SELECT throws_ok($$ SELECT isbn_normalize('4x88820797') $$, '22023', NULL, 'isbn
 -- katakana_text domain
 SELECT lives_ok($$ SELECT 'カタカナ'::katakana_text $$, 'katakana_text accepts katakana');
 SELECT throws_ok($$ SELECT 'ひらがな'::katakana_text $$, '23514', NULL, 'katakana_text rejects hiragana');
+
+-- name_reading domain
+SELECT lives_ok($$ SELECT 'ヤマダ, Jタ 3'::name_reading $$, 'name_reading accepts katakana with Latin letters, digits and 「, 」');
+SELECT throws_ok($$ SELECT 'ひらがな'::name_reading $$, '23514', NULL, 'name_reading rejects hiragana');
+SELECT throws_ok($$ SELECT 'ー・'::name_reading $$, '23514', NULL, 'name_reading needs a katakana letter, not ー or ・ alone');
+SELECT throws_ok($$ SELECT ' ヤマダ'::name_reading $$, '23514', NULL, 'name_reading rejects leading white space');
+SELECT throws_ok($$ SELECT 'ﾔﾏﾀﾞ'::name_reading $$, '23514', NULL, 'name_reading rejects half-width katakana');
 
 -- update_modified_at trigger function
 CREATE TEMPORARY TABLE harness_audit (

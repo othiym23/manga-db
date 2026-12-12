@@ -52,14 +52,10 @@ def _values(record: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"ヨミ {reading!r} is not katakana")
     if romaji is None:
         raise ValueError("no romaji name")
-    circle = _text(fields, "サークル")
-    pseudonym = _text(fields, "doujinshi pseudonym")
     return {
         "優先名称": name,
         "優先名称の読み": reading,
         "優先名称_ローマ字読み形": romaji,
-        "circle_names": [circle] if circle else None,
-        "pseudonyms": [pseudonym] if pseudonym else None,
     } | {column: fields.get(field) or None for column, field in URLS.items()}
 
 

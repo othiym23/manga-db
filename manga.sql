@@ -136,6 +136,30 @@ CREATE TYPE public.language AS ENUM (
 
 
 --
+-- Name: name_reading; Type: DOMAIN; Schema: public; Owner: -
+--
+
+CREATE DOMAIN public.name_reading AS text
+	CONSTRAINT name_reading_comma CHECK (((VALUE !~ ',($| {2}|[^ ])'::text) AND ((length(VALUE) - length(replace(VALUE, ', '::text, ''::text))) <= 2)))
+	CONSTRAINT name_reading_has_katakana CHECK ((VALUE ~ '[\u30A1-\u30FA]'::text))
+	CONSTRAINT name_reading_script CHECK ((VALUE !~ '[\u3040-\u309F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF01-\uFF5E\uFF61-\uFF9F]'::text))
+	CONSTRAINT name_reading_trim CHECK (((VALUE !~ '^\s|\s$'::text) AND (VALUE !~ '[[:cntrl:]]'::text)));
+
+
+--
+-- Name: DOMAIN name_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON DOMAIN public.name_reading IS 'The reading of a person''s name, following NDL''s rules: at least one katakana
+letter (U+30A1-U+30FA), no hiragana, CJK ideographs, full-width forms or
+half-width katakana; every comma is followed by exactly one half-width space
+and 「, 」 occurs at most once; no leading or trailing white space and no control
+character. Latin letters, digits, spaces and symbols are allowed. Title
+readings keep katakana_text. (collection-model: A person''s preferred name and
+its reading; ADR-009 §1)';
+
+
+--
 -- Name: purchase_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -690,6 +714,100 @@ $$;
 --
 
 COMMENT ON FUNCTION public.require_second_factor() IS 'PostgREST pre-request: refuses authenticated requests whose token lacks a verified second factor (aal2). anon cannot execute it, so anon requests stop here too (ADR-003 §2, amended; spec platform/api-access)';
+
+
+--
+-- Name: 個人; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."個人" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.name_reading NOT NULL,
+    "優先名称_ローマ字読み形" text NOT NULL,
+    mangadex_url text,
+    mangaupdates_url text,
+    x_url text,
+    bluesky_url text,
+    pixiv_url text,
+    booth_url text,
+    skeb_url text,
+    linktree_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "典拠ID" text,
+    CONSTRAINT "個人_comma_form_check" CHECK ((((length("優先名称") - length(replace("優先名称", ', '::text, ''::text))) = (length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text)))) AND ((length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text))) = (length("優先名称_ローマ字読み形") - length(replace("優先名称_ローマ字読み形", ', '::text, ''::text)))) AND ((length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text))) <= 2))),
+    CONSTRAINT "個人_典拠ID_check" CHECK (("典拠ID" ~ '^[0-9]{8,9}$'::text)),
+    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
+
+
+--
+-- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Reading of the 優先名称 (NCR2018 §6.1.5), written by NDL''s rules: see the domain
+name_reading (collection-model: A person''s preferred name and its reading;
+ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: COLUMN "個人"."典拠ID"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠ID" IS 'NDL authority record ID: 8 or 9 digits, no prefix; unique when present
+(collection-model: A person''s preferred name and its reading; ADR-009 §1)';
+
+
+--
+-- Name: CONSTRAINT "個人_comma_form_check" ON "個人"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "個人_comma_form_check" ON public."個人" IS 'A name in family/given form carries one 「, 」 in all of 優先名称, 優先名称の読み
+and 優先名称_ローマ字読み形, and a name without it carries none in any. A
+structural check, not a spelling check: a deliberate exception to "no CHECK on
+romaji" (collection-model: Comma form must be consistent; ADR-009 §1)';
+
+
+--
+-- Name: romaji_display(public."個人"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.romaji_display(p public."個人") RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE
+        WHEN p.優先名称_ローマ字読み形 LIKE '%, %'
+            THEN upper(split_part(p.優先名称_ローマ字読み形, ', ', 1))
+                || ' ' || split_part(p.優先名称_ローマ字読み形, ', ', 2)
+        ELSE p.優先名称_ローマ字読み形
+    END
+$$;
+
+
+--
+-- Name: FUNCTION romaji_display(p public."個人"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
+name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
+display form; ADR-009 §2)';
 
 
 --
@@ -2948,68 +3066,6 @@ CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true'
 
 
 --
--- Name: 個人; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."個人" (
-    id integer NOT NULL,
-    "優先名称" text NOT NULL,
-    "優先名称の読み" public.katakana_text NOT NULL,
-    "優先名称_ローマ字読み形" text NOT NULL,
-    circle_names text[],
-    pseudonyms text[],
-    mangadex_url text,
-    mangaupdates_url text,
-    x_url text,
-    bluesky_url text,
-    pixiv_url text,
-    booth_url text,
-    skeb_url text,
-    linktree_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
-
-
---
--- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Katakana reading of the 優先名称 (NCR2018 §6.1.5; ADR-001 §10)';
-
-
---
--- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
-
-
---
 -- Name: 個人_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -4248,6 +4304,14 @@ ALTER TABLE ONLY public."体現形_結合商標"
 
 ALTER TABLE ONLY public."個人"
     ADD CONSTRAINT "個人_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 個人 個人_典拠ID_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人"
+    ADD CONSTRAINT "個人_典拠ID_key" UNIQUE ("典拠ID");
 
 
 --

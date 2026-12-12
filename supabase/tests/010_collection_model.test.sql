@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(66);
+SELECT plan(85);
 
 -- Test helpers (temporary, rolled back with the file). fx keeps fixture ids by
 -- label; release() makes a 巻 (and its run) if needed plus one 体現形.
@@ -651,6 +651,124 @@ SELECT is_empty(
             ) < 2
     $$,
     'Every table has created_at and modified_at'
+);
+
+-- creator names (adopt-creator-authority)
+-- Scenario: Reading may keep Latin letters and digits
+SELECT lives_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J太', 'ヤマダ, Jタ', 'Yamada, Jta', '山田, J太') $$,
+    'Reading may keep Latin letters and digits: ヤマダ, Jタ is accepted'
+);
+SELECT lives_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('マポロ3号', 'マポロ 3ゴウ', 'Maporo 3-go', 'マポロ3号') $$,
+    'Reading may keep Latin letters and digits: マポロ 3ゴウ is accepted'
+);
+-- Scenario: Reading needs a katakana character
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('FLOWERCHILD', 'FLOWERCHILD', 'Flowerchild', 'FLOWERCHILD') $$,
+    '23514',
+    NULL,
+    'Reading needs a katakana character: FLOWERCHILD is rejected'
+);
+SELECT lives_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('FLOWERCHILD', 'フラワーチャイルド', 'Flowerchild', 'FLOWERCHILD') $$,
+    'Reading needs a katakana character: フラワーチャイルド is accepted'
+);
+-- Scenario: Reading must be katakana
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', 'ふじた', 'Fujita', '藤田') $$,
+    '23514',
+    NULL,
+    'Reading must be katakana: hiragana is rejected'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', '藤タ', 'Fujita', '藤田') $$,
+    '23514',
+    NULL,
+    'Reading must be katakana: kanji is rejected'
+);
+-- Scenario: Name and reading are required
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('フジタ', 'Fujita', '藤田') $$,
+    '23502',
+    NULL,
+    'Name and reading are required: 優先名称'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('藤田', 'Fujita', '藤田') $$,
+    '23502',
+    NULL,
+    'Name and reading are required: 優先名称の読み'
+);
+-- Scenario: Comma form must be consistent
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('龍, 幸伸', 'タツユキノブ', 'Tatsu, Yukinobu', '龍, 幸伸') $$,
+    '23514',
+    NULL,
+    'Comma form must be consistent: a reading without 「, 」 beside two with one is rejected'
+);
+-- Scenario: Malformed separators are rejected
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J太', 'ヤマダ,Jタ', 'Yamada, Jta', '山田, J太') $$,
+    '23514',
+    NULL,
+    'Malformed separators: a comma without a following space is rejected'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J太', 'ヤマダ，Jタ', 'Yamada, Jta', '山田, J太') $$,
+    '23514',
+    NULL,
+    'Malformed separators: a full-width comma is rejected'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 個人 (優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES ('山田, J, 太', 'ヤマダ, J, タ', 'Yamada, J, ta', '山田, J, 太') $$,
+    '23514',
+    NULL,
+    'Malformed separators: two 「, 」 are rejected'
+);
+-- Scenario: Title readings stay katakana only
+SELECT throws_ok(
+    $$ INSERT INTO 著作 (title, 読み, 典拠形アクセス・ポイント) VALUES ('題', 'ABC', '題読み1') $$,
+    '23514',
+    NULL,
+    'Title readings stay katakana only: a Latin letter is rejected'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 著作 (title, 読み, 典拠形アクセス・ポイント) VALUES ('題', 'ア, イ', '題読み2') $$,
+    '23514',
+    NULL,
+    'Title readings stay katakana only: a comma is rejected'
+);
+-- Scenarios: Surname in capitals; One-word name unchanged
+INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形, 典拠形アクセス・ポイント) VALUES
+(7001, '桂木, 始', 'カツラギ, ハジメ', 'Katsuragi, Hajime', '桂木, 始'),
+(7002, 'くずしろ', 'クズシロ', 'Kuzushiro', 'くずしろ');
+SELECT is(
+    (SELECT romaji_display(p) FROM 個人 AS p WHERE p.id = 7001),
+    'KATSURAGI Hajime',
+    'Surname in capitals: Katsuragi, Hajime displays as KATSURAGI Hajime'
+);
+SELECT is(
+    (SELECT romaji_display(p) FROM 個人 AS p WHERE p.id = 7002),
+    'Kuzushiro',
+    'One-word name unchanged: Kuzushiro displays as Kuzushiro'
+);
+-- Scenarios: 典拠ID is unique; 典拠ID is malformed
+SELECT throws_ok(
+    $$ UPDATE 個人 SET "典拠ID" = 'auth/00960195' WHERE id = 7001 $$,
+    '23514',
+    NULL,
+    '典拠ID malformed: a prefixed value is rejected'
+);
+SELECT lives_ok(
+    $$ UPDATE 個人 SET "典拠ID" = '00960195' WHERE id = 7001 $$,
+    '典拠ID: the bare 8-digit value is accepted'
+);
+SELECT throws_ok(
+    $$ UPDATE 個人 SET "典拠ID" = '00960195' WHERE id = 7002 $$,
+    '23505',
+    NULL,
+    '典拠ID is unique: a duplicate is rejected'
 );
 
 SELECT * FROM finish(true);

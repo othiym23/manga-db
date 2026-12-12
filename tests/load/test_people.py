@@ -37,8 +37,6 @@ def test_person_row_maps_fields():
         "優先名称": "山田太郎",
         "優先名称の読み": "ヤマダタロウ",
         "優先名称_ローマ字読み形": "Yamada Taro",
-        "circle_names": ["山田堂"],
-        "pseudonyms": ["やまだ"],
         "mangaupdates_url": "https://www.mangaupdates.com/a",
         "bluesky_url": "https://bsky.app/profile/a",
         "x_url": "https://x.com/a",
@@ -53,8 +51,6 @@ def test_person_row_maps_fields():
 
 def test_unset_optional_fields_are_null():
     (d,), _ = plan_one(**FULL)
-    assert d.values["circle_names"] is None
-    assert d.values["pseudonyms"] is None
     assert d.values["x_url"] is None
 
 
@@ -125,9 +121,10 @@ def test_load_writes_people(migrated_db):
     ids, report = run(migrated_db, [a])
     assert report.items == []
     with psycopg.connect(migrated_db) as conn:
-        assert conn.execute(
-            'SELECT "優先名称", circle_names, x_url FROM "個人"'
-        ).fetchone() == ("山田太郎", ["山田堂"], "https://x.com/a")
+        assert conn.execute('SELECT "優先名称", x_url FROM "個人"').fetchone() == (
+            "山田太郎",
+            "https://x.com/a",
+        )
     assert ids == {a["id"]: ids[a["id"]]}
 
 
