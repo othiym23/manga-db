@@ -67,6 +67,13 @@ def test_member_circle_without_reading_is_skipped():
     assert "ヨミ" in item.detail
 
 
+def test_circle_without_members_or_reading_is_skipped_with_reason_only():
+    desired, report = plan_circles([rec("C", Name="アトリエ")])
+    assert desired == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED and item.detail == "no ヨミ"
+
+
 def test_circle_reading_abc_is_skipped():
     desired, report = plan_circles([rec("C", **CIRCLE | {"ヨミ": "ABC"})])
     assert desired == []

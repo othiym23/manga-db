@@ -261,8 +261,9 @@ dry-run fixes issue (#54):
 - The 5 records with no レーベル (SKIPPED).
 - The MERGED 巻次 groups: records with the same 著作, language, edition type,
   巻次, 出版社 and 版表示 but different titles.
-- The 出版社 and レーベル name twins (河出書房新社 twice; five レーベル names
-  repeated under one 出版社): MERGED, so they fail the run as well.
+- 出版社 records with the same 会社名, and レーベル records of one 出版社 with
+  the same spine text: MERGED, so they fail the run as well. Labels that share
+  only an imprint name load separately.
 
 **The 著者 and サークル structure the loader expects** (the owner finished
 restructuring Airtable on 2026-12-11; `airtable_schema.json` was re-exported the

@@ -360,8 +360,11 @@ added fields since (CLAUDE.md goal 2).
   シリーズ and logos.
 - `imprint name` stays in `works.label_info` and `volumes.LabelRef`, where
   `config.IMPRINT_EDITION` maps 文庫 imprints to their 版型; it names no row.
-- A database loaded under the old key is repaired by a rerun: the ledger relinks
-  a twin whose natural key left the shared row (ledger.apply).
+- A database loaded under the old key is **not** repaired by a rerun: neither
+  twin wants the shared row's old name any more, so ledger.apply keeps the row
+  and reports TWIN_DISAGREES every run. Only throwaway dry-run databases were
+  loaded under the old key (euterpe holds no catalog load), so the fix is a
+  fresh load, not ledger code.
 
 ## Romaji display form
 

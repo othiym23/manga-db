@@ -174,7 +174,7 @@ class VolumePlan:
 class LabelRef:
     publisher_id: str | None  # None when the label links other than one 出版社
     country: str | None  # territory, or the raw Airtable Country if unmapped
-    name: str  # imprint name, else spine text
+    imprint: str  # imprint name, else spine text: for the 版型 only
 
 
 @dataclass(frozen=True)
@@ -206,7 +206,7 @@ class Lookups:
             labels[record["id"]] = LabelRef(
                 publisher,
                 config.COUNTRY_MAP.get(raw or "", raw),
-                names[record["id"]].name,
+                names[record["id"]].imprint,
             )
         titles = {
             r["id"]: (r["fields"].get("原題") or "").strip()
@@ -351,7 +351,7 @@ def resolve(
     # A novel's run takes its edition from the インプリント (works.plan).
     work_title = "" if novel else ctx.work_titles.get(work, "")
     edition_type, 版表示 = volume_edition(
-        title, work_title, language, label.name, source_table
+        title, work_title, language, label.imprint, source_table
     )
     if (
         language == "en"

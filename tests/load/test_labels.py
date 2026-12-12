@@ -195,10 +195,9 @@ def test_step_is_registered():
 
 
 @pytest.mark.docker
-def test_twins_split_by_spine_text_on_rerun(migrated_db):
-    # A database loaded under the old key holds one シリーズ for two labels
-    # that shared an imprint name; keyed on spine text, the rerun gives each
-    # its own row and reports nothing.
+def test_twin_split_by_a_spine_text_edit_on_rerun(migrated_db):
+    # Two labels with one spine text share a シリーズ; once the owner edits
+    # one spine text, the rerun gives each its own row and reports nothing.
     import publishers
 
     pub = rec("P", **{"会社名": "小学館"})

@@ -123,7 +123,8 @@ class Label:
     """A レーベル (or インプリント) as the 作品 step needs it."""
 
     language: str | None  # its 出版社 country's language, if any
-    name: str  # imprint name, else spine text
+    imprint: str  # imprint name, else spine text: for config.IMPRINT_EDITION
+    # only; the シリーズ name is the spine text (labels.py)
 
 
 def label_info(
@@ -140,9 +141,9 @@ def label_info(
         fields = record["fields"]
         links = fields.get("出版社", [])
         territory = country.get(links[0]) if len(links) == 1 else None
-        name = (fields.get("imprint name") or fields.get("spine text") or "").strip()
+        imprint = (fields.get("imprint name") or fields.get("spine text") or "").strip()
         result[record["id"]] = Label(
-            config.LANGUAGE_FOR_COUNTRY.get(territory or ""), name
+            config.LANGUAGE_FOR_COUNTRY.get(territory or ""), imprint
         )
     return result
 
@@ -290,7 +291,7 @@ def plan(
             for label in book["fields"].get("インプリント", []):
                 if label in labels:
                     return config.IMPRINT_EDITION.get(
-                        labels[label].name, config.DEFAULT_EDITION
+                        labels[label].imprint, config.DEFAULT_EDITION
                     )
         return config.DEFAULT_EDITION
 

@@ -584,7 +584,7 @@ def test_every_isbn_is_looked_up(migrated_db):
     report = lookup(migrated_db, client(session))
     assert sorted(session.isbns()) == [isbn13(n) for n in range(1, 6)]
     (item,) = review(report)
-    assert "5 NDL record" not in item.detail  # nothing catalogued: no records
+    assert item.detail == "no NDL record for the ISBNs looked up"
     assert item.candidates.count("ISBN") == 5
 
 

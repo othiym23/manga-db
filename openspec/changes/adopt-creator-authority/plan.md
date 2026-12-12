@@ -1,5 +1,12 @@
 # Creator Authority Records Implementation Plan
 
+> **Amended after execution (2026-12-12).** Three owner rulings changed what
+> this plan says; the spec deltas, design.md and tasks.md hold the current
+> rules: every サークル loads, with or without members (circles.plan lost its
+> person_ids parameter); load:authority looks up every ISBN of a person (no
+> 3-request cap, no stop at the first match); and a レーベル is named and keyed
+> by spine text. The task text below is kept as executed.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use

@@ -81,8 +81,9 @@ record SHALL be skipped, with the reason in the report, when:
 - Every サークル record SHALL load as a サークル, with its ヨミ as the reading,
   whether or not any 著者 or 同人誌 links to it.
 - Each 著者 → サークル link SHALL load as a membership.
-- A サークル that has no ヨミ, or whose ヨミ breaks the name rules, SHALL be
-  skipped with the reason in the report, and its memberships are not loaded.
+- A サークル that has no Name, no ヨミ, or a ヨミ that breaks the name rules,
+  SHALL be skipped with the reason in the report, and its memberships are not
+  loaded.
 - A 別名 or サークル link to a record that did not load SHALL be reported, not
   loaded.
 - Re-runs follow the existing rules for edits made in Postgres.
