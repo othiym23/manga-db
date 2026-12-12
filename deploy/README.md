@@ -232,6 +232,36 @@ dry-run fixes issue (#54):
 - The 出版社 and レーベル name twins (河出書房新社 twice; five レーベル names
   repeated under one 出版社): MERGED, so they fail the run as well.
 
+**The 著者 and サークル structure the loader expects** (the owner finished
+restructuring Airtable on 2026-12-11; `airtable_schema.json` was re-exported the
+same day; `adopt-creator-authority`, ADR-009):
+
+- **One 著者 record per name.** A pen name and a real name are separate records.
+  A record that combines several names (`／` or `/` in 名前, ヨミ or romaji) is
+  SKIPPED, and its work links belong on the separate records.
+- **別名** links a 著者 to its other names (a link to another 著者 record; one
+  record of each pair is enough, and a self-link in 著者 is mirrored into a
+  second field by Airtable). Each pair loads once, as 個人と個人との関連.
+- **サークル** on a 著者 is a link to the サークル table, not text. A サークル
+  needs a ヨミ and loads only when a loaded 著者 links to it. Its `romaji name`,
+  `X`, `pixiv`, `BOOTH`, メロンブックス and `notes` load as typed.
+- **ヨミ** may use katakana, Latin letters, digits and symbols, but needs at
+  least one katakana letter (フラワーチャイルド, not FLOWERCHILD). Hiragana is
+  converted to katakana, and historical kana are written as pronounced; each
+  conversion is listed in the report.
+- **Comma form.** Write the romaji 「SURNAME Givenname」 and the loader
+  splits 名前
+  and ヨミ into 「姓, 名」. A one-word pen name stays one unit. Type the comma
+  by hand, in all three fields, only for a name the loader reports as SKIPPED
+  because it cannot decide the split.
+- Leading and trailing white space in any text field is ignored.
+
+After a load, `mise run load:authority` (only `LOAD_DSN`; same environment as
+`load:isbn`, with `-- --limit N` to try a few people) looks up
+each 個人's 典拠ID from NDL by the ISBN of one of its books. It sets the ID only
+on a sure match and lists everything else for review; it never changes a name or
+reading.
+
 With the tunnel from step 5 still up:
 
 ```sh

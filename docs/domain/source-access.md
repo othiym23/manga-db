@@ -42,6 +42,25 @@ Probed from a US residential IP with plain `curl` (no browser User-Agent). The
 | `www.kadokawa.co.jp`, houbunsha.co.jp, `www.ichijinsha.co.jp`, `www.shogakukan.co.jp`, `www.hanmoto.com`, `www.cdjapan.co.jp` | `/`                                   | 2026-12-04 | 200                                                                                                        | Reachable (home pages only)             |
 | ndlsearch.ndl.go.jp (API), api.openbd.jp                                                                                      | API endpoints                         | 2026-12-04 | 200                                                                                                        | Reachable                               |
 
+### NDL Search (as of 2026-12-11)
+
+`ndlsearch.ndl.go.jp` answers plain GETs from outside Japan, but it limits
+concurrency. No NDL terms-of-use page was read for this entry, so no published
+rate limit is recorded: the figures below are what the loaders were built
+around.
+
+| Interface            | Date       | Observation                                                                                        |
+| -------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
+| `/api/opensearch`    | 2026-12-08 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded.                  |
+| `/api/opensearch`    | 2026-12-07 | 429s were frequent enough to build backoff in: 10 s, 30 s, then 90 s, then give up on that volume. |
+| `/api/sru` (by ISBN) | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                               |
+
+Both loaders (`load:isbn`, `load:authority`) share one client: one request at a
+time, at least 2 s apart, that User-Agent, the backoff above on 429 and on
+errors. NDL trouble never changes a loader's exit status. `load:authority` makes
+at most three ISBN requests per person and caches replies for the run, and
+`--limit N` caps the number of people.
+
 The owner also reports intermittent refusals from other publishers, and browser
 access to Shueisha refused, as of 2026-12-04.
 

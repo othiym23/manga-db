@@ -128,15 +128,15 @@ ones.
 
 ### 2. 個人と個人との関連
 
-- **Columns:** `個人_id`, `関連個人_id` (both NOT NULL FKs to 個人), and
+- **Columns:** `個人_id`, `関連先_個人_id` (both NOT NULL FKs to 個人), and
   `関連指示子` (text, NOT NULL, `CHECK (関連指示子 IN ('別名'))`), plus notes
   and the audit columns. `関連指示子` is a CHECK rather than an FK, because the
   existing 関連指示子 vocabulary holds resource-level roles with a level column,
   which doesn't apply here.
 - **Keys:**
-  - PK (`個人_id`, `関連個人_id`);
+  - PK (`個人_id`, `関連先_個人_id`);
   - `CHECK (個人_id <> 関連個人_id)`;
-  - a unique index on `(least(個人_id, 関連個人_id), greatest(…))`.
+  - a unique index on `(least(個人_id, 関連先_個人_id), greatest(…))`.
 - **View `個人_別名`:** every pair in both directions (`個人_id`,
   `別名_個人_id`, `関連指示子`). It answers "list A's linked names".
 
@@ -144,13 +144,13 @@ ones.
 
 - **サークル:**
   - `id serial`;
-  - `名称` (text, NOT NULL, not blank);
-  - `名称の読み` (`name_reading`, NOT NULL);
+  - `優先名称` (text, NOT NULL, not blank);
+  - `優先名称の読み` (`name_reading`, NOT NULL);
   - `典拠形アクセス・ポイント` (text, NOT NULL, UNIQUE). It is the natural key,
     built like a 個人's (name, plus `(2)` … on collision) and sticky.
-  - `名称_ローマ字読み形` (text, nullable, no CHECK: romaji is validated in the
-    application, as for 個人; from Airtable's サークル `romaji name`, added by
-    the owner 2026-12-11);
+  - `優先名称_ローマ字読み形` (text, nullable, no CHECK: romaji is validated in
+    the application, as for 個人; from Airtable's サークル `romaji name`, added
+    by the owner 2026-12-11);
   - `x_url`, `pixiv_url`, `booth_url`, `melonbooks_url` (text, nullable; these
     match Airtable's X, pixiv, BOOTH and メロンブックス fields, the last added
     by the owner 2026-12-11). Loaded as typed and not fetched or
@@ -166,10 +166,13 @@ ones.
 - **体現形_著者名:**
   - PK (`体現形_id`, `個人_id`);
   - `著者名` (text, NOT NULL, not blank);
-  - `著者名の読み` (`katakana_text`, NOT NULL; JPRO's form);
+  - `読み` (`katakana_text`, NOT NULL; JPRO's ヨミ form, named 読み as on 著作,
+    表現形 and シリーズ, since 著者名の読み has no glossary source);
   - notes and the audit columns.
-- **Credit function.** `個人_credited_on_体現形(個人_id, 体現形_id) → boolean`
-  is true when the 個人 has a credit on that 体現形, on its 巻's 表現形, on
+- **Credit function.**
+  `is_credited_on_manifestation(個人_id integer, 体現形_id integer) → boolean`
+  (English, because a mixed name fails the naming check; `LANGUAGE sql`) is true
+  when the 個人 has a credit on that 体現形, on its 巻's 表現形, on
   that 表現形's 著作, or on a 著作 in its 巻's contents.
 - **Deferred constraint triggers** (`DEFERRABLE INITIALLY DEFERRED`), so a
   transaction may replace a credit by deleting and re-inserting it:
@@ -185,11 +188,10 @@ ones.
   selects `pseudonyms` or `circle_names`.
 - **New view `体現形_関連`:**
   - **Columns:** `体現形_id`, `巻_id`, `個人_id`, `関連指示子`, `came_from`,
-    `著作_id`, `著者名`, `著者名の読み`.
+    `著作_id`, `著者名`, `読み`.
   - **Name and reading** are coalesced: from 体現形_著者名 where a row exists,
-    otherwise the 個人's `優先名称` and `優先名称の読み`. `著者名の読み` can
-    therefore hold Latin letters when it falls back. Say so in the column
-    comment.
+    otherwise the 個人's `優先名称` and `優先名称の読み`. `読み` can therefore
+    hold Latin letters when it falls back. Say so in the column comment.
   - **Pitfall:** build it with its own four branches, not by joining `巻_関連`
     to 体現形. Otherwise a 体現形-level credit (装丁者 of the 特装版) leaks onto
     sibling 体現形 of the same 巻.
@@ -199,6 +201,12 @@ report the printed name recorded on that 巻's 体現形" becomes a requirement 
 each 体現形's derived credits report its printed name.
 
 ## Loaders
+
+- **Trimmed at fetch** (owner, 2026-12-11): `source.fetch` strips every string
+  field of every record and drops a field that strips to empty, so it reads as
+  missing; lists (links, attachments) are left alone. Leading and trailing white
+  space is significant in no Airtable data. The loaders' own `.strip()` calls
+  stay and are harmless.
 
 `airtable_schema.json` was re-exported on 2026-12-11, after the owner finished
 the restructuring, and the field names below are confirmed against it. The diff
@@ -237,18 +245,23 @@ added fields since (CLAUDE.md goal 2).
     - Romaji matching `^([A-Z][A-Z'-]+) +(\S.*)$`, with the rest not all
       capitals: split the ヨミ at the prefix whose Hepburn romanization equals
       the surname. Try an exact match first, then one with long vowels folded
-      (ou/oo/oh → o, uu → u, ei → e, m → n before a labial, and wi/we/wo →
-      i/e/o, so the owner's ARAWI, after MangaUpdates, matches the reading
-      アライ). Then split 名前
+      (oh → o, m → n before a labial, and wi/we/wo → i/e/o on both sides, so the
+      owner's ARAWI, after MangaUpdates, matches the reading アライ; the long
+      vowels ou, oo, uu and ei fold on the kana side only, so SATO matches
+      サトウ but SATOU is never cut short; aa → a and ii → i fold only where ー
+      wrote them, so アヤーネロ matches AYANERO but ヤザワ|アイ stays split).
+      Then split 名前
       at the point where the kana reading of either half equals that half of
       the ヨミ, or either half equals it literally (kana names). If neither
       gives a single split, fall back to the romanized prefix of 名前 against
       the surname. When the ヨミ has several candidate splits (long vowels
       folded), keep the one candidate pair of ヨミ and 名前 splits that fits;
-      none or several is a skip. Kana taken from the 名前 side (literal kana, or
-      the dictionary's reading of kanji) goes through the same normalization as
-      the reading (hiragana → katakana, historical kana) before it is compared,
-      so 水瀬はづき's はづき matches ハズキ. A split point never
+      candidate pairs backed by the name's kana (its dictionary reading or its
+      literal kana) are preferred; only without one does a romanized prefix of
+      the name decide. None or several is a skip. Kana taken from the 名前 side
+      (literal kana, or the dictionary's reading of kanji) goes through the same
+      normalization as the reading (hiragana → katakana, historical kana) before
+      it is compared, so 水瀬はづき's はづき matches ハズキ. A split point never
       leaves ー or ・ at the start of the second part (さいとー栄 splits
       as さいとー, 栄; オリタ・リオ as オリタ, リオ, with the ・ dropped at the
       comma). The romaji is stored as `surname.title() + ", " + rest`.
@@ -302,7 +315,7 @@ added fields since (CLAUDE.md goal 2).
   - Load only the サークル records linked from at least one loaded 著者.
   - Build the access point with `access_points.assign`, sticky, as for 個人.
   - Airtable's サークル `notes` (long text) loads into `サークル.notes`, and
-    `romaji name` into `名称_ローマ字読み形`, as typed (no comma derivation:
+    `romaji name` into `優先名称_ローマ字読み形`, as typed (no comma derivation:
     circle names have no family/given split).
   - Whether a サークル has 同人誌 links does not matter: it loads when a
     loaded 著者 links to it. The owner has about 100 doujinshi still to enter
@@ -417,9 +430,10 @@ sourced Japanese term exists for this display form.
   - It is cited from `COMMENT ON` for the domain, 体現形_著者名 and
     個人と個人との関連.
 - **Glossary rows, with sources:**
-  個人と個人との関連, 別名, 典拠ID, サークル and
-  著者名の読み. Revise 優先名称の読み's definition. Do not guess a source: if
-  none is found for a term, ADR-008 says that name stays English. Report it.
+  個人と個人との関連, 別名, 典拠ID and サークル. (著者名の読み needs no row: the
+  column is named 読み, which is sourced.) Revise 優先名称の読み's definition.
+  Do not guess a source: if none is found for a term, ADR-008 says that name
+  stays English. Report it.
 - **`docs/domain/bibliographic-data.md`:** NDL's reading rules (four character
   sets, 326‖ミツル, comma form) and how authority URIs appear in DC-NDL records.
 - **`docs/domain/source-access.md`:** NDL's access terms and the frequent 429s
@@ -467,4 +481,4 @@ sourced Japanese term exists for this display form.
 - Module boundaries in the loader: aliases and circles may share a file or not.
 - Constraint, index and trigger names, per ADR-008.
 - The exact report wording.
-- Whether `個人_credited_on_体現形` is SQL or PL/pgSQL.
+- Whether `is_credited_on_manifestation` is SQL or PL/pgSQL (built as SQL).
