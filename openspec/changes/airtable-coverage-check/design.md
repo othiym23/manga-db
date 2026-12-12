@@ -64,7 +64,9 @@ change is yours, not a loss.
   that loaded" (counts as loaded through the ledger) and "none of the group
   loaded" (counts as reported). Today both are the same kind.
 - **Where the field lists live.** Each loader's fields read and the ignored
-  fields, probably next to `PRIMARY_FIELD` in `config.py`.
+  fields, probably next to `PRIMARY_FIELD` in `config.py`. Known ignored
+  field: 出版社 `created` (created time), added by the owner on 2026-12-12 to
+  sort an Airtable view; Postgres keeps its own `created_at`.
 - **Which records a step "loaded".** `ledger.apply` returns the keys it wrote or
   confirmed; each step must hand the coverage check the source records behind
   them, including twins folded into one row.
