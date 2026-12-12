@@ -260,3 +260,93 @@ def test_step_is_registered():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.STEPS["著者"] is people.step
+
+
+# Pen names (別名 -> 個人と個人との関連)
+
+
+def alias_plan(records, ids, existing=frozenset()):
+    report = Report()
+    return people.plan_aliases(records, ids, set(existing), report), report
+
+
+IDS = {rec("A")["id"]: 1, rec("B")["id"]: 2}
+A, B = rec("A")["id"], rec("B")["id"]
+
+
+def test_one_sided_link_is_one_desired():
+    desired, report = alias_plan([rec("A", 別名=[B]), rec("B")], IDS)
+    assert report.items == []
+    [d] = desired
+    assert (d.source_table, d.source_record, d.target_table, d.part) == (
+        "著者",
+        A,
+        "個人と個人との関連",
+        B,
+    )
+    assert d.natural == {"個人_id": 1, "関連先_個人_id": 2}
+    assert d.values == d.natural | {"関連指示子": "別名"}
+
+
+def test_link_from_both_records_is_one_desired():
+    desired, report = alias_plan([rec("B", 別名=[A]), rec("A", 別名=[B])], IDS)
+    assert report.items == []
+    assert len(desired) == 1 and desired[0].source_record == A
+
+
+def test_self_link_is_reported():
+    desired, report = alias_plan([rec("A", 別名=[A])], IDS)
+    assert desired == []
+    assert [i.kind for i in report.items] == [Kind.SKIPPED]
+
+
+def test_link_to_skipped_record_is_unresolved():
+    desired, report = alias_plan([rec("A", 別名=[B]), rec("B")], {A: 1})
+    assert desired == []
+    assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
+    assert report.items[0].source_record == A
+
+
+def test_pair_stored_reversed_keeps_stored_orientation():
+    [d], _ = alias_plan([rec("A", 別名=[B])], IDS, existing={(2, 1)})
+    assert d.natural == {"個人_id": 2, "関連先_個人_id": 1}
+
+
+def test_new_pair_is_written_smaller_person_id_first():
+    ids = {A: 7, B: 3}
+    [d], _ = alias_plan([rec("A", 別名=[B])], ids)
+    assert d.natural == {"個人_id": 3, "関連先_個人_id": 7}
+
+
+def run_step(dsn, records):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        people.step(conn, {"著者": records}, report)
+        conn.commit()
+    return report
+
+
+def links(dsn):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            'SELECT "個人_id", "関連先_個人_id", "関連指示子" FROM "個人と個人との関連"'
+        ).fetchall()
+
+
+@pytest.mark.docker
+def test_one_sided_link_loads_once_and_rerun_adds_nothing(migrated_db):
+    a = rec("A", **FULL | {"別名": [B]})
+    b = rec(
+        "B",
+        **FULL
+        | {"名前": "山田花子", "ヨミ": "ヤマダハナコ", "romaji name": "Yamada Hanako"},
+    )
+    assert run_step(migrated_db, [a, b]).items == []
+    first = links(migrated_db)
+    assert len(first) == 1 and first[0][2] == "別名"
+    assert run_step(migrated_db, [a, b]).items == []
+    assert links(migrated_db) == first
+    # the link made from the other side too changes nothing
+    b2 = rec("B", **b["fields"] | {"別名": [A]})
+    assert run_step(migrated_db, [a, b2]).items == []
+    assert links(migrated_db) == first

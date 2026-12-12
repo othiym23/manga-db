@@ -9,6 +9,11 @@ romaji where Airtable lacks it) or gives the reason to SKIP the record; each
 historical-kana conversion and each derived split is reported (informational).
 The `notes` rich text loads as Markdown, as given. The URL fields are url-typed
 in Airtable and stored as given. Text is already trimmed by source.fetch.
+
+Pen names: each record id in a 著者's `別名` links two 個人 as one
+個人と個人との関連 (plan_aliases). Airtable mirrors the link into another field,
+which is not read; a pair is linked once whichever record it was made from. The
+row's ledger source is the smaller record id, `part` the other.
 """
 
 from typing import Any
@@ -24,6 +29,7 @@ from report import Kind, Report
 
 SOURCE = "著者"
 TARGET = "個人"
+LINK = "個人と個人との関連"
 AP = "典拠形アクセス・ポイント"
 URLS = {
     "mangaupdates_url": "Baka Updates",
@@ -120,9 +126,59 @@ def load(
     }
 
 
+def plan_aliases(
+    records: list[dict[str, Any]],
+    person_ids: dict[str, int],
+    existing: set[tuple[int, int]],
+    report: Report,
+) -> list[Desired]:
+    """One Desired per unordered pair of linked 個人. existing: pairs stored in
+    the table, as (個人_id, 関連先_個人_id); a pair stored reversed keeps its
+    orientation, a new pair is written smaller id first."""
+    pairs: dict[tuple[str, str], None] = {}
+    for record in sorted(records, key=lambda r: r["id"]):
+        record_id = record["id"]
+        for other in sorted(record["fields"].get("別名") or []):
+            if other == record_id:
+                report.add(
+                    Kind.SKIPPED, SOURCE, record_id, LINK, "別名 links to itself"
+                )
+            elif record_id not in person_ids or other not in person_ids:
+                missing = other if record_id in person_ids else record_id
+                report.add(
+                    Kind.UNRESOLVED,
+                    SOURCE,
+                    record_id,
+                    LINK,
+                    f"別名 link with {other}: {missing} not loaded as 個人",
+                )
+            else:
+                pairs[(min(record_id, other), max(record_id, other))] = None
+    desired = []
+    for first, second in sorted(pairs):
+        a, b = person_ids[first], person_ids[second]
+        if (b, a) in existing or (a > b and (a, b) not in existing):
+            a, b = b, a
+        natural = {"個人_id": a, "関連先_個人_id": b}
+        desired.append(
+            Desired(
+                SOURCE, first, LINK, second, natural, natural | {"関連指示子": "別名"}
+            )
+        )
+    return desired
+
+
 def step(
     conn: psycopg.Connection,
     all_records: dict[str, list[dict[str, Any]]],
     report: report_mod.Report,
 ) -> None:
-    load(conn, all_records[SOURCE], report)
+    records = all_records[SOURCE]
+    person_ids = load(conn, records, report)
+    existing = set(
+        conn.execute(
+            'SELECT "個人_id", "関連先_個人_id" FROM "個人と個人との関連"'
+        ).fetchall()
+    )
+    # load's report_gone already lists the link rows with their 著者 source.
+    ledger.apply(conn, plan_aliases(records, person_ids, existing, report), report)
