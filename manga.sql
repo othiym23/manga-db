@@ -3086,6 +3086,65 @@ ALTER SEQUENCE public."個人_id_seq" OWNED BY public."個人".id;
 
 
 --
+-- Name: 個人と個人との関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."個人と個人との関連" (
+    "個人_id" integer NOT NULL,
+    "関連先_個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "個人と個人との関連_distinct_check" CHECK (("個人_id" <> "関連先_個人_id")),
+    CONSTRAINT "個人と個人との関連_関連指示子_check" CHECK (("関連指示子" = '別名'::text))
+);
+
+
+--
+-- Name: TABLE "個人と個人との関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."個人と個人との関連" IS 'A relationship between two 個人 (NCR2018 付録C.4 #C.4.1), here the link between
+one creator''s pen names, each its own 個人. The pair is unique regardless of
+direction and a 個人 cannot link to itself (creator-authority: Pen names are
+linked 個人; ADR-009 §3)';
+
+
+--
+-- Name: COLUMN "個人と個人との関連"."関連指示子"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人と個人との関連"."関連指示子" IS 'Relationship designator. Only 別名 so far; a CHECK rather than a link to the
+関連指示子 vocabulary, whose roles are resource-level (creator-authority: Pen
+names are linked 個人; ADR-009 §3)';
+
+
+--
+-- Name: 個人_別名; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."個人_別名" WITH (security_invoker='true') AS
+ SELECT "個人と個人との関連"."個人_id",
+    "個人と個人との関連"."関連先_個人_id" AS "別名_個人_id",
+    "個人と個人との関連"."関連指示子"
+   FROM public."個人と個人との関連"
+UNION ALL
+ SELECT "個人と個人との関連"."関連先_個人_id" AS "個人_id",
+    "個人と個人との関連"."個人_id" AS "別名_個人_id",
+    "個人と個人との関連"."関連指示子"
+   FROM public."個人と個人との関連";
+
+
+--
+-- Name: VIEW "個人_別名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."個人_別名" IS 'Every 個人 linked to a 個人, in both directions: lists A''s linked names
+(creator-authority: Pen names are linked 個人; ADR-009 §3)';
+
+
+--
 -- Name: 関連; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4330,6 +4389,14 @@ COMMENT ON CONSTRAINT "個人_典拠形アクセス・ポイント_key" ON publi
 
 
 --
+-- Name: 個人と個人との関連 個人と個人との関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_pkey" PRIMARY KEY ("個人_id", "関連先_個人_id");
+
+
+--
 -- Name: 個別資料 個別資料_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4821,6 +4888,28 @@ CREATE INDEX "体現形_結合商標_結合商標_id_idx" ON public."体現形_�
 
 
 --
+-- Name: 個人と個人との関連_pair_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "個人と個人との関連_pair_key" ON public."個人と個人との関連" USING btree (LEAST("個人_id", "関連先_個人_id"), GREATEST("個人_id", "関連先_個人_id"));
+
+
+--
+-- Name: INDEX "個人と個人との関連_pair_key"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON INDEX public."個人と個人との関連_pair_key" IS 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
+A pair is linked once; ADR-009 §3)';
+
+
+--
+-- Name: 個人と個人との関連_関連先_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "個人と個人との関連_関連先_個人_id_idx" ON public."個人と個人との関連" USING btree ("関連先_個人_id");
+
+
+--
 -- Name: 個別資料_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5189,6 +5278,13 @@ CREATE TRIGGER "set_体現形_結合商標_modified_at" BEFORE UPDATE ON public.
 --
 
 CREATE TRIGGER "set_個人_modified_at" BEFORE UPDATE ON public."個人" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 個人と個人との関連 set_個人と個人との関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_個人と個人との関連_modified_at" BEFORE UPDATE ON public."個人と個人との関連" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5695,6 +5791,22 @@ ALTER TABLE ONLY public."体現形_結合商標"
 
 ALTER TABLE ONLY public."体現形_結合商標"
     ADD CONSTRAINT "体現形_結合商標_結合商標_id_fkey" FOREIGN KEY ("結合商標_id") REFERENCES public."結合商標"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人と個人との関連 個人と個人との関連_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人と個人との関連 個人と個人との関連_関連先_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_関連先_個人_id_fkey" FOREIGN KEY ("関連先_個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
 
 
 --
