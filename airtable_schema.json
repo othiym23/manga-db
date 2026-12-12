@@ -205,6 +205,27 @@
           "id": "fldB3rtp1xCoXbQQv",
           "name": "Notes",
           "type": "multilineText"
+        },
+        {
+          "id": "fldZiK7HAU7ZEsC2c",
+          "name": "created",
+          "type": "createdTime",
+          "options": {
+            "result": {
+              "type": "dateTime",
+              "options": {
+                "dateFormat": {
+                  "name": "local",
+                  "format": "l"
+                },
+                "timeFormat": {
+                  "name": "12hour",
+                  "format": "h:mma"
+                },
+                "timeZone": "client"
+              }
+            }
+          }
         }
       ]
     },
@@ -1274,6 +1295,11 @@
           "options": {
             "choices": [
               {
+                "id": "sel94JYIKWgu3fyLa",
+                "name": "none / all",
+                "color": "yellowBright"
+              },
+              {
                 "id": "seluJJCYMR6piYxyk",
                 "name": "shounen",
                 "color": "redBright"
@@ -1323,6 +1349,10 @@
               {
                 "id": "selFRiyWgqUjmIN9r",
                 "name": "quarterly"
+              },
+              {
+                "id": "selZmJP6rL62s0nQ4",
+                "name": "semiannual"
               },
               {
                 "id": "selRqU7TR6mzXMIXA",
