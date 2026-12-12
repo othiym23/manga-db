@@ -26,28 +26,20 @@ See proposal.md, Why.
 - **Fields.** `test_cli.py` already checks the primary fields against
   `airtable_schema.json`. Nothing checks the other fields.
 
-## Questions for Gate 1
+## Gate 1 answers (owner, 2026-12-12)
 
-These change the spec or the scope, so they are asked now.
-
-1. **Does `--allow-skips` override an unaccounted record?** I recommend no.
-   `--allow-skips` exists to load past known data problems (#54). An unaccounted
-   record means a loader didn't look at it, which is a gap in the code. The spec
-   delta is written this way.
-2. **Is field coverage in scope?** I recommend yes. The 2026-12-11 restructuring
-   changed 著者's fields, and the loader broke silently on main (`サークル`
-   became a link). A field check would have named it. Without it, the change
-   covers records only. The spec delta includes it.
-3. **Count the excluded tables' records, or only name the tables?** I recommend
-   counting them. That costs one paged read per excluded table, IDs and titles
-   only. The cutover report then shows every table with a total, and a record
-   added to a table that will be loaded later is still visible. The spec delta
-   counts them.
-4. **How should the cutover runbook treat the final report?** I propose that
-   deploy/README tells the owner to keep the final review CSV and coverage
-   counts. GitHub issues are the wrong home for data dumps, so they go in
-   `data/review/` (gitignored), plus a summary in the cutover issue. This is
-   docs only, so I won't change it unless you say otherwise.
+1. **`--allow-skips` does not override an unaccounted record.**
+2. **Field coverage is in scope.**
+3. **Excluded tables' records are counted.** The base keeps changing until
+   cutover, because the owner still uses Airtable, so each run checks what it
+   fetched.
+4. **The cutover's completeness is recorded under revision control.** Where it
+   lives in the tree is the builder's call.
+5. **"Loaded" means loaded by this run,** not "has a ledger row".
+6. **A failed, rolled-back step records per-table discarded counts** for
+   checking afterwards, without listing the records.
+7. **`--only` is for development and testing only.** The cutover runbook
+   requires a full run.
 
 ## To be designed after Gate 1
 
@@ -56,7 +48,14 @@ These change the spec or the scope, so they are asked now.
   loaded" (counts as reported). Today both are the same kind.
 - **Where the field lists live.** Each loader's fields read and the ignored
   fields, probably next to `PRIMARY_FIELD` in `config.py`.
-- **Interaction with `--only` and with steps that failed and rolled back.** If a
-  step fails, its records are unaccounted. The run already fails, but the output
-  should say why.
+- **Which records a step "loaded".** `ledger.apply` returns the keys it wrote or
+  confirmed; each step must hand the coverage check the source records behind
+  them, including twins folded into one row.
+- **The summary file.** Format (JSON or Markdown) and tracked location, e.g.
+  `docs/cutover/`, for the committed cutover summary. Per-run summaries of
+  development runs stay in `data/review/` (gitignored). The repository is
+  public. The summary holds counts, plus record IDs and titles only for
+  unaccounted records, which is the same kind of data #54 already shows.
+- **Discarded counts on rollback.** A failed step's tables are known from the
+  step list; their fetched counts are the discarded counts.
 - Alternatives considered, and any ADR candidate.

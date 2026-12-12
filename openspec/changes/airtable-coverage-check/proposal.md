@@ -25,9 +25,12 @@ is lost before Airtable stops being the source of truth.
 
 ## What Changes
 
-- **Coverage check after every load.** After `mise run load`, every record of
-  every table in the base is put in exactly one of these categories:
-  - **loaded:** the record has a row in `ingest.load_source`;
+- **Coverage check after every load.** After `mise run load`, every record the
+  run fetched, from every table in the base, is put in exactly one of these
+  categories:
+  - **loaded:** a step of this run created, updated or confirmed a row from it.
+    A ledger row left by an earlier run does not count, so a record a loader has
+    started dropping is caught;
   - **reported:** this run's report names the record as not loaded (SKIPPED, or
     MERGED with none loading);
   - **excluded:** its table is on a configured list of excluded tables, each
@@ -39,26 +42,37 @@ is lost before Airtable stops being the source of truth.
   was removed from `adopt-creator-authority` on 2026-12-12, so that circles load
   with or without members or 同人誌.
 
+- **A base that keeps changing.** The owner keeps using Airtable until cutover,
+  so each run checks the records it fetched at that moment, and counts the
+  excluded tables' records too (one extra read-only request per table).
 - **Output.** The run prints a count per category for each table. It lists every
   unaccounted record with its table, record ID and title. The report CSV gets
   the same rows under a new kind, `unaccounted`.
 - **Exit status.** Any unaccounted record makes the run exit non-zero, even with
   `--allow-skips`. An unaccounted record is a loader gap, not a known data
   problem.
+- **Failed steps.** When a step fails and rolls back, the run records how many
+  fetched records of each table that step reads were discarded, without listing
+  them.
+- **Coverage summary.** Every run writes a summary: fetch time, per-table totals
+  and category counts, discarded counts, unaccounted records, and whether the
+  run was partial. The cutover run's summary is committed to the repository as
+  the record of the cutover's completeness.
 - **Field coverage.** Every field of every loaded table in
   `airtable_schema.json` is either read by a loader or listed as ignored, with a
   reason. A test fails when a schema re-export adds a field that is in neither.
   At run time, a fetched record with a field the schema doesn't list is reported
   (informational), so a field the owner added since the last export is noticed.
 - **`--only`.** A run limited with `--only` checks coverage for the tables it
-  loaded and says the check was partial.
+  loaded and marks its summary partial. `--only` is for development and testing;
+  a partial run can't serve as the cutover run.
 - **Cutover procedure.** deploy/README gets a cutover section:
   1. Freeze Airtable edits.
   2. Re-export `airtable_schema.json` and diff it.
-  3. Load into euterpe.
-  4. Require zero unaccounted records.
-  5. Clear #54's skips and merges by fixing Airtable, not with `--allow-skips`.
-  6. Keep the final report.
+  3. Load into euterpe with a full run: no `--only`, no `--allow-skips`.
+  4. Require zero unaccounted records and zero discarded records.
+  5. Clear #54's skips and merges by fixing Airtable beforehand.
+  6. Commit the run's coverage summary.
 
 ## Capabilities
 

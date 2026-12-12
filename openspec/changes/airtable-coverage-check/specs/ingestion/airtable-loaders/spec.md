@@ -4,22 +4,34 @@
 
 ### Requirement: Every Airtable record is accounted for
 
-After its load steps, each loader run SHALL place every record of every table in
-the Airtable base in exactly one category:
+After its load steps, each loader run SHALL place every record that it fetched
+from every table in the Airtable base in exactly one category:
 
-- **loaded:** the ledger records a row created from it;
+- **loaded:** a step of this run created, updated or confirmed a row from it (a
+  row the ledger holds from an earlier run does not count);
 - **reported:** this run's report names it as not loaded (skipped, or merged
   with none of its group loading);
 - **excluded:** its table is on the configured list of excluded tables, each
   with a stated reason;
 - **unaccounted for:** anything else.
 
-A loader SHALL NOT leave a record out without naming it in the report. The run
-SHALL print a count per category for each table, and SHALL list every
-unaccounted record by table, record ID and title in its output and its report.
-Any unaccounted record SHALL make the run exit non-zero, even with
-`--allow-skips`. A run limited to some tables SHALL check only those tables and
-SHALL say the check was partial.
+The base changes between runs, so each run SHALL check the records it fetched,
+and SHALL count the records of excluded tables as well as loaded ones. A loader
+SHALL NOT leave a record out without naming it in the report. The run SHALL
+print a count per category for each table, and SHALL list every unaccounted
+record by table, record ID and title in its output and its report. Any
+unaccounted record SHALL make the run exit non-zero, even with `--allow-skips`.
+
+When a step fails and its transaction rolls back, the run SHALL record, for each
+table that step reads, how many fetched records were discarded, without listing
+them.
+
+Each run SHALL write a coverage summary: the time of the fetch, the per-table
+totals and category counts, the counts discarded by failed steps, the
+unaccounted records, and whether the run was partial. A run limited to some
+tables SHALL check only those tables and SHALL mark its summary partial. The
+summary of a cutover run SHALL be committed to the repository as the record of
+the cutover's completeness, and a partial run SHALL NOT serve as a cutover run.
 
 Every field of every loaded table in the committed Airtable schema SHALL be
 either read by a loader or listed as ignored with a reason. A record that holds
@@ -41,8 +53,8 @@ a field the committed schema does not list SHALL be reported as informational.
 
 #### Scenario: A record no loader looked at fails the run
 
-- **WHEN** a loaded table has a record that is neither in the ledger nor in the
-  report
+- **WHEN** a loaded table has a record that no step of this run loaded and that
+  the report does not name
 - **THEN** the run exits non-zero and lists that record's table, record ID and
   title as unaccounted
 
@@ -57,10 +69,35 @@ a field the committed schema does not list SHALL be reported as informational.
   excluded list
 - **THEN** each of its records is unaccounted and the run exits non-zero
 
+#### Scenario: A record loaded only by an earlier run is unaccounted
+
+- **WHEN** the ledger holds a row from an earlier run for a record, and this run
+  neither loads nor reports that record
+- **THEN** the record is unaccounted and the run exits non-zero
+
+#### Scenario: Excluded tables are counted as they are at the fetch
+
+- **WHEN** the owner adds a record to an excluded table between two runs
+- **THEN** the second run's summary counts it as excluded, its total for that
+  table is one higher, and the exit status is unaffected
+
+#### Scenario: A failed step records what it discarded
+
+- **WHEN** the 紙単行本 step fails and its transaction rolls back
+- **THEN** the run exits non-zero, and its output and summary give how many
+  紙単行本 and 書籍 records were discarded, without listing them
+
+#### Scenario: Every run writes a coverage summary
+
+- **WHEN** a run finishes, whether or not it succeeded
+- **THEN** a coverage summary holds its fetch time, per-table totals and
+  category counts, discarded counts and unaccounted records
+
 #### Scenario: A partial run says so
 
 - **WHEN** a run is limited to the 出版社 table
-- **THEN** it checks only 出版社 records and says the coverage check was partial
+- **THEN** it checks only 出版社 records, says the coverage check was partial,
+  and marks its summary partial
 
 #### Scenario: A new field in the schema fails the field check
 
