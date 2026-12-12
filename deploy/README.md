@@ -275,8 +275,9 @@ same day; `adopt-creator-authority`, ADR-009):
   record of each pair is enough, and a self-link in 著者 is mirrored into a
   second field by Airtable). Each pair loads once, as 個人と個人との関連.
 - **サークル** on a 著者 is a link to the サークル table, not text. A サークル
-  needs a ヨミ and loads only when a loaded 著者 links to it. Its `romaji name`,
-  `X`, `pixiv`, `BOOTH`, メロンブックス and `notes` load as typed.
+  needs a ヨミ, and loads whether or not any 著者 or 同人誌 links to it. Its
+  `romaji name`, `X`, `pixiv`, `BOOTH`, メロンブックス and `notes` load as
+  typed.
 - **ヨミ** may use katakana, Latin letters, digits and symbols, but needs at
   least one katakana letter (フラワーチャイルド, not FLOWERCHILD). Hiragana is
   converted to katakana, and historical kana are written as pronounced; each

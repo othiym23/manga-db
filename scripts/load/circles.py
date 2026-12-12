@@ -1,12 +1,15 @@
 """Step サークル: Airtable サークル -> サークル, and 著者 membership -> 個人_サークル.
 
-A circle loads only when a loaded 著者 is among its `著者` links (the circle's
-side of the link is read; 著者.サークル is its mirror and is not read, except to
-spot a field still typed as text). A circle name is one unit: no comma form is
+Every circle loads, whether or not it has members or 同人誌: a doujinshi may
+credit only its circle, a circle may be known from a creator before any of its
+books, and the owner may record a circle before visiting its table at an event
+(owner, 2026-12-12). Membership is read from the circle's side of the link
+(`著者`); 著者.サークル is its mirror and is not read, except to spot a field
+still typed as text. A circle name is one unit: no comma form is
 derived. The reading is normalized (names.normalize_reading; each historical
-kana conversion is reported) and checked (names.reading_problem); a linked
-circle without 優先名称 or ヨミ, or with a bad ヨミ, is SKIPPED with the reason
-and its memberships are not loaded. The 典拠形アクセス・ポイント is the 優先名称
+kana conversion is reported) and checked (names.reading_problem); a
+circle without Name or ヨミ, or with a bad ヨミ, is SKIPPED with the reason and
+its memberships are not loaded. The 典拠形アクセス・ポイント is the 優先名称
 (a circle carries no dates), qualified " (2)", … on collision as for 個人
 (access_points.assign), and sticky. X, pixiv, BOOTH, メロンブックス (never
 fetched), notes and romaji name load as typed. Text is already trimmed by
@@ -94,45 +97,27 @@ def text_link_field(authors: list[dict[str, Any]], report: Report) -> bool:
 def plan(
     circles: list[dict[str, Any]],
     authors: list[dict[str, Any]],
-    person_ids: dict[str, int],
     taken: set[str],
     report: Report,
     existing: dict[str, str] | None = None,
 ) -> list[Desired]:
-    """The サークル rows for circles linked by a loaded 著者. A circle whose
-    著者 links are all to records that did not load is not loaded, and each of
-    those links is reported UNRESOLVED (a link to a record that did not load
-    is reported); a circle with no 著者 links is neither. taken: access points
-    the database holds. existing: circle record id -> the access point its row
-    already has (kept, and reserved against new circles)."""
+    """The サークル rows, one per circle record that has a valid name and
+    reading, with or without members. Links to 著者 are planned by plan_members.
+    taken: access points the database holds. existing: circle record id -> the
+    access point its row already has (kept, and reserved against new circles)."""
     existing = existing or {}
     if text_link_field(authors, report):
         return []
     values: dict[str, dict[str, Any]] = {}
     for record in sorted(circles, key=lambda r: r["id"]):
-        linked = members(record)
-        loaded = [m for m in linked if m in person_ids]
-        for member in linked:
-            if member not in person_ids and not loaded:
-                report.add(
-                    Kind.UNRESOLVED,
-                    SOURCE,
-                    record["id"],
-                    MEMBERSHIP,
-                    f"著者 link with {member}: not loaded as 個人",
-                )
-        if not loaded:
-            continue
         try:
             values[record["id"]], notes = _values(record)
         except ValueError as err:
-            report.add(
-                Kind.SKIPPED,
-                SOURCE,
-                record["id"],
-                TARGET,
-                f"{err}; {len(loaded)} membership(s) not loaded",
+            linked = members(record)
+            detail = (
+                f"{err}; {len(linked)} membership(s) not loaded" if linked else str(err)
             )
+            report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, detail)
             continue
         for note in notes:
             report.add(Kind.KANA_CONVERTED, SOURCE, record["id"], TARGET, note)
@@ -161,7 +146,7 @@ def plan_members(
     deleted: frozenset[str] | set[str] = frozenset(),
 ) -> list[Desired]:
     """One 個人_サークル per loaded 著者 linked from a loaded circle. A link to a
-    著者 that did not load is UNRESOLVED (when its circle did load). deleted:
+    著者 that did not load is UNRESOLVED. deleted:
     circles planned this run whose row was deleted in Postgres; each of their
     著者 links is UNRESOLVED."""
     desired = []
@@ -211,7 +196,7 @@ def step(
     by_id = dict(conn.execute(f'SELECT id, "{AP}" FROM "{TARGET}"').fetchall())
     keys = ledger.target_keys(conn, SOURCE, TARGET)
     existing = {r: by_id[k["id"]] for r, k in keys.items() if k["id"] in by_id}
-    desired = plan(circles, authors, person_ids, set(by_id.values()), report, existing)
+    desired = plan(circles, authors, set(by_id.values()), report, existing)
     written = ledger.apply(conn, desired, report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in circles}, report)
     if not desired:

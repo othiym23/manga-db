@@ -59,8 +59,9 @@ it (owner, 2026-12-08).
   - A 名前 that still holds several names (「クズシロ／カツラギハジメ」) is
     skipped until the owner splits it in Airtable.
   - 著者's サークル text field becomes a link to the サークル table.
-  - サークル records gain a ヨミ field. A circle linked to a loaded 著者 but
-    lacking a reading is skipped. Circles with no loaded member are not loaded.
+  - サークル records gain a ヨミ field. A circle lacking a reading is skipped.
+    Every other circle loads, with or without members or 同人誌 (owner,
+    2026-12-12).
   - The `doujinshi pseudonym` field is no longer read.
 - **A new ADR** supersedes ADR-001 §7 (circles and pen names as attributes) and
   amends ADR-001 §10 (katakana readings).

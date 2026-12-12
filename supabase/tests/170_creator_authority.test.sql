@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(19);
+SELECT plan(21);
 
 -- Pen names (spec catalog/creator-authority: Pen names are linked 個人;
 -- design decision 2).
@@ -92,6 +92,16 @@ SELECT results_eq(
       JOIN 個人 AS p ON p.id = m.個人_id WHERE c.優先名称 = '円乙'$$,
     $$VALUES ('筆名甲')$$,
     'the second circle lists the same 個人 as a member'
+);
+
+SELECT lives_ok(
+    $$INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+      VALUES ('円独', 'エンドク', '円独')$$,
+    'a サークル with no members and no 同人誌 is accepted'
+);
+SELECT lives_ok(
+    $$DELETE FROM サークル WHERE 優先名称 = '円独'$$,
+    'a サークル with no members can be deleted'
 );
 
 SELECT throws_ok(

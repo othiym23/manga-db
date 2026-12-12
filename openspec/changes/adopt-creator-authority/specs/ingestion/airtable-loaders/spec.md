@@ -78,11 +78,11 @@ record SHALL be skipped, with the reason in the report, when:
 - Each link in a 著者 record's 別名 field SHALL load as
   one 個人と個人との関連 with
   関連指示子 別名, whichever side the link was made from.
-- A サークル record SHALL load as a サークル, with its ヨミ as the reading, but
-  only when at least one loaded 著者 links to it.
+- Every サークル record SHALL load as a サークル, with its ヨミ as the reading,
+  whether or not any 著者 or 同人誌 links to it.
 - Each 著者 → サークル link SHALL load as a membership.
-- A linked サークル that has no ヨミ, or whose ヨミ breaks the name rules, SHALL
-  be skipped with the reason in the report, and its memberships are not loaded.
+- A サークル that has no ヨミ, or whose ヨミ breaks the name rules, SHALL be
+  skipped with the reason in the report, and its memberships are not loaded.
 - A 別名 or サークル link to a record that did not load SHALL be reported, not
   loaded.
 - Re-runs follow the existing rules for edits made in Postgres.
@@ -93,10 +93,10 @@ record SHALL be skipped, with the reason in the report, when:
 - **THEN** one 個人と個人との関連 links their 個人, and a second run adds
   nothing
 
-#### Scenario: A circle without members is not loaded
+#### Scenario: A circle without members loads
 
-- **WHEN** a サークル record is linked by no loaded 著者
-- **THEN** no サークル is loaded for it, and nothing is reported
+- **WHEN** a サークル record is linked by no 著者
+- **THEN** one サークル with no members is loaded, and nothing is reported
 
 #### Scenario: A member circle without a reading is skipped
 

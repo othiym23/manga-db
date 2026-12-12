@@ -312,15 +312,18 @@ added fields since (CLAUDE.md goal 2).
     natural key the sorted pair of 個人 IDs.
   - A link to a record that didn't load is reported as UNRESOLVED.
 - **New step サークル**, running after 著者:
-  - Load only the サークル records linked from at least one loaded 著者.
+  - Load every サークル record, with or without members or 同人誌 (owner,
+    2026-12-12: a doujinshi may credit only its circle, a circle may be known
+    from a creator before any of its books, and a circle may be recorded ahead
+    of an event). This replaces the original rule, "load only circles linked
+    from a loaded 著者", which would have dropped such circles without a report.
   - Build the access point with `access_points.assign`, sticky, as for 個人.
   - Airtable's サークル `notes` (long text) loads into `サークル.notes`, and
     `romaji name` into `優先名称_ローマ字読み形`, as typed (no comma derivation:
     circle names have no family/given split).
-  - Whether a サークル has 同人誌 links does not matter: it loads when a
-    loaded 著者 links to it. The owner has about 100 doujinshi still to enter
-    (2026-12-11), so many circles will have members but no 同人誌 yet.
-  - A linked サークル without a valid ヨミ is SKIPPED, and its memberships are
+  - The owner has about 100 doujinshi still to enter (2026-12-11), so many
+    circles will have members but no 同人誌 yet.
+  - A サークル without a valid ヨミ is SKIPPED, and its memberships are
     reported, not loaded.
   - Memberships are `Desired` rows: source 著者 record, `part` = the サークル
     record ID.

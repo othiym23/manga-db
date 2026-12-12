@@ -69,9 +69,12 @@ person's linked names in both directions. `個人.pseudonyms` is dropped.
 
 A circle is a サークル row (a trade term, glossary) with its own reading,
 romanized reading, 典拠形アクセス・ポイント and links (X, pixiv, BOOTH,
-Melonbooks). 個人_サークル links members. A circle is not called 団体, which
-would also cover 出版社. `個人.circle_names` is dropped. 団体 as creators on a
-credit remains out of scope.
+Melonbooks). 個人_サークル links members. A circle needs neither members nor
+同人誌: a doujinshi may credit only its circle, a circle may be known from a
+creator before any of its books, and a circle may be recorded ahead of an event
+to visit its table (owner, 2026-12-12). A circle is not called 団体, which would
+also cover 出版社. `個人.circle_names` is dropped. 団体 as creators on a credit
+remains out of scope.
 
 ### 6. 典拠ID is found by ISBN and never guessed
 

@@ -13,16 +13,9 @@ IDS = {A: 1, B: 2}
 CIRCLE = {"Name": "アトリエ", "ヨミ": "アトリエ", "著者": [A]}
 
 
-def plan_circles(records, authors=(), ids=None, taken=None, existing=None):
+def plan_circles(records, authors=(), taken=None, existing=None):
     report = Report()
-    desired = circles.plan(
-        records,
-        list(authors),
-        IDS if ids is None else ids,
-        taken or set(),
-        report,
-        existing,
-    )
+    desired = circles.plan(records, list(authors), taken or set(), report, existing)
     return desired, report
 
 
@@ -60,9 +53,10 @@ def test_circle_row_maps_fields():
     assert report.items == []
 
 
-def test_circle_linked_by_no_loaded_author_is_not_loaded_and_not_reported():
-    desired, report = plan_circles([rec("C", Name="x", ヨミ="エックス")])
-    assert desired == [] and report.items == []
+def test_circle_without_members_loads():
+    (d,), report = plan_circles([rec("C", Name="x", ヨミ="エックス")])
+    assert d.values["優先名称"] == "x"
+    assert report.items == []
 
 
 def test_member_circle_without_reading_is_skipped():
@@ -145,10 +139,14 @@ def test_link_to_unloaded_author_is_unresolved_in_memberships():
     assert B in report.items[0].detail
 
 
-def test_circle_with_only_unloaded_author_is_unresolved_and_not_loaded():
-    desired, report = plan_circles([rec("C", **CIRCLE | {"著者": [B]})], ids={A: 1})
-    assert desired == []
+def test_circle_with_only_unloaded_author_loads_and_link_is_unresolved():
+    c = rec("C", **CIRCLE | {"著者": [B]})
+    (d,), report = plan_circles([c])
+    assert d.source_record == c["id"] and report.items == []
+    members = circles.plan_members([c], {A: 1}, {c["id"]: 7}, report)
+    assert members == []
     assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
+    assert B in report.items[0].detail
 
 
 def test_two_authors_one_circle_two_memberships():
@@ -227,11 +225,22 @@ def test_two_authors_one_circle_load_and_rerun_adds_nothing(migrated_db):
 
 
 @pytest.mark.docker
-def test_circle_without_loaded_member_writes_nothing(migrated_db):
+def test_circle_without_members_loads_alone(migrated_db):
     a = rec("A", **PERSON)
     report = run_step(migrated_db, [a], [rec("C", Name="x", ヨミ="エックス")])
     assert report.items == []
-    assert rows(migrated_db, 'SELECT 1 FROM "サークル"') == []
+    assert rows(migrated_db, 'SELECT "優先名称" FROM "サークル"') == [("x",)]
+    assert rows(migrated_db, 'SELECT 1 FROM "個人_サークル"') == []
+
+
+@pytest.mark.docker
+def test_circle_linked_only_by_skipped_author_loads(migrated_db):
+    skipped = rec("A", 名前="山田太郎", **{"romaji name": "Yamada Taro"})  # no ヨミ
+    c = rec("C", **CIRCLE)
+    report = run_step(migrated_db, [skipped], [c])
+    assert sorted(i.kind.value for i in report.items) == ["skipped", "unresolved"]
+    assert rows(migrated_db, 'SELECT "優先名称" FROM "サークル"') == [("アトリエ",)]
+    assert rows(migrated_db, 'SELECT 1 FROM "個人_サークル"') == []
 
 
 @pytest.mark.docker

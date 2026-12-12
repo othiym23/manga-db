@@ -36,13 +36,19 @@ other 個人 linked to it.
 A サークル SHALL have a name and a reading. The reading follows the same rules
 as a 個人's 優先名称の読み. A サークル MAY record a romaji form of its name and
 URLs. A 個人 MAY belong to any number of サークル, and a サークル MAY have any
-number of members. Each membership SHALL be recorded at most once.
+number of members, including none. A サークル SHALL NOT need a member or a
+同人誌 to be recorded. Each membership SHALL be recorded at most once.
 
 #### Scenario: A creator in two circles
 
 - **WHEN** one 個人 is a member of two サークル
 - **THEN** both memberships are accepted, and listing either circle's members
   returns that 個人
+
+#### Scenario: A circle stands alone
+
+- **WHEN** a サークル is stored with no members and no 同人誌
+- **THEN** the write is accepted
 
 #### Scenario: Circle reading follows the name rules
 
