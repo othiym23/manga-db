@@ -7,7 +7,8 @@
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
 (Storage; not needed with --no-images, which skips covers and label
 marks). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
-loaded in main() and never at import. No credential is ever printed.
+loaded in main() and never at import. `isbn` and `authority` need only
+LOAD_DSN. No credential is ever printed.
 """
 
 import argparse

@@ -205,6 +205,40 @@ Expected: `storage: consistent`.
 
 ### 11. Mac: load the Airtable data
 
+**Before `deploy:migrate` applies `20261211000100_creator_names.sql`**
+(`adopt-creator-authority`), list the 個人 rows on euterpe that its new CHECKs
+would reject: the name_reading domain's rules on 優先名称の読み (a katakana
+letter, no hiragana, kanji or full-width forms, the 「, 」 rules, no white space
+at either end, no control character) and `個人_comma_form_check` (優先名称,
+reading and romaji carry 「, 」 alike). Read-only, with the tunnel from step 5
+up; the password stays in the environment:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" \
+  PGOPTIONS='-c default_transaction_read_only=on' \
+  psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
+SELECT id, "優先名称", "優先名称の読み", "優先名称_ローマ字読み形"
+FROM "個人"
+WHERE NOT (
+    "優先名称の読み" ~ '[\u30A1-\u30FA]'
+    AND "優先名称の読み" !~ '[\u3040-\u309F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF01-\uFF5E\uFF61-\uFF9F]'
+    AND "優先名称の読み" !~ ',($| {2}|[^ ])'
+    AND "優先名称の読み" !~ '^\s|\s$'
+    AND "優先名称の読み" !~ '[[:cntrl:]]'
+    AND length("優先名称") - length(replace("優先名称", ', ', ''))
+    = length("優先名称の読み") - length(replace("優先名称の読み", ', ', ''))
+    AND length("優先名称の読み") - length(replace("優先名称の読み", ', ', ''))
+    = length("優先名称_ローマ字読み形")
+    - length(replace("優先名称_ローマ字読み形", ', ', ''))
+    AND length("優先名称の読み") - length(replace("優先名称の読み", ', ', '')) <= 2
+)
+ORDER BY id;
+SQL
+```
+
+An empty result (`(0 rows)`) means the migration will apply. Fix each row listed
+in Studio and run the query again before migrating.
+
 Run this from the Mac. Airtable credentials come from `.env` (never printed);
 the database and Storage settings come from the environment.
 

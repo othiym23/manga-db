@@ -154,9 +154,11 @@ COMMENT ON DOMAIN public.name_reading IS 'The reading of a person''s name, follo
 letter (U+30A1-U+30FA), no hiragana, CJK ideographs, full-width forms or
 half-width katakana; every comma is followed by exactly one half-width space
 and 「, 」 occurs at most once; no leading or trailing white space and no control
-character. Latin letters, digits, spaces and symbols are allowed. Title
-readings keep katakana_text. (collection-model: A person''s preferred name and
-its reading; ADR-009 §2)';
+character. Latin letters, digits, spaces and symbols are allowed. The CHECKs
+reject listed scripts rather than whitelist NDL''s sets, so Hangul, Cyrillic,
+CJK Extension B and later, 々 and 〆 pass the database; the loader''s NFKC turns
+U+3000 into a plain space. Title readings keep katakana_text. (collection-model:
+A person''s preferred name and its reading; ADR-009 §2)';
 
 
 --
@@ -5276,7 +5278,7 @@ CREATE UNIQUE INDEX "個人と個人との関連_pair_key" ON public."個人と�
 --
 
 COMMENT ON INDEX public."個人と個人との関連_pair_key" IS 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
-A pair is linked once; ADR-009 §4)';
+Pen names are linked 個人; ADR-009 §4)';
 
 
 --

@@ -32,7 +32,7 @@ names are linked 個人; ADR-009 §4)';
 
 COMMENT ON INDEX 個人と個人との関連_pair_key IS
 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
-A pair is linked once; ADR-009 §4)';
+Pen names are linked 個人; ADR-009 §4)';
 
 CREATE TRIGGER set_個人と個人との関連_modified_at BEFORE UPDATE ON 個人と個人との関連
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();

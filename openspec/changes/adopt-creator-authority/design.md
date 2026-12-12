@@ -437,8 +437,8 @@ sourced Japanese term exists for this display form.
 - **`docs/domain/bibliographic-data.md`:** NDL's reading rules (four character
   sets, comma form) and how authority URIs appear in DC-NDL records.
 - **`docs/domain/source-access.md`:** NDL's access behaviour as observed (the
-  429s of 2026-12-07/08 and the SRU reply of 2026-12-11); no terms-of-use page
-  is read, so no published limit is recorded.
+  429 of 2026-12-06, the 429 body captured on 2026-12-08 and the SRU reply of
+  2026-12-11); no terms-of-use page is read, so no published limit is recorded.
 - **Owner's Airtable instructions** go in `deploy/README.md` beside step 11,
   with a comment on #54. They cover:
   - splitting combined records and moving their work links;

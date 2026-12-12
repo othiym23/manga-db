@@ -49,17 +49,18 @@ concurrency. No NDL terms-of-use page was read for this entry, so no published
 rate limit is recorded: the figures below are what the loaders were built
 around.
 
-| Interface            | Date       | Observation                                                                                                                                |
-| -------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/api/opensearch`    | 2026-12-08 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded.                                                          |
-| `/api/opensearch`    | 2026-12-07 | 429s were frequent, per the change's design.md; not independently logged. Backoff built in: 10 s, 30 s, 90 s, then give up on that volume. |
-| `/api/sru` (by ISBN) | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                                                                       |
+| Interface            | Date       | Observation                                                                                                                                          |
+| -------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/opensearch`    | 2026-12-06 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded (`openspec/changes/archive/2026-12-08-airtable-loaders/design.md`). |
+| `/api/opensearch`    | 2026-12-08 | An HTTP 429 answer's body captured as a test fixture (`tests/load/fixtures/ndl/README.md`, `too-many-requests-429.xml`).                             |
+| `/api/sru` (by ISBN) | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                                                                                 |
 
 Both loaders (`load:isbn`, `load:authority`) share one client: one request at a
-time, at least 2 s apart, that User-Agent, the backoff above on 429 and on
-errors. NDL trouble never changes a loader's exit status. `load:authority` makes
-at most three ISBN requests per person and caches replies for the run, and
-`--limit N` caps the number of people.
+time, at least 2 s apart, that User-Agent, and on 429 or an error a backoff of
+10 s, 30 s, then 90 s before giving up on that request. NDL trouble never
+changes a loader's exit status. `load:authority` makes at most three ISBN
+requests per person and caches replies for the run, and `--limit N` caps the
+number of people.
 
 Back to the other sites in the table above: the owner also reports intermittent
 refusals from other publishers, and browser access to Shueisha refused, as of

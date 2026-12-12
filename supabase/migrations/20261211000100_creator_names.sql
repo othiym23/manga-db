@@ -25,9 +25,11 @@ COMMENT ON DOMAIN name_reading IS
 letter (U+30A1-U+30FA), no hiragana, CJK ideographs, full-width forms or
 half-width katakana; every comma is followed by exactly one half-width space
 and 「, 」 occurs at most once; no leading or trailing white space and no control
-character. Latin letters, digits, spaces and symbols are allowed. Title
-readings keep katakana_text. (collection-model: A person''s preferred name and
-its reading; ADR-009 §2)';
+character. Latin letters, digits, spaces and symbols are allowed. The CHECKs
+reject listed scripts rather than whitelist NDL''s sets, so Hangul, Cyrillic,
+CJK Extension B and later, 々 and 〆 pass the database; the loader''s NFKC turns
+U+3000 into a plain space. Title readings keep katakana_text. (collection-model:
+A person''s preferred name and its reading; ADR-009 §2)';
 
 ALTER TABLE 個人 ALTER COLUMN 優先名称の読み TYPE name_reading;
 
@@ -36,8 +38,9 @@ COMMENT ON COLUMN 個人.優先名称の読み IS
 name_reading (collection-model: A person''s preferred name and its reading;
 ADR-009 §2)';
 
--- 典拠ID: the NDL Web NDL Authorities identifier. NDL's entity IDs seen so far
--- have 8 digits and other NDL authority IDs have 9.
+-- 典拠ID: the NDL Web NDL Authorities identifier. Entity IDs have been seen
+-- with 8 digits (00960195) and 9 (001261422); see
+-- docs/domain/bibliographic-data.md.
 ALTER TABLE 個人
 ADD COLUMN "典拠ID" text UNIQUE,
 ADD CONSTRAINT "個人_典拠ID_check" CHECK ("典拠ID" ~ '^[0-9]{8,9}$');
