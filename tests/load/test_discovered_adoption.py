@@ -1,0 +1,221 @@
+"""The loader adopts volumes discovery created instead of duplicating them
+(spec ingestion/airtable-loaders, "Discovered volumes are adopted, not
+duplicated"; design D11, openspec/changes/discovery-workers). Docker."""
+
+import psycopg
+import pytest
+from test_load_volumes import (
+    AMAZON,
+    ISBN,
+    ITEM_QUERY,
+    MANIFESTATION_QUERY,
+    kinds,
+    manga,
+    records,
+    rows,
+    run,
+    work,
+)
+
+from report import Kind
+
+pytestmark = pytest.mark.docker
+
+W = work("W1", "宝石の国")
+V7 = manga("V7", W, 7, "宝石の国７")
+
+
+def discover(dsn: str, number: str, isbn: str) -> int:
+    """Add 巻 number the way scripts/discover/create.create_volume does, beside
+    the loaded 巻 7: 巻, 通常版 体現形 with the ISBN, its シリーズ, a pending
+    個別資料. Returns the 体現形 id."""
+    with psycopg.connect(dsn) as conn:
+        expr, edition, publisher, adult, latest = conn.execute(
+            'SELECT k."表現形_id", k.edition_type, t."出版社_id", t."成年コミック", '
+            't.id FROM "巻" k JOIN "体現形" t ON t."巻_id" = k.id '
+            "WHERE k.\"巻次\" = '7'"
+        ).fetchone()
+        kid = conn.execute(
+            'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+            "VALUES (%s, %s, %s) RETURNING id",
+            (expr, edition, number),
+        ).fetchone()[0]
+        tid = conn.execute(
+            'INSERT INTO "体現形" ("巻_id", "キャリア種別", isbn, "版表示", '
+            '"出版社_id", "成年コミック", release_date) '
+            "VALUES (%s, '冊子', %s, '通常版', %s, %s, '2027-01-10') RETURNING id",
+            (kid, isbn, publisher, adult),
+        ).fetchone()[0]
+        conn.execute(
+            'INSERT INTO "体現形_シリーズ" ("体現形_id", "シリーズ_id") '
+            'SELECT %s, "シリーズ_id" FROM "体現形_シリーズ" WHERE "体現形_id" = %s',
+            (tid, latest),
+        )
+        conn.execute(
+            'INSERT INTO "個別資料" ("体現形_id", status) VALUES (%s, \'pending\')',
+            (tid,),
+        )
+        conn.commit()
+    return tid
+
+
+def seeded(dsn: str) -> int:
+    """巻 7 loaded from Airtable, 巻 8 (ISBN) created by discovery."""
+    run(dsn, records([W], [V7]))
+    return discover(dsn, "8", ISBN)
+
+
+def volume_8(dsn):
+    manifestations = [r for r in rows(dsn, MANIFESTATION_QUERY) if r[0] == "8"]
+    items = [r for r in rows(dsn, ITEM_QUERY) if r[0] == "8"]
+    return manifestations, items
+
+
+def snapshot(dsn):
+    return (
+        rows(dsn, 'SELECT * FROM "体現形" ORDER BY id'),
+        rows(dsn, 'SELECT * FROM "個別資料" ORDER BY id'),
+        rows(dsn, 'SELECT * FROM "体現形_シリーズ" ORDER BY "体現形_id"'),
+        rows(
+            dsn,
+            "SELECT source_table, source_record, target_table, part, target_key "
+            "FROM ingest.load_source ORDER BY 1, 2, 3, 4",
+        ),
+        rows(
+            dsn,
+            "SELECT target_table, target_key, from_source, written "
+            "FROM ingest.load_target ORDER BY 1, 2::text",
+        ),
+    )
+
+
+def test_record_without_isbn_adopts_discovered(migrated_db):
+    # Scenario: A volume entered without an ISBN adopts the discovered one
+    tid = seeded(migrated_db)
+    v8 = manga("V8", W, 8, "宝石の国８", status="want")
+    run(migrated_db, records([W], [V7, v8]))
+    manifestations, items = volume_8(migrated_db)
+    assert len(manifestations) == 1
+    assert manifestations[0][4] == ISBN  # the discovered ISBN is kept
+    assert [(i[2], i[3]) for i in items] == [(1, "want")]
+    assert rows(
+        migrated_db,
+        'SELECT DISTINCT "体現形_id" FROM "個別資料" i JOIN "体現形" t '
+        'ON t.id = i."体現形_id" JOIN "巻" k ON k.id = t."巻_id" '
+        "WHERE k.\"巻次\" = '8'",
+    ) == [(tid,)]
+    # The ledger now holds both rows for the record.
+    assert rows(
+        migrated_db,
+        "SELECT target_table FROM ingest.load_source "
+        "WHERE source_record = %s AND target_table IN ('体現形', '個別資料') "
+        "ORDER BY 1",
+        (v8["id"],),
+    ) == [("体現形",), ("個別資料",)]
+
+
+def test_record_with_same_isbn_adopts_discovered_copy(migrated_db):
+    # Scenario: A volume entered with the same ISBN adopts the discovered one
+    tid = seeded(migrated_db)
+    v8 = manga("V8", W, 8, "宝石の国８", status="purchased", **{"Amazon page": AMAZON})
+    run(migrated_db, records([W], [V7, v8]))
+    manifestations, items = volume_8(migrated_db)
+    assert len(manifestations) == 1
+    assert manifestations[0][4] == ISBN
+    assert [(i[2], i[3]) for i in items] == [(1, "purchased")]
+    assert rows(
+        migrated_db, 'SELECT count(*) FROM "個別資料" WHERE "体現形_id" = %s', (tid,)
+    ) == [(1,)]
+
+
+def test_different_edition_not_adopted(migrated_db):
+    # Scenario: A different edition is not adopted
+    tid = seeded(migrated_db)
+    before = rows(migrated_db, 'SELECT * FROM "体現形" WHERE id = %s', (tid,))
+    copy_before = rows(
+        migrated_db, 'SELECT * FROM "個別資料" WHERE "体現形_id" = %s', (tid,)
+    )
+    v8 = manga("V8", W, 8, "宝石の国８（特装版）", status="want")
+    report = run(migrated_db, records([W], [V7, v8]))
+    manifestations, items = volume_8(migrated_db)
+    assert sorted((m[3], m[4]) for m in manifestations) == [
+        ("特装版", None),
+        ("通常版", ISBN),
+    ]
+    assert sorted((i[1], i[2], i[3]) for i in items) == [
+        ("特装版", 1, "want"),
+        ("通常版", 1, "pending"),
+    ]
+    assert rows(migrated_db, 'SELECT * FROM "体現形" WHERE id = %s', (tid,)) == before
+    assert (
+        rows(migrated_db, 'SELECT * FROM "個別資料" WHERE "体現形_id" = %s', (tid,))
+        == copy_before
+    )
+    assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+
+
+def test_adoption_reported(migrated_db):
+    tid = seeded(migrated_db)
+    v8 = manga("V8", W, 8, "宝石の国８", status="want")
+    report = run(migrated_db, records([W], [V7, v8]))
+    adopted = kinds(report, Kind.ADOPTED_DISCOVERED)
+    assert len(adopted) == 1
+    item = adopted[0]
+    assert (item.source_table, item.source_record) == ("紙単行本", v8["id"])
+    assert item.target == f'体現形 {{"id": {tid}}}'
+    assert "copy 1" in item.detail
+    assert ISBN in item.detail
+
+
+def test_rerun_after_adoption_changes_nothing(migrated_db):
+    seeded(migrated_db)
+    v8 = manga("V8", W, 8, "宝石の国８", status="want")
+    all_records = records([W], [V7, v8])
+    run(migrated_db, all_records)
+    before = snapshot(migrated_db)
+    report = run(migrated_db, all_records)
+    assert snapshot(migrated_db) == before
+    assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+
+
+def test_two_candidates_not_adopted(migrated_db):
+    # Not exactly one discovery-created 体現形 with the same 出版社 and 版表示:
+    # the record gets its own, as before.
+    tid = seeded(migrated_db)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            'INSERT INTO "体現形" ("巻_id", "キャリア種別", isbn, "版表示", '
+            '"出版社_id", "成年コミック") SELECT "巻_id", "キャリア種別", '
+            '\'9784063886153\', "版表示", "出版社_id", "成年コミック" '
+            'FROM "体現形" WHERE id = %s',
+            (tid,),
+        )
+        conn.commit()
+    v8 = manga("V8", W, 8, "宝石の国８", status="want")
+    report = run(migrated_db, records([W], [V7, v8]))
+    manifestations, _ = volume_8(migrated_db)
+    assert len(manifestations) == 3
+    assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+
+
+def test_loaded_manifestation_not_adopted(migrated_db):
+    # A 体現形 with a ledger source is a loaded row, never adopted as
+    # discovered: a second record for 巻 7 without an ISBN is a copy (twin)
+    # by the existing rules, and nothing is reported adopted.
+    run(migrated_db, records([W], [V7]))
+    twin = manga("V9", W, 7, "宝石の国７", status="want")
+    report = run(migrated_db, records([W], [V7, twin]))
+    assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+
+
+def test_later_copy_joins_adopted_manifestation(migrated_db):
+    # A second record for the adopted volume, entered later without an ISBN,
+    # finds the adopted 体現形 by its ISBN instead of inserting another.
+    seeded(migrated_db)
+    v8 = manga("V8", W, 8, "宝石の国８", status="want")
+    run(migrated_db, records([W], [V7, v8]))
+    v8b = manga("V8B", W, 8, "宝石の国８", status="shelved")
+    run(migrated_db, records([W], [V7, v8, v8b]))
+    manifestations, items = volume_8(migrated_db)
+    assert [m[4] for m in manifestations] == [ISBN]
+    assert [(i[2], i[3]) for i in items] == [(1, "want"), (2, "shelved")]
