@@ -151,6 +151,9 @@ procedure, Studio access and recovery are in `deploy/README.md`.
   lines) and their owner-approved exemption lists.
 - `manga.sql`: generated snapshot of the schema (`mise run db:dump`), checked by
   `db:test`. Do not edit.
+- `app/triage/`: the triage page, static files served by the `ts` sidecar at
+  `/triage` (`deploy/README.md` step 13). `config.js` is written on euterpe and
+  never committed; `vendor/supabase.js` is pinned by checksum.
 - `data/` (gitignored): Airtable dumps and `review/` load reports. The record ID
   → PK mapping lives in the database (`ingest.load_source`).
 - `openspec/specs/`: change **only** through `/opsx:archive`.

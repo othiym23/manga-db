@@ -25,5 +25,5 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
 
 ## 3. Deploy
 
-- [ ] 3.1 Plan Task 5: deploy to euterpe with the owner, then triage a real
+- [x] 3.1 Plan Task 5: deploy to euterpe with the owner, then triage a real
       candidate from the iPad (verify: `deploy:smoke`, a `want` from the iPad)
