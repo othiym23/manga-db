@@ -245,3 +245,44 @@ def test_takeover_of_a_pending_copy_on_a_loaded_manifestation_reported(migrated_
     )
     assert len(statuses) == 2  # taken over, not a third copy
     assert (number, "want") in statuses
+
+
+def _count_7(db):
+    return rows(
+        db,
+        'SELECT t.id, t.isbn FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+        "WHERE k.\"巻次\" = '7' ORDER BY t.id",
+    )
+
+
+def test_new_copy_after_isbn_set_does_not_insert_parallel_manifestation(migrated_db):
+    # Issue #126: load:isbn (or the owner) set the ISBN after the load; a new
+    # copy record without one joins that 体現形.
+    run(migrated_db, records([W], [V7]))
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            'UPDATE "体現形" SET isbn = %s WHERE "巻_id" IN '
+            '(SELECT id FROM "巻" WHERE "巻次" = \'7\')',
+            (ISBN,),
+        )
+        conn.commit()
+    twin = manga("V9", W, 7, "宝石の国７", status="want")
+    run(migrated_db, records([W], [V7, twin]))
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
+
+
+def test_replacement_record_after_isbn_set_finds_the_manifestation(migrated_db):
+    # Issue #126: the loaded copy's record is gone and a new one stands in for
+    # it, with no ISBN: exactly one 体現形 has its (巻, キャリア種別, 出版社,
+    # 版表示), so it is that row, not a parallel one.
+    run(migrated_db, records([W], [V7]))
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            'UPDATE "体現形" SET isbn = %s WHERE "巻_id" IN '
+            '(SELECT id FROM "巻" WHERE "巻次" = \'7\')',
+            (ISBN,),
+        )
+        conn.commit()
+    fresh = manga("V9", W, 7, "宝石の国７", status="want")
+    run(migrated_db, records([W], [fresh]))
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
