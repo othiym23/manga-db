@@ -794,7 +794,10 @@ def test_recent_review_is_skipped(migrated_db, capsys):
     assert session.isbns() == []
     assert report.items == []
     assert ids(migrated_db) == {"山田, J太": None}
-    assert "1 skipped" in capsys.readouterr().out
+    assert (
+        "authority: 0 set, 0 for review, 1 skipped (looked up recently)"
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.docker
@@ -883,7 +886,10 @@ def test_limit_with_everyone_skipped_makes_no_request(migrated_db, capsys):
     session = SruSession({FIXTURE_ISBN: reply()})
     lookup(migrated_db, client(session), limit=1)
     assert session.isbns() == []
-    assert "2 skipped" in capsys.readouterr().out
+    assert (
+        "authority: 0 set, 0 for review, 2 skipped (looked up recently)"
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.docker

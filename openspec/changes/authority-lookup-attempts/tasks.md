@@ -12,12 +12,12 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
 
 ## 2. Implementation
 
-- [ ] 2.1 Plan Task 1: `authority_lookup_attempt` migration, pgTAP first
+- [x] 2.1 Plan Task 1: `authority_lookup_attempt` migration, pgTAP first
       (verify: `mise run db:test`)
-- [ ] 2.2 Plan Task 2: remember and skip, `--limit` counts lookups, `--all`,
+- [x] 2.2 Plan Task 2: remember and skip, `--limit` counts lookups, `--all`,
       summary; pytest first (verify: the six skip scenarios and Review Focus
       1–4)
-- [ ] 2.3 Plan Task 3: the 23505 race becomes a review line; pytest first
+- [x] 2.3 Plan Task 3: the 23505 race becomes a review line; pytest first
       (verify: "A 典拠ID taken meanwhile goes to review")
 
 ## 3. Deploy and backfill

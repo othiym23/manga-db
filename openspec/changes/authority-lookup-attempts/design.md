@@ -19,8 +19,11 @@ below. **Gate 2 approved 2026-12-13.** The design follows the questions.
   days old unless it failed; a manual `load:isbn` tries everything.
 - **The race.** `_decide_one` reads which candidate IDs are in use, then runs
   `UPDATE 個人 SET 典拠ID = …`. `個人.典拠ID` is unique, so a concurrent writer
-  in between causes 23505. It isn't 40001, so `retry_serializable` doesn't catch
-  it, and the run exits 1.
+  in between conflicts with that read. The decision runs SERIALIZABLE, so the
+  other transaction's committed ID raises 40001 and `retry_serializable` reruns
+  the decision, which then sees the ID in use and writes the ordinary "already
+  on another 個人" review line. A 23505 can only reach the UPDATE if `decide`
+  was handed a stale in-use set (found during Task 3; see D4).
 
 ## Questions for Gate 1
 
@@ -126,6 +129,10 @@ an upsert on `個人_id` that replaces `attempted_at`, `outcome` and `isbns`.
 | a request failed                          | `failed`  | the ISBNs read before it | its own short transaction      |
 | the person is gone or got an ID meanwhile | none      | none                     | nothing is written             |
 
+The no-isbn and failed paths don't re-check 典拠ID, so a person given an ID
+mid-run can still get an attempt row there. That is harmless: they are no longer
+a candidate.
+
 When the client has given up, the run stops as today. The person whose request
 failed is recorded as `failed`; the rest of the people are not touched.
 
@@ -137,6 +144,14 @@ rolls back to the savepoint. The person then gets the same line `decide` writes
 for an ID it sees in use: "典拠ID … is already on another 個人", and outcome
 `review`. Nothing is retried. A 40001 still goes to `retry_serializable`, as
 today.
+
+Task 3's tests showed which path a real race takes. Because `_decide_one` runs
+SERIALIZABLE, an ID committed by another transaction raises 40001;
+`retry_serializable` reruns the decision, which now sees the ID in use and
+writes the ordinary review line (`test_id_taken_meanwhile_goes_to_review` hits
+40001). The savepoint's 23505 branch is therefore defensive: it fires only when
+`decide` was given a stale in-use set
+(`test_unique_violation_on_set_goes_to_review`).
 
 ### D5. The command line and the summary
 

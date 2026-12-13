@@ -14,6 +14,10 @@ A second bug from #62 is in the same code. Suppose another writer sets the same
 典拠ID between the run's "is this ID in use?" read and its UPDATE. The unique
 constraint then raises 23505, which is not retried, and the run exits 1.
 
+Found during implementation (Task 3): the decision runs SERIALIZABLE, so a real
+race raises 40001, which `retry_serializable` reruns into the ordinary review
+line. The 23505 branch only fires if `decide` was given a stale in-use set.
+
 ## What Changes
 
 - **Remember each person's last lookup.** A new bookkeeping table records the
@@ -28,9 +32,9 @@ constraint then raises 23505, which is not retried, and the run exits 1.
   chunk does new work.
 - **An option to ignore the history.** For example, after NDL's authority data
   improves, so that every 個人 without a 典拠ID is looked up again.
-- **The 23505 race becomes a review line.** The run reports "典拠ID already on
-  another 個人", as `decide` already does when it sees the clash itself, and
-  carries on instead of exiting.
+- **A 典拠ID taken mid-run becomes a review line.** The run reports "典拠ID
+  already on another 個人", as `decide` already does when it sees the clash
+  itself, and carries on instead of exiting.
 - **Report the skips.** The summary line counts the people skipped as recently
   looked up.
 

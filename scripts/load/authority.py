@@ -322,11 +322,11 @@ def run(
     for row_id, _name in people:
         isbns = list(dict.fromkeys(r[0] for r in conn.execute(_ISBNS, (row_id,))))
         conn.commit()
+        if limit is not None and looked_up >= limit:
+            break
         if not all_people and _skippable(history.get(row_id), isbns):
             skipped += 1
             continue
-        if limit is not None and looked_up >= limit:
-            break
         looked_up += 1
         detail, failed = None, None
         books: list[list[list[Agent]]] = []

@@ -7,7 +7,8 @@
 
 **Goal:** `load:authority` remembers each 個人's last lookup and skips people
 settled in the last 30 days, so the #75 backfill can run in chunks without
-repeating work, and a 典拠ID taken mid-run becomes a review line, not exit 1.
+repeating work, and a 典拠ID taken mid-run becomes a review line (via the
+SERIALIZABLE retry, with a defensive 23505 branch), not exit 1.
 
 **Architecture:** A new table `authority_lookup_attempt`, one row per 個人,
 holds the time, the outcome and the covered ISBNs. The run reads it to decide
@@ -205,13 +206,13 @@ Each test asserts which ISBNs were requested with `SruSession.isbns()`.
 
 ## Scenario → test mapping
 
-| Spec scenario                                      | Test                                                        |
-| -------------------------------------------------- | ----------------------------------------------------------- |
-| A person looked up recently is skipped             | `test_authority.py::test_recent_review_is_skipped`          |
-| A failed lookup is retried                         | `test_authority.py::test_failed_lookup_is_retried`          |
-| A new book brings a person back                    | `test_authority.py::test_new_book_brings_person_back`       |
-| A person looked up long ago is looked up again     | `test_authority.py::test_old_attempt_is_looked_up_again`    |
-| The option ignores the history                     | `test_authority.py::test_all_ignores_history`               |
-| The limit counts lookups                           | `test_authority.py::test_limit_counts_lookups`              |
-| A 典拠ID taken meanwhile goes to review            | `test_authority.py::test_id_taken_meanwhile_goes_to_review` |
-| (existing scenarios of the requirement, unchanged) | existing tests in `test_authority.py`, which still pass     |
+| Spec scenario                                      | Test                                                                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| A person looked up recently is skipped             | `test_authority.py::test_recent_review_is_skipped`                                                                                   |
+| A failed lookup is retried                         | `test_authority.py::test_failed_lookup_is_retried`                                                                                   |
+| A new book brings a person back                    | `test_authority.py::test_new_book_brings_person_back`                                                                                |
+| A person looked up long ago is looked up again     | `test_authority.py::test_old_attempt_is_looked_up_again`                                                                             |
+| The option ignores the history                     | `test_authority.py::test_all_ignores_history`                                                                                        |
+| The limit counts lookups                           | `test_authority.py::test_limit_counts_lookups`                                                                                       |
+| A 典拠ID taken meanwhile goes to review            | `test_authority.py::test_id_taken_meanwhile_goes_to_review` (40001 path); `test_unique_violation_on_set_goes_to_review` (23505 path) |
+| (existing scenarios of the requirement, unchanged) | existing tests in `test_authority.py`, which still pass                                                                              |

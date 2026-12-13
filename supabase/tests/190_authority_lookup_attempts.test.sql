@@ -66,8 +66,9 @@ SELECT is(
     'The upsert replaced isbns'
 );
 
--- modified_at moves on update; now() is fixed inside a transaction, so set
--- the stored value into the past first.
+-- The modified_at trigger fires on every UPDATE, so the first UPDATE below
+-- stores now() rather than 2026-01-01. The check shows only that modified_at is
+-- later than that date after an update.
 UPDATE authority_lookup_attempt SET modified_at = '2026-01-01' WHERE 個人_id = 19000;
 UPDATE authority_lookup_attempt SET outcome = 'review' WHERE 個人_id = 19000;
 SELECT ok(

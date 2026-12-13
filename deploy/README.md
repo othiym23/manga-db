@@ -294,11 +294,14 @@ same day; `adopt-creator-authority`, ADR-009):
 - Leading and trailing white space in any text field is ignored.
 
 After a load, `mise run load:authority` (only `LOAD_DSN`; same environment as
-`load:isbn`, with `-- --limit N` to try a few people) looks up
-each 個人's 典拠ID from NDL by the ISBNs of all its books (one request per ISBN,
-at least 2 seconds apart, so a full run takes an hour or more). It sets the ID
-only on a sure match and lists everything else for review; it never changes a
-name or reading.
+`load:isbn`, with `-- --limit N` to try a few people, and `--all` to ignore the
+history) looks up each 個人's 典拠ID from NDL by the ISBNs of all its books (one
+request per ISBN, at least 2 seconds apart, so a full run takes an hour or
+more). It sets the ID only on a sure match and lists everything else for review;
+it never changes a name or reading. People looked up in the last 30 days whose
+lookup didn't fail, and who gained no new ISBN, are skipped. `--limit` counts
+lookups only, `--all` ignores the history, and the summary counts the skipped
+people.
 
 With the tunnel from step 5 still up:
 

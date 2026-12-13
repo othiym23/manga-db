@@ -93,7 +93,7 @@ mise run db:dump                     # regenerate manga.sql from the migrations
 mise run load                        # Airtable -> Postgres (LOAD_DSN, STORAGE_*)
 mise run load -- --only 出版社        # one source table; also --no-images, --allow-skips
 mise run load:isbn                   # NDL ISBN lookup (LOAD_DSN only)
-mise run load:authority              # NDL 典拠ID lookup by ISBN (LOAD_DSN only; --limit N)
+mise run load:authority              # NDL 典拠ID lookup by ISBN (LOAD_DSN only; --limit N [--all])
 mise run discover                    # one discovery run (DISCOVER_DSN; --budget N)
 uv run python scripts/<script>.py    # run another migration script
 mise exec -- openspec list           # active changes
