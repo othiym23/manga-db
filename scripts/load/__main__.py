@@ -24,6 +24,7 @@ import pyairtable
 import requests
 
 import authority
+import progress
 import circles
 import config
 import db
@@ -212,14 +213,16 @@ def run_authority(args: argparse.Namespace) -> int:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
     rep = report_mod.Report()
-    with conn:
+    client = ndl.Client(requests.Session())
+    with conn, progress.Progress("load:authority", client, total=args.limit) as prog:
         try:
             authority.run(
                 conn,
-                ndl.Client(requests.Session()),
+                client,
                 rep,
                 args.limit,
                 all_people=args.all,
+                progress=prog,
             )
         except psycopg.Error as err:
             conn.rollback()

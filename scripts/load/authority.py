@@ -303,6 +303,7 @@ def run(
     limit: int | None,
     *,
     all_people: bool = False,
+    progress: Any = None,
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
 
@@ -310,7 +311,8 @@ def run(
     counts the people looked up, not those skipped.
 
     client is an ndl.Client: get(endpoint, params), succeeded(), failed(),
-    gave_up."""
+    gave_up. progress, when given, has its `done` set to the number of people
+    finished as the run goes (#190)."""
     people = conn.execute(_CANDIDATES).fetchall()
     conn.commit()
     history = {
@@ -328,6 +330,8 @@ def run(
             skipped += 1
             continue
         looked_up += 1
+        if progress is not None:
+            progress.done = looked_up - 1
         detail, failed = None, None
         books: list[list[list[Agent]]] = []
         looked: list[str] = []
@@ -385,6 +389,8 @@ def run(
             detail=detail,
             candidates=", ".join(f"ISBN {n}" for n in looked),
         )
+    if progress is not None:
+        progress.done = looked_up
     if failed_count:
         print(
             f"NDL Search: lookups failed for {failed_count} people; they are "
