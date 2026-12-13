@@ -56,6 +56,7 @@ const LABELS = {
     empty: "候補はありません",
     loading: "読み込み中…",
     handled: "他で処理済み",
+    hasRecords: "購入記録があるため見送りできません",
     noFactor:
       "確認コードの設定がありません。scripts/deploy/owner_mfa.py で登録してください。",
     confirmDismiss: (title, volume) =>
@@ -85,6 +86,7 @@ const LABELS = {
     empty: "No candidates",
     loading: "Loading…",
     handled: "Already handled elsewhere",
+    hasRecords: "Has purchase records; can't dismiss",
     noFactor:
       "This account has no verification-code factor. Enrol one with scripts/deploy/owner_mfa.py.",
     confirmDismiss: (title, volume) =>
@@ -130,6 +132,9 @@ function applyLabels(root = document) {
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
     el.textContent = t(el.dataset.i18n);
+  }
+  for (const el of root.querySelectorAll("[data-error-key]")) {
+    el.textContent = t(el.dataset.errorKey);
   }
   for (const el of root.querySelectorAll("[data-i18n-label]")) {
     el.setAttribute("aria-label", t(el.dataset.i18nLabel));
@@ -310,7 +315,7 @@ async function act(card, row, action) {
   }
   const errorSlot = card.querySelector(".error");
   const buttons = card.querySelectorAll("button");
-  errorSlot.textContent = "";
+  setError(errorSlot, "");
   inFlight.add(copyId);
   for (const button of buttons) button.disabled = true;
   try {
@@ -319,18 +324,22 @@ async function act(card, row, action) {
     );
     if (error) {
       if (await leftAfterAuthError(status)) return;
+      if (action === "dismiss" && error.hint === "has_records") {
+        setError(errorSlot, { key: "hasRecords" }); // still pending: keep it
+        return;
+      }
       if (action === "dismiss" && ["P0002", "55000"].includes(error.code)) {
         notify("handled"); // already gone or loaded elsewhere
         removeCard(card);
         return;
       }
-      errorSlot.textContent = error.message;
+      setError(errorSlot, error.message);
       return;
     }
     if (action !== "dismiss" && data.length === 0) notify("handled");
     removeCard(card);
   } catch (error) {
-    errorSlot.textContent = String(error?.message ?? error);
+    setError(errorSlot, String(error?.message ?? error));
   } finally {
     inFlight.delete(copyId);
     for (const button of buttons) button.disabled = false;
@@ -339,8 +348,20 @@ async function act(card, row, action) {
 
 // Forms and controls ---------------------------------------------------------
 
+// An error line: a label key ({key}, re-rendered on a language toggle) or raw
+// text from the server.
+function setError(el, message) {
+  if (message?.key) {
+    el.dataset.errorKey = message.key;
+    el.textContent = t(message.key);
+  } else {
+    delete el.dataset.errorKey;
+    el.textContent = message;
+  }
+}
+
 function formError(form, message) {
-  form.querySelector(".error").textContent = message;
+  setError(form.querySelector(".error"), message);
 }
 
 // Runs a form's request with its submit button disabled, so a double tap sends
@@ -395,7 +416,7 @@ async function verifyCode(form) {
   }
   const code = form.code.value.normalize("NFKC").replace(/\s+/g, "");
   if (!/^[0-9]{6}$/.test(code)) {
-    formError(form, t("codeFormat"));
+    formError(form, { key: "codeFormat" });
     return;
   }
   const { error } = await db.auth.mfa.challengeAndVerify({

@@ -556,14 +556,15 @@ BEGIN
 
     -- 2. The copy. Its own rows (physical_item_details, digital_item_details,
     -- purchase_item) are RESTRICT keys: a copy that has any was acted on after
-    -- discovery, so it is refused like any copy no longer awaiting triage
-    -- (55000), not left as a raw foreign_key_violation (23503).
+    -- discovery, so it is refused with 55000, not left as a raw
+    -- foreign_key_violation (23503). The HINT has_records tells the page this
+    -- case from a copy that is simply no longer pending.
     BEGIN
         DELETE FROM 個別資料 WHERE id = p_copy_id;
     EXCEPTION
         WHEN foreign_key_violation THEN
-            RAISE EXCEPTION 'not a discovered copy awaiting triage'
-                USING ERRCODE = '55000';
+            RAISE EXCEPTION 'copy has purchase or details records'
+                USING ERRCODE = '55000', HINT = 'has_records';
     END;
 
     -- 3. The 体現形, when no other copy holds it. Anything else that refers to
@@ -607,9 +608,9 @@ $$;
 
 COMMENT ON FUNCTION public.dismiss_discovered(p_copy_id integer) IS 'Dismisses a discovered copy: deletes the pending 個別資料, then its 体現形 and
 the 体現形''s 巻 when nothing else refers to them (RESTRICT keys decide) and the
-ledger has no source for them. Refuses a missing copy (P0002) and a copy that is
-not pending or is loaded, or that has purchase or details rows (SQLSTATE
-55000). Leaves seen_identifier alone, so the ISBN
+ledger has no source for them. Refuses a missing copy (P0002), and with 55000 a
+copy that is not pending or is loaded, or that has purchase or details rows
+(that refusal carries HINT has_records). Leaves seen_identifier alone, so the ISBN
 stays seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted}
 (spec platform/api-access; design D5)';
 

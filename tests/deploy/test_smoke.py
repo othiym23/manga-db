@@ -75,6 +75,10 @@ class FakeAPI:
             if path == "/rest/v1/rpc/transaction_isolation":
                 return response(200, "serializable")
             return response(200, [])
+        if path == "/triage":
+            r = page(302, "", "text/html")
+            r.headers["Location"] = "/triage/"
+            return r
         if path == "/triage/":
             return page(200, f"<footer>{CREDIT}</footer>", "text/html")
         if path == "/triage/triage.js":
@@ -159,6 +163,23 @@ def test_triage_page_missing_fails(api, ctx, capsys):
     api.overrides[("GET", "/triage/", "")] = page(
         404, "404 page not found", "text/plain"
     )
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_without_slash_must_redirect(api, ctx, capsys):
+    # 200 would be index.html served at /triage, with broken relative links.
+    api.overrides[("GET", "/triage", "")] = page(200, "<p>hi</p>", "text/html")
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "/triage" in out
+
+
+def test_triage_redirect_to_wrong_place_fails(api, ctx, capsys):
+    r = page(302, "", "text/html")
+    r.headers["Location"] = "/"
+    api.overrides[("GET", "/triage", "")] = r
     assert smoke.run(ctx) == 1
     assert "FAIL triage page served" in capsys.readouterr().out
 

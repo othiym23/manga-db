@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(38);
+SELECT plan(40);
 
 -- dismiss_discovered and is_loaded_volume (migration 20261213000400; change
 -- triage-page, design D5; spec platform/api-access, The owner can dismiss a
@@ -22,6 +22,24 @@ BEGIN
     EXECUTE format('SET LOCAL ROLE %I', r);
     EXECUTE statement;
     RESET ROLE;
+END;
+$$;
+
+-- The HINT of the error dismissing a copy raises ('' when it has none).
+CREATE FUNCTION pg_temp.dismiss_hint(copy_id integer)
+RETURNS text
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_hint text;
+BEGIN
+    PERFORM pg_temp.dismiss(copy_id);
+    RETURN NULL;
+EXCEPTION
+    WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS v_hint = PG_EXCEPTION_HINT;
+        RESET ROLE;
+        RETURN coalesce(v_hint, '');
 END;
 $$;
 
@@ -290,6 +308,16 @@ SELECT is(
     + (SELECT count(*)::integer FROM 巻 WHERE id = 20038),
     4,
     'The copy, its details, its 体現形 and its 巻 are untouched'
+);
+SELECT is(
+    pg_temp.dismiss_hint(20061),
+    'has_records',
+    'The refusal for a copy with purchase or details rows carries the hint has_records'
+);
+SELECT is(
+    pg_temp.dismiss_hint(20056),
+    '',
+    'The refusal for a copy that is not pending carries no hint'
 );
 SELECT throws_ok(
     $$SELECT pg_temp.dismiss(2147483000)$$,

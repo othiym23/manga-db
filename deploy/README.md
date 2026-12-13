@@ -421,12 +421,13 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
 3. OWNER, on euterpe: write `triage/config.js` from the `ANON_KEY` in `.env`
    without printing it (the anon key is public by design, but it never goes in
    the repository), then reload the serve config. The command strips a `\r` from
-   CRLF line endings, and fails with a message on stderr, leaving `config.js` as
-   it was, when `.env` has no `ANON_KEY` or an empty one:
+   CRLF line endings and any quotes around the value, and fails with a message
+   on stderr, leaving `config.js` as it was, when `.env` has no `ANON_KEY` or an
+   empty one:
 
    ```sh
    cd /volume1/docker/manga-megami
-   sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js'
+   sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' &&
    sudo /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
@@ -434,11 +435,12 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    `triage page served` check, and
    `curl -sI https://manga-megami.<tailnet>.ts.net/triage/triage.js` reports
    `content-type: text/javascript`. Also check that
-   `curl -sI https://manga-megami.<tailnet>.ts.net/triage` answers a redirect
-   (301, 302 or 308) with `location: /triage/`, or 200; a 404 means the `/`
-   proxy took it, and the page's address must stay `/triage/`. Safari may serve
-   a cached `triage.js` after a redeploy: reload with the cache cleared, or
-   close the tab and reopen it.
+   `curl -sI https://manga-megami.<tailnet>.ts.net/triage` answers `302` with
+   `location: /triage/` (`deploy:smoke` checks this too); a 200 would mean
+   `index.html` served at `/triage` with broken relative links, and a 404 that
+   the `/` proxy took it. In either case the page's address stays `/triage/`.
+   Safari may serve a cached `triage.js` after a redeploy: reload with the cache
+   cleared, or close the tab and reopen it.
 5. On the iPad, over the tailnet: open `/triage`, sign in, enter the TOTP code
    from 1Password, and mark one real candidate 欲しい. Check that it appears on
    the purchase list. 後で, 調べる and 見送り (dismiss) are the other buttons.

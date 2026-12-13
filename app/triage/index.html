@@ -12,17 +12,6 @@
     <!-- Design D2: the UMD bundle defines window.supabase; config.js (not in
          git) exports the anon key; triage.js is the page. -->
     <script src="vendor/supabase.js"></script>
-    <!-- A dynamic import rejects when triage.js or any dependency (config.js,
-         vendor/supabase.js) fails to load, and otherwise waits as long as the
-         network needs, so a slow link never shows a false failure. -->
-    <script>
-      import("./triage.js").catch(function (e) {
-        var message = document.getElementById("message");
-        message.textContent =
-          "読み込めませんでした / Failed to load (config.js?) " + e.message;
-        message.hidden = false;
-      });
-    </script>
   </head>
   <body>
     <header>
@@ -147,5 +136,17 @@
         </div>
       </article>
     </template>
+
+    <!-- A dynamic import rejects when triage.js or any dependency (config.js,
+         vendor/supabase.js) fails to load, and otherwise waits as long as the
+         network needs, so a slow link never shows a false failure. -->
+    <script>
+      import("./triage.js").catch(function (e) {
+        var message = document.getElementById("message");
+        message.textContent =
+          "読み込めませんでした / Failed to load (config.js?) " + e.message;
+        message.hidden = false;
+      });
+    </script>
   </body>
 </html>

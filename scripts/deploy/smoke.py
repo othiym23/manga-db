@@ -160,6 +160,15 @@ def triage_page_served(ctx: Context) -> None:
     # file handler is read from source, not seen live, so check both the page
     # and its script's Content-Type (a module script needs a JavaScript type).
     with requests.Session() as s:
+        # Without the slash Tailscale Serve answers 302 to /triage/; a 200
+        # would be index.html served there, with broken relative links.
+        bare = s.get(f"{ctx.base_url}/triage", timeout=TIMEOUT, allow_redirects=False)
+        where = bare.headers.get("Location")
+        if bare.status_code != 302 or where != "/triage/":
+            raise CheckFailed(
+                f"/triage returned {bare.status_code} (location {where!r}), "
+                "expected 302 to /triage/"
+            )
         page = s.get(f"{ctx.base_url}/triage/", timeout=TIMEOUT)
         if page.status_code != 200:
             raise CheckFailed(f"/triage/ returned {page.status_code}, expected 200")

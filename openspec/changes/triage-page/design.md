@@ -307,7 +307,7 @@ In order:
 ## Risks
 
 - **Tailscale Serve file handling** is verified from source, not live. If
-  `/triage/` misbehaves on euterpe, the fallback is a static handler in envoy's
+  `/triage` misbehaves on euterpe, the fallback is a static handler in envoy's
   place: a small `static-web-server` container behind envoy, about 10 MiB. It
   costs one more service, and it doesn't need a respec.
 - **iOS Safari storage:** WebKit may clear `localStorage` for a site unused for

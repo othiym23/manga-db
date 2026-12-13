@@ -61,3 +61,10 @@ def test_config_js_ignored():
         check=False,
     )
     assert result.returncode == 0
+
+
+def test_loader_script_is_in_the_body():
+    # A dynamic import in <head> can run before the body exists (#171).
+    page = (TRIAGE / "index.html").read_text()
+    assert page.index("<body>") < page.index('import("./triage.js")')
+    assert page.index('import("./triage.js")') > page.index('id="message"')

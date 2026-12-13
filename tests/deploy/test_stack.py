@@ -762,7 +762,6 @@ def _no_cards_once_settled(page, view: str) -> None:
     expect(page.locator("#message")).to_be_hidden()
     page.wait_for_load_state("networkidle")
     expect(_cards(page)).to_have_count(0)
-    assert page.locator("#list article.candidate").count() == 0
 
 
 @pytest.fixture
@@ -851,14 +850,18 @@ def test_triage_lists_candidates_at_aal2(stack, signed_in):
     old_id = _add_candidate(stack, "3", older, "1 hour")
     new_id = _add_candidate(stack, "4", newer)
     signed_in.reload()
-    cards = _cards(signed_in)
-    expect(cards).to_have_count(2)
+    _loaded(signed_in)
     expect(signed_in.locator("#empty")).to_be_hidden()
-    for card, copy_id, volume, isbn in (
-        (cards.nth(0), new_id, "4", newer),
-        (cards.nth(1), old_id, "3", older),
-    ):
-        expect(card).to_have_attribute("data-copy-id", str(copy_id))
+    # Other pending copies may exist: look only at this test's own cards, and
+    # check their order within the whole list.
+    ids = signed_in.eval_on_selector_all(
+        "article.candidate", "(cards) => cards.map((c) => Number(c.dataset.copyId))"
+    )
+    assert new_id in ids and old_id in ids
+    assert ids.index(new_id) < ids.index(old_id)
+    for copy_id, volume, isbn in ((new_id, "4", newer), (old_id, "3", older)):
+        card = signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+        expect(card).to_be_visible()
         expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
             TRIAGE_TITLE
         )
@@ -1227,3 +1230,51 @@ def test_triage_action_buttons_fit_a_narrow_phone(stack, signed_in):
     finally:
         signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
         signed_in.set_viewport_size({"width": 1280, "height": 720})
+
+
+# ---- round 3 (issues #174, #175, #176).
+
+
+def test_triage_script_error_after_render_is_shown(stack, signed_in):
+    signed_in.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error",
+            {message: "boom", error: new Error("real failure")}))"""
+    )
+    expect(signed_in.locator("#message")).to_have_text("real failure")
+
+
+def test_triage_dismiss_with_records_keeps_card_and_says_why(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "18", _isbn13("978400000018"))
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO physical_item_details (個別資料_id) VALUES (%s)", (copy_id,)
+        )
+    try:
+        signed_in.once("dialog", lambda dialog: dialog.accept())
+        card.locator("button[data-action=dismiss]").click()
+        error = card.locator(".error")
+        expect(error).to_have_text("購入記録があるため見送りできません")
+        expect(card).to_be_visible()
+        expect(card.locator("button[data-action=want]")).to_be_enabled()
+        assert _copy_status(stack, copy_id) == "pending"
+        signed_in.click("#lang")  # the card's message follows the toggle too
+        expect(error).to_have_text("Has purchase records; can't dismiss")
+    finally:
+        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "DELETE FROM physical_item_details WHERE 個別資料_id = %s", (copy_id,)
+            )
+
+
+def test_triage_code_format_error_follows_language(stack, triage_page):
+    _password(triage_page)
+    triage_page.fill("#otp input[name=code]", "12")
+    triage_page.click("#otp button[type=submit]")
+    error = triage_page.locator("#otp .error")
+    try:
+        expect(error).to_have_text("6桁の数字を入力してください")
+        triage_page.click("#lang")
+        expect(error).to_have_text("Enter the 6-digit code")
+    finally:
+        triage_page.evaluate("localStorage.setItem('triage.lang', 'ja')")

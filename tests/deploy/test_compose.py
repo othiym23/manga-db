@@ -164,8 +164,9 @@ def test_triage_served_by_ts(config):
     (web,) = serve["Web"].values()
     # Mounted at "/triage/", not "/triage": Tailscale's lookup (v1.106.4
     # getServeHandler) tries path + "/" for "/triage", and serveFileOrDirectory
-    # redirects it to "/triage/". A "/triage" mount would strip the prefix and
-    # serve index.html at /triage, where its relative links break.
+    # redirects it to "/triage/". A "/triage" mount would instead hand the
+    # directory to Go's FileServer, whose redirects are relative (Tailscale
+    # rewrites them), rather than the explicit 302 that smoke checks.
     assert "/triage" not in web["Handlers"]
     assert web["Handlers"]["/triage/"] == {"Path": "/srv/triage"}
     assert web["Handlers"]["/"] == {"Proxy": "http://api-gw:8000"}
