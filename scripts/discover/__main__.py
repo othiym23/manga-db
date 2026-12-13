@@ -73,25 +73,40 @@ def run_discover(args: argparse.Namespace) -> int:
     if not dsn:
         print("DISCOVER_DSN is required", file=sys.stderr)
         return 2
-    try:
-        conn = db.connect(dsn)
-    except psycopg.OperationalError:
-        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
-        return 1
     rep = report_mod.Report()
     client = ndl.Client(requests.Session(), budget=args.budget)
     status = 0
     try:
-        with conn:
-            runner.run(conn, client, rep)
+        conn = db.connect(dsn)
+    except psycopg.Error:
+        where = endpoint(dsn)  # never the DSN: it may hold the password
+        print(f"cannot connect to the database at {where}", file=sys.stderr)
+        rep.add(
+            report_mod.Kind.SUMMARY,
+            runner.SOURCE,
+            "",
+            detail=f"the database at {where} could not be reached; nothing was run",
+        )
+        conn = None
+        status = 1
+    try:
+        if conn is not None:
+            with conn:
+                runner.run(conn, client, rep)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1
     finally:
-        path = rep.write_csv(report_dir(args), prefix="discover")
+        try:
+            path = rep.write_csv(report_dir(args), prefix="discover")
+        except OSError as err:
+            print(f"cannot write the report: {type(err).__name__}", file=sys.stderr)
+            status = 1
+            path = None
     for kind, count in sorted(rep.counts().items()):
         print(f"{kind.value}: {count}")
-    print(f"report: {path}")
+    if path is not None:
+        print(f"report: {path}")
     return status
 
 

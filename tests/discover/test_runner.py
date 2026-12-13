@@ -125,19 +125,106 @@ def test_requests_only_to_ndl(env):
     assert all(u.startswith("https://ndlsearch.ndl.go.jp/") for u in session.urls)
 
 
+def opensearch_with(title, number, isbn):
+    return (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<rss xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" '
+        b'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        b'xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" '
+        b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.0">'
+        b"<channel><openSearch:totalResults>1</openSearch:totalResults><item>"
+        + f"<dc:title>{title} {number}</dc:title><dcndl:volume>{number}</dcndl:volume>"
+        f"<dc:publisher>講談社</dc:publisher>"
+        f'<dc:identifier xsi:type="dcndl:ISBN">{isbn}</dc:identifier>'.encode()
+        + b"</item></channel></rss>"
+    )
+
+
+class ThreeSourceSession(FakeSession):
+    """OAI: an empty harvest. OpenSearch: A finds a new volume, B nothing,
+    C is refused (503) every time."""
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        if url == oai.ENDPOINT:
+            return super().get(url, params, headers, timeout)
+        self.urls.append(url)
+        title = params["title"]
+        if title == "C":
+            return Reply(503)
+        if title == "A":
+            return Reply(200, opensearch_with("A", 8, "9784088820798"))
+        return Reply(200, OPENSEARCH_EMPTY)
+
+
 @pytest.mark.docker
-def test_report_lists_checked_failed_created(env):
+def test_report_lists_checked_failed_created(migrated_db):
+    # Spec "A run with a failure still reports": three sources, one fails.
+    run = seed(migrated_db)
+    with psycopg.connect(migrated_db, autocommit=True) as c:
+        c.execute("UPDATE \"著作\" SET title = 'A'")
+        for title in ("A", "B", "C"):
+            c.execute(
+                'INSERT INTO discovery_source ("表現形_id", kind, locator) '
+                "VALUES (%s, 'ndl_search', %s)",
+                (run.expression_id, f"title={title}&publisher=講談社"),
+            )
+    with psycopg.connect(worker_dsn(migrated_db)) as conn:
+        report = Report()
+        runner.run(conn, client(ThreeSourceSession()), report)
+    created = [i for i in report.items if i.kind == Kind.DISCOVERED]
+    assert len(created) == 1 and created[0].source_record == "9784088820798"
+    failed = [i for i in report.items if i.kind == Kind.REQUEST_FAILED]
+    named = [i for i in failed if i.target == "C"]
+    assert len(named) == 1 and "講談社" in named[0].detail
+    assert any("503" in i.detail and i.target == ndl.ENDPOINT for i in failed)
+    # The report has no per-source "checked" line: checked shows as
+    # last_checked_at on the two that answered, not on the failed one.
+    assert q(
+        migrated_db,
+        "SELECT locator, last_checked_at IS NOT NULL FROM discovery_source "
+        "ORDER BY locator",
+    ) == [
+        ("title=A&publisher=講談社", True),
+        ("title=B&publisher=講談社", True),
+        ("title=C&publisher=講談社", False),
+    ]
+    [line] = summary(report)
+    assert "created 1" in line.detail
+
+
+@pytest.mark.docker
+def test_report_lists_failures_with_status(env):
     _, conn = env
-    session = FakeSession(status=503)
     report = Report()
-    runner.run(conn, client(session), report)
+    runner.run(conn, client(FakeSession(status=503)), report)
     [line] = summary(report)
     for word in ("created", "seen", "unmatched", "no-isbn", "reviewed",
                  "awaiting-isbn", "requests", "refusals"):  # fmt: skip
         assert word in line.detail
     failed = [i for i in report.items if i.kind == Kind.REQUEST_FAILED]
-    assert any("503" in i.detail for i in failed)
-    assert any(oai.ENDPOINT in i.detail or oai.ENDPOINT in i.target for i in failed)
+    assert any("503" in i.detail and i.target == oai.ENDPOINT for i in failed)
+
+
+@pytest.mark.docker
+def test_report_written_when_database_unreachable(tmp_path, monkeypatch, capsys):
+    cli = load_cli()
+    dsn = "postgresql://nobody:hunter2secret@127.0.0.1:1/none"
+    monkeypatch.setenv("DISCOVER_DSN", dsn)
+    assert cli.main(["run", "--report-dir", str(tmp_path)]) == 1
+    [path] = tmp_path.glob("discover-*.csv")
+    text = path.read_text(encoding="utf-8")
+    assert "summary" in text and "127.0.0.1:1" in text
+    captured = capsys.readouterr()
+    assert "hunter2secret" not in captured.err + captured.out + text
+
+
+def test_unwritable_report_exits_1(tmp_path, monkeypatch, capsys):
+    cli = load_cli()
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    monkeypatch.setenv("DISCOVER_DSN", "postgresql://u:p@127.0.0.1:1/none")
+    assert cli.main(["run", "--report-dir", str(blocker / "sub")]) == 1
+    assert "cannot write the report" in capsys.readouterr().err
 
 
 @pytest.mark.docker
