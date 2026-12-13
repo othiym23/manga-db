@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(27);
+SELECT plan(30);
 
 -- dismiss_discovered and is_loaded_volume (migration 20261213000400; change
 -- triage-page, design D5; spec platform/api-access, The owner can dismiss a
@@ -41,7 +41,7 @@ BEGIN
 END;
 $$;
 
--- Fixtures: one 表現形 with six 巻, each a 体現形 with an ISBN and a
+-- Fixtures: one 表現形 with seven 巻, each a 体現形 with an ISBN and a
 -- 体現形_シリーズ row. None has a ledger source unless said.
 --   20030  plain discovery: one pending copy; its ISBN is in seen_identifier
 --   20031  shared: two pending copies
@@ -49,6 +49,7 @@ $$;
 --   20033  its 巻 (not the 体現形) has a ledger source
 --   20034  its 体現形 has a ledger source (loaded)
 --   20035  a copy the owner wants
+--   20036  enriched: a pending copy, and a 結合商標 mark of its シリーズ
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (20000, '講談社', 'Kodansha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (20001, 20000, '講談社コミックス');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (20010, '却下試験', '却下試験');
@@ -61,16 +62,18 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (20032, 20020, '単行本', '3'),
 (20033, 20020, '単行本', '4'),
 (20034, 20020, '単行本', '5'),
-(20035, 20020, '単行本', '6');
+(20035, 20020, '単行本', '6'),
+(20036, 20020, '単行本', '7');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (20040, 20030, '冊子', '9784065460009', 20000, '通常版'),
 (20041, 20031, '冊子', '9784065460016', 20000, '通常版'),
 (20042, 20032, '冊子', '9784065460023', 20000, '通常版'),
 (20043, 20033, '冊子', '9784065460030', 20000, '通常版'),
 (20044, 20034, '冊子', '9784065460047', 20000, '通常版'),
-(20045, 20035, '冊子', NULL, 20000, '通常版');
+(20045, 20035, '冊子', NULL, 20000, '通常版'),
+(20046, 20036, '冊子', '9784065460054', 20000, '通常版');
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id)
-SELECT id, 20001 FROM 体現形 WHERE id BETWEEN 20040 AND 20045;
+SELECT id, 20001 FROM 体現形 WHERE id BETWEEN 20040 AND 20046;
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (20050, 20040, 'pending'),
 (20051, 20041, 'pending'),
@@ -78,7 +81,11 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (20053, 20042, 'pending'),
 (20054, 20043, 'pending'),
 (20055, 20044, 'pending'),
-(20056, 20045, 'want');
+(20056, 20045, 'want'),
+(20057, 20046, 'pending');
+INSERT INTO 結合商標 (id, シリーズ_id, image_path, image_mime)
+VALUES (20060, 20001, 'marks/20060.png', 'image/png');
+INSERT INTO 体現形_結合商標 (体現形_id, 結合商標_id) VALUES (20046, 20060);
 INSERT INTO seen_identifier (source_kind, identifier) VALUES ('ndl_search', '9784065460009');
 INSERT INTO 書影 (体現形_id, image_path, image_mime) VALUES (20042, 'covers/20042.jpg', 'image/jpeg');
 INSERT INTO ingest.load_target (target_table, target_key, from_source, written) VALUES
@@ -157,6 +164,28 @@ SELECT is(
     + (SELECT count(*)::integer FROM 巻 WHERE id = 20032),
     3,
     'The enriched 体現形, its series row and its 巻 remain'
+);
+
+--
+-- A 体現形 whose 結合商標 mark needs its series link is kept (the delete
+-- trigger on 体現形_シリーズ raises 23514, not 23503)
+--
+
+SELECT is(
+    pg_temp.dismiss(20057),
+    '{"体現形": false, "巻": false}'::jsonb,
+    'A 体現形 with a mark of its シリーズ is kept, and so is its 巻'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 個別資料 WHERE id = 20057), 0,
+    'The copy of the marked 体現形 is gone'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 体現形_シリーズ WHERE 体現形_id = 20046)
+    + (SELECT count(*)::integer FROM 体現形_結合商標 WHERE 体現形_id = 20046)
+    + (SELECT count(*)::integer FROM 巻 WHERE id = 20036),
+    3,
+    'The series link, the mark and the 巻 remain'
 );
 
 --

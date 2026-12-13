@@ -559,14 +559,15 @@ BEGIN
 
     -- 3. The 体現形, when no other copy holds it. Anything else that refers to
     -- it (a cover, a credit, a lookup attempt) raises foreign_key_violation,
-    -- which undoes this block, series links included.
+    -- and a 結合商標 mark of its シリーズ makes the series-link delete trigger
+    -- raise SQLSTATE 23514: either undoes this block, series links included.
     IF NOT EXISTS (SELECT 1 FROM 個別資料 AS c WHERE c.体現形_id = v_manifestation_id) THEN
         BEGIN
             DELETE FROM 体現形_シリーズ WHERE 体現形_id = v_manifestation_id;
             DELETE FROM 体現形 WHERE id = v_manifestation_id;
             v_manifestation_gone := true;
         EXCEPTION
-            WHEN foreign_key_violation THEN
+            WHEN foreign_key_violation OR SQLSTATE '23514' THEN
                 NULL;
         END;
     END IF;
