@@ -1038,3 +1038,24 @@ def test_mise_task():
     task = tasks["load:authority"]
     assert task["description"] == "Link NDL 典拠ID for loaded people (LOAD_DSN)"
     assert task["run"] == "uv run --locked python scripts/load authority"
+
+
+@pytest.mark.docker
+def test_progress_counts_people_looked_up(migrated_db):
+    """#190: run reports how many people it has finished to a Progress."""
+    load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA]))
+    session = SruSession({FIXTURE_ISBN: reply()})
+    ndl_client = client(session)
+    seen = []
+
+    class Recorder:
+        def __setattr__(self, name, value):
+            if name == "done":
+                seen.append(value)
+            object.__setattr__(self, name, value)
+
+    report = Report()
+    with psycopg.connect(migrated_db) as conn:
+        authority.run(conn, ndl_client, report, None, progress=Recorder())
+    assert seen[-1] == 2
+    assert seen == sorted(seen)
