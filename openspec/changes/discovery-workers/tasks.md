@@ -1,29 +1,34 @@
-# Tasks
+# Tasks: discovery-workers
 
-Provisional, for Gate 2. After Gate 2, superpowers writing-plans produces
-plan.md in this folder, and this file is rewritten as one checkbox per plan
-task. Tests are written before implementation (TDD).
+Each item is one task in `plan.md`, which holds its files, interfaces, tests and
+commands.
 
 ## 1. Plan
 
-- [ ] 1.1 Write plan.md and rewrite this file one checkbox per plan task
-      (verify: owner approves at Gate 3)
+- [x] 1.1 Write `plan.md` and stop at Gate 3
 
-## 2. Implementation (detailed in plan.md)
+## 2. Implementation
 
-- [ ] 2.1 Migration: grants, RLS policies, `discovery_harvest`,
-      `isbn_lookup_attempt`, the two `ingest` functions; pgTAP first (verify:
-      `mise run db:test`)
-- [ ] 2.2 NDL client pacing, Retry-After, give-up and budget (verify: pytest
-      with a fake clock)
-- [ ] 2.3 OAI-PMH harvest and parsing on the captured fixture (verify: pytest)
-- [ ] 2.4 Matching and volume creation, known, seen and review paths (verify:
-      pytest against the throwaway database)
-- [ ] 2.5 Monthly search sources and the scheduled ISBN lookup (verify: pytest)
-- [ ] 2.6 The run, its report and `mise run discover` (verify: pytest)
-- [ ] 2.7 Worker image, compose service, schedule and deploy/README steps
-      (verify: `uv run --locked pytest -m stack tests/deploy/test_stack.py`)
-- [ ] 2.8 Documents: source-access, bibliographic-data, ADR-003 amendment draft;
-      issues filed (verify: `mise run check`)
-- [ ] 2.9 Live check, then a first run on euterpe (verify: report reviewed with
-      the owner)
+- [ ] 2.1 Migration: worker grants and RLS policies, `discovery_harvest`,
+      `isbn_lookup_attempt`, `ingest.note_isbn_set`, `ingest.source_of`, the
+      `discovery_candidates` view, the corrected `既刊` comment (plan Task 1)
+- [ ] 2.2 Re-pace the shared NDL client: 30 s spacing, 60/120/240 s backoff,
+      Retry-After, give-up, budget, refusals, User-Agent, page size 200 (Task 2)
+- [ ] 2.3 Report file prefix and the discovery report kinds (Task 3)
+- [ ] 2.4 Parse NDL OAI-PMH pages from live-captured fixtures (Task 4)
+- [ ] 2.5 Title matching, edition runs and record classification (Task 5)
+- [ ] 2.6 Create a discovered volume in one transaction (Task 6)
+- [ ] 2.7 Harvest `jpro-book` on NDL's clock, with overlap and oversized-window
+      splitting (Task 7)
+- [ ] 2.8 Monthly NDL search sources per followed series (Task 8)
+- [ ] 2.9 Scheduled ISBN lookup that remembers attempts (Task 9)
+- [ ] 2.10 The daily run, its report and `mise run discover` (Task 10)
+- [ ] 2.11 Loader adopts discovered volumes instead of duplicating them
+      (Task 11)
+- [ ] 2.12 Schedule, worker image and compose service on euterpe (Task 12)
+- [ ] 2.13 Documents, ADR-003 amendment (proposed) and issues (Task 13)
+
+## 3. Verification
+
+- [ ] 3.1 Live NDL check, first run, scenario → test mapping, owner deploys
+      (Task 14)

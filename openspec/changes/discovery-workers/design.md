@@ -221,11 +221,13 @@ back and the record goes to review with the error.
 `ndl.run` is reused, with three changes:
 
 - New table **`isbn_lookup_attempt`**
-  (`体現形_id integer PRIMARY KEY REFERENCES 体現形 ON DELETE CASCADE`,
+  (`体現形_id integer PRIMARY KEY REFERENCES 体現形 ON DELETE RESTRICT`,
   `attempted_at timestamptz NOT NULL`,
   `outcome text NOT NULL CHECK (outcome IN ('set', 'review', 'no-match', 'failed'))`).
-  With `skip_recent=True`, `_SELECT` leaves out 体現形 whose attempt is under 30
-  days old with an outcome other than `failed`. Every lookup upserts its row.
+  RESTRICT, as ADR-001 requires of every FK (corrected at planning from
+  CASCADE): deleting a 体現形 means deleting its attempt row first. With
+  `skip_recent=True`, `_SELECT` leaves out 体現形 whose attempt is under 30 days
+  old with an outcome other than `failed`. Every lookup upserts its row.
   `load:isbn` passes `skip_recent=False`, so a manual run still tries
   everything.
 - The ledger update moves into
