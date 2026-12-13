@@ -185,8 +185,8 @@ _FAILED = object()  # a lookup that failed: cached so it is not repeated
 
 
 class _Lookup:
-    """SRU replies for the run, one request per ISBN; failures counted on the
-    client as ndl.Client.search does."""
+    """SRU replies for the run, one request per ISBN; the client counts failed
+    requests itself (ndl.Client.get)."""
 
     def __init__(self, client: Any) -> None:
         self.client = client
@@ -201,10 +201,6 @@ class _Lookup:
                     books = parse(body)
                 except ET.ParseError:
                     pass
-            if books is _FAILED:
-                self.client.failures += 1
-            else:
-                self.client.failures = 0
             self.cache[isbn] = books
         found = self.cache[isbn]
         return None if found is _FAILED else found

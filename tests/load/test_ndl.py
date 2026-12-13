@@ -4,6 +4,8 @@ Fixtures are recorded live replies (tests/load/fixtures/ndl/README.md). Nothing
 here calls NDL.
 """
 
+from datetime import UTC, datetime
+
 import psycopg
 import pytest
 import requests
@@ -207,28 +209,63 @@ def test_candidate_without_isbn_is_dropped():
 
 
 class Reply:
-    def __init__(self, status, content=b""):
+    def __init__(self, status, content=b"", headers=None):
         self.status_code = status
         self.content = content
+        self.headers = headers or {}
 
 
 class FakeSession:
-    def __init__(self, *replies):
+    def __init__(self, *replies, clock=None, duration=0.0):
         self.replies = list(replies)
         self.calls = []
+        self.starts = []
+        self.ends = []
+        self.clock = clock
+        self.duration = duration
 
     def get(self, url, params=None, headers=None, timeout=None):
         self.calls.append((url, dict(params), dict(headers)))
+        self.timeout = timeout
+        if self.clock:
+            self.starts.append(self.clock.now)
+            self.clock.now += self.duration
+            self.ends.append(self.clock.now)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         return reply
 
 
+class Timeline:
+    """A fake monotonic clock that the fake sleep advances."""
+
+    def __init__(self, start=1000.0):
+        self.now = start
+        self.sleeps = []
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    def __call__(self):
+        return self.now
+
+
 def client(session, **kw):
     sleeps = []
     c = ndl.Client(session, sleep=sleeps.append, clock=lambda: 0.0, **kw)
     return c, sleeps
+
+
+def timed(*replies, duration=0.0, **kw):
+    line = Timeline()
+    session = FakeSession(*replies, clock=line, duration=duration)
+    c = ndl.Client(session, sleep=line.sleep, clock=line, **kw)
+    return c, session, line
+
+
+URL = "https://example.test/sru"
 
 
 def test_client_backs_off_on_429():
@@ -241,14 +278,128 @@ def test_client_backs_off_on_429():
     c, sleeps = client(session, min_interval=0)
     found = c.search("少女終末旅行", "新潮社")
     assert [x.volume for x in found] == ["1", "2", "3", "4", "5", "6"]
-    assert sleeps == [10, 30]
-    _, params, headers = session.calls[0]
-    assert headers == {"User-Agent": "manga-db-loader/0.1"}
+    assert sleeps == [60, 120]
+    _, params, _ = session.calls[0]
     assert params == {
         "title": "少女終末旅行",
         "publisher": "新潮社",
-        "cnt": 50,
+        "cnt": 200,
         "idx": 1,
+    }
+
+
+def test_requests_start_30s_after_previous_ended():
+    c, session, _ = timed(Reply(200, b"<x/>"), Reply(200, b"<y/>"), duration=5.0)
+    assert c.get(URL, {"q": "1"}) == b"<x/>"
+    assert c.get(URL, {"q": "2"}) == b"<y/>"
+    assert session.starts[1] - session.ends[0] >= 30
+
+
+def test_backoff_60_120_240_then_give_up_on_request():
+    c, session, line = timed(*[Reply(429) for _ in range(4)])
+    assert c.get(URL, {}) is None
+    assert line.sleeps == [60, 120, 240]
+    assert len(session.calls) == 4
+    assert c.failures == 1  # one request, however many retries
+
+
+def test_retry_after_seconds_longer_than_backoff_wins():
+    c, _, line = timed(Reply(429, headers={"Retry-After": "120"}), Reply(200, b"<x/>"))
+    assert c.get(URL, {}) == b"<x/>"
+    assert line.sleeps == [120]
+
+
+def test_retry_after_shorter_than_backoff_is_ignored():
+    c, _, line = timed(Reply(429, headers={"Retry-After": "5"}), Reply(200, b"<x/>"))
+    c.get(URL, {})
+    assert line.sleeps == [60]
+
+
+def test_retry_after_http_date_is_honoured():
+    now = datetime(2026, 12, 13, 3, 30, tzinfo=UTC)
+    when = "Sun, 13 Dec 2026 03:34:00 GMT"  # 240 s on
+    line = Timeline()
+    session = FakeSession(
+        Reply(503, headers={"Retry-After": when}), Reply(200, b"<x/>")
+    )
+    c = ndl.Client(session, sleep=line.sleep, clock=line, now=lambda: now)
+    assert c.get(URL, {}) == b"<x/>"
+    assert line.sleeps == [240]
+
+
+def test_unparseable_retry_after_is_ignored_but_recorded():
+    c, _, line = timed(Reply(429, headers={"Retry-After": "soon"}), Reply(200, b"<x/>"))
+    c.get(URL, {})
+    assert line.sleeps == [60]
+    assert c.refusals == [ndl.Refusal(429, URL, "soon")]
+
+
+def test_timeout_counts_as_failure_and_is_retried():
+    c, session, line = timed(requests.Timeout(), Reply(200, b"<x/>"))
+    assert c.get(URL, {}) == b"<x/>"
+    assert line.sleeps == [60]
+    assert session.timeout == 60.0
+    assert c.refusals == [ndl.Refusal(None, URL, None)]
+
+
+def test_retry_delay_replaces_spacing():
+    c, session, line = timed(Reply(500), Reply(200, b"<x/>"), duration=2.0)
+    c.get(URL, {})
+    assert line.sleeps == [60]
+    assert session.starts[1] - session.ends[0] == 60
+
+
+def test_five_failed_gets_in_a_row_give_up():
+    c, session, _ = timed(*[Reply(500) for _ in range(5)], backoff=(), give_up_after=5)
+    for _ in range(5):
+        assert not c.gave_up
+        assert c.get(URL, {}) is None
+    assert c.gave_up
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 5  # the 6th get made no request
+
+
+def test_success_resets_consecutive_failures():
+    c, _, _ = timed(Reply(500), Reply(200, b"<x/>"), Reply(500), backoff=())
+    assert c.get(URL, {}) is None
+    assert c.failures == 1
+    assert c.get(URL, {}) == b"<x/>"
+    assert c.failures == 0
+    assert c.get(URL, {}) is None
+    assert c.failures == 1
+
+
+def test_budget_spent_makes_no_request():
+    c, session, _ = timed(Reply(200, b"<x/>"), Reply(200, b"<y/>"), budget=2)
+    assert not c.budget_spent
+    c.get(URL, {})
+    c.get(URL, {})
+    assert c.budget_spent
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 2
+    assert c.requests_made == 2
+
+
+def test_each_retry_counts_against_the_budget():
+    c, session, _ = timed(*[Reply(429) for _ in range(4)], budget=2)
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 2
+    assert c.budget_spent
+
+
+def test_refusals_record_status_and_retry_after():
+    c, _, _ = timed(
+        Reply(429, headers={"Retry-After": "90"}), Reply(503), Reply(200, b"<x/>")
+    )
+    c.get(URL, {})
+    assert c.refusals == [ndl.Refusal(429, URL, "90"), ndl.Refusal(503, URL, None)]
+
+
+def test_user_agent_names_the_repository():
+    c, session, _ = timed(Reply(200, b"<x/>"))
+    c.get(URL, {})
+    assert session.calls[0][2] == {
+        "User-Agent": "manga-db/0.2 (+https://github.com/othiym23/manga-db)"
     }
 
 
@@ -256,7 +407,7 @@ def test_client_retries_a_timeout_then_gives_up_with_none():
     session = FakeSession(*[requests.Timeout() for _ in range(4)])
     c, sleeps = client(session, min_interval=0)
     assert c.search("A", "B") is None
-    assert sleeps == [10, 30, 90]
+    assert sleeps == [60, 120, 240]
     assert c.failures == 1
 
 
@@ -269,40 +420,17 @@ def test_client_gives_up_after_consecutive_failures():
     assert c.gave_up
 
 
-def test_client_spaces_requests():
-    xml = fixture("shoujo-shumatsu-volume-field.xml")
-    session = FakeSession(Reply(200, xml), Reply(200, xml))
-    sleeps = []
-    now = [100.0]
-    c = ndl.Client(session, sleep=sleeps.append, clock=lambda: now[0])
-    c.search("A", "B")
-    c.search("A", "B")
-    assert sleeps == [2.0]
-
-
-def test_client_pages_until_exhausted():
+def test_search_pages_by_200():
     # Hand-built from the recorded ダンダダン page: only totalResults is
-    # changed (29 -> 120), to exercise paging without a live 3-page reply.
+    # changed (29 -> 320), to exercise paging without a live 2-page reply.
     page = fixture("dandadan-shueisha.xml").replace(
-        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>120<"
+        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>320<"
     )
-    session = FakeSession(Reply(200, page), Reply(200, page), Reply(200, page))
+    session = FakeSession(Reply(200, page), Reply(200, page))
     c, _ = client(session, min_interval=0)
-    assert len(c.search("ダンダダン", "集英社")) == 87
-    assert [call[1]["idx"] for call in session.calls] == [1, 51, 101]
-
-
-def test_client_get_takes_the_endpoint_and_paces_and_backs_off():
-    session = FakeSession(Reply(429), Reply(200, b"<x/>"), Reply(200, b"<y/>"))
-    sleeps = []
-    now = [100.0]
-    c = ndl.Client(session, sleep=sleeps.append, clock=lambda: now[0])
-    assert c.get("https://example.test/sru", {"q": "1"}) == b"<x/>"
-    assert c.get("https://example.test/sru", {"q": "2"}) == b"<y/>"
-    assert sleeps == [10, 2.0, 2.0]  # back-off, then spacing before retry and 2nd call
-    url, params, headers = session.calls[0]
-    assert (url, params) == ("https://example.test/sru", {"q": "1"})
-    assert headers == {"User-Agent": "manga-db-loader/0.1"}
+    assert len(c.search("ダンダダン", "集英社")) == 58
+    assert [call[1]["idx"] for call in session.calls] == [1, 201]
+    assert {call[1]["cnt"] for call in session.calls} == {200}
 
 
 # --- run, in the database ----------------------------------------------------

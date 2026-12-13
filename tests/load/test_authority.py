@@ -243,6 +243,7 @@ class Reply:
     def __init__(self, status, content=b""):
         self.status_code = status
         self.content = content
+        self.headers = {}
 
 
 class SruSession:

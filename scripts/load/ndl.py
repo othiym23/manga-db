@@ -19,6 +19,8 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import psycopg
@@ -29,8 +31,8 @@ import isbn as isbn_mod
 from report import Kind, Report
 
 ENDPOINT = "https://ndlsearch.ndl.go.jp/api/opensearch"
-USER_AGENT = "manga-db-loader/0.1"
-PAGE = 50
+USER_AGENT = "manga-db/0.2 (+https://github.com/othiym23/manga-db)"
+PAGE = 200
 MANIFESTATION = "体現形"
 
 _NS = {
@@ -165,55 +167,116 @@ def decide(
     return None, same_volume
 
 
-class Client:
-    """One request at a time, min_interval apart; backs off on 429 and errors.
+@dataclass(frozen=True)
+class Refusal:
+    """One reply that was not a 200 (status None: no reply, e.g. a timeout)."""
 
-    search returns None when NDL stayed unavailable after the back-off;
-    gave_up turns True after give_up_after unanswered searches in a row."""
+    status: int | None
+    url: str
+    retry_after: str | None
+
+
+def _retry_after_seconds(
+    value: str | None, now: Callable[[], datetime]
+) -> float | None:
+    """Seconds named by a Retry-After value (delta-seconds or HTTP-date), else None."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except TypeError, ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - now()).total_seconds())
+
+
+class Client:
+    """One request at a time, min_interval after the previous one ended; backs
+    off on 429, timeouts and errors, and stops asking when NDL stays unwell.
+
+    get returns the body of a 200, else None. failures counts consecutive
+    failed get calls (a request that used up its retries is one failure; a 200
+    resets it); gave_up turns True after give_up_after of them. budget caps the
+    HTTP requests sent (each retry counts); refusals keeps every non-200 reply."""
 
     def __init__(
         self,
         session: Any,
-        min_interval: float = 2.0,
-        backoff: tuple[float, ...] = (10, 30, 90),
+        min_interval: float = 30.0,
+        backoff: tuple[float, ...] = (60, 120, 240),
         give_up_after: int = 5,
+        timeout: float = 60.0,
+        budget: int | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.session = session
         self.min_interval = min_interval
         self.backoff = backoff
         self.give_up_after = give_up_after
+        self.timeout = timeout
+        self.budget = budget
         self._sleep = sleep
         self._clock = clock
-        self._last: float | None = None
+        self._now = now
+        self._last: float | None = None  # when the previous request ended
         self.failures = 0
+        self.requests_made = 0
+        self.refusals: list[Refusal] = []
 
     @property
     def gave_up(self) -> bool:
         return self.failures >= self.give_up_after
 
+    @property
+    def budget_spent(self) -> bool:
+        return self.budget is not None and self.requests_made >= self.budget
+
+    def _send(self, endpoint: str, params: dict[str, Any]) -> bytes | float | None:
+        """One HTTP request: the body of a 200, else the Retry-After seconds
+        the refusal named (0.0 when none)."""
+        self.requests_made += 1
+        try:
+            reply = self.session.get(
+                endpoint,
+                params=params,
+                headers={"User-Agent": USER_AGENT},
+                timeout=self.timeout,
+            )
+        except requests.RequestException:
+            self._last = self._clock()
+            self.refusals.append(Refusal(None, endpoint, None))
+            return 0.0
+        self._last = self._clock()
+        if reply.status_code == 200:
+            return reply.content
+        header = reply.headers.get("Retry-After")
+        self.refusals.append(Refusal(reply.status_code, endpoint, header))
+        return _retry_after_seconds(header, self._now) or 0.0
+
     def get(self, endpoint: str, params: dict[str, Any]) -> bytes | None:
         """One paced GET with back-off; the body of a 200 reply, else None."""
+        if self.gave_up or self.budget_spent:
+            return None
+        if self._last is not None:
+            wait = self.min_interval - (self._clock() - self._last)
+            if wait > 0:
+                self._sleep(wait)
         for delay in (*self.backoff, None):
-            if self._last is not None:
-                wait = self.min_interval - (self._clock() - self._last)
-                if wait > 0:
-                    self._sleep(wait)
-            try:
-                reply = self.session.get(
-                    endpoint,
-                    params=params,
-                    headers={"User-Agent": USER_AGENT},
-                    timeout=30,
-                )
-                self._last = self._clock()
-                if reply.status_code == 200:
-                    return reply.content
-            except requests.RequestException:
-                self._last = self._clock()
-            if delay is not None:
-                self._sleep(delay)
+            result = self._send(endpoint, params)
+            if isinstance(result, bytes):
+                self.failures = 0
+                return result
+            if delay is None or self.budget_spent:
+                break
+            # The retry delay replaces the spacing; a longer Retry-After wins.
+            self._sleep(max(delay, result or 0.0))
+        self.failures += 1
         return None
 
     def search(self, title: str, publisher: str) -> list[Candidate] | None:
@@ -225,17 +288,15 @@ class Client:
                 {"title": title, "publisher": publisher, "cnt": PAGE, "idx": index},
             )
             if body is None:
-                self.failures += 1
-                return None
+                return None  # get counted the failure
             try:
                 found += parse(body)
                 total = total_results(body)
             except ET.ParseError, ValueError:
-                self.failures += 1
+                self.failures += 1  # a 200 that cannot be read still failed
                 return None
             index += PAGE
             if index > total:
-                self.failures = 0
                 return found
 
 
