@@ -20,6 +20,18 @@ def response(status: int, body) -> requests.Response:
     return r
 
 
+# The page wraps the line across source lines; smoke must see through that.
+CREDIT = smoke.CREDIT.replace("from ", "from\n      ")
+
+
+def page(status: int, body: str, content_type: str) -> requests.Response:
+    r = requests.Response()
+    r.status_code = status
+    r._content = body.encode()
+    r.headers["Content-Type"] = content_type
+    return r
+
+
 class FakeAPI:
     """A healthy deployment; tests override single routes to break it."""
 
@@ -63,6 +75,20 @@ class FakeAPI:
             if path == "/rest/v1/rpc/transaction_isolation":
                 return response(200, "serializable")
             return response(200, [])
+        if path == "/triage":
+            r = page(302, "", "text/html")
+            r.headers["Location"] = "/triage/"
+            return r
+        if path == "/triage/":
+            return page(200, f"<footer>{CREDIT}</footer>", "text/html")
+        if path == "/triage/triage.js":
+            return page(200, "export {};", "text/javascript; charset=utf-8")
+        if path == "/triage/config.js":
+            return page(
+                200,
+                f'export const anonKey = "{ANON}";\n',
+                "text/javascript; charset=utf-8",
+            )
         if path == "/project/default":
             return response(404, {})
         raise AssertionError(f"unexpected request {method} {path}")
@@ -133,6 +159,68 @@ def test_studio_answering_on_tailnet_fails(api, ctx, capsys, status):
     assert "FAIL studio not served on tailnet" in capsys.readouterr().out
 
 
+def test_triage_page_missing_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/", "")] = page(
+        404, "404 page not found", "text/plain"
+    )
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_without_slash_must_redirect(api, ctx, capsys):
+    # 200 would be index.html served at /triage, with broken relative links.
+    api.overrides[("GET", "/triage", "")] = page(200, "<p>hi</p>", "text/html")
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "/triage" in out
+
+
+def test_triage_redirect_to_wrong_place_fails(api, ctx, capsys):
+    r = page(302, "", "text/html")
+    r.headers["Location"] = "/"
+    api.overrides[("GET", "/triage", "")] = r
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_page_without_credit_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/", "")] = page(200, "<p>hi</p>", "text/html")
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_js_wrong_type_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/triage.js", "")] = page(200, "x", "text/plain")
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_js_application_javascript_passes(api, ctx, capsys):
+    api.overrides[("GET", "/triage/triage.js", "")] = page(
+        200, "x", "application/javascript"
+    )
+    assert smoke.run(ctx) == 0
+
+
+def test_triage_config_missing_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/config.js", "")] = page(
+        404, "404 page not found", "text/plain"
+    )
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_config_without_key_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/config.js", "")] = page(
+        200, 'export const anonKey = "";\n', "text/javascript"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert ANON not in out
+
+
 def test_check_names():
     assert [name for name, _ in smoke.CHECKS] == [
         "anon cannot read 体現形",
@@ -144,6 +232,7 @@ def test_check_names():
         "natural_sort orders 25.2 before 25.10",
         "studio not served on tailnet",
         "sms factor refused",
+        "triage page served",
     ]
 
 

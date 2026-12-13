@@ -1,0 +1,221 @@
+/* The triage page (design D2): one column, large touch targets, dark mode. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f5f2;
+  --card: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #d8d6d0;
+  --accent: #b5303a;
+  --error: #b00020;
+  font-family:
+    -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
+    sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --card: #1c1c1f;
+    --text: #ececef;
+    --muted: #9a9aa2;
+    --line: #34343a;
+    --accent: #ff6b74;
+    --error: #ff7b7b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 40rem;
+  padding: 0 max(1rem, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(1rem, env(safe-area-inset-left));
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0 0.75rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+form {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+form h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+input {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: max(16px, 1rem); /* below 16px, iOS Safari zooms on focus */
+}
+
+form button[type="submit"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+#message,
+#empty {
+  margin: 2rem 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+#notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+}
+
+#list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.candidate {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.candidate dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.candidate dl > div {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+.candidate dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.candidate dd {
+  margin: 0;
+}
+
+.candidate .title {
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 0;
+}
+
+.candidate .title dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.error {
+  margin: 0.5rem 0 0;
+  color: var(--error);
+}
+
+.error:empty {
+  display: none;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+/* Four buttons in a row get about 76px each on a 390px phone: two by two. */
+@media (max-width: 420px) {
+  .actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.actions button[data-action="want"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+#credit {
+  margin: 2rem 0 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+}

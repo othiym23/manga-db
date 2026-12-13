@@ -30,13 +30,20 @@ def test_sync_never_sends_secrets_or_state():
 
 def test_sync_sources_and_target():
     args = argv("deploy:sync")
-    assert args[-5:] == [
+    assert args[-6:] == [
         "deploy/",
+        "app/triage",
         "scripts/deploy/backup.sh",
         "scripts/deploy/create_owner.sh",
         "scripts/deploy/restore.sh",
         "ogd@euterpe:/volume1/docker/manga-megami/",
     ]
+
+
+def test_sync_copies_triage_not_config():
+    args = argv("deploy:sync")
+    assert "app/triage" in args
+    assert "--exclude=config.js" in args  # the anon key stays off the repo's copy
 
 
 def test_tunnel_forwards_loopback_postgres():

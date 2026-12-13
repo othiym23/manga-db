@@ -223,6 +223,9 @@ services:
     volumes:
       - ./tailscale/state:/var/lib/tailscale
       - ./tailscale/serve.json:/config/serve.json:ro
+      # The triage page (app/triage, copied by deploy:sync), served by the
+      # "/triage/" handler in serve.json. config.js is written on euterpe.
+      - ./triage:/srv/triage:ro
     depends_on:
       - api-gw
 

@@ -13,3 +13,6 @@ __pycache__/
 deploy/.env
 deploy/volumes/
 deploy/tailscale/state/
+
+# triage page: the anon key is written on euterpe, never committed (design D2)
+app/triage/config.js
