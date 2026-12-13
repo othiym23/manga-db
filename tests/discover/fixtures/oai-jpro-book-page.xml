@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<OAI-PMH xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://www.openarchives.org/OAI/2.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+  <responseDate>2026-12-13T13:44:42Z</responseDate>
+  <request verb="ListRecords" metadataPrefix="dcndl" from="2026-12-11" until="2026-12-11" set="jpro-book">https://ndlsearch.ndl.go.jp/api/oaipmh</request>
+  <ListRecords>
+    <record>
+      <header>
+        <identifier>oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755</identifier>
+        <datestamp>2026-12-11T15:50:51Z</datestamp>
+        <setSpec>book</setSpec>
+        <setSpec>jpro</setSpec>
+        <setSpec>jpro-book</setSpec>
+      </header>
+      <metadata>
+        <rdf:RDF xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:foaf="http://xmlns.com/foaf/0.1/" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <dcndl:BibAdminResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755">
+            <dcterms:description>type : book</dcterms:description>
+            <dcndl:bibRecordCategory>R100000137</dcndl:bibRecordCategory>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755#material"/>
+          </dcndl:BibAdminResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755#material">
+            <rdfs:seeAlso rdf:resource="http://iss.ndl.go.jp/isbn/9784049525755"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/ISBN">9784049525755</dcterms:identifier>
+            <dcterms:title>貧乏家族の長男はやがて『魔王』に成り上がる 1</dcterms:title>
+            <dc:title>
+              <rdf:Description>
+                <rdf:value>貧乏家族の長男はやがて『魔王』に成り上がる 1</rdf:value>
+                <dcndl:transcription>ビンボウカゾクノチョウナンハヤガテマオウニナリアガル イチ</dcndl:transcription>
+              </rdf:Description>
+            </dc:title>
+            <dcndl:seriesTitle>
+              <rdf:Description>
+                <rdf:value>電撃コミックスＮＥＸＴ</rdf:value>
+                <dcndl:transcription>デンゲキコミックスネクスト</dcndl:transcription>
+              </rdf:Description>
+            </dcndl:seriesTitle>
+            <dcterms:creator>
+              <foaf:Agent>
+                <foaf:name>大柿　ロクロウ</foaf:name>
+                <dcndl:transcription>オオガキ　ロクロウ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dcterms:creator>
+              <foaf:Agent>
+                <foaf:name>城野　白</foaf:name>
+                <dcndl:transcription>シロノ　シロ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dcterms:creator>
+              <foaf:Agent>
+                <foaf:name>福きつね</foaf:name>
+                <dcndl:transcription>フクキツネ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dc:creator>大柿　ロクロウ 著・文・その他</dc:creator>
+            <dc:creator>城野　白 原著</dc:creator>
+            <dc:creator>福きつね 企画・原案</dc:creator>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>ＫＡＤＯＫＡＷＡ</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>ＫＡＤＯＫＡＷＡ</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcndl:publicationPlace rdf:datatype="http://purl.org/dc/terms/ISO3166">JP</dcndl:publicationPlace>
+            <dcterms:date>2027-01-10</dcterms:date>
+            <dcterms:issued rdf:datatype="http://purl.org/dc/terms/W3CDTF">2027-01-10</dcterms:issued>
+            <dcterms:tableOfContents rdf:parseType="Collection">
+              <rdf:Description>
+                <dcterms:title>▼目次</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>第１話</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>第２話</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>第３話</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>第４話</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>第５話</dcterms:title>
+              </rdf:Description>
+              <rdf:Description>
+                <dcterms:title>あとがき</dcterms:title>
+              </rdf:Description>
+            </dcterms:tableOfContents>
+            <dcterms:abstract>6人兄妹の長男・一色樹は、家族を養うため高収入のダンジョン冒険者に。そこで目覚めたのは、マナを自在に操り魔法を創造する異常な才能！ 家族のために命を懸け、世界の常識を蹂躙する最強の魔法無双譚開幕！</dcterms:abstract>
+            <dcterms:description>装丁 : B6</dcterms:description>
+            <dcterms:description>一般</dcterms:description>
+            <dcterms:description>コミックス</dcterms:description>
+            <dcterms:description>コミックス・劇画</dcterms:description>
+            <dcterms:description>コミックス（書籍）</dcterms:description>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>レグルス</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>カクヨム</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>スローライフ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>異世界</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>マンガ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>ファンタジー</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>異世界漫画</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>恋人</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>貧乏</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>覚醒</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>能力</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>最強</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>ほのぼの</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>チート</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>主人公</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>経験値貯蓄</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>鍛冶スロ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>大柿ロクロウ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>城野白</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>電撃文庫</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>ハーレム</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>家族</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>剣と魔法</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>魔法</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>現代ファンタジー</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>福きつね</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:language rdf:datatype="http://purl.org/dc/terms/ISO639-2">jpn</dcterms:language>
+            <dcndl:price>890</dcndl:price>
+            <dcterms:extent>180p</dcterms:extent>
+            <dcndl:materialType rdf:resource="http://ndl.go.jp/ndltype/Book" rdfs:label="図書"/>
+            <dcterms:audience>一般</dcterms:audience>
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784049525755"/>
+            <foaf:thumbnail rdf:resource="https://ndlsearch.ndl.go.jp/thumbnail/9784049525755.jpg"/>
+          </dcndl:BibResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755#material">
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755#item"/>
+          </dcndl:BibResource>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784049525755#item">
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784049525755"/>
+          </dcndl:Item>
+        </rdf:RDF>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:ndlsearch.ndl.go.jp:R100000137-I9784098550913</identifier>
+        <datestamp>2026-12-11T15:52:10Z</datestamp>
+        <setSpec>book</setSpec>
+        <setSpec>jpro</setSpec>
+        <setSpec>jpro-book</setSpec>
+      </header>
+      <metadata>
+        <rdf:RDF xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:foaf="http://xmlns.com/foaf/0.1/" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <dcndl:BibAdminResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913">
+            <dcterms:description>type : book</dcterms:description>
+            <dcndl:bibRecordCategory>R100000137</dcndl:bibRecordCategory>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913#material"/>
+          </dcndl:BibAdminResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913#material">
+            <rdfs:seeAlso rdf:resource="http://iss.ndl.go.jp/isbn/9784098550913"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/ISBN">9784098550913</dcterms:identifier>
+            <dcterms:title>史上最強の弟子ケンイチ2 ～達人編～</dcterms:title>
+            <dc:title>
+              <rdf:Description>
+                <rdf:value>史上最強の弟子ケンイチ2 ～達人編～</rdf:value>
+                <dcndl:transcription>シジョウサイキョウノデシ ケンイチ2 タツジンヘン</dcndl:transcription>
+              </rdf:Description>
+            </dc:title>
+            <dcndl:volume>
+              <rdf:Description>
+                <rdf:value>３</rdf:value>
+              </rdf:Description>
+            </dcndl:volume>
+            <dcndl:seriesTitle>
+              <rdf:Description>
+                <rdf:value>サンデーうぇぶりコミックス</rdf:value>
+              </rdf:Description>
+            </dcndl:seriesTitle>
+            <dcterms:creator>
+              <foaf:Agent>
+                <foaf:name>松江名 俊</foaf:name>
+                <dcndl:transcription>マツエナ シュン</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dc:creator>松江名 俊 著・文・その他</dc:creator>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>小学館</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>小学館</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcndl:publicationPlace rdf:datatype="http://purl.org/dc/terms/ISO3166">JP</dcndl:publicationPlace>
+            <dcterms:date>2027-01-23</dcterms:date>
+            <dcterms:issued rdf:datatype="http://purl.org/dc/terms/W3CDTF">2027-01-23</dcterms:issued>
+            <dcterms:abstract>新時代の格闘技漫画！既刊続々重版！！  梁山泊が帰ってきた！！「誰もが見て見ぬふりをする悪に立ち向かう」ために、兼一（ケンイチ）は武術を極めた達人達の集う梁山泊で修行中！！！美羽が楽しみにしていた「女子会」を暗鶚衆の百貫目が襲う…その結末は！？秋雨師匠が兼一を修行と言いながら空港にある不思議な施設に…そこに現れたのは兼一のライバルである谷本夏(ハーミット）！！さらにもう一人、闇の達人が忍び寄る…必ず倒さなければいけない敵に立ち向かうとき、兼一と谷本の共闘が始まる…！！熱すぎる闘いが胸に突き刺さる第3巻…戦え、拳よ！！燃えろ、正義の心！！！累計1700万部発行の格闘技漫画第2部、早くも大反響です！！！！  【編集担当からのおすすめ情報】  またまた快挙！！！！「ケンイチ2」第1巻がさらに重版で3刷りに！それだけでなく、第2巻も重版が決定！！！これも読者の皆様のおかげです！！感謝感激雨あられです！！熱い闘いと、お色気と、ギャグが満載のケンイチワールドは第1部と変わらず健在！いや、パワーアップしています！！第1部の読者の皆様、そして初めてこの物語を読む方にも楽しんでいただける内容となっています。単行本の特典も第1部の時と同じく、カバー裏のイラスト、本体表裏イラストともに描き下ろしです！！そして、第1部が愛蔵版として復活！愛蔵版第7巻は2027年1月に「ケンイチ2」第3巻と同時発売！！！こちらもスゴイ売れ行きです！大感謝！！！The Fight continues,Unstoppable！ 闘いは続く、もう止まることはない！</dcterms:abstract>
+            <dcterms:description>装丁 : 新書</dcterms:description>
+            <dcterms:description>高校</dcterms:description>
+            <dcterms:description>雑誌扱いコミックスおよびムック</dcterms:description>
+            <dcterms:description>コミックス</dcterms:description>
+            <dcterms:description>コミックス・劇画</dcterms:description>
+            <dcterms:description>コミックス（雑誌扱）</dcterms:description>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>史上最強</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>ケンイチ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>梁山泊</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>達人</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>美羽</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>弟子</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>師匠</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>しぐれ</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>暗鶚</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:subject>
+              <rdf:Description>
+                <rdf:value>忍者</rdf:value>
+              </rdf:Description>
+            </dcterms:subject>
+            <dcterms:language rdf:datatype="http://purl.org/dc/terms/ISO639-2">jpn</dcterms:language>
+            <dcndl:price>700</dcndl:price>
+            <dcterms:extent>192p</dcterms:extent>
+            <dcndl:materialType rdf:resource="http://ndl.go.jp/ndltype/Book" rdfs:label="図書"/>
+            <dcterms:audience>児童</dcterms:audience>
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784098550913"/>
+            <foaf:thumbnail rdf:resource="https://ndlsearch.ndl.go.jp/thumbnail/9784098550913.jpg"/>
+          </dcndl:BibResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913#material">
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913#item"/>
+          </dcndl:BibResource>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784098550913#item">
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784098550913"/>
+          </dcndl:Item>
+        </rdf:RDF>
+      </metadata>
+    </record>
+    <record>
+      <header>
+        <identifier>oai:ndlsearch.ndl.go.jp:R100000137-I9784798078069</identifier>
+        <datestamp>2026-12-11T15:53:54Z</datestamp>
+        <setSpec>book</setSpec>
+        <setSpec>jpro</setSpec>
+        <setSpec>jpro-book</setSpec>
+      </header>
+      <metadata>
+        <rdf:RDF xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:foaf="http://xmlns.com/foaf/0.1/" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <dcndl:BibAdminResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069">
+            <dcterms:description>type : book</dcterms:description>
+            <dcndl:bibRecordCategory>R100000137</dcndl:bibRecordCategory>
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069#material"/>
+          </dcndl:BibAdminResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069#material">
+            <rdfs:seeAlso rdf:resource="http://iss.ndl.go.jp/isbn/9784798078069"/>
+            <dcterms:identifier rdf:datatype="http://ndl.go.jp/dcndl/terms/ISBN">9784798078069</dcterms:identifier>
+            <dcterms:title>本年度予想模試付き 技術士第二次試験 総合技術監理部門対策 '27年版</dcterms:title>
+            <dc:title>
+              <rdf:Description>
+                <rdf:value>本年度予想模試付き 技術士第二次試験 総合技術監理部門対策 '27年版</rdf:value>
+                <dcndl:transcription>ホンネンドヨソウモシツキギジュツシダイニジシケンソウゴウギジュツカンリブモンタイサクニジュウナナネンバン</dcndl:transcription>
+              </rdf:Description>
+            </dc:title>
+            <dcndl:edition>'27年版</dcndl:edition>
+            <dcterms:creator>
+              <foaf:Agent>
+                <foaf:name>ガチンコ技術士学園　浜口智洋</foaf:name>
+                <dcndl:transcription>ガチンコギジュツシガクエン　ハマグチトモヒロ</dcndl:transcription>
+              </foaf:Agent>
+            </dcterms:creator>
+            <dc:creator>ガチンコ技術士学園　浜口智洋 著・文・その他</dc:creator>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>秀和システム新社</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcterms:publisher>
+              <foaf:Agent>
+                <foaf:name>秀和システム新社</foaf:name>
+              </foaf:Agent>
+            </dcterms:publisher>
+            <dcndl:publicationPlace rdf:datatype="http://purl.org/dc/terms/ISO3166">JP</dcndl:publicationPlace>
+            <dcterms:date>2027-01-02</dcterms:date>
+            <dcterms:issued rdf:datatype="http://purl.org/dc/terms/W3CDTF">2027-01-02</dcterms:issued>
+            <dcterms:abstract>ガチンコ技術士学園が贈る最新二次総監対策決定版！択一も記述もR4～R8、R9予想の問題と詳細解説収録（記述は模範論文付き）！経歴書の書き方や口頭試験対策もカバー。この一冊で一発合格を狙おう！</dcterms:abstract>
+            <dcterms:description>装丁 : A5</dcterms:description>
+            <dcterms:description>専門</dcterms:description>
+            <dcterms:description>単行本</dcterms:description>
+            <dcterms:description>工学・工業総記</dcterms:description>
+            <dcterms:language rdf:datatype="http://purl.org/dc/terms/ISO639-2">jpn</dcterms:language>
+            <dcndl:price>3000</dcndl:price>
+            <dcterms:extent>432p</dcterms:extent>
+            <dcndl:materialType rdf:resource="http://ndl.go.jp/ndltype/Book" rdfs:label="図書"/>
+            <dcterms:audience>一般</dcterms:audience>
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784798078069"/>
+            <foaf:thumbnail rdf:resource="https://ndlsearch.ndl.go.jp/thumbnail/9784798078069.jpg"/>
+            <dcterms:isVersionOf rdf:resource="http://iss.ndl.go.jp/isbn/9784798076546"/>
+          </dcndl:BibResource>
+          <dcndl:BibResource rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069#material">
+            <dcndl:record rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069#item"/>
+          </dcndl:BibResource>
+          <dcndl:Item rdf:about="https://ndlsearch.ndl.go.jp/books/R100000137-I9784798078069#item">
+            <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784798078069"/>
+          </dcndl:Item>
+        </rdf:RDF>
+      </metadata>
+    </record>
+    <record>
+      <header status="deleted">
+        <identifier>oai:ndlsearch.ndl.go.jp:R100000137-I9784000000002</identifier>
+        <datestamp>2026-12-11T16:02:10Z</datestamp>
+        <setSpec>jpro-book</setSpec>
+      </header>
+    </record>
+    <resumptionToken completeListSize="1140" cursor="0">dcndl/2026-12-11T00:00:00Z/2026-12-11T23:59:59Z/jpro-book/200/1796971836911_R100000137-I9784408652306,1796972790858_R100000137-I9784040642239</resumptionToken>
+  </ListRecords>
+</OAI-PMH>

@@ -1,0 +1,26 @@
+# NDL OAI-PMH fixtures
+
+Trimmed from one live reply of `https://ndlsearch.ndl.go.jp/api/oaipmh`
+(read-only GET, User-Agent `manga-db/0.2`, no personal details). No test calls
+NDL. The full capture is `data/captures/oai-jpro-book-2026-12-11-page1.xml`
+(gitignored), made 2026-12-13T13:44:42Z (its `responseDate`) with:
+
+```text
+GET /api/oaipmh?verb=ListRecords&metadataPrefix=dcndl&set=jpro-book&from=2026-12-11&until=2026-12-11
+```
+
+It holds 200 records and `completeListSize` 1140. The envelope (OAI-PMH root,
+`responseDate`, `request`, `ListRecords`, `resumptionToken` with its attributes)
+is kept verbatim.
+
+- `oai-jpro-book-page.xml`: three live records, then the resumption token. The
+  records are 「貧乏家族の長男はやがて『魔王』に成り上がる 1」 (ISBN
+  9784049525755, issued 2027-01-10, ＫＡＤＯＫＡＷＡ listed twice), a volume
+  record (9784098550913, `dcndl:volume` ３) and an edition record
+  (9784798078069, `dcndl:edition` '27年版). One hand-added record is a deleted
+  header (`status="deleted"`, no metadata), as OAI-PMH defines it. The fixture
+  has 4 `<record>` elements and the parser returns 3.
+- `oai-jpro-book-last-page.xml`: the same envelope with two of the live records
+  and an empty `<resumptionToken completeListSize="1140" cursor="1000"/>`, which
+  is how OAI-PMH marks the last page. Hand-edited: the token is not a live
+  reply.
