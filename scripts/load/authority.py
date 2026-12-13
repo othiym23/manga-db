@@ -30,6 +30,7 @@ from typing import Any
 import psycopg
 
 import db
+import ndl
 from report import Kind, Report
 
 SRU = "https://ndlsearch.ndl.go.jp/api/sru"
@@ -223,8 +224,42 @@ def _label(row_id: int) -> str:
     return f'{PERSON} {{"id": {row_id}}}'
 
 
+_ATTEMPTS = """
+SELECT 個人_id, outcome, isbns, attempted_at > now() - %s AS recent
+FROM authority_lookup_attempt
+"""
+
+_RECORD = """
+INSERT INTO authority_lookup_attempt (個人_id, attempted_at, outcome, isbns)
+VALUES (%s, now(), %s, %s)
+ON CONFLICT (個人_id) DO UPDATE
+SET attempted_at = EXCLUDED.attempted_at,
+    outcome = EXCLUDED.outcome,
+    isbns = EXCLUDED.isbns
+"""
+
+
+def record_attempt(
+    conn: psycopg.Connection, row_id: int, outcome: str, isbns: list[str]
+) -> None:
+    """Remember this lookup of a 個人 (design D3): an upsert; the caller commits."""
+    conn.execute(_RECORD, (row_id, outcome, isbns))
+
+
+def _skippable(attempt: tuple[str, list[str], bool] | None, isbns: list[str]) -> bool:
+    """A recent lookup that did not fail and covered every current ISBN
+    (design D2). A removed ISBN does not matter, a new one does."""
+    if attempt is None:
+        return False
+    outcome, covered, recent = attempt
+    return recent and outcome != "failed" and set(isbns) <= set(covered)
+
+
 def _decide_one(
-    conn: psycopg.Connection, row_id: int, books: list[list[list[Agent]]]
+    conn: psycopg.Connection,
+    row_id: int,
+    books: list[list[list[Agent]]],
+    isbns: list[str],
 ) -> tuple[str | None, list[str]] | None:
     """One decision, in one transaction; the caller commits. None: the 個人
     is gone or has a 典拠ID now."""
@@ -246,29 +281,53 @@ def _decide_one(
     }
     found, lines = decide(name, books, in_use, reading)
     if found is not None:
-        conn.execute(
-            'UPDATE "個人" SET "典拠ID" = %s WHERE id = %s AND "典拠ID" IS NULL',
-            (found, row_id),
-        )
+        try:
+            # A savepoint: another writer may take the ID after in_use was read
+            # (design D4). A 40001 is not caught here; retry_serializable runs
+            # the whole decision again, which then sees the ID in use.
+            with conn.transaction():
+                conn.execute(
+                    'UPDATE "個人" SET "典拠ID" = %s WHERE id = %s AND "典拠ID" IS NULL',
+                    (found, row_id),
+                )
+        except psycopg.errors.UniqueViolation:
+            found, lines = decide(name, books, in_use | {found}, reading)
+    record_attempt(conn, row_id, "set" if found is not None else "review", isbns)
     return found, lines
 
 
 def run(
-    conn: psycopg.Connection, client: Any, report: Report, limit: int | None
+    conn: psycopg.Connection,
+    client: Any,
+    report: Report,
+    limit: int | None,
+    *,
+    all_people: bool = False,
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
+
+    A 個人 looked up recently is skipped unless all_people (design D2); limit
+    counts the people looked up, not those skipped.
 
     client is an ndl.Client: get(endpoint, params), succeeded(), failed(),
     gave_up."""
     people = conn.execute(_CANDIDATES).fetchall()
     conn.commit()
-    if limit is not None:
-        people = people[:limit]
+    history = {
+        r[0]: (r[1], r[2], r[3]) for r in conn.execute(_ATTEMPTS, (ndl.RETRY_AFTER,))
+    }
+    conn.commit()
     lookup = _Lookup(client)
-    set_count = failed_count = 0
+    set_count = failed_count = skipped = looked_up = 0
     for row_id, _name in people:
         isbns = list(dict.fromkeys(r[0] for r in conn.execute(_ISBNS, (row_id,))))
         conn.commit()
+        if limit is not None and looked_up >= limit:
+            break
+        if not all_people and _skippable(history.get(row_id), isbns):
+            skipped += 1
+            continue
+        looked_up += 1
         detail, failed = None, None
         books: list[list[list[Agent]]] = []
         looked: list[str] = []
@@ -282,6 +341,8 @@ def run(
             looked.append(number)
             books.append(book)
         if failed is not None:
+            record_attempt(conn, row_id, "failed", looked)
+            conn.commit()
             if client.gave_up:
                 print(
                     "NDL Search is not answering; stopping. The remaining "
@@ -293,11 +354,13 @@ def run(
             detail = "NDL lookup failed; left for the next run"
             looked.append(failed)
         elif not isbns:
+            record_attempt(conn, row_id, "no-isbn", [])
+            conn.commit()
             detail = "no ISBN to look up"
         else:
 
-            def work(row_id=row_id, books=books):
-                result = _decide_one(conn, row_id, books)
+            def work(row_id=row_id, books=books, isbns=isbns):
+                result = _decide_one(conn, row_id, books, isbns)
                 conn.commit()
                 return result
 
@@ -328,4 +391,7 @@ def run(
             "left for the next run.",
             file=sys.stderr,
         )
-    print(f"authority: {set_count} set, {len(report.items)} for review")
+    print(
+        f"authority: {set_count} set, {len(report.items)} for review, "
+        f"{skipped} skipped (looked up recently)"
+    )

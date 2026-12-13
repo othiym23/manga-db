@@ -1434,6 +1434,51 @@ FD: target_table, target_key -> from_source, written, written_at';
 
 
 --
+-- Name: authority_lookup_attempt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.authority_lookup_attempt (
+    "個人_id" integer NOT NULL,
+    attempted_at timestamp with time zone NOT NULL,
+    outcome text NOT NULL,
+    isbns text[] DEFAULT '{}'::text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT authority_lookup_attempt_isbns_check CHECK (((array_position(isbns, NULL::text) IS NULL) AND (array_position(isbns, ''::text) IS NULL))),
+    CONSTRAINT authority_lookup_attempt_outcome_check CHECK ((outcome = ANY (ARRAY['set'::text, 'review'::text, 'no-isbn'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE authority_lookup_attempt; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.authority_lookup_attempt IS 'The last NDL authority lookup for a 個人 with no 典拠ID. A run skips a 個人
+tried under 30 days ago unless that attempt failed or the 個人 has an ISBN the
+attempt did not cover; --all tries everyone. RESTRICT: delete the attempt before
+its 個人 (spec ingestion/airtable-loaders; design D1)
+FD: 個人_id -> attempted_at, outcome, isbns';
+
+
+--
+-- Name: COLUMN authority_lookup_attempt.outcome; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_lookup_attempt.outcome IS 'set: a 典拠ID was written; review: candidates for the owner; no-isbn: the 個人
+had no ISBN to look up; failed: the request failed, so the next run retries
+(spec ingestion/airtable-loaders; design D1)';
+
+
+--
+-- Name: COLUMN authority_lookup_attempt.isbns; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_lookup_attempt.isbns IS 'The ISBNs the lookup covered, as stored on 体現形 (13 digits). A current ISBN
+missing from this set brings the 個人 back before the wait is over (spec
+ingestion/airtable-loaders; design D1)';
+
+
+--
 -- Name: 体現形; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4603,6 +4648,14 @@ ALTER TABLE ONLY ingest.load_target
 
 
 --
+-- Name: authority_lookup_attempt authority_lookup_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_lookup_attempt
+    ADD CONSTRAINT authority_lookup_attempt_pkey PRIMARY KEY ("個人_id");
+
+
+--
 -- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5729,6 +5782,13 @@ CREATE TRIGGER restrict_worker_isbn_to_fill BEFORE UPDATE OF isbn ON public."体
 
 
 --
+-- Name: authority_lookup_attempt set_authority_lookup_attempt_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_authority_lookup_attempt_modified_at BEFORE UPDATE ON public.authority_lookup_attempt FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: devices set_devices_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6196,6 +6256,14 @@ CREATE CONSTRAINT TRIGGER "統制語_検査" AFTER UPDATE OF counts_as_content O
 
 ALTER TABLE ONLY ingest.load_source
     ADD CONSTRAINT load_source_target_table_target_key_fkey FOREIGN KEY (target_table, target_key) REFERENCES ingest.load_target(target_table, target_key) ON DELETE RESTRICT;
+
+
+--
+-- Name: authority_lookup_attempt authority_lookup_attempt_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_lookup_attempt
+    ADD CONSTRAINT "authority_lookup_attempt_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
 
 
 --

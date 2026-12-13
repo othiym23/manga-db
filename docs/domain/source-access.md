@@ -70,7 +70,9 @@ in a row. The timeout is 60 s. The User-Agent is
 `manga-db/0.2 (+https://github.com/othiym23/manga-db)`. NDL trouble never
 changes a loader's exit status. `load:authority` looks up every ISBN of each
 person and caches replies for the run, so each ISBN costs one request, and
-`--limit N` caps the number of people.
+`--limit N` caps the number of people looked up (people skipped for a lookup in
+the last 30 days that didn't fail, with no new ISBN, don't count); `--all`
+ignores that history.
 
 ### NDL's own terms (read 2026-12-13)
 
