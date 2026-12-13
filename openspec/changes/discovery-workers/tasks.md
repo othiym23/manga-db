@@ -30,5 +30,5 @@ commands.
 
 ## 3. Verification
 
-- [ ] 3.1 Live NDL check, first run, scenario → test mapping, owner deploys
+- [x] 3.1 Live NDL check, first run, scenario → test mapping, owner deploys
       (Task 14)

@@ -202,9 +202,9 @@ One SERIALIZABLE transaction per volume, retried on 40001 (`db.py`):
   `巻次`.
 - `体現形`: that 巻, `isbn`, `キャリア種別` `冊子`, `版表示` `通常版`,
   `出版社_id` and `成年コミック` of the run's latest 体現形, and `release_date`
-  from `issued` when it is a full date, otherwise NULL. That JPRO's
-  `dcterms:issued` is the sale date (発売日) is unverified; the live check
-  compares a few with publishers' announcements.
+  from `issued` when it is a full date, otherwise NULL. JPRO's `dcterms:issued`
+  is the sale date (発売日): the live check found three of three equal to
+  Amazon.co.jp's on-sale dates (2026-12-13).
 - `体現形_シリーズ`: one row per シリーズ membership of the run's latest 体現形,
   with `シリーズ内番号` NULL.
 - `個別資料`: that 体現形, status `pending` (copy number by trigger).

@@ -124,8 +124,10 @@ this project relies on:
   publishers are recommended to register about two months before release. Both
   came from the discovery-workers research brief without a recorded source;
   check them against the [JPRO FAQ](https://jpro2.jpo.or.jp/faq/) before relying
-  on them. Whether `dcterms:issued` is the sale date (発売日) is also
-  unverified.
+  on them.
+- `dcterms:issued` in `jpro-book` is the sale date (発売日): three records'
+  dates matched Amazon.co.jp's on-sale dates (9784065460795 and 9784065455470
+  2026-12-11, 9784088433493 2026-12-23; checked by the owner, 2026-12-13).
 
 ### ONIX for Books (Japan Profile)
 
