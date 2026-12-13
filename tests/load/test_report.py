@@ -53,3 +53,26 @@ def test_csv_title_is_the_source_records(tmp_path):
     rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
     assert [row[6] for row in rows[1:]] == ["宝石の国１３", "", ""]
     assert all(len(row) == 7 for row in rows)
+
+
+def test_write_csv_prefix(tmp_path):
+    r = Report()
+    r.add(Kind.DISCOVERED, "", "")
+    path = r.write_csv(tmp_path, prefix="discover")
+    assert path.name.startswith("discover-") and path.suffix == ".csv"
+
+
+def test_discovery_kinds_not_failing():
+    r = Report()
+    for kind in (
+        Kind.DISCOVERED,
+        Kind.DISCOVERY_REVIEW,
+        Kind.KNOWN_AWAITING_ISBN,
+        Kind.REQUEST_FAILED,
+        Kind.HARVEST_WINDOW,
+        Kind.HARVEST_SKIPPED,
+        Kind.SUMMARY,
+        Kind.ADOPTED_DISCOVERED,
+    ):
+        r.add(kind, "", "")
+    assert r.exit_status(allow_skips=False) == 0
