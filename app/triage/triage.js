@@ -5,8 +5,6 @@ import { anonKey } from "./config.js";
 
 const $ = (selector) => document.querySelector(selector);
 
-window.triageStarted = true; // read by the fallback script in index.html
-
 // An uncaught error or rejected promise would leave the page stuck on its last
 // message; show it instead (textContent only).
 function showFailure(reason) {
@@ -14,7 +12,16 @@ function showFailure(reason) {
   message.textContent = String(reason?.message ?? reason);
   message.hidden = false;
 }
-window.addEventListener("error", (event) => showFailure(event.error ?? event.message));
+// Once a view has rendered, ignore browser noise (Safari's "ResizeObserver
+// loop ..." and events with no error object, such as resource errors).
+let rendered = false;
+window.addEventListener("error", (event) => {
+  if (rendered) {
+    if (!event.error) return;
+    if (String(event.message).startsWith("ResizeObserver loop")) return;
+  }
+  showFailure(event.error ?? event.message);
+});
 window.addEventListener("unhandledrejection", (event) => showFailure(event.reason));
 
 const db = window.supabase.createClient(window.location.origin, anonKey);
@@ -129,6 +136,7 @@ function applyLabels(root = document) {
 // Views ------------------------------------------------------------------
 
 function showView(view, message = "") {
+  rendered = true;
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#list").hidden = view !== "list";
@@ -333,7 +341,7 @@ $("#otp").addEventListener("submit", async (event) => {
     showView("otp-missing", t("noFactor"));
     return;
   }
-  const code = form.code.value.replace(/\s+/g, "");
+  const code = form.code.value.normalize("NFKC").replace(/\s+/g, "");
   if (!/^[0-9]{6}$/.test(code)) {
     formError(form, t("codeFormat"));
     return;

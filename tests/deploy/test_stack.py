@@ -937,3 +937,58 @@ def test_triage_aal1_cannot_dismiss(stack, owner):
         assert _copy_status(stack, copy_id) == "pending"
     finally:
         _clear_candidates(stack)
+
+
+# ---- round 1 owner fixes: error surfacing, load failure, full-width TOTP.
+
+LOAD_FAILED = "読み込めませんでした / Failed to load (config.js?)"
+
+
+def test_triage_benign_errors_do_not_cover_a_working_page(stack, signed_in):
+    page = signed_in
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message:
+        "ResizeObserver loop completed with undelivered notifications"}))"""
+    )
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message: "x"}))"""
+    )  # no error object: a resource or cross-origin event
+    page.wait_for_timeout(300)
+    expect(page.locator("#message")).to_be_hidden()
+    page.evaluate("""() => { Promise.reject(new Error("boom")); }""")
+    expect(page.locator("#message")).to_have_text("boom")
+
+
+def test_triage_missing_config_says_failed_to_load(stack, owner, webkit):
+    context = _triage_context(webkit, stack)
+    context.route(f"{API}/triage/config.js", lambda r: r.fulfill(status=404, body="no"))
+    page = context.new_page()
+    page.goto(TRIAGE)
+    expect(page.locator("#message")).to_contain_text(LOAD_FAILED)
+    context.close()
+
+
+def test_triage_slow_config_still_loads(stack, owner, webkit):
+    context = _triage_context(webkit, stack)
+    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
+
+    def slow(route):
+        time.sleep(6)
+        route.fulfill(body=config, content_type=MIME[".js"])
+
+    context.route(f"{API}/triage/config.js", slow)
+    page = context.new_page()
+    page.goto(TRIAGE, wait_until="commit")
+    expect(page.locator("#signin")).to_be_visible(timeout=30000)
+    expect(page.locator("#message")).not_to_contain_text(LOAD_FAILED)
+    context.close()
+
+
+def test_triage_full_width_code_reaches_verify(stack, triage_page):
+    _password(triage_page)
+    with triage_page.expect_request(
+        lambda r: r.url.endswith("/verify") and r.method == "POST"
+    ) as sent:
+        triage_page.fill("#otp input[name=code]", "１２３　４５６")
+        triage_page.click("#otp button[type=submit]")
+    assert json.loads(sent.value.post_data)["code"] == "123456"

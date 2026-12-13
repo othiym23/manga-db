@@ -12,19 +12,16 @@
     <!-- Design D2: the UMD bundle defines window.supabase; config.js (not in
          git) exports the anon key; triage.js is the page. -->
     <script src="vendor/supabase.js"></script>
-    <script type="module" src="config.js"></script>
-    <script type="module" src="triage.js"></script>
-    <!-- A module whose static import fails (a missing config.js) never runs,
-         and its script's onerror doesn't fire for a dependency. This classic
-         script is the fallback: triage.js sets window.triageStarted, and if it
-         hasn't by then, the page says so instead of staying on 読み込み中…. -->
+    <!-- A dynamic import rejects when triage.js or any dependency (config.js,
+         vendor/supabase.js) fails to load, and otherwise waits as long as the
+         network needs, so a slow link never shows a false failure. -->
     <script>
-      setTimeout(function () {
-        if (window.triageStarted) return;
+      import("./triage.js").catch(function (e) {
         var message = document.getElementById("message");
-        message.textContent = "読み込めませんでした / Failed to load (config.js?)";
+        message.textContent =
+          "読み込めませんでした / Failed to load (config.js?) " + e.message;
         message.hidden = false;
-      }, 5000);
+      });
     </script>
   </head>
   <body>
