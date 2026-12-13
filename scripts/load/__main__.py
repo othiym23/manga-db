@@ -2,7 +2,7 @@
 
     uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips] [--no-images]
     uv run --locked python scripts/load isbn [--limit N]
-    uv run --locked python scripts/load authority [--limit N]
+    uv run --locked python scripts/load authority [--limit N] [--all]
 
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
 (Storage; not needed with --no-images, which skips covers and label
@@ -214,7 +214,13 @@ def run_authority(args: argparse.Namespace) -> int:
     rep = report_mod.Report()
     with conn:
         try:
-            authority.run(conn, ndl.Client(requests.Session()), rep, args.limit)
+            authority.run(
+                conn,
+                ndl.Client(requests.Session()),
+                rep,
+                args.limit,
+                all_people=args.all,
+            )
         except psycopg.Error as err:
             conn.rollback()
             print(f"authority: failed ({type(err).__name__})", file=sys.stderr)
@@ -251,6 +257,11 @@ def main(argv: list[str] | None = None) -> int:
     isbn.add_argument("--limit", type=positive_int, help="look up at most N volumes")
     found = sub.add_parser("authority", help="link NDL 典拠ID (NDL)")
     found.add_argument("--limit", type=positive_int, help="look up at most N people")
+    found.add_argument(
+        "--all",
+        action="store_true",
+        help="look up everyone without a 典拠ID, ignoring earlier lookups",
+    )
     args = parser.parse_args(argv)
     if args.command == "isbn":
         return run_isbn(args)  # LOAD_DSN only: no Airtable credentials

@@ -275,6 +275,7 @@ def person(suffix, name, yomi, romaji):
 P_YAMADA = person("A1", "山田, J太", "ヤマダ, Jタ", "Yamada, J-ta")
 P_FUKAZAWA = person("A2", "深沢, 美潮", "フカザワ, ミシオ", "Fukazawa, Mishio")
 P_YOSHIDA = person("A3", "吉田, 桃子", "ヨシダ, モモコ", "Yoshida, Momoko")
+P_NOISBN = person("A4", "無, 名前", "ナシ, ナマエ", "Nashi, Namae")
 
 
 def volume(suffix, w, number, creators, isbn=None):
@@ -300,11 +301,33 @@ def base(people_records, work_records, manga_records):
     }
 
 
-def lookup(dsn, ndl_client, limit=None):
+def lookup(dsn, ndl_client, limit=None, all_people=False):
     report = Report()
     with psycopg.connect(dsn) as conn:
-        authority.run(conn, ndl_client, report, limit)
+        authority.run(conn, ndl_client, report, limit, all_people=all_people)
     return report
+
+
+def attempt(dsn, name, outcome, days_ago, isbns):
+    """An earlier lookup of the 個人 named name, days_ago days back."""
+    execute(
+        dsn,
+        "INSERT INTO authority_lookup_attempt (個人_id, attempted_at, outcome, isbns) "
+        "SELECT id, now() - make_interval(days => %s), %s, %s "
+        'FROM "個人" WHERE "優先名称" = %s',
+        (days_ago, outcome, isbns, name),
+    )
+
+
+def attempts(dsn):
+    return {
+        name: (outcome, sorted(isbns))
+        for name, outcome, isbns in rows(
+            dsn,
+            'SELECT p."優先名称", a.outcome, a.isbns FROM authority_lookup_attempt a '
+            'JOIN "個人" p ON p.id = a.個人_id',
+        )
+    }
 
 
 def ids(dsn):
@@ -683,6 +706,212 @@ def test_limit_counts_people(migrated_db):
     load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA], isbn=None))
     report = lookup(migrated_db, client(SruSession()), limit=1)
     assert [i.source_record for i in review(report)] == [P_YAMADA["id"]]
+
+
+# --- remembering and skipping ------------------------------------------------
+
+
+@pytest.mark.docker
+def test_recent_review_is_skipped(migrated_db, capsys):
+    load(migrated_db, one_book([P_YAMADA]))
+    attempt(migrated_db, "山田, J太", "review", 10, [FIXTURE_ISBN])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    report = lookup(migrated_db, client(session))
+    assert session.isbns() == []
+    assert report.items == []
+    assert ids(migrated_db) == {"山田, J太": None}
+    assert "1 skipped" in capsys.readouterr().out
+
+
+@pytest.mark.docker
+def test_failed_lookup_is_retried(migrated_db):
+    load(migrated_db, one_book([P_YAMADA]))
+    attempt(migrated_db, "山田, J太", "failed", 1, [FIXTURE_ISBN])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    lookup(migrated_db, client(session))
+    assert session.isbns() == [FIXTURE_ISBN]
+    assert ids(migrated_db) == {"山田, J太": "00960195"}
+
+
+@pytest.mark.docker
+def test_new_book_brings_person_back(migrated_db):
+    w = work("W1", "A")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA],
+            [w],
+            [volume(f"V{n}", w, n, [P_YAMADA], isbn13(n)) for n in (1, 2)],
+        ),
+    )
+    attempt(migrated_db, "山田, J太", "review", 10, [isbn13(1)])
+    session = SruSession()
+    lookup(migrated_db, client(session))
+    assert sorted(session.isbns()) == [isbn13(1), isbn13(2)]
+
+
+@pytest.mark.docker
+def test_removed_isbn_keeps_the_skip(migrated_db):
+    load(migrated_db, one_book([P_YAMADA]))
+    attempt(migrated_db, "山田, J太", "review", 10, [FIXTURE_ISBN, isbn13(9)])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    lookup(migrated_db, client(session))
+    assert session.isbns() == []
+
+
+@pytest.mark.docker
+def test_old_attempt_is_looked_up_again(migrated_db):
+    load(migrated_db, one_book([P_YAMADA]))
+    attempt(migrated_db, "山田, J太", "review", 31, [FIXTURE_ISBN])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    lookup(migrated_db, client(session))
+    assert session.isbns() == [FIXTURE_ISBN]
+    assert attempts(migrated_db) == {"山田, J太": ("set", [FIXTURE_ISBN])}
+
+
+@pytest.mark.docker
+def test_all_ignores_history(migrated_db):
+    load(migrated_db, one_book([P_YAMADA]))
+    attempt(migrated_db, "山田, J太", "review", 10, [FIXTURE_ISBN])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    lookup(migrated_db, client(session), all_people=True)
+    assert session.isbns() == [FIXTURE_ISBN]
+    assert attempts(migrated_db) == {"山田, J太": ("set", [FIXTURE_ISBN])}
+
+
+@pytest.mark.docker
+def test_limit_counts_lookups(migrated_db):
+    works = [work(f"W{n}", chr(64 + n)) for n in (1, 2, 3)]
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA, P_YOSHIDA],
+            works,
+            [
+                volume(f"V{n}", w, 1, [p], isbn13(n))
+                for n, (w, p) in enumerate(
+                    zip(works, [P_YAMADA, P_FUKAZAWA, P_YOSHIDA], strict=True), 1
+                )
+            ],
+        ),
+    )
+    attempt(migrated_db, "山田, J太", "review", 10, [isbn13(1)])
+    session = SruSession()
+    lookup(migrated_db, client(session), limit=2)
+    assert sorted(session.isbns()) == [isbn13(2), isbn13(3)]
+
+
+@pytest.mark.docker
+def test_limit_with_everyone_skipped_makes_no_request(migrated_db, capsys):
+    load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA]))
+    for name in ("山田, J太", "深沢, 美潮"):
+        attempt(migrated_db, name, "review", 10, [FIXTURE_ISBN])
+    session = SruSession({FIXTURE_ISBN: reply()})
+    lookup(migrated_db, client(session), limit=1)
+    assert session.isbns() == []
+    assert "2 skipped" in capsys.readouterr().out
+
+
+@pytest.mark.docker
+def test_summary_counts(migrated_db, capsys):
+    load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA, P_YOSHIDA]))
+    attempt(migrated_db, "吉田, 桃子", "review", 10, [FIXTURE_ISBN])
+    lookup(migrated_db, client(SruSession({FIXTURE_ISBN: reply()})))
+    assert (
+        "authority: 2 set, 0 for review, 1 skipped (looked up recently)"
+        in capsys.readouterr().out
+    )
+
+
+@pytest.mark.docker
+def test_attempt_recorded_per_outcome(migrated_db):
+    wy, wf, wo, wn = (work(f"W{n}", chr(64 + n)) for n in (1, 2, 3, 4))
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA, P_YOSHIDA, P_NOISBN],
+            [wy, wf, wo, wn],
+            [
+                volume("V1", wy, 1, [P_YAMADA], isbn13(1)),
+                volume("V2", wf, 1, [P_FUKAZAWA], isbn13(2)),
+                volume("V3", wf, 2, [P_FUKAZAWA], isbn13(3)),
+                volume("V4", wo, 1, [P_YOSHIDA], isbn13(4)),
+                volume("V5", wo, 2, [P_YOSHIDA], isbn13(5)),
+                volume("V6", wn, 1, [P_NOISBN]),
+            ],
+        ),
+    )
+    for n in (1, 2, 3, 4, 5):
+        execute(
+            migrated_db,
+            'UPDATE "体現形" SET publication_date = %s WHERE isbn = %s',
+            (dt.date(2000 + n, 1, 1), isbn13(n)),
+        )
+    session = SruSession(
+        {
+            isbn13(1): sru([("00960195", "山田, J太", "ヤマダ, Jタ")]),
+            isbn13(2): sru(),  # review: no record
+            isbn13(3): sru(),
+            isbn13(4): sru(),  # read, then the next one fails
+            isbn13(5): 500,
+        }
+    )
+    lookup(migrated_db, client(session, backoff=()))
+    assert attempts(migrated_db) == {
+        "山田, J太": ("set", [isbn13(1)]),
+        "深沢, 美潮": ("review", [isbn13(2), isbn13(3)]),
+        "吉田, 桃子": ("failed", [isbn13(4)]),
+        "無, 名前": ("no-isbn", []),
+    }
+
+
+@pytest.mark.docker
+def test_give_up_records_failed_and_leaves_the_rest(migrated_db):
+    w, v = work("W1", "A"), work("W2", "B")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [w, v],
+            [
+                volume("V1", w, 1, [P_YAMADA], isbn13(1)),
+                volume("V2", w, 2, [P_YAMADA], isbn13(2)),
+                volume("V3", v, 1, [P_FUKAZAWA], isbn13(3)),
+            ],
+        ),
+    )
+    for n in (1, 2, 3):
+        execute(
+            migrated_db,
+            'UPDATE "体現形" SET publication_date = %s WHERE isbn = %s',
+            (dt.date(2000 + n, 1, 1), isbn13(n)),
+        )
+    session = SruSession({isbn13(2): 503})
+    client_ = client(session, backoff=(), give_up_after=1)
+    lookup(migrated_db, client_)
+    assert client_.gave_up
+    assert session.isbns() == [isbn13(1), isbn13(2)]
+    assert attempts(migrated_db) == {"山田, J太": ("failed", [isbn13(1)])}
+
+
+@pytest.mark.docker
+def test_person_given_an_id_meanwhile_writes_no_attempt(migrated_db, monkeypatch):
+    load(migrated_db, one_book([P_YAMADA]))
+    # Another writer gives the 個人 an ID after the lookup, before the decision.
+    session = SruSession({FIXTURE_ISBN: reply()})
+    inner = client(session)
+    original = inner.get
+
+    def get(endpoint, params):
+        body = original(endpoint, params)
+        execute(migrated_db, 'UPDATE "個人" SET "典拠ID" = %s', ("00000009",))
+        return body
+
+    monkeypatch.setattr(inner, "get", get)
+    report = lookup(migrated_db, inner)
+    assert report.items == []
+    assert ids(migrated_db) == {"山田, J太": "00000009"}
+    assert attempts(migrated_db) == {}
 
 
 @pytest.mark.docker
