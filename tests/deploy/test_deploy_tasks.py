@@ -3,7 +3,7 @@
 import shlex
 import tomllib
 
-from conftest import REPO
+from tests.deploy.conftest import REPO
 
 TASKS = tomllib.loads((REPO / "mise.toml").read_text())["tasks"]
 

@@ -13,10 +13,10 @@ import requests
 
 import isbn as isbn_mod
 import ndl
-from conftest import REPO
+from tests.load.conftest import REPO
 from ndl import Candidate
 from report import Kind, Report
-from test_load_volumes import (
+from tests.load.test_load_volumes import (
     AMAZON,
     ISBN,
     US_LABEL,

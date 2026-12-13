@@ -4,7 +4,7 @@ import psycopg
 import pytest
 
 import works
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 from works import Label, novel_title, split_edition
 
@@ -702,7 +702,7 @@ def test_edition_joins_an_original_added_later(migrated_db):
 def test_step_is_registered():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg_works", REPO / "scripts" / "load" / "__main__.py"

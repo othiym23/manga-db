@@ -3,7 +3,7 @@ stack; Studio is never on the tailnet)."""
 
 import trim_envoy
 
-from conftest import REPO
+from tests.deploy.conftest import REPO
 
 ENVOY = REPO / "deploy" / "envoy"
 

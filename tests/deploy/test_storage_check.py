@@ -5,7 +5,7 @@ import psycopg
 import pytest
 import storage_check
 
-from conftest import docker_available
+from tests.deploy.conftest import docker_available
 
 
 def test_missing_object_reported():

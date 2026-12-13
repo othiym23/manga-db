@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from conftest import REPO
+from tests.deploy.conftest import REPO
 
 SCRIPT = REPO / "scripts" / "deploy" / "backup.sh"
 

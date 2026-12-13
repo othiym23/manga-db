@@ -4,7 +4,7 @@ import psycopg
 import pytest
 
 import labels
-from conftest import rec
+from tests.load.conftest import rec
 from ledger import Desired
 from report import Kind, Report
 
@@ -184,7 +184,7 @@ def test_label_of_publisher_deleted_in_postgres_is_unresolved(migrated_db):
 def test_step_is_registered():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg_labels", REPO / "scripts" / "load" / "__main__.py"

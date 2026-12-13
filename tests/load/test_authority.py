@@ -13,9 +13,9 @@ import isbn as isbn_mod
 import ndl
 import people
 from authority import Agent
-from conftest import REPO, rec
+from tests.load.conftest import REPO, rec
 from report import FAILING, Kind, Report
-from test_load_volumes import (
+from tests.load.test_load_volumes import (
     HERO,
     JP_LABEL,
     JP_PUB,
@@ -27,7 +27,7 @@ from test_load_volumes import (
     rows,
     work,
 )
-from test_load_volumes import run as load
+from tests.load.test_load_volumes import run as load
 
 FIXTURE = REPO / "tests" / "load" / "fixtures" / "sru_isbn_9784591151662.xml"
 

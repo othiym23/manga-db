@@ -10,7 +10,7 @@ import people
 import publishers
 import volumes
 import works
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 
 pytestmark = pytest.mark.docker
@@ -462,7 +462,7 @@ def test_unloaded_label_is_unresolved(migrated_db):
 def test_step_is_registered_for_both_tables():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg_volumes", REPO / "scripts" / "load" / "__main__.py"

@@ -9,7 +9,7 @@ import pytest
 import config
 import source
 import storage
-from conftest import REPO, rec
+from tests.load.conftest import REPO, rec
 from report import Kind
 
 LOAD = REPO / "scripts" / "load"

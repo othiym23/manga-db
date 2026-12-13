@@ -34,7 +34,7 @@ import requests
 import smoke
 from playwright.sync_api import expect
 
-from conftest import REPO, docker_available
+from tests.deploy.conftest import REPO, docker_available
 
 pytestmark = [
     pytest.mark.stack,

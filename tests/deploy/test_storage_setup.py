@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from storage_buckets import BUCKETS
 
-from conftest import REPO, needs_docker
+from tests.deploy.conftest import REPO, needs_docker
 
 pytestmark = needs_docker
 SETUP = REPO / "supabase" / "storage" / "setup.sql"

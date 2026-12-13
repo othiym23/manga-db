@@ -8,7 +8,7 @@ import migrate
 import psycopg
 import pytest
 
-from conftest import REPO, needs_docker
+from tests.deploy.conftest import REPO, needs_docker
 
 pytestmark = needs_docker
 

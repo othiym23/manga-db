@@ -6,7 +6,7 @@ import pytest
 
 import ledger
 import publishers
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 
 TERRITORIES = {"jp", "us", "ca", "cn", "tw", "kr", "uk", "de", "es", "mx", "fr"}
@@ -220,7 +220,7 @@ def test_merged_twins_share_one_row(migrated_db):
 def test_step_is_registered():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg", REPO / "scripts" / "load" / "__main__.py"

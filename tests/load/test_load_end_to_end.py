@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 import source
-from conftest import REPO, rec
+from tests.load.conftest import REPO, rec
 
 pytestmark = pytest.mark.docker
 

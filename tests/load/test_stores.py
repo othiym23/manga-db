@@ -6,7 +6,7 @@ import pytest
 import importlib.util
 
 import stores
-from conftest import REPO, rec
+from tests.load.conftest import REPO, rec
 from report import Kind, Report
 
 
