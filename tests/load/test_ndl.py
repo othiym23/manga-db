@@ -515,6 +515,9 @@ def test_single_match_sets_isbn_in_db(migrated_db):
     report = lookup(migrated_db, fake)
     assert isbns(migrated_db) == [("1", "9784088820798")]
     assert not kinds(report, Kind.ISBN_REVIEW)
+    (item,) = kinds(report, Kind.ISBN_SET)
+    assert item.detail == "9784088820798"
+    assert item.target.startswith("体現形 ") and item.source_record
 
 
 @pytest.mark.docker

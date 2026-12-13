@@ -125,3 +125,10 @@ def check_sources(
             (source.id,),
         )
         conn.commit()
+        report.add(
+            Kind.SOURCE_CHECKED,
+            KIND,
+            "",
+            target=source.title,
+            detail=f"{len(found)} records",
+        )

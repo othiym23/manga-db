@@ -177,8 +177,10 @@ def test_report_lists_checked_failed_created(migrated_db):
     named = [i for i in failed if i.target == "C"]
     assert len(named) == 1 and "講談社" in named[0].detail
     assert any("503" in i.detail and i.target == ndl.ENDPOINT for i in failed)
-    # The report has no per-source "checked" line: checked shows as
-    # last_checked_at on the two that answered, not on the failed one.
+    checked = [i for i in report.items if i.kind == Kind.SOURCE_CHECKED]
+    assert sorted(i.target for i in checked) == ["A", "B"]
+    assert sorted(i.detail for i in checked) == ["0 records", "1 records"]
+    # last_checked_at agrees: set on the two that answered, not the failed one.
     assert q(
         migrated_db,
         "SELECT locator, last_checked_at IS NOT NULL FROM discovery_source "

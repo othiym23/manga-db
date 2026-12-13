@@ -46,6 +46,8 @@ class Kind(StrEnum):
     HARVEST_SKIPPED = "harvest-skipped"
     SUMMARY = "summary"
     ADOPTED_DISCOVERED = "adopted-discovered"
+    SOURCE_CHECKED = "source-checked"  # a discovery search that returned a list
+    ISBN_SET = "isbn-set"  # an ISBN written by the NDL lookup
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

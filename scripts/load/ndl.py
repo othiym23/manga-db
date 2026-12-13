@@ -513,11 +513,14 @@ def run(
         if decided is None:
             continue
         number, review = decided
-        if number is not None:
-            set_count += 1
-            continue
         table, record = _source_of(conn, row_id)
         conn.commit()
+        if number is not None:
+            set_count += 1
+            report.add(
+                Kind.ISBN_SET, table, record, target=_label(row_id), detail=number
+            )
+            continue
         report.add(
             Kind.ISBN_REVIEW,
             table,
@@ -527,4 +530,5 @@ def run(
             + ("candidates" if review else "no NDL match"),
             candidates="; ".join(_describe(c) for c in review),
         )
-    print(f"isbn: {set_count} set, {len(report.items)} for review")
+    review_count = sum(1 for i in report.items if i.kind == Kind.ISBN_REVIEW)
+    print(f"isbn: {set_count} set, {review_count} for review")

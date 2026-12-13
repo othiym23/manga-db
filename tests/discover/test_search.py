@@ -133,6 +133,17 @@ def test_last_checked_set_only_on_success(env):
     ]
 
 
+def test_source_checked_listed_only_after_success(env):
+    db, conn, run = env
+    set_source(db)
+    report, _ = check(conn, run, FakeSearch([None]))
+    assert kinds(report, Kind.SOURCE_CHECKED) == []
+    report, _ = check(conn, run, FakeSearch([[volume()]]))
+    (line,) = kinds(report, Kind.SOURCE_CHECKED)
+    assert line.source_table == "ndl_search"
+    assert line.target == "冷たくて 柔らか" and line.detail == "1 records"
+
+
 def test_failed_query_reported_and_run_continues(env):
     db, conn, run = env
     set_source(db)
