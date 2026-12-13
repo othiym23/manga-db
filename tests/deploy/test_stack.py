@@ -851,6 +851,13 @@ def test_triage_want_sets_status(stack, signed_in):
     assert _copy_status(stack, copy_id) == "want"
 
 
+def test_triage_queued_sets_status(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "10", _isbn13("978400000010"))
+    card.locator("button[data-action=queued]").click()
+    expect(card).to_have_count(0)
+    assert _copy_status(stack, copy_id) == "queued"
+
+
 def test_triage_dismiss_removes_candidate(stack, signed_in):
     isbn = _isbn13("978400000006")
     copy_id, card = _listed(stack, signed_in, "6", isbn)
