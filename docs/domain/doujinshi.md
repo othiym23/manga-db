@@ -94,13 +94,21 @@ content. pixiv百科事典 notes that manga has no legal R-15 restriction
 (<https://dic.pixiv.net/a/R-15>, a secondary source, retrieved 2026-12-13). Film
 is different: 映倫 does rate R15+, and NCR2018 cites its ratings.
 
-**What follows for the schema** (a recommendation for the `doujinshi` design,
-not a decision): record a 同人誌's designation with JPRO's B0610 values. They
-are the highest-ranking source that has a value list, and they contain COMIKET's
-binary as 指定なし / 成人向け. Airtable's values map as follows:
+**What the schema does** (owner decisions, Gate 1 of the `doujinshi` change,
+2026-12-13): a 同人誌's designation is one of a small vocabulary. Each value
+carries its JPRO B0610 code, which is what a JPRO export sends, and an informal
+name, the label the owner filters covers by. There is one row per value the
+owner filters on:
 
-| Airtable   | 成人指定 (B0610)                                         |
-| ---------- | -------------------------------------------------------- |
-| `All ages` | 00 指定なし                                              |
-| `R-18`     | 02 成人向け (no reason is guessed; the owner may refine) |
-| `R-15`     | no standard value; the owner decides (proposal Q2)       |
+| Value            | B0610 | Informal name | Note                                                          |
+| ---------------- | ----- | ------------- | ------------------------------------------------------------- |
+| 指定なし         | 00    | All ages      | JPRO's value                                                  |
+| 指定なし（R-15） | 00    | R-15          | A local value, not JPRO's: exported as 00                     |
+| 成人向け（性）   | 03    | R-18          | JPRO's value; COMIKET's 成年向け rule concerns sexual content |
+| 成人向け（暴力） | 04    | R-18G         | JPRO's value, the nearest to R-18G; for future use            |
+
+Airtable's `All ages`, `R-15` and `R-18` load as the first three rows. Airtable
+has no R-18G value, so nothing loads as 成人向け（暴力） yet: the row is there
+for future use. Like R-15, R-18G is shop and platform usage, not a legal or JPRO
+category, so JPRO's 04 成人向け（暴力） is only its nearest value. JPRO's other
+values (01, 02, 05, 06) can be added as rows when needed.

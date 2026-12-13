@@ -12,8 +12,8 @@ loaders run on euterpe and the discovery worker runs daily. The shopping PWA
 must be done by 2026-12-24. So this change must be small. It should do what
 Comiket shopping needs and leave the rest for after the trip.
 
-The owner answered the first round of Gate 1 questions on 2026-12-13 (comments
-on #66). This revision follows those answers.
+The owner answered two rounds of Gate 1 questions on 2026-12-13 (comments on
+#66). This revision follows those answers.
 
 ## What Changes
 
@@ -25,21 +25,26 @@ on #66). This revision follows those answers.
      ADR-006 §2 sets for bibliographic entities. The harness exemption
      for 同人誌 is removed. See "The key and 合同誌" below.
    - **サークル link:** a join table, so a 合同誌 can name several circles
-     (owner, Q3). `circle_name` is dropped.
+     (owner, accepted in round 2). Every 同人誌 has at least one link, so the
+     key never lacks a circle. Two stand-in サークル, **unknown** and
+     **unlisted**, cover books whose circle isn't known or isn't printed (see
+     "Stand-in circles" below). `circle_name` is dropped.
    - **Event relation (#65):** a 即売会 (COMIKET, COMITIA, …) and its numbered
      holdings: 回次, with 開催地 and 開催年 as NCR2018 §8 records them, and the
      days as dates. A 同人誌 links at most one holding, in a side table: a book
      sold only online or through shops has no row there, never a NULL (ADR-006
      §3). They replace today's `events` table and `同人誌.event_name`. The table
      names come from the new glossary rows and are settled at design.
-   - **Adult designation:** JPRO's 成人指定 values replace the free-text
-     `content_rating` (owner, Q8; see "Content rating" below). The owner filters
-     doujinshi covers by it.
+   - **Adult designation:** a 成人指定 vocabulary replaces the free-text
+     `content_rating`. Each value carries its JPRO B0610 code and an informal
+     name (see "Content rating" below). The owner filters doujinshi covers by
+     it.
 2. **Airtable 同人誌 loads** _(M–L, about a day)_. A new loader step, after
    サークル, loads each record as one 同人誌 with one `shelved` 個別資料 (owner,
    Q1: everything loaded before the trip is owned). The 個別資料 uses the
    exclusive FK (ADR-001 §4). The step also loads:
-   - the サークル links;
+   - the サークル links, with a record that links none loading as **unknown**
+     and appearing in the report;
    - the title, publication date, purchase link and notes;
    - the content rating, mapped to 成人指定;
    - the `Event` text, parsed into 即売会 and 回次 (`C107` → コミックマーケット
@@ -99,29 +104,43 @@ it has to be implemented by about 2026-12-17.
 **Recommendation:** commit to the core (1–4). Take cut line A in order only if
 the core passes Gate 4 by 2026-12-17. File cut line B at Gate 1.
 
-### The key and 合同誌 (Q3)
+### The key and 合同誌 (accepted)
 
-ADR-006 rules out the obvious key. A row key on (title, サークル_id, event_id)
-needs nullable FKs, and §3 forbids a NULL for a missing relationship. It also
-holds only one circle. Three ways out:
+The key is a stored 典拠形アクセス・ポイント, with the circles and the event in
+side tables. It follows NCR2018: a creator's access point, then the title, then
+the event as a qualifier, with the first circle named as NCR2018 names the first
+creator. It is the same pattern as `サークル.典拠形アクセス・ポイント`. It
+allows 合同誌, has no NULLs (ADR-006 §3), and passes the harness's key check. It
+costs about 2 hours more than a single circle would. The string can drift from
+the links, so the loader builds it, and a check reports any 同人誌 whose stored
+access point differs from the one its links give.
 
-- **Recommended: a stored 典拠形アクセス・ポイント as the key, with circles and
-  the event in side tables.** It follows NCR2018: a creator's access point, then
-  the title, then the event as a qualifier, with the first circle named as
-  NCR2018 names the first creator. It is the same pattern as
-  `サークル.典拠形アクセス・ポイント`. It allows 合同誌 now, has no NULLs, and
-  passes the harness's key check. **Cost:** about 2 hours over a single circle,
-  for the join table and its loader loop. The string can drift from the links:
-  the loader builds it, and a check reports any 同人誌 whose stored access point
-  differs from the one its links give.
-- **One circle now, migrated later.** It saves the join table, but needs a
-  nullable or sentinel event to stay in a row key, and a migration with data
-  after the trip.
-- **A primary circle in the row key, plus a join table for the others.** It has
-  the same nullable-event problem, a "primary" Airtable doesn't record, and two
-  places that name circles.
+### Stand-in circles
 
-## Content rating (Q8)
+Doujinshi often print no circle, especially beginners' books. Two fixed サークル
+rows stand in for a real one:
+
+- **unknown:** the owner has no copy yet to check.
+- **unlisted:** the work prints no circle.
+
+The outline below is a starting point; design.md settles the details.
+
+- **Fixed rows.** The migration seeds both rows, and a side table marks them as
+  stand-ins. They are not deleted, and authority work leaves them out: no
+  members, no reading checks, no NDL lookups and no merging.
+- **Access point.** Each has a fixed,
+  bracketed 典拠形アクセス・ポイント (NCR2018 brackets supplied information), so
+  a 同人誌 key reads like `[unknown]. Title (コミックマーケット 107)`. Two
+  unknown-circle books with the same title and event would collide, and the load
+  reports that.
+- **Only alone.** A 同人誌 linked to a stand-in links no other circle. A trigger
+  enforces this.
+- **Replacing unknown.** Once the circle is known, one SERIALIZABLE transaction
+  swaps the link for the real circle, or for **unlisted**, and rebuilds the
+  access point. A re-run of the loader keeps that edit, under the existing
+  ledger rules.
+
+## Content rating
 
 The research is in `docs/domain/doujinshi.md`. In brief:
 
@@ -134,20 +153,32 @@ The research is in `docs/domain/doujinshi.md`. In brief:
   records on 体現形.
 - JPRO's 【成人指定】 (B0610) is the one standard value list: 指定なし,
   成人指定（理由明記なし）, 成人向け, and 成人向け（性・暴力・薬物・言語）.
-  - **R-15 is in none of these.** It is shop and platform usage.
+  - **R-15 and R-18G are in none of these.** They are shop and platform usage.
 
-Proposed: a `成人指定` column on 同人誌, using JPRO's seven values.
+Decided (owner, round 2): 同人誌's 成人指定 references a small lookup table,
+with one row per value the owner filters on (four rows). Each row carries a JPRO
+B0610 code (what a JPRO export sends) and an informal name.
 
-| Airtable   | 成人指定                                  |
-| ---------- | ----------------------------------------- |
-| `All ages` | 指定なし                                  |
-| `R-18`     | 成人向け (no reason guessed)              |
-| `R-15`     | no standard value: owner question 2 below |
+| Value            | B0610 | Informal name | Airtable          |
+| ---------------- | ----- | ------------- | ----------------- |
+| 指定なし         | 00    | All ages      | `All ages`        |
+| 指定なし（R-15） | 00    | R-15          | `R-15`            |
+| 成人向け（性）   | 03    | R-18          | `R-18`            |
+| 成人向け（暴力） | 04    | R-18G         | none (future use) |
 
-## Japanese identifiers (Q7)
+指定なし（R-15） is **a local value, not JPRO's**. It exports as 00, as 指定なし
+does, but the cover filter can still tell the two apart. 成人向け（性） is used
+for R-18 because COMIKET's 成年向け rule concerns sexual
+content. 成人向け（暴力） is there for R-18G (owner, 2026-12-13). Airtable has
+no R-18G value, so nothing maps to it at load. R-18G, like R-15, is shop and
+platform usage, not a legal or JPRO category, and 04 is its nearest JPRO value.
+JPRO's other values can be added as rows later.
 
-Neither NDL nor JPRO has the event terms. Proposed controlling authorities, in
-ADR-008's order (details in `docs/domain/doujinshi.md`):
+## Japanese identifiers
+
+Neither NDL nor JPRO has the event terms. The owner approved these controlling
+authorities, in ADR-008's order, in round 2 (details in
+`docs/domain/doujinshi.md`):
 
 1. **NCR2018 第8章 for the event.** It treats a 会議、大会、集会等 (exhibitions
    and festivals included) as a 団体. Its elements are 回次 (§8.6), 開催地
@@ -161,10 +192,10 @@ This change adds eleven `unverified` glossary rows, with sources, in a new
 section, "Doujinshi, events and adult
 designation": 即売会, 回次, 開催地, 開催年,
 頒布物, 配置場所, 参加日, 成年向け, 成人指定, 表示図書類 and 指定図書類. The
-owner verifies them before the migration that uses them merges. Nothing found
-names an event's days (Comiket writes 日時), so those columns stay English.
-Since this authority order outlives the change, the design drafts it as an ADR
-(or an ADR-008 amendment).
+owner will verify them before the migration that uses them merges, so they stay
+`unverified` until then. Nothing found names an event's days (Comiket
+writes 日時), so those columns stay English. Since this authority order outlives
+the change, the design drafts it as an ADR (or an ADR-008 amendment).
 
 Japanese identifiers the core would use:
 
@@ -178,9 +209,10 @@ Japanese identifiers the core would use:
 
 - `catalog/doujinshi`: the 同人誌 entity. It covers:
   - the access-point key;
-  - サークル links, 合同誌 included;
+  - サークル links, 合同誌 included, with at least one per 同人誌;
+  - the unknown and unlisted stand-in circles;
   - the 即売会 and holding relations, and the event link;
-  - 成人指定;
+  - the 成人指定 vocabulary, with JPRO codes and informal names;
   - the 同人誌 ↔ 個別資料 rule;
   - the read surface, with its separate wanted list.
 
@@ -191,6 +223,7 @@ Japanese identifiers the core would use:
     copy.
   - A new requirement covers parsing `Event`, with unparseable values reported.
   - Another new requirement maps content ratings to 成人指定.
+  - Another loads a record with no サークル link as **unknown**.
   - "Pen names and circles load as links" gains the 同人誌 → サークル links.
   - A new requirement covers removing the four moved records' old rows.
 - `platform/api-access`: the owner at `aal2` reads the doujinshi surface, and
@@ -205,6 +238,7 @@ are written, which follows Gate 1.
 - **Schema:** one or two migrations. They:
   - reshape `同人誌` (key, 成人指定; `circle_name`, `event_name` and
     `content_rating` dropped);
+  - add the 成人指定 lookup table and the two stand-in サークル rows;
   - add the サークル join table, the 即売会 and holding tables and the event
     link, replacing `events`;
   - add the read surface and its grants.
@@ -249,18 +283,12 @@ are written, which follows Gate 1.
 - Cut line B, and cut line A unless the core lands early.
 - 団体 as creators (ADR-009).
 
-## Open questions (blocking design, most important first)
+## Open questions
 
-1. **合同誌 and the key:** do you accept the recommended access-point key with a
-   サークル join table, about 2 hours more than one circle? Or should the change
-   restrict a 同人誌 to one circle for now?
-2. **R-15:** no standard has it. Should it load as 指定なし, or should the
-   schema keep a non-standard `R-15` value beside JPRO's seven so covers can
-   still be filtered by it?
-3. **A 同人誌 with no サークル:** is that allowed (a book credited to a person,
-   or an unknown circle)? If it is, its key is the title and event alone.
-4. **R-18:** should it load as plain 成人向け, or as 成人向け（性）, since
-   Comiket's 成年向け rule concerns sexual content?
-5. **Authorities and glossary:** do you approve the authority order (NCR2018 §8,
-   then JPRO, then コミックマーケット準備会's documents)? Will you verify the
-   eleven new rows before the migration merges?
+None block design. One default the design will assume unless the owner says
+otherwise:
+
+1. **Airtable records with no サークル link** load as **unknown**, not
+   **unlisted**, and appear in the load report. Airtable can't tell "not
+   printed" from "not entered", and the owner can switch a record to
+   **unlisted** once they have checked the copy.
