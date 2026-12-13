@@ -1,7 +1,7 @@
 # Design: authority-lookup-attempts
 
 **Gate 1 approved 2026-12-13** by the owner, with all five recommendations
-below. Gate 2: the design follows the questions.
+below. **Gate 2 approved 2026-12-13.** The design follows the questions.
 
 ## Context
 
