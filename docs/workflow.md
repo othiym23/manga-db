@@ -20,7 +20,8 @@ which question it answers.
 | Exactly which steps, files, and tests?          | `openspec/changes/<id>/plan.md`                | superpowers `writing-plans`      | Archived with the change          |
 | How far along are we?                           | `openspec/changes/<id>/tasks.md`               | `/opsx:propose`, then rewritten  | Archived with the change          |
 | What did we decide that outlives one change?    | `docs/adrs/adr-NNN-*.md`                       | Hand-written, Claude drafts      | Permanent, superseded not deleted |
-| What is left for later, or for the owner?       | GitHub issues, labelled                        | Filed when the work is found     | Closed when done                  |
+| What is left for later, or for the owner?       | GitHub issues on the roadmap board             | Filed when the work is found     | Closed when done                  |
+| What is next, and where does each change stand? | The roadmap board (see below)                  | Updated as work moves            | Permanent                         |
 | How does the Japanese publishing industry work? | `docs/domain/`                                 | Researched, human-curated        | Permanent, revised in place       |
 | How do we work here?                            | `CLAUDE.md`, this file, `openspec/config.yaml` | Hand-written                     | Permanent                         |
 
@@ -40,6 +41,49 @@ create `docs/superpowers/`.
 - A domain doc explains how the world works, independent of this system
   ("the書籍JANコード's second barcode encodes the Cコード and 本体価格"). It
   never states what the system does.
+
+## Tracking on GitHub
+
+The owner should be able to tell where the project stands from GitHub alone. The
+GitHub Project **漫画女神 roadmap**
+(<https://github.com/users/othiym23/projects/8>) is the source of truth for
+priority. Its order is the work order.
+
+**Every open issue** carries:
+
+- **Labels:** exactly one type (`bug`, `enhancement`, `decision`, `chore`), one
+  or more areas (`schema`, `loaders`, `deploy`, `discovery`, `app`, `process`),
+  `tests` if it concerns tests, and `owner` while it waits on the owner.
+- **Board fields:** **Phase** (`pre-trip`, `next`, `post-trip`, `backlog`) and
+  **Status** (Todo, In Progress, Done).
+- A **milestone** when it has a real deadline (for example "Japan trip", due
+  2026-12-24).
+
+Severity is not a label: it follows from Phase, board order and milestone. An
+issue holds one problem or decision, never a list of them.
+
+**Every OpenSpec change** has one **change issue**: the issue that motivated it,
+or a new one filed before `/opsx:propose`. Two more board fields apply only to
+change issues:
+
+- **Change:** the change id, which is also the workspace and bookmark name.
+- **Stage:** `proposed` → `designed` → `planned` → `implementing` → `verifying`
+  → `deploying` → `archived`. `verifying` waits on the owner's Gate 4 review;
+  `deploying` waits on the owner's root steps on euterpe. Label the issue
+  `owner` while it waits on either.
+
+The rules:
+
+1. When the owner approves a gate, move Stage and comment on the change issue
+   with the date and a link to the approved artifact, in the same turn.
+2. Anything a change finds and does not fix in the same task becomes its own
+   issue at once, labelled, with a Phase, and a **sub-issue** of the change
+   issue. Nothing deferred lives only in an SDD ledger or a review report.
+3. The implementation PR closes the sub-issues it fixes (`Fixes #N` for each)
+   and says "Part of #N" for the change issue. The archive PR closes the change
+   issue. An open change issue means the change is not finished.
+4. What to do next is the highest board item in the current Phase that is not
+   Done; for a change issue, its Stage says which step.
 
 ## When to open an OpenSpec change
 
@@ -123,10 +167,10 @@ Before claiming completion (superpowers `verification-before-completion`):
   (see CLAUDE.md).
 - `openspec validate <id> --strict` passes.
 
-- Work the change leaves for later changes or for the owner is filed as GitHub
-  issues (labels such as `deploy`, `loaders`, `post-trip`, `owner`), not kept in
-  files in the change folder. `tasks.md` tracks only the change's own plan
-  tasks.
+- Work the change leaves for later or for the owner is filed as GitHub issues,
+  sub-issues of the change issue (see
+  [Tracking on GitHub](#tracking-on-github)), not kept in files in the change
+  folder. `tasks.md` tracks only the change's own plan tasks.
 
 **Gate 4:** owner reviews the result.
 
