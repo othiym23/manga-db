@@ -21,3 +21,18 @@ details). No test calls NDL.
 - `too-many-requests-429.xml`: the body of an HTTP 429 answer to the
   ダンダダン/集英社 query, captured 2026-12-08 (status line and headers are not
   stored; the status is 429, `content-type: text/xml;charset=UTF-8`).
+
+- `bokuyaba-subtitled-and-spinoffs.xml`: 8 of the 158 items of the live
+  OpenSearch reply for `title=僕の心のヤバイやつ&publisher=秋田書店&cnt=200`
+  (`https://ndlsearch.ndl.go.jp/api/opensearch`, read-only GET, captured
+  2026-12-13 as `data/captures/2026-12-13/bokuyaba.xml`, gitignored). Each
+  `<item>` is byte-for-byte; the channel header (`totalResults` 158) is kept, so
+  it does not match the item count. Items: volume 1, volume 13 (plain and
+  特装版), the spin-offs `ラブコメディが始まらない` (space-separated and
+  full-width-space-separated), a `【分冊版】　63` serial, the TV anime guidebook
+  and `伊織の心がヤバイやつ : …コラボ写真集`.
+- `tenmaku-subtitle.xml`: 2 of the 52 items of the live reply for
+  `title=天幕のジャードゥーガル&publisher=秋田書店&cnt=200`, captured 2026-12-13
+  (`data/captures/2026-12-13/search.xml`, gitignored), same method and caveat:
+  volume 1 titled `天幕のジャードゥーガル : A Witch's Life in Mongol` (volume in
+  `dcndl:volume`) and the `(話売り)　#1` serial.

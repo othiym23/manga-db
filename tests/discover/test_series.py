@@ -366,3 +366,14 @@ def test_load_known_isbns(conn):
         (I2, I3),
     )
     assert series.load_known_isbns(conn) == ({I1}, {I2})
+
+
+def test_subtitled_record_of_a_followed_run_is_created():
+    out = classify(record("冷たくて 柔らか : A Cold Soft Tale", volume="8"))
+    assert (out.kind, out.volume, out.isbn) == ("create", "8", I1)
+
+
+def test_spinoff_subtitle_goes_to_review_with_its_text():
+    out = classify(record("冷たくて 柔らか : 外伝", volume="8"))
+    assert out.kind == "review"
+    assert out.detail == "subtitle suggests a spin-off: 外伝"

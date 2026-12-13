@@ -106,11 +106,12 @@ def _norm_volume(s: str) -> str:
 def volume_of(c: Candidate, work_title: str) -> str | None:
     """The candidate's volume, or None when it is not this 著作's volume.
 
-    The title after NFKC and space removal must be the 著作 title, alone or
+    The title proper after NFKC and space removal must be the 著作 title, alone or
     followed by digits only; anything else (ダンダダンダイズカン) is a
     different work. dcndl:volume wins over a number in the title."""
-    title, work = _norm(c.title), _norm(work_title)
-    if not work or not title.startswith(work):
+    proper, subtitle = _title_proper(unicodedata.normalize("NFKC", c.title))
+    title, work = _norm(proper), _norm(work_title)
+    if not work or not title.startswith(work) or _spinoff_subtitle(subtitle):
         return None
     rest = title[len(work) :]
     if rest and not rest.isdigit():
@@ -136,6 +137,47 @@ class TitleMatch:
     kind: Literal["volume", "unreadable", "other"]
     volume: str | None
     edition_marker: str | None
+    # Set (with kind "unreadable") when the subtitle after the title proper
+    # names a spin-off; the subtitle itself, for the review line.
+    spinoff_subtitle: str | None = None
+
+
+# Owner decision, 2026-12-13 (live check): NDL appends ISBD other-title
+# information to the title (`天幕のジャードゥーガル : A Witch's Life in Mongol`),
+# so matching uses the title proper, before the first " : " or " = ". A
+# subtitle naming one of these sends the record to review instead.
+SPINOFF_MARKERS = (
+    "外伝",
+    "番外編",
+    "番外",
+    "アンソロジー",
+    "公式",
+    "ファンブック",
+    "画集",
+    "イラスト集",
+    "ガイド",
+    "小説",
+    "ノベライズ",
+    "スピンオフ",
+    "設定資料",
+)
+# After NFKC, full-width colons and equals signs and ideographic spaces are
+# ASCII already, so one pattern covers both forms.
+_ISBD_SEPARATOR = re.compile(r"\s[:=]\s")
+
+
+def _title_proper(title: str) -> tuple[str, str | None]:
+    """An NFKC title split at its first ISBD separator: (title proper, subtitle)."""
+    found = _ISBD_SEPARATOR.search(title)
+    if found is None:
+        return title, None
+    return title[: found.start()].strip(), title[found.end() :].strip()
+
+
+def _spinoff_subtitle(subtitle: str | None) -> str | None:
+    if subtitle and any(m in subtitle for m in SPINOFF_MARKERS):
+        return subtitle
+    return None
 
 
 def _strip_marker(title: str) -> tuple[str, str | None]:
@@ -169,11 +211,14 @@ def _after_work(title: str, work: str) -> str | None:
 
 
 def match_title(c: Candidate, work_title: str) -> TitleMatch:
-    title, marker = _strip_marker(unicodedata.normalize("NFKC", c.title).strip())
+    stripped, marker = _strip_marker(unicodedata.normalize("NFKC", c.title).strip())
+    title, subtitle = _title_proper(stripped)
     work = _norm(work_title)
     remainder = _after_work(title, work) if work else None
     if remainder is None:
         return TitleMatch("other", None, marker)
+    if (spinoff := _spinoff_subtitle(subtitle)) is not None:
+        return TitleMatch("unreadable", None, marker, spinoff)
     # Exactly one volume token may follow, glued or after white space; a
     # second number ("ガールズ2 3") means another work.
     rest = remainder.strip()

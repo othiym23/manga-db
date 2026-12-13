@@ -190,6 +190,13 @@ def classify(
     else:
         chosen = matched
     run, tm = chosen[0]
+    if tm.spinoff_subtitle is not None:
+        return _out(
+            "review",
+            run,
+            isbn=isbns[0],
+            detail=f"subtitle suggests a spin-off: {tm.spinoff_subtitle}",
+        )
     if tm.kind == "unreadable":
         return _out(
             "review", run, isbn=isbns[0], detail="the title gives no readable volume"

@@ -164,13 +164,23 @@ owner's discovery tasks over from Airtable waits for a UI that shows the results
 - **Title match.** A new function `ndl.match_title(record, 著作 title)` returns
   one of three results, after NFKC and space removal and after removing a
   leading or trailing edition marker (新装版, 文庫版, 完全版, 愛蔵版, 新版),
-  which it reports:
+  which it reports: matching uses the title proper, the part before the first
+  ISBD separator `:` or `=` (NDL adds other-title information such as
+  `天幕のジャードゥーガル : A Witch's Life in Mongol`); a subtitle naming a
+  spin-off (外伝, 番外編, アンソロジー, 公式, ガイド and the like) sends the
+  record to review instead (owner decision 2026-12-13, live check).
   - **volume**: the title is the 著作 title followed only by a number, a
     bracketed number (`(014)`, the Kodansha form) or a number with 巻, or
     `dcndl:volume` reduces to a number;
   - **unreadable**: the title is the 著作 title alone, or followed only by 上,
     中, 下, 前編, 後編 or 完結編, or `dcndl:volume` is present but not a number;
   - **other work**: anything else, such as the title followed by other words.
+    Matching uses the title proper, the part before the first ISBD separator `:`
+    or `=` (NDL adds other-title information such as
+    `天幕のジャードゥーガル : A Witch's Life in Mongol`); a subtitle naming a
+    spin-off (外伝, 番外編, アンソロジー, 公式, ガイド and the like) makes the
+    record **unreadable**, so it goes to review (owner decision 2026-12-13, live
+    check).
 - **A 新版 (revised edition) marker sends the record to review.** A revised
   edition is a new 表現形 under NCR2018 (owner decision 2026-12-13); see issue
   #71.

@@ -1014,3 +1014,105 @@ def test_runs_as_discovery_worker(migrated_db):
     assert attempts(migrated_db) == [("1", "set"), ("2", "review")]
     (item,) = kinds(report, Kind.ISBN_REVIEW)
     assert item.source_table == "紙単行本"
+
+
+# --- the title proper when NDL adds a subtitle (design D2; owner 2026-12-13) ---
+
+BOKUYABA = "僕の心のヤバイやつ"
+
+
+def by_title(found, title, volume=None, edition="*"):
+    return next(
+        c
+        for c in found
+        if c.title == title
+        and (volume is None or c.volume == volume)
+        and (edition == "*" or c.edition == edition)
+    )
+
+
+def test_bokuyaba_fixture_matches():
+    found = ndl.parse(fixture("bokuyaba-subtitled-and-spinoffs.xml"))
+    assert len(found) == 8
+    one = ndl.match_title(by_title(found, BOKUYABA, "1"), BOKUYABA)
+    assert (one.kind, one.volume) == ("volume", "1")
+    special = ndl.match_title(by_title(found, BOKUYABA, "13", "特装版"), BOKUYABA)
+    assert (special.kind, special.volume) == ("volume", "13")
+    plain = ndl.match_title(by_title(found, BOKUYABA, "13", None), BOKUYABA)
+    assert (plain.kind, plain.volume) == ("volume", "13")
+    others = [
+        c
+        for c in found
+        if c.title.startswith(("僕の心のヤバイやつ ラブ", "僕の心のヤバイやつ　ラブ"))
+        or "ガイドブック" in c.title
+        or c.title.startswith("伊織")
+    ]
+    assert len(others) == 4
+    assert {ndl.match_title(c, BOKUYABA).kind for c in others} == {"other"}
+
+
+def test_bokuyaba_bunsatsu_is_other_today():
+    # 【分冊版】 is neither an edition marker nor a volume: pinned as it is.
+    found = ndl.parse(fixture("bokuyaba-subtitled-and-spinoffs.xml"))
+    split = next(c for c in found if "分冊版" in c.title)
+    assert ndl.match_title(split, BOKUYABA).kind == "other"
+
+
+def test_tenmaku_subtitle_fixture():
+    found = ndl.parse(fixture("tenmaku-subtitle.xml"))
+    work = "天幕のジャードゥーガル"
+    sub = next(c for c in found if "Mongol" in c.title)
+    tm = ndl.match_title(sub, work)
+    assert (tm.kind, tm.volume) == ("volume", "1")
+    serial = next(c for c in found if "話売り" in c.title)
+    assert ndl.match_title(serial, work).kind == "other"
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["天幕 : A Witch", "天幕 = A Witch", "天幕　：　A Witch", "天幕　＝　A Witch"],
+)
+def test_subtitle_separators_are_ignored(title):
+    tm = ndl.match_title(cand(title, "2"), "天幕")
+    assert (tm.kind, tm.volume) == ("volume", "2")
+
+
+def test_colon_without_spaces_is_not_a_separator():
+    assert ndl.match_title(cand("天幕:外", "2"), "天幕").kind == "other"
+
+
+def test_subtitle_with_embedded_volume_field_wins():
+    tm = ndl.match_title(
+        cand("後宮あやし女官 : 陰陽道士は後宮の闇を祓う", "２"), "後宮あやし女官"
+    )
+    assert (tm.kind, tm.volume, tm.spinoff_subtitle) == ("volume", "2", None)
+
+
+def test_volume_in_title_proper_before_subtitle():
+    tm = ndl.match_title(cand("天幕 3 : A Witch"), "天幕")
+    assert (tm.kind, tm.volume) == ("volume", "3")
+
+
+def test_spinoff_subtitle_goes_to_review():
+    tm = ndl.match_title(cand(f"{BOKUYABA} : 外伝", "1"), BOKUYABA)
+    assert tm.kind == "unreadable"
+    assert tm.spinoff_subtitle == "外伝"
+
+
+def test_subtitle_of_another_work_stays_other():
+    assert ndl.match_title(cand("別の本 : 外伝", "1"), BOKUYABA).kind == "other"
+
+
+def test_decide_fills_isbn_of_a_subtitled_record():
+    found = ndl.parse(fixture("tenmaku-subtitle.xml"))
+    assert ndl.decide(
+        found, "天幕のジャードゥーガル", "1", "秋田書店", set(), ndl.PLAIN
+    ) == (
+        "9784253264464",
+        [],
+    )
+
+
+def test_decide_does_not_fill_from_a_spinoff_subtitle():
+    c = Candidate(f"{BOKUYABA} : 外伝", "1", "秋田書店", frozenset({"9784253264464"}))
+    assert ndl.decide([c], BOKUYABA, "1", "秋田書店", set(), ndl.PLAIN) == (None, [])

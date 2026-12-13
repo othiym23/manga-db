@@ -1,0 +1,273 @@
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" version="2.0">
+  <channel>
+    <title>僕の心のヤバイやつ 秋田書店 - 国立国会図書館サーチ OpenSearch</title>
+    <link>https://ios-v2-prod-eks-alb.ndlsearch.ndl.go.jp/api/opensearch?title=%e5%83%95%e3%81%ae%e5%bf%83%e3%81%ae%e3%83%a4%e3%83%90%e3%82%a4%e3%82%84%e3%81%a4&amp;publisher=%e7%a7%8b%e7%94%b0%e6%9b%b8%e5%ba%97&amp;cnt=200&amp;idx=1</link>
+    <description>Search results for title=僕の心のヤバイやつ publisher=秋田書店 cnt=200 idx=1</description>
+    <language>ja</language>
+    <openSearch:totalResults>158</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>200</openSearch:itemsPerPage>
+    <item>
+      <title>伊織の心がヤバイやつ : 伊織もえ×「僕の心のヤバイやつ」コラボ写真集</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I032285392</link>
+      <description><![CDATA[<p>秋田書店,2022,978-4-253-01116-7<p><ul><li>タイトル：伊織の心がヤバイやつ : 伊織もえ×「僕の心のヤバイやつ」コラボ写真集</li><li>タイトル（読み）：イオリ ノ ココロ ガ ヤバイ ヤツ : イオリ モエ ボク ノ ココロ ノ ヤバイ ヤツ コラボ シャシンシュウ</li><li>責任表示：Takeo Dec. 撮影</li><li>NDC(10)：748</li></ul>]]></description>
+      <author>Takeo Dec. 撮影</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I032285392</guid>
+      <pubDate>Wed, 31 Aug 2022 19:12:59 +0900</pubDate>
+      <dc:title>伊織の心がヤバイやつ : 伊織もえ×「僕の心のヤバイやつ」コラボ写真集</dc:title>
+      <dcndl:titleTranscription>イオリ ノ ココロ ガ ヤバイ ヤツ : イオリ モエ ボク ノ ココロ ノ ヤバイ ヤツ コラボ シャシンシュウ</dcndl:titleTranscription>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2022</dc:date>
+      <dcterms:issued>2022.8</dcterms:issued>
+      <dcndl:price>2500円</dcndl:price>
+      <dc:extent>129p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-01116-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">032285392</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23722401</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34367588</dc:identifier>
+      <dc:subject>伊織, もえ イオリ, モエ</dc:subject>
+      <dc:subject xsi:type="dcndl:NDLC">Y94</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">748</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I032285392"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25301116001844001000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253011167"/>
+      <dc:description> 2022</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつTVアニメ公式ガイドブック</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I033067859</link>
+      <description><![CDATA[<p>秋田書店,2023,978-4-253-10112-7<p><ul><li>タイトル：僕の心のヤバイやつTVアニメ公式ガイドブック</li><li>タイトル（読み）：ボク ノ ココロ ノ ヤバイ ヤツ テレビ アニメ コウシキ ガイドブック</li><li>責任表示：桜井のりお 原作</li><li>NDC(10)：778.77</li></ul>]]></description>
+      <author>桜井, のりお, 1985-,桜井のりお 原作</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033067859</guid>
+      <pubDate>Mon, 16 Oct 2023 19:53:38 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつTVアニメ公式ガイドブック</dc:title>
+      <dcndl:titleTranscription>ボク ノ ココロ ノ ヤバイ ヤツ テレビ アニメ コウシキ ガイドブック</dcndl:titleTranscription>
+      <dc:creator>桜井, のりお, 1985-</dc:creator>
+      <dcndl:creatorTranscription>サクライ, ノリオ, 1985-</dcndl:creatorTranscription>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023</dc:date>
+      <dcterms:issued>2023.10</dcterms:issued>
+      <dcndl:price>1818円</dcndl:price>
+      <dc:extent>95p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-10112-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033067859</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23893894</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">34526871</dc:identifier>
+      <dc:subject>アニメーション</dc:subject>
+      <dc:subject xsi:type="dcndl:NDLC">Y88</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">778.77</dc:subject>
+      <dc:description>出版</dc:description>
+      <dc:description>表紙のタイトル: THE DANGERS IN MY HEART OFFICIAL GUIDEBOOK OF THE TV ANIMATION</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I033067859"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B14334356"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25310112017658001000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253101127"/>
+      <dc:description> 2023</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ【分冊版】　63</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000137-I25322969017533A63000</link>
+      <description><![CDATA[<p>秋田書店,2023-11-08,<p><ul><li>タイトル：僕の心のヤバイやつ【分冊版】　63</li><li>タイトル（読み）：ボクノココロノヤバイヤツブンサツバン063</li><li>責任表示：桜井のりお 著・文・その他</li><li>シリーズ名：少年チャンピオン・コミックス</li><li>シリーズ名（読み）：ショウネンチャンピオンコミックス</li></ul>]]></description>
+      <author>桜井のりお,桜井のりお 著・文・その他</author>
+      <category>図書</category>
+      <category>電子書籍・電子雑誌</category>
+      <category>デジタル</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000137-I25322969017533A63000</guid>
+      <pubDate>Wed, 19 Mar 2025 18:59:00 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ【分冊版】　63</dc:title>
+      <dcndl:titleTranscription>ボクノココロノヤバイヤツブンサツバン063</dcndl:titleTranscription>
+      <dc:creator>桜井のりお</dc:creator>
+      <dcndl:creatorTranscription>サクライノリオ</dcndl:creatorTranscription>
+      <dcndl:seriesTitle>少年チャンピオン・コミックス</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ショウネンチャンピオンコミックス</dcndl:seriesTitleTranscription>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2023-11-08</dc:date>
+      <dcterms:issued>2023-11-08</dcterms:issued>
+      <dc:description>発売</dc:description>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25322969017533A63000"/>
+      <dc:description> 2023-11-08</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ ラブコメディが始まらない</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034487071</link>
+      <description><![CDATA[<p>1,秋田書店,2026,978-4-253-00889-1<p><ul><li>タイトル：僕の心のヤバイやつ ラブコメディが始まらない</li><li>タイトル（読み）：ボク ノ ココロ ノ ヤバイ ヤツ ラブ コメディ ガ ハジマラナイ</li><li>責任表示：桜井のりお 原作,七坂ハイカ 漫画</li><li>シリーズ名：SHŌNEN CHAMPION COMICS</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>桜井, のりお, 1985-,七坂, ハイカ,桜井のりお 原作,七坂ハイカ 漫画</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034487071</guid>
+      <pubDate>Wed, 18 Feb 2026 00:45:16 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ ラブコメディが始まらない</dc:title>
+      <dcndl:titleTranscription>ボク ノ ココロ ノ ヤバイ ヤツ ラブ コメディ ガ ハジマラナイ</dcndl:titleTranscription>
+      <dc:creator>桜井, のりお, 1985-</dc:creator>
+      <dc:creator>七坂, ハイカ</dc:creator>
+      <dcndl:creatorTranscription>サクライ, ノリオ, 1985-</dcndl:creatorTranscription>
+      <dcndl:creatorTranscription>ナナサカ, ハイカ</dcndl:creatorTranscription>
+      <dcndl:volume>1</dcndl:volume>
+      <dcndl:seriesTitle>SHŌNEN CHAMPION COMICS</dcndl:seriesTitle>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.1</dcterms:issued>
+      <dcndl:price>540円</dcndl:price>
+      <dc:extent>1冊</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-00889-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034487071</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24222100</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07559562</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034487071"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B17237413"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25300889017710001000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253008891"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ　ラブコメディが始まらない　3</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000137-I9784253021883</link>
+      <description><![CDATA[<p>3,秋田書店,2027-01-07,9784253021883<p><ul><li>タイトル：僕の心のヤバイやつ　ラブコメディが始まらない　3</li><li>タイトル（読み）：ボクノココロノヤバイヤツラブコメディガハジマラナイ</li><li>責任表示：桜井のりお 著・文・その他,七坂ハイカ 著・文・その他</li><li>シリーズ名：少年チャンピオン・コミックス</li><li>シリーズ名（読み）：ショウネンチャンピオンコミックス</li></ul>]]></description>
+      <author>桜井のりお,七坂ハイカ,桜井のりお 著・文・その他,七坂ハイカ 著・文・その他</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000137-I9784253021883</guid>
+      <pubDate>Tue, 17 Nov 2026 00:54:00 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ　ラブコメディが始まらない　3</dc:title>
+      <dcndl:titleTranscription>ボクノココロノヤバイヤツラブコメディガハジマラナイ</dcndl:titleTranscription>
+      <dc:creator>桜井のりお</dc:creator>
+      <dc:creator>七坂ハイカ</dc:creator>
+      <dcndl:creatorTranscription>サクライノリオ</dcndl:creatorTranscription>
+      <dcndl:creatorTranscription>ナナサカハイカ</dcndl:creatorTranscription>
+      <dcndl:volume>3</dcndl:volume>
+      <dcndl:seriesTitle>少年チャンピオン・コミックス</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>ショウネンチャンピオンコミックス</dcndl:seriesTitleTranscription>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2027-01-07</dc:date>
+      <dcterms:issued>2027-01-07</dcterms:issued>
+      <dcndl:price>590</dcndl:price>
+      <dc:extent>160p</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">9784253021883</dc:identifier>
+      <dc:identifier xsi:type="dcndl:ISBN13">9784253021883</dc:identifier>
+      <dc:subject>僕ヤバ</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253021883"/>
+      <dc:description> 2027-01-07</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034484572</link>
+      <description><![CDATA[<p>13,秋田書店,2026,978-4-253-00885-3<p><ul><li>タイトル：僕の心のヤバイやつ</li><li>タイトル（読み）：ボク ノ ココロ ノ ヤバイヤツ</li><li>責任表示：桜井のりお 著</li><li>シリーズ名：Shōnen champion comics = 少年チャンピオン・コミックス</li><li>シリーズ名（読み）：Shōnen champion comics = ショウネン チャンピオン ・ コミックス</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>桜井, のりお, 1985-,桜井のりお 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034484572</guid>
+      <pubDate>Fri, 30 Jan 2026 22:22:48 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ</dc:title>
+      <dcndl:titleTranscription>ボク ノ ココロ ノ ヤバイヤツ</dcndl:titleTranscription>
+      <dc:creator>桜井, のりお, 1985-</dc:creator>
+      <dcndl:creatorTranscription>サクライ, ノリオ, 1985-</dcndl:creatorTranscription>
+      <dcndl:volume>13</dcndl:volume>
+      <dcndl:edition>特装版</dcndl:edition>
+      <dcndl:seriesTitle>Shōnen champion comics = 少年チャンピオン・コミックス</dcndl:seriesTitle>
+      <dcndl:seriesTitleTranscription>Shōnen champion comics = ショウネン チャンピオン ・ コミックス</dcndl:seriesTitleTranscription>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.1</dcterms:issued>
+      <dcndl:price>2400円</dcndl:price>
+      <dc:extent>1冊 (ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-00885-3</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034484572</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24215632</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034484572"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B17234047"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253008853"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I034487068</link>
+      <description><![CDATA[<p>13,秋田書店,2026,978-4-253-00884-6<p><ul><li>タイトル：僕の心のヤバイやつ</li><li>タイトル（読み）：ボク ノ ココロ ノ ヤバイ ヤツ</li><li>責任表示：桜井のりお 著</li><li>シリーズ名：SHŌNEN CHAMPION COMICS</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>桜井, のりお, 1985-,桜井のりお 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I034487068</guid>
+      <pubDate>Wed, 18 Feb 2026 01:30:38 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ</dc:title>
+      <dcndl:titleTranscription>ボク ノ ココロ ノ ヤバイ ヤツ</dcndl:titleTranscription>
+      <dc:creator>桜井, のりお, 1985-</dc:creator>
+      <dcndl:creatorTranscription>サクライ, ノリオ, 1985-</dcndl:creatorTranscription>
+      <dcndl:volume>13</dcndl:volume>
+      <dcndl:seriesTitle>SHŌNEN CHAMPION COMICS</dcndl:seriesTitle>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2026</dc:date>
+      <dcterms:issued>2026.1</dcterms:issued>
+      <dcndl:price>540円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-00884-6</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">034487068</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">24222179</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07559561</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <dc:description>出版</dc:description>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I034487068"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25300884017533013000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253008846"/>
+      <dc:description> 2026</dc:description>
+    </item>
+    <item>
+      <title>僕の心のヤバイやつ</title>
+      <link>https://ndlsearch.ndl.go.jp/books/R100000002-I029364126</link>
+      <description><![CDATA[<p>1,秋田書店,2018,978-4-253-22615-8<p><ul><li>タイトル：僕の心のヤバイやつ</li><li>タイトル（読み）：ボク ノ ココロ ノ ヤバイ ヤツ</li><li>責任表示：桜井のりお 著</li><li>シリーズ名：SHŌNEN CHAMPION COMICS</li><li>NDC(10)：726.1</li></ul>]]></description>
+      <author>桜井, のりお, 1985-,桜井のりお 著</author>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I029364126</guid>
+      <pubDate>Mon, 31 Jan 2022 18:06:02 +0900</pubDate>
+      <dc:title>僕の心のヤバイやつ</dc:title>
+      <dcndl:titleTranscription>ボク ノ ココロ ノ ヤバイ ヤツ</dcndl:titleTranscription>
+      <dc:creator>桜井, のりお, 1985-</dc:creator>
+      <dcndl:creatorTranscription>サクライ, ノリオ, 1985-</dcndl:creatorTranscription>
+      <dcndl:volume>1</dcndl:volume>
+      <dcndl:seriesTitle>SHŌNEN CHAMPION COMICS</dcndl:seriesTitle>
+      <dc:publisher>秋田書店</dc:publisher>
+      <dcndl:publicationPlace>JP</dcndl:publicationPlace>
+      <dc:date xsi:type="dcterms:W3CDTF">2018</dc:date>
+      <dcterms:issued>2018.12</dcterms:issued>
+      <dcndl:price>440円</dcndl:price>
+      <dc:extent>1冊(ページ付なし)</dc:extent>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-253-22615-8</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">029364126</dc:identifier>
+      <dc:identifier xsi:type="dcndl:JPNO">23168373</dc:identifier>
+      <dc:identifier xsi:type="dcndl:TOHANMARCNO">07419334</dc:identifier>
+      <dcndl:genre>漫画</dcndl:genre>
+      <dcndl:genreTranscription>マンガ</dcndl:genreTranscription>
+      <dc:subject xsi:type="dcndl:NDLC">Y84</dc:subject>
+      <dc:subject xsi:type="dcndl:NDC10">726.1</dc:subject>
+      <rdfs:seeAlso rdf:resource="https://ndlsearch.ndl.go.jp/books/R100000002-I029364126"/>
+      <rdfs:seeAlso rdf:resource="https://www.library.pref.osaka.jp/bibj/?B16540510"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/25322615017533001000"/>
+      <rdfs:seeAlso rdf:resource="https://www.books.or.jp/book-details/9784253226158"/>
+      <dc:description> 2018</dc:description>
+    </item>
+  </channel>
+</rss>
