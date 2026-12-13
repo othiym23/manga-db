@@ -1,7 +1,8 @@
 # Design: triage-page
 
 **Gate 1 approved 2026-12-13** by the owner, with all five recommendations
-below. The Gate 2 design follows the questions (D1–D8).
+below. The Gate 2 design follows the questions (D1–D8); **Gate 2 approved
+2026-12-13**.
 
 ## Context
 
