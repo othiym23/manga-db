@@ -299,6 +299,60 @@ CREATE TYPE public."関連_実体" AS ENUM (
 COMMENT ON TYPE public."関連_実体" IS 'The collection-model level a credit attaches to; 付録C.2 groups its designators the same way (#C.2.1 著作, #C.2.2 表現形, #C.2.3 体現形)';
 
 
+--
+-- Name: note_isbn_set(integer, text); Type: FUNCTION; Schema: ingest; Owner: -
+--
+
+CREATE FUNCTION ingest.note_isbn_set("体現形_id" integer, isbn text) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'ingest', 'pg_temp'
+    AS $$
+    UPDATE ingest.load_target AS t
+    SET
+        written = jsonb_set(t.written, '{isbn}', to_jsonb(note_isbn_set.isbn)),
+        written_at = now()
+    WHERE
+        t.target_table = '体現形'
+        AND t.target_key = jsonb_build_object('id', note_isbn_set.体現形_id);
+$$;
+
+
+--
+-- Name: FUNCTION note_isbn_set("体現形_id" integer, isbn text); Type: COMMENT; Schema: ingest; Owner: -
+--
+
+COMMENT ON FUNCTION ingest.note_isbn_set("体現形_id" integer, isbn text) IS 'Records in the ledger that the ISBN lookup wrote isbn to a loaded 体現形, so
+the next Airtable load does not take it for an owner''s edit. Does nothing for a
+体現形 the loaders did not write (spec ingestion/discovery; design D5)';
+
+
+--
+-- Name: source_of(text, integer); Type: FUNCTION; Schema: ingest; Owner: -
+--
+
+CREATE FUNCTION ingest.source_of(target_table text, id integer) RETURNS TABLE(source_table text, source_record text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'ingest', 'pg_temp'
+    AS $$
+    SELECT s.source_table, s.source_record
+    FROM ingest.load_source AS s
+    WHERE
+        s.target_table = source_of.target_table
+        AND s.target_key = jsonb_build_object('id', source_of.id)
+    ORDER BY s.source_table, s.source_record
+    LIMIT 1;
+$$;
+
+
+--
+-- Name: FUNCTION source_of(target_table text, id integer); Type: COMMENT; Schema: ingest; Owner: -
+--
+
+COMMENT ON FUNCTION ingest.source_of(target_table text, id integer) IS 'The Airtable table and record a row (by id) was loaded from, for report
+labels; no row when the ledger has no source for it (spec ingestion/discovery;
+design D5)';
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -643,6 +697,34 @@ $$;
 COMMENT ON FUNCTION public.is_credited_on_manifestation("個人_id" integer, "体現形_id" integer) IS 'True when the 個人 has a credit on the 体現形, on its 巻''s 表現形, on that
 表現形''s 著作, or on a 著作 in its 巻''s contents. A credit on a sibling 体現形 of
 the same 巻 does not count (catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: is_loaded_manifestation(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_loaded_manifestation("体現形_id" integer) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'ingest', 'pg_temp'
+    AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM ingest.load_source AS s
+        WHERE
+            s.target_table = '体現形'
+            AND s.target_key = jsonb_build_object('id', is_loaded_manifestation.体現形_id)
+    );
+$$;
+
+
+--
+-- Name: FUNCTION is_loaded_manifestation("体現形_id" integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_loaded_manifestation("体現形_id" integer) IS 'True when the 体現形 came from the Airtable load (the ledger has a source for
+it), so it is not a discovery candidate. SECURITY DEFINER: reveals one boolean
+from schema ingest, which callers cannot read (spec ingestion/discovery; design
+D12)';
 
 
 --
@@ -1771,6 +1853,116 @@ COMMENT ON TABLE public.digital_release_details IS 'Store pages of an オンラ�
 
 
 --
+-- Name: 出版社; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."出版社" (
+    id integer NOT NULL,
+    native_name text NOT NULL,
+    english_name text NOT NULL,
+    country public.territory DEFAULT 'jp'::public.territory NOT NULL,
+    homepage_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: 著作; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    "読み" public.katakana_text,
+    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
+    mangaupdates_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: discovery_candidates; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.discovery_candidates WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    t.id AS "体現形_id",
+    w.title AS "著作の優先タイトル",
+    k.edition_type,
+    k."巻次",
+    t.release_date,
+    p.native_name AS "出版社",
+    t.isbn,
+    c.created_at
+   FROM (((((public."個別資料" c
+     JOIN public."体現形" t ON ((c."体現形_id" = t.id)))
+     JOIN public."巻" k ON ((t."巻_id" = k.id)))
+     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+     JOIN public."著作" w ON ((h."著作_id" = w.id)))
+     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
+  WHERE ((c.status = 'pending'::public.item_status) AND (NOT public.is_loaded_manifestation(t.id)))
+  ORDER BY c.created_at DESC, c.id DESC;
+
+
+--
+-- Name: VIEW discovery_candidates; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.discovery_candidates IS 'Pending 個別資料 whose 体現形 was not loaded from Airtable, newest first: what
+discovery added, for the owner to triage by changing the copy''s status or
+deleting it (spec ingestion/discovery; design D12)';
+
+
+--
+-- Name: discovery_harvest; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discovery_harvest (
+    set_spec text NOT NULL,
+    harvested_through timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discovery_harvest_set_spec_check CHECK ((btrim(set_spec) <> ''::text))
+);
+
+
+--
+-- Name: TABLE discovery_harvest; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discovery_harvest IS 'How far discovery has harvested each NDL OAI-PMH set: the next run starts 24 h
+before harvested_through (spec ingestion/discovery; design D1)
+FD: set_spec -> harvested_through';
+
+
+--
+-- Name: COLUMN discovery_harvest.set_spec; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_harvest.set_spec IS 'OAI-PMH setSpec, such as jpro-book (spec ingestion/discovery)';
+
+
+--
+-- Name: COLUMN discovery_harvest.harvested_through; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.discovery_harvest.harvested_through IS 'End of the last window harvested completely (spec ingestion/discovery)';
+
+
+--
 -- Name: discovery_source; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1845,31 +2037,6 @@ ALTER SEQUENCE public.discovery_source_id_seq OWNED BY public.discovery_source.i
 
 
 --
--- Name: 著作; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."著作" (
-    id integer NOT NULL,
-    title text NOT NULL,
-    "読み" public.katakana_text,
-    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
-    mangaupdates_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
-
-
---
 -- Name: due_discovery_source; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -1920,7 +2087,7 @@ COMMENT ON TABLE public.edition_run IS 'A run: the 巻 of one 表現形 in one e
 -- Name: COLUMN edition_run."既刊"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.edition_run."既刊" IS 'Volumes published, maintained by hand or by discovery';
+COMMENT ON COLUMN public.edition_run."既刊" IS 'Volumes published, maintained by hand (spec ingestion/discovery: discovery does not maintain it)';
 
 
 --
@@ -1957,6 +2124,40 @@ CREATE TABLE public.events (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: isbn_lookup_attempt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.isbn_lookup_attempt (
+    "体現形_id" integer NOT NULL,
+    attempted_at timestamp with time zone NOT NULL,
+    outcome text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT isbn_lookup_attempt_outcome_check CHECK ((outcome = ANY (ARRAY['set'::text, 'review'::text, 'no-match'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE isbn_lookup_attempt; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.isbn_lookup_attempt IS 'The last NDL ISBN lookup for a 体現形 with no ISBN. The scheduled lookup skips
+a 体現形 tried under 30 days ago unless that attempt failed; a manual load:isbn
+tries everything. RESTRICT: delete the attempt before its 体現形 (spec
+ingestion/discovery; design D5)
+FD: 体現形_id -> attempted_at, outcome';
+
+
+--
+-- Name: COLUMN isbn_lookup_attempt.outcome; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_lookup_attempt.outcome IS 'set: an ISBN was written; review: candidates for the owner; no-match: NDL had
+nothing; failed: the request failed, so the next run retries (spec
+ingestion/discovery)';
 
 
 --
@@ -2131,22 +2332,6 @@ COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is
 --
 
 COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
-
-
---
--- Name: 出版社; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."出版社" (
-    id integer NOT NULL,
-    native_name text NOT NULL,
-    english_name text NOT NULL,
-    country public.territory DEFAULT 'jp'::public.territory NOT NULL,
-    homepage_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
 
 
 --
@@ -4413,6 +4598,14 @@ ALTER TABLE ONLY public.digital_release_details
 
 
 --
+-- Name: discovery_harvest discovery_harvest_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discovery_harvest
+    ADD CONSTRAINT discovery_harvest_pkey PRIMARY KEY (set_spec);
+
+
+--
 -- Name: discovery_source discovery_source_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4449,6 +4642,14 @@ ALTER TABLE ONLY public.edition_run
 
 ALTER TABLE ONLY public.events
     ADD CONSTRAINT events_pkey PRIMARY KEY (event_name);
+
+
+--
+-- Name: isbn_lookup_attempt isbn_lookup_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.isbn_lookup_attempt
+    ADD CONSTRAINT isbn_lookup_attempt_pkey PRIMARY KEY ("体現形_id");
 
 
 --
@@ -5513,6 +5714,13 @@ CREATE TRIGGER set_digital_release_details_modified_at BEFORE UPDATE ON public.d
 
 
 --
+-- Name: discovery_harvest set_discovery_harvest_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discovery_harvest_modified_at BEFORE UPDATE ON public.discovery_harvest FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: discovery_source set_discovery_source_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5531,6 +5739,13 @@ CREATE TRIGGER set_edition_run_modified_at BEFORE UPDATE ON public.edition_run F
 --
 
 CREATE TRIGGER set_events_modified_at BEFORE UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: isbn_lookup_attempt set_isbn_lookup_attempt_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_isbn_lookup_attempt_modified_at BEFORE UPDATE ON public.isbn_lookup_attempt FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5985,6 +6200,14 @@ ALTER TABLE ONLY public.discovery_source
 
 ALTER TABLE ONLY public.edition_run
     ADD CONSTRAINT "edition_run_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: isbn_lookup_attempt isbn_lookup_attempt_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.isbn_lookup_attempt
+    ADD CONSTRAINT "isbn_lookup_attempt_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --
@@ -6508,6 +6731,21 @@ ALTER TABLE ONLY public."関連"
 
 
 --
+-- Name: discovery_source discovery_inserts_ndl_search; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY discovery_inserts_ndl_search ON public.discovery_source FOR INSERT TO discovery_worker WITH CHECK ((kind = 'ndl_search'::public.discovery_source_kind));
+
+
+--
+-- Name: POLICY discovery_inserts_ndl_search ON discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY discovery_inserts_ndl_search ON public.discovery_source IS 'The worker adds ndl_search sources only, never a publisher page (spec
+platform/deployment)';
+
+
+--
 -- Name: 個別資料 discovery_inserts_pending; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6519,6 +6757,72 @@ CREATE POLICY discovery_inserts_pending ON public."個別資料" FOR INSERT TO d
 --
 
 COMMENT ON POLICY discovery_inserts_pending ON public."個別資料" IS 'Discovery cannot want on the owner''s behalf: its copies enter as pending (ADR-003 §8)';
+
+
+--
+-- Name: discovery_source discovery_reads_sources; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY discovery_reads_sources ON public.discovery_source FOR SELECT TO discovery_worker USING (true);
+
+
+--
+-- Name: POLICY discovery_reads_sources ON discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY discovery_reads_sources ON public.discovery_source IS 'The worker reads every source (spec platform/deployment)';
+
+
+--
+-- Name: 個別資料 discovery_reads_status; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY discovery_reads_status ON public."個別資料" FOR SELECT TO discovery_worker USING (true);
+
+
+--
+-- Name: POLICY discovery_reads_status ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY discovery_reads_status ON public."個別資料" IS 'The worker sees every copy, through its column grant on 体現形_id and status
+only, to look up ISBNs for wanted and queued copies first (spec
+ingestion/discovery; design D5)';
+
+
+--
+-- Name: discovery_source; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.discovery_source ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: discovery_source discovery_updates_checked; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY discovery_updates_checked ON public.discovery_source FOR UPDATE TO discovery_worker USING (true) WITH CHECK (true);
+
+
+--
+-- Name: POLICY discovery_updates_checked ON discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY discovery_updates_checked ON public.discovery_source IS 'Lets the worker reach every row; its column grant limits it to last_checked_at
+(spec platform/deployment)';
+
+
+--
+-- Name: discovery_source owner_full_access; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_full_access ON public.discovery_source TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: POLICY owner_full_access ON discovery_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_full_access ON public.discovery_source IS 'The owner''s app (authenticated) keeps full access under row-level security
+(spec platform/deployment)';
 
 
 --

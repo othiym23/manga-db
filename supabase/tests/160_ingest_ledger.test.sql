@@ -74,7 +74,13 @@ SELECT throws_ok(
 
 SELECT ok(NOT has_schema_privilege('anon', 'ingest', 'USAGE'), 'anon has no USAGE on ingest');
 SELECT ok(NOT has_schema_privilege('authenticated', 'ingest', 'USAGE'), 'authenticated has no USAGE on ingest');
-SELECT ok(NOT has_schema_privilege('discovery_worker', 'ingest', 'USAGE'), 'discovery_worker has no USAGE on ingest');
+-- discovery_worker has USAGE since migration 20261213000100, for two
+-- functions (180 tests them); it still reads no ledger table.
+SELECT ok(
+    NOT has_table_privilege('discovery_worker', 'ingest.load_source', 'SELECT')
+    AND NOT has_table_privilege('discovery_worker', 'ingest.load_target', 'SELECT'),
+    'discovery_worker cannot read the ledger tables'
+);
 SELECT ok(NOT has_schema_privilege('service_role', 'ingest', 'USAGE'), 'service_role has no USAGE on ingest');
 
 SELECT * FROM finish(true);
