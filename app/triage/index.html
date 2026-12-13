@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>新刊候補</title>
+    <link rel="stylesheet" href="triage.css" />
+    <!-- Design D2: the UMD bundle defines window.supabase; config.js (not in
+         git) exports the anon key; triage.js is the page. -->
+    <script src="vendor/supabase.js"></script>
+    <script type="module" src="config.js"></script>
+    <script type="module" src="triage.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <span data-i18n="heading">新刊候補</span>
+        <span id="count"></span>
+      </h1>
+      <nav>
+        <button
+          type="button"
+          id="reload"
+          data-i18n-label="reload"
+          aria-label="再読み込み"
+          hidden
+        >
+          ⟳
+        </button>
+        <button type="button" id="lang">EN</button>
+        <button type="button" id="signout" data-i18n="signout" hidden>
+          サインアウト
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <p id="message" role="status">読み込み中…</p>
+      <p id="notice" role="status" hidden></p>
+
+      <form id="signin" hidden>
+        <h2 data-i18n="signin">サインイン</h2>
+        <label>
+          <span data-i18n="email">メールアドレス</span>
+          <input
+            name="email"
+            type="email"
+            autocomplete="username"
+            autocapitalize="off"
+            required
+          />
+        </label>
+        <label>
+          <span data-i18n="password">パスワード</span>
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="signin">サインイン</button>
+      </form>
+
+      <form id="otp" hidden>
+        <h2 data-i18n="code">確認コード</h2>
+        <label>
+          <span data-i18n="code">確認コード</span>
+          <input
+            name="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="verify">確認</button>
+      </form>
+
+      <section id="list" hidden></section>
+      <p id="empty" data-i18n="empty" hidden>候補はありません</p>
+    </main>
+
+    <footer id="credit">
+      Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from
+      出版情報登録センター (JPRO).
+    </footer>
+
+    <template id="card">
+      <article class="candidate">
+        <dl>
+          <div class="title">
+            <dt data-i18n="title">書名</dt>
+            <dd data-field="著作の優先タイトル"></dd>
+          </div>
+          <div>
+            <dt data-i18n="edition">版</dt>
+            <dd data-field="edition_type"></dd>
+          </div>
+          <div>
+            <dt data-i18n="volume">巻次</dt>
+            <dd data-field="巻次"></dd>
+          </div>
+          <div>
+            <dt data-i18n="release">発売日</dt>
+            <dd data-field="release_date"></dd>
+          </div>
+          <div>
+            <dt data-i18n="publisher">出版社</dt>
+            <dd data-field="出版社"></dd>
+          </div>
+          <div>
+            <dt data-i18n="isbn">ISBN</dt>
+            <dd data-field="isbn"></dd>
+          </div>
+        </dl>
+        <p class="error" role="alert"></p>
+        <div class="actions">
+          <button type="button" data-action="want" data-i18n="want">
+            欲しい
+          </button>
+          <button type="button" data-action="research" data-i18n="research">
+            調べる
+          </button>
+          <button type="button" data-action="dismiss" data-i18n="dismiss">
+            見送り
+          </button>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>
