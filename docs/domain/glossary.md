@@ -37,6 +37,16 @@ the change that adds them is merged.
 - **コミックマーケット準備会 (2014):**
   [コミックマーケットとは何か？](https://www.comiket.co.jp/info-a/WhatIsJpn201401.pdf)
   (2014-01).
+- **C108申込書セット:** コミックマーケット準備会,
+  [コミックマーケット108 サークル参加申込書セット](https://comiket.co.jp/info-c/C108/C108Appset.pdf)
+  (2026; retrieved 2026-12-13). Cited by section: the PDF's page numbers do not
+  survive text extraction.
+- **C106アピール:** コミックマーケット準備会,
+  [コミケットアピール106](https://www.comiket.co.jp/info-c/C106/C106Appeal.pdf)
+  (2025; retrieved 2026-12-13). Page numbers are the printed ones.
+- **NCR2018 第8章:** 第8章 団体,
+  [PDF](https://www.jla.or.jp/wp/wp-content/uploads/2025/04/ncr2018_08_201812.pdf)
+  (2018-12).
 - **手引き2025:** 日本図書コード管理センター,
   [ISBN・日本図書コード・書籍JANコード利用の手引き 2025年版](https://isbn.jpo.or.jp/doc/ISBN_jp2025.pdf).
 - **雑誌コード2025:**
@@ -264,6 +274,28 @@ in the documents checked.
 | 小冊子                   | ショウサッシ                   | booklet, chapbook                       | 手引き: 「単行出版物および小冊子（雑誌・新聞等の定期刊行物を除く）」.                                                                                                                                                                                                                                            | 手引き2025 1-1 (p. 11); 精選版 日本国語大辞典 小冊子                                                                                                                                                                     | standard | `edition_type` value                                                                                | unverified |
 | ワイド版                 | ワイドバン                     | wide edition                            | A larger-format reissue of a comic: 「1980年代末から1990年代初頭にかけて、A5判のワイド版が刊行されていた。」                                                                                                                                                                                                     | Wikipedia (ja) マーガレットコミックス (<https://ja.wikipedia.org/wiki/マーガレットコミックス>), retrieved 2026-12-06                                                                                                     | usage    | `edition_type` value                                                                                | unverified |
 | コピー本                 | コピーボン                     | photocopied dōjinshi                    | 「コピー本（コピーぼん）は、同人誌印刷所などに委託せず、個人が手作業で複写することで作られた同人誌。」                                                                                                                                                                                                           | Wikipedia (ja) コピー本 (<https://ja.wikipedia.org/wiki/コピー本>), retrieved 2026-12-06                                                                                                                                 | usage    | `edition_type` value                                                                                | unverified |
+
+## Doujinshi, events and adult designation (see `doujinshi.md`)
+
+Drafted 2026-12-13 for the `doujinshi` change (#66). No row is in the schema
+yet; the Schema column is filled when a migration uses the term. NCR2018 is the
+authority for an event's attributes (it treats a 会議、大会、集会等 as a 団体),
+コミックマーケット準備会's published documents for doujinshi trade usage, and
+JPRO for the adult designation (`doujinshi.md`, "Controlling authorities").
+
+| 用語       | 読み               | Gloss                                            | Definition                                                                                                                                                                                          | Source                                                                                                           | Kind     | Schema | Status     |
+| ---------- | ------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- | ------ | ---------- |
+| 即売会     | ソクバイカイ       | (dōjinshi) sale event                            | An event at which circles sell their own works: 「コミックマーケットはアマチュアの為の展示即売会です。」; the organiser's privacy notice: 「主催する即売会・イベント等」.                           | C108申込書セット, 参加のご案内 and 個人情報保護の指針                                                            | usage    |        | unverified |
+| 回次       | カイジ             | (event) number                                   | 「会議、大会、集会等の回次は、一連の会議、大会、集会等の番号付けである。」 COMIKET 109's 回次 is 109. NCR2018 records it as 「第109回」; the number alone can be stored.                            | NCR2018 第8章 §8.6, §8.6.1, §8.6.3                                                                               | standard |        | unverified |
+| 開催地     | カイサイチ         | venue, place held                                | 「会議、大会、集会等が開催された地名を記録する。」 An online event is recorded as 「オンライン」.                                                                                                   | NCR2018 第8章 §8.3.3.1                                                                                           | standard |        | unverified |
+| 開催年     | カイサイネン       | year held                                        | 「会議、大会、集会等の開催された西暦年をアラビア数字で記録する。」 A specific date is added when two events of the same name fall in one year.                                                      | NCR2018 第8章 §8.5.3.4                                                                                           | standard |        | unverified |
+| 頒布物     | ハンプブツ         | items distributed (at an event)                  | What a circle sells or gives away at the event, books and other media: 「成年向け頒布物の有無」, 「頒布物がダウンロードした状態やオンラインでしか確認できない場合」.                                | C106アピール p. 7                                                                                                | usage    |        | unverified |
+| 配置場所   | ハイチバショ       | (circle's) space, table location                 | Where a circle's table is at the event, given as a code: 「配置場所: め-01a」, with 参加日 「2日目(17日)」.                                                                                         | C106アピール p. 8                                                                                                | usage    |        | unverified |
+| 参加日     | サンカビ           | day of participation                             | The day of a multi-day event on which a circle has its table: 「① 受付番号、② 参加日、③ 配置場所、④ サークル名」.                                                                                   | C106アピール p. 8                                                                                                | usage    |        | unverified |
+| 成年向け   | セイネンムケ       | adults-only (as Comiket labels it)               | Comiket asks circles to mark adult works themselves: 「「青少年条例」が自主規制の対象とする図書類には、サークルの自主的な判断で成年向け表示を行って下さい。」, and to sell them to no one under 18. | C106アピール p. 17                                                                                               | usage    |        | unverified |
+| 成人指定   | セイジンシテイ     | adult designation (JPRO field)                   | JPRO's 【成人指定】 field (B0610): 00 指定なし, 01 成人指定（理由明記なし）, 02 成人向け, 03 成人向け（性）, 04 成人向け（暴力）, 05 成人向け（薬物）, 06 成人向け（言語）. Defaults to 指定なし.   | JPROマニュアル p. 35 (field), pp. 53–54 (codes)                                                                  | standard |        | unverified |
+| 表示図書類 | ヒョウジトショルイ | publications self-labelled unsuitable for minors | Tokyo ordinance: 「出版社等が、青少年が閲覧し、又は観覧することが適当でない旨の表示をした図書類」 (第9条の2). Stores display them apart (区分陳列).                                                 | 東京都青少年の健全な育成に関する条例 第9条の2, via [文京区](https://www.city.bunkyo.lg.jp/b022/p002365.html)     | standard |        | unverified |
+| 指定図書類 | シテイトショルイ   | publications designated harmful by Tokyo         | 「東京都が不健全な図書類として指定した図書類」 (第8条, 第9条): designated title by title on the 審議会's advice; they may not be sold to minors.                                                    | 東京都青少年の健全な育成に関する条例 第8条, 第9条, via [文京区](https://www.city.bunkyo.lg.jp/b022/p002365.html) | standard |        | unverified |
 
 ## Ordinary words in identifiers
 
