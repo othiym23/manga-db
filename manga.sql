@@ -901,6 +901,35 @@ COMMENT ON FUNCTION public.require_second_factor() IS 'PostgREST pre-request: re
 
 
 --
+-- Name: restrict_worker_isbn_to_fill(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.restrict_worker_isbn_to_fill() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF current_user = 'discovery_worker'
+        AND OLD.isbn IS NOT NULL
+        AND isbn_normalize(NEW.isbn) IS DISTINCT FROM OLD.isbn THEN
+        RAISE EXCEPTION 'discovery_worker may only fill a missing ISBN: 体現形 % already has one', OLD.id
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION restrict_worker_isbn_to_fill(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.restrict_worker_isbn_to_fill() IS 'Rejects (42501) a change or clearing of a set ISBN by discovery_worker; other
+roles are unaffected. Compares normalized values (spec platform/deployment;
+design D5, owner 2026-12-13)';
+
+
+--
 -- Name: 個人; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5690,6 +5719,13 @@ CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER UPDATE OF "著作_id" 
 --
 
 CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER DELETE OR UPDATE ON public."関連" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 体現形 restrict_worker_isbn_to_fill; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER restrict_worker_isbn_to_fill BEFORE UPDATE OF isbn ON public."体現形" FOR EACH ROW EXECUTE FUNCTION public.restrict_worker_isbn_to_fill();
 
 
 --

@@ -784,4 +784,5 @@ def test_worker_password_not_in_compose(): # only a ${...} reference
 | deployment: The worker cannot want on the owner's behalf               | `180_discovery_workers.test.sql` (insert `want` throws 42501)                                                              |
 | deployment: The worker cannot add a publisher page source              | `180_discovery_workers.test.sql` (`publisher_series_page` throws)                                                          |
 | deployment: The worker cannot edit other columns                       | `180_discovery_workers.test.sql` (update 版表示 throws)                                                                    |
+| deployment: The worker cannot change or clear an ISBN                  | `180_discovery_workers.test.sql` (change and clear throw 42501; same value lives)                                          |
 | deployment: The worker can fill an ISBN                                | `180_discovery_workers.test.sql` (update isbn lives)                                                                       |

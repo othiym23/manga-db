@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(41);
+SELECT plan(46);
 
 -- Discovery workers (migration 20261213000100; change discovery-workers,
 -- design D5 and D12; spec platform/deployment, Scheduled worker runs on
@@ -161,6 +161,43 @@ SELECT is(
     (SELECT isbn FROM 体現形 WHERE id = 18041),
     '9784253021432',
     'The ISBN update reached the row'
+);
+
+-- The guard (migration 20261213000200; design D5): the worker fills an ISBN,
+-- and never changes or clears one that is set. 18041 now has one.
+SELECT throws_ok(
+    $$SELECT pg_temp.as_role('discovery_worker',
+        'UPDATE 体現形 SET isbn = ''9784253021425'' WHERE id = 18041')$$,
+    '42501',
+    NULL,
+    'The worker cannot change an ISBN that is set'
+);
+
+SELECT throws_ok(
+    $$SELECT pg_temp.as_role('discovery_worker',
+        'UPDATE 体現形 SET isbn = NULL WHERE id = 18041')$$,
+    '42501',
+    NULL,
+    'The worker cannot clear an ISBN'
+);
+
+SELECT lives_ok(
+    $$SELECT pg_temp.as_role('discovery_worker',
+        'UPDATE 体現形 SET isbn = ''9784253021432'' WHERE id = 18041')$$,
+    'The worker can set the same ISBN again'
+);
+
+-- The ISBN-10 form of the same book normalizes to the stored value, so the
+-- guard must compare after normalization.
+SELECT lives_ok(
+    $$SELECT pg_temp.as_role('discovery_worker',
+        'UPDATE 体現形 SET isbn = ''4253021433'' WHERE id = 18041')$$,
+    'The worker can set the ISBN-10 form of the same ISBN'
+);
+
+SELECT lives_ok(
+    $$UPDATE 体現形 SET isbn = '9784065000014' WHERE id = 18041$$,
+    'The owner (postgres) can still change an ISBN'
 );
 
 SELECT lives_ok(

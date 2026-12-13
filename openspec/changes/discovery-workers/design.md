@@ -250,6 +250,11 @@ back and the record goes to review with the error.
   read-only, with the same grants. It returns the Airtable table and record ID,
   or NULL.
 
+A BEFORE UPDATE trigger on 体現形 (`restrict_worker_isbn_to_fill`,
+migration 20261213000200) rejects with 42501 any change or clearing of a set
+ISBN by `discovery_worker`, so the database enforces fill-only (owner decision
+2026-12-13); other roles are unaffected.
+
 `discovery_worker` also gets SELECT on `個別資料 (体現形_id, status)` and an RLS
 SELECT policy for itself, because `_SELECT` orders by `want`/`queued`.
 
