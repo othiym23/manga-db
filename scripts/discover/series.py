@@ -1,0 +1,188 @@
+"""Followed series, their edition runs, and classifying a record against them.
+
+Design D2 (openspec/changes/discovery-workers): a followed series is a
+Japanese 表現形 whose 著作 is neither 完結 nor 打ち切り; a run is its 巻 of one
+edition_type. classify is pure; load_runs and load_known_isbns read the
+database.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import psycopg
+
+import isbn as isbn_mod
+import ndl
+from ndl import Candidate
+
+# Edition marker in a title -> edition_type. The enum has no 新版; the nearest
+# value is 新装版.
+MARKER_EDITION = {
+    "新装版": "新装版",
+    "文庫版": "文庫版",
+    "完全版": "完全版",
+    "愛蔵版": "愛蔵版",
+    "新版": "新装版",
+}
+
+
+@dataclass(frozen=True)
+class Run:
+    expression_id: int
+    edition_type: str
+    work_title: str
+    volumes: frozenset[str]  # normalized 巻次 already held
+    latest_manifestation_id: int
+    publisher_id: int
+    publisher_name: str
+    adult: bool
+    series_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    kind: Literal[
+        "unmatched",
+        "no-isbn",
+        "seen",
+        "known-isbn",
+        "known-awaiting-isbn",
+        "review",
+        "create",
+    ]
+    run: Run | None
+    volume: str | None
+    isbn: str | None
+    detail: str
+
+
+_LATEST = """
+SELECT DISTINCT ON (e.id, k.edition_type)
+    e.id, k.edition_type, w.title, t.id, t."出版社_id", p.native_name,
+    t."成年コミック",
+    ARRAY(
+        SELECT s."シリーズ_id" FROM "体現形_シリーズ" AS s
+        WHERE s."体現形_id" = t.id ORDER BY s."シリーズ_id"
+    )
+FROM "体現形" AS t
+INNER JOIN "巻" AS k ON k.id = t."巻_id"
+INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
+INNER JOIN "著作" AS w ON w.id = e."著作_id"
+INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
+WHERE e.language = 'ja' AND w."連載状況" NOT IN ('完結', '打ち切り')
+ORDER BY e.id, k.edition_type,
+    t.release_date DESC NULLS LAST, k."巻次" DESC, t.id DESC
+"""
+
+_VOLUMES = 'SELECT "表現形_id", edition_type, "巻次" FROM "巻"'
+
+
+def load_runs(conn: psycopg.Connection) -> list[Run]:
+    """One Run per edition run of each followed series that has a 体現形."""
+    held: dict[tuple[int, str], set[str]] = {}
+    for expr, edition, number in conn.execute(_VOLUMES):
+        held.setdefault((expr, edition), set()).add(ndl._norm_volume(number))
+    return [
+        Run(
+            expr,
+            edition,
+            title,
+            frozenset(held.get((expr, edition), ())),
+            tid,
+            pid,
+            pname,
+            adult,
+            tuple(sids),
+        )
+        for expr, edition, title, tid, pid, pname, adult, sids in conn.execute(
+            _LATEST
+        ).fetchall()
+    ]
+
+
+def load_known_isbns(conn: psycopg.Connection) -> tuple[set[str], set[str]]:
+    """(ISBNs on 体現形, ISBNs seen through ndl_search)."""
+    manifested = {
+        r[0] for r in conn.execute('SELECT isbn FROM "体現形" WHERE isbn IS NOT NULL')
+    }
+    seen = {
+        r[0]
+        for r in conn.execute(
+            "SELECT identifier FROM seen_identifier WHERE source_kind = 'ndl_search'"
+        )
+    }
+    return manifested, seen
+
+
+def _out(kind, run=None, volume=None, isbn=None, detail="") -> Outcome:
+    return Outcome(kind, run, volume, isbn, detail)
+
+
+def classify(
+    record: Candidate,
+    runs: Sequence[Run],
+    isbns_on_manifestations: set[str],
+    seen: set[str],
+) -> Outcome:
+    """Decide what to do with one record (design D2's order)."""
+    matched = [
+        (run, tm)
+        for run in runs
+        if (tm := ndl.match_title(record, run.work_title)).kind != "other"
+        if ndl._publisher_matches(record.publisher, run.publisher_name)
+    ]
+    if not matched:
+        return _out(
+            "unmatched", detail="no followed series matches title and publisher"
+        )
+    isbns = sorted(n for i in record.isbns if (n := isbn_mod.normalize(i)))
+    if not isbns:
+        return _out("no-isbn", detail="the record carries no valid ISBN")
+    if any(n in isbns_on_manifestations for n in isbns):
+        return _out("known-isbn", isbn=isbns[0], detail="ISBN is on a 体現形")
+    if any(n in seen for n in isbns):
+        return _out("seen", isbn=isbns[0], detail="ISBN already seen")
+    marker = matched[0][1].edition_marker
+    if marker is not None:
+        wanted = MARKER_EDITION[marker]
+        chosen = [m for m in matched if m[0].edition_type == wanted]
+        if len(chosen) != 1:
+            why = (
+                f"the series has no {wanted} run"
+                if not chosen
+                else f"{len(chosen)} {wanted} runs match"
+            )
+            return _out(
+                "review",
+                volume=matched[0][1].volume,
+                isbn=isbns[0],
+                detail=f"marker {marker}, but {why}",
+            )
+    elif len(matched) != 1:
+        return _out(
+            "review",
+            volume=matched[0][1].volume,
+            isbn=isbns[0],
+            detail=f"{len(matched)} runs match and the title names no edition",
+        )
+    else:
+        chosen = matched
+    run, tm = chosen[0]
+    if tm.kind == "unreadable":
+        return _out(
+            "review", run, isbn=isbns[0], detail="the title gives no readable volume"
+        )
+    if tm.volume in run.volumes:
+        return _out(
+            "known-awaiting-isbn",
+            run,
+            tm.volume,
+            isbns[0],
+            f"volume {tm.volume} is already in the run",
+        )
+    if not ndl._is_plain(record):
+        return _out(
+            "review", run, tm.volume, isbns[0], f"edition {record.edition}, not 通常版"
+        )
+    return _out("create", run, tm.volume, isbns[0])

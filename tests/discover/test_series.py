@@ -1,0 +1,289 @@
+"""Matching records to followed series' runs (design D2, spec ingestion/discovery).
+
+classify is pure and tested with hand-built Runs; load_runs and
+load_known_isbns run against the migrated database (Docker)."""
+
+from datetime import date
+
+import psycopg
+import pytest
+
+import series
+from oai import Record
+from series import Run
+
+I1 = "9784088820798"
+I2 = "9784088854083"
+I3 = "9784088835037"
+
+
+def run(edition_type="単行本", volumes=("1", "2", "3", "4", "5", "6", "7"), **kw):
+    fields = dict(
+        expression_id=1,
+        edition_type=edition_type,
+        work_title="冷たくて 柔らか",
+        volumes=frozenset(volumes),
+        latest_manifestation_id=10,
+        publisher_id=1,
+        publisher_name="講談社",
+        adult=False,
+        series_ids=(5,),
+    )
+    return Run(**{**fields, **kw})
+
+
+def record(title="冷たくて 柔らか 8", isbns=(I1,), publisher="講談社", **kw):
+    fields = dict(
+        title=title,
+        volume=None,
+        publisher=publisher,
+        isbns=frozenset(isbns),
+        edition=None,
+    )
+    return Record(**{**fields, **kw})
+
+
+def classify(rec, runs=None, known=(), seen=()):
+    return series.classify(
+        rec, [run()] if runs is None else runs, set(known), set(seen)
+    )
+
+
+def test_create_new_volume():
+    out = classify(record())
+    assert (out.kind, out.volume, out.isbn) == ("create", "8", I1)
+    assert out.run == run()
+
+
+def test_fullwidth_title_matches():
+    out = classify(record("冷たくて　柔らか　８"))
+    assert (out.kind, out.volume) == ("create", "8")
+
+
+def test_other_publisher_unmatched():
+    assert classify(record(publisher="集英社")).kind == "unmatched"
+
+
+def test_other_work_unmatched():
+    assert classify(record("冷たくて 柔らか 外伝")).kind == "unmatched"
+
+
+def test_isbn_on_manifestation_is_known():
+    assert classify(record(), known={I1}).kind == "known-isbn"
+
+
+def test_seen_isbn_is_seen():
+    assert classify(record(), seen={I1}).kind == "seen"
+
+
+def test_existing_volume_awaiting_isbn():
+    out = classify(record("冷たくて 柔らか 05"))
+    assert (out.kind, out.volume) == ("known-awaiting-isbn", "5")
+
+
+def test_special_edition_review():
+    out = classify(record(edition="特装版"))
+    assert out.kind == "review"
+    assert "特装版" in out.detail
+
+
+def test_unreadable_volume_review():
+    out = classify(record("冷たくて 柔らか 上"))
+    assert out.kind == "review"
+    assert out.detail
+
+
+def test_several_runs_without_marker_review():
+    runs = [run(), run("新装版")]
+    assert classify(record(), runs).kind == "review"
+
+
+def test_marker_selects_run():
+    shinso = run("新装版", volumes=("1",))
+    out = classify(record("新装版 冷たくて 柔らか 2"), [run(), shinso])
+    assert (out.kind, out.run) == ("create", shinso)
+
+
+def test_marker_for_missing_run_review():
+    assert classify(record("文庫版 冷たくて 柔らか 2")).kind == "review"
+
+
+def test_new_shinpan_marker_maps_to_shinsou():
+    shinso = run("新装版", volumes=("1",))
+    out = classify(record("冷たくて 柔らか 2 新版"), [shinso])
+    assert (out.kind, out.run) == ("create", shinso)
+
+
+def test_record_without_isbn_is_counted_not_created():
+    assert classify(record(isbns=())).kind == "no-isbn"
+
+
+def test_unmatched_comes_before_no_isbn():
+    assert classify(record(isbns=(), publisher="集英社")).kind == "unmatched"
+
+
+# --- database ---------------------------------------------------------------
+
+
+def exe(conn, sql, *args):
+    return conn.execute(sql, args).fetchone()
+
+
+def pub(conn, name="講談社"):
+    return exe(
+        conn,
+        'INSERT INTO "出版社" (native_name, english_name) VALUES (%s, %s) RETURNING id',
+        name,
+        name + "-en",
+    )[0]
+
+
+def expression(conn, title, status="連載中", language="ja"):
+    w = exe(
+        conn,
+        'INSERT INTO "著作" (title, "連載状況", "典拠形アクセス・ポイント") '
+        "VALUES (%s, %s, %s) RETURNING id",
+        title,
+        status,
+        title,
+    )[0]
+    return exe(
+        conn,
+        'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+        "VALUES (%s, %s, %s) RETURNING id",
+        w,
+        language,
+        title + language,
+    )[0]
+
+
+def run_row(conn, expr, edition):
+    conn.execute(
+        'INSERT INTO edition_run ("表現形_id", edition_type) VALUES (%s, %s) '
+        "ON CONFLICT DO NOTHING",
+        (expr, edition),
+    )
+
+
+def volume(conn, expr, vol, publisher, released=None, edition="単行本", isbn=None):
+    run_row(conn, expr, edition)
+    k = exe(
+        conn,
+        'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+        "VALUES (%s, %s, %s) RETURNING id",
+        expr,
+        edition,
+        vol,
+    )[0]
+    return exe(
+        conn,
+        'INSERT INTO "体現形" ("巻_id", "キャリア種別", isbn, "出版社_id", '
+        'release_date, "版表示") VALUES (%s, %s, %s, %s, %s, %s) RETURNING id',
+        k,
+        "冊子",
+        isbn,
+        publisher,
+        released,
+        "通常版",
+    )[0]
+
+
+@pytest.fixture
+def conn(migrated_db):
+    with psycopg.connect(migrated_db) as c:
+        yield c
+
+
+def test_load_runs_latest_by_release_date(conn):
+    p, q = pub(conn), pub(conn, "小学館")
+    e = expression(conn, "冷たくて 柔らか")
+    volume(conn, e, "10", p, date(2026, 1, 1))
+    newest = volume(conn, e, "2", q, date(2026, 6, 1))  # later date beats volume
+    volume(conn, e, "9", p, None)  # null date sorts last
+    (found,) = series.load_runs(conn)
+    assert found.latest_manifestation_id == newest
+    assert (found.publisher_id, found.publisher_name) == (q, "小学館")
+    assert found.volumes == {"10", "2", "9"}
+    assert (found.expression_id, found.edition_type) == (e, "単行本")
+    assert found.work_title == "冷たくて 柔らか"
+    assert found.adult is False
+
+
+def test_load_runs_same_date_breaks_on_natural_sort(conn):
+    p = pub(conn)
+    e = expression(conn, "X")
+    d = date(2026, 1, 1)
+    top = volume(conn, e, "25.10", p, d)
+    volume(conn, e, "25.2", p, d)
+    (found,) = series.load_runs(conn)
+    assert found.latest_manifestation_id == top  # 25.10 sorts after 25.2
+
+
+def test_load_runs_normalizes_volumes_and_groups_editions(conn):
+    p = pub(conn)
+    e = expression(conn, "X")
+    volume(conn, e, "08", p, date(2026, 1, 1))
+    volume(conn, e, "1", p, date(2026, 1, 1), edition="新装版")
+    runs = {r.edition_type: r for r in series.load_runs(conn)}
+    assert runs["単行本"].volumes == {"8"}
+    assert set(runs) == {"単行本", "新装版"}
+
+
+def test_load_runs_excludes_completed(conn):
+    p = pub(conn)
+    for status in ("完結", "打ち切り"):
+        volume(conn, expression(conn, status, status), "1", p)
+    live = expression(conn, "休載中", "休載")
+    volume(conn, live, "1", p)
+    # a non-Japanese edition of a followed work is not a run either
+    volume(conn, expression(conn, "Eng", language="en"), "1", p)
+    assert [r.expression_id for r in series.load_runs(conn)] == [live]
+
+
+def test_series_without_manifestation_has_no_run(conn):
+    e = expression(conn, "X")
+    run_row(conn, e, "単行本")
+    exe(
+        conn,
+        'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+        "VALUES (%s, '単行本', '1') RETURNING id",
+        e,
+    )
+    assert series.load_runs(conn) == []
+
+
+def test_load_runs_series_and_adult(conn):
+    p = pub(conn)
+    e = expression(conn, "X")
+    t = volume(conn, e, "1", p)
+    conn.execute('UPDATE "体現形" SET "成年コミック" = true WHERE id = %s', (t,))
+    s = [
+        exe(
+            conn,
+            'INSERT INTO "シリーズ" ("出版社_id", name) VALUES (%s, %s) RETURNING id',
+            p,
+            n,
+        )[0]
+        for n in ("a",)
+    ]
+    for sid in s:
+        conn.execute(
+            'INSERT INTO "体現形_シリーズ" ("体現形_id", "シリーズ_id") '
+            "VALUES (%s, %s)",
+            (t, sid),
+        )
+    (found,) = series.load_runs(conn)
+    assert found.adult is True
+    assert found.series_ids == tuple(s)
+
+
+def test_load_known_isbns(conn):
+    p = pub(conn)
+    volume(conn, expression(conn, "X"), "1", p, isbn=I1)
+    volume(conn, expression(conn, "Y"), "1", p)
+    conn.execute(
+        "INSERT INTO seen_identifier (source_kind, identifier) VALUES "
+        "('ndl_search', %s), ('openbd', %s)",
+        (I2, I3),
+    )
+    assert series.load_known_isbns(conn) == ({I1}, {I2})

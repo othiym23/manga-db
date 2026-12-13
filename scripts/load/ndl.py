@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 import requests
@@ -117,6 +117,53 @@ def volume_of(c: Candidate, work_title: str) -> str | None:
     if c.volume is not None and _norm(c.volume):
         return _norm_volume(c.volume)
     return _norm_volume(rest) if rest else None
+
+
+EDITION_MARKERS = ("新装版", "文庫版", "完全版", "愛蔵版", "新版")
+_VOLUME_FORM = re.compile(r"[(\[]?(\d+)[)\]]?巻?")
+_PARTS = ("上", "中", "下", "前編", "後編", "完結編")
+
+
+@dataclass(frozen=True)
+class TitleMatch:
+    """How a record's title relates to a 著作 title (design D2).
+
+    volume: the 著作 title plus a number (volume set); unreadable: the 著作
+    title alone or with 上/下-style parts, or a non-numeric dcndl:volume;
+    other: a different work."""
+
+    kind: Literal["volume", "unreadable", "other"]
+    volume: str | None
+    edition_marker: str | None
+
+
+def _strip_marker(title: str) -> tuple[str, str | None]:
+    for marker in EDITION_MARKERS:
+        if title.startswith(marker):
+            return title[len(marker) :], marker
+        if title.endswith(marker):
+            return title[: -len(marker)], marker
+    return title, None
+
+
+def match_title(c: Candidate, work_title: str) -> TitleMatch:
+    title, marker = _strip_marker(_norm(c.title))
+    work = _norm(work_title)
+    if not work or not title.startswith(work):
+        return TitleMatch("other", None, marker)
+    rest = title[len(work) :]
+    field = _norm(c.volume) if c.volume is not None else ""
+    if rest and not _VOLUME_FORM.fullmatch(rest) and rest not in _PARTS:
+        return TitleMatch("other", None, marker)
+    if field:
+        number = _VOLUME_FORM.fullmatch(field)
+        if number:
+            return TitleMatch("volume", _norm_volume(number[1]), marker)
+        return TitleMatch("unreadable", None, marker)
+    number = _VOLUME_FORM.fullmatch(rest)
+    if number:
+        return TitleMatch("volume", _norm_volume(number[1]), marker)
+    return TitleMatch("unreadable", None, marker)
 
 
 def _publisher_matches(candidate: str, publisher: str) -> bool:

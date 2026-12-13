@@ -716,3 +716,59 @@ def test_decide_requires_the_edition():
 
     edition = inspect.signature(ndl.decide).parameters["edition"]
     assert edition.default is inspect.Parameter.empty
+
+
+def _match(title, work, volume=None):
+    return ndl.match_title(cand(title, volume), work)
+
+
+def test_match_title_number():
+    m = _match("冷たくて 柔らか 8", "冷たくて 柔らか")
+    assert (m.kind, m.volume, m.edition_marker) == ("volume", "8", None)
+
+
+def test_match_title_bracketed_kodansha():
+    assert _match("生徒会にも穴はある！(014)", "生徒会にも穴はある！").volume == "14"
+
+
+def test_match_title_number_with_kan():
+    m = _match("X 3巻", "X")
+    assert (m.kind, m.volume) == ("volume", "3")
+
+
+def test_match_title_fullwidth():
+    m = _match("キャシャーンＲ　3", "キャシャーンR")
+    assert (m.kind, m.volume) == ("volume", "3")
+
+
+def test_match_title_alone_is_unreadable():
+    assert _match("X", "X").kind == "unreadable"
+
+
+@pytest.mark.parametrize("suffix", ["上", "中", "下", "前編", "後編", "完結編"])
+def test_match_title_jo_ge_unreadable(suffix):
+    assert _match(f"X {suffix}", "X").kind == "unreadable"
+
+
+def test_match_title_other_words_is_other():
+    m = _match("ダンダダン ダイズカン", "ダンダダン")
+    assert (m.kind, m.volume) == ("other", None)
+    assert _match("Y 3", "X").kind == "other"
+
+
+def test_match_title_marker_reported():
+    m = _match("新装版 名探偵マーニー 7", "名探偵マーニー")
+    assert (m.kind, m.volume, m.edition_marker) == ("volume", "7", "新装版")
+    assert (
+        _match("名探偵マーニー 7 文庫版", "名探偵マーニー").edition_marker == "文庫版"
+    )
+
+
+def test_match_title_volume_field_wins():
+    m = _match("X", "X", "8")
+    assert (m.kind, m.volume) == ("volume", "8")
+    assert _match("X 3", "X", "[08]").volume == "8"
+
+
+def test_match_title_nonnumeric_volume_field_unreadable():
+    assert _match("X", "X", "32巻1号").kind == "unreadable"
