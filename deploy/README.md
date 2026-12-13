@@ -350,12 +350,12 @@ The `worker` service runs `scripts/discover schedule` daily (design:
 MiB at most; memory is tight on euterpe, so check step 9's table after the first
 run.
 
-1. **Mac:** make the password once, in the 1Password app: add a field
-   `DISCOVERY_WORKER_PASSWORD` to the item `manga-megami` and fill it with the
-   generator set to letters and digits only (it sits in a URL, so no symbols).
-   Never type it into a command line. If the role has a password already from
-   step 5, run step 5's `\password discovery_worker` again with the new value:
-   the `.env` and the role must match.
+1. **Mac:** make the password once: a URL-safe hex string (it sits in a URL),
+   e.g. from `openssl rand -hex 32 | pbcopy`, pasted into a field
+   `DISCOVERY_WORKER_PASSWORD` of the 1Password item `manga-megami`. Never type
+   it into a command line. If the role has a password already from step 5, run
+   step 5's `\password discovery_worker` again with the new value: the `.env`
+   and the role must match.
 2. **OWNER:** put it in euterpe's `.env` yourself (nobody else reads that file).
    Pipe it through a temporary file, so it is never an argument; adjust the
    vault name to the item's:
@@ -363,11 +363,12 @@ run.
    ```sh
    op read "op://Personal/manga-megami/DISCOVERY_WORKER_PASSWORD" \
      | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
-   ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"DISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
+   ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"\nDISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
    ```
 
-   Then check that `.env` is still `root:root`, mode 600 (`sudo ls -l .env`; the
-   file's contents stay unread).
+   The leading newline keeps a `.env` without a final newline intact (an extra
+   blank line is harmless). Then check that `.env` is still `root:root`, mode
+   600 (`sudo ls -l .env`; the file's contents stay unread).
 
 3. **Mac:** with the tunnel up, apply any new migration and set the role's
    password to the same value (step 5; `deploy:migrate` for the schema).
