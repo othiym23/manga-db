@@ -154,9 +154,8 @@ def bare_volume(s: str) -> str:
 
 
 def _after_work(title: str, work: str) -> str | None:
-    """The text of title after the 著作 title, taken before spaces are
-    removed so that a sequel's number ("ガールズ2 3") is not glued to the
-    volume; None when title does not start with the 著作 title (spaces inside
+    """The text of title after the 著作 title, with its spaces kept so that a
+    sequel's number ("ガールズ2 3") stays apart from the volume; None when title does not start with the 著作 title (spaces inside
     it are ignored)."""
     pos = 0
     for ch in work:
@@ -168,25 +167,15 @@ def _after_work(title: str, work: str) -> str | None:
     return title[pos:]
 
 
-def _separated(rest: str) -> bool:
-    """Whether rest starts with a separator: white space, an opening bracket,
-    第, or punctuation (・ : and the like)."""
-    first = rest[0]
-    return (
-        first.isspace() or first in "([〈第" or unicodedata.category(first)[0] in "PS"
-    )
-
-
 def match_title(c: Candidate, work_title: str) -> TitleMatch:
     title, marker = _strip_marker(unicodedata.normalize("NFKC", c.title).strip())
     work = _norm(work_title)
     remainder = _after_work(title, work) if work else None
     if remainder is None:
         return TitleMatch("other", None, marker)
-    rest = _norm(remainder)
-    if rest and not _separated(remainder):
-        return TitleMatch("other", None, marker)
-    rest = rest.lstrip("・:-")
+    # Exactly one volume token may follow, glued or after white space; a
+    # second number ("ガールズ2 3") means another work.
+    rest = remainder.strip()
     if rest and not _VOLUME_FORM.fullmatch(rest) and rest not in _PARTS:
         return TitleMatch("other", None, marker)
     field = _norm(c.volume) if c.volume is not None else ""

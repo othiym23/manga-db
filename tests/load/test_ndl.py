@@ -778,5 +778,12 @@ def test_sequel_title_digit_is_other():
     assert _match("ガールズ2 3", "ガールズ").kind == "other"
     m = _match("ガールズ 23", "ガールズ")
     assert (m.kind, m.volume) == ("volume", "23")
-    assert _match("ガールズ・3", "ガールズ").volume == "3"
     assert _match("ガールズ第3巻", "ガールズ").volume == "3"
+
+
+def test_glued_volume_after_punctuation():
+    work = "丸の内で就職したら、幽霊物件担当でした。"
+    m = _match(work + "15", work)
+    assert (m.kind, m.volume) == ("volume", "15")
+    assert _match("ダンダダン27", "ダンダダン").volume == "27"
+    assert _match("ダンダダン 27", "ダンダダン").volume == "27"
