@@ -12,23 +12,38 @@ volumes' ISBNs filled from NDL. Background is in
 ### Requirement: JPRO's new records are harvested daily
 
 Each run SHALL harvest NDL Search's JPRO paper-book records added or changed
-since the end of the last completed harvest, and SHALL match each record against
-the followed series: Japanese 表現形 whose 著作 is neither 完結 nor 打ち切り.
-The harvest's progress SHALL be kept so that the next run resumes where it
-ended, and a harvest cut short SHALL resume from the start of the window it did
-not finish.
+since its start point, and SHALL match each record against the followed series:
+Japanese 表現形 whose 著作 is neither 完結 nor 打ち切り. The start point SHALL
+be the end of the last completed harvest, measured by NDL's reply time rather
+than the worker's clock, minus one day of overlap. A harvest cut short SHALL
+leave its progress unchanged, so the next run repeats the window it did not
+finish. A window holding far more records than a normal day SHALL be split into
+smaller windows, and one that cannot be split SHALL be skipped and reported
+rather than retried forever.
 
-#### Scenario: The next run resumes the window
+#### Scenario: The next run starts a day before the last one ended
 
-- **WHEN** a run completes a harvest through 2026-12-14T18:30Z and the next run
-  starts
-- **THEN** the next run asks only for records from 2026-12-14T18:30Z on
+- **WHEN** a run completes a harvest whose last window NDL answered at
+  2026-12-14T18:30Z, and the next run starts
+- **THEN** the next run asks only for records from 2026-12-13T18:30Z on
 
 #### Scenario: An interrupted harvest is retried
 
 - **WHEN** a harvest's second page fails after every retry
 - **THEN** the harvest's recorded progress is unchanged, and the next run asks
   for the same window again
+
+#### Scenario: An oversized window is split
+
+- **WHEN** a 24-hour window reports 300,000 records
+- **THEN** the run does not page through it, and asks for smaller windows
+  covering the same period instead
+
+#### Scenario: A window that cannot be split is skipped
+
+- **WHEN** a one-minute window still reports more records than the limit
+- **THEN** the run moves its progress past that window, and the report lists it
+  as skipped
 
 ### Requirement: Followed series have a monthly NDL search
 
@@ -172,10 +187,10 @@ looked up again for 30 days.
 
 ### Requirement: Each run writes a report
 
-Each run SHALL write a report listing the harvest window covered, the sources
-checked and failed, the volumes created, the known volumes awaiting an ISBN, the
-records listed for review, and the ISBNs set. The report SHALL be written
-whether or not the run succeeded.
+Each run SHALL write a report listing the harvest windows covered and skipped,
+the sources checked and failed, the volumes created, the known volumes awaiting
+an ISBN, the records listed for review, and the ISBNs set. The report SHALL be
+written whether or not the run succeeded.
 
 #### Scenario: A run with a failure still reports
 

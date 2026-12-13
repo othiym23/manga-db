@@ -100,28 +100,49 @@ owner's discovery tasks over from Airtable waits for a UI that shows the results
 ### D1. The harvest
 
 - `GET /api/oaipmh?verb=ListRecords&metadataPrefix=dcndl&set=jpro-book` with
-  `from` and `until`, following `resumptionToken` until it is empty. A window is
-  complete when its last page has been read.
+  `from` (and `until` on every window but the last), following `resumptionToken`
+  until it is empty. A window is complete when its last page has been read. The
+  list is fixed when the first page is served, so records NDL stamps while the
+  pages are read belong to the next harvest.
+- **NDL's clock, not ours.** Progress is measured in NDL's time: the
+  `responseDate` of a window's first page. euterpe's clock never sets `from` or
+  `until`, so clock skew can't open a gap (OAI-PMH's guidance for harvesters).
 - **Windows of at most 24 hours, up to the present.** NDL's header datestamps
   carry seconds (`2026-12-11T15:50:51Z`), and its nightly batch lands around
-  00:50 JST, before the 03:30 JST run. So the run harvests up to the moment it
-  starts rather than to the end of yesterday, and a volume appears within hours
-  of NDL publishing it. The live check reads `Identify` once to confirm second
-  granularity. If NDL supports only days, windows become whole UTC days
-  including today, and the last day is harvested again on the next run, which is
-  harmless because seen ISBNs add nothing.
+  00:50 JST, before the 03:30 JST run. A run walks forward from its start point
+  in 24-hour windows, each with an explicit `until`, and the last window has no
+  `until`, so it reaches NDL's present. The live check reads `Identify` once to
+  confirm second granularity. If NDL supports only days, windows become whole
+  UTC days including today.
+- **One day of overlap.** A run starts at `harvested_through` minus 24 hours. If
+  NDL stamps a batch when it starts but the records only become visible when it
+  commits, a harvest in between misses them, and they must still fall inside the
+  next window. Overlap is harmless because a re-seen ISBN creates nothing; it
+  costs about 6 requests a run. The report counts records already seen in the
+  overlap, and the overlap can be shortened once reports show how late records
+  arrive.
 - New table **`discovery_harvest`** (`set_spec text PRIMARY KEY`,
   `harvested_through timestamptz NOT NULL`, `created_at`, `modified_at`).
   Windows run oldest first. After each complete window, `harvested_through`
-  becomes that window's `until`. A window cut short (budget, give-up) leaves it
-  unchanged, so the next run repeats that window from its start. Resumption
-  tokens are never stored.
-- **First run:** with no row, harvesting starts 7 days back (7 windows, about 42
-  requests, spread over the first runs by the budget). Volumes registered
-  earlier come from the monthly search.
+  becomes that window's `until`, or for the last window its first page's
+  `responseDate`. A window cut short (budget, give-up) leaves it unchanged, so
+  the next run repeats that window from its start. Resumption tokens are never
+  stored.
+- **Oversized windows.** A typical day holds about 1,140 records (6 pages). If a
+  window's first page reports `completeListSize` over 10,000 (for example after
+  a mass re-stamp like NDL's full data replacement of 2026-09-27), the run does
+  not page through it. It halves the window and tries again, down to windows of
+  one minute. A one-minute window still over the limit is skipped:
+  `harvested_through` moves past it, and the report records it as a
+  `harvest-skipped` window for the owner, with the monthly search covering what
+  it held. Without this guard a window larger than the budget would restart
+  every run and never finish.
+- **First run:** with no row, harvesting starts 7 days back (about 42 requests,
+  spread over the first runs by the budget). Volumes registered earlier come
+  from the monthly search.
 - Records whose header has `status="deleted"` are skipped.
-- Parsing: a new `parse_oai(xml) -> tuple[list[Record], str | None]` (records
-  and the resumption token). `Record` is `ndl.Candidate` plus
+- Parsing: a new `parse_oai(xml) -> OaiPage` holding the records, the resumption
+  token, `completeListSize` and `responseDate`. `Record` is `ndl.Candidate` plus
   `issued: str | None`. The title is the first `dcterms:title`, which is the
   book's; later ones are contents entries. Fixture: the page captured on
   2026-12-13, trimmed to a few records.
@@ -261,9 +282,9 @@ reads the DSN from `DISCOVER_DSN` and writes to `data/review/`.
 
 `report.Report` (from `scripts/load/`), written as
 `discover-<UTC timestamp>.csv`, with new kinds `discovered`, `discovery-review`,
-`known-awaiting-isbn`, `request-failed` and `harvest-window`, the existing
-`isbn-review`, a summary line for unmatched records, and the refusals from D6.
-None of the new kinds is in `FAILING`.
+`known-awaiting-isbn`, `request-failed`, `harvest-window` and `harvest-skipped`,
+the existing `isbn-review`, a summary line for unmatched records, and the
+refusals from D6. None of the new kinds is in `FAILING`.
 
 ### D9. Deployment
 
