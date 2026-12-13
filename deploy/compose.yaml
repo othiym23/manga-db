@@ -269,5 +269,26 @@ services:
       PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
       CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
 
+  # The daily discovery run (design: discovery-workers D9). It reaches NDL out
+  # to the internet and the database over the compose network; no ports.
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Tokyo
+      WORKER_AT: "03:30"
+      # The password comes from the .env; the role's password in the database
+      # is set by hand to the same value (deploy/README.md step 5). It must be
+      # URL-safe (hex), as it sits in a URL.
+      DISCOVER_DSN: postgresql://discovery_worker:${DISCOVERY_WORKER_PASSWORD}@db:5432/postgres
+      DISCOVER_REPORT_DIR: /reports
+    volumes:
+      - ./volumes/worker-reports:/reports
+    command: ["uv", "run", "--no-sync", "python", "scripts/discover", "schedule"]
+
 volumes:
   db-config:

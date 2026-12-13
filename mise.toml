@@ -66,8 +66,13 @@ run = "scripts/db/dump.sh"
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
 
+[tasks."deploy:worker-context"]
+description = "Copy pyproject.toml, uv.lock and the loader and discovery scripts into deploy/worker/app/ (the worker image's build context; gitignored)"
+run = "rm -rf deploy/worker/app && mkdir -p deploy/worker/app/scripts && cp pyproject.toml uv.lock deploy/worker/app/ && rsync -a --exclude=__pycache__ scripts/load scripts/discover deploy/worker/app/scripts/"
+
 [tasks."deploy:sync"]
 description = "Copy deploy/ and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
+depends = ["deploy:worker-context"]
 run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ deploy/ scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
 
 [tasks."deploy:tunnel"]

@@ -19,6 +19,7 @@ SERVICES = {
     "ts",
     "studio",
     "meta",
+    "worker",
 }
 
 pytestmark = [
@@ -107,7 +108,8 @@ def test_studio_behind_profile(config):
 
 
 def test_images_pinned(config):
-    images = {n: s["image"] for n, s in config["services"].items()}
+    # The worker is built here (its Dockerfile pins its base); the rest are pulled.
+    images = {n: s["image"] for n, s in config["services"].items() if "build" not in s}
     assert images["db"] == "supabase/postgres:17.12.0.006"
     assert images["auth"] == "supabase/gotrue:v2.199.0"
     assert images["ts"] == "tailscale/tailscale:v1.106.4"
@@ -188,3 +190,43 @@ def test_local_override_publishes_api_and_drops_ts(tmp_path):
         for p in cfg["services"]["api-gw"]["ports"]
     }
     assert ("127.0.0.1", "18000", 8000) in ports
+
+
+def test_worker_service_shape(config):
+    worker = config["services"]["worker"]
+    assert worker["restart"] == "unless-stopped"
+    assert worker["mem_limit"] == str(256 * 1024 * 1024)
+    assert "ports" not in worker
+    assert set(worker["depends_on"]) == {"db"}
+    assert worker["command"] == [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "scripts/discover",
+        "schedule",
+    ]
+    e = env(config, "worker")
+    assert e["TZ"] == "Asia/Tokyo"
+    assert e["WORKER_AT"] == "03:30"
+    assert e["DISCOVER_REPORT_DIR"] == "/reports"
+    assert e["DISCOVER_DSN"].startswith("postgresql://discovery_worker:")
+    assert e["DISCOVER_DSN"].endswith("@db:5432/postgres")
+    (volume,) = worker["volumes"]
+    assert volume["source"].endswith("/volumes/worker-reports")
+    assert volume["target"] == "/reports"
+
+
+def test_worker_password_not_in_compose():
+    # Only a ${...} reference to the .env variable; never a literal.
+    text = (DEPLOY / "compose.yaml").read_text()
+    assert "DISCOVERY_WORKER_PASSWORD" in text
+    uses = re.findall(r"discovery_worker:([^@\s]*)@", text)
+    assert uses == ["${DISCOVERY_WORKER_PASSWORD}"]
+
+
+def test_worker_password_in_env_example():
+    names = re.findall(
+        r"^([A-Z_][A-Z0-9_]*)=", (DEPLOY / ".env.example").read_text(), re.M
+    )
+    assert "DISCOVERY_WORKER_PASSWORD" in names

@@ -1,6 +1,10 @@
 """Daily discovery of new volumes of followed series.
 
     uv run --locked python scripts/discover run [--budget N] [--report-dir DIR]
+    uv run --locked python scripts/discover schedule
+
+`schedule` runs `run` daily at WORKER_AT (HH:MM, default 03:30) in the time
+zone of TZ (default: the machine's), and never returns (the worker container).
 
 Environment: DISCOVER_DSN (the discovery_worker role; required),
 DISCOVER_REPORT_DIR (default data/review under the repo). NDL trouble never
@@ -11,7 +15,11 @@ printed.
 import argparse
 import os
 import sys
+import time as time_mod
+from datetime import datetime, time
 from pathlib import Path
+from typing import NoReturn
+from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -28,6 +36,7 @@ import db  # noqa: E402
 import ndl  # noqa: E402
 import report as report_mod  # noqa: E402
 import runner  # noqa: E402
+import schedule  # noqa: E402
 
 BUDGET = 90  # requests a run may make (design D6)
 
@@ -58,6 +67,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     go.add_argument("--budget", type=positive_int, default=BUDGET,
                     help=f"most NDL requests this run (default {BUDGET})")  # fmt: skip
     go.add_argument("--report-dir", type=Path, help="where the CSV goes")
+    sub.add_parser("schedule", help="run daily at WORKER_AT, forever")
     return parser.parse_args(argv)
 
 
@@ -110,8 +120,26 @@ def run_discover(args: argparse.Namespace) -> int:
     return status
 
 
+def run_scheduled() -> NoReturn:
+    try:
+        at = time.fromisoformat(os.environ.get("WORKER_AT", "03:30"))
+    except ValueError:
+        sys.exit("WORKER_AT must be HH:MM")
+    zone = os.environ.get("TZ")
+    tz = ZoneInfo(zone) if zone else None
+
+    def run_once() -> None:
+        # Exactly `discover run` with its defaults (budget, DISCOVER_REPORT_DIR).
+        status = run_discover(parse(["run"]))
+        print(f"schedule: run finished with status {status}", flush=True)
+
+    schedule.loop(run_once, at, time_mod.sleep, lambda: datetime.now(tz).astimezone(tz))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
+    if args.command == "schedule":
+        run_scheduled()
     return run_discover(args)
 
 
