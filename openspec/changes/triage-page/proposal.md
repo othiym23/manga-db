@@ -18,8 +18,10 @@ minimal triage page, the first slice of the roadmap's step 5 PWA.
 - **Sign-in** uses the owner's password, then their TOTP code. The page works
   only once the session reaches `aal2`, as the API already requires (spec
   platform/api-access).
-- **Each candidate** can be set to `want` or `research`, or dismissed.
-  Dismissing removes the discovered copy, and with it the 体現形 and 巻
+- **Each candidate** can be set to `want`, `queued` or `research`, or dismissed.
+  (`queued` added 2026-12-13 at the owner's request, after Gate 3: starting a
+  series means volume 1 `want` and the rest `queued`.) Dismissing removes the
+  discovered copy, and with it the 体現形 and 巻
   discovery made for it when nothing else uses them. The ISBN stays recorded as
   seen, so discovery doesn't add it again.
 - **A database function performs the dismissal** in one SERIALIZABLE

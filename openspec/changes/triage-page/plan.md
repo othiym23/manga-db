@@ -39,7 +39,8 @@ platform/api-access, platform/deployment), plus `design.md` (D1–D8) and
   (JPRO)."
 - **Labels (D6):**
   - 新刊候補, 書名, 版, 巻次, 発売日, 出版社, ISBN;
-  - buttons 欲しい (`want`), 調べる (`research`), 見送り (dismiss);
+  - buttons 欲しい (`want`), 後で (`queued`), 調べる (`research`), 見送り
+    (dismiss);
   - サインイン, 確認コード, サインアウト;
   - 候補はありません / "No candidates".
 - **The anon key** is never committed. `app/triage/config.js` is gitignored.
@@ -247,6 +248,33 @@ takes minutes.
       Expected: everything passes. If a test fails because the page is wrong,
       fix it in `app/triage/`, and say so in the report.
 - [ ] **Step 4: Commit:** `test(app): triage page against the local stack`.
+
+### Task 3b: The `queued` action (owner amendment, 2026-12-13)
+
+**Files:**
+
+- Modify: `app/triage/index.html`, `app/triage/triage.js` (labels, the button)
+- Modify: `tests/deploy/test_stack.py`
+
+**Interfaces:**
+
+- Consumes: Task 2's pending-only status update and DOM hooks; Task 3's
+  `triage_page` fixture and candidate helpers.
+- Produces: a fourth button `button[data-action=queued]`, labelled 後で /
+  "Later", placed between 欲しい and 調べる.
+
+- [ ] **Step 1: Write `test_triage_queued_sets_status`** (scenario "Queuing a
+      later volume"): click `queued`; the card is gone, and the 個別資料's
+      status in SQL is `queued`.
+- [ ] **Step 2: Run**
+      `uv run --locked pytest -m stack     tests/deploy/test_stack.py -k triage_queued`.
+      Expected: it fails (no such button).
+- [ ] **Step 3: Implement** the button through the same update path as `want`
+      and `research`, with the label in both languages.
+- [ ] **Step 4: Run**
+      `uv run --locked pytest -m stack     tests/deploy/test_stack.py -k triage`
+      and `mise run check`. Expected: everything passes.
+- [ ] **Step 5: Commit:** `feat(app): queued action on the triage page`.
 
 ### Task 4: Serving, smoke test and docs
 

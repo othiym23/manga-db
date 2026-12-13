@@ -12,12 +12,14 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
 
 ## 2. Implementation
 
-- [ ] 2.1 Plan Task 1: `dismiss_discovered` migration, pgTAP first (verify: the
+- [x] 2.1 Plan Task 1: `dismiss_discovered` migration, pgTAP first (verify: the
       api-access scenarios, `mise run db:test`)
-- [ ] 2.2 Plan Task 2: the page and vendored supabase-js (verify: `tests/app`,
+- [x] 2.2 Plan Task 2: the page and vendored supabase-js (verify: `tests/app`,
       `mise run check`)
-- [ ] 2.3 Plan Task 3: WebKit page tests against the local stack (verify: the
+- [x] 2.3 Plan Task 3: WebKit page tests against the local stack (verify: the
       client/triage-page scenarios)
+- [ ] 2.3b Plan Task 3b: the `queued` action (owner amendment 2026-12-13;
+      verify: "Queuing a later volume")
 - [ ] 2.4 Plan Task 4: Tailscale Serve handler, compose mount, `deploy:sync`,
       smoke check, README (verify: the deployment scenarios, the stack test)
 

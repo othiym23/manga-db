@@ -3,8 +3,8 @@
 ## Purpose
 
 A page on the tailnet where the signed-in owner sorts the volumes discovery
-added: keep them as `want` or `research`, or dismiss them. It is the first slice
-of the PWA (ADR-003 §3).
+added: keep them as `want`, `queued` or `research`, or dismiss them. It is the
+first slice of the PWA (ADR-003 §3).
 
 ## ADDED Requirements
 
@@ -29,16 +29,22 @@ release date, publisher and ISBN.
 
 ### Requirement: A candidate can be kept or dismissed
 
-For each candidate the page SHALL offer `want`, `research` and dismiss. `want`
-and `research` SHALL set the 個別資料's status, and the candidate SHALL leave
-the list. Dismiss SHALL ask for confirmation, then remove the candidate through
-the dismissal function, and the candidate SHALL leave the list. A failed write
-SHALL be shown, and the candidate SHALL stay.
+For each candidate the page SHALL offer `want`, `queued`, `research` and
+dismiss. `want`, `queued` and `research` SHALL set the 個別資料's status, and
+the candidate SHALL leave the list. Dismiss SHALL ask for confirmation, then
+remove the candidate through the dismissal function, and the candidate SHALL
+leave the list. A failed write SHALL be shown, and the candidate SHALL stay.
 
 #### Scenario: Marking a candidate wanted
 
 - **WHEN** the owner chooses `want` on a candidate
 - **THEN** that 個別資料's status is `want`, and the candidate is no longer
+  listed
+
+#### Scenario: Queuing a later volume
+
+- **WHEN** the owner chooses `queued` on a candidate
+- **THEN** that 個別資料's status is `queued`, and the candidate is no longer
   listed
 
 #### Scenario: Dismissing a candidate

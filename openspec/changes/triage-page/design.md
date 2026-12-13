@@ -82,6 +82,14 @@ below. The Gate 2 design follows the questions (D1–D8); **Gate 2 approved
 - **Deploy:** the mount in `compose.yaml`, `deploy:sync` copying `app/triage/`,
   and the README steps.
 
+## Amendment 2026-12-13 (after Gate 3)
+
+The owner asked for `queued` as a fourth action (label 後で / "Later"),
+overriding question 4's recommendation: when starting a series they mark volume
+1 `want` and the later volumes `queued`, a triage decision, not a shopping-list
+one. It behaves like `want` and `research` (pending-only update, D4) and needs
+no schema change. Plan Task 3b implements it.
+
 ## Gate 2 design
 
 ### D1. Serving: Tailscale Serve's directory handler
