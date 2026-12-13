@@ -1,7 +1,7 @@
 # Design: authority-lookup-attempts
 
-Provisional, for Gate 1: the questions below, each with a recommendation. The
-full design is brainstormed after Gate 1.
+**Gate 1 approved 2026-12-13** by the owner, with all five recommendations
+below. The full design is brainstormed for Gate 2.
 
 ## Context
 
