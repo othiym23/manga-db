@@ -4,7 +4,9 @@ Storage at aal1 and aal2. Runs only with `pytest -m stack` (minutes).
 
 Covers spec scenarios: Owner signs in, Sign-up refused, SMS factor refused,
 Isolation seen through the API, Healthy deployment passes, Password-only
-session cannot read Storage.
+session cannot read Storage; and the triage page's scenarios (spec
+client/triage-page) in WebKit, which needs `uv run playwright install webkit`
+once (about 100 MB).
 
 Set STACK_STATS_FILE to save `docker stats --no-stream` before teardown.
 """
@@ -20,7 +22,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import gen_keys
 import migrate
@@ -30,6 +32,7 @@ import pyotp
 import pytest
 import requests
 import smoke
+from playwright.sync_api import expect
 
 from conftest import REPO, docker_available
 
@@ -605,3 +608,322 @@ def test_storage_preflight_against_live_stack(stack, owner):
     with pytest.raises(RuntimeError) as err:
         storage.Uploader(f"{API}/storage/v1", "not-a-key").check_bucket("cover_image")
     assert "not-a-key" not in str(err.value)
+
+
+# ---- the triage page (spec client/triage-page; design D7): the page from
+# app/triage/ in WebKit, against the stack's API. Its own origin is the API's,
+# as on euterpe, so /triage/** is served from the files and everything else
+# reaches Kong. Candidates are inserted as postgres, as discovery would.
+
+APP = REPO / "app" / "triage"
+TRIAGE = f"{API}/triage/"
+TRIAGE_TITLE = "トリアージ試験"
+CREDIT = (
+    "Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from "
+    "出版情報登録センター (JPRO)."
+)
+MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+
+
+def _isbn13(stem: str) -> str:
+    """A valid ISBN-13 from its first 12 digits."""
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(stem))
+    return stem + str(-total % 10)
+
+
+def _add_candidate(stack, volume: str, isbn: str, age: str = "0 seconds") -> int:
+    """A discovered volume (表現形 → 巻 → 体現形 → pending 個別資料, created `age`
+    ago) whose ISBN is seen; returns the 個別資料 id."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = (
+            conn.execute(
+                "INSERT INTO 出版社 (native_name, english_name) VALUES ('試験社', 'Shiken') "
+                "ON CONFLICT DO NOTHING RETURNING id"
+            ).fetchone()
+            or conn.execute(
+                "SELECT id FROM 出版社 WHERE native_name = '試験社'"
+            ).fetchone()
+        )
+        work = conn.execute(
+            "SELECT h.id FROM 表現形 AS h JOIN 著作 AS w ON w.id = h.著作_id "
+            "WHERE w.title = %s",
+            (TRIAGE_TITLE,),
+        ).fetchone()
+        if work is None:
+            (work_id,) = conn.execute(
+                "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
+                "RETURNING id",
+                (TRIAGE_TITLE, TRIAGE_TITLE),
+            ).fetchone()
+            work = conn.execute(
+                "INSERT INTO 表現形 (著作_id, language, is_original, "
+                "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
+                (work_id, f"{TRIAGE_TITLE}. ja"),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
+                work,
+            )
+        (volume_id,) = conn.execute(
+            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s) "
+            "RETURNING id",
+            (work[0], volume),
+        ).fetchone()
+        (manifestation,) = conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
+            (volume_id, isbn, publisher[0]),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO seen_identifier (source_kind, identifier) "
+            "VALUES ('ndl_search', %s) ON CONFLICT DO NOTHING",
+            (isbn,),
+        )
+        (copy_id,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status, created_at) "
+            "VALUES (%s, 'pending', now() - %s::interval) RETURNING id",
+            (manifestation, age),
+        ).fetchone()
+    return copy_id
+
+
+def _clear_candidates(stack) -> None:
+    """Delete every copy the triage tests made, so each starts from none."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "DELETE FROM 個別資料 WHERE 体現形_id IN (SELECT t.id FROM 体現形 AS t "
+            "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
+            "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s)",
+            (TRIAGE_TITLE,),
+        )
+
+
+def _copy_status(stack, copy_id: int) -> str | None:
+    with psycopg.connect(stack["dsn"]) as conn:
+        row = conn.execute(
+            "SELECT status::text FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+    return row[0] if row else None
+
+
+@pytest.fixture(scope="module")
+def webkit(playwright):
+    browser = playwright.webkit.launch()
+    yield browser
+    browser.close()
+
+
+def _triage_context(webkit, stack):
+    """A browser context that serves app/triage/ at /triage/, with config.js
+    holding the stack's anon key (design D2)."""
+    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
+
+    def serve(route):
+        name = urlparse(route.request.url).path.removeprefix("/triage/")
+        name = name or "index.html"
+        if name == "config.js":
+            route.fulfill(body=config, content_type=MIME[".js"])
+            return
+        path = (APP / name).resolve()
+        if not path.is_file() or not path.is_relative_to(APP):
+            route.fulfill(status=404, body="not found")
+            return
+        route.fulfill(
+            body=path.read_bytes(),
+            content_type=MIME.get(path.suffix, "application/octet-stream"),
+        )
+
+    context = webkit.new_context()
+    context.route(f"{API}/triage/**", serve)
+    return context
+
+
+def _password(page) -> None:
+    page.fill("#signin input[name=email]", EMAIL)
+    page.fill("#signin input[name=password]", PASSWORD)
+    page.click("#signin button[type=submit]")
+    expect(page.locator("#otp")).to_be_visible()
+
+
+def _loaded(page) -> None:
+    """Wait until the list view has loaded (#list itself has no size when
+    empty, so Playwright never sees it as visible)."""
+    expect(page.locator("#count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+def _cards(page):
+    return page.locator("#list article.candidate")
+
+
+@pytest.fixture
+def triage_page(stack, owner, webkit):
+    """The page in a fresh, signed-out context."""
+    _clear_candidates(stack)
+    context = _triage_context(webkit, stack)
+    page = context.new_page()
+    page.goto(TRIAGE)
+    expect(page.locator("#signin")).to_be_visible()
+    yield page
+    context.close()
+    _clear_candidates(stack)
+
+
+@pytest.fixture(scope="module")
+def aal2_context(stack, owner, webkit):
+    """One context signed in with the password and a TOTP code, shared by the
+    tests that need aal2, so each does not wait for a new 30 s window."""
+    context = _triage_context(webkit, stack)
+    page = context.new_page()
+    page.goto(TRIAGE)
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    _loaded(page)
+    page.close()
+    yield context
+    context.close()
+
+
+@pytest.fixture
+def signed_in(stack, aal2_context):
+    """A new page in the aal2 context, with no candidates yet."""
+    _clear_candidates(stack)
+    page = aal2_context.new_page()
+    page.goto(TRIAGE)
+    _loaded(page)
+    yield page
+    page.close()
+    _clear_candidates(stack)
+
+
+def _listed(stack, page, volume: str, isbn: str) -> tuple[int, object]:
+    """Insert a candidate, reload, and return its id and card."""
+    copy_id = _add_candidate(stack, volume, isbn)
+    page.reload()
+    card = page.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+    expect(card).to_be_visible()
+    return copy_id, card
+
+
+def test_triage_password_alone_shows_nothing(stack, triage_page):
+    _add_candidate(stack, "1", _isbn13("978400000001"))
+    _password(triage_page)
+    expect(triage_page.locator("#otp")).to_be_visible()
+    expect(_cards(triage_page)).to_have_count(0)
+
+
+def test_triage_aal1_session_asks_for_code(stack, triage_page):
+    _add_candidate(stack, "2", _isbn13("978400000002"))
+    _password(triage_page)
+    triage_page.reload()
+    expect(triage_page.locator("#otp")).to_be_visible()
+    expect(triage_page.locator("#signin")).to_be_hidden()
+    expect(_cards(triage_page)).to_have_count(0)
+
+
+def test_triage_lists_candidates_at_aal2(stack, signed_in):
+    expect(signed_in.locator("#empty")).to_be_visible()
+    expect(signed_in.locator("#empty")).to_have_text("候補はありません")
+    older = _isbn13("978400000003")
+    newer = _isbn13("978400000004")
+    old_id = _add_candidate(stack, "3", older, "1 hour")
+    new_id = _add_candidate(stack, "4", newer)
+    signed_in.reload()
+    cards = _cards(signed_in)
+    expect(cards).to_have_count(2)
+    expect(signed_in.locator("#empty")).to_be_hidden()
+    for card, copy_id, volume, isbn in (
+        (cards.nth(0), new_id, "4", newer),
+        (cards.nth(1), old_id, "3", older),
+    ):
+        expect(card).to_have_attribute("data-copy-id", str(copy_id))
+        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
+            TRIAGE_TITLE
+        )
+        expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
+        expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
+
+
+def test_triage_want_sets_status(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "5", _isbn13("978400000005"))
+    card.locator("button[data-action=want]").click()
+    expect(card).to_have_count(0)
+    assert _copy_status(stack, copy_id) == "want"
+
+
+def test_triage_dismiss_removes_candidate(stack, signed_in):
+    isbn = _isbn13("978400000006")
+    copy_id, card = _listed(stack, signed_in, "6", isbn)
+    signed_in.once("dialog", lambda dialog: dialog.accept())
+    card.locator("button[data-action=dismiss]").click()
+    expect(card).to_have_count(0)
+    assert _copy_status(stack, copy_id) is None
+    seen = "SELECT count(*) FROM seen_identifier WHERE identifier = %s"
+    with psycopg.connect(stack["dsn"]) as conn:
+        assert conn.execute(seen, (isbn,)).fetchone() == (1,)
+
+
+def test_triage_failed_write_keeps_candidate(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "7", _isbn13("978400000007"))
+
+    def refuse(route):
+        if route.request.method != "PATCH":
+            route.fallback()
+            return
+        route.fulfill(
+            status=500,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "code": "XX000",
+                    "message": "stack test: write refused",
+                    "details": None,
+                    "hint": None,
+                }
+            ),
+        )
+
+    signed_in.route(
+        lambda url: unquote(urlparse(url).path).endswith("/rest/v1/個別資料"), refuse
+    )
+    card.locator("button[data-action=want]").click()
+    expect(card.locator(".error")).to_have_text("stack test: write refused")
+    expect(card).to_be_visible()
+    assert _copy_status(stack, copy_id) == "pending"
+
+
+def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "8", _isbn13("978400000008"))
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (copy_id,)
+        )
+    card.locator("button[data-action=want]").click()
+    expect(card).to_have_count(0)
+    expect(signed_in.locator("#notice")).to_have_text("他で処理済み")
+    assert _copy_status(stack, copy_id) == "research"
+
+
+def test_triage_credit_line(triage_page):
+    expect(triage_page.locator("#credit")).to_have_text(CREDIT)
+
+
+def test_triage_aal1_cannot_dismiss(stack, owner):
+    """The api-access "Other roles cannot dismiss" scenario, aal1 part."""
+    _clear_candidates(stack)
+    copy_id = _add_candidate(stack, "9", _isbn13("978400000009"))
+    anon = stack["keys"]["ANON_KEY"]
+    aal1 = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
+    try:
+        r = requests.post(
+            f"{API}/rest/v1/rpc/dismiss_discovered",
+            headers={"apikey": anon, "Authorization": f"Bearer {aal1}"},
+            json={"p_copy_id": copy_id},
+            timeout=20,
+        )
+        # require_second_factor raises 42501, which PostgREST answers with
+        # 403 for an authenticated role; the page re-checks assurance on it.
+        assert r.status_code == 403, (r.status_code, r.text)
+        assert _copy_status(stack, copy_id) == "pending"
+    finally:
+        _clear_candidates(stack)
