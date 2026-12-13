@@ -78,6 +78,18 @@ def report_dir(args: argparse.Namespace) -> Path:
     return Path(env) if env else REPO / "data" / "review"
 
 
+def login_failed(err: psycopg.Error) -> bool:
+    """True when the server answered and refused the credentials (SQLSTATE class
+    28), as opposed to not answering at all (issue #120)."""
+    state = getattr(err, "sqlstate", None) or ""
+    text = str(err).lower()
+    return (
+        state.startswith("28")
+        or "authentication failed" in text
+        or "no password supplied" in text
+    )
+
+
 def run_discover(args: argparse.Namespace) -> int:
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
@@ -88,15 +100,18 @@ def run_discover(args: argparse.Namespace) -> int:
     status = 0
     try:
         conn = db.connect(dsn)
-    except psycopg.Error:
+    except psycopg.Error as err:
         where = endpoint(dsn)  # never the DSN: it may hold the password
-        print(f"cannot connect to the database at {where}", file=sys.stderr)
-        rep.add(
-            report_mod.Kind.SUMMARY,
-            runner.SOURCE,
-            "",
-            detail=f"the database at {where} could not be reached; nothing was run",
-        )
+        if login_failed(err):
+            print(f"cannot log in to the database at {where}", file=sys.stderr)
+            detail = (
+                f"the database at {where} refused the login (check the worker's "
+                "password and role); nothing was run"
+            )
+        else:
+            print(f"cannot connect to the database at {where}", file=sys.stderr)
+            detail = f"the database at {where} could not be reached; nothing was run"
+        rep.add(report_mod.Kind.SUMMARY, runner.SOURCE, "", detail=detail)
         conn = None
         status = 1
     try:

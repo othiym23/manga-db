@@ -220,6 +220,25 @@ def test_report_written_when_database_unreachable(tmp_path, monkeypatch, capsys)
     assert "hunter2secret" not in captured.err + captured.out + text
 
 
+@pytest.mark.docker
+def test_failed_login_is_not_reported_as_unreachable(
+    migrated_db, tmp_path, monkeypatch, capsys
+):
+    # Issue #120: a wrong password is a login failure, not a dead database.
+    good = worker_dsn(migrated_db)
+    base = psycopg.conninfo.conninfo_to_dict(good)
+    base.update(password="wrong-password-xyz")
+    monkeypatch.setenv("DISCOVER_DSN", psycopg.conninfo.make_conninfo(**base))
+    cli = load_cli()
+    assert cli.main(["run", "--report-dir", str(tmp_path)]) == 1
+    [path] = tmp_path.glob("discover-*.csv")
+    text = path.read_text(encoding="utf-8")
+    assert "could not be reached" not in text
+    assert "login" in text and "password" in text
+    captured = capsys.readouterr()
+    assert "wrong-password-xyz" not in captured.err + captured.out + text
+
+
 def test_unwritable_report_exits_1(tmp_path, monkeypatch, capsys):
     cli = load_cli()
     blocker = tmp_path / "file"
