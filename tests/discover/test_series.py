@@ -93,7 +93,9 @@ def test_special_edition_of_existing_volume_review():
 
 def test_another_isbn_for_existing_volume_review():
     # 巻 5 is held, but every 体現形 of it already has an ISBN
-    out = classify(record("冷たくて 柔らか 5"), [run(volumes_awaiting_isbn=frozenset())])
+    out = classify(
+        record("冷たくて 柔らか 5"), [run(volumes_awaiting_isbn=frozenset())]
+    )
     assert (out.kind, out.volume) == ("review", "5")
     assert "another ISBN for an existing volume" in out.detail
 

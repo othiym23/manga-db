@@ -229,7 +229,7 @@ def test_takeover_of_a_pending_copy_on_a_loaded_manifestation_reported(migrated_
         tid, number = conn.execute(
             'INSERT INTO "個別資料" ("体現形_id", status) '
             'SELECT t.id, \'pending\' FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
-            "WHERE k.\"巻次\" = '7' RETURNING \"体現形_id\", copy_number"
+            'WHERE k."巻次" = \'7\' RETURNING "体現形_id", copy_number'
         ).fetchone()
         conn.commit()
     twin = manga("V9", W, 7, "宝石の国７", status="want")

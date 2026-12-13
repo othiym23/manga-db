@@ -386,9 +386,7 @@ def test_five_unreadable_200s_through_search_give_up():
 
 def test_readable_search_resets_consecutive_failures():
     ok = fixture("shoujo-shumatsu-volume-field.xml")
-    c, _, _ = timed(
-        *[Reply(200, b"<html>busy") for _ in range(4)], Reply(200, ok)
-    )
+    c, _, _ = timed(*[Reply(200, b"<html>busy") for _ in range(4)], Reply(200, ok))
     for _ in range(4):
         assert c.search("A", "B") is None
     assert c.failures == 4
@@ -981,7 +979,11 @@ def test_budget_spent_still_decides_volumes_of_a_cached_search(migrated_db):
         migrated_db,
         records(
             [w, w2],
-            [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2"), manga("V3", w2, 3, "B3")],
+            [
+                manga("V1", w, 1, "A1"),
+                manga("V2", w, 2, "A2"),
+                manga("V3", w2, 3, "B3"),
+            ],
         ),
     )
 
