@@ -308,10 +308,12 @@ name or reading. People looked up in the last 30 days whose lookup didn't fail,
 and who gained no new ISBN, are skipped. `--limit` counts lookups only, `--all`
 ignores the history, and the summary counts the skipped people. While it runs it
 prints a timestamped progress line to stderr every five minutes (people done,
-NDL requests, refusals and 429s). Only one run at a time: a second one exits
-with status 3 and the message `another load:authority run is in progress`. For a
-long run on the Mac, prefix the command with `caffeinate -i`, and keep it clear
-of the worker's 03:30 JST run.
+NDL requests, and refusals by kind), plus a `WARN` line the moment NDL refuses
+with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean NDL is
+blocking heavy access, so stop and check). Only one run at a time: a second one
+exits with status 3 and the message `another load:authority run is in progress`.
+For a long run on the Mac, prefix the command with `caffeinate -i`, and keep it
+clear of the worker's 03:30 JST run.
 
 With the tunnel from step 5 still up:
 

@@ -14,10 +14,12 @@ class FakeClient:
     def __init__(self, requests_made=0, refusals=()):
         self.requests_made = requests_made
         self.refusals = list(refusals)
+        self.timeout = 60.0
+        self.on_refusal = None
 
 
-def refusal(status):
-    return ndl.Refusal(status, "https://ndlsearch.ndl.go.jp/api/sru", None)
+def refusal(status, retry_after=None):
+    return ndl.Refusal(status, "https://ndlsearch.ndl.go.jp/api/sru", retry_after)
 
 
 def test_line_counts_people_requests_and_429s():
@@ -26,7 +28,7 @@ def test_line_counts_people_requests_and_429s():
     p.done = 12
     assert p.line() == (
         "2026-12-13T22:15:03Z INFO load:authority: 12/40 people, "
-        "37 NDL requests, 4 refused (3 × 429)"
+        "37 NDL requests, 4 refused (3 × 429, 1 timeout)"
     )
 
 
@@ -73,3 +75,50 @@ def test_timer_stops_at_exit():
     ) as p:
         pass
     assert not p._thread.is_alive()
+
+
+def test_line_breaks_down_refusals_other_than_429():
+    c = FakeClient(9, [refusal(503), refusal(429), refusal(None), refusal(503)])
+    p = progress.Progress("load:authority", c, total=40, now=lambda: T)
+    assert p.line().endswith("4 refused (1 × 429, 1 timeout, 2 × 503)")
+
+
+def warned(r, wait):
+    out = io.StringIO()
+    p = progress.Progress("load:authority", FakeClient(), out=out, now=lambda: T)
+    p.refused(r, wait)
+    return out.getvalue()
+
+
+def test_a_timeout_prints_a_warning_at_once():
+    assert warned(refusal(None), 60.0) == (
+        "2026-12-13T22:15:03Z WARN load:authority: NDL /api/sru: "
+        "no reply within 60 s (timeout); retrying in 60 s\n"
+    )
+
+
+def test_a_5xx_prints_a_warning_with_its_retry_after():
+    assert warned(refusal(503), 120.0) == (
+        "2026-12-13T22:15:03Z WARN load:authority: NDL /api/sru: "
+        "HTTP 503 (no Retry-After); retrying in 120 s\n"
+    )
+    assert warned(refusal(403, "300"), 300.0).endswith(
+        "HTTP 403 (Retry-After 300); retrying in 300 s\n"
+    )
+
+
+def test_a_refusal_not_retried_says_so():
+    assert warned(refusal(500), None).endswith(
+        "HTTP 500 (no Retry-After); not retrying\n"
+    )
+
+
+def test_a_429_prints_no_warning():
+    assert warned(refusal(429), 60.0) == ""
+
+
+def test_context_hooks_the_client_and_unhooks_it():
+    c = FakeClient()
+    with progress.Progress("x", c, interval=3600, out=io.StringIO()) as p:
+        assert c.on_refusal == p.refused
+    assert c.on_refusal is None

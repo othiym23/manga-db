@@ -3,15 +3,21 @@
 Progress is a context manager: it prints a line when entered, one every
 interval seconds from a timer thread (so a line arrives even during a long NDL
 back-off), and one when left. The caller updates `done`; the client's
-`requests_made` and `refusals` are read as they stand. Nothing secret is ever
-printed: only counts.
+`requests_made` and `refusals` are read as they stand. While entered, it also
+hooks the client's on_refusal and prints a WARN line at once for each refusal
+that is not a 429 (#195): a timeout, a 5xx or a 4xx each mean something
+different, and a 403 may be NDL blocking heavy access. 429s are expected and
+are only counted. Nothing secret is ever printed: counts, statuses, the
+endpoint's path and Retry-After values only.
 """
 
 import sys
 import threading
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 INTERVAL = 300.0  # five minutes
 
@@ -35,18 +41,44 @@ class Progress:
         self.done = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._hooked: Any = None
+
+    def _stamp(self) -> str:
+        return self._now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def line(self) -> str:
         refusals = list(self.client.refusals)
-        too_many = sum(1 for r in refusals if r.status == 429)
+        kinds = Counter(r.status for r in refusals)
+        too_many = kinds.pop(429, 0)
+        parts = [f"{too_many} × 429"]
+        if timeouts := kinds.pop(None, 0):
+            parts.append(f"{timeouts} timeout")
+        parts += [f"{n} × {status}" for status, n in sorted(kinds.items())]
         people = (
             f"{self.done}/{self.total}" if self.total is not None else str(self.done)
         )
-        stamp = self._now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         return (
-            f"{stamp} INFO {self.name}: {people} people, "
+            f"{self._stamp()} INFO {self.name}: {people} people, "
             f"{self.client.requests_made} NDL requests, "
-            f"{len(refusals)} refused ({too_many} × 429)"
+            f"{len(refusals)} refused ({', '.join(parts)})"
+        )
+
+    def refused(self, refusal: Any, wait: float | None) -> None:
+        """The client's on_refusal hook: a WARN line for anything but a 429."""
+        if refusal.status == 429:
+            return
+        if refusal.status is None:
+            what = f"no reply within {self.client.timeout:.0f} s (timeout)"
+        elif refusal.retry_after is None:
+            what = f"HTTP {refusal.status} (no Retry-After)"
+        else:
+            what = f"HTTP {refusal.status} (Retry-After {refusal.retry_after})"
+        then = "not retrying" if wait is None else f"retrying in {wait:.0f} s"
+        print(
+            f"{self._stamp()} WARN {self.name}: NDL {urlsplit(refusal.url).path}: "
+            f"{what}; {then}",
+            file=self.out,
+            flush=True,
         )
 
     def emit(self) -> None:
@@ -57,6 +89,8 @@ class Progress:
             self.emit()
 
     def __enter__(self) -> "Progress":
+        self._hooked = self.client.on_refusal
+        self.client.on_refusal = self.refused
         self.emit()
         self._thread = threading.Thread(target=self._tick, daemon=True)
         self._thread.start()
@@ -66,4 +100,5 @@ class Progress:
         self._stop.set()
         if self._thread is not None:
             self._thread.join()
+        self.client.on_refusal = self._hooked
         self.emit()

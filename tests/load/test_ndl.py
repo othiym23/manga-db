@@ -446,6 +446,33 @@ def test_refusals_record_status_and_retry_after():
     assert c.refusals == [ndl.Refusal(429, URL, "90"), ndl.Refusal(503, URL, None)]
 
 
+def heard(*replies, **kw):
+    c, _, _ = timed(*replies, **kw)
+    calls = []
+    c.on_refusal = lambda r, wait: calls.append((r, wait))
+    c.get(URL, {})
+    return calls
+
+
+def test_on_refusal_hears_each_refusal_and_the_wait_before_the_retry():
+    assert heard(Reply(503), requests.Timeout(), Reply(200, b"<x/>")) == [
+        (ndl.Refusal(503, URL, None), 60),
+        (ndl.Refusal(None, URL, None), 120),
+    ]
+
+
+def test_on_refusal_wait_is_the_longer_retry_after():
+    calls = heard(Reply(429, headers={"Retry-After": "90"}), Reply(200, b"<x/>"))
+    assert calls == [(ndl.Refusal(429, URL, "90"), 90)]
+
+
+def test_on_refusal_wait_is_none_when_there_is_no_retry():
+    assert heard(Reply(500), backoff=()) == [(ndl.Refusal(500, URL, None), None)]
+    assert heard(Reply(429, headers={"Retry-After": "999999999"})) == [
+        (ndl.Refusal(429, URL, "999999999"), None)
+    ]
+
+
 def test_user_agent_names_the_repository():
     c, session, _ = timed(Reply(200, b"<x/>"))
     c.get(URL, {})

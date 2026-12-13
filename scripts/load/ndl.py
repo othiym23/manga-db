@@ -321,7 +321,8 @@ class Client:
     calls succeeded() once the body is read and failed() when it cannot be (a
     200 that cannot be read still failed: spec ingestion/discovery). gave_up
     turns True after give_up_after of them. budget caps the HTTP requests sent
-    (each retry counts); refusals keeps every non-200 reply."""
+    (each retry counts); refusals keeps every non-200 reply, and on_refusal,
+    when set, hears each one as it happens."""
 
     def __init__(
         self,
@@ -350,6 +351,9 @@ class Client:
         self.failures = 0
         self.requests_made = 0
         self.refusals: list[Refusal] = []
+        # Called with each refusal and the seconds get will wait before
+        # retrying (None: no retry). Progress sets it to print warnings (#195).
+        self.on_refusal: Callable[[Refusal, float | None], None] | None = None
 
     @property
     def gave_up(self) -> bool:
@@ -401,12 +405,20 @@ class Client:
             result = self._send(endpoint, params)
             if isinstance(result, bytes):
                 return result  # the caller judges the body: succeeded/failed
-            if result > self.max_retry_after:
-                break  # never sooner than named, and not this run: failed
-            if delay is None or self.budget_spent:
+            wait: float | None = None
+            # Past max_retry_after: never sooner than named, and not this run.
+            if (
+                result <= self.max_retry_after
+                and delay is not None
+                and not self.budget_spent
+            ):
+                # The retry delay replaces the spacing; a longer Retry-After wins.
+                wait = max(delay, result)
+            if self.on_refusal is not None:
+                self.on_refusal(self.refusals[-1], wait)
+            if wait is None:
                 break
-            # The retry delay replaces the spacing; a longer Retry-After wins.
-            self._sleep(max(delay, result))
+            self._sleep(wait)
         self.failures += 1
         return None
 
