@@ -220,27 +220,32 @@ def test_first_run_starts_seven_days_back(db):
 
 
 def test_oversized_window_is_halved(db):
-    set_progress(db, R)  # [R-24h, R) closed (worker clock R+1h), then open
-    big = page(PAGE, size=300_000)
-    client, report, _ = go(db, [big, page(), page(), page()], R + H)
+    # overlap [R-48h, R-24h) is read; [R-24h, R) lies after the stored value
+    set_progress(db, R - 24 * H)
+    # NDL answers at R+1h, so [R-24h, R) is a closed window
+    big = page(PAGE, size=300_000, response=R + H)
+    rest = [page(response=R + H)] * 3
+    client, report, _ = go(db, [page(response=R + H), big, *rest], R + H)
     assert client.params == [
+        oai.list_params(R - 48 * H, R - 24 * H),
         oai.list_params(R - 24 * H, R),
         oai.list_params(R - 24 * H, R - 12 * H),  # no resumptionToken followed
         oai.list_params(R - 12 * H, R),
         oai.list_params(R, None),
     ]
-    assert progress(db) == R
+    assert progress(db) == R + H
     assert not kinds(report, Kind.HARVEST_SKIPPED)
 
 
 def test_unsplittable_window_skipped_and_reported(db):
     start = R - timedelta(minutes=2)
-    set_progress(db, start + 24 * H)
+    set_progress(db, start)  # overlap [start-24h, start) is read normally
     big = page(PAGE, size=300_000)
     # open window of 2 min -> halves of 1 min; the first is still oversized
-    client, report, _ = go(db, [big, big, page()], R - timedelta(seconds=30))
+    client, report, _ = go(db, [page(), big, big, page()], R - timedelta(seconds=30))
     minute = start + timedelta(minutes=1)
     assert client.params == [
+        oai.list_params(start - 24 * H, start),
         oai.list_params(start, None),
         oai.list_params(start, minute),
         oai.list_params(minute, None),
@@ -253,11 +258,48 @@ def test_unsplittable_window_skipped_and_reported(db):
 
 def test_one_minute_open_window_skipped(db):
     start = R - timedelta(minutes=1)
-    set_progress(db, start + 24 * H)
-    client, report, _ = go(db, [page(PAGE, size=10_001)], R - timedelta(seconds=30))
-    assert len(client.params) == 1
+    set_progress(db, start)
+    big = page(PAGE, size=10_001)
+    client, report, _ = go(db, [page(), big], R - timedelta(seconds=30))
+    assert client.params[1] == oai.list_params(start, None)
+    assert len(client.params) == 2
     assert len(kinds(report, Kind.HARVEST_SKIPPED)) == 1
     assert progress(db) == R  # moved past it
+
+
+def test_oversized_overlap_skipped_and_progress_never_drops(db):
+    """Run 1: the overlap window is oversized (skipped, not split), the open
+    window is oversized and split, and the budget runs out mid-split. Run 2
+    skips the overlap again and reaches new time."""
+    set_progress(db, R)
+    later = R + 2 * H
+    big = page(PAGE, size=300_000, response=later)
+    first = [big, big, page(PAGE, response=later)]
+    client, report, _ = go(db, first, R + timedelta(minutes=1), budget=3)
+    assert client.params == [
+        oai.list_params(R - 24 * H, R),  # the overlap, wholly before R
+        oai.list_params(R, None),
+        oai.list_params(R, R + H),  # resume would exceed the budget
+    ]
+    (overlap,) = kinds(report, Kind.HARVEST_SKIPPED)
+    assert "overlap" in overlap.detail
+    assert progress(db) == R  # never below the stored value
+
+    client, report, _ = go(db, [big, page(response=later + H)], later)
+    assert client.params == [
+        oai.list_params(R - 24 * H, R),
+        oai.list_params(R, None),
+    ]
+    (overlap,) = kinds(report, Kind.HARVEST_SKIPPED)
+    assert "overlap" in overlap.detail
+    assert progress(db) == later + H
+
+
+def test_progress_never_moves_backwards(db):
+    """NDL answering with a time before the stored value leaves it alone."""
+    set_progress(db, R + H)
+    go(db, [page()], R)  # open window [R-23h, ...) answered at R
+    assert progress(db) == R + H
 
 
 def test_list_of_exactly_oversized_is_read(db):

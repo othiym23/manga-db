@@ -9,9 +9,11 @@ responseDate after that, so euterpe's clock never sets from or until once NDL
 has answered. A window whose first page reports more than OVERSIZED records is
 not paged: it is replaced by its two halves, oldest first, down to MIN_WINDOW;
 a window no longer than MIN_WINDOW that is still oversized is skipped and
-reported. After each complete (or skipped) window, harvested_through becomes
-its until, or for the open window its first page's responseDate, and is
-committed. A failed request, an OAI error or an unreadable reply ends the
+reported; an oversized window lying wholly in the overlap (ending at or
+before the stored harvested_through) is skipped without splitting, since an
+earlier run covered it. After each complete (or skipped) window,
+harvested_through becomes its until, or for the open window its first page's
+responseDate, never moving backwards, and is committed. A failed request, an OAI error or an unreadable reply ends the
 harvest for this run with progress unchanged; so does a spent budget.
 """
 
@@ -25,8 +27,8 @@ import psycopg
 
 import create
 import oai
-from ndl import Candidate
-from report import Kind
+from ndl import Candidate, Client
+from report import Kind, Report
 from series import Outcome, Run, classify
 
 WINDOW = timedelta(days=1)
@@ -70,7 +72,7 @@ def handle(
     conn: psycopg.Connection,
     record: Candidate,
     outcome: Outcome,
-    report,
+    report: Report,
     tally: Tally,
     known: set[str],
     seen: set[str],
@@ -119,8 +121,10 @@ def handle(
         )
         tally.reviewed += 1
         return
-    assert kind == "create" and outcome.run is not None and outcome.volume
-    issued = getattr(record, "issued", None)
+    if kind != "create" or outcome.run is None or not outcome.volume:
+        raise ValueError(f"unknown outcome {kind}")
+    # OpenSearch candidates (the monthly search) carry no dcterms:issued.
+    issued = record.issued if isinstance(record, oai.Record) else None
     try:
         item = create.create_volume(conn, outcome.run, outcome.volume, isbn, issued)
     except psycopg.Error as e:
@@ -152,13 +156,14 @@ class _Stop(Exception):
 @dataclass
 class _Walk:
     conn: psycopg.Connection
-    client: object
+    client: Client
     runs: list[Run]
     known: set[str]
     seen: set[str]
-    report: object
+    report: Report
     tally: Tally
     present: datetime
+    stored: datetime | None  # harvested_through when the run started
 
     def fetch(self, params: dict[str, str], window: str) -> oai.OaiPage:
         if self.client.gave_up or self.client.budget_spent:
@@ -193,7 +198,8 @@ class _Walk:
         self.conn.execute(
             "INSERT INTO discovery_harvest (set_spec, harvested_through) "
             "VALUES (%s, %s) ON CONFLICT (set_spec) "
-            "DO UPDATE SET harvested_through = EXCLUDED.harvested_through",
+            "DO UPDATE SET harvested_through = GREATEST("
+            "discovery_harvest.harvested_through, EXCLUDED.harvested_through)",
             (oai.SET, through),
         )
         self.conn.commit()
@@ -207,6 +213,19 @@ class _Walk:
         label = f"{_stamp(start)} .. {_stamp(end)}"
         size = first.complete_list_size
         if size is not None and size > OVERSIZED:
+            if self.stored is not None and end <= self.stored:
+                # Wholly in the overlap: an earlier run already read, split or
+                # skipped this period; splitting it again could spend the
+                # whole budget every run without reaching new time.
+                self.report.add(
+                    Kind.HARVEST_SKIPPED,
+                    SOURCE,
+                    "",
+                    target=label,
+                    detail=f"completeListSize {size} over {OVERSIZED} in the "
+                    "overlap, already covered by an earlier run",
+                )
+                return
             span = end - start
             if span <= MIN_WINDOW:
                 self.report.add(
@@ -222,7 +241,9 @@ class _Walk:
             half = timedelta(seconds=int((span / 2).total_seconds()))
             mid = start + max(half, MIN_WINDOW)
             self.window(start, mid)
-            self.window(mid, until)  # stays open when this window was open
+            # Stays open when this window was open; an open window that keeps
+            # coming back oversized is bounded by the run's budget.
+            self.window(mid, until)
             return
         count = len(first.records)
         self.records(first)
@@ -244,11 +265,11 @@ class _Walk:
 
 def harvest(
     conn: psycopg.Connection,
-    client,
+    client: Client,
     runs: list[Run],
     known: set[str],
     seen: set[str],
-    report,
+    report: Report,
     tally: Tally,
     now: Callable[[], datetime],
 ) -> None:
@@ -259,8 +280,9 @@ def harvest(
     ).fetchone()
     conn.commit()
     clock = now()
-    start = clock - FIRST_RUN_BACK if row is None else row[0] - OVERLAP
-    walk = _Walk(conn, client, runs, known, seen, report, tally, clock)
+    stored = None if row is None else row[0]
+    start = clock - FIRST_RUN_BACK if stored is None else stored - OVERLAP
+    walk = _Walk(conn, client, runs, known, seen, report, tally, clock, stored)
     try:
         while start + WINDOW < walk.present:
             walk.window(start, start + WINDOW)
