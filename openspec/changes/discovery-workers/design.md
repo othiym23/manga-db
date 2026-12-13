@@ -342,6 +342,20 @@ deletes it.
 
 ### D13. Documents and issues
 
+- **NDL's governance documents** (read 2026-12-13), recorded in
+  `source-access.md`: `ndlsearch.ndl.go.jp/robots.txt` has `Disallow: /api` for
+  all user agents, which addresses crawlers; no `llms.txt` or `security.txt`.
+  The API's own terms (ヘルプ 17, `https://ndlsearch.ndl.go.jp/help/api`) govern
+  API clients: non-commercial use needs no application (JPRO's records are ○ for
+  non-commercial, △ for commercial use in the data-provider table); concurrent
+  requests are capped with no published figure, and heavy continuous access may
+  be blocked; continuous users are asked to register contact and usage details
+  through NDL's API registration form; sites and apps using the API must say so
+  and give provider credits where required.
+- **Credit line,** added to the README now and to the PWA later: "Uses the NDL
+  Search API (国立国会図書館サーチ). Forthcoming-book data from
+  出版情報登録センター (JPRO)."
+
 - `docs/domain/source-access.md`: dated rows for NDL's refusals at 3, 10 and 30
   s, the OAI-PMH sets and timing, the 403 cover endpoint, Akita Shoten's new
   site and dead `/series/N` URLs, and (after the live check) Retry-After.
@@ -351,8 +365,9 @@ deletes it.
   uses official channels (NDL Search, JPRO via NDL) first. Publisher pages and
   the Japanese exit move to a later step, needed only for publishers missing
   from JPRO and NDL.
-- Issues to file: reading publisher pages as a fallback (the Kadokawa and
-  Ichijinsha JSON, Kodansha and Akita Shoten volume links, the stale Akita
+- Issues to file: the owner's NDL API registration (it asks for contact details,
+  so the owner sends it); reading publisher pages as a fallback (the Kadokawa
+  and Ichijinsha JSON, Kodansha and Akita Shoten volume links, the stale Akita
   locators); a cover-image source for step 5; re-running `load:authority` with
   the new client in `--limit` chunks.
 
