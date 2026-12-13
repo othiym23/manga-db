@@ -5,6 +5,8 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Gate 3 approved by the owner 2026-12-13; execution subagent-driven.
+
 **Goal:** Find new volumes of followed series in NDL Search (JPRO's forthcoming
 records), add them as `pending` candidates, keep ISBNs filled from NDL on a
 schedule, and keep the Airtable loaders from duplicating discovered volumes.
