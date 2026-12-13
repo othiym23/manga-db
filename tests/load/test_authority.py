@@ -542,6 +542,80 @@ def test_id_held_by_another_person_goes_to_review(migrated_db):
 
 
 @pytest.mark.docker
+def test_id_taken_meanwhile_goes_to_review(migrated_db, monkeypatch, capsys):
+    w = work("W1", "A")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [w],
+            [volume("V1", w, 1, [P_YAMADA], FIXTURE_ISBN)],
+        ),
+    )
+    real = authority.decide
+    taken = []
+
+    def decide_after_another_writer(*args, **kwargs):
+        if not taken:  # only the first call: a retry must see the ID in use
+            taken.append(True)
+            with psycopg.connect(migrated_db) as other:
+                other.execute(
+                    'UPDATE "個人" SET "典拠ID" = %s WHERE "優先名称" = %s',
+                    ("00960195", "深沢, 美潮"),
+                )
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(authority, "decide", decide_after_another_writer)
+    session = SruSession({FIXTURE_ISBN: reply()})
+    report = lookup(migrated_db, client(session))
+    assert ids(migrated_db) == {"山田, J太": None, "深沢, 美潮": "00960195"}
+    # B has no book, so it also gets its own no-ISBN line: only A's names the ID
+    (item,) = [i for i in review(report) if "00960195" in i.detail]
+    assert "00960195 is already on another 個人" in item.detail
+    assert attempts(migrated_db)["山田, J太"] == ("review", [FIXTURE_ISBN])
+    # Under SERIALIZABLE the clash is a 40001: the whole decision is retried
+    assert "serialization failure, retry 1" in capsys.readouterr().err
+    session.calls.clear()
+    lookup(migrated_db, client(session))
+    assert session.isbns() == []
+
+
+@pytest.mark.docker
+def test_unique_violation_on_set_goes_to_review(migrated_db, monkeypatch, capsys):
+    """The 23505 path: decide is given a stale view (the ID looks free) while
+    the row that holds it is visible, so the UPDATE fails on the unique index."""
+    w = work("W1", "A")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [w],
+            [volume("V1", w, 1, [P_YAMADA], FIXTURE_ISBN)],
+        ),
+    )
+    execute(
+        migrated_db,
+        'UPDATE "個人" SET "典拠ID" = %s WHERE "優先名称" = %s',
+        ("00960195", "深沢, 美潮"),
+    )
+    real = authority.decide
+    calls = []
+
+    def stale_first(name, books, in_use, reading=None):
+        calls.append(set(in_use))
+        return real(name, books, set() if len(calls) == 1 else in_use, reading)
+
+    monkeypatch.setattr(authority, "decide", stale_first)
+    report = lookup(migrated_db, client(SruSession({FIXTURE_ISBN: reply()})))
+    assert calls == [{"00960195"}, {"00960195"}]
+    assert "serialization failure" not in capsys.readouterr().err
+    assert ids(migrated_db) == {"山田, J太": None, "深沢, 美潮": "00960195"}
+    (item,) = [i for i in review(report) if "00960195" in i.detail]
+    assert "00960195 is already on another 個人" in item.detail
+    assert attempts(migrated_db)["山田, J太"] == ("review", [FIXTURE_ISBN])
+
+
+@pytest.mark.docker
 def test_namesakes_on_one_record_go_to_review(migrated_db):
     load(migrated_db, one_book([P_YAMADA]))
     session = SruSession(

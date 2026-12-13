@@ -281,10 +281,17 @@ def _decide_one(
     }
     found, lines = decide(name, books, in_use, reading)
     if found is not None:
-        conn.execute(
-            'UPDATE "個人" SET "典拠ID" = %s WHERE id = %s AND "典拠ID" IS NULL',
-            (found, row_id),
-        )
+        try:
+            # A savepoint: another writer may take the ID after in_use was read
+            # (design D4). A 40001 is not caught here; retry_serializable runs
+            # the whole decision again, which then sees the ID in use.
+            with conn.transaction():
+                conn.execute(
+                    'UPDATE "個人" SET "典拠ID" = %s WHERE id = %s AND "典拠ID" IS NULL',
+                    (found, row_id),
+                )
+        except psycopg.errors.UniqueViolation:
+            found, lines = decide(name, books, in_use | {found}, reading)
     record_attempt(conn, row_id, "set" if found is not None else "review", isbns)
     return found, lines
 
