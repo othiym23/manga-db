@@ -169,7 +169,7 @@ SELECT throws_ok(
     $$SELECT pg_temp.as_role('discovery_worker',
         'UPDATE 体現形 SET isbn = ''9784253021425'' WHERE id = 18041')$$,
     '42501',
-    NULL,
+    'discovery_worker may only fill a missing ISBN: 体現形 18041 already has one',
     'The worker cannot change an ISBN that is set'
 );
 
@@ -177,7 +177,7 @@ SELECT throws_ok(
     $$SELECT pg_temp.as_role('discovery_worker',
         'UPDATE 体現形 SET isbn = NULL WHERE id = 18041')$$,
     '42501',
-    NULL,
+    'discovery_worker may only fill a missing ISBN: 体現形 18041 already has one',
     'The worker cannot clear an ISBN'
 );
 
