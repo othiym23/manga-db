@@ -2,6 +2,8 @@
 discovery_worker against the seeded series. A fake client stands in for NDL.
 Needs Docker."""
 
+import dataclasses
+
 import psycopg
 import pytest
 
@@ -201,6 +203,28 @@ def test_same_isbn_in_harvest_and_search_creates_once(env):
     report2, tally2 = check(conn, run, FakeSearch([[volume()]]), known, seen)
     assert tally2.created == 0 and tally2.seen == 1
     assert q(db, 'SELECT count(*) FROM "体現形" WHERE isbn = %s', ISBN) == [(1,)]
+
+
+def test_result_matching_two_followed_series_goes_to_review(env):
+    # Issue #117 (owner, 2026-12-13): each result is classified against every
+    # followed series, so a record two of them match is reviewed, not filed
+    # silently under the series that was searched.
+    db, conn, run = env
+    set_source(db)
+    other = dataclasses.replace(
+        run,
+        expression_id=run.expression_id + 1000,
+        series_ids=(),
+        edition_type="新装版" if run.edition_type != "新装版" else "文庫版",
+    )
+    report, tally = Report(), Tally()
+    search.check_sources(
+        conn, FakeSearch([[volume()]]), [run, other], set(), set(), report, tally
+    )
+    (item,) = kinds(report, Kind.DISCOVERY_REVIEW)
+    assert "several edition runs" in item.detail
+    assert tally.reviewed == 1 and tally.created == 0
+    assert q(db, 'SELECT count(*) FROM "体現形" WHERE isbn = %s', ISBN) == [(0,)]
 
 
 def test_parse_locator_handles_ampersand_in_title():
