@@ -164,6 +164,7 @@ class _Walk:
     tally: Tally
     present: datetime
     stored: datetime | None  # harvested_through when the run started
+    advanced: bool = False  # harvested_through moved forward this run
 
     def fetch(self, params: dict[str, str], window: str) -> oai.OaiPage:
         if self.client.gave_up or self.client.budget_spent:
@@ -204,6 +205,8 @@ class _Walk:
             (oai.SET, through),
         )
         self.conn.commit()
+        if self.stored is None or through > self.stored:
+            self.advanced = True
 
     def window(self, start: datetime, until: datetime | None) -> None:
         """Harvest [start, until) (open when until is None), splitting it if
@@ -290,4 +293,15 @@ def harvest(
             start += WINDOW
         walk.window(start, None)
     except _Stop:
+        if stored is not None and not walk.advanced and client.budget_spent:
+            # The overlap plus the new window may not fit the budget (#116).
+            # Report only; the budget is unchanged (#180).
+            report.add(
+                Kind.SUMMARY,
+                SOURCE,
+                "",
+                target=f"harvested_through {_stamp(stored)}",
+                detail="harvest did not advance: the request budget ran out "
+                "before any window completed (overlap plus new window too big?)",
+            )
         return
