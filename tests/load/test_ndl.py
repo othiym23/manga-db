@@ -974,6 +974,30 @@ def test_budget_spent_stops_lookup(migrated_db):
 
 
 @pytest.mark.docker
+def test_budget_spent_still_decides_volumes_of_a_cached_search(migrated_db):
+    w = work("W1", "A")
+    w2 = work("W2", "B")
+    load(
+        migrated_db,
+        records(
+            [w, w2],
+            [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2"), manga("V3", w2, 3, "B3")],
+        ),
+    )
+
+    class Budget(FakeClient):
+        @property
+        def budget_spent(self):
+            return len(self.calls) >= 1
+
+    fake = Budget(default=[cand("A 1", None, "講談社", ISBN)])
+    lookup(migrated_db, fake)
+    assert fake.calls == [("A", "講談社")]  # B's search is never made
+    # A's search was already made: its second volume is still decided.
+    assert attempts(migrated_db) == [("1", "set"), ("2", "no-match")]
+
+
+@pytest.mark.docker
 def test_runs_as_discovery_worker(migrated_db):
     w = work("W1", "A")
     load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))

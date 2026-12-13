@@ -482,8 +482,9 @@ def run(
 ) -> None:
     """Look up every 体現形 without an ISBN (want and queued first), noting each
     attempt in isbn_lookup_attempt. skip_recent leaves out those tried under
-    RETRY_AFTER ago, unless that attempt failed. Stops when the client gave up
-    or spent its budget."""
+    RETRY_AFTER ago, unless that attempt failed. Once the client gave up or
+    spent its budget no new search is made; volumes of series already searched
+    are still decided."""
     query = _SELECT.format(recent=_NOT_RECENT if skip_recent else "")
     rows = conn.execute(query, {"retry_after": RETRY_AFTER}).fetchall()
     conn.commit()
@@ -492,10 +493,12 @@ def run(
     set_count = 0
     searched: dict[tuple[str, str], list[Candidate]] = {}  # one search a series
     for row in rows:
-        if client.gave_up or client.budget_spent:
-            break
         row_id, title, volume, publisher, edition = row
         if (title, publisher) not in searched:
+            # Only a new search needs the client; a volume of a series already
+            # searched is still decided from the cached reply.
+            if client.gave_up or client.budget_spent:
+                continue
             found = client.search(title, publisher)
             if found is not None:
                 searched[(title, publisher)] = found
@@ -505,11 +508,10 @@ def run(
             conn.commit()
             if client.gave_up:
                 print(
-                    "NDL Search is not answering; stopping. The remaining "
-                    "volumes are left for the next run.",
+                    "NDL Search is not answering; no further searches. The "
+                    "remaining volumes are left for the next run.",
                     file=sys.stderr,
                 )
-                break
             continue
 
         def work(row=row, candidates=candidates):
