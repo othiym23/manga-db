@@ -62,6 +62,14 @@ by 2026-12-16, the doujinshi change (#66) runs before the PWA.
 - **Running on euterpe.** A `worker` service in the compose stack runs once a
   day, connecting as `discovery_worker`, and writes its report where the owner
   can read it.
+- **The Airtable loaders reconcile with discovery.** The owner keeps using
+  Airtable during the transition. When a volume entered in Airtable is one
+  discovery already created, the loader adopts the discovered 体現形 and its
+  `pending` copy (taking the Airtable status) instead of adding a duplicate,
+  even when the Airtable record has no ISBN.
+- **A read view for triage in Studio**, `discovery_candidates`, listing pending
+  discovered volumes with series, 巻次, date, publisher and ISBN, until the PWA
+  replaces it.
 - **Schema.** `discovery_worker` gets exactly what the jobs need (UPDATE of
   `体現形.isbn`, INSERT of `ndl_search` sources only, the 個別資料 statuses the
   ISBN lookup sorts by, a narrow way to keep the loaders' ledger in step), plus
@@ -79,6 +87,8 @@ by 2026-12-16, the doujinshi change (#66) runs before the PWA.
 
 - `platform/deployment`: a scheduled worker service on euterpe, connecting as
   `discovery_worker`.
+- `ingestion/airtable-loaders`: a loaded volume adopts the matching discovered
+  volume instead of duplicating it.
 
 ## Impact
 

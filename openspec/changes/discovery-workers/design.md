@@ -63,7 +63,9 @@ See proposal.md, Why. Facts this design rests on, all observed by the agent:
 ## Non-goals
 
 As in the proposal: publisher pages and gluetun, covers, non-Japanese or digital
-editions, updating discovered volumes, notifications, triage UI.
+editions, updating discovered volumes, notifications, triage UI. Cutting the
+owner's discovery tasks over from Airtable waits for a UI that shows the results
+(step 5); until then the report and the Studio view are what they read.
 
 ## Anti-goals
 
@@ -297,7 +299,48 @@ tests put it on `sys.path`. `scripts/discover/` follows the same pattern. Its
 `db` and `isbn` by bare name, so there is one `Kind` enum. The discovery tests
 put both folders on `sys.path`.
 
-### D11. Documents and issues
+### D11. Loader reconciliation with discovery
+
+The owner keeps entering volumes in Airtable during and after the trip
+(2026-12-13), so `mise run load` keeps running after the worker goes live.
+Today's adoption rules would duplicate discovered volumes (`scripts/load/`):
+
+- 巻 is adopted by (表現形, edition_type, 巻次) (`volumes.py` around line 788),
+  so a discovered 巻 is reused already;
+- 体現形 is adopted by (巻, キャリア種別, 出版社, 版表示, ISBN) (around line
+  965), so an Airtable record without an ISBN inserts a second 体現形;
+- copy numbers are assigned around copies already present (`_copy_numbers`), so
+  even an adopted 体現形 gains a second copy beside the `pending` one.
+
+Changes:
+
+- **"Created by discovery"** means a 体現形 or 個別資料 with no
+  `ingest.load_source` row. The loader can read the ledger; nothing new is
+  stored.
+- **体現形:** when the natural-key lookup finds nothing, the record's ISBN is
+  NULL, and its 巻 has exactly one discovery-created 体現形 with the same 出版社
+  and 版表示, that 体現形 is adopted. The adoption never writes a NULL ISBN over
+  a discovered one. A record with an ISBN already adopts by natural key.
+- **個別資料:** when the 体現形 the record lands on has exactly one
+  discovery-created copy with status `pending`, the record's copy adopts it
+  (copy number kept) and the record's status, read status and other values
+  overwrite it.
+- These adoptions are reported under a new kind, `adopted-discovered`, not in
+  `FAILING`.
+- Tests: the three scenarios of the airtable-loaders delta, plus a rerun that
+  changes nothing.
+
+### D12. A triage view
+
+Until the PWA exists, the owner triages in Studio. A view
+**`discovery_candidates`** (`security_invoker`) lists each `pending` 個別資料
+whose 体現形 has no ledger source: 著作 title, edition run, 巻次,
+`release_date`, 出版社, ISBN, the 個別資料 and 体現形 ids, and `created_at`,
+newest first. Granted to `authenticated` like the other read views. The owner
+changes a candidate's status on `個別資料` (`want`, `research` and so on) or
+deletes it.
+
+### D13. Documents and issues
 
 - `docs/domain/source-access.md`: dated rows for NDL's refusals at 3, 10 and 30
   s, the OAI-PMH sets and timing, the 403 cover endpoint, Akita Shoten's new
