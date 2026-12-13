@@ -772,3 +772,11 @@ def test_match_title_volume_field_wins():
 
 def test_match_title_nonnumeric_volume_field_unreadable():
     assert _match("X", "X", "32巻1号").kind == "unreadable"
+
+
+def test_sequel_title_digit_is_other():
+    assert _match("ガールズ2 3", "ガールズ").kind == "other"
+    m = _match("ガールズ 23", "ガールズ")
+    assert (m.kind, m.volume) == ("volume", "23")
+    assert _match("ガールズ・3", "ガールズ").volume == "3"
+    assert _match("ガールズ第3巻", "ガールズ").volume == "3"

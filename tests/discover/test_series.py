@@ -29,6 +29,7 @@ def run(edition_type="単行本", volumes=("1", "2", "3", "4", "5", "6", "7"), *
         adult=False,
         series_ids=(5,),
     )
+    fields["edition_types"] = frozenset({kw.get("edition_type", edition_type)})
     return Run(**{**fields, **kw})
 
 
@@ -89,8 +90,10 @@ def test_special_edition_review():
 
 def test_unreadable_volume_review():
     out = classify(record("冷たくて 柔らか 上"))
-    assert out.kind == "review"
-    assert out.detail
+    assert (out.kind, out.detail) == (
+        "review",
+        "the title gives no readable volume",
+    )
 
 
 def test_several_runs_without_marker_review():
@@ -108,10 +111,39 @@ def test_marker_for_missing_run_review():
     assert classify(record("文庫版 冷たくて 柔らか 2")).kind == "review"
 
 
-def test_new_shinpan_marker_maps_to_shinsou():
-    shinso = run("新装版", volumes=("1",))
-    out = classify(record("冷たくて 柔らか 2 新版"), [shinso])
-    assert (out.kind, out.run) == ("create", shinso)
+def test_shinpan_marker_names_no_run_review():
+    # 新版 is no edition_type: review, even with a 新装版 run to hand
+    for runs in ([run("新装版", volumes=("1",))], [run()]):
+        out = classify(record("冷たくて 柔らか 2 新版"), runs)
+        assert out.kind == "review"
+        assert "新版" in out.detail
+        assert "no edition run" in out.detail
+
+
+def test_mixed_publisher_runs_without_marker_review():
+    both = frozenset({"単行本", "新装版"})
+    shinso = run("新装版", publisher_name="集英社", edition_types=both)
+    out = classify(record(publisher="集英社"), [shinso])
+    assert out.kind == "review"
+    assert "several edition runs" in out.detail
+
+
+def test_run_with_volumes_but_no_manifestation_counts_as_run():
+    # the 単行本 run has 巻 but no 体現形, so only the 新装版 run is loaded
+    only = run("新装版", edition_types=frozenset({"単行本", "新装版"}))
+    assert classify(record(), [only]).kind == "review"
+
+
+def test_sequel_title_digit_is_other():
+    work = run(work_title="ガールズ")
+    assert classify(record("ガールズ2 3"), [work]).kind == "unmatched"
+    out = classify(record("ガールズ 23"), [work])
+    assert (out.kind, out.volume) == ("create", "23")
+
+
+def test_volume_with_kan_in_run_is_known():
+    out = classify(record("冷たくて 柔らか 8"), [run(volumes=("第8巻",))])
+    assert out.kind == "known-awaiting-isbn"
 
 
 def test_record_without_isbn_is_counted_not_created():
@@ -227,6 +259,30 @@ def test_load_runs_normalizes_volumes_and_groups_editions(conn):
     runs = {r.edition_type: r for r in series.load_runs(conn)}
     assert runs["単行本"].volumes == {"8"}
     assert set(runs) == {"単行本", "新装版"}
+    assert runs["単行本"].edition_types == {"単行本", "新装版"}
+
+
+def test_load_runs_counts_other_publishers_and_empty_runs(conn):
+    a, b = pub(conn), pub(conn, "集英社")
+    e = expression(conn, "X")
+    volume(conn, e, "1", a)
+    volume(conn, e, "1", b, edition="新装版")
+    run_row(conn, e, "文庫版")
+    conn.execute(
+        'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+        "VALUES (%s, '文庫版', '第1巻')",
+        (e,),
+    )
+    found = series.load_runs(conn)
+    assert {r.edition_type for r in found} == {"単行本", "新装版"}  # no 体現形: no Run
+    assert all(r.edition_types == {"単行本", "新装版", "文庫版"} for r in found)
+
+
+def test_load_runs_normalizes_kan_volumes(conn):
+    p = pub(conn)
+    volume(conn, expression(conn, "X"), "第8巻", p)
+    (found,) = series.load_runs(conn)
+    assert found.volumes == {"8"}
 
 
 def test_load_runs_excludes_completed(conn):
@@ -257,24 +313,19 @@ def test_load_runs_series_and_adult(conn):
     e = expression(conn, "X")
     t = volume(conn, e, "1", p)
     conn.execute('UPDATE "体現形" SET "成年コミック" = true WHERE id = %s', (t,))
-    s = [
-        exe(
-            conn,
-            'INSERT INTO "シリーズ" ("出版社_id", name) VALUES (%s, %s) RETURNING id',
-            p,
-            n,
-        )[0]
-        for n in ("a",)
-    ]
-    for sid in s:
-        conn.execute(
-            'INSERT INTO "体現形_シリーズ" ("体現形_id", "シリーズ_id") '
-            "VALUES (%s, %s)",
-            (t, sid),
-        )
+    sid = exe(
+        conn,
+        'INSERT INTO "シリーズ" ("出版社_id", name) VALUES (%s, %s) RETURNING id',
+        p,
+        "a",
+    )[0]
+    conn.execute(
+        'INSERT INTO "体現形_シリーズ" ("体現形_id", "シリーズ_id") VALUES (%s, %s)',
+        (t, sid),
+    )
     (found,) = series.load_runs(conn)
     assert found.adult is True
-    assert found.series_ids == tuple(s)
+    assert found.series_ids == (sid,)
 
 
 def test_load_known_isbns(conn):

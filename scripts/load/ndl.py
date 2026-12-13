@@ -120,7 +120,7 @@ def volume_of(c: Candidate, work_title: str) -> str | None:
 
 
 EDITION_MARKERS = ("新装版", "文庫版", "完全版", "愛蔵版", "新版")
-_VOLUME_FORM = re.compile(r"[(\[]?(\d+)[)\]]?巻?")
+_VOLUME_FORM = re.compile(r"第?[(\[]?(\d+)[)\]]?巻?")
 _PARTS = ("上", "中", "下", "前編", "後編", "完結編")
 
 
@@ -140,21 +140,56 @@ class TitleMatch:
 def _strip_marker(title: str) -> tuple[str, str | None]:
     for marker in EDITION_MARKERS:
         if title.startswith(marker):
-            return title[len(marker) :], marker
+            return title[len(marker) :].strip(), marker
         if title.endswith(marker):
-            return title[: -len(marker)], marker
+            return title[: -len(marker)].strip(), marker
     return title, None
 
 
+def bare_volume(s: str) -> str:
+    """A 巻次 reduced to its number when it is one ("第8巻", "(08)" -> "8");
+    other forms ("25.2", "別巻") compare as _norm_volume gives them."""
+    found = _VOLUME_FORM.fullmatch(_norm(s))
+    return _norm_volume(found[1] if found else s)
+
+
+def _after_work(title: str, work: str) -> str | None:
+    """The text of title after the 著作 title, taken before spaces are
+    removed so that a sequel's number ("ガールズ2 3") is not glued to the
+    volume; None when title does not start with the 著作 title (spaces inside
+    it are ignored)."""
+    pos = 0
+    for ch in work:
+        while pos < len(title) and title[pos].isspace():
+            pos += 1
+        if pos >= len(title) or title[pos] != ch:
+            return None
+        pos += 1
+    return title[pos:]
+
+
+def _separated(rest: str) -> bool:
+    """Whether rest starts with a separator: white space, an opening bracket,
+    第, or punctuation (・ : and the like)."""
+    first = rest[0]
+    return (
+        first.isspace() or first in "([〈第" or unicodedata.category(first)[0] in "PS"
+    )
+
+
 def match_title(c: Candidate, work_title: str) -> TitleMatch:
-    title, marker = _strip_marker(_norm(c.title))
+    title, marker = _strip_marker(unicodedata.normalize("NFKC", c.title).strip())
     work = _norm(work_title)
-    if not work or not title.startswith(work):
+    remainder = _after_work(title, work) if work else None
+    if remainder is None:
         return TitleMatch("other", None, marker)
-    rest = title[len(work) :]
-    field = _norm(c.volume) if c.volume is not None else ""
+    rest = _norm(remainder)
+    if rest and not _separated(remainder):
+        return TitleMatch("other", None, marker)
+    rest = rest.lstrip("・:-")
     if rest and not _VOLUME_FORM.fullmatch(rest) and rest not in _PARTS:
         return TitleMatch("other", None, marker)
+    field = _norm(c.volume) if c.volume is not None else ""
     if field:
         number = _VOLUME_FORM.fullmatch(field)
         if number:

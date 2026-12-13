@@ -16,14 +16,14 @@ import isbn as isbn_mod
 import ndl
 from ndl import Candidate
 
-# Edition marker in a title -> edition_type. The enum has no 新版; the nearest
-# value is 新装版.
+# Edition marker in a title -> edition_type. 新版 (revised edition) is still
+# stripped and reported by ndl.match_title, but no edition_type is it, so it
+# names no run and the record goes to review.
 MARKER_EDITION = {
     "新装版": "新装版",
     "文庫版": "文庫版",
     "完全版": "完全版",
     "愛蔵版": "愛蔵版",
-    "新版": "新装版",
 }
 
 
@@ -38,6 +38,9 @@ class Run:
     publisher_name: str
     adult: bool
     series_ids: tuple[int, ...]
+    # Every edition_type among the 表現形's 巻, whatever the publisher and
+    # whether or not the 巻 has a 体現形: "the only run" means one of these.
+    edition_types: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -81,8 +84,10 @@ _VOLUMES = 'SELECT "表現形_id", edition_type, "巻次" FROM "巻"'
 def load_runs(conn: psycopg.Connection) -> list[Run]:
     """One Run per edition run of each followed series that has a 体現形."""
     held: dict[tuple[int, str], set[str]] = {}
+    editions: dict[int, set[str]] = {}
     for expr, edition, number in conn.execute(_VOLUMES):
-        held.setdefault((expr, edition), set()).add(ndl._norm_volume(number))
+        held.setdefault((expr, edition), set()).add(ndl.bare_volume(number))
+        editions.setdefault(expr, set()).add(edition)
     return [
         Run(
             expr,
@@ -94,6 +99,7 @@ def load_runs(conn: psycopg.Connection) -> list[Run]:
             pname,
             adult,
             tuple(sids),
+            frozenset(editions[expr]),
         )
         for expr, edition, title, tid, pid, pname, adult, sids in conn.execute(
             _LATEST
@@ -145,26 +151,27 @@ def classify(
         return _out("seen", isbn=isbns[0], detail="ISBN already seen")
     marker = matched[0][1].edition_marker
     if marker is not None:
-        wanted = MARKER_EDITION[marker]
+        wanted = MARKER_EDITION.get(marker)
         chosen = [m for m in matched if m[0].edition_type == wanted]
         if len(chosen) != 1:
-            why = (
-                f"the series has no {wanted} run"
-                if not chosen
-                else f"{len(chosen)} {wanted} runs match"
-            )
+            if wanted is None:
+                why = "it names no edition run"
+            elif not chosen:
+                why = f"the series has no {wanted} run"
+            else:
+                why = f"{len(chosen)} {wanted} runs match"
             return _out(
                 "review",
                 volume=matched[0][1].volume,
                 isbn=isbns[0],
                 detail=f"marker {marker}, but {why}",
             )
-    elif len(matched) != 1:
+    elif len(matched) != 1 or len(matched[0][0].edition_types) != 1:
         return _out(
             "review",
             volume=matched[0][1].volume,
             isbn=isbns[0],
-            detail=f"{len(matched)} runs match and the title names no edition",
+            detail="the series has several edition runs and the title names none",
         )
     else:
         chosen = matched
@@ -173,7 +180,7 @@ def classify(
         return _out(
             "review", run, isbn=isbns[0], detail="the title gives no readable volume"
         )
-    if tm.volume in run.volumes:
+    if tm.volume in {ndl.bare_volume(v) for v in run.volumes}:
         return _out(
             "known-awaiting-isbn",
             run,
