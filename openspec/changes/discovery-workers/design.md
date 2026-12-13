@@ -171,6 +171,9 @@ owner's discovery tasks over from Airtable waits for a UI that shows the results
   - **unreadable**: the title is the 著作 title alone, or followed only by 上,
     中, 下, 前編, 後編 or 完結編, or `dcndl:volume` is present but not a number;
   - **other work**: anything else, such as the title followed by other words.
+- **A 新版 (revised edition) marker sends the record to review.** A revised
+  edition is a new 表現形 under NCR2018 (owner decision 2026-12-13); see issue
+  #71.
 - **Which run.** A marker selects the run with that `edition_type`. No marker
   selects the series' only run. If the selected run doesn't exist, or the series
   has several runs and the record has no marker, the record goes to review. This
