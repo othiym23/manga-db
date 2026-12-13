@@ -35,6 +35,15 @@ _DATATYPE = "{" + _NS["rdf"] + "}datatype"
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
+class OaiError(Exception):
+    """An OAI-PMH <error> reply (badResumptionToken, badArgument, ...)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
 @dataclass(frozen=True)
 class Record(Candidate):
     issued: str | None = None  # dcterms:issued, W3CDTF ("2027-01-10")
@@ -94,6 +103,12 @@ def parse_oai(xml: bytes) -> OaiPage:
     if stamp is None:
         raise ValueError("OAI-PMH reply has no responseDate")
     response_date = datetime.strptime(stamp, _STAMP).replace(tzinfo=UTC)
+    error = root.find("oai:error", _NS)
+    if error is not None:
+        code = error.get("code") or ""
+        if code != "noRecordsMatch":
+            raise OaiError(code, (error.text or "").strip())
+        return OaiPage([], None, 0, response_date)  # a legitimately empty window
     records = [
         r
         for rec in root.iterfind(".//oai:ListRecords/oai:record", _NS)

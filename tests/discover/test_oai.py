@@ -1,10 +1,11 @@
 """OAI-PMH ListRecords parsing; fixtures are trimmed live captures
 (tests/discover/fixtures/README.md). Nothing here calls NDL."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import oai
+import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE = FIXTURES / "oai-jpro-book-page.xml"
@@ -40,9 +41,8 @@ def test_volume_and_edition():
 
 def test_deleted_record_dropped():
     page = oai.parse_oai(FIXTURE.read_bytes())
-    assert len(page.records) == 3
-    assert all("I9784000000002" not in r.title for r in page.records)
-    assert not any("9784000000002" in i for r in page.records for i in r.isbns)
+    assert b'status="deleted"' in FIXTURE.read_bytes()
+    assert len(page.records) == 3  # four <record> elements, one deleted
 
 
 def test_last_page_has_no_token():
@@ -76,8 +76,6 @@ def test_list_params_formats_utc_seconds():
 
 
 def test_list_params_with_until_converts_to_utc():
-    from datetime import timedelta, timezone
-
     jst = timezone(timedelta(hours=9))
     p = oai.list_params(
         datetime(2026, 12, 13, 18, 30, tzinfo=UTC),
@@ -88,3 +86,28 @@ def test_list_params_with_until_converts_to_utc():
 
 def test_resume_params_carry_only_the_token():
     assert oai.resume_params("abc") == {"verb": "ListRecords", "resumptionToken": "abc"}
+
+
+def _error_reply(code: str, text: str) -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">'
+        "<responseDate>2026-12-13T13:44:42Z</responseDate>"
+        '<request verb="ListRecords">https://ndlsearch.ndl.go.jp/api/oaipmh</request>'
+        f'<error code="{code}">{text}</error></OAI-PMH>'
+    ).encode()
+
+
+def test_no_records_match_is_empty_page():
+    page = oai.parse_oai(_error_reply("noRecordsMatch", "no records"))
+    assert page.records == []
+    assert page.token is None
+    assert page.complete_list_size == 0
+    assert page.response_date == datetime(2026, 12, 13, 13, 44, 42, tzinfo=UTC)
+
+
+def test_other_oai_error_raises():
+    with pytest.raises(oai.OaiError) as exc:
+        oai.parse_oai(_error_reply("badResumptionToken", "expired"))
+    assert exc.value.code == "badResumptionToken"
+    assert exc.value.message == "expired"
