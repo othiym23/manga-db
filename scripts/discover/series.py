@@ -41,6 +41,10 @@ class Run:
     # Every edition_type among the 表現形's 巻, whatever the publisher and
     # whether or not the 巻 has a 体現形: "the only run" means one of these.
     edition_types: frozenset[str]
+    # Normalized 巻次 of this run's 巻 that have a 体現形 without an ISBN:
+    # only those await one (spec "A volume known without its ISBN is not
+    # duplicated").
+    volumes_awaiting_isbn: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -78,15 +82,24 @@ ORDER BY e.id, k.edition_type,
     t.release_date DESC NULLS LAST, k."巻次" DESC, t.id DESC
 """
 
-_VOLUMES = 'SELECT "表現形_id", edition_type, "巻次" FROM "巻"'
+_VOLUMES = """
+SELECT k."表現形_id", k.edition_type, k."巻次",
+    EXISTS (
+        SELECT 1 FROM "体現形" AS t WHERE t."巻_id" = k.id AND t.isbn IS NULL
+    )
+FROM "巻" AS k
+"""
 
 
 def load_runs(conn: psycopg.Connection) -> list[Run]:
     """One Run per edition run of each followed series that has a 体現形."""
     held: dict[tuple[int, str], set[str]] = {}
+    awaiting: dict[tuple[int, str], set[str]] = {}
     editions: dict[int, set[str]] = {}
-    for expr, edition, number in conn.execute(_VOLUMES):
+    for expr, edition, number, without_isbn in conn.execute(_VOLUMES):
         held.setdefault((expr, edition), set()).add(ndl.bare_volume(number))
+        if without_isbn:
+            awaiting.setdefault((expr, edition), set()).add(ndl.bare_volume(number))
         editions.setdefault(expr, set()).add(edition)
     return [
         Run(
@@ -100,6 +113,7 @@ def load_runs(conn: psycopg.Connection) -> list[Run]:
             adult,
             tuple(sids),
             frozenset(editions[expr]),
+            frozenset(awaiting.get((expr, edition), ())),
         )
         for expr, edition, title, tid, pid, pname, adult, sids in conn.execute(
             _LATEST
@@ -181,13 +195,19 @@ def classify(
             "review", run, isbn=isbns[0], detail="the title gives no readable volume"
         )
     if tm.volume in {ndl.bare_volume(v) for v in run.volumes}:
-        return _out(
-            "known-awaiting-isbn",
-            run,
-            tm.volume,
-            isbns[0],
-            f"volume {tm.volume} is already in the run",
-        )
+        if not ndl._is_plain(record):
+            why = f"special edition of an existing volume ({record.edition})"
+        elif tm.volume not in {ndl.bare_volume(v) for v in run.volumes_awaiting_isbn}:
+            why = "another ISBN for an existing volume"
+        else:
+            return _out(
+                "known-awaiting-isbn",
+                run,
+                tm.volume,
+                isbns[0],
+                f"volume {tm.volume} is already in the run",
+            )
+        return _out("review", run, tm.volume, isbns[0], f"volume {tm.volume}: {why}")
     if not ndl._is_plain(record):
         return _out(
             "review", run, tm.volume, isbns[0], f"edition {record.edition}, not 通常版"

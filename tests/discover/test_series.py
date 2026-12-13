@@ -30,6 +30,8 @@ def run(edition_type="単行本", volumes=("1", "2", "3", "4", "5", "6", "7"), *
         series_ids=(5,),
     )
     fields["edition_types"] = frozenset({kw.get("edition_type", edition_type)})
+    # Unless a test says otherwise, every held 巻 still awaits its ISBN.
+    fields["volumes_awaiting_isbn"] = frozenset(kw.get("volumes", volumes))
     return Run(**{**fields, **kw})
 
 
@@ -80,6 +82,20 @@ def test_seen_isbn_is_seen():
 def test_existing_volume_awaiting_isbn():
     out = classify(record("冷たくて 柔らか 05"))
     assert (out.kind, out.volume) == ("known-awaiting-isbn", "5")
+
+
+def test_special_edition_of_existing_volume_review():
+    out = classify(record("冷たくて 柔らか 5", edition="特装版"))
+    assert (out.kind, out.volume) == ("review", "5")
+    assert "special edition of an existing volume" in out.detail
+    assert "特装版" in out.detail
+
+
+def test_another_isbn_for_existing_volume_review():
+    # 巻 5 is held, but every 体現形 of it already has an ISBN
+    out = classify(record("冷たくて 柔らか 5"), [run(volumes_awaiting_isbn=frozenset())])
+    assert (out.kind, out.volume) == ("review", "5")
+    assert "another ISBN for an existing volume" in out.detail
 
 
 def test_special_edition_review():
@@ -276,6 +292,16 @@ def test_load_runs_counts_other_publishers_and_empty_runs(conn):
     found = series.load_runs(conn)
     assert {r.edition_type for r in found} == {"単行本", "新装版"}  # no 体現形: no Run
     assert all(r.edition_types == {"単行本", "新装版", "文庫版"} for r in found)
+
+
+def test_load_runs_volumes_awaiting_isbn(conn):
+    p = pub(conn)
+    e = expression(conn, "X")
+    volume(conn, e, "08", p)  # no ISBN
+    volume(conn, e, "第9巻", p, isbn="9784088820798")
+    (found,) = series.load_runs(conn)
+    assert found.volumes == {"8", "9"}
+    assert found.volumes_awaiting_isbn == {"8"}
 
 
 def test_load_runs_normalizes_kan_volumes(conn):

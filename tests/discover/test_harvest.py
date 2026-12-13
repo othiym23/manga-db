@@ -5,6 +5,7 @@ another responseDate or completeListSize; a fake client returns them in order
 and records the params. The harvest runs as discovery_worker. Needs Docker."""
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -391,6 +392,7 @@ def test_records_are_classified(db):
     run = series.Run(
         1, "単行本", "貧乏家族の長男はやがて『魔王』に成り上がる", frozenset({"1"}),
         10, 1, "ＫＡＤＯＫＡＷＡ", False, (), frozenset({"単行本"}),
+        frozenset({"1"}),
     )  # fmt: skip
     set_progress(db, R)
     _, report, tally = go(db, [page(PAGE), page()], R, runs=[run])
@@ -500,6 +502,7 @@ def test_handle_review_not_seen(env):
 
 def test_handle_known_awaiting_isbn(env):
     _, conn, run = env
+    run = replace(run, volumes_awaiting_isbn=frozenset({"1"}))
     report, tally = Report(), Tally()
     out = handle(conn, run, rec("冷たくて 柔らか 1"), set(), set(), report, tally)
     assert out.kind == "known-awaiting-isbn"
