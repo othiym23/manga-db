@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(40);
+SELECT plan(41);
 
 -- Discovery workers (migration 20261213000100; change discovery-workers,
 -- design D5 and D12; spec platform/deployment, Scheduled worker runs on
@@ -244,6 +244,14 @@ SELECT ok(
 SELECT ok(
     has_function_privilege('discovery_worker', 'ingest.source_of(text, integer)', 'EXECUTE'),
     'discovery_worker may run ingest.source_of'
+);
+SELECT set_eq(
+    $$SELECT p.oid::regprocedure::text
+      FROM pg_proc AS p
+      WHERE p.pronamespace = 'ingest'::regnamespace
+        AND has_function_privilege('discovery_worker', p.oid, 'EXECUTE')$$,
+    ARRAY['ingest.note_isbn_set(integer,text)', 'ingest.source_of(text,integer)'],
+    'discovery_worker may run exactly the two D5 functions in ingest'
 );
 SELECT ok(
     NOT has_function_privilege('authenticated', 'ingest.note_isbn_set(integer, text)', 'EXECUTE'),

@@ -167,9 +167,9 @@ COMMENT ON FUNCTION ingest.source_of(text, integer) IS
 labels; no row when the ledger has no source for it (spec ingestion/discovery;
 design D5)';
 
--- Default privileges grant EXECUTE on new functions to authenticated,
--- discovery_worker and service_role (migration 20261206001400), and
--- supabase/postgres to anon as well.
+-- PostgreSQL's own default grants EXECUTE on a new function to PUBLIC: the
+-- default privileges of migration 20261206001400 apply IN SCHEMA public only,
+-- not in ingest. Hence the explicit REVOKE (the API roles named as well).
 REVOKE EXECUTE ON FUNCTION
 ingest.note_isbn_set(integer, text),
 ingest.source_of(text, integer)
