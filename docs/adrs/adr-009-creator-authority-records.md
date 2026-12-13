@@ -1,7 +1,7 @@
 # ADR-009: Creator authority records
 
-**Status:** Proposed **Date:** 2026-12-11 **Change:** `adopt-creator-authority`
-**Supersedes:** ADR-001 §7 **Amends:** ADR-001 §10
+**Status:** Accepted **Date:** 2026-12-11, accepted 2026-12-12 **Change:**
+`adopt-creator-authority` **Supersedes:** ADR-001 §7 **Amends:** ADR-001 §10
 
 ## Context
 
