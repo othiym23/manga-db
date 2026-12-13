@@ -136,6 +136,32 @@ CREATE TYPE public.language AS ENUM (
 
 
 --
+-- Name: name_reading; Type: DOMAIN; Schema: public; Owner: -
+--
+
+CREATE DOMAIN public.name_reading AS text
+	CONSTRAINT name_reading_comma CHECK (((VALUE !~ ',($| {2}|[^ ])'::text) AND ((length(VALUE) - length(replace(VALUE, ', '::text, ''::text))) <= 2)))
+	CONSTRAINT name_reading_has_katakana CHECK ((VALUE ~ '[\u30A1-\u30FA]'::text))
+	CONSTRAINT name_reading_script CHECK ((VALUE !~ '[\u3040-\u309F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF01-\uFF5E\uFF61-\uFF9F]'::text))
+	CONSTRAINT name_reading_trim CHECK (((VALUE !~ '^\s|\s$'::text) AND (VALUE !~ '[[:cntrl:]]'::text)));
+
+
+--
+-- Name: DOMAIN name_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON DOMAIN public.name_reading IS 'The reading of a person''s name, following NDL''s rules: at least one katakana
+letter (U+30A1-U+30FA), no hiragana, CJK ideographs, full-width forms or
+half-width katakana; every comma is followed by exactly one half-width space
+and 「, 」 occurs at most once; no leading or trailing white space and no control
+character. Latin letters, digits, spaces and symbols are allowed. The CHECKs
+reject listed scripts rather than whitelist NDL''s sets, so Hangul, Cyrillic,
+CJK Extension B and later, 々 and 〆 pass the database; the loader''s NFKC turns
+U+3000 into a plain space. Title readings keep katakana_text. (collection-model:
+A person''s preferred name and its reading; ADR-009 §2)';
+
+
+--
 -- Name: purchase_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -373,6 +399,72 @@ COMMENT ON FUNCTION public.chapter_range(public."内容細目") IS '[first, last
 
 
 --
+-- Name: check_printed_name_credits(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_printed_name_credits() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    manifestations integer[];
+    people integer[];
+    bad_manifestation integer;
+    bad_person integer;
+BEGIN
+    CASE TG_TABLE_NAME
+        WHEN '体現形_著者名' THEN
+            manifestations := ARRAY[NEW.体現形_id];
+            people := ARRAY[NEW.個人_id];
+        WHEN '関連' THEN
+            -- Every printed name of the 個人 who lost the credit; a 個人 has few.
+            people := ARRAY[OLD.個人_id];
+        WHEN '内容細目' THEN
+            manifestations := ARRAY(SELECT t.id FROM 体現形 AS t WHERE t.巻_id = OLD.巻_id);
+        WHEN '体現形' THEN
+            manifestations := ARRAY[OLD.id];
+        WHEN '巻' THEN
+            manifestations := ARRAY(SELECT t.id FROM 体現形 AS t WHERE t.巻_id = OLD.id);
+        WHEN '表現形' THEN
+            manifestations := ARRAY(
+                SELECT t.id
+                FROM 体現形 AS t
+                INNER JOIN 巻 AS k ON t.巻_id = k.id
+                WHERE k.表現形_id = OLD.id
+            );
+    END CASE;
+
+    SELECT n.体現形_id, n.個人_id
+    INTO bad_manifestation, bad_person
+    FROM 体現形_著者名 AS n
+    WHERE
+        (manifestations IS NULL OR n.体現形_id = ANY (manifestations))
+        AND (people IS NULL OR n.個人_id = ANY (people))
+        AND NOT is_credited_on_manifestation(n.個人_id, n.体現形_id)
+    ORDER BY n.体現形_id, n.個人_id
+    LIMIT 1;
+
+    IF FOUND THEN
+        RAISE EXCEPTION
+            'printed name: 個人 % is not credited on 体現形 %, its 表現形, its 著作 or its contents',
+            bad_person, bad_manifestation
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_printed_name_credits(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_printed_name_credits() IS 'Deferred check that every 体現形_著者名 row the changed row could affect still
+belongs to a credited 個人 (is_credited_on_manifestation); fails with 23514
+(catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
 -- Name: duplicate_content(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -517,6 +609,40 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen, total_usd / total_jpy, to 4 places; NULL unless both totals are positive. Computed, not stored (ADR-006 §6)';
+
+
+--
+-- Name: is_credited_on_manifestation(integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_credited_on_manifestation("個人_id" integer, "体現形_id" integer) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM 体現形 AS t
+        INNER JOIN 巻 AS k ON t.巻_id = k.id
+        INNER JOIN 表現形 AS h ON k.表現形_id = h.id
+        INNER JOIN 関連 AS a ON a.個人_id = is_credited_on_manifestation.個人_id
+        WHERE
+            t.id = is_credited_on_manifestation.体現形_id
+            AND (
+                a.体現形_id = t.id
+                OR a.表現形_id = h.id
+                OR a.著作_id = h.著作_id
+                OR a.著作_id IN (SELECT e.著作_id FROM 内容細目 AS e WHERE e.巻_id = k.id)
+            )
+    )
+$$;
+
+
+--
+-- Name: FUNCTION is_credited_on_manifestation("個人_id" integer, "体現形_id" integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_credited_on_manifestation("個人_id" integer, "体現形_id" integer) IS 'True when the 個人 has a credit on the 体現形, on its 巻''s 表現形, on that
+表現形''s 著作, or on a 著作 in its 巻''s contents. A credit on a sibling 体現形 of
+the same 巻 does not count (catalog/credits: Name as credited; ADR-009 §1)';
 
 
 --
@@ -690,6 +816,100 @@ $$;
 --
 
 COMMENT ON FUNCTION public.require_second_factor() IS 'PostgREST pre-request: refuses authenticated requests whose token lacks a verified second factor (aal2). anon cannot execute it, so anon requests stop here too (ADR-003 §2, amended; spec platform/api-access)';
+
+
+--
+-- Name: 個人; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."個人" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.name_reading NOT NULL,
+    "優先名称_ローマ字読み形" text NOT NULL,
+    mangadex_url text,
+    mangaupdates_url text,
+    x_url text,
+    bluesky_url text,
+    pixiv_url text,
+    booth_url text,
+    skeb_url text,
+    linktree_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "典拠ID" text,
+    CONSTRAINT "個人_comma_form_check" CHECK ((((length("優先名称") - length(replace("優先名称", ', '::text, ''::text))) = (length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text)))) AND ((length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text))) = (length("優先名称_ローマ字読み形") - length(replace("優先名称_ローマ字読み形", ', '::text, ''::text)))) AND ((length(("優先名称の読み")::text) - length(replace(("優先名称の読み")::text, ', '::text, ''::text))) <= 2))),
+    CONSTRAINT "個人_典拠ID_check" CHECK (("典拠ID" ~ '^[0-9]{8,9}$'::text)),
+    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
+
+
+--
+-- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Reading of the 優先名称 (NCR2018 §6.1.5), written by NDL''s rules: see the domain
+name_reading (collection-model: A person''s preferred name and its reading;
+ADR-009 §2)';
+
+
+--
+-- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: COLUMN "個人"."典拠ID"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人"."典拠ID" IS 'NDL authority record ID: 8 or 9 digits, no prefix; unique when present
+(collection-model: A person''s preferred name and its reading; ADR-009 §6)';
+
+
+--
+-- Name: CONSTRAINT "個人_comma_form_check" ON "個人"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "個人_comma_form_check" ON public."個人" IS 'A name in family/given form carries one 「, 」 in all of 優先名称, 優先名称の読み
+and 優先名称_ローマ字読み形, and a name without it carries none in any. A
+structural check, not a spelling check: a deliberate exception to "no CHECK on
+romaji" (collection-model: Comma form must be consistent; ADR-009 §3)';
+
+
+--
+-- Name: romaji_display(public."個人"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.romaji_display(p public."個人") RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE
+        WHEN p.優先名称_ローマ字読み形 LIKE '%, %'
+            THEN upper(split_part(p.優先名称_ローマ字読み形, ', ', 1))
+                || ' ' || split_part(p.優先名称_ローマ字読み形, ', ', 2)
+        ELSE p.優先名称_ローマ字読み形
+    END
+$$;
+
+
+--
+-- Name: FUNCTION romaji_display(p public."個人"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
+name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
+display form; ADR-009 §3)';
 
 
 --
@@ -2669,6 +2889,91 @@ COMMENT ON TABLE public.volume_titles IS 'A 巻''s title in another language, at
 
 
 --
+-- Name: サークル; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."サークル" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.name_reading NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "優先名称_ローマ字読み形" text,
+    x_url text,
+    pixiv_url text,
+    booth_url text,
+    melonbooks_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "サークル_優先名称_check" CHECK ((btrim("優先名称") <> ''::text)),
+    CONSTRAINT "サークル_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "サークル"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."サークル" IS 'A doujin circle. Surrogate key id; the natural key is 典拠形アクセス・ポイント,
+built like a 個人''s (the name, plus (2) ... on collision) and sticky
+(creator-authority: Circles have members; ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称" IS 'The name the circle goes by; not blank (creator-authority: Circles have members;
+ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称の読み" IS 'Reading of the 優先名称, under the same rules as a 個人''s: see the domain
+name_reading (creator-authority: Circles have members; ADR-009 §2, §5)';
+
+
+--
+-- Name: COLUMN "サークル"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."典拠形アクセス・ポイント" IS 'The natural key: unique and not blank (creator-authority: Circles have members;
+ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称_ローマ字読み形"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称_ローマ字読み形" IS 'Romaji form of the name. No CHECK: validated in the application, as for 個人
+(creator-authority: Circles have members; ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル".melonbooks_url; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル".melonbooks_url IS 'Loaded as typed and never fetched or checked: メロンブックス blocks non-Japanese
+IPs (docs/domain/source-access.md; creator-authority: Circles have members)';
+
+
+--
+-- Name: サークル_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public."サークル" ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public."サークル_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: シリーズ_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -2948,65 +3253,182 @@ CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true'
 
 
 --
--- Name: 個人; Type: TABLE; Schema: public; Owner: -
+-- Name: 体現形_著者名; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public."個人" (
-    id integer NOT NULL,
-    "優先名称" text NOT NULL,
-    "優先名称の読み" public.katakana_text NOT NULL,
-    "優先名称_ローマ字読み形" text NOT NULL,
-    circle_names text[],
-    pseudonyms text[],
-    mangadex_url text,
-    mangaupdates_url text,
-    x_url text,
-    bluesky_url text,
-    pixiv_url text,
-    booth_url text,
-    skeb_url text,
-    linktree_url text,
+CREATE TABLE public."体現形_著者名" (
+    "体現形_id" integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "著者名" text NOT NULL,
+    "読み" public.katakana_text NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "個人_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+    CONSTRAINT "体現形_著者名_著者名_check" CHECK ((btrim("著者名") <> ''::text))
 );
 
 
 --
--- Name: COLUMN "個人"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "体現形_著者名"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."個人"."優先名称" IS 'The name chosen to identify the person (NCR2018 §6.1)';
-
-
---
--- Name: COLUMN "個人"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人"."優先名称の読み" IS 'Katakana reading of the 優先名称 (NCR2018 §6.1.5; ADR-001 §10)';
+COMMENT ON TABLE public."体現形_著者名" IS 'The name printed for a 個人 on one 体現形, such as a pen name used in one
+anthology: one row per 体現形 and 個人, whatever roles the 個人 holds there. The
+個人 must be credited on that 体現形, its 表現形, its 著作 or a 著作 in its 巻''s
+contents (checked at COMMIT by printed_name_credit_check). Without a row the
+個人''s 優先名称 applies (catalog/credits: Name as credited; ADR-009 §1)';
 
 
 --
--- Name: COLUMN "個人".circle_names; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN "体現形_著者名"."著者名"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."個人".circle_names IS 'Opaque, searchable circle names; most circles have one or two members (ADR-001 §7)';
-
-
---
--- Name: COLUMN "個人".pseudonyms; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個人".pseudonyms IS 'Other pen names, searchable (ADR-001 §7)';
+COMMENT ON COLUMN public."体現形_著者名"."著者名" IS 'The name as printed (JPRO 著者名); not blank (catalog/credits: Name as credited;
+ADR-009 §1)';
 
 
 --
--- Name: COLUMN "個人"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+-- Name: COLUMN "体現形_著者名"."読み"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."個人"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the preferred name, with qualifiers (dates, field) when needed to tell two persons apart. Free text, built by loaders (ADR-006 §2)';
+COMMENT ON COLUMN public."体現形_著者名"."読み" IS 'Reading of the printed name, katakana only in JPRO''s form, unlike the
+name_reading of a 個人 (catalog/credits: Name as credited; ADR-009 §1, §2)';
+
+
+--
+-- Name: 関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."関連" (
+    id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    "著作_id" integer,
+    "表現形_id" integer,
+    "体現形_id" integer,
+    level public."関連_実体" GENERATED ALWAYS AS (
+CASE
+    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_実体"
+    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_実体"
+    ELSE '体現形'::public."関連_実体"
+END) STORED,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
+);
+
+
+--
+-- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
+FD: 著作_id, 表現形_id, 体現形_id -> level';
+
+
+--
+-- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
+
+
+--
+-- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
+
+
+--
+-- Name: 体現形_関連; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
+ SELECT DISTINCT d."体現形_id",
+    d."巻_id",
+    d."個人_id",
+    d."関連指示子",
+    d.came_from,
+    d."著作_id",
+    COALESCE(n."著者名", p."優先名称") AS "著者名",
+    COALESCE((n."読み")::text, (p."優先名称の読み")::text) AS "読み"
+   FROM ((( SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '著作'::text AS came_from,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h."著作_id" = a."著作_id")))
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '内容細目'::text,
+            e."著作_id"
+           FROM ((((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."内容細目" e ON ((k.id = e."巻_id")))
+             JOIN public."関連" a ON ((e."著作_id" = a."著作_id")))
+          WHERE (e."著作_id" <> h."著作_id")
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '表現形'::text,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h.id = a."表現形_id")))
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '体現形'::text,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((t.id = a."体現形_id")))) d
+     JOIN public."個人" p ON ((d."個人_id" = p.id)))
+     LEFT JOIN public."体現形_著者名" n ON (((d."体現形_id" = n."体現形_id") AND (d."個人_id" = n."個人_id"))));
+
+
+--
+-- Name: VIEW "体現形_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_関連" IS 'Each 体現形''s credits: those of its 巻 (its 著作, the other 著作 of its contents,
+its 表現形) plus credits on this 体現形, never those on a sibling 体現形 of the
+same 巻. came_from and 著作_id are as in 巻_関連. Each carries the printed name
+recorded for this 体現形 and 個人, or else the 個人''s 優先名称
+(catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_関連"."著者名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_関連"."著者名" IS 'The printed name from 体現形_著者名, or the 個人''s 優先名称 when none is recorded
+(catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_関連"."読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_関連"."読み" IS 'The printed name''s reading, or the 個人''s 優先名称の読み when no printed name is
+recorded. Katakana only in the first case; the fallback may hold Latin letters,
+which name_reading allows (catalog/credits: Name as credited; ADR-009 §1, §2)';
 
 
 --
@@ -3030,58 +3452,84 @@ ALTER SEQUENCE public."個人_id_seq" OWNED BY public."個人".id;
 
 
 --
--- Name: 関連; Type: TABLE; Schema: public; Owner: -
+-- Name: 個人_サークル; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public."関連" (
-    id integer NOT NULL,
+CREATE TABLE public."個人_サークル" (
     "個人_id" integer NOT NULL,
-    "関連指示子" text NOT NULL,
-    "著作_id" integer,
-    "表現形_id" integer,
-    "体現形_id" integer,
-    level public."関連_実体" GENERATED ALWAYS AS (
-CASE
-    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_実体"
-    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_実体"
-    ELSE '体現形'::public."関連_実体"
-END) STORED,
-    credited_name text,
-    notes text,
+    "サークル_id" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text)),
-    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
 --
--- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "個人_サークル"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
-FD: 著作_id, 表現形_id, 体現形_id -> level';
-
-
---
--- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
+COMMENT ON TABLE public."個人_サークル" IS 'Membership of a 個人 in a サークル, recorded at most once. A 個人 may belong to
+any number of サークル and a サークル may have any number of members; a サークル
+with members cannot be deleted (creator-authority: Circles have members;
+ADR-009 §5)';
 
 
 --
--- Name: COLUMN "関連".credited_name; Type: COMMENT; Schema: public; Owner: -
+-- Name: 個人と個人との関連; Type: TABLE; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."関連".credited_name IS 'The name as printed on this credit, such as a pen name used in one anthology. Absent: the 個人''s own name applies (optional attribute, ADR-006 §4)';
+CREATE TABLE public."個人と個人との関連" (
+    "個人_id" integer NOT NULL,
+    "関連先_個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "個人と個人との関連_distinct_check" CHECK (("個人_id" <> "関連先_個人_id")),
+    CONSTRAINT "個人と個人との関連_関連指示子_check" CHECK (("関連指示子" = '別名'::text))
+);
 
 
 --
--- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "個人と個人との関連"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
+COMMENT ON TABLE public."個人と個人との関連" IS 'A relationship between two 個人 (NCR2018 付録C.4 #C.4.1), here the link between
+one creator''s pen names, each its own 個人. The pair is unique regardless of
+direction and a 個人 cannot link to itself (creator-authority: Pen names are
+linked 個人; ADR-009 §4)';
+
+
+--
+-- Name: COLUMN "個人と個人との関連"."関連指示子"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個人と個人との関連"."関連指示子" IS 'Relationship designator. Only 別名 so far; a CHECK rather than a link to the
+関連指示子 vocabulary, whose roles are resource-level (creator-authority: Pen
+names are linked 個人; ADR-009 §4)';
+
+
+--
+-- Name: 個人_別名; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."個人_別名" WITH (security_invoker='true') AS
+ SELECT "個人と個人との関連"."個人_id",
+    "個人と個人との関連"."関連先_個人_id" AS "別名_個人_id",
+    "個人と個人との関連"."関連指示子"
+   FROM public."個人と個人との関連"
+UNION ALL
+ SELECT "個人と個人との関連"."関連先_個人_id" AS "個人_id",
+    "個人と個人との関連"."個人_id" AS "別名_個人_id",
+    "個人と個人との関連"."関連指示子"
+   FROM public."個人と個人との関連";
+
+
+--
+-- Name: VIEW "個人_別名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."個人_別名" IS 'Every 個人 linked to a 個人, in both directions: lists A''s linked names
+(creator-authority: Pen names are linked 個人; ADR-009 §4)';
 
 
 --
@@ -3416,13 +3864,11 @@ CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
  SELECT DISTINCT "巻_id",
     "個人_id",
     "関連指示子",
-    credited_name,
     came_from,
     "著作_id"
    FROM ( SELECT k.id AS "巻_id",
             a."個人_id",
             a."関連指示子",
-            a.credited_name,
             '著作'::text AS came_from,
             h."著作_id"
            FROM ((public."巻" k
@@ -3432,7 +3878,6 @@ CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
          SELECT k.id,
             a."個人_id",
             a."関連指示子",
-            a.credited_name,
             '内容細目'::text,
             e."著作_id"
            FROM (((public."巻" k
@@ -3444,7 +3889,6 @@ CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
          SELECT k.id,
             a."個人_id",
             a."関連指示子",
-            a.credited_name,
             '表現形'::text,
             h."著作_id"
            FROM ((public."巻" k
@@ -3454,7 +3898,6 @@ CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
          SELECT k.id,
             a."個人_id",
             a."関連指示子",
-            a.credited_name,
             '体現形'::text,
             h."著作_id"
            FROM (((public."巻" k
@@ -3467,7 +3910,11 @@ CREATE VIEW public."巻_関連" WITH (security_invoker='true') AS
 -- Name: VIEW "巻_関連"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."巻_関連" IS 'Each 巻''s credits, derived from its own 著作, the other 著作 of its contents entries, its 表現形 and its 体現形; came_from names the source, and 著作_id is the 著作 credited (the contribution, for a contents entry) or, for 表現形 and 体現形 credits, the 巻''s own 著作 (spec catalog/credits)';
+COMMENT ON VIEW public."巻_関連" IS 'Each 巻''s credits, derived from its own 著作, the other 著作 of its contents
+entries, its 表現形 and its 体現形; came_from names the source, and 著作_id is
+the 著作 credited (the contribution, for a contents entry) or, for 表現形 and
+体現形 credits, the 巻''s own 著作. Printed names are per 体現形: see 体現形_関連
+(spec catalog/credits)';
 
 
 --
@@ -3682,7 +4129,6 @@ CREATE VIEW public."関連_不明" WITH (security_invoker='true') AS
     w.title,
     a."表現形_id",
     a."体現形_id",
-    a.credited_name,
     a.notes
    FROM ((public."関連" a
      JOIN public."個人" p ON ((a."個人_id" = p.id)))
@@ -3694,7 +4140,9 @@ CREATE VIEW public."関連_不明" WITH (security_invoker='true') AS
 -- Name: VIEW "関連_不明"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public."関連_不明" IS 'Review queue: credits with role unknown (Airtable''s role-less 著者 links load on the 著作), with the 個人 and 著作; give each its role by updating 関連指示子 (spec catalog/credits)';
+COMMENT ON VIEW public."関連_不明" IS 'Review queue: credits with role unknown (Airtable''s role-less 著者 links load
+on the 著作), with the 個人 and 著作; give each its role by updating 関連指示子
+(spec catalog/credits)';
 
 
 --
@@ -4140,6 +4588,22 @@ ALTER TABLE ONLY public.volume_titles
 
 
 --
+-- Name: サークル サークル_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."サークル"
+    ADD CONSTRAINT "サークル_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: サークル サークル_典拠形アクセス・ポイント_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."サークル"
+    ADD CONSTRAINT "サークル_典拠形アクセス・ポイント_key" UNIQUE ("典拠形アクセス・ポイント");
+
+
+--
 -- Name: シリーズ シリーズ_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4243,11 +4707,35 @@ ALTER TABLE ONLY public."体現形_結合商標"
 
 
 --
+-- Name: 体現形_著者名 体現形_著者名_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."体現形_著者名"
+    ADD CONSTRAINT "体現形_著者名_pkey" PRIMARY KEY ("体現形_id", "個人_id");
+
+
+--
 -- Name: 個人 個人_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."個人"
     ADD CONSTRAINT "個人_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 個人_サークル 個人_サークル_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人_サークル"
+    ADD CONSTRAINT "個人_サークル_pkey" PRIMARY KEY ("個人_id", "サークル_id");
+
+
+--
+-- Name: 個人 個人_典拠ID_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人"
+    ADD CONSTRAINT "個人_典拠ID_key" UNIQUE ("典拠ID");
 
 
 --
@@ -4263,6 +4751,14 @@ ALTER TABLE ONLY public."個人"
 --
 
 COMMENT ON CONSTRAINT "個人_典拠形アクセス・ポイント_key" ON public."個人" IS 'Natural key: the authorized access point (ADR-006 §2)';
+
+
+--
+-- Name: 個人と個人との関連 個人と個人との関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_pkey" PRIMARY KEY ("個人_id", "関連先_個人_id");
 
 
 --
@@ -4757,6 +5253,42 @@ CREATE INDEX "体現形_結合商標_結合商標_id_idx" ON public."体現形_�
 
 
 --
+-- Name: 体現形_著者名_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "体現形_著者名_個人_id_idx" ON public."体現形_著者名" USING btree ("個人_id");
+
+
+--
+-- Name: 個人_サークル_サークル_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "個人_サークル_サークル_id_idx" ON public."個人_サークル" USING btree ("サークル_id");
+
+
+--
+-- Name: 個人と個人との関連_pair_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "個人と個人との関連_pair_key" ON public."個人と個人との関連" USING btree (LEAST("個人_id", "関連先_個人_id"), GREATEST("個人_id", "関連先_個人_id"));
+
+
+--
+-- Name: INDEX "個人と個人との関連_pair_key"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON INDEX public."個人と個人との関連_pair_key" IS 'Rejects the reversed pair: (A, B) and (B, A) are the same link (creator-authority:
+Pen names are linked 個人; ADR-009 §4)';
+
+
+--
+-- Name: 個人と個人との関連_関連先_個人_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "個人と個人との関連_関連先_個人_id_idx" ON public."個人と個人との関連" USING btree ("関連先_個人_id");
+
+
+--
 -- Name: 個別資料_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4918,6 +5450,48 @@ CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree (
 
 
 --
+-- Name: 体現形 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER UPDATE OF "巻_id" ON public."体現形" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 体現形_著者名 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER INSERT OR UPDATE ON public."体現形_著者名" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 内容細目 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER DELETE OR UPDATE ON public."内容細目" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 巻 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER UPDATE OF "表現形_id" ON public."巻" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 表現形 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER UPDATE OF "著作_id" ON public."表現形" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: 関連 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER DELETE OR UPDATE ON public."関連" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
 -- Name: devices set_devices_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5065,6 +5639,13 @@ CREATE TRIGGER set_volume_titles_modified_at BEFORE UPDATE ON public.volume_titl
 
 
 --
+-- Name: サークル set_サークル_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_サークル_modified_at" BEFORE UPDATE ON public."サークル" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: シリーズ set_シリーズ_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5121,10 +5702,31 @@ CREATE TRIGGER "set_体現形_結合商標_modified_at" BEFORE UPDATE ON public.
 
 
 --
+-- Name: 体現形_著者名 set_体現形_著者名_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_体現形_著者名_modified_at" BEFORE UPDATE ON public."体現形_著者名" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 個人 set_個人_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER "set_個人_modified_at" BEFORE UPDATE ON public."個人" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 個人_サークル set_個人_サークル_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_個人_サークル_modified_at" BEFORE UPDATE ON public."個人_サークル" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 個人と個人との関連 set_個人と個人との関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_個人と個人との関連_modified_at" BEFORE UPDATE ON public."個人と個人との関連" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -5631,6 +6233,54 @@ ALTER TABLE ONLY public."体現形_結合商標"
 
 ALTER TABLE ONLY public."体現形_結合商標"
     ADD CONSTRAINT "体現形_結合商標_結合商標_id_fkey" FOREIGN KEY ("結合商標_id") REFERENCES public."結合商標"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 体現形_著者名 体現形_著者名_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."体現形_著者名"
+    ADD CONSTRAINT "体現形_著者名_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 体現形_著者名 体現形_著者名_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."体現形_著者名"
+    ADD CONSTRAINT "体現形_著者名_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人_サークル 個人_サークル_サークル_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人_サークル"
+    ADD CONSTRAINT "個人_サークル_サークル_id_fkey" FOREIGN KEY ("サークル_id") REFERENCES public."サークル"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人_サークル 個人_サークル_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人_サークル"
+    ADD CONSTRAINT "個人_サークル_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人と個人との関連 個人と個人との関連_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_個人_id_fkey" FOREIGN KEY ("個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 個人と個人との関連 個人と個人との関連_関連先_個人_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."個人と個人との関連"
+    ADD CONSTRAINT "個人と個人との関連_関連先_個人_id_fkey" FOREIGN KEY ("関連先_個人_id") REFERENCES public."個人"(id) ON DELETE RESTRICT;
 
 
 --

@@ -205,6 +205,40 @@ Expected: `storage: consistent`.
 
 ### 11. Mac: load the Airtable data
 
+**Before `deploy:migrate` applies `20261211000100_creator_names.sql`**
+(`adopt-creator-authority`), list the 個人 rows on euterpe that its new CHECKs
+would reject: the name_reading domain's rules on 優先名称の読み (a katakana
+letter, no hiragana, kanji or full-width forms, the 「, 」 rules, no white space
+at either end, no control character) and `個人_comma_form_check` (優先名称,
+reading and romaji carry 「, 」 alike). Read-only, with the tunnel from step 5
+up; the password stays in the environment:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" \
+  PGOPTIONS='-c default_transaction_read_only=on' \
+  psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
+SELECT id, "優先名称", "優先名称の読み", "優先名称_ローマ字読み形"
+FROM "個人"
+WHERE NOT (
+    "優先名称の読み" ~ '[\u30A1-\u30FA]'
+    AND "優先名称の読み" !~ '[\u3040-\u309F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF01-\uFF5E\uFF61-\uFF9F]'
+    AND "優先名称の読み" !~ ',($| {2}|[^ ])'
+    AND "優先名称の読み" !~ '^\s|\s$'
+    AND "優先名称の読み" !~ '[[:cntrl:]]'
+    AND length("優先名称") - length(replace("優先名称", ', ', ''))
+    = length("優先名称の読み") - length(replace("優先名称の読み", ', ', ''))
+    AND length("優先名称の読み") - length(replace("優先名称の読み", ', ', ''))
+    = length("優先名称_ローマ字読み形")
+    - length(replace("優先名称_ローマ字読み形", ', ', ''))
+    AND length("優先名称の読み") - length(replace("優先名称の読み", ', ', '')) <= 2
+)
+ORDER BY id;
+SQL
+```
+
+An empty result (`(0 rows)`) means the migration will apply. Fix each row listed
+in Studio and run the query again before migrating.
+
 Run this from the Mac. Airtable credentials come from `.env` (never printed);
 the database and Storage settings come from the environment.
 
@@ -224,13 +258,44 @@ The dry run of 2026-12-07 (`--no-images` into a throwaway database) found these
 too; each one fails the run (exit 1). The list, with record ids, is in the
 dry-run fixes issue (#54):
 
-- The 9 著者 whose ヨミ is not katakana (SKIPPED), which leave their 作品 and
-  volumes UNRESOLVED.
 - The 5 records with no レーベル (SKIPPED).
 - The MERGED 巻次 groups: records with the same 著作, language, edition type,
   巻次, 出版社 and 版表示 but different titles.
-- The 出版社 and レーベル name twins (河出書房新社 twice; five レーベル names
-  repeated under one 出版社): MERGED, so they fail the run as well.
+- 出版社 records with the same 会社名, and レーベル records of one 出版社 with
+  the same spine text: MERGED, so they fail the run as well. Labels that share
+  only an imprint name load separately.
+
+**The 著者 and サークル structure the loader expects** (the owner finished
+restructuring Airtable on 2026-12-11; `airtable_schema.json` was re-exported the
+same day; `adopt-creator-authority`, ADR-009):
+
+- **One 著者 record per name.** A pen name and a real name are separate records.
+  A record that combines several names (`／` or `/` in 名前, ヨミ or romaji) is
+  SKIPPED, and its work links belong on the separate records.
+- **別名** links a 著者 to its other names (a link to another 著者 record; one
+  record of each pair is enough, and a self-link in 著者 is mirrored into a
+  second field by Airtable). Each pair loads once, as 個人と個人との関連.
+- **サークル** on a 著者 is a link to the サークル table, not text. A サークル
+  needs a ヨミ, and loads whether or not any 著者 or 同人誌 links to it. Its
+  `romaji name`, `X`, `pixiv`, `BOOTH`, メロンブックス and `notes` load as
+  typed.
+- **ヨミ** may use katakana, Latin letters, digits and symbols, but needs at
+  least one katakana letter (フラワーチャイルド, not FLOWERCHILD). Hiragana is
+  converted to katakana, and historical kana are written as pronounced; each
+  conversion is listed in the report.
+- **Comma form.** Write the romaji 「SURNAME Givenname」 and the loader
+  splits 名前
+  and ヨミ into 「姓, 名」. A one-word pen name stays one unit. Type the comma
+  by hand, in all three fields, only for a name the loader reports as SKIPPED
+  because it cannot decide the split.
+- Leading and trailing white space in any text field is ignored.
+
+After a load, `mise run load:authority` (only `LOAD_DSN`; same environment as
+`load:isbn`, with `-- --limit N` to try a few people) looks up
+each 個人's 典拠ID from NDL by the ISBNs of all its books (one request per ISBN,
+at least 2 seconds apart, so a full run takes an hour or more). It sets the ID
+only on a sure match and lists everything else for review; it never changes a
+name or reading.
 
 With the tunnel from step 5 still up:
 

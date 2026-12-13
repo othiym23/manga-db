@@ -2,7 +2,7 @@
 
 Status: draft
 
-Last verified: 2026-12-05
+Last verified: 2026-12-11
 
 Several Japanese publisher and retailer sites restrict access from IP addresses
 outside Japan. Some state that the restriction is for security
@@ -42,8 +42,29 @@ Probed from a US residential IP with plain `curl` (no browser User-Agent). The
 | `www.kadokawa.co.jp`, houbunsha.co.jp, `www.ichijinsha.co.jp`, `www.shogakukan.co.jp`, `www.hanmoto.com`, `www.cdjapan.co.jp` | `/`                                   | 2026-12-04 | 200                                                                                                        | Reachable (home pages only)             |
 | ndlsearch.ndl.go.jp (API), api.openbd.jp                                                                                      | API endpoints                         | 2026-12-04 | 200                                                                                                        | Reachable                               |
 
-The owner also reports intermittent refusals from other publishers, and browser
-access to Shueisha refused, as of 2026-12-04.
+### NDL Search (as of 2026-12-11)
+
+`ndlsearch.ndl.go.jp` answers plain GETs from outside Japan, but it limits
+concurrency. No NDL terms-of-use page was read for this entry, so no published
+rate limit is recorded: the figures below are what the loaders were built
+around.
+
+| Interface            | Date       | Observation                                                                                                                                          |
+| -------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/opensearch`    | 2026-12-06 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded (`openspec/changes/archive/2026-12-08-airtable-loaders/design.md`). |
+| `/api/opensearch`    | 2026-12-08 | An HTTP 429 answer's body captured as a test fixture (`tests/load/fixtures/ndl/README.md`, `too-many-requests-429.xml`).                             |
+| `/api/sru` (by ISBN) | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                                                                                 |
+
+Both loaders (`load:isbn`, `load:authority`) share one client: one request at a
+time, at least 2 s apart, that User-Agent, and on 429 or an error a backoff of
+10 s, 30 s, then 90 s before giving up on that request. NDL trouble never
+changes a loader's exit status. `load:authority` looks up every ISBN of each
+person and caches replies for the run, so each ISBN costs one request, and
+`--limit N` caps the number of people.
+
+Back to the other sites in the table above: the owner also reports intermittent
+refusals from other publishers, and browser access to Shueisha refused, as of
+2026-12-04.
 
 > **Unverified:** whether the Kodansha and JPRO refusals clear from a Japanese
 > IP. Whether any of these sites also block well-known VPN ranges.

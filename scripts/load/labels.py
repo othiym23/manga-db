@@ -1,9 +1,13 @@
 """Step レーベル: Airtable レーベル -> シリーズ.
 
-Natural key (出版社_id, name). name is `imprint name`, else `spine text`. A
-label whose 出版社 is missing or was not loaded this run is UNRESOLVED; one with
-no name is SKIPPED; two records with the same publisher and name are twins (the
-first keeps its values, the later is MERGED). With Images, レーベルロゴ
+Natural key (出版社_id, name). name is `spine text`, the シリーズ name as
+printed (NCR2018 §2.10; column comment on シリーズ.name). `imprint name` is not
+the name: several labels share one (BIG COMICS and BIG COMICS SPECIAL are both
+"Big Comics"), and keying on it folded distinct labels together (owner,
+2026-12-12). It is still read for the 版型 (config.IMPRINT_EDITION). A label
+whose 出版社 is missing or was not loaded this run is UNRESOLVED; one with no
+spine text is SKIPPED; two records with the same publisher and spine text are
+twins (the first keeps its values, the later is MERGED). With Images, レーベルロゴ
 attachments become 結合商標 rows of the シリーズ.
 """
 
@@ -24,7 +28,7 @@ MARK = "結合商標"
 
 
 def _name(fields: dict[str, Any]) -> str:
-    return (fields.get("imprint name") or fields.get("spine text") or "").strip()
+    return (fields.get("spine text") or "").strip()
 
 
 def plan(
@@ -36,7 +40,7 @@ def plan(
         fields = record["fields"]
         name = _name(fields)
         if not name:
-            report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, "no name")
+            report.add(Kind.SKIPPED, SOURCE, record["id"], TARGET, "no spine text")
             continue
         links = fields.get("出版社", [])
         if len(links) != 1:

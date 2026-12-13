@@ -2,7 +2,7 @@
 
 **Status:** draft
 
-**Last verified:** 2026-09-30
+**Last verified:** 2026-12-11
 
 ## Overview
 
@@ -210,6 +210,41 @@ equivalently). Names of foreign creators include biographical context (birth
 year, death year, profession/specialty) to disambiguate same-name individuals.
 
 Source: [Web NDL Authorities Help](https://id.ndl.go.jp/information/help/)
+
+**Reading rules for personal names** (NDL 読みの基準, 2021年1月版,
+and 個人に対する
+典拠形アクセス・ポイントの選択・形式基準; the database applies them in ADR-009):
+
+- A reading may use four character sets: katakana, Latin letters, Arabic digits
+  and symbols, plus ー and ・. It is not katakana only. The database also
+  requires at least one katakana letter, so a name written in Latin letters
+  needs a spoken reading in katakana (フラワーチャイルド for FLOWERCHILD).
+- Historical kana are written as pronounced
+  (読みの基準 §7(1)–(3)): ヰ→イ, ヱ→エ,
+  ヲ→オ, ヂ→ジ, ヅ→ズ, ヷ→ヴァ, ヸ→ヴィ, ヹ→ヴェ, ヺ→ヴォ. The name itself keeps
+  its characters (あらゐけいいち).
+- A person's name with a family and a given part is written 「姓, 名」: a comma
+  and one half-width space, in the name, in the reading (§4(6)) and in the
+  romanized reading alike (個人AP §3-2-1/2). A pen name with no such split is
+  one unit (§3-3-1). Authority names carry a date qualifier after a
+  further 「, 」 only to tell namesakes apart (「吉田, 桃子, 1982-」).
+- NDL records no reading for a Latin-only name (FLOWERCHILD, entity `001261422`,
+  checked 2026-12-08), so a missing `dcndl:transcription` is not a difference
+  from ours.
+
+**Authority URIs in DC-NDL records.** In a bibliographic record from the SRU
+interface (`https://ndlsearch.ndl.go.jp/api/sru`, `recordSchema=dcndl`), each
+`dcterms:creator` wraps one `foaf:Agent`. Its `rdf:about` is the creator's
+authority URI, `http://id.ndl.go.jp/auth/entity/<典拠ID>` (entity IDs have been
+seen with 8 digits, such as `00960195`, and with 9, such as `001261422`; the
+典拠ID CHECK allows both), `foaf:name` is the
+「姓, 名」 form and `dcndl:transcription` its reading. Publishers and libraries
+are `foaf:Agent` too, but sit outside `dcterms:creator` and have no `rdf:about`.
+A query `isbn=<13 digits> AND dpid=iss-ndl-opac` is accepted (checked live
+2026-12-11; the fixture is `tests/load/fixtures/sru_isbn_9784591151662.xml`).
+The record's own `recordSchema` says `info:srw/schema/1/dc-v1.1` although
+`dcndl` was requested. The reply fixture is the evidence; the loader that reads
+it is `mise run load:authority`.
 
 #### NDC Classification
 

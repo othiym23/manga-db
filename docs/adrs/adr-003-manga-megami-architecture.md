@@ -146,6 +146,13 @@ Deferred until after the trip: 電子単行本, 書籍, 同人誌, サークル,
 into step 3. Few light novels are licensed in the US, and the owner is hunting
 several in Japan.
 
+**Amended 2026-12-12** (owner): the trip's main purpose is Comiket 109. サークル
+came forward with `adopt-creator-authority`. 同人誌 may come forward too, as a
+stretch goal: if steps 3 and 4 (the loaders run on euterpe, and the discovery
+and ISBN-lookup workers) are done by 2026-12-16, a doujinshi change (circle
+link, event relation, credits, covers) runs before the PWA. Otherwise it stays
+after the trip.
+
 After the trip, a contents-enrichment change will populate the per-巻 contents
 lists automatically. Entering them by hand is prohibitively laborious (owner,
 2026-12-05). Candidate sources:

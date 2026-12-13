@@ -47,8 +47,12 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   (`timestamptz NOT NULL DEFAULT now()`), plus a `BEFORE UPDATE` trigger that
   calls `update_modified_at()`.
 - **Kana readings:** katakana, not hiragana, following NDL/JPRO/openBD practice.
-  CHECK `~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'` (ADR-001 §10). Re-check this
-  regex in `manga.sql` and here after every edit (see
+  This is `katakana_text`, for titles and printed names. A creator's or
+  circle's 優先名称の読み uses the domain `name_reading` instead (NDL's four
+  character sets, at least one katakana letter, 「, 」 at most once; ADR-009
+  §2), so it may hold Latin letters and digits. CHECK
+  `~ '^[\u30A0-\u30FF\u30FC\u30FB\s]+$'` (ADR-001 §10). Re-check this regex in
+  `manga.sql` and here after every edit (see
   `~/.claude/rules/unicode-escapes.md`).
 - **Romaji names:** no CHECK constraint. Validate in the application.
 - **ISBNs/EANs:** `text`, checked by `isbn13_is_valid` (13 digits, mod-10 check

@@ -292,6 +292,19 @@ def test_client_pages_until_exhausted():
     assert [call[1]["idx"] for call in session.calls] == [1, 51, 101]
 
 
+def test_client_get_takes_the_endpoint_and_paces_and_backs_off():
+    session = FakeSession(Reply(429), Reply(200, b"<x/>"), Reply(200, b"<y/>"))
+    sleeps = []
+    now = [100.0]
+    c = ndl.Client(session, sleep=sleeps.append, clock=lambda: now[0])
+    assert c.get("https://example.test/sru", {"q": "1"}) == b"<x/>"
+    assert c.get("https://example.test/sru", {"q": "2"}) == b"<y/>"
+    assert sleeps == [10, 2.0, 2.0]  # back-off, then spacing before retry and 2nd call
+    url, params, headers = session.calls[0]
+    assert (url, params) == ("https://example.test/sru", {"q": "1"})
+    assert headers == {"User-Agent": "manga-db-loader/0.1"}
+
+
 # --- run, in the database ----------------------------------------------------
 
 
