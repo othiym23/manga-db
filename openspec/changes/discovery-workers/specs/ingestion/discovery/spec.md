@@ -2,112 +2,180 @@
 
 ## Purpose
 
-Finds new volumes of followed series and adds them as candidates for the owner
-to triage, and keeps volumes' ISBNs filled from NDL. Background on the sources
-is in `docs/domain/bibliographic-data.md` and `docs/domain/source-access.md`.
+Finds new volumes of followed series in NDL Search, which carries JPRO's
+forthcoming records, and adds them as candidates for the owner to triage; keeps
+volumes' ISBNs filled from NDL. Background is in
+`docs/domain/bibliographic-data.md` and `docs/domain/source-access.md`.
 
 ## ADDED Requirements
 
-### Requirement: Due sources are checked and new volumes enter as pending
+### Requirement: JPRO's new records are harvested daily
 
-A discovery run SHALL check each due discovery source, oldest check first. It
-SHALL collect the ISBNs the source lists. For each ISBN that is neither recorded
-as seen for that source kind nor on any 体現形, it SHALL look the ISBN up by
-ISBN. On a sure lookup it SHALL create, on the source's 表現形, a 巻, a 体現形
-carrying that ISBN, and a 個別資料 with status `pending`, and record the ISBN as
-seen. After checking a source it SHALL set the source's last-checked time.
+Each run SHALL harvest NDL Search's JPRO paper-book records added or changed
+since the end of the last completed harvest, and SHALL match each record against
+the followed series: Japanese 表現形 whose 著作 is neither 完結 nor 打ち切り.
+The harvest's progress SHALL be kept so that the next run resumes where it
+ended, and a harvest cut short SHALL resume from the start of the window it did
+not finish.
 
-#### Scenario: A new volume on a series page becomes a candidate
+#### Scenario: The next run resumes the window
 
-- **WHEN** a due series page lists an ISBN that no 体現形 carries and that is
-  not recorded as seen, and the lookup finds its title and 巻次
-- **THEN** a 巻, a 体現形 with that ISBN and a `pending` 個別資料 exist on the
-  source's 表現形, and the ISBN is recorded as seen
+- **WHEN** a run completes a harvest through 2026-12-14T18:30Z and the next run
+  starts
+- **THEN** the next run asks only for records from 2026-12-14T18:30Z on
 
-#### Scenario: A known volume adds nothing
+#### Scenario: An interrupted harvest is retried
 
-- **WHEN** a due series page lists an ISBN that a 体現形 already carries
-- **THEN** nothing is created, the ISBN is recorded as seen, and the source's
-  last-checked time is updated
+- **WHEN** a harvest's second page fails after every retry
+- **THEN** the harvest's recorded progress is unchanged, and the next run asks
+  for the same window again
 
-#### Scenario: A seen ISBN is not looked up again
+### Requirement: Followed series have a monthly NDL search
 
-- **WHEN** a due series page lists an ISBN already recorded as seen for that
-  source kind
-- **THEN** no lookup is made for it and nothing is created
+Before checking sources, a run SHALL ensure that every followed series has one
+`ndl_search` discovery source, its query built from the 著作 title and the
+publisher of the 表現形's most recent 体現形. A source that already exists,
+enabled or not, SHALL NOT be replaced or duplicated. A run SHALL query only
+enabled sources on followed series not checked in the last 30 days, oldest check
+first, and SHALL set a source's last-checked time after its query succeeds.
 
-#### Scenario: Completed series are not checked
+#### Scenario: A followed series gains a source
 
-- **WHEN** a discovery source belongs to a 著作 whose 連載状況 is 完結
-- **THEN** the run does not fetch it
+- **WHEN** a followed series has no `ndl_search` source and a run starts
+- **THEN** after the run it has exactly one enabled `ndl_search` source
 
-### Requirement: Uncertain volumes go to review, not into the catalog
+#### Scenario: A disabled source is left alone
 
-When the lookup for a new ISBN fails, finds nothing, or cannot tell its 巻次,
-the run SHALL create nothing for it, SHALL NOT record it as seen, and SHALL list
-it for review with the source and what was found, so that a later run tries it
-again.
+- **WHEN** a series' `ndl_search` source has been disabled and a run starts
+- **THEN** no source is created for it, and the disabled one is not queried
 
-#### Scenario: An ISBN with no lookup result is retried later
+#### Scenario: A recently checked source waits
 
-- **WHEN** a new ISBN on a due series page has no record in any lookup source
-- **THEN** nothing is created, the ISBN is not recorded as seen, and the run's
-  review list names the ISBN and its source
+- **WHEN** a source was checked 10 days ago
+- **THEN** the run does not query it
 
-### Requirement: A source that needs the Japanese exit is never fetched from elsewhere
+#### Scenario: Completed series are not searched
 
-A source marked as needing the Japanese exit SHALL be fetched only through a
-Japanese exit. While none is configured, the run SHALL skip the source, report
-it, and leave its last-checked time unchanged.
+- **WHEN** a source belongs to a 著作 whose 連載状況 is 完結
+- **THEN** the run does not query it
 
-#### Scenario: A geoblocked source is skipped
+### Requirement: New volumes enter as pending
 
-- **WHEN** a due source needs the Japanese exit and no Japanese exit is
-  configured
-- **THEN** no request is made to its host, it is reported as skipped, and its
-  last-checked time is unchanged
+For a record, from the harvest or a search, whose title is a followed series'
+著作 title followed only by a volume number, whose publisher matches the series'
+publisher, which is a plain edition, which carries an ISBN that no
+体現形 carries and that is not recorded as seen, and whose 巻次 no 巻 of that
+表現形's edition run has, the run SHALL create on the 表現形 a 巻 with
+that 巻次, a 体現形
+carrying the ISBN and the record's date, and a 個別資料 with status `pending`.
+It SHALL then record the ISBN as seen.
 
-### Requirement: One failing source does not stop a run
+#### Scenario: A forthcoming volume becomes a candidate
 
-A source whose fetch fails, is refused, or yields no ISBN SHALL be reported with
-the reason, and the run SHALL go on to the next source. Its last-checked time
-SHALL be set only when the fetch succeeded.
+- **WHEN** a harvested record is 巻次 8 of a followed series from its publisher,
+  with an ISBN no 体現形 carries, and the 表現形 has 巻次 1 to 7
+- **THEN** a 巻 8, a 体現形 with that ISBN and a `pending` 個別資料 exist on the
+  表現形, and the ISBN is recorded as seen
 
-#### Scenario: A refused page is reported and the run continues
+#### Scenario: Another work's record is ignored
 
-- **WHEN** one due source answers HTTP 403 and the next answers with a page
-  listing a new ISBN
-- **THEN** the first is reported as refused with its last-checked time
-  unchanged, and the second's new volume is created
+- **WHEN** a record's title is a followed series' title followed by other words,
+  such as a fan book
+- **THEN** nothing is created and nothing is listed for review for it
 
-### Requirement: Requests are paced and identified
+#### Scenario: Another publisher's record is ignored
 
-Requests to any one host SHALL be made one at a time, at least 2 seconds apart,
-with the project's User-Agent, and SHALL back off on HTTP 429 or a server error
-before giving up on that request.
+- **WHEN** a record's title matches a followed series but its publisher does not
+- **THEN** nothing is created for it
 
-#### Scenario: Two sources on one host are paced
+### Requirement: Known volumes add nothing
 
-- **WHEN** two due sources are on the same host
-- **THEN** the second request starts at least 2 seconds after the first ends
+The run SHALL create nothing for a record whose ISBN a 体現形 already carries or
+is recorded as seen, or whose 巻次 a 巻 of the 表現形 already has. An ISBN found
+on a 体現形 SHALL be recorded as seen.
+
+#### Scenario: An owned volume is recorded as seen
+
+- **WHEN** a matching record's ISBN is carried by a 体現形
+- **THEN** nothing is created and the ISBN is recorded as seen
+
+#### Scenario: A volume known without its ISBN is not duplicated
+
+- **WHEN** a matching record is 巻次 5 with a new ISBN, and the 表現形 already
+  has a 巻 5 whose 体現形 has no ISBN
+- **THEN** no 巻 is created, and the report lists it as a known volume awaiting
+  its ISBN
+
+### Requirement: Uncertain volumes go to review
+
+A record that matches a followed series but whose 巻次 cannot be read, which is
+a special edition, whose edition run cannot be told, or whose creation the
+database refuses, SHALL be listed for review with its series, title, edition and
+ISBN. Nothing SHALL be created for it and it SHALL NOT be recorded as seen.
+
+#### Scenario: A record for one of several runs is reviewed
+
+- **WHEN** a series has a 単行本 run and a 新装版 run, and a matching record's
+  title names neither
+- **THEN** nothing is created and the review list names it
+
+#### Scenario: A special edition is reviewed
+
+- **WHEN** a matching record is a 特装版 of a new volume
+- **THEN** nothing is created, the ISBN is not recorded as seen, and the review
+  list names it
+
+### Requirement: Requests go only to NDL Search, paced
+
+A run SHALL send requests only to NDL Search, one at a time, each starting at
+least 30 seconds after the previous one ended. After HTTP 429, a timeout or a
+server error it SHALL wait at least 60 seconds, or longer if the reply names a
+longer wait, before retrying, and SHALL give up on the request after three
+retries. After five requests in a row have failed, the run SHALL make no further
+requests. A run SHALL make no more requests than its budget. A failed request
+SHALL be reported and SHALL NOT fail the run.
+
+#### Scenario: Requests are spaced
+
+- **WHEN** a run makes two requests
+- **THEN** the second starts at least 30 seconds after the first ended
+
+#### Scenario: A named wait is honoured
+
+- **WHEN** NDL answers HTTP 429 asking the client to wait 120 seconds
+- **THEN** the retry starts at least 120 seconds later
+
+#### Scenario: Repeated failure ends the requests
+
+- **WHEN** five requests in a row fail after their retries
+- **THEN** the run makes no further requests, writes its report, and exits
+  successfully
 
 ### Requirement: Missing ISBNs are looked up on a schedule
 
-Each scheduled run SHALL, after discovery, look up NDL ISBNs for 体現形 that
-have none, `want` and `queued` first, under the same rules as the loaders' NDL
-ISBN lookup: an ISBN is set only on a sure match and is never replaced.
+After discovery, a run SHALL spend what remains of its request budget looking up
+NDL ISBNs for paper 体現形 that have none, `want` and `queued` first, under the
+same rules as the loaders' NDL ISBN lookup: an ISBN is set only on a sure match
+and is never replaced. A 体現形 whose lookup found no sure match SHALL NOT be
+looked up again for 30 days.
 
 #### Scenario: A volume without an ISBN gains one on a sure match
 
 - **WHEN** a `want` 体現形 has no ISBN and NDL returns exactly one matching
-  record with an ISBN that no other 体現形 carries
-- **THEN** after the scheduled run the 体現形 carries that ISBN
+  record with an ISBN no other 体現形 carries
+- **THEN** after the run the 体現形 carries that ISBN
+
+#### Scenario: A volume without a match waits 30 days
+
+- **WHEN** a 体現形's lookup found no sure match 10 days ago
+- **THEN** the run does not look it up
 
 ### Requirement: Each run writes a report
 
-Each run SHALL write a report listing the sources checked, skipped and failed,
-the volumes created, and the ISBNs listed for review. The report SHALL be
-written whether or not the run succeeded.
+Each run SHALL write a report listing the harvest window covered, the sources
+checked and failed, the volumes created, the known volumes awaiting an ISBN, the
+records listed for review, and the ISBNs set. The report SHALL be written
+whether or not the run succeeded.
 
 #### Scenario: A run with a failure still reports
 

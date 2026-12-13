@@ -1,86 +1,349 @@
 # Design: discovery-workers
 
-Pre-design for Gate 1. The full design is brainstormed after Gate 1 from the
-answers below.
+Gate 1 approved 2026-12-12. This full design replaces the Gate 1 pre-design. The
+source question changed after Gate 1 on the owner's direction (see Approaches),
+and the proposal and spec deltas were revised to match.
 
 ## Context
 
-See proposal.md, Why. What exists on main and on euterpe (2026-12-12):
+See proposal.md, Why. Facts this design rests on, all observed by the agent:
 
-- **Schema.** `discovery_source` (表現形, kind, locator, enabled,
-  `needs_jp_egress`, `last_checked_at`), `seen_identifier` (kind, identifier,
-  unique), the view `due_discovery_source` (enabled sources on a 著作 that is
-  neither 完結 nor 打ち切り, oldest check first), and `discovery_worker`: a
-  NOLOGIN role in the migration, given a password in deploy step 5. It can
-  insert 巻, 体現形 and 個別資料, the last only as `pending` (RLS policy
-  `discovery_inserts_pending`), and update `discovery_source.last_checked_at`.
-  The kinds are `publisher_series_page`, `ndl_search` and `openbd`.
-- **Data on euterpe.** 466 `publisher_series_page` sources, 3 of them needing
-  the Japanese exit (`s-manga.net`); 188 due. Of the 282 Japanese 表現形 on
-  a 連載中
-  著作, 94 have no source. The hosts with the most sources: kadokawa.co.jp (74),
-  data.ichijinsha.co.jp (42), houbunsha.co.jp (35), shogakukan.co.jp (29),
-  kodansha.co.jp (29), shueisha.co.jp (27), galetteweb.com (21); about 40 hosts
-  in all.
-- **Code to reuse.** `scripts/load/ndl.py` has the NDL client (paced, with
-  backoff) and `run`, the `load:isbn` lookup. `scripts/load/isbn.py` validates
-  and normalizes ISBNs. `scripts/load/db.py` retries serializable transactions.
-- **openBD.** v1 was announced as discontinued in 2023, but answered for 19 of
-  22 manga ISBNs on 2026-12-04 (`docs/domain/bibliographic-data.md`). It can go
-  away without notice, so it can only be an extra lookup, never the only one.
-- **NDL lag.** NDL records books once they are deposited, so it finds volumes
-  that are already out, not announced ones. Publisher pages and 楽天ブックス
-  list forthcoming volumes.
+- **Schema** (migration `20261206000600_discovery.sql`): `discovery_source`
+  (表現形, kind, locator, enabled, `needs_jp_egress`, `last_checked_at`),
+  `seen_identifier` (kind, identifier; unique), view `due_discovery_source`
+  (enabled sources on a 著作 that is neither 完結 nor 打ち切り), enum
+  `discovery_source_kind` (`publisher_series_page`, `ndl_search`, `openbd`).
+  `discovery_worker` has LOGIN (spec platform/api-access; password set in deploy
+  step 5, kept in 1Password as `DISCOVERY_WORKER_PASSWORD`). It can SELECT 著作,
+  表現形, edition_run, 巻, 体現形, 出版社, シリーズ, 結合商標 and the membership
+  tables;
+  INSERT 巻, 体現形, 体現形_シリーズ, 体現形_シリーズ_未確認, 個別資料 (RLS:
+  `pending` only) and seen_identifier; UPDATE
+  `discovery_source.last_checked_at`. It cannot read `ingest`.
+- **Credits** sit on 著作 (769) and 表現形 (14), none on 体現形, and
+  `体現形_著者名` is empty (euterpe, 2026-12-12). A new 巻 inherits its credits;
+  discovery copies none.
+- **Every 体現形 has a シリーズ (レーベル) membership** (2,142 of 2,142), and
+  `版表示` is NOT NULL (`通常版` on 2,139).
+- **NDL OpenSearch** with `isbn=` found all 21 forthcoming volumes sampled as
+  JPRO records (repository `R100000137`), 2026-12-13. Kodansha's records had no
+  date in `dcterms:issued` and wrote the volume
+  as 「生徒会にも穴はある！(014)」.
+- **NDL OAI-PMH** (`https://ndlsearch.ndl.go.jp/api/oaipmh`), 2026-12-13:
+  `ListSets` lists `jpro-book` (出版情報（紙書籍）) and
+  `iss-ndl-opac-inprocess`.
+  `ListRecords&metadataPrefix=dcndl&set=jpro-book&from=2026-12-11&until=2026-12-11`
+  returned 200 records a page with `completeListSize="1140"`, 1.9 MB a page, in
+  4 s. A record carries `dcterms:title` (volume in the title; only 20 of 200 had
+  `dcndl:volume`), `dcterms:issued`, `dcterms:publisher`, `dcterms:identifier`
+  (ISBN), `dcndl:seriesTitle` (the label), `foaf:name` creators and
+  `dcndl:price`. Its header holds the OAI identifier
+  (`oai:ndlsearch.ndl.go.jp:R100000137-I<ISBN>`) and a datestamp.
+- **NDL's limit.** 429s came at random with 3, 10 and 30 s between requests,
+  some replies took 43–53 s, and after 60 s a retry always succeeded. The 429
+  body says 同時アクセス数の上限. The limit looks server-wide. No response
+  headers have been recorded, so whether NDL sends `Retry-After` is unknown.
+  `load:authority` averaged 20 s per ISBN under the 2 s client.
+- **NDL's cover endpoint** (`/thumbnail/<ISBN>.jpg`) answered 403 twice.
+- **euterpe** runs on US/Pacific; its backup runs at 04:00 local (21:00 JST in
+  winter). `deploy/compose.yaml` declares no internal-only network, so a service
+  can reach the internet.
+- **Code to reuse:** `scripts/load/ndl.py` (`Candidate`, `parse`, `volume_of`,
+  `decide`, `Client`, `run`), `isbn.py`, `db.py` (serializable retry),
+  `report.py` (`Report`, `Kind`).
 
-## Gate 1 (approved by the owner, 2026-12-12)
+## Goals
 
-All five recommendations below were accepted as written: generic ISBN harvest
-from series pages plus an NDL search source (楽天ブックス optional), gluetun
-deferred, a daily `worker` service on euterpe at 05:30, discovered volumes
-copying 出版社, シリーズ and credits from the series' latest volume, and UPDATE
-on `体現形.isbn` as the one new grant.
+- New volumes of followed series appear as `pending` within a day of JPRO
+  publishing them, usually weeks before release.
+- 体現形 without an ISBN gain one when NDL is sure.
+- The app's load on NDL is small, steady, and backs off when refused. The app
+  sends nothing to publishers or retailers.
 
-## Questions for Gate 1 (as asked)
+## Non-goals
 
-1. **Sources for this change.** Recommended: (a) the seeded publisher series
-   pages, read generically by collecting every valid 978-4 ISBN-13 in the HTML,
-   then looked up by ISBN; (b) an `ndl_search` source per due 表現形 by series
-   title and publisher, which also covers the 94 with no series page. Optional:
-   (c) 楽天ブックス書籍検索API, for forthcoming volumes. It needs an
-   `applicationId` that you would register. Its reachability from the US is
-   unverified.
+As in the proposal: publisher pages and gluetun, covers, non-Japanese or digital
+editions, updating discovered volumes, notifications, triage UI.
 
-   _Unverified, to check during design:_ how many of the top hosts' series pages
-   list ISBNs in their HTML. A host whose pages carry none needs a parser, which
-   would be a later change.
+## Anti-goals
 
-2. **The Japanese exit.** Recommended: defer gluetun. The 3 `s-manga.net`
-   sources are skipped and reported, never fetched from the US. That amends the
-   ADR-003 roadmap (gluetun moves out of step 4) and needs no VPN credentials
-   now. The alternative is to build gluetun with Mullvad and/or ExpressVPN in
-   this change, which also needs root steps on euterpe and your VPN credentials.
-3. **Where it runs.** Recommended: a `worker` service in the euterpe compose
-   stack, run daily at 05:30 (after the 04:00 backup, off the hour), connecting
-   as `discovery_worker` over the stack's internal network. Reports go to a host
-   folder you can read. The alternative is launchd on the Mac over the tunnel,
-   which only runs while the Mac is awake and on the tailnet, not during the
-   trip.
-4. **What a discovered volume carries.** Recommended: the 体現形 gets title,
-   ISBN, publication date and edition type 単行本, with
-   the 出版社 and シリーズ taken from the 表現形's most recent 体現形.
-   The 巻 gets the 巻次 from the lookup. Credits are copied from the 表現形's
-   previous 巻. A new volume with no earlier
-   体現形 to copy from goes to review.
-5. **ISBN lookup permissions.** Recommended: grant `discovery_worker` UPDATE on
-   `体現形.isbn` only, so the scheduled ISBN lookup does not run as `postgres`.
-   This is the one schema change.
+- **A 個別資料 that isn't `pending`,** or a volume duplicating one the owner
+  already has.
+- **Grinding against NDL** while it refuses requests.
+- **A run that fails because NDL is down.** NDL trouble is reported, never an
+  error exit.
 
-## To be designed after Gate 1
+## Approaches
 
-- How the 巻次 is read from a lookup result (NDL's 巻次 field, or the title
-  after the series title, as `ndl.volume_of` does now).
-- Whether discovery reuses `ndl.Client` as is or gets a per-host pacer for
-  publisher sites.
-- The report format and folder, consistent with `data/review/`.
-- The compose service: image, schedule mechanism (a loop with sleep, or
-  supercronic), secrets via the stack's `.env`.
+1. **Read publishers' series pages generically** (the Gate 1 choice). The
+   2026-12-12 probe found ISBNs in the HTML only for Shogakukan among the large
+   publishers. Kadokawa, Ichijinsha and Kodansha need JSON or a second page, and
+   Akita Shoten's new site renders client-side. It also loads publishers' web
+   servers, which the owner wants to avoid. **Rejected.**
+2. **Search NDL once per series** (OpenSearch by title and publisher). Official
+   and complete, but 282 series weekly is about 40 requests a day to a server at
+   capacity. **Kept as a monthly safety net only.**
+3. **Harvest JPRO's records daily over OAI-PMH, plus the monthly search.** About
+   6 requests a day whatever the number of series, through the interface NDL
+   provides for bulk consumers. Matching moves to our side. **Chosen.** The
+   owner approved NDL-only discovery on 2026-12-13. The harvest follows from
+   their question about being a responsible consumer of a server at capacity.
+4. **JPRO's own Web API.** Paid, needs an application and a registered fixed IP,
+   5,000 calls a day; built for distributors. **Rejected.**
+5. **楽天ブックス書籍検索API.** A second official channel with covers; needs an
+   `applicationId`. **Deferred** to the cover-source issue.
+
+## Decisions
+
+### D1. The harvest
+
+- `GET /api/oaipmh?verb=ListRecords&metadataPrefix=dcndl&set=jpro-book` with
+  `from` and `until`, following `resumptionToken` until it is empty. A window is
+  complete when its last page has been read.
+- **Windows of at most 24 hours, up to the present.** NDL's header datestamps
+  carry seconds (`2026-12-11T15:50:51Z`), and its nightly batch lands around
+  00:50 JST, before the 03:30 JST run. So the run harvests up to the moment it
+  starts rather than to the end of yesterday, and a volume appears within hours
+  of NDL publishing it. The live check reads `Identify` once to confirm second
+  granularity. If NDL supports only days, windows become whole UTC days
+  including today, and the last day is harvested again on the next run, which is
+  harmless because seen ISBNs add nothing.
+- New table **`discovery_harvest`** (`set_spec text PRIMARY KEY`,
+  `harvested_through timestamptz NOT NULL`, `created_at`, `modified_at`).
+  Windows run oldest first. After each complete window, `harvested_through`
+  becomes that window's `until`. A window cut short (budget, give-up) leaves it
+  unchanged, so the next run repeats that window from its start. Resumption
+  tokens are never stored.
+- **First run:** with no row, harvesting starts 7 days back (7 windows, about 42
+  requests, spread over the first runs by the budget). Volumes registered
+  earlier come from the monthly search.
+- Records whose header has `status="deleted"` are skipped.
+- Parsing: a new `parse_oai(xml) -> tuple[list[Record], str | None]` (records
+  and the resumption token). `Record` is `ndl.Candidate` plus
+  `issued: str | None`. The title is the first `dcterms:title`, which is the
+  book's; later ones are contents entries. Fixture: the page captured on
+  2026-12-13, trimmed to a few records.
+
+### D2. Matching a record to a followed series
+
+- **Followed series** are Japanese 表現形 whose 著作 is
+  neither 完結 nor 打ち切り. A series has one or more **runs**: its 巻 grouped
+  by `edition_type` (単行本,
+  新装版, 文庫版 and so on; `edition_run` is keyed the same way). Once per run
+  of the worker, it loads for each run: the 著作 title, the set of
+  normalized 巻次, and the run's **latest 体現形**, with its publisher
+  (`出版社.native_name`),
+  成年コミック and シリーズ memberships.
+- **Latest 体現形** = greatest `release_date` (the date column the loaders
+  fill), then the greatest 巻次 in `natural_sort` order, then the greatest id.
+  `publication_date` is not filled by the loaders and is not used.
+- **Title match.** A new function `ndl.match_title(record, 著作 title)` returns
+  one of three results, after NFKC and space removal and after removing a
+  leading or trailing edition marker (新装版, 文庫版, 完全版, 愛蔵版, 新版),
+  which it reports:
+  - **volume**: the title is the 著作 title followed only by a number, a
+    bracketed number (`(014)`, the Kodansha form) or a number with 巻, or
+    `dcndl:volume` reduces to a number;
+  - **unreadable**: the title is the 著作 title alone, or followed only by 上,
+    中, 下, 前編, 後編 or 完結編, or `dcndl:volume` is present but not a number;
+  - **other work**: anything else, such as the title followed by other words.
+- **Which run.** A marker selects the run with that `edition_type`. No marker
+  selects the series' only run. If the selected run doesn't exist, or the series
+  has several runs and the record has no marker, the record goes to review. This
+  is a conservative call; few series have several runs.
+- **Publisher.** The record must match the run's publisher
+  (`ndl._publisher_matches`). Other works and other publishers are dropped
+  without a report line; their count is reported.
+- Then, in order: ISBN on a 体現形 → record it as seen, nothing else; ISBN in
+  `seen_identifier` → nothing; result **unreadable** → review; 巻次 already in
+  the run → report `known-awaiting-isbn`; not plain (`ndl._is_plain`) → review;
+  otherwise create.
+
+### D3. Creating a volume
+
+One SERIALIZABLE transaction per volume, retried on 40001 (`db.py`):
+
+- `巻`: the 表現形, the run's `edition_type`, and the normalized volume as
+  `巻次`.
+- `体現形`: that 巻, `isbn`, `キャリア種別` `冊子`, `版表示` `通常版`,
+  `出版社_id` and `成年コミック` of the run's latest 体現形, and `release_date`
+  from `issued` when it is a full date, otherwise NULL. That JPRO's
+  `dcterms:issued` is the sale date (発売日) is unverified; the live check
+  compares a few with publishers' announcements.
+- `体現形_シリーズ`: one row per シリーズ membership of the run's latest 体現形,
+  with `シリーズ内番号` NULL.
+- `個別資料`: that 体現形, status `pending` (copy number by trigger).
+- `seen_identifier`: (`ndl_search`, ISBN), `ON CONFLICT DO NOTHING`.
+
+If the database refuses (a trigger rule, a unique ISBN), the transaction rolls
+back and the record goes to review with the error.
+
+### D4. The monthly search
+
+- At the start of each run, one statement inserts an `ndl_search` source for
+  every followed series without one. The locator is
+  `title=<著作 title>&publisher=<latest 出版社.native_name>`, stored readable,
+  not URL-encoded; the worker splits it on the first `&publisher=`. Its
+  `needs_jp_egress` is false.
+- Due means enabled, followed, and `last_checked_at` NULL or older than 30 days,
+  oldest first with NULLs first. The query goes through `ndl.Client.search`; its
+  candidates go through D2, restricted to the source's series. On success the
+  source's `last_checked_at` is set.
+- `ndl.PAGE` rises from 50 to 200 to cut paging requests. Whether NDL accepts
+  200 is unverified; the first live call checks it.
+
+### D5. The scheduled ISBN lookup
+
+`ndl.run` is reused, with three changes:
+
+- New table **`isbn_lookup_attempt`**
+  (`体現形_id integer PRIMARY KEY REFERENCES 体現形 ON DELETE CASCADE`,
+  `attempted_at timestamptz NOT NULL`,
+  `outcome text NOT NULL CHECK (outcome IN ('set', 'review', 'no-match', 'failed'))`).
+  With `skip_recent=True`, `_SELECT` leaves out 体現形 whose attempt is under 30
+  days old with an outcome other than `failed`. Every lookup upserts its row.
+  `load:isbn` passes `skip_recent=False`, so a manual run still tries
+  everything.
+- The ledger update moves into
+  **`ingest.note_isbn_set(体現形_id integer, isbn text)`**, SECURITY DEFINER,
+  EXECUTE for `postgres` and `discovery_worker` only. `ndl.py` calls it in both
+  uses.
+- `_source_of` (report labels) calls
+  **`ingest.source_of(target_table text, id integer)`**, SECURITY DEFINER,
+  read-only, with the same grants. It returns the Airtable table and record ID,
+  or NULL.
+
+`discovery_worker` also gets SELECT on `個別資料 (体現形_id, status)` and an RLS
+SELECT policy for itself, because `_SELECT` orders by `want`/`queued`.
+
+The migration also corrects the comment on `edition_run.既刊` ("maintained by
+hand or by discovery"): discovery does not maintain it.
+
+### D6. The NDL client
+
+`ndl.Client` changes its defaults, for every caller:
+
+- `min_interval` 30 s, measured from the end of the previous request;
+- `backoff` (60, 120, 240) s; on 429 a `Retry-After` (seconds or HTTP date)
+  longer than the scheduled delay replaces it;
+- timeout 60 s;
+- `give_up_after` 5 consecutive failed requests, after which `gave_up` makes
+  callers stop;
+- `budget: int | None`, the most requests it will make; once spent, `get`
+  returns None without a request and `budget_spent` is True;
+- the status line and headers of every non-200 reply are kept (`refusals`) for
+  the report. The first observed `Retry-After`, or its absence, goes into
+  `source-access.md` during the live check.
+- The User-Agent is `manga-db/0.2 (+https://github.com/othiym23/manga-db)`, so
+  NDL can see who is asking and reach the operator. The owner approved naming
+  the public repository on 2026-12-13.
+
+`load:isbn` and `load:authority` get slower (about 30–40 s a request). Both
+already take `--limit`.
+
+### D7. The run
+
+`python scripts/discover run [--budget N] [--report-dir DIR]`, default budget 90
+requests (45–75 minutes):
+
+1. ensure `ndl_search` sources (no requests);
+2. harvest (D1) until caught up or the budget is spent;
+3. monthly searches (D4);
+4. ISBN lookup (D5) with what remains.
+
+It stops starting requests when the client gives up. The exit status is 0 unless
+the database fails or the report can't be written. Locally, `mise run discover`
+reads the DSN from `DISCOVER_DSN` and writes to `data/review/`.
+
+### D8. Report
+
+`report.Report` (from `scripts/load/`), written as
+`discover-<UTC timestamp>.csv`, with new kinds `discovered`, `discovery-review`,
+`known-awaiting-isbn`, `request-failed` and `harvest-window`, the existing
+`isbn-review`, a summary line for unmatched records, and the refusals from D6.
+None of the new kinds is in `FAILING`.
+
+### D9. Deployment
+
+- **Image:** `deploy/worker/Dockerfile`, `python:3.14-slim` with a pinned `uv`,
+  running `uv sync --locked --no-dev --no-install-project` on `pyproject.toml`
+  and `uv.lock` (the project has no build system), with `scripts/load/` and
+  `scripts/discover/` copied in. A new task `deploy:worker-context` copies those
+  into `deploy/worker/app/` (gitignored), and `deploy:sync` runs it first, so
+  the build context reaches euterpe without syncing the whole repo.
+- **Service `worker`** in `deploy/compose.yaml`: `build: ./worker`,
+  `restart: unless-stopped`, `depends_on: db`, `mem_limit: 256m` (euterpe's RAM
+  is tight), `TZ=Asia/Tokyo`, `WORKER_AT=03:30`, a `DISCOVER_DSN` for
+  `discovery_worker@db:5432/postgres` whose password comes from the stack's
+  `.env` variable `DISCOVERY_WORKER_PASSWORD`, and
+  `./volumes/worker-reports:/reports`. The folder needs `mkdir -p` first (DSM
+  quirk).
+- **Schedule:** `python scripts/discover schedule` sleeps until the next
+  `WORKER_AT` in the container's time zone, runs, and repeats. An exception in a
+  run is logged and the loop continues. 03:30 JST is 10:30 PST / 11:30 PDT on
+  euterpe: off the hour, 6.5 hours from the 04:00 backup, and night in Japan,
+  when NDL's users are asleep.
+- **Owner steps** (deploy/README): add the password to euterpe's `.env`,
+  `mkdir -p` the reports folder, `deploy:migrate`, `deploy:sync`, then
+  `sudo /usr/local/bin/docker compose build worker` and
+  `sudo /usr/local/bin/docker compose up -d worker`.
+
+### D10. Code layout
+
+`scripts/load/` is not a package: it runs as `python scripts/load`, its modules
+import each other by bare name (`import db`, `from report import Kind`), and the
+tests put it on `sys.path`. `scripts/discover/` follows the same pattern. Its
+`__main__.py` puts `scripts/load/` on `sys.path` and imports `ndl`, `report`,
+`db` and `isbn` by bare name, so there is one `Kind` enum. The discovery tests
+put both folders on `sys.path`.
+
+### D11. Documents and issues
+
+- `docs/domain/source-access.md`: dated rows for NDL's refusals at 3, 10 and 30
+  s, the OAI-PMH sets and timing, the 403 cover endpoint, Akita Shoten's new
+  site and dead `/series/N` URLs, and (after the live check) Retry-After.
+- `docs/domain/bibliographic-data.md`: JPRO, its receivers, and its records in
+  NDL Search.
+- ADR-003: an amendment, drafted with Status Proposed for the owner. Discovery
+  uses official channels (NDL Search, JPRO via NDL) first. Publisher pages and
+  the Japanese exit move to a later step, needed only for publishers missing
+  from JPRO and NDL.
+- Issues to file: reading publisher pages as a fallback (the Kadokawa and
+  Ichijinsha JSON, Kodansha and Akita Shoten volume links, the stale Akita
+  locators); a cover-image source for step 5; re-running `load:authority` with
+  the new client in `--limit` chunks.
+
+## Testing
+
+- **pgTAP** (`supabase/tests/`): the two new tables; the RLS policy on
+  `discovery_source` (insert only `ndl_search`) and the SELECT policy on
+  `個別資料`; the column grants; the two `ingest` functions' grants; and the
+  deployment scenarios (insert of `want` refused, `publisher_series_page`
+  refused, update of 版表示 refused, ISBN update allowed).
+- **pytest, no network:** OAI parsing and paging on the captured fixture; the
+  matcher against a built series index; `volume_of` with the Kodansha form; the
+  client's pacing, `Retry-After`, give-up and budget with a fake clock and
+  session; the run's phase order and budget with a fake client.
+- **pytest against the throwaway database** (the loaders' fixtures): creation
+  (D3), the known and seen paths, review on a refused insert, harvest progress
+  across runs, and the 30-day skips.
+- **Live checks** (read-only, owner present): one harvest day and one search,
+  recording headers; then a first real run on euterpe with the report reviewed
+  together.
+
+## Risks
+
+- **JPRO title formats vary by publisher.** Matching accepts only the series
+  title plus a number, so odd formats are missed, not mismatched. The monthly
+  search and the unmatched count show the gap.
+- **Forthcoming dates move.** A discovered 体現形 keeps its first date; the
+  owner corrects it at triage.
+- **NDL may change or slow its interfaces.** A run degrades to fewer requests,
+  never to an error.
+- **A series retitled in NDL** stops matching until its 著作 title or source
+  locator is fixed. The locator is editable in Studio.
+
+## Left to the builder
+
+Module layout inside `scripts/discover/`, CSV columns for the new kinds, fixture
+trimming, log wording, and how the schedule loop computes its sleep.
