@@ -149,6 +149,30 @@ def sms_factor_refused(ctx: Context) -> None:
     _refused(r, "phone factor enrollment")
 
 
+CREDIT = (
+    "Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from "
+    "出版情報登録センター (JPRO)."
+)
+
+
+def triage_page_served(ctx: Context) -> None:
+    # The page is public (no auth); the data it shows is not. Tailscale Serve's
+    # file handler is read from source, not seen live, so check both the page
+    # and its script's Content-Type (a module script needs a JavaScript type).
+    with requests.Session() as s:
+        page = s.get(f"{ctx.base_url}/triage/", timeout=TIMEOUT)
+        if page.status_code != 200:
+            raise CheckFailed(f"/triage/ returned {page.status_code}, expected 200")
+        if CREDIT not in " ".join(page.text.split()):
+            raise CheckFailed("/triage/ lacks the NDL/JPRO credit line")
+        js = s.get(f"{ctx.base_url}/triage/triage.js", timeout=TIMEOUT)
+    if js.status_code != 200:
+        raise CheckFailed(f"/triage/triage.js returned {js.status_code}, expected 200")
+    kind = js.headers.get("Content-Type", "")
+    if not kind.startswith("text/javascript"):
+        raise CheckFailed(f"/triage/triage.js is {kind!r}, expected text/javascript")
+
+
 Check = tuple[str, Callable[[Context], None]]
 CHECKS: list[Check] = [
     ("anon cannot read 体現形", anon_cannot_read),
@@ -160,6 +184,7 @@ CHECKS: list[Check] = [
     ("natural_sort orders 25.2 before 25.10", natural_sort),
     ("studio not served on tailnet", studio_not_on_tailnet),
     ("sms factor refused", sms_factor_refused),
+    ("triage page served", triage_page_served),
 ]
 
 

@@ -187,11 +187,14 @@ def test_smoke_passes(stack, owner, capsys):
         otp=lambda: fresh_code(owner),
         sql=smoke.sql_runner(stack["dsn"]),
     )
-    result = smoke.run(ctx)
+    # The local stack has no Tailscale sidecar to serve the page, and the page
+    # tests cover it; deploy:smoke checks the served path on euterpe.
+    skip = frozenset({"triage page served"})
+    result = smoke.run(ctx, skip=skip)
     out = capsys.readouterr().out
     print(out)
     assert result == 0, out
-    assert out.count("PASS ") == len(smoke.CHECKS)
+    assert out.count("PASS ") == len(smoke.CHECKS) - len(skip)
 
 
 def test_aal2_token_and_storage(stack, owner):

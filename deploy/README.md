@@ -53,7 +53,8 @@ sudo chown ogd /volume1/docker/manga-megami
 Then, on the Mac: `mise run deploy:sync`.
 
 Expected: rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`,
-`backup.sh` and `create_owner.sh`, and nothing named `.env`.
+`backup.sh` and `create_owner.sh`, `triage/index.html` (the triage page, step
+13), and nothing named `.env` or `config.js`.
 
 ### 3. OWNER: the `.env`
 
@@ -85,8 +86,9 @@ Copy those two values into the 1Password item, labelled `ANON_KEY` and
 
 ```sh
 cd /volume1/docker/manga-megami
-# DSM's Docker won't create missing bind-mount folders.
-sudo mkdir -p volumes/db/data volumes/storage tailscale/state
+# DSM's Docker won't create missing bind-mount folders. triage/ comes from
+# deploy:sync (step 2); the mkdir covers a stack started before it ran.
+sudo mkdir -p volumes/db/data volumes/storage tailscale/state triage
 sudo /usr/local/bin/docker compose up -d
 sudo /usr/local/bin/docker compose ps
 ```
@@ -166,8 +168,10 @@ env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)
   --email "$(op item get manga-megami --fields label=username)"
 ```
 
-Expected: nine `PASS` lines and exit status 0. The checks use two TOTP codes, so
-the run may wait for a fresh 30-second window between them.
+Expected: ten `PASS` lines and exit status 0. The checks use two TOTP codes, so
+the run may wait for a fresh 30-second window between them. The last check,
+`triage page served`, fails until step 13 is done: on a first deploy, pass
+`--skip "triage page served"`.
 
 ### 8. OWNER: nightly backups
 
@@ -398,6 +402,40 @@ Each run writes a report, `discover-<timestamp>.csv`, to
 `/reports`; read it as root, or `chown` the folder). `deploy:sync` leaves
 `volumes/` alone. After a code change, run `deploy:sync`, then `build worker`
 and `up -d worker` again.
+
+### 13. The triage page
+
+The page (`app/triage/`) is served by the `ts` sidecar at
+`https://manga-megami.<tailnet>.ts.net/triage/`, beside the API on the same
+origin, so it needs no CORS and no new port. The sidecar's `/triage/` handler
+reads `/srv/triage`, which is `triage/` here, mounted read-only.
+
+1. The dismissal migration: `mise run deploy:migrate` (dry-run first).
+2. On the Mac, `mise run deploy:sync`. It copies `app/triage/` to
+   `/volume1/docker/manga-megami/triage/` and never `config.js`. The folder must
+   exist before `ts` starts, because DSM's Docker refuses a bind mount whose
+   source is missing.
+3. OWNER, on euterpe: write `triage/config.js` from the `ANON_KEY` in `.env`
+   without printing it (the anon key is public by design, but it never goes in
+   the repository), then reload the serve config:
+
+   ```sh
+   cd /volume1/docker/manga-megami
+   sudo sh -c 'umask 022; printf "export const anonKey = \"%s\";\n" "$(sed -n "s/^ANON_KEY=//p" .env)" > triage/config.js'
+   sudo /usr/local/bin/docker compose up -d ts
+   ```
+
+4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
+   `triage page served` check, and
+   `curl -sI https://manga-megami.<tailnet>.ts.net/triage/triage.js` reports
+   `content-type: text/javascript`.
+5. On the iPad, over the tailnet: open `/triage/`, sign in, enter the TOTP code
+   from 1Password, and mark one real candidate 欲しい. Check that it appears on
+   the purchase list. 後で, 調べる and 見送り (dismiss) are the other buttons.
+
+If `/triage/` misbehaves (Tailscale Serve's file handler was read from source,
+not seen live), the fallback is a small static web server behind envoy; see the
+`triage-page` design's Risks.
 
 ## Studio
 

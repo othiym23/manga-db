@@ -155,7 +155,18 @@ def test_serve_config_only_api():
     serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
     assert serve["TCP"] == {"443": {"HTTPS": True}}
     handlers = [h for web in serve["Web"].values() for h in web["Handlers"].values()]
-    assert handlers == [{"Proxy": "http://api-gw:8000"}]
+    assert {"Proxy": "http://api-gw:8000"} in handlers
+    assert len(handlers) == 2  # the proxy and the triage page, nothing else
+
+
+def test_triage_served_by_ts(config):
+    serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
+    (web,) = serve["Web"].values()
+    assert web["Handlers"]["/triage/"] == {"Path": "/srv/triage"}
+    assert web["Handlers"]["/"] == {"Proxy": "http://api-gw:8000"}
+    mounts = {v["target"]: v for v in config["services"]["ts"]["volumes"]}
+    assert mounts["/srv/triage"]["read_only"] is True
+    assert mounts["/srv/triage"]["source"].endswith("/triage")
 
 
 def test_local_override_publishes_api_and_drops_ts(tmp_path):
