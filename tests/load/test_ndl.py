@@ -142,6 +142,16 @@ def test_plain_edition_label_is_plain():
     )
 
 
+@pytest.mark.parametrize(
+    "body", [b"<html>busy</html>", fixture("too-many-requests-429.xml")]
+)
+def test_xml_that_is_not_opensearch_is_a_failure_not_a_no_match(body):
+    # Issue #115: a 200 without openSearch:totalResults is not an empty result.
+    c, _ = client(FakeSession(Reply(200, body)), min_interval=0)
+    assert c.search("A", "B") is None
+    assert c.failures == 1
+
+
 def test_non_integer_total_is_unavailable():
     bad = fixture("dandadan-shueisha.xml").replace(
         b"<openSearch:totalResults>29<", b"<openSearch:totalResults>many<"

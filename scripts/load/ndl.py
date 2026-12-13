@@ -89,7 +89,10 @@ def parse(xml: bytes) -> list[Candidate]:
 def total_results(xml: bytes) -> int:
     found = ET.fromstring(xml).find(".//os:totalResults", _NS)
     # A non-integer count raises ValueError; callers treat that as ParseError.
-    return int(found.text) if found is not None and found.text else 0
+    # A reply with no count is not OpenSearch (an error page), not zero hits.
+    if found is None or not found.text:
+        raise ValueError("not an OpenSearch reply: no totalResults")
+    return int(found.text)
 
 
 def _norm(s: str) -> str:
