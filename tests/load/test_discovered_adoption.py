@@ -196,6 +196,11 @@ def test_two_candidates_not_adopted(migrated_db):
     manifestations, _ = volume_8(migrated_db)
     assert len(manifestations) == 3
     assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+    # Issue #125: the record is not silently left unadopted.
+    (line,) = kinds(report, Kind.DISCOVERY_REVIEW)
+    assert line.source_record.endswith("V8")
+    assert "2 discovery-created" in line.detail
+    assert report.exit_status(allow_skips=False) == 0
 
 
 def test_loaded_manifestation_not_adopted(migrated_db):
