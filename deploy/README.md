@@ -357,11 +357,11 @@ run.
    step 5's `\password discovery_worker` again with the new value: the `.env`
    and the role must match.
 2. **OWNER:** put it in euterpe's `.env` yourself (nobody else reads that file).
-   Pipe it through a temporary file, so it is never an argument; adjust the
-   vault name to the item's:
+   Pipe it through a temporary file, so it is never an argument (the item is in
+   the vault `Private`):
 
    ```sh
-   op read "op://Personal/manga-megami/DISCOVERY_WORKER_PASSWORD" \
+   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" \
      | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
    ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"\nDISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
    ```
