@@ -105,8 +105,9 @@ def test_recently_checked_source_waits(env):
 def test_old_source_is_due(env):
     db, conn, run = env
     set_source(db, checked="now() - interval '31 days'")
+    (sid,) = q(db, "SELECT id FROM discovery_source")[0]
     assert search.due_sources(conn) == [
-        search.Source(1, run.expression_id, "冷たくて 柔らか", "講談社")
+        search.Source(sid, run.expression_id, "冷たくて 柔らか", "講談社")
     ]
 
 
@@ -194,3 +195,93 @@ def test_same_isbn_in_harvest_and_search_creates_once(env):
 def test_parse_locator_handles_ampersand_in_title():
     assert search.parse_locator("title=A&B 1&publisher=講談社") == ("A&B 1", "講談社")
     assert search.parse_locator(LOCATOR) == ("冷たくて 柔らか", "講談社")
+
+
+def add_manifestation(db, publisher, volume, released, isbn):
+    """Another 巻 (of the seeded 新装版 run) with a 体現形 by a new publisher;
+    released is a SQL date literal or NULL."""
+    with psycopg.connect(db, autocommit=True) as c:
+        pid = c.execute(
+            'INSERT INTO "出版社" (native_name, english_name) VALUES (%s, %s) '
+            "RETURNING id",
+            (publisher, publisher),
+        ).fetchone()[0]
+        kid = c.execute(
+            'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+            "SELECT id, '新装版', %s FROM \"表現形\" RETURNING id",
+            (volume,),
+        ).fetchone()[0]
+        if isbn is not None:
+            c.execute(
+                'INSERT INTO "体現形" ("巻_id", "キャリア種別", isbn, "出版社_id", '
+                f'"成年コミック", "版表示", release_date) '
+                f"VALUES (%s, '冊子', %s, %s, false, '通常版', {released})",
+                (kid, isbn, pid),
+            )
+
+
+def locator(db):
+    return q(db, "SELECT locator FROM discovery_source")[0][0]
+
+
+def test_source_takes_publisher_of_newest_manifestation(env):
+    db, conn, _ = env
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute("UPDATE \"体現形\" SET release_date = '2026-01-01'")
+    add_manifestation(db, "新潮社", "2", "'2026-06-01'", "9784088854090")
+    add_manifestation(db, "集英社", "3", "'2025-06-01'", "9784088854106")
+    search.ensure_sources(conn, Report())
+    assert locator(db) == "title=冷たくて 柔らか&publisher=新潮社"
+
+
+def test_source_tiebreaks_null_date_and_natural_volume(env):
+    db, conn, _ = env
+    # The seeded 体現形 (講談社, 巻 1) has a NULL date: any dated one beats it.
+    add_manifestation(db, "新潮社", "25.2", "'2026-06-01'", "9784088854090")
+    add_manifestation(db, "集英社", "25.10", "'2026-06-01'", "9784088854106")
+    search.ensure_sources(conn, Report())
+    assert locator(db) == "title=冷たくて 柔らか&publisher=集英社"
+
+
+def test_source_ignores_volume_without_manifestation(env):
+    db, conn, _ = env
+    add_manifestation(db, "新潮社", "2", None, None)  # a 巻 and no 体現形
+    search.ensure_sources(conn, Report())
+    assert locator(db) == LOCATOR
+
+
+def test_due_sources_order(env):
+    db, conn, _ = env
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute(
+            'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+            'SELECT "著作_id", \'ja\', x FROM "表現形", '
+            "unnest(ARRAY['b', 'c']) AS x"
+        )
+        c.execute(
+            'INSERT INTO discovery_source ("表現形_id", kind, locator, '
+            "last_checked_at) SELECT id, 'ndl_search', 'title=' || id || "
+            "'&publisher=P', CASE id WHEN 2 THEN now() - interval '31 days' "
+            "WHEN 3 THEN now() - interval '40 days' END FROM \"表現形\""
+        )
+    assert [s.expression_id for s in search.due_sources(conn)] == [1, 3, 2]
+
+
+def test_budget_spent_stops_searching(env):
+    db, conn, run = env
+    set_source(db)
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute(
+            'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+            "SELECT \"著作_id\", 'ja', 'b' FROM \"表現形\""
+        )
+        c.execute(
+            'INSERT INTO discovery_source ("表現形_id", kind, locator) '
+            "SELECT max(id), 'ndl_search', 'title=B&publisher=P' FROM \"表現形\""
+        )
+    client = FakeSearch([[], []], budget=1)
+    check(conn, run, client)
+    assert len(client.queries) == 1
+    assert q(
+        db, "SELECT count(*) FROM discovery_source WHERE last_checked_at IS NULL"
+    ) == [(1,)]

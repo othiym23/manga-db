@@ -50,6 +50,7 @@ class Source:
 
 def parse_locator(locator: str) -> tuple[str, str]:
     """Split on the first `&publisher=` (a title may hold `&`), drop `title=`."""
+    # A title holding the literal "&publisher=" would mis-split here.
     title, _, publisher = locator.partition(_PUBLISHER)
     return title.removeprefix("title="), publisher
 
