@@ -12,6 +12,7 @@ import psycopg
 import pytest
 
 import harvest
+import ndl
 import oai
 import series
 from harvest import Tally
@@ -77,10 +78,14 @@ class FakeClient:
         self.requests_made += 1
         body = self.pages.pop(0) if self.pages else None
         if body is None:
-            self.failures += 1
-        else:
-            self.failures = 0
+            self.failures += 1  # a request that used up its retries
         return body
+
+    def succeeded(self):
+        self.failures = 0
+
+    def failed(self):
+        self.failures += 1
 
 
 @pytest.fixture
@@ -106,9 +111,9 @@ def progress(db) -> datetime | None:
     return None if row is None else row[0]
 
 
-def go(db, pages, now, runs=(), budget=None, known=None, seen=None):
+def go(db, pages, now, runs=(), budget=None, known=None, seen=None, client=None):
     """One harvest as discovery_worker; return (client, report, tally)."""
-    client = FakeClient(pages, budget)
+    client = client or FakeClient(pages, budget)
     report, tally = Report(), Tally()
     with psycopg.connect(worker_dsn(db)) as conn:
         harvest.harvest(
@@ -206,6 +211,48 @@ def test_unreadable_reply_is_a_failed_request(db):
     assert len(client.params) == 1  # the harvest stops for this run
     assert progress(db) == R
     assert len(kinds(report, Kind.REQUEST_FAILED)) == 1
+
+
+class _Reply:
+    status_code = 200
+    headers: dict = {}
+
+    def __init__(self, content):
+        self.content = content
+
+
+class _Session:
+    def __init__(self, bodies):
+        self.bodies = list(bodies)
+        self.calls = 0
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.calls += 1
+        return _Reply(self.bodies.pop(0))
+
+
+def test_five_unreadable_pages_in_a_row_give_up(db):
+    """A 200 that cannot be read is a failed request, with the real client."""
+    set_progress(db, R)
+    session = _Session([b"<html>busy", oai_error("badArgument")] * 3)
+    client = ndl.Client(session, min_interval=0, sleep=lambda s: None)
+    for _ in range(5):
+        assert not client.gave_up
+        go(db, [], R, client=client)
+    assert client.gave_up
+    go(db, [], R, client=client)
+    assert session.calls == 5  # the sixth run asked nothing
+    assert progress(db) == R
+
+
+def test_readable_page_resets_failures(db):
+    set_progress(db, R)
+    session = _Session([page()])
+    client = ndl.Client(session, min_interval=0, sleep=lambda s: None)
+    client.failures = 4
+    go(db, [], R, client=client)
+    assert client.failures == 0
+    assert progress(db) == R
 
 
 def test_first_run_starts_seven_days_back(db):

@@ -472,6 +472,28 @@ def test_unreadable_reply_is_a_failed_lookup(migrated_db):
 
 
 @pytest.mark.docker
+def test_unreadable_replies_count_toward_give_up(migrated_db, capsys):
+    a, b = work("W1", "A"), work("W2", "B")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [a, b],
+            [
+                volume("V1", a, 1, [P_YAMADA], isbn13(1)),
+                volume("V2", b, 1, [P_FUKAZAWA], isbn13(2)),
+            ],
+        ),
+    )
+    session = SruSession(default=b"<not xml")
+    client_ = client(session, give_up_after=1)
+    lookup(migrated_db, client_)
+    assert client_.gave_up
+    assert len(session.calls) == 1  # gave up: no further requests
+    assert "not answering" in capsys.readouterr().err
+
+
+@pytest.mark.docker
 def test_date_qualifier_matches(migrated_db):
     load(migrated_db, one_book([P_YOSHIDA]))
     session = SruSession(

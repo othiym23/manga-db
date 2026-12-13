@@ -360,13 +360,65 @@ def test_five_failed_gets_in_a_row_give_up():
     assert len(session.calls) == 5  # the 6th get made no request
 
 
-def test_success_resets_consecutive_failures():
-    c, _, _ = timed(Reply(500), Reply(200, b"<x/>"), Reply(500), backoff=())
+def test_a_200_alone_does_not_reset_consecutive_failures():
+    """Only the caller knows whether the body was readable (spec
+    ingestion/discovery: a 200 that cannot be read is a failure)."""
+    c, _, _ = timed(Reply(500), Reply(200, b"<x/>"), backoff=())
     assert c.get(URL, {}) is None
     assert c.failures == 1
     assert c.get(URL, {}) == b"<x/>"
+    assert c.failures == 1
+    c.succeeded()
     assert c.failures == 0
+    c.failed()
+    assert c.failures == 1
+
+
+def test_five_unreadable_200s_through_search_give_up():
+    c, session, _ = timed(*[Reply(200, b"<html>busy") for _ in range(6)])
+    for _ in range(5):
+        assert not c.gave_up
+        assert c.search("A", "B") is None
+    assert c.gave_up
+    assert c.search("A", "B") is None
+    assert len(session.calls) == 5  # no 6th request
+
+
+def test_readable_search_resets_consecutive_failures():
+    ok = fixture("shoujo-shumatsu-volume-field.xml")
+    c, _, _ = timed(
+        *[Reply(200, b"<html>busy") for _ in range(4)], Reply(200, ok)
+    )
+    for _ in range(4):
+        assert c.search("A", "B") is None
+    assert c.failures == 4
+    assert c.search("A", "B")
+    assert c.failures == 0
+
+
+def test_retry_after_beyond_the_cap_is_not_waited_for():
+    c, session, line = timed(
+        Reply(429, headers={"Retry-After": "999999999"}), Reply(200, b"<x/>")
+    )
     assert c.get(URL, {}) is None
+    assert all(s < c.max_retry_after for s in line.sleeps)
+    assert len(session.calls) == 1  # never retried sooner than named
+    assert c.refusals == [ndl.Refusal(429, URL, "999999999")]
+    assert c.failures == 1
+
+
+def test_retry_after_http_date_beyond_the_cap_is_not_waited_for():
+    now = datetime(2026, 12, 13, 3, 30, tzinfo=UTC)
+    when = "Mon, 14 Dec 2026 03:30:00 GMT"  # a day on
+    line = Timeline()
+    session = FakeSession(
+        Reply(503, headers={"Retry-After": when}), Reply(200, b"<x/>")
+    )
+    c = ndl.Client(session, sleep=line.sleep, clock=line, now=lambda: now)
+    assert c.get(URL, {}) is None
+    assert line.sleeps == []
+    assert len(session.calls) == 1
+    assert c.refusals == [ndl.Refusal(503, URL, when)]
     assert c.failures == 1
 
 

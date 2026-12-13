@@ -174,11 +174,12 @@ class _Walk:
         try:
             page = oai.parse_oai(body)
         except oai.OaiError as e:
-            self.client.failures += 1  # a 200 that cannot be used still failed
+            self.client.failed()  # a 200 that cannot be used still failed
             self.fail(window, f"OAI-PMH error {e.code}: {e.message}")
         except (ET.ParseError, ValueError) as e:
-            self.client.failures += 1
+            self.client.failed()
             self.fail(window, f"unreadable reply: {e}")
+        self.client.succeeded()
         self.present = page.response_date  # NDL's clock from now on
         return page
 

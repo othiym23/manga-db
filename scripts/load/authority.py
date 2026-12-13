@@ -185,8 +185,9 @@ _FAILED = object()  # a lookup that failed: cached so it is not repeated
 
 
 class _Lookup:
-    """SRU replies for the run, one request per ISBN; the client counts failed
-    requests itself (ndl.Client.get)."""
+    """SRU replies for the run, one request per ISBN. The client counts a
+    request that failed; a 200 is reported to it as read or not
+    (ndl.Client.succeeded/failed)."""
 
     def __init__(self, client: Any) -> None:
         self.client = client
@@ -200,7 +201,9 @@ class _Lookup:
                 try:
                     books = parse(body)
                 except ET.ParseError:
-                    pass
+                    self.client.failed()  # a 200 that cannot be read failed
+                else:
+                    self.client.succeeded()
             self.cache[isbn] = books
         found = self.cache[isbn]
         return None if found is _FAILED else found
@@ -255,7 +258,8 @@ def run(
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
 
-    client is an ndl.Client: get(endpoint, params), failures, gave_up."""
+    client is an ndl.Client: get(endpoint, params), succeeded(), failed(),
+    gave_up."""
     people = conn.execute(_CANDIDATES).fetchall()
     conn.commit()
     if limit is not None:

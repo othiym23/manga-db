@@ -271,9 +271,12 @@ class Client:
     off on 429, timeouts and errors, and stops asking when NDL stays unwell.
 
     get returns the body of a 200, else None. failures counts consecutive
-    failed get calls (a request that used up its retries is one failure; a 200
-    resets it); gave_up turns True after give_up_after of them. budget caps the
-    HTTP requests sent (each retry counts); refusals keeps every non-200 reply."""
+    failed requests: get counts one that used up its retries or named a
+    Retry-After beyond max_retry_after; a 200 is judged by the caller, which
+    calls succeeded() once the body is read and failed() when it cannot be (a
+    200 that cannot be read still failed: spec ingestion/discovery). gave_up
+    turns True after give_up_after of them. budget caps the HTTP requests sent
+    (each retry counts); refusals keeps every non-200 reply."""
 
     def __init__(
         self,
@@ -282,6 +285,7 @@ class Client:
         backoff: tuple[float, ...] = (60, 120, 240),
         give_up_after: int = 5,
         timeout: float = 60.0,
+        max_retry_after: float = 3600.0,
         budget: int | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -292,6 +296,7 @@ class Client:
         self.backoff = backoff
         self.give_up_after = give_up_after
         self.timeout = timeout
+        self.max_retry_after = max_retry_after
         self.budget = budget
         self._sleep = sleep
         self._clock = clock
@@ -308,6 +313,14 @@ class Client:
     @property
     def budget_spent(self) -> bool:
         return self.budget is not None and self.requests_made >= self.budget
+
+    def succeeded(self) -> None:
+        """The caller read the body of a 200: the failure streak ends."""
+        self.failures = 0
+
+    def failed(self) -> None:
+        """The caller could not read the body of a 200: one more failure."""
+        self.failures += 1
 
     def _send(self, endpoint: str, params: dict[str, Any]) -> bytes | float | None:
         """One HTTP request: the body of a 200, else the Retry-After seconds
@@ -342,12 +355,13 @@ class Client:
         for delay in (*self.backoff, None):
             result = self._send(endpoint, params)
             if isinstance(result, bytes):
-                self.failures = 0
-                return result
+                return result  # the caller judges the body: succeeded/failed
+            if result > self.max_retry_after:
+                break  # never sooner than named, and not this run: failed
             if delay is None or self.budget_spent:
                 break
             # The retry delay replaces the spacing; a longer Retry-After wins.
-            self._sleep(max(delay, result or 0.0))
+            self._sleep(max(delay, result))
         self.failures += 1
         return None
 
@@ -365,8 +379,9 @@ class Client:
                 found += parse(body)
                 total = total_results(body)
             except ET.ParseError, ValueError:
-                self.failures += 1  # a 200 that cannot be read still failed
+                self.failed()  # a 200 that cannot be read still failed
                 return None
+            self.succeeded()
             index += PAGE
             if index > total:
                 return found
