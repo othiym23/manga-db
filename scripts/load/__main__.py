@@ -29,6 +29,7 @@ import circles
 import config
 import db
 import labels
+import locks
 import ndl
 import people
 import publishers
@@ -202,7 +203,9 @@ def run_isbn(args: argparse.Namespace) -> int:
 
 def run_authority(args: argparse.Namespace) -> int:
     """NDL 典拠ID lookup: needs only LOAD_DSN. NDL trouble never changes the
-    exit status; the review list goes to the same CSV directory as load's."""
+    exit status; the review list goes to the same CSV directory as load's.
+    Exits 3, before asking NDL anything, when another run holds the
+    load:authority advisory lock (#193)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -212,6 +215,10 @@ def run_authority(args: argparse.Namespace) -> int:
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
+    if not locks.try_lock(conn, locks.AUTHORITY):
+        conn.close()
+        print("another load:authority run is in progress; exiting", file=sys.stderr)
+        return 3
     rep = report_mod.Report()
     client = ndl.Client(requests.Session())
     with conn, progress.Progress("load:authority", client, total=args.limit) as prog:
