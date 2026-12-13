@@ -47,7 +47,10 @@ for durable decisions, and **`docs/domain/`** for industry knowledge.
 - Completion requires a scenario → test mapping for every `#### Scenario:` in
   the change's spec deltas.
 - Pending work, follow-ups and owner questions go in **GitHub issues**, never in
-  TODO or follow-up files in the repo.
+  TODO or follow-up files in the repo: one problem per issue, labelled, on the
+  board **漫画女神 roadmap** (users/othiym23/projects/8) with a Phase. The board
+  order is the work order; each OpenSpec change has a change issue with a Stage.
+  Rules: `docs/workflow.md` § Tracking on GitHub.
 
 ## Version control: jj (colocated)
 
