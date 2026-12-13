@@ -1,8 +1,9 @@
 # Design: discovery-workers
 
-Gate 1 approved 2026-12-12. This full design replaces the Gate 1 pre-design. The
-source question changed after Gate 1 on the owner's direction (see Approaches),
-and the proposal and spec deltas were revised to match.
+Gate 1 approved 2026-12-12; Gate 2 approved by the owner 2026-12-13. This full
+design replaces the Gate 1 pre-design. The source question changed after Gate 1
+on the owner's direction (see Approaches), and the proposal and spec deltas were
+revised to match.
 
 ## Context
 
