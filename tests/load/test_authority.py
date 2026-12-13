@@ -1059,3 +1059,52 @@ def test_progress_counts_people_looked_up(migrated_db):
         authority.run(conn, ndl_client, report, None, progress=Recorder())
     assert seen[-1] == 2
     assert seen == sorted(seen)
+
+
+def _cli():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_authority_lock", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
+
+
+@pytest.mark.docker
+def test_second_run_exits_while_one_is_in_progress(
+    migrated_db, monkeypatch, tmp_path, capsys
+):
+    """#193: a run that finds another holding the lock exits 3, asking NDL nothing."""
+    import locks
+
+    cli = _cli()
+    load(migrated_db, one_book([P_YAMADA]))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    asked = []
+    monkeypatch.setattr(
+        ndl.Client, "get", lambda self, endpoint, params: asked.append(params)
+    )
+    with psycopg.connect(migrated_db, autocommit=True) as other:
+        assert locks.try_lock(other, locks.AUTHORITY)
+        assert cli.main(["authority", "--limit", "5"]) == 3
+    assert "another load:authority run is in progress" in capsys.readouterr().err
+    assert asked == []
+    assert not list((tmp_path / "data" / "review").glob("load-*.csv"))
+
+
+@pytest.mark.docker
+def test_lock_is_released_when_the_run_ends(migrated_db, monkeypatch, tmp_path):
+    """#193: after a run, the next one (or anyone) can take the lock."""
+    import locks
+
+    cli = _cli()
+    load(migrated_db, one_book([P_YAMADA]))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    monkeypatch.setattr(ndl.Client, "get", lambda self, endpoint, params: None)
+    assert cli.main(["authority", "--limit", "5"]) == 0
+    with psycopg.connect(migrated_db, autocommit=True) as other:
+        assert locks.try_lock(other, locks.AUTHORITY)
