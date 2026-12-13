@@ -19,7 +19,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any, Literal
 
@@ -34,6 +34,7 @@ ENDPOINT = "https://ndlsearch.ndl.go.jp/api/opensearch"
 USER_AGENT = "manga-db/0.2 (+https://github.com/othiym23/manga-db)"
 PAGE = 200
 MANIFESTATION = "体現形"
+RETRY_AFTER = timedelta(days=30)  # a scheduled run skips a volume tried this recently
 
 _NS = {
     "dc": "http://purl.org/dc/elements/1.1/",
@@ -379,6 +380,7 @@ INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
 INNER JOIN "著作" AS w ON w.id = e."著作_id"
 INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
 WHERE t.isbn IS NULL AND e.language = 'ja' AND t."キャリア種別" = '冊子'
+{recent}
 ORDER BY EXISTS (
     SELECT 1 FROM "個別資料" AS i
     WHERE i."体現形_id" = t.id AND i.status IN ('want', 'queued')
@@ -386,15 +388,23 @@ ORDER BY EXISTS (
 """
 
 
+# With skip_recent: not a 体現形 whose last attempt is newer than RETRY_AFTER
+# unless that attempt failed (spec ingestion/discovery; design D5).
+_NOT_RECENT = """AND NOT EXISTS (
+    SELECT 1 FROM isbn_lookup_attempt AS a
+    WHERE a."体現形_id" = t.id AND a.outcome <> 'failed'
+    AND a.attempted_at > now() - %(retry_after)s::interval
+)"""
+
+
 def _label(row_id: int) -> str:
     return f'{MANIFESTATION} {{"id": {row_id}}}'
 
 
 def _source_of(conn: psycopg.Connection, row_id: int) -> tuple[str, str]:
+    # The function returns no row for a 体現形 the loaders did not write.
     found = conn.execute(
-        "SELECT source_table, source_record FROM ingest.load_source "
-        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int) "
-        "ORDER BY source_table, source_record LIMIT 1",
+        "SELECT source_table, source_record FROM ingest.source_of(%s, %s)",
         (MANIFESTATION, row_id),
     ).fetchone()
     return found if found else (MANIFESTATION, str(row_id))
@@ -433,27 +443,42 @@ def _decide_one(
     conn.execute('UPDATE "体現形" SET isbn = %s WHERE id = %s', (number, row_id))
     # The ledger's written snapshot learns the ISBN; from_source stays, so the
     # next load sees Airtable unchanged and the row unedited.
-    conn.execute(
-        "UPDATE ingest.load_target SET "
-        "written = jsonb_set(written, '{isbn}', to_jsonb(%s::text)), "
-        "written_at = now() "
-        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int)",
-        (number, MANIFESTATION, row_id),
-    )
+    conn.execute("SELECT ingest.note_isbn_set(%s, %s)", (row_id, number))
     return number, []
 
 
+def _outcome(conn: psycopg.Connection, row_id: int, outcome: str) -> None:
+    """Remember the attempt; the caller commits it with the lookup."""
+    conn.execute(
+        'INSERT INTO isbn_lookup_attempt ("体現形_id", attempted_at, outcome) '
+        "VALUES (%s, now(), %s) "
+        'ON CONFLICT ("体現形_id") DO UPDATE '
+        "SET attempted_at = excluded.attempted_at, outcome = excluded.outcome",
+        (row_id, outcome),
+    )
+
+
 def run(
-    conn: psycopg.Connection, client: Client, report: Report, limit: int | None
+    conn: psycopg.Connection,
+    client: Client,
+    report: Report,
+    limit: int | None,
+    skip_recent: bool = False,
 ) -> None:
-    """Look up every 体現形 without an ISBN (want and queued first)."""
-    rows = conn.execute(_SELECT).fetchall()
+    """Look up every 体現形 without an ISBN (want and queued first), noting each
+    attempt in isbn_lookup_attempt. skip_recent leaves out those tried under
+    RETRY_AFTER ago, unless that attempt failed. Stops when the client gave up
+    or spent its budget."""
+    query = _SELECT.format(recent=_NOT_RECENT if skip_recent else "")
+    rows = conn.execute(query, {"retry_after": RETRY_AFTER}).fetchall()
     conn.commit()
     if limit is not None:
         rows = rows[:limit]
     set_count = 0
     searched: dict[tuple[str, str], list[Candidate]] = {}  # one search a series
     for row in rows:
+        if client.gave_up or client.budget_spent:
+            break
         row_id, title, volume, publisher, edition = row
         if (title, publisher) not in searched:
             found = client.search(title, publisher)
@@ -461,6 +486,8 @@ def run(
                 searched[(title, publisher)] = found
         candidates = searched.get((title, publisher))
         if candidates is None:
+            _outcome(conn, row_id, "failed")
+            conn.commit()
             if client.gave_up:
                 print(
                     "NDL Search is not answering; stopping. The remaining "
@@ -472,6 +499,13 @@ def run(
 
         def work(row=row, candidates=candidates):
             result = _decide_one(conn, row, candidates)
+            if result is not None:
+                number, review = result
+                _outcome(
+                    conn,
+                    row[0],
+                    "set" if number else ("review" if review else "no-match"),
+                )
             conn.commit()
             return result
 

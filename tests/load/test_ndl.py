@@ -4,6 +4,7 @@ Fixtures are recorded live replies (tests/load/fixtures/ndl/README.md). Nothing
 here calls NDL.
 """
 
+import secrets
 from datetime import UTC, datetime
 
 import psycopg
@@ -439,6 +440,8 @@ def test_search_pages_by_200():
 class FakeClient:
     """search(title, publisher) -> a canned list, or None; records its calls."""
 
+    budget_spent = False
+
     def __init__(self, answers=None, default=None, gave_up_after=None):
         self.answers = answers or {}
         self.default = default
@@ -457,11 +460,42 @@ class FakeClient:
         return answer
 
 
-def lookup(dsn, client, limit=None):
+def lookup(dsn, client, limit=None, skip_recent=False):
     report = Report()
     with psycopg.connect(dsn) as conn:
-        ndl.run(conn, client, report, limit)
+        ndl.run(conn, client, report, limit, skip_recent=skip_recent)
     return report
+
+
+def worker_dsn(migrated_db):
+    """discovery_worker with a login and a random password (never printed)."""
+    password = secrets.token_urlsafe(16)
+    execute(migrated_db, f"ALTER ROLE discovery_worker LOGIN PASSWORD '{password}'")
+    base = psycopg.conninfo.conninfo_to_dict(migrated_db)
+    base.update(user="discovery_worker", password=password)
+    return psycopg.conninfo.make_conninfo(**base)
+
+
+def attempts(dsn):
+    return rows(
+        dsn,
+        'SELECT k."巻次", a.outcome FROM isbn_lookup_attempt a '
+        'JOIN "体現形" t ON t.id = a."体現形_id" JOIN "巻" k ON k.id = t."巻_id" '
+        "ORDER BY 1",
+    )
+
+
+def age_attempts(dsn, days):
+    execute(
+        dsn,
+        "UPDATE isbn_lookup_attempt SET attempted_at = now() - make_interval(days => %s)",
+        (days,),
+    )
+
+
+def one_volume(dsn):
+    w = work("W1", "A")
+    load(dsn, records([w], [manga("V1", w, 1, "A1")]))
 
 
 def isbns(dsn):
@@ -787,3 +821,115 @@ def test_glued_volume_after_punctuation():
     assert (m.kind, m.volume) == ("volume", "15")
     assert _match("ダンダダン27", "ダンダダン").volume == "27"
     assert _match("ダンダダン 27", "ダンダダン").volume == "27"
+
+
+@pytest.mark.docker
+def test_sure_match_sets_isbn_and_attempt(migrated_db):
+    one_volume(migrated_db)
+    lookup(migrated_db, FakeClient(default=[cand("A 1", None, "講談社", ISBN)]))
+    assert isbns(migrated_db) == [("1", ISBN)]
+    assert attempts(migrated_db) == [("1", "set")]
+
+
+@pytest.mark.docker
+def test_outcomes_review_no_match_and_failed(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    both = [
+        cand("A 1", None, "講談社", "9784088820798"),
+        cand("A", "1", "講談社", "9784088854083"),
+    ]
+    lookup(migrated_db, FakeClient(default=both))
+    assert attempts(migrated_db) == [("1", "review")]
+    lookup(migrated_db, FakeClient(default=[]))
+    assert attempts(migrated_db) == [("1", "no-match")]
+    lookup(migrated_db, FakeClient(default=None))
+    assert attempts(migrated_db) == [("1", "failed")]
+
+
+@pytest.mark.docker
+def test_every_volume_of_a_shared_search_gets_an_attempt(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+    fake = FakeClient(default=[cand("A 1", None, "講談社", ISBN)])
+    lookup(migrated_db, fake)
+    assert len(fake.calls) == 1
+    assert attempts(migrated_db) == [("1", "set"), ("2", "no-match")]
+
+
+@pytest.mark.docker
+def test_no_match_waits_30_days(migrated_db):
+    one_volume(migrated_db)
+    lookup(migrated_db, FakeClient(default=[]))
+    age_attempts(migrated_db, 10)
+    fake = FakeClient(default=[])
+    lookup(migrated_db, fake, skip_recent=True)
+    assert fake.calls == []
+    age_attempts(migrated_db, 31)
+    lookup(migrated_db, fake, skip_recent=True)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.docker
+def test_failed_attempt_is_retried(migrated_db):
+    one_volume(migrated_db)
+    lookup(migrated_db, FakeClient(default=None))
+    fake = FakeClient(default=[])
+    lookup(migrated_db, fake, skip_recent=True)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.docker
+def test_manual_run_ignores_attempts(migrated_db):
+    one_volume(migrated_db)
+    lookup(migrated_db, FakeClient(default=[]))
+    fake = FakeClient(default=[])
+    lookup(migrated_db, fake, skip_recent=False)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.docker
+def test_ledger_updated_through_function(migrated_db):
+    one_volume(migrated_db)
+    lookup(migrated_db, FakeClient(default=[cand("A 1", None, "講談社", ISBN)]))
+    assert rows(
+        migrated_db,
+        "SELECT written ->> 'isbn' FROM ingest.load_target "
+        "WHERE target_table = '体現形'",
+    ) == [(ISBN,)]
+
+
+@pytest.mark.docker
+def test_budget_spent_stops_lookup(migrated_db):
+    w = work("W1", "A")
+    w2 = work("W2", "B")
+    load(
+        migrated_db,
+        records([w, w2], [manga("V1", w, 1, "A1"), manga("V2", w2, 1, "B1")]),
+    )
+
+    class Budget(FakeClient):
+        @property
+        def budget_spent(self):
+            return len(self.calls) >= 1
+
+    fake = Budget(default=[])
+    lookup(migrated_db, fake)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.docker
+def test_runs_as_discovery_worker(migrated_db):
+    w = work("W1", "A")
+    load(migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")]))
+    dsn = worker_dsn(migrated_db)
+    both = [
+        cand("A 1", None, "講談社", ISBN),
+        cand("A 2", None, "講談社", "9784088854083"),
+        cand("A", "2", "講談社", "9784088854090"),
+    ]
+    report = lookup(dsn, FakeClient(default=both), skip_recent=True)
+    assert isbns(migrated_db) == [("1", ISBN), ("2", None)]
+    assert attempts(migrated_db) == [("1", "set"), ("2", "review")]
+    (item,) = kinds(report, Kind.ISBN_REVIEW)
+    assert item.source_table == "紙単行本"
