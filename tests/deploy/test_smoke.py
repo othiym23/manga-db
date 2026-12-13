@@ -81,6 +81,12 @@ class FakeAPI:
             return page(200, f"<footer>{CREDIT}</footer>", "text/html")
         if path == "/triage/triage.js":
             return page(200, "export {};", "text/javascript; charset=utf-8")
+        if path == "/triage/config.js":
+            return page(
+                200,
+                f'export const anonKey = "{ANON}";\n',
+                "text/javascript; charset=utf-8",
+            )
         if path == "/project/default":
             return response(404, {})
         raise AssertionError(f"unexpected request {method} {path}")
@@ -169,6 +175,31 @@ def test_triage_js_wrong_type_fails(api, ctx, capsys):
     api.overrides[("GET", "/triage/triage.js", "")] = page(200, "x", "text/plain")
     assert smoke.run(ctx) == 1
     assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_js_application_javascript_passes(api, ctx, capsys):
+    api.overrides[("GET", "/triage/triage.js", "")] = page(
+        200, "x", "application/javascript"
+    )
+    assert smoke.run(ctx) == 0
+
+
+def test_triage_config_missing_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/config.js", "")] = page(
+        404, "404 page not found", "text/plain"
+    )
+    assert smoke.run(ctx) == 1
+    assert "FAIL triage page served" in capsys.readouterr().out
+
+
+def test_triage_config_without_key_fails(api, ctx, capsys):
+    api.overrides[("GET", "/triage/config.js", "")] = page(
+        200, 'export const anonKey = "";\n', "text/javascript"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert ANON not in out
 
 
 def test_check_names():

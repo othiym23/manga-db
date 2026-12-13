@@ -264,7 +264,7 @@ In order:
 | api-access: A shared 体現形 is kept             | pgTAP, same file                                                                    |
 | api-access: A loaded copy cannot be dismissed   | pgTAP, same file (both the ledger case and a `want` copy)                           |
 | api-access: Other roles cannot dismiss          | pgTAP (`anon`, `discovery_worker`), plus the stack test (`aal1`)                    |
-| triage-page: Password alone shows nothing       | `tests/deploy/test_triage_page.py` (stack, Playwright WebKit)                       |
+| triage-page: Password alone shows nothing       | `tests/deploy/test_stack.py` (stack, Playwright WebKit)                             |
 | triage-page: Candidates listed at aal2          | same file                                                                           |
 | triage-page: Marking a candidate wanted         | same file                                                                           |
 | triage-page: Dismissing a candidate             | same file                                                                           |

@@ -3,6 +3,20 @@
 // config.js, which is not in git, exports the anon key (design D2).
 import { anonKey } from "./config.js";
 
+const $ = (selector) => document.querySelector(selector);
+
+window.triageStarted = true; // read by the fallback script in index.html
+
+// An uncaught error or rejected promise would leave the page stuck on its last
+// message; show it instead (textContent only).
+function showFailure(reason) {
+  const message = $("#message");
+  message.textContent = String(reason?.message ?? reason);
+  message.hidden = false;
+}
+window.addEventListener("error", (event) => showFailure(event.error ?? event.message));
+window.addEventListener("unhandledrejection", (event) => showFailure(event.reason));
+
 const db = window.supabase.createClient(window.location.origin, anonKey);
 
 // D6: every label, in both languages. The data labels are glossary terms.
@@ -17,6 +31,7 @@ const LABELS = {
     password: "パスワード",
     code: "確認コード",
     verify: "確認",
+    codeFormat: "6桁の数字を入力してください",
     title: "書名",
     edition: "版",
     volume: "巻次",
@@ -45,6 +60,7 @@ const LABELS = {
     password: "Password",
     code: "Verification code",
     verify: "Verify",
+    codeFormat: "Enter the 6-digit code",
     title: "Title",
     edition: "Edition",
     volume: "Volume",
@@ -86,7 +102,6 @@ const EDITIONS = {
 
 const LANG_KEY = "triage.lang";
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
-const $ = (selector) => document.querySelector(selector);
 
 let lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
 let loadToken = 0;
@@ -265,6 +280,11 @@ async function act(card, row, action) {
     );
     if (error) {
       if (await leftAfterAuthError(status)) return;
+      if (action === "dismiss" && ["P0002", "55000"].includes(error.code)) {
+        notify(t("handled")); // already gone or loaded elsewhere
+        removeCard(card);
+        return;
+      }
       errorSlot.textContent = error.message;
       return;
     }
@@ -313,9 +333,14 @@ $("#otp").addEventListener("submit", async (event) => {
     showView("otp-missing", t("noFactor"));
     return;
   }
+  const code = form.code.value.replace(/\s+/g, "");
+  if (!/^[0-9]{6}$/.test(code)) {
+    formError(form, t("codeFormat"));
+    return;
+  }
   const { error } = await db.auth.mfa.challengeAndVerify({
     factorId: factor.id,
-    code: form.code.value.trim(),
+    code,
   });
   if (error) {
     formError(form, error.message);

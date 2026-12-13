@@ -166,11 +166,20 @@ def triage_page_served(ctx: Context) -> None:
         if CREDIT not in " ".join(page.text.split()):
             raise CheckFailed("/triage/ lacks the NDL/JPRO credit line")
         js = s.get(f"{ctx.base_url}/triage/triage.js", timeout=TIMEOUT)
+        config = s.get(f"{ctx.base_url}/triage/config.js", timeout=TIMEOUT)
     if js.status_code != 200:
         raise CheckFailed(f"/triage/triage.js returned {js.status_code}, expected 200")
     kind = js.headers.get("Content-Type", "")
-    if not kind.startswith("text/javascript"):
-        raise CheckFailed(f"/triage/triage.js is {kind!r}, expected text/javascript")
+    if not kind.startswith(("text/javascript", "application/javascript")):
+        raise CheckFailed(f"/triage/triage.js is {kind!r}, expected a JavaScript type")
+    # config.js is not in git: without it the page hangs on 読み込み中…. Compare
+    # its body with the anon key we hold, and never print either.
+    if config.status_code != 200:
+        raise CheckFailed(
+            f"/triage/config.js returned {config.status_code}, expected 200"
+        )
+    if ctx.anon_key not in config.text:
+        raise CheckFailed("/triage/config.js does not contain the anon key")
 
 
 Check = tuple[str, Callable[[Context], None]]

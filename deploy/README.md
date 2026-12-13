@@ -87,8 +87,9 @@ Copy those two values into the 1Password item, labelled `ANON_KEY` and
 ```sh
 cd /volume1/docker/manga-megami
 # DSM's Docker won't create missing bind-mount folders. triage/ comes from
-# deploy:sync (step 2); the mkdir covers a stack started before it ran.
-sudo mkdir -p volumes/db/data volumes/storage tailscale/state triage
+# deploy:sync (step 2), which creates it as ogd: don't mkdir it as root, or
+# later syncs can't write to it.
+sudo mkdir -p volumes/db/data volumes/storage tailscale/state
 sudo /usr/local/bin/docker compose up -d
 sudo /usr/local/bin/docker compose ps
 ```
@@ -422,13 +423,14 @@ reads `/srv/triage`, which is `triage/` here, mounted read-only.
    ```sh
    cd /volume1/docker/manga-megami
    sudo sh -c 'umask 022; printf "export const anonKey = \"%s\";\n" "$(sed -n "s/^ANON_KEY=//p" .env)" > triage/config.js'
-   sudo /usr/local/bin/docker compose up -d ts
+   sudo /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
 4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
    `triage page served` check, and
    `curl -sI https://manga-megami.<tailnet>.ts.net/triage/triage.js` reports
-   `content-type: text/javascript`.
+   `content-type: text/javascript`. Safari may serve a cached `triage.js` after
+   a redeploy: reload with the cache cleared, or close the tab and reopen it.
 5. On the iPad, over the tailnet: open `/triage/`, sign in, enter the TOTP code
    from 1Password, and mark one real candidate 欲しい. Check that it appears on
    the purchase list. 後で, 調べる and 見送り (dismiss) are the other buttons.

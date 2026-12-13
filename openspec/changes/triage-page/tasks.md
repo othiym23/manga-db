@@ -18,9 +18,9 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
       `mise run check`)
 - [x] 2.3 Plan Task 3: WebKit page tests against the local stack (verify: the
       client/triage-page scenarios)
-- [ ] 2.3b Plan Task 3b: the `queued` action (owner amendment 2026-12-13;
+- [x] 2.3b Plan Task 3b: the `queued` action (owner amendment 2026-12-13;
       verify: "Queuing a later volume")
-- [ ] 2.4 Plan Task 4: Tailscale Serve handler, compose mount, `deploy:sync`,
+- [x] 2.4 Plan Task 4: Tailscale Serve handler, compose mount, `deploy:sync`,
       smoke check, README (verify: the deployment scenarios, the stack test)
 
 ## 3. Deploy

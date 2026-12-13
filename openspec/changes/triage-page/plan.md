@@ -344,17 +344,18 @@ takes minutes.
 
 ## Scenario → test mapping
 
-| Spec scenario                                       | Test                                                                                                              |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| triage-page: Password alone shows nothing           | `test_stack.py::test_triage_password_alone_shows_nothing`                                                         |
-| triage-page: Candidates listed at aal2              | `test_stack.py::test_triage_lists_candidates_at_aal2`                                                             |
-| triage-page: Marking a candidate wanted             | `test_stack.py::test_triage_want_sets_status`                                                                     |
-| triage-page: Dismissing a candidate                 | `test_stack.py::test_triage_dismiss_removes_candidate`                                                            |
-| triage-page: A failed write keeps the candidate     | `test_stack.py::test_triage_failed_write_keeps_candidate`                                                         |
-| triage-page: Credit line present                    | `test_stack.py::test_triage_credit_line`; `test_triage_vendor.py::test_page_has_credit_line`                      |
-| api-access: Dismissal removes the discovered volume | `200_triage_dismissal.test.sql`                                                                                   |
-| api-access: A shared 体現形 is kept                 | `200_triage_dismissal.test.sql`                                                                                   |
-| api-access: A loaded copy cannot be dismissed       | `200_triage_dismissal.test.sql`                                                                                   |
-| api-access: Other roles cannot dismiss              | `200_triage_dismissal.test.sql` (anon, discovery_worker); `test_stack.py::test_triage_aal1_cannot_dismiss` (aal1) |
-| deployment: Page served                             | `test_compose.py::test_triage_served_by_ts`; `deploy:smoke` on euterpe (Task 5)                                   |
-| deployment: Page missing fails the smoke test       | `test_smoke.py::test_triage_page_missing_fails`                                                                   |
+| Spec scenario                                       | Test                                                                                                                                            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| triage-page: Password alone shows nothing           | `test_stack.py::test_triage_password_alone_shows_nothing`                                                                                       |
+| triage-page: Candidates listed at aal2              | `test_stack.py::test_triage_lists_candidates_at_aal2`                                                                                           |
+| triage-page: Marking a candidate wanted             | `test_stack.py::test_triage_want_sets_status`                                                                                                   |
+| triage-page: Queuing a later volume                 | `test_stack.py::test_triage_queued_sets_status`                                                                                                 |
+| triage-page: Dismissing a candidate                 | `test_stack.py::test_triage_dismiss_removes_candidate`                                                                                          |
+| triage-page: A failed write keeps the candidate     | `test_stack.py::test_triage_failed_write_keeps_candidate`                                                                                       |
+| triage-page: Credit line present                    | `test_stack.py::test_triage_credit_line`; `test_triage_vendor.py::test_page_has_credit_line`                                                    |
+| api-access: Dismissal removes the discovered volume | `200_triage_dismissal.test.sql`                                                                                                                 |
+| api-access: A shared 体現形 is kept                 | `200_triage_dismissal.test.sql`                                                                                                                 |
+| api-access: A loaded copy cannot be dismissed       | `200_triage_dismissal.test.sql`                                                                                                                 |
+| api-access: Other roles cannot dismiss              | `200_triage_dismissal.test.sql` (anon, discovery_worker); `140_api_access.test.sql` and `test_stack.py::test_triage_aal1_cannot_dismiss` (aal1) |
+| deployment: Page served                             | `test_compose.py::test_triage_served_by_ts`; `deploy:smoke` on euterpe (Task 5)                                                                 |
+| deployment: Page missing fails the smoke test       | `test_smoke.py::test_triage_page_missing_fails`                                                                                                 |
