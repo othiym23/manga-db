@@ -146,7 +146,9 @@ def run_load(args: argparse.Namespace) -> int:
             except psycopg.Error as err:
                 conn.rollback()
                 print(
-                    f"{'+'.join(names)}: failed ({type(err).__name__})", file=sys.stderr
+                    f"{'+'.join(names)}: failed ({type(err).__name__}): "
+                    f"{error_message(err)}",
+                    file=sys.stderr,
                 )
                 status = 1
                 break
@@ -158,6 +160,14 @@ def run_load(args: argparse.Namespace) -> int:
         print(f"{kind.value}: {count}")
     print(f"report: {path}")
     return status or rep.exit_status(args.allow_skips)
+
+
+def error_message(err: psycopg.Error) -> str:
+    """The server's primary message (never the DSN, which an error does not
+    carry) so a failed step can be diagnosed (issue #127)."""
+    message = err.diag.message_primary or (str(err).strip().splitlines() or [""])[0]
+    constraint = err.diag.constraint_name
+    return f"{message} [{constraint}]" if constraint else message
 
 
 def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], str]:

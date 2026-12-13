@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 
 import dotenv
+import psycopg
 import pytest
 
 import config
@@ -118,6 +119,47 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
             text += path.read_text(encoding="utf-8", errors="replace")
     for sentinel in ("patSENTINEL", "pwSENTINEL", "skSENTINEL"):
         assert sentinel not in text
+
+
+class _FakeConn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def rollback(self):
+        pass
+
+    def commit(self):
+        pass
+
+
+def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypatch):
+    # Issue #127: "failed (CheckViolation)" alone is undiagnosable.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.setenv("AIRTABLE_PAT", "pat")
+    monkeypatch.setenv("BASE_ID", "app")
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u:pw@127.0.0.1:1/postgres")
+    monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
+    monkeypatch.setenv("STORAGE_SERVICE_KEY", "sk")
+    monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
+    monkeypatch.setattr(
+        source, "fetch", lambda api, base, tables: {t: [] for t in tables}
+    )
+    monkeypatch.setattr(cli.db, "connect", lambda dsn: _FakeConn())
+
+    def boom(conn, records, report, **kw):
+        raise psycopg.errors.CheckViolation(
+            "体現形 1 does not match シリーズ 2 publisher"
+        )
+
+    monkeypatch.setitem(cli.STEPS, "出版社", boom)
+    assert cli.main(["load", "--only", "出版社"]) == 1
+    err = capsys.readouterr().err
+    assert "failed (CheckViolation)" in err
+    assert "体現形 1 does not match シリーズ 2 publisher" in err
 
 
 def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
