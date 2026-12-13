@@ -806,10 +806,10 @@ def _copy_numbers(
 ) -> dict[tuple[str, str], int]:
     """(source table, record id) -> copy_number, stable across runs.
 
-        A record already loaded onto the same 体現形 keeps the number it was given
-        (from the ledger's from_source, so an edit or deletion in Postgres does
-        not free it). A new copy takes the next number above every number in use
-        on that 体現形, in the edition's order. Copies are never renumbered. A copy
+    A record already loaded onto the same 体現形 keeps the number it was given
+    (from the ledger's from_source, so an edit or deletion in Postgres does
+    not free it). A new copy takes the next number above every number in use
+    on that 体現形, in the edition's order. Copies are never renumbered. A copy
     in adopted (record -> number) takes over the discovered copy of that number
     (design D11)."""
     adopted = adopted or {}
@@ -1100,6 +1100,25 @@ def _report_adopted(
     )
 
 
+def _report_copy_taken(
+    v: Volume, manifestation_id: int, number: int, report: Report
+) -> None:
+    """ADOPTED_DISCOVERED for a copy that took over a ledger-less pending
+    個別資料 on a 体現形 that was not itself adopted (design D11)."""
+    report.add(
+        Kind.ADOPTED_DISCOVERED,
+        v.source_table,
+        v.record_id,
+        f"{ITEM} "
+        + json.dumps(
+            {"体現形_id": manifestation_id, "copy_number": number},
+            ensure_ascii=False,
+        ),
+        f"took over the pending copy {number} of {MANIFESTATION} "
+        f"{manifestation_id}, which now takes {v.record_id}'s status {v.status}",
+    )
+
+
 def _manifestation_rows(
     conn: psycopg.Connection,
     placed: Sequence[tuple[_Placed, int]],
@@ -1334,9 +1353,10 @@ def load(
     numbers = _copy_numbers(conn, with_manifestation, copies)
     members, items = [], []
     for x, manifestation_id in with_manifestation:
-        if (found := adopted.get(x.edition)) is not None and found.id == (
+        reported = (found := adopted.get(x.edition)) is not None and found.id == (
             manifestation_id
-        ):
+        )
+        if reported:
             _report_adopted(x, found, copies, report)
         natural = {"体現形_id": manifestation_id}
         members += [
@@ -1353,6 +1373,8 @@ def load(
         for v in x.edition.volumes:
             number = numbers[(v.source_table, v.record_id)]
             if copies.get((v.source_table, v.record_id)) == number:
+                if not reported:  # else the 体現形's adoption line names it
+                    _report_copy_taken(v, manifestation_id, number, report)
                 # The ledger adopts the row and writes nothing: the record's
                 # values overwrite the discovered copy's first (design D11).
                 conn.execute(

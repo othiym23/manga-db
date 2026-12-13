@@ -219,3 +219,29 @@ def test_later_copy_joins_adopted_manifestation(migrated_db):
     manifestations, items = volume_8(migrated_db)
     assert [m[4] for m in manifestations] == [ISBN]
     assert [(i[2], i[3]) for i in items] == [(1, "want"), (2, "shelved")]
+
+
+def test_takeover_of_a_pending_copy_on_a_loaded_manifestation_reported(migrated_db):
+    # A ledger-less pending copy (here hand-made) on an already-loaded 体現形
+    # is taken over by a new Airtable copy of it: every takeover is reported.
+    run(migrated_db, records([W], [V7]))
+    with psycopg.connect(migrated_db) as conn:
+        tid, number = conn.execute(
+            'INSERT INTO "個別資料" ("体現形_id", status) '
+            'SELECT t.id, \'pending\' FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+            "WHERE k.\"巻次\" = '7' RETURNING \"体現形_id\", copy_number"
+        ).fetchone()
+        conn.commit()
+    twin = manga("V9", W, 7, "宝石の国７", status="want")
+    report = run(migrated_db, records([W], [V7, twin]))
+    (line,) = kinds(report, Kind.ADOPTED_DISCOVERED)
+    assert line.source_record == twin["id"]
+    assert f"pending copy {number} " in line.detail
+    assert "want" in line.detail
+    statuses = rows(
+        migrated_db,
+        'SELECT copy_number, status FROM "個別資料" WHERE "体現形_id" = %s',
+        (tid,),
+    )
+    assert len(statuses) == 2  # taken over, not a third copy
+    assert (number, "want") in statuses
