@@ -69,7 +69,8 @@ class Context:
 
 
 def _refused(r: requests.Response, what: str) -> None:
-    if r.ok:
+    # A refusal is a 4xx; a 5xx is a broken service, not a refusal (issue #109).
+    if not 400 <= r.status_code < 500:
         raise CheckFailed(f"{what} returned {r.status_code}, expected a refusal")
 
 
