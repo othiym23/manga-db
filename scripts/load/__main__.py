@@ -185,7 +185,9 @@ def run_isbn(args: argparse.Namespace) -> int:
     rep = report_mod.Report()
     with conn:
         try:
-            ndl.run(conn, ndl.Client(requests.Session()), rep, args.limit)
+            ndl.run(
+                conn, ndl.Client(requests.Session()), rep, args.limit, skip_recent=False
+            )
         except psycopg.Error as err:
             conn.rollback()
             print(f"isbn: failed ({type(err).__name__})", file=sys.stderr)

@@ -38,6 +38,16 @@ class Kind(StrEnum):
     NAME_DERIVED = "name-derived"
     KANA_CONVERTED = "kana-converted"
     AUTHORITY_REVIEW = "authority-review"
+    DISCOVERED = "discovered"
+    DISCOVERY_REVIEW = "discovery-review"
+    KNOWN_AWAITING_ISBN = "known-awaiting-isbn"
+    REQUEST_FAILED = "request-failed"
+    HARVEST_WINDOW = "harvest-window"
+    HARVEST_SKIPPED = "harvest-skipped"
+    SUMMARY = "summary"
+    ADOPTED_DISCOVERED = "adopted-discovered"
+    SOURCE_CHECKED = "source-checked"  # a discovery search that returned a list
+    ISBN_SET = "isbn-set"  # an ISBN written by the NDL lookup
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
@@ -78,8 +88,9 @@ class Report:
         self,
         directory: Path,
         titles: Mapping[tuple[str, str], str] | None = None,
+        prefix: str = "load",
     ) -> Path:
-        """Write every item to <directory>/load-<UTC timestamp>.csv.
+        """Write every item to <directory>/<prefix>-<UTC timestamp>.csv.
 
         titles: (source table, record id) -> the record's title, so the owner
         can find it without looking the id up; empty for an item with no
@@ -87,7 +98,7 @@ class Report:
         titles = titles or {}
         directory.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-        path = directory / f"load-{stamp}.csv"
+        path = directory / f"{prefix}-{stamp}.csv"
         with path.open("x", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(HEADER)

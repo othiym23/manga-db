@@ -243,6 +243,7 @@ class Reply:
     def __init__(self, status, content=b""):
         self.status_code = status
         self.content = content
+        self.headers = {}
 
 
 class SruSession:
@@ -468,6 +469,28 @@ def test_unreadable_reply_is_a_failed_lookup(migrated_db):
     (item,) = review(report)
     assert "failed" in item.detail
     assert isbn13(1) in item.candidates
+
+
+@pytest.mark.docker
+def test_unreadable_replies_count_toward_give_up(migrated_db, capsys):
+    a, b = work("W1", "A"), work("W2", "B")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [a, b],
+            [
+                volume("V1", a, 1, [P_YAMADA], isbn13(1)),
+                volume("V2", b, 1, [P_FUKAZAWA], isbn13(2)),
+            ],
+        ),
+    )
+    session = SruSession(default=b"<not xml")
+    client_ = client(session, give_up_after=1)
+    lookup(migrated_db, client_)
+    assert client_.gave_up
+    assert len(session.calls) == 1  # gave up: no further requests
+    assert "not answering" in capsys.readouterr().err
 
 
 @pytest.mark.docker

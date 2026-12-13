@@ -13,6 +13,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -69,8 +70,21 @@ def compose(workdir: Path, project: str, *args: str, check: bool = True):
 def stack(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("stack") / "deploy"
     shutil.copytree(
-        REPO / "deploy", workdir, ignore=shutil.ignore_patterns(".env", "volumes")
+        REPO / "deploy",
+        workdir,
+        ignore=shutil.ignore_patterns(".env", "volumes", "app"),
     )
+    # The worker's build context, as `mise run deploy:worker-context` makes it.
+    app = workdir / "worker" / "app"
+    (app / "scripts").mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy(REPO / name, app / name)
+    for sub in ("load", "discover"):
+        shutil.copytree(
+            REPO / "scripts" / sub,
+            app / "scripts" / sub,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
     keys = gen_keys.generate()
     env = {
         **keys,
@@ -79,6 +93,7 @@ def stack(tmp_path_factory):
         "WEBAUTHN_RP_ID": "localhost",
         "DASHBOARD_USERNAME": "supabase",
         "JWT_EXPIRY": "3600",
+        "DISCOVERY_WORKER_PASSWORD": secrets.token_hex(16),
     }
     (workdir / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
     # The db port moves off 5432, which a local Postgres may hold.
@@ -199,6 +214,32 @@ def test_aal2_token_and_storage(stack, owner):
     assert requests.get(url, headers=h(aal2["access_token"]), timeout=20).ok
     assert not requests.get(url, headers=h(aal1), timeout=20).ok
     assert not requests.get(url, headers=h(anon), timeout=20).ok
+
+
+def test_worker_starts(stack):
+    """The worker container is up, its command line parses, and the scheduler
+    has logged when it runs next (it then sleeps until 03:30 JST)."""
+    project, workdir = stack["project"], stack["workdir"]
+    ps = compose(workdir, project, "ps", "--format", "json", "worker").stdout
+    state = json.loads(ps.splitlines()[0])["State"]
+    assert state == "running"
+    helped = compose(
+        workdir,
+        project,
+        "exec",
+        "-T",
+        "worker",
+        *("uv", "run", "--no-sync", "python", "scripts/discover", "--help"),
+        check=False,
+    )
+    assert helped.returncode == 0, helped.stderr
+    assert "schedule" in helped.stdout
+    deadline = time.monotonic() + 30
+    logs = ""
+    while "schedule: next run" not in logs and time.monotonic() < deadline:
+        logs = compose(workdir, project, "logs", "worker", check=False).stdout
+        time.sleep(1)
+    assert re.search(r"schedule: next run \d{4}-\d\d-\d\dT03:30:00\+09:00", logs), logs
 
 
 def test_db_reachable_only_on_loopback(stack):

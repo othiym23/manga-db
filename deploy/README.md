@@ -120,7 +120,10 @@ env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label
 Expected: `applied <file>.sql` for each migration, then
 `applied setup.sql (storage setup)`. A rerun prints only the storage line.
 
-Then set discovery_worker's password (psql sends only a hash):
+Then set discovery_worker's password (psql sends only a hash). Use the value of
+the 1Password item's `DISCOVERY_WORKER_PASSWORD` field (step 12 creates it; make
+it first if you are deploying the worker too): psql prompts for it, so it never
+appears on a command line.
 
 ```sh
 psql "postgresql://postgres@127.0.0.1:15432/postgres" -c '\password discovery_worker'
@@ -337,6 +340,61 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 
 Its review list (several candidates, an ISBN already in use) lands in
 `data/review/` too. NDL trouble never changes the exit status.
+
+### 12. The discovery worker
+
+The `worker` service runs `scripts/discover schedule` daily (design:
+`discovery-workers` D9). It starts at 03:30 `Asia/Tokyo`, which is 10:30 PST /
+11:30 PDT on euterpe: off the hour, and far from the 04:00 and 04:27 backup jobs
+(euterpe is US/Pacific). It makes at most 90 NDL requests a run and holds 256
+MiB at most; memory is tight on euterpe, so check step 9's table after the first
+run.
+
+1. **Mac:** make the password once: a URL-safe hex string (it sits in a URL),
+   e.g. from `openssl rand -hex 32 | pbcopy`, pasted into a field
+   `DISCOVERY_WORKER_PASSWORD` of the 1Password item `manga-megami`. Never type
+   it into a command line. If the role has a password already from step 5, run
+   step 5's `\password discovery_worker` again with the new value: the `.env`
+   and the role must match.
+2. **OWNER:** put it in euterpe's `.env` yourself (nobody else reads that file).
+   Pipe it through a temporary file, so it is never an argument (the item is in
+   the vault `Private`):
+
+   ```sh
+   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" \
+     | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
+   ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"\nDISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
+   ```
+
+   The leading newline keeps a `.env` without a final newline intact (an extra
+   blank line is harmless). Then check that `.env` is still `root:root`, mode
+   600 (`sudo ls -l .env`; the file's contents stay unread).
+
+3. **Mac:** with the tunnel up, apply any new migration and set the role's
+   password to the same value (step 5; `deploy:migrate` for the schema).
+4. **Mac:** `mise run deploy:sync`. It first runs `deploy:worker-context`, which
+   copies `pyproject.toml`, `uv.lock`, `scripts/load/` and `scripts/discover/`
+   into `deploy/worker/app/` (gitignored), so the image can be built on euterpe.
+5. **OWNER**, on euterpe:
+
+   ```sh
+   cd /volume1/docker/manga-megami
+   # DSM's Docker won't create a missing bind-mount folder.
+   sudo mkdir -p volumes/worker-reports
+   sudo /usr/local/bin/docker compose build worker
+   sudo /usr/local/bin/docker compose up -d worker
+   sudo /usr/local/bin/docker compose logs worker
+   ```
+
+Expected: the log shows `schedule: next run <date>T03:30:00+09:00`. To try it
+now, with the owner present:
+`sudo /usr/local/bin/docker compose exec worker uv run --no-sync python scripts/discover run --budget 5`.
+
+Each run writes a report, `discover-<timestamp>.csv`, to
+`/volume1/docker/manga-megami/volumes/worker-reports/` (the container's
+`/reports`; read it as root, or `chown` the folder). `deploy:sync` leaves
+`volumes/` alone. After a code change, run `deploy:sync`, then `build worker`
+and `up -d worker` again.
 
 ## Studio
 

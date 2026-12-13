@@ -94,6 +94,41 @@ Source:
 [JPRO Manual 2024](https://jpro2.jpo.or.jp/documents/jpro_manual_20240311.pdf),
 [JPRO FAQ](https://jpro2.jpo.or.jp/faq/)
 
+#### JPRO's forthcoming-book records (as of 2026-12-13)
+
+JPRO is where publishers announce forthcoming books to retailers, and its
+records reach retailers and NDL. Amazon.co.jp's pre-orders come from it
+(`openspec/changes/discovery-workers/proposal.md`, observed 2026-12-12). What
+this project relies on:
+
+- **Registry and receivers.** Publishers register with JPRO (above). Receivers
+  include distributors, bookstores, online retailers (Amazon.co.jp among them)
+  and NDL.
+- **In NDL Search.** NDL republishes JPRO's records as the data provider `jpro`;
+  `jpro-book` is its subset of paper books, including forthcoming titles
+  (repository `R100000137`), and `jpro-online` and `jpro-audiobook` cover
+  e-books and audiobooks (NDL's data-provider table,
+  <https://ndlsearch.ndl.go.jp/help/api/provider>, read 2026-12-13). All 21
+  forthcoming volumes sampled on 2026-12-12/13 (Akita Shoten, Shogakukan,
+  Shueisha, Kodansha; due up to six weeks out) were found there by an OpenSearch
+  `isbn=` query. OAI-PMH serves the set as a feed: about 1,140 records on
+  2026-12-11, 200 to a page. A record carries the title (with the volume in it;
+  Kodansha writes 「…(014)」 and gives no `dcterms:issued`), publisher, ISBN,
+  the レーベル as `dcndl:seriesTitle`, creators and price.
+- **Terms.** The records are ○ for non-commercial use and △ for commercial use
+  in that table (see `source-access.md`).
+- **JPRO's own Web API** is paid, needs an application and a registered fixed
+  IP, and allows 5,000 calls a day. It is built for distributors, so the project
+  does not use it (discovery-workers design, Approaches 4).
+- **Unverified:** that JPRO delivers to receivers twice a day, and that
+  publishers are recommended to register about two months before release. Both
+  came from the discovery-workers research brief without a recorded source;
+  check them against the [JPRO FAQ](https://jpro2.jpo.or.jp/faq/) before relying
+  on them.
+- `dcterms:issued` in `jpro-book` is the sale date (発売日): three records'
+  dates matched Amazon.co.jp's on-sale dates (9784065460795 and 9784065455470
+  2026-12-11, 9784088433493 2026-12-23; checked by the owner, 2026-12-13).
+
 ### ONIX for Books (Japan Profile)
 
 ONIX for Books is the international XML standard for book metadata, maintained

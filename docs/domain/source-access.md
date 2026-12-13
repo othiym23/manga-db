@@ -2,7 +2,7 @@
 
 Status: draft
 
-Last verified: 2026-12-11
+Last verified: 2026-12-13
 
 Several Japanese publisher and retailer sites restrict access from IP addresses
 outside Japan. Some state that the restriction is for security
@@ -42,25 +42,62 @@ Probed from a US residential IP with plain `curl` (no browser User-Agent). The
 | `www.kadokawa.co.jp`, houbunsha.co.jp, `www.ichijinsha.co.jp`, `www.shogakukan.co.jp`, `www.hanmoto.com`, `www.cdjapan.co.jp` | `/`                                   | 2026-12-04 | 200                                                                                                        | Reachable (home pages only)             |
 | ndlsearch.ndl.go.jp (API), api.openbd.jp                                                                                      | API endpoints                         | 2026-12-04 | 200                                                                                                        | Reachable                               |
 
-### NDL Search (as of 2026-12-11)
+### NDL Search (as of 2026-12-13)
 
 `ndlsearch.ndl.go.jp` answers plain GETs from outside Japan, but it limits
-concurrency. No NDL terms-of-use page was read for this entry, so no published
-rate limit is recorded: the figures below are what the loaders were built
+concurrency. NDL publishes no figure for the limit (see "NDL's own terms"
+below), so the figures here are observations and the pacing the client was built
 around.
 
-| Interface            | Date       | Observation                                                                                                                                          |
-| -------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/opensearch`    | 2026-12-06 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded (`openspec/changes/archive/2026-12-08-airtable-loaders/design.md`). |
-| `/api/opensearch`    | 2026-12-08 | An HTTP 429 answer's body captured as a test fixture (`tests/load/fixtures/ndl/README.md`, `too-many-requests-429.xml`).                             |
-| `/api/sru` (by ISBN) | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                                                                                 |
+| Interface               | Date       | Observation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/opensearch`       | 2026-12-06 | First request HTTP 429 (同時アクセス数の上限), second timed out, third succeeded (`openspec/changes/archive/2026-12-08-airtable-loaders/design.md`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `/api/opensearch`       | 2026-12-08 | An HTTP 429 answer's body captured as a test fixture (`tests/load/fixtures/ndl/README.md`, `too-many-requests-429.xml`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `/api/sru` (by ISBN)    | 2026-12-11 | One GET with User-Agent `manga-db-loader/0.1`: HTTP 200, one record.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `/api/opensearch`       | 2026-12-13 | HTTP 429 (同時アクセス数の上限) came at random with 3, 10 and 30 s between requests. Some replies took 43-53 s. After 60 s a retry always succeeded. The limit looks server-wide. No response headers have been recorded, so whether NDL sends `Retry-After` is unknown (design D6, `openspec/changes/discovery-workers/design.md`). `load:authority` averaged 20 s per ISBN under the old 2 s client.                                                                                                                                                                                                                                    |
+| `/api/oaipmh`           | 2026-12-13 | `ListSets` lists `jpro-book` (出版情報（紙書籍）) and `iss-ndl-opac-inprocess`. `ListRecords&metadataPrefix=dcndl&set=jpro-book&from=2026-12-11&until=2026-12-11` returned 200 records a page, `completeListSize="1140"`, 1.9 MB a page, in 4 s.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `/api/oaipmh`           | 2026-12-13 | Live check (captures in `data/captures/2026-12-13/`). `Identify`: HTTP 200 in 0.4 s; granularity `YYYY-MM-DDThh:mm:ssZ` (seconds), `deletedRecord` `persistent`, `earliestDatestamp` 2022-10-01. Its `responseDate` read `17:04:43Z` when the HTTP `Date` header read `08:04:43 GMT`: NDL writes Japan time and labels it UTC (the harvest's one-day overlap covers the 9 h). A `ListRecords` sent 17 s after `Identify` got HTTP 429 in 0.2 s with **no `Retry-After` header** and an XML body (`<error><code>429</code>…同時アクセス数の上限…`), not an OAI-PMH envelope. The window 2026-12-12 (a Saturday) returned `noRecordsMatch`. |
+| `/api/opensearch`       | 2026-12-13 | Live check: `cnt=200` searches answered in 1.9 s (52 results) and 2.4 s (158 results), each in one page. NDL puts other-title information in the title (`天幕のジャードゥーガル : A Witch's Life in Mongol`), with the volume in its own field.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `/api/oaipmh`           | 2026-12-13 | First worker run on euterpe, `--budget 20`, requests ≥ 30 s apart: 7 of 20 requests refused (six HTTP 429, one with no reply), none with `Retry-After`; each retry after the 60 s backoff went through. Three days of `jpro-book` harvested (0, 1,358 and 401 records). The worker's memory peaked at 99 MiB.                                                                                                                                                                                                                                                                                                                             |
+| `/thumbnail/<ISBN>.jpg` | 2026-12-13 | HTTP 403, twice. No cover source from NDL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-Both loaders (`load:isbn`, `load:authority`) share one client: one request at a
-time, at least 2 s apart, that User-Agent, and on 429 or an error a backoff of
-10 s, 30 s, then 90 s before giving up on that request. NDL trouble never
+Both loaders (`load:isbn`, `load:authority`) and the discovery worker share one
+client (`scripts/load/ndl.py`). Since the discovery-workers change (design D6)
+it makes requests one at a time, at least 30 s after the previous one ended. On
+429, a timeout or a 5xx it waits 60, 120, then 240 s, and a longer `Retry-After`
+wins. It gives up on a request after 3 retries and stops after 5 failed requests
+in a row. The timeout is 60 s. The User-Agent is
+`manga-db/0.2 (+https://github.com/othiym23/manga-db)`. NDL trouble never
 changes a loader's exit status. `load:authority` looks up every ISBN of each
 person and caches replies for the run, so each ISBN costs one request, and
 `--limit N` caps the number of people.
+
+### NDL's own terms (read 2026-12-13)
+
+- **robots.txt.** `ndlsearch.ndl.go.jp/robots.txt` has `Disallow:     /api` for
+  all user agents. It addresses crawlers; the API's own terms govern API
+  clients. There is no `llms.txt` and no `security.txt`.
+- **API terms** (ヘルプ 17, <https://ndlsearch.ndl.go.jp/help/api>). Use that
+  earns no revenue needs no application. For commercial use, an application is
+  needed unless the data provider allows it in advance. The data-provider table
+  (<https://ndlsearch.ndl.go.jp/help/api/provider>) marks JPRO's records ○ (no
+  application) for non-commercial use and △ (application needed) for commercial
+  use. Concurrent requests are capped, with no published figure, and NDL may
+  block a server that keeps sending heavy traffic. People who access the API
+  continuously are asked to tell NDL their contact details and use through the
+  API application form (NDLサーチAPI利用申請フォーム), whether or not an
+  application is needed. Sites and apps that use the API must say so, and give
+  providers' credits where a provider requires it. The README carries the credit
+  line.
+
+### Publisher sites (as of 2026-12-12)
+
+- **Akita Shoten.** The publisher has a new site that renders client-side, so
+  the page HTML has no volume list. Old `/series/N` locators stored for Akita
+  series are dead. Discovery does not read publisher pages (design, Approaches).
+- Of the large publishers probed on 2026-12-12, only Shogakukan's series pages
+  carried ISBNs in the HTML. Kadokawa, Ichijinsha and Kodansha need JSON or a
+  second page.
 
 Back to the other sites in the table above: the owner also reports intermittent
 refusals from other publishers, and browser access to Shueisha refused, as of

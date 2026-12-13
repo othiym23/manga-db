@@ -800,14 +800,19 @@ def _volume_rows(placed: Sequence[_Placed]) -> list[Desired]:
 
 
 def _copy_numbers(
-    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+    conn: psycopg.Connection,
+    placed: Sequence[tuple[_Placed, int]],
+    adopted: Mapping[tuple[str, str], int] | None = None,
 ) -> dict[tuple[str, str], int]:
     """(source table, record id) -> copy_number, stable across runs.
 
     A record already loaded onto the same 体現形 keeps the number it was given
     (from the ledger's from_source, so an edit or deletion in Postgres does
     not free it). A new copy takes the next number above every number in use
-    on that 体現形, in the edition's order. Copies are never renumbered."""
+    on that 体現形, in the edition's order. Copies are never renumbered. A copy
+    in adopted (record -> number) takes over the discovered copy of that number
+    (design D11)."""
+    adopted = adopted or {}
     given = {
         (table, record): source
         for table, record, source in conn.execute(
@@ -843,6 +848,9 @@ def _copy_numbers(
             ):
                 numbers[ref] = source["copy_number"]
                 taken.add(source["copy_number"])
+            elif ref in adopted and adopted[ref] not in taken:
+                numbers[ref] = adopted[ref]
+                taken.add(adopted[ref])
             else:
                 fresh.append(ref)
         for ref in fresh:
@@ -949,27 +957,221 @@ def _isbn(edition: Edition) -> str | None:
     return next((v.isbn for v in edition.volumes if v.isbn is not None), None)
 
 
+class _Discovered(NamedTuple):
+    """A discovery-created 体現形 an edition adopts (design D11)."""
+
+    id: int
+    isbn: str
+
+
+# Rows with no ingest.load_source row were not loaded: discovery created them
+# (design D11, openspec/changes/discovery-workers).
+_UNLOADED = (
+    "NOT EXISTS (SELECT 1 FROM ingest.load_source AS s "
+    "WHERE s.target_table = %s AND s.target_key = jsonb_build_object('id', {}.id))"
+)
+_SAME_EDITION = (
+    'SELECT t.id, t.isbn FROM "体現形" AS t WHERE t."巻_id" = %s '
+    'AND t."キャリア種別" = %s AND t."出版社_id" = %s AND t."版表示" = %s '
+)
+
+
+def _linked(conn: psycopg.Connection, target_table: str) -> dict[tuple[str, str], int]:
+    """(source table, record) -> id of the target_table row it is loaded into."""
+    return {
+        (table, record): key["id"]
+        for table in (MANGA, BOOK)
+        for record, key in ledger.target_keys(conn, table, target_table).items()
+    }
+
+
+def _discovered_manifestations(
+    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+) -> dict[Edition, _Discovered]:
+    """Editions none of whose copies is loaded yet that adopt a
+    discovery-created 体現形 (design D11): their 巻 holds exactly one such
+    体現形 with the same キャリア種別, 出版社 and 版表示, and either the
+    edition's ISBN equals its ISBN, or the edition has no ISBN and no 体現形
+    has the edition's natural key with a NULL ISBN. A 体現形 is adopted by one
+    edition at most."""
+    linked = _linked(conn, MANIFESTATION)
+    found: dict[Edition, _Discovered] = {}
+    for x, volume_id in placed:
+        if any((v.source_table, v.record_id) in linked for v in x.edition.volumes):
+            continue
+        number = _isbn(x.edition)
+        args = (volume_id, CARRIER, x.publisher, x.primary.版表示)
+        if (
+            number is None
+            and conn.execute(_SAME_EDITION + "AND t.isbn IS NULL", args).fetchone()
+        ):
+            continue  # the natural key names a row: existing rules adopt it
+        candidates = conn.execute(
+            _SAME_EDITION
+            + "AND t.isbn IS NOT NULL AND (%s::text IS NULL OR t.isbn = %s) AND "
+            + _UNLOADED.format("t")
+            + " ORDER BY t.id",
+            (*args, number, number, MANIFESTATION),
+        ).fetchall()
+        if len(candidates) == 1:
+            candidate = _Discovered(*candidates[0])
+            if candidate not in found.values():
+                found[x.edition] = candidate
+    return found
+
+
+def _fill_discovered(
+    conn: psycopg.Connection,
+    placed: Sequence[tuple[_Placed, int]],
+    adopted: Mapping[Edition, _Discovered],
+) -> None:
+    """Give an adopted 体現形 the edition primary's values for the columns
+    discovery left NULL; its own values (and its ISBN) are kept."""
+    for x, _ in placed:
+        if (found := adopted.get(x.edition)) is None:
+            continue
+        p = x.primary
+        conn.execute(
+            'UPDATE "体現形" SET "出版者" = coalesce("出版者", %s), '
+            "amazon_url = coalesce(amazon_url, %s), "
+            "publisher_url = coalesce(publisher_url, %s), "
+            "release_date = coalesce(release_date, %s) WHERE id = %s",
+            (p.出版者, p.amazon_url, p.publisher_url, p.release_date, found.id),
+        )
+
+
+def _discovered_copies(
+    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+) -> dict[tuple[str, str], int]:
+    """(source table, record) -> copy_number of the discovery-created
+    `pending` 個別資料 its copy takes over (design D11): the edition's first
+    copy not yet loaded, when its 体現形 has exactly one such 個別資料."""
+    linked = _linked(conn, ITEM)
+    found: dict[tuple[str, str], int] = {}
+    for x, manifestation_id in placed:
+        ref = next(
+            (
+                (v.source_table, v.record_id)
+                for v in x.edition.volumes
+                if (v.source_table, v.record_id) not in linked
+            ),
+            None,
+        )
+        if ref is None:
+            continue
+        copies = conn.execute(
+            'SELECT i.copy_number FROM "個別資料" AS i WHERE i."体現形_id" = %s '
+            "AND i.status = 'pending' AND " + _UNLOADED.format("i"),
+            (manifestation_id, ITEM),
+        ).fetchall()
+        if len(copies) == 1:
+            found[ref] = copies[0][0]
+    return found
+
+
+def _report_adopted(
+    x: _Placed,
+    found: _Discovered,
+    copies: Mapping[tuple[str, str], int],
+    report: Report,
+) -> None:
+    """ADOPTED_DISCOVERED for the edition's primary record."""
+    p = x.primary
+    copy = next(
+        (
+            (v, copies[(v.source_table, v.record_id)])
+            for v in x.edition.volumes
+            if (v.source_table, v.record_id) in copies
+        ),
+        None,
+    )
+    detail = f"adopted the discovered 体現形, ISBN {found.isbn} kept; " + (
+        f"its pending copy {copy[1]} takes {copy[0].record_id}'s status "
+        f"{copy[0].status}"
+        if copy is not None
+        else "no pending copy to take over: a new copy added"
+    )
+    report.add(
+        Kind.ADOPTED_DISCOVERED,
+        p.source_table,
+        p.record_id,
+        f"{MANIFESTATION} {json.dumps({'id': found.id})}",
+        detail,
+    )
+
+
+def _report_copy_taken(
+    v: Volume, manifestation_id: int, number: int, report: Report
+) -> None:
+    """ADOPTED_DISCOVERED for a copy that took over a ledger-less pending
+    個別資料 on a 体現形 that was not itself adopted (design D11)."""
+    report.add(
+        Kind.ADOPTED_DISCOVERED,
+        v.source_table,
+        v.record_id,
+        f"{ITEM} "
+        + json.dumps(
+            {"体現形_id": manifestation_id, "copy_number": number},
+            ensure_ascii=False,
+        ),
+        f"took over the pending copy {number} of {MANIFESTATION} "
+        f"{manifestation_id}, which now takes {v.record_id}'s status {v.status}",
+    )
+
+
 def _manifestation_rows(
     conn: psycopg.Connection,
     placed: Sequence[tuple[_Placed, int]],
     report: Report,
+    adopted: Mapping[Edition, _Discovered] | None = None,
 ) -> list[Desired]:
     """One 体現形 per edition, with its primary volume's values; every copy
     is a source of it, so the primary may change without a GONE row. An ISBN
     already on
     another 体現形 (UNIQUE), or claimed by an earlier record of this run, is
-    reported ISBN_CONFLICT and left off."""
+    reported ISBN_CONFLICT and left off.
+
+    An edition without an ISBN looks its 体現形 up by the ISBN of the
+    discovered 体現形 it adopts (adopted), or of the 体現形 a copy of it is
+    already loaded into (set since by discovery or the NDL lookup), so the
+    row is found, not duplicated; its value stays NULL, which never clears
+    an ISBN (design D11)."""
+    adopted = adopted or {}
+    linked = _linked(conn, MANIFESTATION)
+    held_isbn = dict(
+        conn.execute(
+            'SELECT id, isbn FROM "体現形" WHERE id = ANY(%s) AND isbn IS NOT NULL',
+            (sorted(set(linked.values())),),
+        ).fetchall()
+    )
     rows = []
     for x, volume_id in placed:
         p = x.primary
+        number = _isbn(x.edition)
+        lookup = number
+        if number is None:
+            found = adopted.get(x.edition)
+            lookup = (
+                found.isbn
+                if found is not None
+                else next(
+                    (
+                        held_isbn[m]
+                        for v in x.edition.volumes
+                        if (m := linked.get((v.source_table, v.record_id))) in held_isbn
+                    ),
+                    None,
+                )
+            )
         natural = {
             "巻_id": volume_id,
             "キャリア種別": CARRIER,
             "出版社_id": x.publisher,
             "版表示": p.版表示,
-            "isbn": _isbn(x.edition),
+            "isbn": lookup,
         }
         values = natural | {
+            "isbn": number,
             "出版者": p.出版者,
             "amazon_url": p.amazon_url,
             "publisher_url": p.publisher_url,
@@ -981,7 +1183,9 @@ def _manifestation_rows(
         ]
     rows = _by_record(rows)
 
-    isbns = sorted({d.natural["isbn"] for d in rows if d.natural["isbn"]})
+    # Only an ISBN the record gives is checked: one it is looked up by is
+    # already on the row it names.
+    isbns = sorted({d.values["isbn"] for d in rows if d.values["isbn"]})
     held = {
         isbn: (row_id, natural)
         for isbn, row_id, natural in conn.execute(
@@ -992,15 +1196,10 @@ def _manifestation_rows(
             (isbns,),
         ).fetchall()
     }
-    linked = {
-        (table, record): key["id"]
-        for table in (MANGA, BOOK)
-        for record, key in ledger.target_keys(conn, table, MANIFESTATION).items()
-    }
     claimed: dict[str, dict[str, Any]] = {}
     result = []
     for d in rows:
-        number = d.natural["isbn"]
+        number = d.values["isbn"]
         conflict = None
         if number is not None:
             if number in claimed and claimed[number] != d.natural:
@@ -1135,7 +1334,9 @@ def load(
             with_volume.append((x, volume_id))
         else:
             block(x.edition, _BELOW_PLACE[2:])
-    manifestation_rows = _manifestation_rows(conn, with_volume, report)
+    adopted = _discovered_manifestations(conn, with_volume)
+    manifestation_rows = _manifestation_rows(conn, with_volume, report, adopted)
+    _fill_discovered(conn, with_volume, adopted)
     # A record moved to another publisher's label changes its 体現形's 出版社
     # before its シリーズ membership follows: check the pair once both are
     # written (the triggers are DEFERRABLE).
@@ -1148,9 +1349,15 @@ def load(
         else:
             block(x.edition, _BELOW_PLACE[3:])
 
-    numbers = _copy_numbers(conn, with_manifestation)
+    copies = _discovered_copies(conn, with_manifestation)
+    numbers = _copy_numbers(conn, with_manifestation, copies)
     members, items = [], []
     for x, manifestation_id in with_manifestation:
+        reported = (found := adopted.get(x.edition)) is not None and found.id == (
+            manifestation_id
+        )
+        if reported:
+            _report_adopted(x, found, copies, report)
         natural = {"体現形_id": manifestation_id}
         members += [
             Desired(
@@ -1165,6 +1372,22 @@ def load(
         ]
         for v in x.edition.volumes:
             number = numbers[(v.source_table, v.record_id)]
+            if copies.get((v.source_table, v.record_id)) == number:
+                if not reported:  # else the 体現形's adoption line names it
+                    _report_copy_taken(v, manifestation_id, number, report)
+                # The ledger adopts the row and writes nothing: the record's
+                # values overwrite the discovered copy's first (design D11).
+                conn.execute(
+                    'UPDATE "個別資料" SET status = %s, read_status = %s, '
+                    'purchase_date = %s WHERE "体現形_id" = %s AND copy_number = %s',
+                    (
+                        v.status,
+                        v.read_status,
+                        v.purchase_date,
+                        manifestation_id,
+                        number,
+                    ),
+                )
             natural = {
                 "体現形_id": manifestation_id,
                 "同人誌_id": None,

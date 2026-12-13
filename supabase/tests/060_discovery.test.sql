@@ -374,7 +374,9 @@ SELECT throws_ok(
 );
 
 --
--- discovery_worker's grants; no other role gains access
+-- discovery_worker's grants; no other role gains access. Migration
+-- 20261213000100 (discovery-workers) adds the bookkeeping tables, ndl_search
+-- sources, 体現形.isbn and reading 個別資料 status; 180 tests those.
 --
 
 SELECT set_eq(
@@ -389,7 +391,10 @@ SELECT set_eq(
         'discovery_source:SELECT', 'seen_identifier:SELECT', 'due_discovery_source:SELECT',
         '巻:INSERT', '体現形:INSERT', '体現形_シリーズ:INSERT', '体現形_シリーズ_未確認:INSERT',
         '個別資料:INSERT', 'seen_identifier:INSERT',
-        '巻_id_seq:USAGE', '体現形_id_seq:USAGE', '個別資料_id_seq:USAGE'
+        '巻_id_seq:USAGE', '体現形_id_seq:USAGE', '個別資料_id_seq:USAGE',
+        'discovery_source:INSERT', 'discovery_source_id_seq:USAGE',
+        'discovery_harvest:SELECT', 'discovery_harvest:INSERT', 'discovery_harvest:UPDATE',
+        'isbn_lookup_attempt:SELECT', 'isbn_lookup_attempt:INSERT', 'isbn_lookup_attempt:UPDATE'
     ],
     'discovery_worker holds exactly its table, view and sequence grants'
 );
@@ -401,8 +406,11 @@ SELECT set_eq(
       aclexplode(t.attacl) AS a
       WHERE c.relnamespace = 'public'::regnamespace
         AND a.grantee = 'discovery_worker'::regrole$$,
-    ARRAY['discovery_source.last_checked_at:UPDATE'],
-    'discovery_worker may update only discovery_source.last_checked_at'
+    ARRAY[
+        'discovery_source.last_checked_at:UPDATE', '体現形.isbn:UPDATE',
+        '個別資料.体現形_id:SELECT', '個別資料.status:SELECT'
+    ],
+    'discovery_worker may update only discovery_source.last_checked_at and 体現形.isbn'
 );
 
 SELECT lives_ok(
@@ -458,8 +466,8 @@ SELECT ok(
 SELECT policies_are(
     'public',
     '個別資料',
-    ARRAY['discovery_inserts_pending', 'owner_full_access'],
-    '個別資料 has the discovery insert policy and the owner policy only'
+    ARRAY['discovery_inserts_pending', 'discovery_reads_status', 'owner_full_access'],
+    '個別資料 has the discovery insert and read policies and the owner policy only'
 );
 
 SELECT policy_cmd_is('public', '個別資料', 'discovery_inserts_pending', 'INSERT',

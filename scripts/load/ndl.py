@@ -19,7 +19,9 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from typing import Any, Literal
 
 import psycopg
 import requests
@@ -29,9 +31,10 @@ import isbn as isbn_mod
 from report import Kind, Report
 
 ENDPOINT = "https://ndlsearch.ndl.go.jp/api/opensearch"
-USER_AGENT = "manga-db-loader/0.1"
-PAGE = 50
+USER_AGENT = "manga-db/0.2 (+https://github.com/othiym23/manga-db)"
+PAGE = 200
 MANIFESTATION = "体現形"
+RETRY_AFTER = timedelta(days=30)  # a scheduled run skips a volume tried this recently
 
 _NS = {
     "dc": "http://purl.org/dc/elements/1.1/",
@@ -103,11 +106,12 @@ def _norm_volume(s: str) -> str:
 def volume_of(c: Candidate, work_title: str) -> str | None:
     """The candidate's volume, or None when it is not this 著作's volume.
 
-    The title after NFKC and space removal must be the 著作 title, alone or
+    The title proper after NFKC and space removal must be the 著作 title, alone or
     followed by digits only; anything else (ダンダダンダイズカン) is a
     different work. dcndl:volume wins over a number in the title."""
-    title, work = _norm(c.title), _norm(work_title)
-    if not work or not title.startswith(work):
+    proper, subtitle = _title_proper(unicodedata.normalize("NFKC", c.title))
+    title, work = _norm(proper), _norm(work_title)
+    if not work or not title.startswith(work) or _spinoff_subtitle(subtitle):
         return None
     rest = title[len(work) :]
     if rest and not rest.isdigit():
@@ -115,6 +119,121 @@ def volume_of(c: Candidate, work_title: str) -> str | None:
     if c.volume is not None and _norm(c.volume):
         return _norm_volume(c.volume)
     return _norm_volume(rest) if rest else None
+
+
+EDITION_MARKERS = ("新装版", "文庫版", "完全版", "愛蔵版", "新版")
+_VOLUME_FORM = re.compile(r"第?[(\[]?(\d+)[)\]]?巻?")
+_PARTS = ("上", "中", "下", "前編", "後編", "完結編")
+
+
+@dataclass(frozen=True)
+class TitleMatch:
+    """How a record's title relates to a 著作 title (design D2).
+
+    volume: the 著作 title plus a number (volume set); unreadable: the 著作
+    title alone or with 上/下-style parts, or a non-numeric dcndl:volume;
+    other: a different work."""
+
+    kind: Literal["volume", "unreadable", "other"]
+    volume: str | None
+    edition_marker: str | None
+    # Set (with kind "unreadable") when the subtitle after the title proper
+    # names a spin-off; the subtitle itself, for the review line.
+    spinoff_subtitle: str | None = None
+
+
+# Owner decision, 2026-12-13 (live check): NDL appends ISBD other-title
+# information to the title (`天幕のジャードゥーガル : A Witch's Life in Mongol`),
+# so matching uses the title proper, before the first " : " or " = ". A
+# subtitle naming one of these sends the record to review instead.
+SPINOFF_MARKERS = (
+    "外伝",
+    "番外編",
+    "番外",
+    "アンソロジー",
+    "公式",
+    "ファンブック",
+    "画集",
+    "イラスト集",
+    "ガイド",
+    "小説",
+    "ノベライズ",
+    "スピンオフ",
+    "設定資料",
+)
+# After NFKC, full-width colons and equals signs and ideographic spaces are
+# ASCII already, so one pattern covers both forms.
+_ISBD_SEPARATOR = re.compile(r"\s[:=]\s")
+
+
+def _title_proper(title: str) -> tuple[str, str | None]:
+    """An NFKC title split at its first ISBD separator: (title proper, subtitle)."""
+    found = _ISBD_SEPARATOR.search(title)
+    if found is None:
+        return title, None
+    return title[: found.start()].strip(), title[found.end() :].strip()
+
+
+def _spinoff_subtitle(subtitle: str | None) -> str | None:
+    if subtitle and any(m in subtitle for m in SPINOFF_MARKERS):
+        return subtitle
+    return None
+
+
+def _strip_marker(title: str) -> tuple[str, str | None]:
+    for marker in EDITION_MARKERS:
+        if title.startswith(marker):
+            return title[len(marker) :].strip(), marker
+        if title.endswith(marker):
+            return title[: -len(marker)].strip(), marker
+    return title, None
+
+
+def bare_volume(s: str) -> str:
+    """A 巻次 reduced to its number when it is one ("第8巻", "(08)" -> "8");
+    other forms ("25.2", "別巻") compare as _norm_volume gives them."""
+    found = _VOLUME_FORM.fullmatch(_norm(s))
+    return _norm_volume(found[1] if found else s)
+
+
+def _after_work(title: str, work: str) -> str | None:
+    """The text of title after the 著作 title, with its spaces kept so that a
+    sequel's number ("ガールズ2 3") stays apart from the volume; None when title does not start with the 著作 title (spaces inside
+    it are ignored)."""
+    pos = 0
+    for ch in work:
+        while pos < len(title) and title[pos].isspace():
+            pos += 1
+        if pos >= len(title) or title[pos] != ch:
+            return None
+        pos += 1
+    return title[pos:]
+
+
+def match_title(c: Candidate, work_title: str) -> TitleMatch:
+    stripped, marker = _strip_marker(unicodedata.normalize("NFKC", c.title).strip())
+    title, subtitle = _title_proper(stripped)
+    work = _norm(work_title)
+    remainder = _after_work(title, work) if work else None
+    if remainder is None:
+        return TitleMatch("other", None, marker)
+    if (spinoff := _spinoff_subtitle(subtitle)) is not None:
+        return TitleMatch("unreadable", None, marker, spinoff)
+    # Exactly one volume token may follow, glued or after white space; a
+    # second number ("ガールズ2 3") means another work.
+    rest = remainder.strip()
+    if rest and not _VOLUME_FORM.fullmatch(rest) and rest not in _PARTS:
+        return TitleMatch("other", None, marker)
+    field = _norm(c.volume) if c.volume is not None else ""
+    if field:
+        number = _VOLUME_FORM.fullmatch(field)
+        if number:
+            return TitleMatch("volume", _norm_volume(number[1]), marker)
+        return TitleMatch("unreadable", None, marker)
+    number = _VOLUME_FORM.fullmatch(rest)
+    if number:
+        return TitleMatch("volume", _norm_volume(number[1]), marker)
+    return TitleMatch("unreadable", None, marker)
 
 
 def _publisher_matches(candidate: str, publisher: str) -> bool:
@@ -165,55 +284,130 @@ def decide(
     return None, same_volume
 
 
-class Client:
-    """One request at a time, min_interval apart; backs off on 429 and errors.
+@dataclass(frozen=True)
+class Refusal:
+    """One reply that was not a 200 (status None: no reply, e.g. a timeout)."""
 
-    search returns None when NDL stayed unavailable after the back-off;
-    gave_up turns True after give_up_after unanswered searches in a row."""
+    status: int | None
+    url: str
+    retry_after: str | None
+
+
+def _retry_after_seconds(
+    value: str | None, now: Callable[[], datetime]
+) -> float | None:
+    """Seconds named by a Retry-After value (delta-seconds or HTTP-date), else None."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except TypeError, ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - now()).total_seconds())
+
+
+class Client:
+    """One request at a time, min_interval after the previous one ended; backs
+    off on 429, timeouts and errors, and stops asking when NDL stays unwell.
+
+    get returns the body of a 200, else None. failures counts consecutive
+    failed requests: get counts one that used up its retries or named a
+    Retry-After beyond max_retry_after; a 200 is judged by the caller, which
+    calls succeeded() once the body is read and failed() when it cannot be (a
+    200 that cannot be read still failed: spec ingestion/discovery). gave_up
+    turns True after give_up_after of them. budget caps the HTTP requests sent
+    (each retry counts); refusals keeps every non-200 reply."""
 
     def __init__(
         self,
         session: Any,
-        min_interval: float = 2.0,
-        backoff: tuple[float, ...] = (10, 30, 90),
+        min_interval: float = 30.0,
+        backoff: tuple[float, ...] = (60, 120, 240),
         give_up_after: int = 5,
+        timeout: float = 60.0,
+        max_retry_after: float = 3600.0,
+        budget: int | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.session = session
         self.min_interval = min_interval
         self.backoff = backoff
         self.give_up_after = give_up_after
+        self.timeout = timeout
+        self.max_retry_after = max_retry_after
+        self.budget = budget
         self._sleep = sleep
         self._clock = clock
-        self._last: float | None = None
+        self._now = now
+        self._last: float | None = None  # when the previous request ended
         self.failures = 0
+        self.requests_made = 0
+        self.refusals: list[Refusal] = []
 
     @property
     def gave_up(self) -> bool:
         return self.failures >= self.give_up_after
 
+    @property
+    def budget_spent(self) -> bool:
+        return self.budget is not None and self.requests_made >= self.budget
+
+    def succeeded(self) -> None:
+        """The caller read the body of a 200: the failure streak ends."""
+        self.failures = 0
+
+    def failed(self) -> None:
+        """The caller could not read the body of a 200: one more failure."""
+        self.failures += 1
+
+    def _send(self, endpoint: str, params: dict[str, Any]) -> bytes | float | None:
+        """One HTTP request: the body of a 200, else the Retry-After seconds
+        the refusal named (0.0 when none)."""
+        self.requests_made += 1
+        try:
+            reply = self.session.get(
+                endpoint,
+                params=params,
+                headers={"User-Agent": USER_AGENT},
+                timeout=self.timeout,
+            )
+        except requests.RequestException:
+            self._last = self._clock()
+            self.refusals.append(Refusal(None, endpoint, None))
+            return 0.0
+        self._last = self._clock()
+        if reply.status_code == 200:
+            return reply.content
+        header = reply.headers.get("Retry-After")
+        self.refusals.append(Refusal(reply.status_code, endpoint, header))
+        return _retry_after_seconds(header, self._now) or 0.0
+
     def get(self, endpoint: str, params: dict[str, Any]) -> bytes | None:
         """One paced GET with back-off; the body of a 200 reply, else None."""
+        if self.gave_up or self.budget_spent:
+            return None
+        if self._last is not None:
+            wait = self.min_interval - (self._clock() - self._last)
+            if wait > 0:
+                self._sleep(wait)
         for delay in (*self.backoff, None):
-            if self._last is not None:
-                wait = self.min_interval - (self._clock() - self._last)
-                if wait > 0:
-                    self._sleep(wait)
-            try:
-                reply = self.session.get(
-                    endpoint,
-                    params=params,
-                    headers={"User-Agent": USER_AGENT},
-                    timeout=30,
-                )
-                self._last = self._clock()
-                if reply.status_code == 200:
-                    return reply.content
-            except requests.RequestException:
-                self._last = self._clock()
-            if delay is not None:
-                self._sleep(delay)
+            result = self._send(endpoint, params)
+            if isinstance(result, bytes):
+                return result  # the caller judges the body: succeeded/failed
+            if result > self.max_retry_after:
+                break  # never sooner than named, and not this run: failed
+            if delay is None or self.budget_spent:
+                break
+            # The retry delay replaces the spacing; a longer Retry-After wins.
+            self._sleep(max(delay, result))
+        self.failures += 1
         return None
 
     def search(self, title: str, publisher: str) -> list[Candidate] | None:
@@ -225,17 +419,16 @@ class Client:
                 {"title": title, "publisher": publisher, "cnt": PAGE, "idx": index},
             )
             if body is None:
-                self.failures += 1
-                return None
+                return None  # get counted the failure
             try:
                 found += parse(body)
                 total = total_results(body)
             except ET.ParseError, ValueError:
-                self.failures += 1
+                self.failed()  # a 200 that cannot be read still failed
                 return None
+            self.succeeded()
             index += PAGE
             if index > total:
-                self.failures = 0
                 return found
 
 
@@ -247,6 +440,7 @@ INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
 INNER JOIN "著作" AS w ON w.id = e."著作_id"
 INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
 WHERE t.isbn IS NULL AND e.language = 'ja' AND t."キャリア種別" = '冊子'
+{recent}
 ORDER BY EXISTS (
     SELECT 1 FROM "個別資料" AS i
     WHERE i."体現形_id" = t.id AND i.status IN ('want', 'queued')
@@ -254,15 +448,23 @@ ORDER BY EXISTS (
 """
 
 
+# With skip_recent: not a 体現形 whose last attempt is newer than RETRY_AFTER
+# unless that attempt failed (spec ingestion/discovery; design D5).
+_NOT_RECENT = """AND NOT EXISTS (
+    SELECT 1 FROM isbn_lookup_attempt AS a
+    WHERE a."体現形_id" = t.id AND a.outcome <> 'failed'
+    AND a.attempted_at > now() - %(retry_after)s::interval
+)"""
+
+
 def _label(row_id: int) -> str:
     return f'{MANIFESTATION} {{"id": {row_id}}}'
 
 
 def _source_of(conn: psycopg.Connection, row_id: int) -> tuple[str, str]:
+    # The function returns no row for a 体現形 the loaders did not write.
     found = conn.execute(
-        "SELECT source_table, source_record FROM ingest.load_source "
-        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int) "
-        "ORDER BY source_table, source_record LIMIT 1",
+        "SELECT source_table, source_record FROM ingest.source_of(%s, %s)",
         (MANIFESTATION, row_id),
     ).fetchone()
     return found if found else (MANIFESTATION, str(row_id))
@@ -301,21 +503,35 @@ def _decide_one(
     conn.execute('UPDATE "体現形" SET isbn = %s WHERE id = %s', (number, row_id))
     # The ledger's written snapshot learns the ISBN; from_source stays, so the
     # next load sees Airtable unchanged and the row unedited.
-    conn.execute(
-        "UPDATE ingest.load_target SET "
-        "written = jsonb_set(written, '{isbn}', to_jsonb(%s::text)), "
-        "written_at = now() "
-        "WHERE target_table = %s AND target_key = jsonb_build_object('id', %s::int)",
-        (number, MANIFESTATION, row_id),
-    )
+    conn.execute("SELECT ingest.note_isbn_set(%s, %s)", (row_id, number))
     return number, []
 
 
+def _outcome(conn: psycopg.Connection, row_id: int, outcome: str) -> None:
+    """Remember the attempt; the caller commits it with the lookup."""
+    conn.execute(
+        'INSERT INTO isbn_lookup_attempt ("体現形_id", attempted_at, outcome) '
+        "VALUES (%s, now(), %s) "
+        'ON CONFLICT ("体現形_id") DO UPDATE '
+        "SET attempted_at = excluded.attempted_at, outcome = excluded.outcome",
+        (row_id, outcome),
+    )
+
+
 def run(
-    conn: psycopg.Connection, client: Client, report: Report, limit: int | None
+    conn: psycopg.Connection,
+    client: Client,
+    report: Report,
+    limit: int | None,
+    skip_recent: bool = False,
 ) -> None:
-    """Look up every 体現形 without an ISBN (want and queued first)."""
-    rows = conn.execute(_SELECT).fetchall()
+    """Look up every 体現形 without an ISBN (want and queued first), noting each
+    attempt in isbn_lookup_attempt. skip_recent leaves out those tried under
+    RETRY_AFTER ago, unless that attempt failed. Once the client gave up or
+    spent its budget no new search is made; volumes of series already searched
+    are still decided."""
+    query = _SELECT.format(recent=_NOT_RECENT if skip_recent else "")
+    rows = conn.execute(query, {"retry_after": RETRY_AFTER}).fetchall()
     conn.commit()
     if limit is not None:
         rows = rows[:limit]
@@ -324,22 +540,34 @@ def run(
     for row in rows:
         row_id, title, volume, publisher, edition = row
         if (title, publisher) not in searched:
+            # Only a new search needs the client; a volume of a series already
+            # searched is still decided from the cached reply.
+            if client.gave_up or client.budget_spent:
+                continue
             found = client.search(title, publisher)
             if found is not None:
                 searched[(title, publisher)] = found
         candidates = searched.get((title, publisher))
         if candidates is None:
+            _outcome(conn, row_id, "failed")
+            conn.commit()
             if client.gave_up:
                 print(
-                    "NDL Search is not answering; stopping. The remaining "
-                    "volumes are left for the next run.",
+                    "NDL Search is not answering; no further searches. The "
+                    "remaining volumes are left for the next run.",
                     file=sys.stderr,
                 )
-                break
             continue
 
         def work(row=row, candidates=candidates):
             result = _decide_one(conn, row, candidates)
+            if result is not None:
+                number, review = result
+                _outcome(
+                    conn,
+                    row[0],
+                    "set" if number else ("review" if review else "no-match"),
+                )
             conn.commit()
             return result
 
@@ -347,11 +575,14 @@ def run(
         if decided is None:
             continue
         number, review = decided
-        if number is not None:
-            set_count += 1
-            continue
         table, record = _source_of(conn, row_id)
         conn.commit()
+        if number is not None:
+            set_count += 1
+            report.add(
+                Kind.ISBN_SET, table, record, target=_label(row_id), detail=number
+            )
+            continue
         report.add(
             Kind.ISBN_REVIEW,
             table,
@@ -361,4 +592,5 @@ def run(
             + ("candidates" if review else "no NDL match"),
             candidates="; ".join(_describe(c) for c in review),
         )
-    print(f"isbn: {set_count} set, {len(report.items)} for review")
+    review_count = sum(1 for i in report.items if i.kind == Kind.ISBN_REVIEW)
+    print(f"isbn: {set_count} set, {review_count} for review")
