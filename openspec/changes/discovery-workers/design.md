@@ -32,7 +32,15 @@ See proposal.md, Why. What exists on main and on euterpe (2026-12-12):
   that are already out, not announced ones. Publisher pages and 楽天ブックス
   list forthcoming volumes.
 
-## Questions for Gate 1
+## Gate 1 (approved by the owner, 2026-12-12)
+
+All five recommendations below were accepted as written: generic ISBN harvest
+from series pages plus an NDL search source (楽天ブックス optional), gluetun
+deferred, a daily `worker` service on euterpe at 05:30, discovered volumes
+copying 出版社, シリーズ and credits from the series' latest volume, and UPDATE
+on `体現形.isbn` as the one new grant.
+
+## Questions for Gate 1 (as asked)
 
 1. **Sources for this change.** Recommended: (a) the seeded publisher series
    pages, read generically by collecting every valid 978-4 ISBN-13 in the HTML,
