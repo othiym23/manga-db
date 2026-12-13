@@ -151,7 +151,7 @@ def test_ts_sidecar(config):
     assert e["TS_SERVE_CONFIG"] == "/config/serve.json"
 
 
-def test_serve_config_only_api():
+def test_serve_config_only_api_and_triage():
     serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
     assert serve["TCP"] == {"443": {"HTTPS": True}}
     handlers = [h for web in serve["Web"].values() for h in web["Handlers"].values()]
@@ -162,6 +162,11 @@ def test_serve_config_only_api():
 def test_triage_served_by_ts(config):
     serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
     (web,) = serve["Web"].values()
+    # Mounted at "/triage/", not "/triage": Tailscale's lookup (v1.106.4
+    # getServeHandler) tries path + "/" for "/triage", and serveFileOrDirectory
+    # redirects it to "/triage/". A "/triage" mount would strip the prefix and
+    # serve index.html at /triage, where its relative links break.
+    assert "/triage" not in web["Handlers"]
     assert web["Handlers"]["/triage/"] == {"Path": "/srv/triage"}
     assert web["Handlers"]["/"] == {"Proxy": "http://api-gw:8000"}
     mounts = {v["target"]: v for v in config["services"]["ts"]["volumes"]}

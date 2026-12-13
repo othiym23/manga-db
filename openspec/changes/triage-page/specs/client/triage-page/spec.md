@@ -4,7 +4,8 @@
 
 A page on the tailnet where the signed-in owner sorts the volumes discovery
 added: keep them as `want`, `queued` or `research`, or dismiss them. It is the
-first slice of the PWA (ADR-003 §3).
+first slice of the PWA (ADR-003 §3). It is served at `/triage` on the API's
+origin; Tailscale Serve redirects that to `/triage/`.
 
 ## ADDED Requirements
 

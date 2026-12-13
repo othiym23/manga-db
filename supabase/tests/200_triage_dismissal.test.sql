@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(30);
+SELECT plan(38);
 
 -- dismiss_discovered and is_loaded_volume (migration 20261213000400; change
 -- triage-page, design D5; spec platform/api-access, The owner can dismiss a
@@ -41,7 +41,7 @@ BEGIN
 END;
 $$;
 
--- Fixtures: one 表現形 with seven 巻, each a 体現形 with an ISBN and a
+-- Fixtures: one 表現形 with nine 巻, each a 体現形 with an ISBN and a
 -- 体現形_シリーズ row. None has a ledger source unless said.
 --   20030  plain discovery: one pending copy; its ISBN is in seen_identifier
 --   20031  shared: two pending copies
@@ -50,6 +50,9 @@ $$;
 --   20034  its 体現形 has a ledger source (loaded)
 --   20035  a copy the owner wants
 --   20036  enriched: a pending copy, and a 結合商標 mark of its シリーズ
+--   20037  a pending copy, and a 内容細目 that refers to its 巻
+--   20038  a pending copy with a physical_item_details row
+--   (also a pending copy of a 同人誌, which has no 体現形)
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (20000, '講談社', 'Kodansha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (20001, 20000, '講談社コミックス');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (20010, '却下試験', '却下試験');
@@ -63,7 +66,9 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (20033, 20020, '単行本', '4'),
 (20034, 20020, '単行本', '5'),
 (20035, 20020, '単行本', '6'),
-(20036, 20020, '単行本', '7');
+(20036, 20020, '単行本', '7'),
+(20037, 20020, '単行本', '8'),
+(20038, 20020, '単行本', '9');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (20040, 20030, '冊子', '9784065460009', 20000, '通常版'),
 (20041, 20031, '冊子', '9784065460016', 20000, '通常版'),
@@ -71,9 +76,11 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版�
 (20043, 20033, '冊子', '9784065460030', 20000, '通常版'),
 (20044, 20034, '冊子', '9784065460047', 20000, '通常版'),
 (20045, 20035, '冊子', NULL, 20000, '通常版'),
-(20046, 20036, '冊子', '9784065460054', 20000, '通常版');
+(20046, 20036, '冊子', '9784065460054', 20000, '通常版'),
+(20047, 20037, '冊子', '9784065460061', 20000, '通常版'),
+(20048, 20038, '冊子', '9784065460078', 20000, '通常版');
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id)
-SELECT id, 20001 FROM 体現形 WHERE id BETWEEN 20040 AND 20046;
+SELECT id, 20001 FROM 体現形 WHERE id BETWEEN 20040 AND 20048;
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (20050, 20040, 'pending'),
 (20051, 20041, 'pending'),
@@ -82,7 +89,14 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (20054, 20043, 'pending'),
 (20055, 20044, 'pending'),
 (20056, 20045, 'want'),
-(20057, 20046, 'pending');
+(20057, 20046, 'pending'),
+(20059, 20047, 'pending'),
+(20061, 20048, 'pending');
+INSERT INTO 同人誌 (id, title) VALUES (20070, '却下試験の同人誌');
+INSERT INTO 個別資料 (id, 同人誌_id, status) VALUES (20058, 20070, 'pending');
+INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter)
+VALUES (20037, 1, 1, 9);
+INSERT INTO physical_item_details (個別資料_id) VALUES (20061);
 INSERT INTO 結合商標 (id, シリーズ_id, image_path, image_mime)
 VALUES (20060, 20001, 'marks/20060.png', 'image/png');
 INSERT INTO 体現形_結合商標 (体現形_id, 結合商標_id) VALUES (20046, 20060);
@@ -198,10 +212,33 @@ SELECT is(
     'A 巻 with a ledger source is kept when its 体現形 goes'
 );
 SELECT is(
-    (SELECT count(*)::integer FROM 体現形 WHERE id = 20043)
-    + (SELECT count(*)::integer FROM 巻 WHERE id = 20033),
-    1,
-    'The 体現形 is gone and the loaded 巻 remains'
+    (SELECT count(*)::integer FROM 体現形 WHERE id = 20043), 0,
+    'The 体現形 of the loaded 巻 is gone'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 巻 WHERE id = 20033), 1,
+    'The loaded 巻 remains'
+);
+
+--
+-- A 巻 that another row still refers to is kept (step 4's sub-block: a
+-- 内容細目 refers to it with RESTRICT)
+--
+
+SELECT is(
+    pg_temp.dismiss(20059),
+    '{"体現形": true, "巻": false}'::jsonb,
+    'A 巻 that a 内容細目 refers to is kept when its 体現形 goes'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 個別資料 WHERE id = 20059)
+    + (SELECT count(*)::integer FROM 体現形 WHERE id = 20047),
+    0,
+    'The copy and its 体現形 are gone'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 巻 WHERE id = 20037), 1,
+    'The 巻 that is still referred to remains'
 );
 
 --
@@ -227,6 +264,32 @@ SELECT is(
     + (SELECT count(*)::integer FROM 体現形_シリーズ WHERE 体現形_id IN (20044, 20045)),
     8,
     'The refused copies and everything under them are untouched'
+);
+SELECT throws_ok(
+    $$SELECT pg_temp.dismiss(20058)$$,
+    '55000',
+    NULL,
+    'A copy with no 体現形 (a 同人誌 copy) is refused'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 個別資料 WHERE id = 20058)
+    + (SELECT count(*)::integer FROM 同人誌 WHERE id = 20070),
+    2,
+    'The 同人誌 copy and its 同人誌 are untouched'
+);
+SELECT throws_ok(
+    $$SELECT pg_temp.dismiss(20061)$$,
+    '55000',
+    NULL,
+    'A copy with a physical_item_details row is refused with 55000, not 23503'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 個別資料 WHERE id = 20061)
+    + (SELECT count(*)::integer FROM physical_item_details WHERE 個別資料_id = 20061)
+    + (SELECT count(*)::integer FROM 体現形 WHERE id = 20048)
+    + (SELECT count(*)::integer FROM 巻 WHERE id = 20038),
+    4,
+    'The copy, its details, its 体現形 and its 巻 are untouched'
 );
 SELECT throws_ok(
     $$SELECT pg_temp.dismiss(2147483000)$$,

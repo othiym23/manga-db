@@ -11,10 +11,14 @@ function showFailure(reason) {
   const message = $("#message");
   message.textContent = String(reason?.message ?? reason);
   message.hidden = false;
+  shown.message = null; // raw text: nothing to re-render on a language toggle
 }
 // Once a view has rendered, ignore browser noise (Safari's "ResizeObserver
 // loop ..." and events with no error object, such as resource errors).
 let rendered = false;
+// What #message and #notice show: a label key (re-rendered on a language
+// toggle) or {text} for text that comes from elsewhere, such as a server error.
+const shown = { message: null, notice: null };
 window.addEventListener("error", (event) => {
   if (rendered) {
     if (!event.error) return;
@@ -112,6 +116,7 @@ const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 
 let lang = localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
 let loadToken = 0;
+const inFlight = new Set(); // 個別資料 ids with an action running
 
 const t = (key) => LABELS[lang][key];
 const editionLabel = (value) => EDITIONS[lang]?.[value] ?? value;
@@ -121,6 +126,7 @@ function applyLabels(root = document) {
     document.documentElement.lang = lang;
     document.title = t("heading");
     $("#lang").textContent = t("lang");
+    for (const slot of ["message", "notice"]) renderSlot(slot);
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
     el.textContent = t(el.dataset.i18n);
@@ -133,10 +139,16 @@ function applyLabels(root = document) {
   }
 }
 
+function renderSlot(slot) {
+  const spec = shown[slot];
+  if (spec?.key) $(`#${slot}`).textContent = t(spec.key);
+}
+
 // Views ------------------------------------------------------------------
 
 function showView(view, message = "") {
   rendered = true;
+  if (view !== "list") $("#list").replaceChildren(); // no titles behind a form
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#list").hidden = view !== "list";
@@ -146,13 +158,22 @@ function showView(view, message = "") {
     $("#empty").hidden = true;
     $("#count").textContent = "";
   }
-  $("#message").textContent = message;
-  $("#message").hidden = !message;
+  setMessage(message);
 }
 
-function notify(text) {
+// `message` is a label key, {text}, or empty.
+function setMessage(message) {
+  shown.message = !message ? null : typeof message === "string" ? { key: message } : message;
+  $("#message").textContent = shown.message?.key
+    ? t(shown.message.key)
+    : (shown.message?.text ?? "");
+  $("#message").hidden = !shown.message;
+}
+
+function notify(key) {
   const notice = $("#notice");
-  notice.textContent = text;
+  shown.notice = { key };
+  notice.textContent = t(key);
   notice.hidden = false;
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => {
@@ -172,7 +193,7 @@ async function assuranceView() {
 async function route() {
   const view = await assuranceView();
   if (view === "nofactor") {
-    showView("otp-missing", t("noFactor"));
+    showView("otp-missing", "noFactor");
   } else if (view === "list") {
     showView("list");
     await loadList();
@@ -216,11 +237,20 @@ async function loadList() {
   if (token !== loadToken) return; // a newer load has started
   if (error) {
     if (await leftAfterAuthError(status)) return;
-    showView("list", error.message);
+    showView("list", { text: error.message });
     return;
   }
   const list = $("#list");
-  list.replaceChildren(...data.map(renderCard));
+  // A card whose action is still running stays as it is, disabled: rendering
+  // it afresh would re-enable its buttons for a second tap.
+  const kept = new Map(
+    [...list.querySelectorAll("article.candidate")]
+      .filter((card) => inFlight.has(Number(card.dataset.copyId)))
+      .map((card) => [Number(card.dataset.copyId), card]),
+  );
+  list.replaceChildren(
+    ...data.map((row) => kept.get(row["個別資料_id"]) ?? renderCard(row)),
+  );
   updateCount();
 }
 
@@ -281,6 +311,7 @@ async function act(card, row, action) {
   const errorSlot = card.querySelector(".error");
   const buttons = card.querySelectorAll("button");
   errorSlot.textContent = "";
+  inFlight.add(copyId);
   for (const button of buttons) button.disabled = true;
   try {
     const { data, error, status } = await withRetry(() =>
@@ -289,18 +320,19 @@ async function act(card, row, action) {
     if (error) {
       if (await leftAfterAuthError(status)) return;
       if (action === "dismiss" && ["P0002", "55000"].includes(error.code)) {
-        notify(t("handled")); // already gone or loaded elsewhere
+        notify("handled"); // already gone or loaded elsewhere
         removeCard(card);
         return;
       }
       errorSlot.textContent = error.message;
       return;
     }
-    if (action !== "dismiss" && data.length === 0) notify(t("handled"));
+    if (action !== "dismiss" && data.length === 0) notify("handled");
     removeCard(card);
   } catch (error) {
     errorSlot.textContent = String(error?.message ?? error);
   } finally {
+    inFlight.delete(copyId);
     for (const button of buttons) button.disabled = false;
   }
 }
@@ -311,9 +343,25 @@ function formError(form, message) {
   form.querySelector(".error").textContent = message;
 }
 
-$("#signin").addEventListener("submit", async (event) => {
+// Runs a form's request with its submit button disabled, so a double tap sends
+// it once. The button is disabled before the first await.
+async function whileBusy(form, run) {
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    await run();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#signin").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  whileBusy(form, () => signIn(form));
+});
+
+async function signIn(form) {
   formError(form, "");
   const { error } = await db.auth.signInWithPassword({
     email: form.email.value,
@@ -325,11 +373,15 @@ $("#signin").addEventListener("submit", async (event) => {
   }
   form.reset();
   await route();
-});
+}
 
-$("#otp").addEventListener("submit", async (event) => {
+$("#otp").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  whileBusy(form, () => verifyCode(form));
+});
+
+async function verifyCode(form) {
   formError(form, "");
   const { data: factors, error: listError } = await db.auth.mfa.listFactors();
   if (listError) {
@@ -338,7 +390,7 @@ $("#otp").addEventListener("submit", async (event) => {
   }
   const factor = factors.totp[0]; // listFactors' totp holds verified factors
   if (!factor) {
-    showView("otp-missing", t("noFactor"));
+    showView("otp-missing", "noFactor");
     return;
   }
   const code = form.code.value.normalize("NFKC").replace(/\s+/g, "");
@@ -356,7 +408,7 @@ $("#otp").addEventListener("submit", async (event) => {
   }
   form.reset();
   await route();
-});
+}
 
 $("#signout").addEventListener("click", async () => {
   await db.auth.signOut();
@@ -378,5 +430,5 @@ document.addEventListener("visibilitychange", () => {
 });
 
 applyLabels();
-$("#message").textContent = t("loading");
+setMessage("loading");
 route();

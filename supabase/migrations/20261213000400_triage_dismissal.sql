@@ -72,8 +72,17 @@ BEGIN
 
     SELECT t.巻_id INTO v_volume_id FROM 体現形 AS t WHERE t.id = v_manifestation_id;
 
-    -- 2. The copy.
-    DELETE FROM 個別資料 WHERE id = p_copy_id;
+    -- 2. The copy. Its own rows (physical_item_details, digital_item_details,
+    -- purchase_item) are RESTRICT keys: a copy that has any was acted on after
+    -- discovery, so it is refused like any copy no longer awaiting triage
+    -- (55000), not left as a raw foreign_key_violation (23503).
+    BEGIN
+        DELETE FROM 個別資料 WHERE id = p_copy_id;
+    EXCEPTION
+        WHEN foreign_key_violation THEN
+            RAISE EXCEPTION 'not a discovered copy awaiting triage'
+                USING ERRCODE = '55000';
+    END;
 
     -- 3. The 体現形, when no other copy holds it. Anything else that refers to
     -- it (a cover, a credit, a lookup attempt) raises foreign_key_violation,
@@ -113,7 +122,8 @@ COMMENT ON FUNCTION dismiss_discovered(integer) IS
 'Dismisses a discovered copy: deletes the pending 個別資料, then its 体現形 and
 the 体現形''s 巻 when nothing else refers to them (RESTRICT keys decide) and the
 ledger has no source for them. Refuses a missing copy (P0002) and a copy that is
-not pending or is loaded (55000). Leaves seen_identifier alone, so the ISBN
+not pending or is loaded, or that has purchase or details rows (SQLSTATE
+55000). Leaves seen_identifier alone, so the ISBN
 stays seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted}
 (spec platform/api-access; design D5)';
 

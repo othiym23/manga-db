@@ -110,7 +110,10 @@ of the version we run (tailscale v1.106.4, `ipn/ipnlocal/serve.go` lines
 - A directory is served by Go's `http.FileServer` through an `os.Root`, so
   `/triage/` gets `index.html`, and the Content-Type comes from the file
   extension (`.js` is `text/javascript`, `.css` is `text/css`).
-- The mount prefix is stripped, and `/triage` redirects to `/triage/`.
+- The mount prefix is stripped, and `/triage` (no slash) is matched to the
+  `/triage/` handler, which redirects it to `/triage/` (`getServeHandler` and
+  `serveFileOrDirectory`, v1.106.4). The page's address in the README and the
+  spec is `/triage`; the live redirect is checked at deploy.
 - Symlinks that leave the directory, and absolute symlinks, are refused. The
   directory is checked on each request, so a missing one is a 404, not a startup
   failure.

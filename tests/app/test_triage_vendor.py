@@ -3,15 +3,37 @@
 import hashlib
 import re
 import subprocess
+import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TRIAGE = REPO / "app" / "triage"
 
-CREDIT = (
-    "Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data "
-    "from 出版情報登録センター (JPRO)."
-)
+sys.path.insert(0, str(REPO / "scripts" / "deploy"))
+from smoke import CREDIT  # noqa: E402  (the two copies: index.html and smoke.py)
+
+
+class ElementText(HTMLParser):
+    """The text inside the element with the given id."""
+
+    def __init__(self, element_id: str):
+        super().__init__()
+        self.element_id = element_id
+        self.depth = 0
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.depth or ("id", self.element_id) in attrs:
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if self.depth:
+            self.text.append(data)
 
 
 def normalise(text: str) -> str:
@@ -27,8 +49,9 @@ def test_vendored_supabase_matches_readme():
 
 
 def test_page_has_credit_line():
-    page = (TRIAGE / "index.html").read_text()
-    assert CREDIT in normalise(page)
+    parser = ElementText("credit")
+    parser.feed((TRIAGE / "index.html").read_text())
+    assert normalise("".join(parser.text)) == CREDIT
 
 
 def test_config_js_ignored():

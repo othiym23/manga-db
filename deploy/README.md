@@ -407,9 +407,11 @@ and `up -d worker` again.
 ### 13. The triage page
 
 The page (`app/triage/`) is served by the `ts` sidecar at
-`https://manga-megami.<tailnet>.ts.net/triage/`, beside the API on the same
+`https://manga-megami.<tailnet>.ts.net/triage`, beside the API on the same
 origin, so it needs no CORS and no new port. The sidecar's `/triage/` handler
-reads `/srv/triage`, which is `triage/` here, mounted read-only.
+reads `/srv/triage`, which is `triage/` here, mounted read-only. Tailscale Serve
+matches `/triage` to that handler and redirects it to `/triage/` (read from
+v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
 
 1. The dismissal migration: `mise run deploy:migrate` (dry-run first).
 2. On the Mac, `mise run deploy:sync`. It copies `app/triage/` to
@@ -418,24 +420,34 @@ reads `/srv/triage`, which is `triage/` here, mounted read-only.
    source is missing.
 3. OWNER, on euterpe: write `triage/config.js` from the `ANON_KEY` in `.env`
    without printing it (the anon key is public by design, but it never goes in
-   the repository), then reload the serve config:
+   the repository), then reload the serve config. The command strips a `\r` from
+   CRLF line endings, and fails with a message on stderr, leaving `config.js` as
+   it was, when `.env` has no `ANON_KEY` or an empty one:
 
    ```sh
    cd /volume1/docker/manga-megami
-   sudo sh -c 'umask 022; printf "export const anonKey = \"%s\";\n" "$(sed -n "s/^ANON_KEY=//p" .env)" > triage/config.js'
+   sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js'
    sudo /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
 4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
    `triage page served` check, and
    `curl -sI https://manga-megami.<tailnet>.ts.net/triage/triage.js` reports
-   `content-type: text/javascript`. Safari may serve a cached `triage.js` after
-   a redeploy: reload with the cache cleared, or close the tab and reopen it.
-5. On the iPad, over the tailnet: open `/triage/`, sign in, enter the TOTP code
+   `content-type: text/javascript`. Also check that
+   `curl -sI https://manga-megami.<tailnet>.ts.net/triage` answers a redirect
+   (301, 302 or 308) with `location: /triage/`, or 200; a 404 means the `/`
+   proxy took it, and the page's address must stay `/triage/`. Safari may serve
+   a cached `triage.js` after a redeploy: reload with the cache cleared, or
+   close the tab and reopen it.
+5. On the iPad, over the tailnet: open `/triage`, sign in, enter the TOTP code
    from 1Password, and mark one real candidate 欲しい. Check that it appears on
    the purchase list. 後で, 調べる and 見送り (dismiss) are the other buttons.
+6. Add `/triage` to the Home Screen (Safari's Share menu, Add to Home Screen).
+   Safari deletes a website's stored data after seven days without a visit,
+   which signs the owner out (password and code again); Home Screen web apps are
+   exempt from that limit.
 
-If `/triage/` misbehaves (Tailscale Serve's file handler was read from source,
+If `/triage` misbehaves (Tailscale Serve's file handler was read from source,
 not seen live), the fallback is a small static web server behind envoy; see the
 `triage-page` design's Risks.
 

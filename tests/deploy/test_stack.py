@@ -618,13 +618,9 @@ def test_storage_preflight_against_live_stack(stack, owner):
 # as on euterpe, so /triage/** is served from the files and everything else
 # reaches Kong. Candidates are inserted as postgres, as discovery would.
 
-APP = REPO / "app" / "triage"
+APP = (REPO / "app" / "triage").resolve()
 TRIAGE = f"{API}/triage/"
 TRIAGE_TITLE = "トリアージ試験"
-CREDIT = (
-    "Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from "
-    "出版情報登録センター (JPRO)."
-)
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 
@@ -758,6 +754,17 @@ def _cards(page):
     return page.locator("#list article.candidate")
 
 
+def _no_cards_once_settled(page, view: str) -> None:
+    """Assert that no card exists, but only after the page has settled on
+    `view` (a form's id) with its requests finished: before that, zero cards
+    just means nothing has loaded yet."""
+    expect(page.locator(view)).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
+    page.wait_for_load_state("networkidle")
+    expect(_cards(page)).to_have_count(0)
+    assert page.locator("#list article.candidate").count() == 0
+
+
 @pytest.fixture
 def triage_page(stack, owner, webkit):
     """The page in a fresh, signed-out context."""
@@ -811,22 +818,34 @@ def _listed(stack, page, volume: str, isbn: str) -> tuple[int, object]:
 def test_triage_password_alone_shows_nothing(stack, triage_page):
     _add_candidate(stack, "1", _isbn13("978400000001"))
     _password(triage_page)
-    expect(triage_page.locator("#otp")).to_be_visible()
-    expect(_cards(triage_page)).to_have_count(0)
+    _no_cards_once_settled(triage_page, "#otp")
 
 
 def test_triage_aal1_session_asks_for_code(stack, triage_page):
     _add_candidate(stack, "2", _isbn13("978400000002"))
     _password(triage_page)
     triage_page.reload()
-    expect(triage_page.locator("#otp")).to_be_visible()
+    _no_cards_once_settled(triage_page, "#otp")
     expect(triage_page.locator("#signin")).to_be_hidden()
-    expect(_cards(triage_page)).to_have_count(0)
+
+
+def test_triage_empty_list_says_so(stack, signed_in):
+    """The list answers with no rows: other tests (and the worker) may leave
+    pending copies in the module's database, so the reply is the fixture."""
+    signed_in.route(
+        lambda url: urlparse(url).path.endswith("/rest/v1/discovery_candidates"),
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body="[]"
+        ),
+    )
+    signed_in.reload()
+    _loaded(signed_in)
+    expect(_cards(signed_in)).to_have_count(0)
+    expect(signed_in.locator("#empty")).to_be_visible()
+    expect(signed_in.locator("#empty")).to_have_text("候補はありません")
 
 
 def test_triage_lists_candidates_at_aal2(stack, signed_in):
-    expect(signed_in.locator("#empty")).to_be_visible()
-    expect(signed_in.locator("#empty")).to_have_text("候補はありません")
     older = _isbn13("978400000003")
     newer = _isbn13("978400000004")
     old_id = _add_candidate(stack, "3", older, "1 hour")
@@ -864,9 +883,16 @@ def test_triage_queued_sets_status(stack, signed_in):
 def test_triage_dismiss_removes_candidate(stack, signed_in):
     isbn = _isbn13("978400000006")
     copy_id, card = _listed(stack, signed_in, "6", isbn)
-    signed_in.once("dialog", lambda dialog: dialog.accept())
+    dialogs = []
+
+    def accept(dialog):
+        dialogs.append((dialog.type, dialog.message))
+        dialog.accept()
+
+    signed_in.once("dialog", accept)
     card.locator("button[data-action=dismiss]").click()
     expect(card).to_have_count(0)
+    assert dialogs == [("confirm", f"「{TRIAGE_TITLE}」 6を見送りますか？")]
     assert _copy_status(stack, copy_id) is None
     seen = "SELECT count(*) FROM seen_identifier WHERE identifier = %s"
     with psycopg.connect(stack["dsn"]) as conn:
@@ -915,7 +941,7 @@ def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
 
 
 def test_triage_credit_line(triage_page):
-    expect(triage_page.locator("#credit")).to_have_text(CREDIT)
+    expect(triage_page.locator("#credit")).to_have_text(smoke.CREDIT)
 
 
 def test_triage_aal1_cannot_dismiss(stack, owner):
@@ -977,10 +1003,21 @@ def test_triage_slow_config_still_loads(stack, owner, webkit):
         route.fulfill(body=config, content_type=MIME[".js"])
 
     context.route(f"{API}/triage/config.js", slow)
+    # route() overwrites #message once the page loads, so a failure text shown
+    # during the wait would be gone by the time the test looked: record it.
+    context.add_init_script(
+        """new MutationObserver(() => {
+            const m = document.getElementById("message");
+            if (m && m.textContent.includes("読み込めませんでした")) {
+                window.sawLoadFailure = true;
+            }
+        }).observe(document, {subtree: true, childList: true,
+                              characterData: true, attributes: true});"""
+    )
     page = context.new_page()
     page.goto(TRIAGE, wait_until="commit")
     expect(page.locator("#signin")).to_be_visible(timeout=30000)
-    expect(page.locator("#message")).not_to_contain_text(LOAD_FAILED)
+    assert page.evaluate("window.sawLoadFailure") is None
     context.close()
 
 
@@ -992,3 +1029,201 @@ def test_triage_full_width_code_reaches_verify(stack, triage_page):
         triage_page.fill("#otp input[name=code]", "１２３　４５６")
         triage_page.click("#otp button[type=submit]")
     assert json.loads(sent.value.post_data)["code"] == "123456"
+
+
+# ---- round 2 owner fixes (issues #89-#94).
+
+
+def _is_path(suffix: str):
+    return lambda url: unquote(urlparse(url).path).endswith(suffix)
+
+
+class _aal1_session:
+    """Swap the page's stored session for a password-only (aal1) one, and put
+    the aal2 one back afterwards: the context is shared by later tests."""
+
+    def __init__(self, page):
+        self.page = page
+
+    def __enter__(self):
+        page = self.page
+        self.key = page.evaluate(
+            "Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))"
+        )
+        self.saved = page.evaluate("(k) => localStorage.getItem(k)", self.key)
+        session = owner_mfa.sign_in(API, page.context.stack_anon, EMAIL, PASSWORD)
+        page.evaluate(
+            "([k, v]) => localStorage.setItem(k, v)", [self.key, json.dumps(session)]
+        )
+        return self
+
+    def __exit__(self, *exc):
+        self.page.evaluate(
+            "([k, v]) => localStorage.setItem(k, v)", [self.key, self.saved]
+        )
+
+
+@pytest.fixture
+def aal1_swap(stack, signed_in):
+    signed_in.context.stack_anon = stack["keys"]["ANON_KEY"]
+    return lambda: _aal1_session(signed_in)
+
+
+def test_triage_reload_keeps_in_flight_card_disabled(stack, signed_in):
+    copy_id, card = _listed(stack, signed_in, "11", _isbn13("978400000011"))
+    held = []
+    signed_in.route(_is_path("/rest/v1/個別資料"), lambda r: held.append(r))
+    card.locator("button[data-action=want]").click()
+    expect(card.locator("button[data-action=want]")).to_be_disabled()
+    with signed_in.expect_response(
+        lambda r: r.url.endswith("discovery_candidates?select=*&order=created_at.desc")
+    ):
+        signed_in.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    signed_in.wait_for_timeout(500)
+    for button in card.locator("button").all():
+        expect(button).to_be_disabled()
+    held[0].fallback()
+    expect(card).to_have_count(0)
+    assert _copy_status(stack, copy_id) == "want"
+
+
+def test_triage_message_follows_language_toggle(stack, signed_in):
+    """#90 and #98: the toggle switches labels, buttons and a shown message."""
+    copy_id, card = _listed(stack, signed_in, "12", _isbn13("978400000012"))
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (copy_id,)
+        )
+    try:
+        card.locator("button[data-action=want]").click()
+        notice = signed_in.locator("#notice")
+        expect(notice).to_have_text("他で処理済み")
+        _add_candidate(stack, "13", _isbn13("978400000013"))
+        signed_in.reload()
+        card = _cards(signed_in).first
+        expect(card).to_be_visible()
+        signed_in.click("#lang")
+        expect(signed_in.locator("#lang")).to_have_text("日本語")
+        expect(signed_in.locator("h1 [data-i18n=heading]")).to_have_text(
+            "New candidates"
+        )
+        for action, label in (
+            ("want", "Want"),
+            ("queued", "Later"),
+            ("research", "Research"),
+            ("dismiss", "Dismiss"),
+        ):
+            expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
+        expect(signed_in.locator("#signout")).to_have_text("Sign out")
+        signed_in.click("#lang")
+        expect(signed_in.locator("#lang")).to_have_text("EN")
+        expect(card.locator("button[data-action=want]")).to_have_text("欲しい")
+        # A message shown across the toggle: provoke one, then switch language.
+        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
+        stale = _add_candidate(stack, "14", _isbn13("978400000014"))
+        signed_in.reload()
+        stale_card = signed_in.locator(f'article.candidate[data-copy-id="{stale}"]')
+        expect(stale_card).to_be_visible()
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (stale,)
+            )
+        stale_card.locator("button[data-action=want]").click()
+        expect(notice).to_have_text("他で処理済み")
+        signed_in.click("#lang")
+        expect(notice).to_have_text("Already handled elsewhere")
+        signed_in.click("#lang")
+        expect(notice).to_have_text("他で処理済み")
+    finally:
+        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
+
+
+def test_triage_action_auth_error_returns_to_code_prompt(stack, signed_in, aal1_swap):
+    """#93 and #91: a 403 on an action, once the session is below aal2, leaves
+    the list for the code prompt, and the cards leave the DOM."""
+    copy_id, card = _listed(stack, signed_in, "15", _isbn13("978400000015"))
+    signed_in.route(
+        _is_path("/rest/v1/個別資料"),
+        lambda r: r.fulfill(
+            status=403,
+            content_type="application/json",
+            body=json.dumps({"code": "42501", "message": "denied"}),
+        ),
+    )
+    with aal1_swap():
+        card.locator("button[data-action=want]").click()
+        expect(signed_in.locator("#otp")).to_be_visible()
+        expect(signed_in.locator("#list")).to_be_hidden()
+        assert signed_in.locator("article.candidate").count() == 0
+    assert _copy_status(stack, copy_id) == "pending"
+
+
+def test_triage_list_is_cleared_when_session_drops(stack, signed_in, aal1_swap):
+    _listed(stack, signed_in, "16", _isbn13("978400000016"))
+    with aal1_swap():
+        signed_in.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(signed_in.locator("#otp")).to_be_visible()
+        assert signed_in.locator("article.candidate").count() == 0
+        assert signed_in.locator("#list").inner_html().strip() == ""
+
+
+def test_triage_signin_submit_disabled_while_running(stack, triage_page):
+    posts = []
+    triage_page.on(
+        "request",
+        lambda r: posts.append(r.url) if "/auth/v1/token" in r.url else None,
+    )
+    triage_page.fill("#signin input[name=email]", EMAIL)
+    triage_page.fill("#signin input[name=password]", PASSWORD)
+    triage_page.evaluate(
+        """() => {
+            const b = document.querySelector("#signin button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(triage_page.locator("#otp")).to_be_visible()
+    assert len(posts) == 1, posts
+    expect(triage_page.locator("#signin button[type=submit]")).to_be_enabled()
+
+
+def test_triage_code_submit_disabled_while_running(stack, triage_page):
+    _password(triage_page)
+    challenges = []
+    triage_page.on(
+        "request",
+        lambda r: challenges.append(r.url) if r.url.endswith("/challenge") else None,
+    )
+    triage_page.fill("#otp input[name=code]", "000000")
+    triage_page.evaluate(
+        """() => {
+            const b = document.querySelector("#otp button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(triage_page.locator("#otp .error")).not_to_be_empty()
+    assert len(challenges) == 1, challenges
+    expect(triage_page.locator("#otp button[type=submit]")).to_be_enabled()
+
+
+def test_triage_action_buttons_fit_a_narrow_phone(stack, signed_in):
+    _listed(stack, signed_in, "17", _isbn13("978400000017"))
+    signed_in.set_viewport_size({"width": 390, "height": 844})
+    overflow = """() => [...document.querySelectorAll(".actions button")]
+        .filter((b) => b.scrollWidth > b.clientWidth)
+        .map((b) => b.textContent.trim())"""
+    try:
+        assert signed_in.evaluate(overflow) == []
+        signed_in.click("#lang")
+        expect(signed_in.locator("#lang")).to_have_text("日本語")
+        assert signed_in.evaluate(overflow) == []
+        # two rows of two
+        tops = signed_in.evaluate(
+            """() => [...document.querySelectorAll(".actions button")]
+                .map((b) => Math.round(b.getBoundingClientRect().top))"""
+        )
+        assert len(set(tops)) == 2, tops
+    finally:
+        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
+        signed_in.set_viewport_size({"width": 1280, "height": 720})

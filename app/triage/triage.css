@@ -199,6 +199,13 @@ form button[type="submit"] {
   margin-top: 0.75rem;
 }
 
+/* Four buttons in a row get about 76px each on a 390px phone: two by two. */
+@media (max-width: 420px) {
+  .actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .actions button[data-action="want"] {
   background: var(--accent);
   border-color: var(--accent);

@@ -20,10 +20,8 @@ def response(status: int, body) -> requests.Response:
     return r
 
 
-CREDIT = (
-    "Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from\n"
-    "      出版情報登録センター (JPRO)."
-)
+# The page wraps the line across source lines; smoke must see through that.
+CREDIT = smoke.CREDIT.replace("from ", "from\n      ")
 
 
 def page(status: int, body: str, content_type: str) -> requests.Response:
