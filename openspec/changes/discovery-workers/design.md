@@ -183,8 +183,10 @@ owner's discovery tasks over from Airtable waits for a UI that shows the results
   without a report line; their count is reported.
 - Then, in order: ISBN on a 体現形 → record it as seen, nothing else; ISBN in
   `seen_identifier` → nothing; result **unreadable** → review; 巻次 already in
-  the run → report `known-awaiting-isbn`; not plain (`ndl._is_plain`) → review;
-  otherwise create.
+  the run → if the record is plain and that 巻 has an ISBN-less 体現形, report
+  `known-awaiting-isbn`, otherwise review (a special edition, or another ISBN
+  for a volume that has one; final review, 2026-12-13); not plain
+  (`ndl._is_plain`) → review; otherwise create.
 
 ### D3. Creating a volume
 
