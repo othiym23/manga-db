@@ -90,6 +90,10 @@ run = "uv run --locked python scripts/deploy/smoke.py"
 description = "Load the Airtable base into Postgres (LOAD_DSN; --only TABLE ... and --allow-skips after --)"
 run = "uv run --locked python scripts/load load"
 
+[tasks.discover]
+description = "Daily discovery of new volumes (DISCOVER_DSN; --budget N and --report-dir DIR after --)"
+run = "uv run --locked python scripts/discover run"
+
 [tasks."load:isbn"]
 description = "Recover ISBNs from NDL for loaded volumes (LOAD_DSN)"
 run = "uv run --locked python scripts/load isbn"
