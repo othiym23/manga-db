@@ -13,14 +13,14 @@ decision and adds an **Amended** paragraph; where they differ, the amendment
 governs. The deploy procedure is `deploy/README.md`.
 
 **Amended 2026-12-13** (owner, at the `discovery-workers` design; **Status:
-Proposed**, pending the owner's acceptance) (§4, roadmap step 4). Discovery uses
-official channels first: NDL Search, which republishes the registry JPRO's
-forthcoming-book records (`jpro-book`), through its OAI-PMH harvest and a
-monthly search. The app sends nothing to publishers or retailers in step 4, so
-the gluetun Japanese exit and publisher-page scraping move to a later step. That
-step is needed only for publishers whose books are missing from JPRO and NDL.
-Where this differs from §4 and its amendments, this amendment governs while it
-stands. Evidence and NDL's terms are in `docs/domain/source-access.md` and
+Accepted** 2026-12-13) (§4, roadmap step 4). Discovery uses official channels
+first: NDL Search, which republishes the registry JPRO's forthcoming-book
+records (`jpro-book`), through its OAI-PMH harvest and a monthly search. The app
+sends nothing to publishers or retailers in step 4, so the gluetun Japanese exit
+and publisher-page scraping move to a later step. That step is needed only for
+publishers whose books are missing from JPRO and NDL. Where this differs from §4
+and its amendments, this amendment governs while it stands. Evidence and NDL's
+terms are in `docs/domain/source-access.md` and
 `docs/domain/bibliographic-data.md`.
 
 ## Context
