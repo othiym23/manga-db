@@ -19,6 +19,15 @@ import seed
 ATTEMPTS = 4
 
 
+def endpoint(dsn: str) -> str:
+    """host:port of a DSN, for error messages (never the password)."""
+    try:
+        parts = psycopg.conninfo.conninfo_to_dict(dsn)
+    except psycopg.Error:
+        return "(unparsable DSN)"
+    return f"{parts.get('host', 'localhost')}:{parts.get('port', '5432')}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="seed", description=__doc__.split("\n")[0])
     parser.add_argument("--dry-run", action="store_true")
@@ -29,7 +38,16 @@ def main(argv: list[str] | None = None) -> int:
         print("LOAD_DSN is not set", file=sys.stderr)
         return 2
     data = seed.merge(*(seed.load(p) for p in args.files or seed.DEFAULT_FILES))
-    with psycopg.connect(dsn, autocommit=False) as conn:
+    try:
+        conn = psycopg.connect(dsn, autocommit=False)
+    except psycopg.Error as err:
+        # Never the message: a malformed DSN can be echoed in it.
+        print(
+            f"seed: cannot connect to {endpoint(dsn)} ({type(err).__name__})",
+            file=sys.stderr,
+        )
+        return 1
+    with conn:
         for attempt in range(1, ATTEMPTS + 1):
             try:
                 report = seed.apply(conn, data, dry_run=args.dry_run)
