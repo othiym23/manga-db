@@ -235,8 +235,14 @@ export function formatDay(date, lang = currentLang()) {
 // One <section class="circle" data-circle-id> per found circle: its name and
 // romanized name, a .placement line per placement (event, day, 配置場所), and
 // its 同人誌, each <li data-doujinshi-id data-state> with its title and
-// state. sources: {books, wanted, placements}.
-export function renderCircles(found, { books = [], wanted = [], placements = [] }) {
+// state. sources: {books, fresh, wanted, placements}; `fresh`, when given, is
+// circle_or_title_lookup's answer, used for each circle its rows cover (any
+// row links it): a circle the answer leaves out keeps the cached `books`.
+export function renderCircles(
+  found,
+  { books = [], fresh = null, wanted = [], placements = [] },
+) {
+  const covered = new Set((fresh ?? []).flatMap((row) => row["サークル_id"] ?? []));
   return found.map((circle) => {
     const section = document.createElement("section");
     section.className = "circle";
@@ -256,7 +262,8 @@ export function renderCircles(found, { books = [], wanted = [], placements = [] 
     }
     const list = document.createElement("ul");
     list.className = "circle-books";
-    for (const { row, state, status } of circleBooks(circle.id, { books, wanted })) {
+    const source = covered.has(circle.id) ? fresh : books;
+    for (const { row, state, status } of circleBooks(circle.id, { books: source, wanted })) {
       const li = document.createElement("li");
       li.dataset.doujinshiId = String(row["同人誌_id"]);
       li.dataset.state = state;

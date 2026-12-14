@@ -1736,23 +1736,48 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     expect(group).to_have_class("group-circle")
     expect(group).to_have_text(CIRCLE)
     _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
-    # Into the cart from the market list, and onto the 会計 board.
+    # A store filter saved at a bookstore narrows the books only.
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="8F 百合")
+    _shows(page, [world["d"], want], [world["c"]["out of print"]])
+    # Into the cart from the market list, onto the 会計 board, and bought.
     _cart_button(page, want).click()
     _await_status(page, stack, want, "in cart")
     expect(_cart_button(page, want)).to_have_attribute("aria-pressed", "true")
     _open_board(page)
     expect(_board_line(page, want)).to_contain_text(DOUJINSHI_WANT)
+    page.click("#board button[type=submit]")  # the store came from the filter
+    _await_status(page, stack, want, "purchased")
+    ((_, _total, _tax, _ops, items),) = _purchases(stack)
+    assert want in items
+    with psycopg.connect(stack["dsn"]) as conn:
+        (lines,) = conn.execute(
+            "SELECT count(*) FROM purchase_item WHERE 個別資料_id = %s", (want,)
+        ).fetchone()
+    assert lines == 1
 
 
 def test_circle_books(stack, world, doujinshi, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
+    _preset(page, "market")
+    _shows(page, [doujinshi["want"]])  # the snapshot holds this world
     _open_search(page)
-    # Online, the circles' 同人誌 come from circle_or_title_lookup.
+    # Online, the circles' 同人誌 come from circle_or_title_lookup: one call
+    # for a typed query (debounced), reused by a sync's redraw.
     lookup = "/rest/v1/rpc/circle_or_title_lookup"
+    calls = []
+    page.on(
+        "request",
+        lambda r: calls.append(r) if unquote(r.url).endswith(lookup) else None,
+    )
     with page.expect_response(lambda r: unquote(r.url).endswith(lookup)) as answer:
-        page.fill("#search-input", "shiken")
+        page.locator("#search-input").press_sequentially("shiken", delay=60)
     assert answer.value.ok, answer.value.text()
+    page.click("#send")
+    expect(_pending(page)).to_have_text("0")
+    page.wait_for_timeout(1000)
+    assert len(calls) == 1
     circle = doujinshi["circle"]
     expect(_circle(page, circle)).to_contain_text(CIRCLE)
     owned = _circle_book(page, circle, doujinshi["owned_book"])

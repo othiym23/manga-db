@@ -47,7 +47,7 @@ import {
   sectionOf,
 } from "./lists.js";
 import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
-import { renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
+import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
 import {
   attentionList,
   COPY_SOURCES,
@@ -163,7 +163,7 @@ async function renderList() {
   const inPreset = rowsFor(preset, copies, emptyFilter());
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
   const rows = rowsFor(preset, copies, filter);
-  const books = doujinshiRowsFor(preset, doujinshi, filter, circles);
+  const books = doujinshiRowsFor(preset, doujinshi, circles);
   $("#list").replaceChildren(listNodes(preset, rows, books));
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
@@ -369,12 +369,38 @@ async function refreshImages() {
 let prefilledFor = null;
 let searchRuns = 0;
 
+// circle_or_title_lookup, online: at most one call per folded query, sent
+// LOOKUP_DELAY_MS after the last keystroke (never mid-IME composition), for
+// a query of LOOKUP_MIN characters or more. `lookedUp` keeps the last answer,
+// so redraws for the same query (renderQueue's, say) reuse it.
+const LOOKUP_DELAY_MS = 400;
+const LOOKUP_MIN = 2;
+let lookedUp = null; // {needle, rows}
+let lookupTimer = null;
+let lookingUp = null; // the needle of the call in flight
+
+const searchNeedle = () => fold($("#search-input").value).trim();
+
+function scheduleLookup(needle) {
+  clearTimeout(lookupTimer);
+  lookupTimer = setTimeout(async () => {
+    if (needle !== searchNeedle() || lookingUp === needle) return;
+    lookingUp = needle;
+    const rows = await lookupDoujinshi(needle);
+    lookingUp = null;
+    if (!rows) return; // offline or refused: the cached rows stand
+    lookedUp = { needle, rows };
+    if (needle === searchNeedle()) renderSearch({ lookup: false });
+  }, LOOKUP_DELAY_MS);
+}
+
 // The matches for the search box (search.js): titles, then circles with
 // their placements and 同人誌; with neither, the add form with the searched
 // title; then the adds and their outcomes (adds.js). Circles are drawn from
-// the cache first; online, circle_or_title_lookup's rows then redraw them
-// with the server's 同人誌.
-async function renderSearch() {
+// the cache; once circle_or_title_lookup has answered for this query, each
+// circle its rows cover is drawn with the server's 同人誌 instead.
+// `lookup: false` (a keystroke mid-composition) never schedules a call.
+async function renderSearch({ lookup = true } = {}) {
   const run = ++searchRuns;
   const query = $("#search-input").value;
   const [copies, holdings, books, wanted, circles, placements, standIns, adds] =
@@ -392,15 +418,19 @@ async function renderSearch() {
   const matches = searchTitles(query, { copies, holdings, books, wanted, adds });
   $("#search-results").replaceChildren(...renderResults(matches));
   const found = searchCircles(query, circles, standIns);
-  const drawCircles = (rows) =>
-    $("#circle-results").replaceChildren(
-      ...renderCircles(found, { books: rows, wanted, placements }),
-    );
-  drawCircles(books);
-  if (found.length > 0 && $("#offline").hidden) {
-    lookupDoujinshi(query).then((rows) => {
-      if (rows && run === searchRuns) drawCircles(rows);
-    });
+  const needle = fold(query).trim();
+  const fresh = lookedUp?.needle === needle ? lookedUp.rows : null;
+  $("#circle-results").replaceChildren(
+    ...renderCircles(found, { books, fresh, wanted, placements }),
+  );
+  if (
+    lookup &&
+    !fresh &&
+    found.length > 0 &&
+    [...needle].length >= LOOKUP_MIN &&
+    $("#offline").hidden
+  ) {
+    scheduleLookup(needle);
   }
   const form = $("#add-form");
   const offer = query.trim() !== "" && matches.length === 0 && found.length === 0;
@@ -414,12 +444,13 @@ async function renderSearch() {
   $("#adds").hidden = adds.length === 0;
 }
 
-// circle_or_title_lookup's rows for the query, or null when it can't be
-// read (offline, or refused): the cached rows stand.
-async function lookupDoujinshi(query) {
+// circle_or_title_lookup's rows for the folded query (the client's own
+// NFKC, lower case and trim, which the server's btrim would not match for a
+// full-width space), or null when it can't be read (offline, or refused).
+async function lookupDoujinshi(needle) {
   try {
     const { data, error } = await db
-      .rpc("circle_or_title_lookup", { query })
+      .rpc("circle_or_title_lookup", { query: needle })
       .retry(false)
       .abortSignal(AbortSignal.timeout(5000));
     return error ? null : data;
@@ -428,7 +459,11 @@ async function lookupDoujinshi(query) {
   }
 }
 
-$("#search-form").addEventListener("input", () => renderSearch());
+$("#search-form").addEventListener("input", (event) =>
+  renderSearch({ lookup: !event.isComposing }),
+);
+// WebKit may send the composition's last input before compositionend.
+$("#search-form").addEventListener("compositionend", () => renderSearch());
 $("#search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   renderSearch();

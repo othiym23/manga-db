@@ -136,18 +136,15 @@ export function compareDoujinshi(circles = []) {
   };
 }
 
-// The wanted 同人誌 a preset lists under the filter: only the market lists
-// them. A 同人誌 has no terms, 出版社 or シリーズ, so a chosen section or chip
-// leaves none, as it would a book that matched none of them.
-export function doujinshiRowsFor(preset, rows, filter, circles = []) {
+// The wanted 同人誌 a preset lists: only the market lists them. The store
+// filter layer is not applied: it narrows book copies by a 小売店's sections
+// or by terms, 出版社 and シリーズ (spec: Store filter layer), none of which a
+// 同人誌 has, and a filter saved at a bookstore must not empty the 同人誌 at
+// a 即売会.
+export function doujinshiRowsFor(preset, rows, circles = []) {
   if (preset !== "market") return [];
   return rows
-    .filter(
-      (row) =>
-        DOUJINSHI_STATUSES.includes(row.status) &&
-        (!filter.section || matchesSection(row, filter.section)) &&
-        matchesFree(row, filter.free),
-    )
+    .filter((row) => DOUJINSHI_STATUSES.includes(row.status))
     .sort(compareDoujinshi(circles));
 }
 
