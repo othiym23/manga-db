@@ -24,3 +24,7 @@ is kept verbatim.
   and an empty `<resumptionToken completeListSize="1140" cursor="1000"/>`, which
   is how OAI-PMH marks the last page. Hand-edited: the token is not a live
   reply.
+
+Each record's `dcterms:abstract` (the publisher's 内容紹介) is replaced with
+「（内容紹介は省略）」: it is the publisher's own text, no code reads it, and it
+stays out of the repository (see `NOTICE`).
