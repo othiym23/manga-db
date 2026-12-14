@@ -16,3 +16,11 @@ are exempt.
 
 Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from
 出版情報登録センター (JPRO).
+
+## License
+
+The project's own code and documentation are licensed under the
+[Parity Public License 7.0.0](LICENSE) (SPDX `Parity-7.0.0`): free to use,
+change and share, provided software built on it is published under the same
+terms. Quoted definitions, standards' terms, NDL Search data in test fixtures
+and vendored files belong to their owners; see [NOTICE](NOTICE).
