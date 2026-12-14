@@ -4,6 +4,21 @@ Step 2 of the change (2026-12-13). The scope is the approved proposal (Gate 1,
 2026-12-13, with the owner's answers in the comments on #66). The requirements
 are the three spec deltas in this folder. This document says how to build them.
 
+**Revised after the owner's Gate 2 answers** (2026-12-13, comment on #66, on
+design commit 5643f868):
+
+1. An empty Content rating loads as 成人向け（性）, so the cover stays hidden,
+   and the 同人誌 is marked as having an unchecked designation (D13). The app's
+   bulk update of ratings (#212) starts from that mark.
+2. The stand-ins keep their Japanese names in the data and the key, and carry an
+   English display name the PWA can choose (D5).
+3. Two records with the same title, first circle and event are different books:
+   the loader gives the later ones a stable numeric qualifier (D15).
+4. The wanted list is `doujinshi_purchase_list`: 同人誌 and 同人 are treated as
+   loanwords, an exception to ADR-008 §5 that ADR-010 records (D9, D20). The
+   other English names are approved. The Japanese terms stay `unverified` until
+   the owner settles how glossary rows are verified.
+
 ## Context
 
 - `同人誌` is a placeholder from the first schema: free-text `circle_name`,
@@ -25,9 +40,9 @@ are the three spec deltas in this folder. This document says how to build them.
 
 ## Goals / Non-Goals
 
-**Goals:** the spec deltas, with the core (D1–D17) implementable in about 3
-days. Cut line A (D18, D19) is designed now so it can be taken without another
-design round.
+**Goals:** the spec deltas, with the core (D1–D17) implementable in about 3.25
+days (see Sizing). Cut line A (D18, D19) is designed now so it can be taken
+without another design round.
 
 **Non-goals:** those in the proposal (cut line B, fetching from catalogues or
 shops, discovery, app editing). Also:
@@ -48,7 +63,8 @@ One core migration, `20261214000100_doujinshi.sql`. Cut line A adds
 | `同人誌`                              | table    | `id`; UNIQUE `典拠形アクセス・ポイント`  | reshaped (D2)                                                              |
 | **`成人指定`**                        | lookup   | `name`; UNIQUE `informal_name`           | 4 seeded rows (D7)                                                         |
 | **`同人誌_サークル`**                 | link     | (`同人誌_id`, `サークル_id`)             | `display_order`; UNIQUE (`同人誌_id`, `display_order`) DEFERRABLE (D4)     |
-| **`stand_in_circle`**                 | side     | `サークル_id`; UNIQUE `kind`             | marks the 2 seeded stand-in サークル (D5)                                  |
+| **`stand_in_circle`**                 | side     | `サークル_id`; UNIQUE `kind`             | marks the 2 seeded stand-in サークル, with `english_name` (D5)             |
+| **`同人誌_成人指定_未確認`**          | side     | `同人誌_id`                              | a designation defaulted at load, not yet checked (D13)                     |
 | **`即売会`**                          | table    | `id`; UNIQUE `優先名称`                  | seeded コミックマーケット, コミティア (D6)                                 |
 | **`即売会_回次`**                     | table    | `id`; UNIQUE (`即売会_id`, `回次`)       | one numbered holding (D6)                                                  |
 | **`即売会_回次_開催`**                | side     | `即売会_回次_id`                         | `開催地`, `first_day`, `last_day`, all NOT NULL; optional per holding (D6) |
@@ -58,10 +74,11 @@ One core migration, `20261214000100_doujinshi.sql`. Cut line A adds
 | **`開催年`**                          | function | over `即売会_回次_開催`                  | year of `first_day` (D6)                                                   |
 | **`access_point_drift`**              | view     |                                          | 同人誌 whose stored access point its links no longer give (D3)             |
 | **`同人誌_一覧`**                     | view     |                                          | one row per 同人誌, with `所蔵` (D9)                                       |
-| **`self_published_purchase_list`**    | view     |                                          | wanted 同人誌 copies (D9)                                                  |
+| **`doujinshi_purchase_list`**         | view     |                                          | wanted 同人誌 copies (D9)                                                  |
 | **`circle_or_title_lookup`**          | function |                                          | the shop-floor lookup (D9)                                                 |
 | **`check_circle_links`**              | trigger  | deferred constraint trigger              | at least one circle; a stand-in alone (D4, D5)                             |
 | **`check_stand_in_circle`**           | trigger  | BEFORE on `個人_サークル` and `サークル` | stand-ins get no members and keep their names (D5)                         |
+| **`clear_unchecked_rating`**          | trigger  | AFTER UPDATE OF `成人指定` on `同人誌`   | setting the designation by hand clears the unchecked mark (D13)            |
 | `events`                              | table    |                                          | dropped (D6)                                                               |
 
 Every FK is `ON DELETE RESTRICT`, every entity and link table gets `created_at`,
@@ -109,7 +126,8 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
   decision of its own. It can come with the post-trip rework.
 
 - **No default for 成人指定.** A forgotten designation must fail, not read as
-  all ages, because the owner filters covers by it.
+  all ages, because the owner filters covers by it. The loader's own default for
+  an empty Airtable rating is explicit and marked (D13).
 
 ### D3. The access point: stored, built by one SQL function, drift reported
 
@@ -120,11 +138,11 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
   著作 access point that the loaders already build (`<creator>. <title>`), with
   the event as a qualifier (NCR2018 names the first creator; proposal, "The key
   and 合同誌").
-- **Collisions:** the base, then a space and `(2)`, `(3)`, … as
-  for 著作 and 個人
-  (`access_points.assign`). The loader never produces a collision from Airtable
-  (D15 makes the same key a second copy), so a qualifier appears only when the
-  owner adds a second, different book under the same key.
+- **Collisions:** the base, then a space and `(2)`, `(3)`, … as for 著作 and
+  個人 (`access_points.assign`). Two Airtable records with the same base are
+  different books (owner, Gate 2), so the loader gives the later ones a
+  qualifier, kept stable across re-runs (D15). The owner does the same by hand
+  for a book added in the app.
 - **Options for keeping it right:**
   - (a) the writer stores it, a SQL function builds the base, and a view lists
     drift;
@@ -173,17 +191,20 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
 
 - **Rows:** the migration seeds two サークル rows and marks them in
   `stand_in_circle` (`サークル_id` PK, `kind` text UNIQUE, CHECK
-  `kind IN ('unknown', 'unlisted')`).
+  `kind IN ('unknown', 'unlisted')`, `english_name` text NOT NULL UNIQUE, not
+  blank).
 
-  | kind       | 優先名称 and 典拠形アクセス・ポイント | 優先名称の読み     | Meaning                            |
-  | ---------- | ------------------------------------- | ------------------ | ---------------------------------- |
-  | `unknown`  | `[サークル不明]`                      | `サークルフメイ`   | the owner has no copy yet to check |
-  | `unlisted` | `[サークル名なし]`                    | `サークルメイナシ` | the work prints no circle          |
+  | kind       | 優先名称 and 典拠形アクセス・ポイント | 優先名称の読み     | english_name | Meaning                            |
+  | ---------- | ------------------------------------- | ------------------ | ------------ | ---------------------------------- |
+  | `unknown`  | `[サークル不明]`                      | `サークルフメイ`   | `[unknown]`  | the owner has no copy yet to check |
+  | `unlisted` | `[サークル名なし]`                    | `サークルメイナシ` | `[unlisted]` | the work prints no circle          |
 
   The brackets mark supplied information, as NCR2018 records 「[出版者不明]」
-  for a publisher the resource doesn't name. The names are data, not
-  identifiers, so ADR-008 doesn't govern them; owner question 2 asks whether the
-  owner prefers other wording.
+  for a publisher the resource doesn't name. The Japanese names are the stored
+  names and appear in keys; `english_name` is display text only, which the PWA
+  may show instead (owner, Gate 2). It lives on the side table, because only the
+  stand-ins have one. The names are data, not identifiers, so ADR-008 doesn't
+  govern them.
 
 - **Options:**
   - (a) seeded rows plus a side table;
@@ -277,9 +298,10 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
 - **`同人誌_一覧`** (view, security_invoker): one row per 同人誌, with `title`,
   `典拠形アクセス・ポイント`, `サークル_id` and `サークル` (arrays of ids and
   優先名称, in link order), `即売会_回次_id`, `即売会` (its 優先名称), `回次`,
-  `成人指定`, `informal_name`, `publication_date`, `purchase_url`, `著作_id`
-  (array), `所蔵` (true when any copy's status `is_owned`), `個別資料_id` and
-  `item_statuses` (arrays, as `isbn_lookup` returns them).
+  `成人指定`, `informal_name`, `成人指定_未確認` (true while the designation is
+  unchecked, D13), `publication_date`, `purchase_url`, `著作_id` (array), `所蔵`
+  (true when any copy's status `is_owned`), `個別資料_id` and `item_statuses`
+  (arrays, as `isbn_lookup` returns them).
 - **`circle_or_title_lookup(query text) RETURNS SETOF 同人誌_一覧`** (SQL,
   STABLE, SECURITY INVOKER). It returns the 同人誌 whose title, or a linked
   non-stand-in circle's 優先名称, 優先名称の読み or 優先名称_ローマ字読み形,
@@ -287,7 +309,7 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
   title order. A blank query returns no rows. So `Ｃ１０７` finds `C107`, and
   `PANDA` finds `Panda-tei`. Typing 不明 doesn't return every unknown-circle
   book.
-- **`self_published_purchase_list`** (view, security_invoker): one row per
+- **`doujinshi_purchase_list`** (view, security_invoker): one row per
   同人誌 copy whose status is on the want list, the same set `purchase_list`
   uses (`pending`, `research`, `queued`, `want`, `in cart`, `proxy request`,
   `ordered`), with the copy's id, status and notes and the 同人誌's columns from
@@ -301,25 +323,26 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
   in one request, and `ilike` doesn't fold full-width forms, which shop tags and
   the owner's typing mix. (c) is more than about 300 rows need.
 - **Naming:** `doujinshi` is romanized Japanese, which ADR-008 §5 forbids in an
-  English name, and no glossary term means "want list" (購入 is a purchase
-  record). Hence `self_published_purchase_list`, from the glossary's gloss of
-  同人誌 ("self-published") and the existing `purchase_list`. The owner may
-  prefer another name; see "Names awaiting the owner".
+  English name. The owner ruled (Gate 2) that 同人誌 and 同人 are effectively
+  loanwords in fandom, so `doujinshi` and `doujin` may appear in English names.
+  ADR-010 records the exception. No glossary term means "want list" (購入 is a
+  purchase record), so the name follows the existing `purchase_list`.
 
 ### D10. API exposure
 
 - The new tables and views get `authenticated`'s default grants (SELECT, INSERT,
-  UPDATE, DELETE). The exceptions are `成人指定` and `stand_in_circle`, which
-  get SELECT only. `require_second_factor` already refuses `aal1` for every
-  object.
+  UPDATE, DELETE), `同人誌_成人指定_未確認` included, so the app can clear a
+  mark without changing the value. The exceptions are `成人指定` and
+  `stand_in_circle`, which get SELECT only. `require_second_factor` already
+  refuses `aal1` for every object.
 - The default privileges give new functions EXECUTE for `authenticated`,
   `discovery_worker` and `service_role`. The migration revokes:
   - `circle_or_title_lookup` and `同人誌_典拠形アクセス・ポイント`: from
     `PUBLIC`, `anon`, `discovery_worker` and `service_role` (granted to
     `authenticated`), following `dismiss_discovered`;
-  - `check_circle_links` and `check_stand_in_circle`: from `authenticated`,
-    `discovery_worker` and `service_role`, like every trigger function
-    (migration 20261206001400).
+  - `check_circle_links`, `check_stand_in_circle` and `clear_unchecked_rating`:
+    from `authenticated`, `discovery_worker` and `service_role`, like every
+    trigger function (migration 20261206001400).
 - `discovery_worker` gets nothing. Doujinshi have no discovery.
 - `anon` gets nothing. The harness check proves it.
 - The loader runs as `postgres`, as now.
@@ -338,15 +361,17 @@ SERIALIZABLE transaction, retried on 40001 like every step. Phases:
    outside the ledger: the loader never updates or deletes one.
 3. **同人誌:** per record, compute the base access point with
    `同人誌_典拠形アクセス・ポイント` (one query per record; a few hundred),
-   group records with the same base (D15), and apply through the ledger: target
-   `同人誌`, natural key {`典拠形アクセス・ポイント`}, managed columns `title`,
-   access point, `成人指定`, `publication_date`, `purchase_url`, `notes`.
+   assign qualifiers to records that share a base (D15), and apply through the
+   ledger: target `同人誌`, natural key {`典拠形アクセス・ポイント`}, managed
+   columns `title`, access point, `publication_date`, `purchase_url`, `notes`,
+   and `成人指定` as a sticky column (D13). For each 同人誌 the step inserts
+   from a record with an empty rating, it also inserts a
+   `同人誌_成人指定_未確認` row (D13).
 4. **Links:** `同人誌_サークル` (part = the サークル record id; values include
    `display_order` from the Airtable link order) and `同人誌_即売会_回次` (part
    `""`). Then withdraw links the record no longer gives (D16).
-5. **Copies:** one `個別資料` per record: status `shelved`, read status
-   `unread`, copy numbers in record-id order within a 同人誌, assigned as
-   `volumes.py` does for twins.
+5. **Copies:** one `個別資料` per record, copy number 1: status `shelved`, read
+   status `unread`. Every record is its own 同人誌 (D15).
 6. `ledger.report_gone` for 同人誌.
 
 Not loaded: 作家 (cut line B), Cover (cut line B), and Series unless cut line A
@@ -387,15 +412,37 @@ A pure function: Event text in, (即売会 優先名称, 回次) or a problem ou
   `ENGLISH_EDITIONS`, and the 即売会 named must exist. A missing 即売会 row
   fails the step with a clear message (a configuration error, not a data one).
 
-### D13. Content rating → 成人指定
+### D13. Content rating → 成人指定, and the unchecked mark
 
 - `All ages` → 指定なし, `R-15` → 指定なし（R-15）, `R-18` → 成人向け（性）.
   Nothing maps to 成人向け（暴力）.
-- **Empty:** loads as 指定なし, JPRO's default, with a `rating-defaulted` report
-  item that doesn't fail the run. Owner question 1 asks whether empty should
-  instead skip, or load as something stricter.
+- **Empty:** loads as 成人向け（性）, so the cover stays hidden until someone
+  checks it (owner, Gate 2), with a `rating-defaulted` report item that doesn't
+  fail the run. The owner expects most of these to be innocuous, and #212 (a
+  sub-issue of #66) asks the app for a bulk update. That update needs to tell a
+  defaulted designation from a checked one, hence the mark.
 - **Any other value** (a new Airtable choice): the record is `skipped`, with the
   value named.
+- **The mark:** `同人誌_成人指定_未確認` (`同人誌_id` PK, audit). A row asserts
+  "this designation was defaulted at load and nobody has checked it" (ADR-006
+  §3's review-table pattern: "not yet known" is its own fact). The loader
+  inserts it only together with a 同人誌 it inserts from an empty rating, and
+  never touches it again, so it stays outside the ledger.
+  `clear_unchecked_rating()`, AFTER UPDATE OF `成人指定` ON `同人誌`, deletes
+  the row. An UPDATE that names the column clears the mark even when the value
+  stays 成人向け（性）, which is how the app confirms an adult book. Deleting
+  the row clears it too.
+- **成人指定 is sticky in the ledger.** The loader writes it once, at insert.
+  Otherwise each designation set in the app, hundreds of them after a bulk
+  update, would make its 同人誌 `kept-edited` and freeze every later Airtable
+  fix to its title or notes. When the Airtable rating later maps to a different
+  value than the stored one, the report lists it (`rating-differs`, not failing)
+  and nothing changes: the app is where ratings are set from now on.
+- **Options for the mark:** (a) a side table; (b) a boolean column on 同人誌;
+  (c) a fifth vocabulary row such as 未確認.
+- **Pick: (a).** (b) puts a nullable-in-spirit flag on every row, where ADR-006
+  §3 asks for a review table. (c) would lose the cover-hiding value: the filter
+  works on the designation, and an unchecked book must stay R-18 for it.
 
 ### D14. A record with no circle, or whose circles didn't load
 
@@ -408,20 +455,31 @@ A pure function: Event text in, (即売会 優先名称, 回次) or a problem ou
   the circle loads on a later run, D16 replaces the stand-in, and D3 rebuilds
   the key.
 
-### D15. The same key twice is one 同人誌 with two copies
+### D15. The same base twice: different books, with stable qualifiers
 
 Two records with the same title, first circle and event give the same base
-access point. They load as one 同人誌 with two `個別資料`, numbered 1 and 2 in
-record-id order, as twin 紙単行本 records do. The report lists the pairing
-(`copy-pairing`, not failing), and says so when the circle is a stand-in, since
-two unknown-circle books may be different books. Both records are sources of the
-同人誌 in the ledger, so twins that disagree on another column are reported as
-`twin-disagrees`, as today.
+access point. They are different books (owner, Gate 2), so each loads as its
+own 同人誌, with its own copy. Their keys stay unique this way:
 
-- **Options:** (a) copies of one 同人誌; (b) separate 同人誌 with `(2)`
-  qualifiers; (c) `merged`, failing.
-- **Pick: (a),** because a second record for the same book is most likely a
-  second copy. Owner question 3 asks whether that holds for the owner's data.
+- Records are taken in Airtable record-id order. A record whose 同人誌 already
+  exists (found through the ledger) keeps its stored access point while that
+  value is still its base or its base with a qualifier. A re-run therefore never
+  renumbers a book, even when a new record sorts before it.
+- Any other record gets its base if no 同人誌 in the database, and no record
+  earlier in the run, holds it; otherwise the lowest free `(2)`, `(3)`, …. This
+  is `access_points.assign`, with the kept values reserved, as the サークル
+  step does.
+- Each record given a qualifier is listed in the report when the qualifier is
+  assigned (`access-point-qualified`, not failing), saying when the circle is a
+  stand-in.
+- When a record's base changes (an Airtable fix, a circle added), it is assigned
+  afresh, and the access point is updated through the ledger as any managed
+  column is.
+
+- **Options:** (a) stable qualifiers; (b) copies of one 同人誌 (the first
+  design); (c) `merged`, failing until the owner retitles one.
+- **Pick: (a).** (b) is wrong for the owner's data. (c) would leave owned books
+  out of the lookup until Airtable is edited.
 
 ### D16. Links follow the record
 
@@ -507,29 +565,40 @@ fanwork links".
 
 ### D20. ADR-010 (Proposed)
 
-`docs/adrs/adr-010-doujinshi-authorities-and-stand-ins.md` records two decisions
-that outlive this change:
+`docs/adrs/adr-010-doujinshi-authorities-and-stand-ins.md` records three
+decisions that outlive this change:
 
 1. the authority order for doujinshi and event terms (NCR2018 第8章 → JPRO
    → コミックマーケット準備会's documents), as ADR-008 §1–§3 applied to a field
    with no standard of its own;
 2. stand-in rows for a link the key needs but the source lacks, as an exception
-   to ADR-006 §3's review-table pattern.
+   to ADR-006 §3's review-table pattern;
+3. 同人誌 and 同人 as loanwords: `doujinshi` and `doujin` may appear in English
+   identifiers, an exception to ADR-008 §5's ban on romanized Japanese (owner,
+   Gate 2).
 
 It becomes Accepted at archive.
 
 ## Sizing
 
-| Part                                                                     | Estimate      |
-| ------------------------------------------------------------------------ | ------------- |
-| Core migration, pgTAP tests (incl. harness change), `manga.sql`          | 1.25 days     |
-| 同人誌 loader step: parser, mapping, stand-ins, twins, withdrawal, tests | 1 day         |
-| `load:remove-moved`, with tests against the throwaway database           | 0.4 day       |
-| Read surface (in the migration above), smoke check, deploy notes         | 0.35 day      |
-| **Core total**                                                           | **3 days**    |
-| Cut line A1, A2                                                          | 0.3, 0.25 day |
+| Part                                                                          | Estimate      |
+| ----------------------------------------------------------------------------- | ------------- |
+| Core migration, pgTAP tests (incl. harness change), `manga.sql`               | 1.4 days      |
+| 同人誌 loader step: parser, mapping, stand-ins, qualifiers, withdrawal, tests | 1.1 days      |
+| `load:remove-moved`, with tests against the throwaway database                | 0.4 day       |
+| Read surface (in the migration above), smoke check, deploy notes              | 0.35 day      |
+| **Core total**                                                                | **3.25 days** |
+| Cut line A1, A2                                                               | 0.3, 0.25 day |
 
-**What could push it past 3 days:**
+**The Gate 2 answers add about a quarter of a day.** The unchecked mark, its
+trigger and their tests add about 1.5 hours to the migration; the sticky
+designation and `rating-differs` about half an hour to the loader; stable
+qualifiers cost about an hour more than the twin pairing they replace. The
+English display name is minutes. The core is now about 3.25 days, which still
+fits by 2026-12-17 only if nothing else slips; dropping `即売会_回次_開催` and
+`access_point_drift` (below) wins back about a quarter of a day.
+
+**What could push it further:**
 
 - D16's withdrawal is the one new ledger behaviour. If it runs long, narrow it
   to the stand-in link only (the case that would block a load) and file the rest
@@ -544,14 +613,16 @@ It becomes Accepted at archive.
 - [The stored access point drifts when a circle is renamed] → the drift view
   lists it, and the PWA rebuilds with the same function. The access point is
   managed, so a re-run rebuilds unedited rows.
-- [Unknown-circle twins may be different books (D15)] → the report says the
-  circle is a stand-in, and the owner can split them by hand with a `(2)` access
-  point.
+- [Two records that really are one book get separate 同人誌 (D15)] → each
+  qualified record is reported, and the owner can delete the extra 同人誌 and
+  move its copy.
 - [The Event aliases miss a form the owner used] → the run fails with
   `event-unparsed`, and the book still loads. D11's tally finds the forms before
   the parser is fixed.
-- [Empty Content rating loads as 指定なし and so shows an adult cover] → it is
-  reported (D13), and owner question 1.
+- [Many innocuous books load as R-18 and are hidden] → intended (owner, Gate 2);
+  each is marked unchecked and reported, and #212 adds the bulk update.
+- [An Airtable rating fixed after the first load doesn't reach Postgres] →
+  `rating-differs` lists it (D13); the app is where ratings are set.
 - [The removal deletes too much] → it is a dry run by default, requires exactly
   four records gone from Airtable, runs in one transaction, and RESTRICT FKs
   refuse anything unexpected.
@@ -572,40 +643,24 @@ backup, which is why step 2 comes first.
 
 ## Names awaiting the owner
 
-Glossary rows the core's identifiers use that are still `unverified`. The owner
-verifies them before the migration merges (round 2):
+The Japanese terms stay `unverified` until the owner settles how glossary rows
+are verified (Gate 2):
 
 - **Proposal's new rows:** 即売会, 回次, 開催地, 開催年, 成人指定. Cut line A
   also uses 参加日 and 配置場所.
-- **A new row this design needs:** 開催, for `即売会_回次_開催` (精選版
+- **New rows this design needs:** 開催, for `即売会_回次_開催` (精選版
   日本国語大辞典, usage). Without it, the schedule's columns would move onto
-  `即売会_回次` as nullable columns.
+  `即売会_回次` as nullable columns. `同人誌_成人指定_未確認` reuses the
+  existing row 未確認.
 - **Existing rows used in new names:** 同人誌, サークル,
   典拠形アクセス・ポイント, 優先名称, 優先名称の読み, 個別資料, 著作, 一覧,
-  所蔵.
-- **English names to confirm:** `self_published_purchase_list`,
+  所蔵, 未確認.
+- **English names:** approved at Gate 2 (`doujinshi_purchase_list`,
   `stand_in_circle`, `circle_or_title_lookup`, `access_point_drift`,
-  `informal_name`, `jpro_code`, `first_day`, `last_day`.
+  `informal_name`, `jpro_code`, `first_day`, `last_day`). Added since, by the
+  same pattern: `english_name` and `clear_unchecked_rating`.
 
 ## Owner questions
 
-Only those whose answer changes what gets built, most important first:
-
-1. **An Airtable 同人誌 with an empty Content rating:** the design loads it as
-   指定なし (JPRO's default: "no adult designation") and lists it in the report
-   without failing the run. That means an unrated adult book shows its cover in
-   an all-ages view until it is fixed. The alternatives are to skip the record
-   (the run fails until Airtable is filled in) or to load it as 成人向け（性）
-   (R-18), so unrated covers are hidden. Which do you want?
-2. **Stand-in circle names:** the design seeds `[サークル不明]` (unknown: no
-   copy yet to check) and `[サークル名なし]` (unlisted: the book prints no
-   circle). They appear in access points, such as
-   `[サークル不明]. 夏の本 (コミックマーケット 107)`, and in the PWA. The
-   proposal sketched `[unknown]` and `[unlisted]`. Keep the Japanese names, use
-   the English ones, or use other wording?
-3. **Two Airtable 同人誌 records with the same title, circle and event:** the
-   design loads them as one 同人誌 with two copies, as two 紙単行本 records with
-   the same ISBN load today, and reports the pairing. If your data holds
-   different books that share all three (most likely two unknown-circle books
-   with the same title at one event), they would need `(2)` access points
-   instead, by hand or by a loader rule. Keep the two-copies rule?
+None open. The three Gate 2 questions were answered on 2026-12-13 (see the top
+of this document).

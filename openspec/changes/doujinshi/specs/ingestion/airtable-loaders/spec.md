@@ -50,25 +50,43 @@ still load.
 
 The 同人誌 loader SHALL load Content rating `All ages` as 指定なし, `R-15` as
 指定なし（R-15） and `R-18` as 成人向け（性）. An empty Content rating SHALL
-load as 指定なし, and the report SHALL list the record without failing the run.
-A record with any other value SHALL be skipped, with the value in the report.
+load as 成人向け（性）, the 同人誌 SHALL be marked as having an unchecked
+designation, and the report SHALL list the record without failing the run. A
+record with any other value SHALL be skipped, with the value in the report. The
+loader SHALL write a 同人誌's 成人指定 and its unchecked mark only when it
+creates the 同人誌. On a later run, an Airtable rating that maps to a value
+other than the stored one SHALL be listed in the report and SHALL NOT change the
+同人誌, and a mark the owner cleared SHALL NOT be restored.
 
 #### Scenario: R-18 loads as 成人向け（性）
 
 - **WHEN** a 同人誌 record's Content rating is `R-18`
 - **THEN** its 同人誌's 成人指定 is 成人向け（性）, whose informal name is
-  `R-18`
+  `R-18`, and it is not marked unchecked
 
 #### Scenario: R-15 loads as the local value
 
 - **WHEN** a 同人誌 record's Content rating is `R-15`
 - **THEN** its 同人誌's 成人指定 is 指定なし（R-15）
 
-#### Scenario: An empty rating defaults and is reported
+#### Scenario: An empty rating hides the cover and is marked
 
 - **WHEN** a 同人誌 record has no Content rating
-- **THEN** its 同人誌's 成人指定 is 指定なし, the report lists the record, and
-  the run's exit status is unaffected
+- **THEN** its 同人誌's 成人指定 is 成人向け（性）, it is marked unchecked, the
+  report lists the record, and the run's exit status is unaffected
+
+#### Scenario: A rating added in Airtable later is reported, not applied
+
+- **WHEN** a 同人誌 loaded with no Content rating gets `All ages` in Airtable,
+  and the loader runs again
+- **THEN** its 成人指定 is still 成人向け（性）, it is still marked unchecked,
+  and the report lists the difference
+
+#### Scenario: A cleared mark stays cleared
+
+- **WHEN** the owner sets the 成人指定 of a 同人誌 loaded with no Content
+  rating, and the loader runs again with the record unchanged
+- **THEN** the 同人誌 keeps the owner's 成人指定 and is not marked unchecked
 
 #### Scenario: An unknown rating is skipped
 
@@ -97,19 +115,32 @@ each link reported as unresolved.
 - **THEN** its 同人誌 links only the unknown stand-in, and the report lists the
   link as unresolved
 
-### Requirement: Two records for the same doujinshi are two copies
+### Requirement: Different doujinshi with the same base get qualified keys
 
-Two 同人誌 records with the same title, first circle and event SHALL load as one
-同人誌 with two 個別資料, numbered 1 and 2 in Airtable record-id order, and the
-report SHALL list the pairing, saying when the circle is a stand-in. The pairing
-SHALL NOT fail the run.
+Two or more 同人誌 records with the same title, first circle and event SHALL
+load as separate 同人誌, each with its own 個別資料. Taken in Airtable record-id
+order, the first SHALL get the base access point and each later one the lowest
+free numeric qualifier (a space and `(2)`, `(3)`, …), skipping any access point
+already in the database. A 同人誌 the loader created earlier SHALL keep its
+access point on re-runs while its base is unchanged, even when a new record
+sorts before it. Each record given a qualifier SHALL be listed in the report,
+without failing the run.
 
-#### Scenario: Same title, circle and event is a second copy
+#### Scenario: Same title, circle and event are two books
 
 - **WHEN** two 同人誌 records are both titled 「夏の本」, link only
   「ぱんだ亭」 and have Event `C107`
-- **THEN** one 同人誌 exists with two 個別資料, numbered 1 and 2, and the report
-  lists the pairing
+- **THEN** two 同人誌 exist, with access points
+  `ぱんだ亭. 夏の本 (コミックマーケット 107)` (the lower record id) and
+  `ぱんだ亭. 夏の本 (コミックマーケット 107) (2)`, each with one 個別資料, and
+  the report lists the second
+
+#### Scenario: Qualifiers survive a re-run
+
+- **WHEN** the loader runs again after a third record with the same base and a
+  lower record id than both is added
+- **THEN** the first two 同人誌 keep their access points, and the new one gets
+  `(3)`
 
 ### Requirement: A doujinshi's links follow its record
 

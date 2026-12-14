@@ -18,7 +18,7 @@ both rather than restating them.
 | [007](adr-007-transaction-isolation.md)               | Serializable transactions by default                           | Accepted               |
 | [008](adr-008-naming-authority-and-language.md)       | Naming authority and one language per name                     | Accepted               |
 | [009](adr-009-creator-authority-records.md)           | Creator authority records                                      | Accepted               |
-| [010](adr-010-doujinshi-authorities-and-stand-ins.md) | Doujinshi term authorities and stand-in records                | Proposed               |
+| [010](adr-010-doujinshi-authorities-and-stand-ins.md) | Doujinshi term authorities, stand-in records and loanwords     | Proposed               |
 
 ## Conventions
 

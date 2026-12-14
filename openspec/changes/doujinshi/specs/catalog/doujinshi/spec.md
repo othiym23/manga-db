@@ -93,14 +93,17 @@ circle), each with a fixed, bracketed 優先名称 and 典拠形アクセス・�
 同人誌 linked to a stand-in SHALL link no other circle, checked when the
 transaction commits. A stand-in SHALL have no members, and its 優先名称, reading
 and access point SHALL NOT change. Neither stand-in, nor its marking, SHALL be
-deletable. Replacing a 同人誌's stand-in link with a real circle and updating
-its access point in one transaction SHALL succeed.
+deletable. Each stand-in SHALL carry an English display name, `[unknown]` and
+`[unlisted]`, apart from its stored Japanese name, which the access point uses.
+Replacing a 同人誌's stand-in link with a real circle and updating its access
+point in one transaction SHALL succeed.
 
 #### Scenario: Both stand-ins exist after the migrations
 
 - **WHEN** the migrations have been applied to an empty database
-- **THEN** exactly two サークル are marked as stand-ins, one `unknown` and one
-  `unlisted`
+- **THEN** exactly two サークル are marked as stand-ins: `unknown`, named
+  `[サークル不明]` with English display name `[unknown]`, and `unlisted`, named
+  `[サークル名なし]` with English display name `[unlisted]`
 
 #### Scenario: A stand-in with another circle fails at commit
 
@@ -185,8 +188,12 @@ hold these four entries after the migrations:
 | 成人向け（性）   | 03        | R-18          |
 | 成人向け（暴力） | 04        | R-18G         |
 
-A 成人指定 SHALL NOT default: an insert that omits it SHALL fail. Background is
-in `docs/domain/doujinshi.md`, "Adult designation".
+A 成人指定 SHALL NOT default: an insert that omits it SHALL fail. A 同人誌's
+designation MAY be marked as unchecked (defaulted, not yet checked by the
+owner). An update that sets the 同人誌's 成人指定, to a new value or the same
+one, SHALL clear the mark, and deleting the mark SHALL clear it too. Background
+is in `docs/domain/doujinshi.md`, "Adult designation"; the bulk update that
+relies on the mark is #212.
 
 #### Scenario: The four designations are seeded
 
@@ -210,6 +217,24 @@ in `docs/domain/doujinshi.md`, "Adult designation".
 - **WHEN** a 同人誌 is inserted without a 成人指定
 - **THEN** the insert fails with a not-null violation
 
+#### Scenario: Setting the designation clears the unchecked mark
+
+- **WHEN** a 同人誌 marked unchecked with 成人指定 成人向け（性） is updated to
+  指定なし
+- **THEN** it is no longer marked unchecked
+
+#### Scenario: Confirming the same designation clears the mark
+
+- **WHEN** a 同人誌 marked unchecked with 成人指定 成人向け（性） is updated
+  with
+  成人指定 set to 成人向け（性） again
+- **THEN** it is no longer marked unchecked, and its 成人指定 is unchanged
+
+#### Scenario: Other updates keep the mark
+
+- **WHEN** a 同人誌 marked unchecked has its notes updated
+- **THEN** it is still marked unchecked
+
 ### Requirement: A 同人誌 may be a fanwork of several works
 
 A 同人誌 SHALL be linkable to any number of 著作 it is a fanwork of, each at
@@ -231,10 +256,10 @@ A lookup SHALL take a query and return each 同人誌 whose title, or a linked
 circle's 優先名称, reading or romanized name, contains the query. Both sides
 SHALL be compared after NFKC normalization and case folding. Stand-in circles'
 names SHALL NOT match. Each result SHALL give the title, the access point, the
-circles in link order, the event, the 成人指定 and its informal name, whether
-the 同人誌 is owned (any copy in an owned status), and its copies' ids and
-statuses. A blank query SHALL return no rows. A list of every 同人誌 with the
-same columns SHALL be readable too.
+circles in link order, the event, the 成人指定, its informal name and whether it
+is unchecked, whether the 同人誌 is owned (any copy in an owned status), and its
+copies' ids and statuses. A blank query SHALL return no rows. A list of
+every 同人誌 with the same columns SHALL be readable too.
 
 #### Scenario: A half-width query finds a full-width title
 

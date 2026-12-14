@@ -1,7 +1,7 @@
-# ADR-010: Doujinshi term authorities and stand-in records
+# ADR-010: Doujinshi term authorities, stand-in records and loanwords
 
 **Status:** Proposed **Date:** 2026-12-13 **Change:** `doujinshi` **Applies:**
-ADR-008 §1–§3 **Amends:** ADR-006 §3
+ADR-008 §1–§3 **Amends:** ADR-006 §3, ADR-008 §5
 
 ## Context
 
@@ -16,6 +16,10 @@ a copy to check. The 同人誌 natural key needs a circle (owner, Gate 1 Q2: tit
 サークル and event). ADR-006 §3 says a missing relationship is a missing row,
 with "not yet known" kept in a review table, never a NULL. That leaves no circle
 for the key to name.
+
+ADR-008 §5 bans romanized Japanese from English identifiers (`doujinshi` is not
+English). But the English for the doujinshi want list has no good native word,
+and English-speaking fandom uses "doujinshi" and "doujin" as ordinary words.
 
 ## Decision
 
@@ -39,8 +43,18 @@ for the key to name.
    - is linked alone: a row linked to a stand-in links nothing else of that
      kind.
 
+   - stores its name in the schema's language (Japanese) and uses it in keys,
+     and may carry an English display name on its side-table row for the app to
+     choose (owner, Gate 2: `[unknown]`, `[unlisted]`).
+
    Replacing a stand-in with the real target is an ordinary edit, and rebuilds
    the key.
+
+3. **同人誌 and 同人 are loanwords.** `doujinshi` and `doujin` may appear in
+   English identifiers, as in `doujinshi_purchase_list` (owner, Gate 2,
+   2026-12-13): they are effectively loanwords in fandom. This is an exception
+   to ADR-008 §5 for these two words only. Other romanized Japanese stays
+   banned, and a Japanese identifier still writes 同人誌.
 
 ## Alternatives considered
 
@@ -53,12 +67,18 @@ for the key to name.
   one.
 - **A boolean column on サークル.** Rejected: a column on every circle for two
   rows, where ADR-006 prefers a side table.
+- **For the want list's name: an English paraphrase**
+  (`self_published_purchase_list`). Rejected by the owner as stilted, when
+  fandom's own word is in English use.
 
 ## Consequences
 
-- Two books with the same title and event under the same stand-in share a key.
-  The doujinshi loader treats them as two copies of one book and reports it.
+- Two different books with the same title, circle (or stand-in) and event share
+  a base key; the second gets a numeric qualifier, as for 著作 and 個人, and the
+  doujinshi loader keeps it stable and reports it.
 - Other places where a source omits a required link (a magazine issue with no
   printed number, say) can use the same pattern, rather than a NULL.
+- The naming check, if it ever learns to spot romanization, must allow
+  `doujinshi` and `doujin`.
 - Glossary rows for the doujinshi terms cite the sources above, and stay
   `unverified` until the owner checks them.
