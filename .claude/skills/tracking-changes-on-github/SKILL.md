@@ -32,9 +32,11 @@ Run it:
 - before answering "what's next?" or reporting where the project stands;
 - before and after moving a Stage.
 
-Run it from a checkout at current `main` (`jj git fetch` first). A change that
-exists only in its workspace is reported as missing from this checkout: expected
-before its first PR merges, a problem after.
+Run it from a checkout at current `main`: `jj git fetch`, then check that `@-`
+is `main` (`jj log -r @-`), or start from it with `jj new main`. A fetch doesn't
+move the working copy, so a fetched checkout can still sit on an old main. A
+change that exists only in its workspace is reported as missing from this
+checkout: expected before its first PR merges, a problem after.
 
 ## Fixing what it reports
 
@@ -42,6 +44,7 @@ before its first PR merges, a problem after.
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | issue is CLOSED but the change is not archived                   | A squash message closed it. `gh issue reopen N --comment …` naming the PR, then set Stage and Status again. |
 | Stage is archived but the change is not in the archive           | Set Stage to the real step (`deploying` once merged and deployed, awaiting archive).                        |
+| Status is Done but the change is not archived                    | Set Status back to In Progress; check the Stage too.                                                        |
 | change is archived but the issue is OPEN / Stage is not archived | Close the issue citing the archive commit; set Stage `archived`.                                            |
 | active change with no change issue on the board                  | Find or file the change issue, add it to the board, set Change, Stage and Phase.                            |
 | the issue body has no "## Before this closes" checklist          | Write it from `tasks.md`, the gate comments and the sub-issues, as below.                                   |
