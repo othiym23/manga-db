@@ -6,6 +6,26 @@ SELECT plan(23);
 -- The reshaped 同人誌, its 成人指定 and its fanwork links (migration
 -- 20261214000100; change doujinshi, design D2, D7, D8; spec catalog/doujinshi).
 
+-- A 同人誌 with one circle link at position 1 (成人指定 指定なし), as in 211.
+CREATE FUNCTION pg_temp.doujinshi(title text, ap text, circle integer)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_id integer;
+BEGIN
+    INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定)
+    VALUES (title, ap, '指定なし')
+    RETURNING id INTO v_id;
+    INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order)
+    VALUES (v_id, circle, 1);
+    RETURN v_id;
+END;
+$$;
+
+INSERT INTO サークル (id, 優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+VALUES (92001, 'ぱんだ亭', 'パンダテイ', 'ぱんだ亭');
+
 -- D2: the columns after the reshape.
 SELECT has_column('同人誌', 'id', '同人誌 keeps its surrogate id');
 SELECT has_column('同人誌', 'title', '同人誌 has title');
@@ -30,8 +50,7 @@ SELECT throws_ok(
 );
 
 -- Scenario: A duplicate access point is refused.
-INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定)
-VALUES ('夏の本', 'ぱんだ亭. 夏の本', '指定なし');
+SELECT pg_temp.doujinshi('夏の本', 'ぱんだ亭. 夏の本', 92001);
 SELECT throws_ok(
     $$INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定)
       VALUES ('夏の本', 'ぱんだ亭. 夏の本', '指定なし')$$,
@@ -70,8 +89,8 @@ SELECT results_eq(
 );
 
 -- Scenario: All ages and R-15 share a code but stay distinct.
-INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定)
-VALUES ('秋の本', 'ぱんだ亭. 秋の本', '指定なし（R-15）');
+SELECT pg_temp.doujinshi('秋の本', 'ぱんだ亭. 秋の本', 92001);
+UPDATE 同人誌 SET 成人指定 = '指定なし（R-15）' WHERE title = '秋の本';
 SELECT is(
     (
         SELECT array_agg(DISTINCT r.jpro_code)

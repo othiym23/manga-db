@@ -9,7 +9,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 - [x] 1.1 Reshape 同人誌 with the 成人指定 lookup and fanwork links, and drop
       the harness exemption (plan Task 1); verify: `mise run db:test` passes
       `210_doujinshi.test.sql` and `000_harness.test.sql`
-- [ ] 1.2 Add circle links, stand-in circles and their triggers (plan Task 2);
+- [x] 1.2 Add circle links, stand-in circles and their triggers (plan Task 2);
       verify: `mise run db:test` passes `211_doujinshi_circles.test.sql`
 - [ ] 1.3 Add 即売会, holdings and the 同人誌 event link (plan Task 3); verify:
       `mise run db:test` passes `212_doujinshi_events.test.sql`

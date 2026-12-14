@@ -117,3 +117,183 @@ fanwork of several works; ADR-006 §3)';
 
 CREATE TRIGGER set_同人誌_著作_modified_at BEFORE UPDATE ON 同人誌_著作
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+--
+-- Circle links (design D4).
+--
+
+CREATE TABLE 同人誌_サークル (
+    同人誌_id integer NOT NULL REFERENCES 同人誌 (id) ON DELETE RESTRICT,
+    サークル_id integer NOT NULL REFERENCES サークル (id) ON DELETE RESTRICT,
+    display_order integer NOT NULL CONSTRAINT 同人誌_サークル_display_order_check CHECK (display_order > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (同人誌_id, サークル_id),
+    CONSTRAINT 同人誌_サークル_同人誌_id_display_order_key UNIQUE (同人誌_id, display_order)
+    DEFERRABLE INITIALLY IMMEDIATE
+);
+
+CREATE INDEX 同人誌_サークル_サークル_id_idx ON 同人誌_サークル (サークル_id);
+
+COMMENT ON TABLE 同人誌_サークル IS
+'A circle of a 同人誌, each at most once, at a distinct position; a 合同誌 links
+several. The lowest display_order is the first circle, which the access point
+names. Every 同人誌 has at least one link, and a stand-in only alone, checked at
+commit by circle_link_check (catalog/doujinshi: Every 同人誌 links at least one
+サークル).
+FD: 同人誌_id, サークル_id -> display_order';
+
+COMMENT ON CONSTRAINT 同人誌_サークル_同人誌_id_display_order_key ON 同人誌_サークル IS
+'One circle per position. DEFERRABLE, so a transaction can rewrite the order
+(catalog/doujinshi)';
+
+CREATE TRIGGER set_同人誌_サークル_modified_at BEFORE UPDATE ON 同人誌_サークル
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+--
+-- Stand-in circles (design D5; ADR-010 §2).
+--
+
+CREATE TABLE stand_in_circle (
+    サークル_id integer PRIMARY KEY REFERENCES サークル (id) ON DELETE RESTRICT,
+    kind text NOT NULL UNIQUE CONSTRAINT stand_in_circle_kind_check CHECK (kind IN ('unknown', 'unlisted')),
+    english_name text NOT NULL UNIQUE CONSTRAINT stand_in_circle_english_name_check CHECK (btrim(english_name) <> ''),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE stand_in_circle IS
+'Marks the two seeded サークル that stand for a missing circle: unknown (no copy
+yet to check) and unlisted (the work prints no circle). A stand-in is linked
+alone, has no members and keeps its names; the RESTRICT key keeps its サークル
+row (catalog/doujinshi: Stand-in circles stand for a missing circle; ADR-010 §2).
+FD: サークル_id -> kind, english_name';
+
+COMMENT ON COLUMN stand_in_circle.english_name IS
+'English display text the app may show instead of the stored Japanese name; the
+access point uses the Japanese name (catalog/doujinshi)';
+
+CREATE TRIGGER set_stand_in_circle_modified_at BEFORE UPDATE ON stand_in_circle
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント) VALUES
+    ('[サークル不明]', 'サークルフメイ', '[サークル不明]'),
+    ('[サークル名なし]', 'サークルメイナシ', '[サークル名なし]');
+
+INSERT INTO stand_in_circle (サークル_id, kind, english_name)
+SELECT
+    s.id,
+    v.kind,
+    v.english_name
+FROM (
+    VALUES
+        ('[サークル不明]', 'unknown', '[unknown]'),
+        ('[サークル名なし]', 'unlisted', '[unlisted]')
+) AS v (access_point, kind, english_name)
+INNER JOIN サークル AS s ON v.access_point = s.典拠形アクセス・ポイント;
+
+--
+-- check_circle_links: at least one circle, and a stand-in only alone, at commit
+-- (design D4, D5).
+--
+
+CREATE FUNCTION check_circle_links()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_ids integer[];
+    v_id integer;
+    v_links integer;
+    v_stand_ins integer;
+BEGIN
+    IF TG_TABLE_NAME = '同人誌' THEN
+        v_ids := ARRAY[NEW.id];
+    ELSIF TG_OP = 'INSERT' THEN
+        v_ids := ARRAY[NEW.同人誌_id];
+    ELSIF TG_OP = 'DELETE' THEN
+        v_ids := ARRAY[OLD.同人誌_id];
+    ELSE
+        v_ids := ARRAY[NEW.同人誌_id, OLD.同人誌_id];
+    END IF;
+
+    FOREACH v_id IN ARRAY v_ids LOOP
+        CONTINUE WHEN NOT EXISTS (SELECT 1 FROM 同人誌 WHERE id = v_id);
+        SELECT
+            count(*),
+            count(*) FILTER (WHERE s.サークル_id IS NOT NULL)
+        INTO v_links, v_stand_ins
+        FROM 同人誌_サークル AS l
+        LEFT JOIN stand_in_circle AS s ON s.サークル_id = l.サークル_id
+        WHERE l.同人誌_id = v_id;
+        IF v_links = 0 THEN
+            RAISE EXCEPTION '同人誌 % has no サークル link', v_id
+                USING ERRCODE = '23514';
+        ELSIF v_stand_ins > 0 AND v_links > 1 THEN
+            RAISE EXCEPTION '同人誌 % links a stand-in サークル together with another', v_id
+                USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+COMMENT ON FUNCTION check_circle_links() IS
+'Constraint trigger, deferred to commit: each 同人誌 touched that still exists has
+at least one サークル link, and a stand-in link only alone (catalog/doujinshi:
+Every 同人誌 links at least one サークル; ADR-010 §2)';
+
+CREATE CONSTRAINT TRIGGER circle_link_check
+AFTER INSERT ON 同人誌
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION check_circle_links();
+
+CREATE CONSTRAINT TRIGGER circle_link_check
+AFTER INSERT OR UPDATE OR DELETE ON 同人誌_サークル
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION check_circle_links();
+
+--
+-- check_stand_in_circle: a stand-in has no members and keeps its names (design
+-- D5).
+--
+
+CREATE FUNCTION check_stand_in_circle()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_TABLE_NAME = '個人_サークル' THEN
+        IF EXISTS (SELECT 1 FROM stand_in_circle WHERE サークル_id = NEW.サークル_id) THEN
+            RAISE EXCEPTION 'サークル % is a stand-in and has no members', NEW.サークル_id
+                USING ERRCODE = '23514';
+        END IF;
+    ELSIF EXISTS (SELECT 1 FROM stand_in_circle WHERE サークル_id = OLD.id)
+        AND (
+            NEW.優先名称 IS DISTINCT FROM OLD.優先名称
+            OR NEW.優先名称の読み IS DISTINCT FROM OLD.優先名称の読み
+            OR NEW.典拠形アクセス・ポイント IS DISTINCT FROM OLD.典拠形アクセス・ポイント
+        ) THEN
+        RAISE EXCEPTION 'サークル % is a stand-in: its names cannot change', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION check_stand_in_circle() IS
+'Refuses a member for a stand-in サークル, and a change to a stand-in''s
+優先名称, reading or access point (catalog/doujinshi: Stand-in circles stand for
+a missing circle; ADR-010 §2)';
+
+CREATE TRIGGER stand_in_member_check
+BEFORE INSERT OR UPDATE ON 個人_サークル
+FOR EACH ROW EXECUTE FUNCTION check_stand_in_circle();
+
+CREATE TRIGGER stand_in_name_check
+BEFORE UPDATE ON サークル
+FOR EACH ROW EXECUTE FUNCTION check_stand_in_circle();
+
+-- Trigger functions are not for the API roles (migration 20261206001400).
+REVOKE EXECUTE ON FUNCTION check_circle_links(), check_stand_in_circle()
+FROM PUBLIC, anon, authenticated, discovery_worker, service_role;

@@ -453,6 +453,60 @@ COMMENT ON FUNCTION public.chapter_range(public."内容細目") IS '[first, last
 
 
 --
+-- Name: check_circle_links(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_circle_links() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    v_ids integer[];
+    v_id integer;
+    v_links integer;
+    v_stand_ins integer;
+BEGIN
+    IF TG_TABLE_NAME = '同人誌' THEN
+        v_ids := ARRAY[NEW.id];
+    ELSIF TG_OP = 'INSERT' THEN
+        v_ids := ARRAY[NEW.同人誌_id];
+    ELSIF TG_OP = 'DELETE' THEN
+        v_ids := ARRAY[OLD.同人誌_id];
+    ELSE
+        v_ids := ARRAY[NEW.同人誌_id, OLD.同人誌_id];
+    END IF;
+
+    FOREACH v_id IN ARRAY v_ids LOOP
+        CONTINUE WHEN NOT EXISTS (SELECT 1 FROM 同人誌 WHERE id = v_id);
+        SELECT
+            count(*),
+            count(*) FILTER (WHERE s.サークル_id IS NOT NULL)
+        INTO v_links, v_stand_ins
+        FROM 同人誌_サークル AS l
+        LEFT JOIN stand_in_circle AS s ON s.サークル_id = l.サークル_id
+        WHERE l.同人誌_id = v_id;
+        IF v_links = 0 THEN
+            RAISE EXCEPTION '同人誌 % has no サークル link', v_id
+                USING ERRCODE = '23514';
+        ELSIF v_stand_ins > 0 AND v_links > 1 THEN
+            RAISE EXCEPTION '同人誌 % links a stand-in サークル together with another', v_id
+                USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_circle_links(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_circle_links() IS 'Constraint trigger, deferred to commit: each 同人誌 touched that still exists has
+at least one サークル link, and a stand-in link only alone (catalog/doujinshi:
+Every 同人誌 links at least one サークル; ADR-010 §2)';
+
+
+--
 -- Name: check_printed_name_credits(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -516,6 +570,42 @@ $$;
 COMMENT ON FUNCTION public.check_printed_name_credits() IS 'Deferred check that every 体現形_著者名 row the changed row could affect still
 belongs to a credited 個人 (is_credited_on_manifestation); fails with 23514
 (catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: check_stand_in_circle(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_stand_in_circle() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_TABLE_NAME = '個人_サークル' THEN
+        IF EXISTS (SELECT 1 FROM stand_in_circle WHERE サークル_id = NEW.サークル_id) THEN
+            RAISE EXCEPTION 'サークル % is a stand-in and has no members', NEW.サークル_id
+                USING ERRCODE = '23514';
+        END IF;
+    ELSIF EXISTS (SELECT 1 FROM stand_in_circle WHERE サークル_id = OLD.id)
+        AND (
+            NEW.優先名称 IS DISTINCT FROM OLD.優先名称
+            OR NEW.優先名称の読み IS DISTINCT FROM OLD.優先名称の読み
+            OR NEW.典拠形アクセス・ポイント IS DISTINCT FROM OLD.典拠形アクセス・ポイント
+        ) THEN
+        RAISE EXCEPTION 'サークル % is a stand-in: its names cannot change', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_stand_in_circle(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_stand_in_circle() IS 'Refuses a member for a stand-in サークル, and a change to a stand-in''s
+優先名称, reading or access point (catalog/doujinshi: Stand-in circles stand for
+a missing circle; ADR-010 §2)';
 
 
 --
@@ -3070,6 +3160,40 @@ COMMENT ON TABLE public.shipping_methods IS 'How a 購入 reached the owner';
 
 
 --
+-- Name: stand_in_circle; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stand_in_circle (
+    "サークル_id" integer NOT NULL,
+    kind text NOT NULL,
+    english_name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT stand_in_circle_english_name_check CHECK ((btrim(english_name) <> ''::text)),
+    CONSTRAINT stand_in_circle_kind_check CHECK ((kind = ANY (ARRAY['unknown'::text, 'unlisted'::text])))
+);
+
+
+--
+-- Name: TABLE stand_in_circle; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.stand_in_circle IS 'Marks the two seeded サークル that stand for a missing circle: unknown (no copy
+yet to check) and unlisted (the work prints no circle). A stand-in is linked
+alone, has no members and keeps its names; the RESTRICT key keeps its サークル
+row (catalog/doujinshi: Stand-in circles stand for a missing circle; ADR-010 §2).
+FD: サークル_id -> kind, english_name';
+
+
+--
+-- Name: COLUMN stand_in_circle.english_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.stand_in_circle.english_name IS 'English display text the app may show instead of the stored Japanese name; the
+access point uses the Japanese name (catalog/doujinshi)';
+
+
+--
 -- Name: stories; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4095,6 +4219,32 @@ ALTER SEQUENCE public."同人誌_id_seq" OWNED BY public."同人誌".id;
 
 
 --
+-- Name: 同人誌_サークル; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_サークル" (
+    "同人誌_id" integer NOT NULL,
+    "サークル_id" integer NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "同人誌_サークル_display_order_check" CHECK ((display_order > 0))
+);
+
+
+--
+-- Name: TABLE "同人誌_サークル"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_サークル" IS 'A circle of a 同人誌, each at most once, at a distinct position; a 合同誌 links
+several. The lowest display_order is the first circle, which the access point
+names. Every 同人誌 has at least one link, and a stand-in only alone, checked at
+commit by circle_link_check (catalog/doujinshi: Every 同人誌 links at least one
+サークル).
+FD: 同人誌_id, サークル_id -> display_order';
+
+
+--
 -- Name: 同人誌_書影; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5006,6 +5156,30 @@ ALTER TABLE ONLY public.shipping_methods
 
 
 --
+-- Name: stand_in_circle stand_in_circle_english_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stand_in_circle
+    ADD CONSTRAINT stand_in_circle_english_name_key UNIQUE (english_name);
+
+
+--
+-- Name: stand_in_circle stand_in_circle_kind_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stand_in_circle
+    ADD CONSTRAINT stand_in_circle_kind_key UNIQUE (kind);
+
+
+--
+-- Name: stand_in_circle stand_in_circle_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stand_in_circle
+    ADD CONSTRAINT stand_in_circle_pkey PRIMARY KEY ("サークル_id");
+
+
+--
 -- Name: stories stories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5311,6 +5485,30 @@ ALTER TABLE ONLY public."出版社"
 
 ALTER TABLE ONLY public."同人誌"
     ADD CONSTRAINT "同人誌_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 同人誌_サークル 同人誌_サークル_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_サークル"
+    ADD CONSTRAINT "同人誌_サークル_pkey" PRIMARY KEY ("同人誌_id", "サークル_id");
+
+
+--
+-- Name: 同人誌_サークル 同人誌_サークル_同人誌_id_display_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_サークル"
+    ADD CONSTRAINT "同人誌_サークル_同人誌_id_display_order_key" UNIQUE ("同人誌_id", display_order) DEFERRABLE;
+
+
+--
+-- Name: CONSTRAINT "同人誌_サークル_同人誌_id_display_order_key" ON "同人誌_サークル"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "同人誌_サークル_同人誌_id_display_order_key" ON public."同人誌_サークル" IS 'One circle per position. DEFERRABLE, so a transaction can rewrite the order
+(catalog/doujinshi)';
 
 
 --
@@ -5839,6 +6037,13 @@ CREATE INDEX "内容細目_著作_id_idx" ON public."内容細目" USING btree (
 
 
 --
+-- Name: 同人誌_サークル_サークル_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "同人誌_サークル_サークル_id_idx" ON public."同人誌_サークル" USING btree ("サークル_id");
+
+
+--
 -- Name: 同人誌_成人指定_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5969,6 +6174,20 @@ CREATE INDEX "関連_表現形_id_idx" ON public."関連" USING btree ("表現�
 --
 
 CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree ("関連指示子", level);
+
+
+--
+-- Name: 同人誌 circle_link_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER circle_link_check AFTER INSERT ON public."同人誌" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_circle_links();
+
+
+--
+-- Name: 同人誌_サークル circle_link_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER circle_link_check AFTER INSERT OR DELETE OR UPDATE ON public."同人誌_サークル" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_circle_links();
 
 
 --
@@ -6140,6 +6359,13 @@ CREATE TRIGGER set_shipping_methods_modified_at BEFORE UPDATE ON public.shipping
 
 
 --
+-- Name: stand_in_circle set_stand_in_circle_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_stand_in_circle_modified_at BEFORE UPDATE ON public.stand_in_circle FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: stories set_stories_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6301,6 +6527,13 @@ CREATE TRIGGER "set_同人誌_modified_at" BEFORE UPDATE ON public."同人誌" F
 
 
 --
+-- Name: 同人誌_サークル set_同人誌_サークル_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_サークル_modified_at" BEFORE UPDATE ON public."同人誌_サークル" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 同人誌_書影 set_同人誌_書影_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6417,6 +6650,20 @@ CREATE TRIGGER "set_関連_modified_at" BEFORE UPDATE ON public."関連" FOR EAC
 --
 
 CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連指示子" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 個人_サークル stand_in_member_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER stand_in_member_check BEFORE INSERT OR UPDATE ON public."個人_サークル" FOR EACH ROW EXECUTE FUNCTION public.check_stand_in_circle();
+
+
+--
+-- Name: サークル stand_in_name_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER stand_in_name_check BEFORE UPDATE ON public."サークル" FOR EACH ROW EXECUTE FUNCTION public.check_stand_in_circle();
 
 
 --
@@ -6638,6 +6885,14 @@ ALTER TABLE ONLY public.series_scanlations
 
 ALTER TABLE ONLY public.series_titles
     ADD CONSTRAINT "series_titles_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: stand_in_circle stand_in_circle_サークル_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stand_in_circle
+    ADD CONSTRAINT "stand_in_circle_サークル_id_fkey" FOREIGN KEY ("サークル_id") REFERENCES public."サークル"(id) ON DELETE RESTRICT;
 
 
 --
@@ -6894,6 +7149,22 @@ ALTER TABLE ONLY public."内容細目"
 
 ALTER TABLE ONLY public."内容細目"
     ADD CONSTRAINT "内容細目_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_サークル 同人誌_サークル_サークル_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_サークル"
+    ADD CONSTRAINT "同人誌_サークル_サークル_id_fkey" FOREIGN KEY ("サークル_id") REFERENCES public."サークル"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_サークル 同人誌_サークル_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_サークル"
+    ADD CONSTRAINT "同人誌_サークル_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
 
 
 --
