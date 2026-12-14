@@ -11,7 +11,7 @@ One checkbox per task in `plan.md`.
       2026-12-14; deltas written against it) (plan Task 1, Step 0)
 - [x] 1.3 Gate 2: design.md D1–D14, with the scope widened to every NDL client
       (owner, 2026-12-14, #237)
-- [ ] 1.4 Gate 3: the owner approves plan.md and ADR-012 (Proposed)
+- [x] 1.4 Gate 3: the owner approves plan.md and ADR-012 (Proposed)
 
 ## 2. Schema
 

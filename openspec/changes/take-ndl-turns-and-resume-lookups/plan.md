@@ -34,6 +34,11 @@ NDL client follows.
 rewritten). Two or three implementation sessions; one `deploy:migrate` and one
 worker rebuild.
 
+**Gate 3 approved 2026-12-14** (owner, #237), with the planner's two
+recommendations: `discover capture-isbn` stays outside the turns (its single
+owner-approved take of at most 3 requests, no run records), and the worker's
+row-level security on its own run records is kept.
+
 ## Global Constraints
 
 - **Keys.** `ndl` (`locks.NDL`) for turns; `ndl:run:<id>` (`locks.run_key(id)`)
