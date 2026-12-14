@@ -210,6 +210,19 @@ def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(8,)]
 
 
+def test_volume_zero_fails_the_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    zero = manga("V0", all_records["作品"][0], 0, "宝石の国０")
+    all_records["紙単行本"].append(zero)
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 1
+    skipped = [r for r in report_rows(tmp_path) if r["kind"] == "skipped"]
+    assert [r["source_record"] for r in skipped] == [zero["id"]]
+    # nothing of it loaded: the counts are the sample's
+    assert rows(migrated_db, COUNTS) == [(2, 1, 3, 2, 3, 4, 6, 6, 7, 7, 8, 4)]
+    assert cli.main(["load", "--no-images", "--allow-skips"]) == 0
+
+
 def test_only_book_table_runs_the_volume_step_once(
     cli, monkeypatch, tmp_path, migrated_db
 ):

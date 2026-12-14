@@ -206,6 +206,19 @@ def work_key(record: str, part: str) -> str:
     return record if part == "" else f"{NOVEL}{record}:{part.removeprefix(NOVEL)}"
 
 
+# Decimal places kept in a 巻次 from a number field (書籍 巻数 is decimal):
+# enough for 25.25, few enough to drop float noise (1.5000001).
+巻次_PLACES = 4
+
+
+def is_volume_zero(n: float | int | None) -> bool:
+    """True when a 巻次 is 0 once rounded to format_巻次's places (#200).
+
+    The one test of "this volume is numbered 0", shared by volumes.resolve and
+    _first; None (a single-volume work) is not zero."""
+    return n is not None and round(float(n), 巻次_PLACES) == 0
+
+
 def _number(value: Any) -> float:
     return 1.0 if value is None else float(value)
 

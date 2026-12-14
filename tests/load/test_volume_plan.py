@@ -118,6 +118,42 @@ def test_book_with_decimal_volume_number():
     assert not kinds(report, Kind.MERGED)
 
 
+def test_printed_decimal_loads():
+    w = work("W1", "X")
+    m = manga("M1", w, 7.8, "X 7.8")
+    _, report, by_id = run([w], [m])
+    assert by_id[m["id"]].巻次 == "7.8"
+    assert {i.kind for i in report.items} <= {Kind.UNKNOWN_CREDIT}
+
+
+def test_volume_zero_is_skipped():
+    detail = "巻次 0: give the book its own 作品, or a printed number (#200)"
+    w = work("W1", "X")
+    m = manga("M1", w, 0, "X 0")
+    b = book("B1", w, "X SS", 0.0)
+    p, report, _ = run([w], [m], [b])
+    assert p.editions == []
+    assert sorted((i.source_record, i.detail) for i in kinds(report, Kind.SKIPPED)) == [
+        (b["id"], detail),
+        (m["id"], detail),
+    ]
+    assert len(report.items) == 2
+    # the 巻次 check comes before the 作品 check: unplanned 作品 is still SKIPPED
+    ctx = Lookups.build(
+        {
+            "出版社": PUBLISHERS,
+            "レーベル": LABELS,
+            "作品": [w],
+            "紙単行本": [m],
+            "書籍": [],
+        },
+        {},
+    )
+    r = Report()
+    assert volumes.resolve(m, "紙単行本", ctx, r) is None
+    assert [i.kind for i in r.items] == [Kind.SKIPPED]
+
+
 def test_volume_edition_rules():
     assert volume_edition("宝石の国１３", "宝石の国", "ja", None, "紙単行本") == (
         "単行本",
@@ -278,15 +314,6 @@ def test_different_isbns_different_titles_is_merge():
         b["id"],
     ]
     assert not kinds(report, Kind.ISBN_REVIEW)
-
-
-def test_yurucamp_kanji_zero_two_titles_is_merge():
-    w = work("W1", "ゆるキャン△アンソロジーコミック")
-    a = manga("M1", w, 0, "ゆるキャン△アンソロジーコミック１")
-    b = manga("M2", w, 0, "ゆるキャン△アンソロジーコミック２")
-    p, report, by_id = run([w], [a, b])
-    assert p.editions == []
-    assert len(kinds(report, Kind.MERGED)) == 2
 
 
 def test_same_title_different_isbns_split_for_review():

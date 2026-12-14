@@ -11,7 +11,9 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   one 出版社 or whose 出版社 country has no language ("no language for
   country fr"). A 作品 the 作品 step did not plan is UNRESOLVED.
 - Language: the label's 出版社 country through config.LANGUAGE_FOR_COUNTRY.
-- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1".
+- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1". A 巻次
+  of 0 (works.is_volume_zero) is SKIPPED, checked before the 作品: the volume
+  needs its own 作品 or a printed number (#200).
 - Edition type (volume_edition): a parenthesized edition in the 作品 title,
   else for 書籍 the インプリント's (config.IMPRINT_EDITION), else for
   紙単行本 one in the volume title (before or after its volume number), else an
@@ -232,20 +234,15 @@ class Lookups:
         )
 
 
-# Decimal places kept in a 巻次 from a number field (書籍 巻数 is decimal):
-# enough for 25.25, few enough to drop float noise (1.5000001).
-_巻次_PLACES = 4
-
-
 def format_巻次(n: float | int | None) -> str:
     """3.0 -> "3", 8.5 -> "8.5", 1.5000001 -> "1.5", None (a single-volume
     work) -> "1"."""
     if n is None:
         return "1"
-    value = round(float(n), _巻次_PLACES)
+    value = round(float(n), works.巻次_PLACES)
     if value.is_integer():
         return str(int(value))
-    return f"{value:.{_巻次_PLACES}f}".rstrip("0")
+    return f"{value:.{works.巻次_PLACES}f}".rstrip("0")
 
 
 def _listed_english_edition(title: str, work_title: str) -> str | None:
@@ -291,6 +288,8 @@ def resolve(
     def skip(detail: str) -> None:
         report.add(Kind.SKIPPED, source_table, record_id, VOLUME, detail)
 
+    if works.is_volume_zero(fields.get(_NUMBER_FIELD[source_table])):
+        return skip("巻次 0: give the book its own 作品, or a printed number (#200)")
     linked = fields.get("作品", [])
     if len(linked) != 1:
         return skip(f"links {len(linked)} 作品")
