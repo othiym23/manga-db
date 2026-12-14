@@ -480,3 +480,78 @@ def target_keys(
         (source_table, target_table, part),
     ).fetchall()
     return {record: key for record, key in rows}
+
+
+def withdraw(
+    conn: psycopg.Connection,
+    source_table: str,
+    target_table: str,
+    seen: set[str],
+    still_desired: set[tuple[str, str]],
+    report: Report,
+) -> int:
+    """Withdraw the target_table rows records of this run stop giving.
+
+    Looks at each ledger source of (source_table, target_table) whose record
+    is in seen (fetched in this run) and whose (record, part) is not in
+    still_desired. A record not seen (gone from Airtable) is never touched,
+    and neither is a row with no ledger entry (one the owner added). For each
+    such source:
+
+    - another ledger source of the row remains: only this source is unlinked;
+    - the row is gone (deleted in Postgres): its ledger entries are dropped;
+    - the row's managed columns still hold what the loaders last wrote: the
+      row is deleted, then its ledger entries;
+    - otherwise it is kept, with its ledger entries, and reported KEPT_EDITED.
+
+    Returns the number of rows deleted. Callers run it before applying the
+    new rows (a withdrawn link may block its replacement). Never commits.
+    (change doujinshi, design D16)
+    """
+    conn.execute("SET LOCAL TimeZone = 'UTC'")
+    conn.execute("SET LOCAL IntervalStyle = 'postgres'")
+    conn.execute("SET LOCAL extra_float_digits = 1")
+    rows = conn.execute(
+        "SELECT s.source_record, s.part, s.target_key, t.written "
+        "FROM ingest.load_source AS s "
+        "INNER JOIN ingest.load_target AS t USING (target_table, target_key) "
+        "WHERE s.source_table = %s AND s.target_table = %s "
+        "ORDER BY s.source_record, s.part",
+        (source_table, target_table),
+    ).fetchall()
+    deleted = 0
+    for record, part, key, written in rows:
+        if record not in seen or (record, part) in still_desired:
+            continue
+        d = Desired(source_table, record, target_table, part, {}, {})
+        # Read per source: an earlier source in this loop may have unlinked.
+        (shared,) = conn.execute(
+            "SELECT count(*) > 1 FROM ingest.load_source "
+            "WHERE target_table = %s AND target_key = %s",
+            (target_table, Jsonb(key)),
+        ).fetchone()
+        if shared:
+            _unlink(conn, d, key)
+            continue
+        current = _read(conn, target_table, key, set(written))
+        if current is None:
+            _unlink(conn, d, key)
+            continue
+        if edited := sorted(c for c, v in written.items() if current.get(c) != v):
+            report.add(
+                Kind.KEPT_EDITED,
+                source_table,
+                record,
+                target=_label(d, key),
+                detail="withdrawn by Airtable; edited in Postgres: "
+                + ", ".join(edited),
+            )
+            continue
+        cond, params = _where_key(key)
+        conn.execute(
+            sql.SQL("DELETE FROM {} WHERE {}").format(_table(target_table), cond),
+            params,
+        )
+        _unlink(conn, d, key)
+        deleted += 1
+    return deleted

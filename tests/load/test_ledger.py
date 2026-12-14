@@ -437,3 +437,115 @@ def test_all_sources_leaving_together_refresh_in_place(migrated_db):
     assert new_keys == keys
     assert row(migrated_db, "集英社") is None
     assert row(migrated_db, "株式会社集英社") is not None
+
+
+# ledger.withdraw: rows a record stops giving (change doujinshi, design D16).
+
+
+def withdraw(dsn, seen, still_desired):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        deleted = ledger.withdraw(conn, SRC, "出版社", seen, still_desired, report)
+        conn.commit()
+    return deleted, report
+
+
+def sources(dsn):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            "SELECT source_record, part FROM ingest.load_source "
+            "WHERE source_table = %s ORDER BY 1, 2",
+            (SRC,),
+        ).fetchall()
+
+
+def target_rows(dsn):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            "SELECT count(*) FROM ingest.load_target WHERE target_table = '出版社'"
+        ).fetchone()[0]
+
+
+def test_withdraw_deletes_an_unedited_row(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社")])
+    deleted, report = withdraw(migrated_db, {REC_A, REC_B}, {(REC_B, "")})
+    assert deleted == 1
+    assert row(migrated_db, "集英社") is None
+    assert row(migrated_db, "講談社") is not None
+    assert sources(migrated_db) == [(REC_B, "")]
+    assert target_rows(migrated_db) == 1
+    assert report.items == []
+
+
+def test_withdraw_keeps_an_edited_row_and_reports_kept_edited(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("""UPDATE "出版社" SET english_name = 'SHUEISHA'""")
+    deleted, report = withdraw(migrated_db, {REC_A}, set())
+    assert deleted == 0
+    assert row(migrated_db, "集英社") is not None
+    assert sources(migrated_db) == [(REC_A, "")]
+    (item,) = report.items
+    assert item.kind is Kind.KEPT_EDITED and item.source_record == REC_A
+    assert item.detail == "withdrawn by Airtable; edited in Postgres: english_name"
+
+
+def test_withdraw_ignores_a_record_not_seen(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    deleted, report = withdraw(migrated_db, set(), set())
+    assert deleted == 0
+    assert row(migrated_db, "集英社") is not None
+    assert sources(migrated_db) == [(REC_A, "")]
+    assert report.items == []
+
+
+def test_withdraw_never_touches_a_row_without_ledger_entry(migrated_db):
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            """INSERT INTO "出版社" (native_name, english_name, country) """
+            "VALUES ('小学館', 'Shogakukan', 'jp')"
+        )
+    deleted, report = withdraw(migrated_db, {REC_A}, set())
+    assert deleted == 0
+    assert row(migrated_db, "小学館") is not None
+    assert report.items == []
+
+
+def test_withdraw_keeps_a_row_another_source_still_gives(migrated_db):
+    # Twins: two records load the same row.
+    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    deleted, report = withdraw(migrated_db, {REC_A, REC_B}, {(REC_B, "")})
+    assert deleted == 0
+    assert row(migrated_db, "集英社") is not None
+    assert sources(migrated_db) == [(REC_B, "")]
+    assert target_rows(migrated_db) == 1
+    assert report.items == []
+
+
+def test_withdraw_drops_entries_of_a_row_deleted_in_postgres(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("""DELETE FROM "出版社" """)
+    deleted, report = withdraw(migrated_db, {REC_A}, set())
+    assert deleted == 0
+    assert sources(migrated_db) == []
+    assert target_rows(migrated_db) == 0
+    assert report.items == []
+
+
+def test_withdraw_looks_only_at_its_own_target_table(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社")])
+    report = Report()
+    with psycopg.connect(migrated_db) as conn:
+        assert ledger.withdraw(conn, SRC, "シリーズ", {REC_A}, set(), report) == 0
+        conn.commit()
+    assert row(migrated_db, "集英社") is not None
+
+
+def test_withdraw_deletes_a_row_all_its_sources_stop_giving(migrated_db):
+    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "集英社")])
+    deleted, report = withdraw(migrated_db, {REC_A, REC_B}, set())
+    assert deleted == 1
+    assert row(migrated_db, "集英社") is None
+    assert sources(migrated_db) == []
+    assert target_rows(migrated_db) == 0

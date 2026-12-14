@@ -26,7 +26,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 - [x] 2.1 Tally the live Event and rating values, then add the report kinds,
       config, Event parser and rating map (plan Task 7); verify:
       `uv run --locked pytest tests/load/test_doujinshi_parse.py` passes
-- [ ] 2.2 Add `ledger.withdraw` (plan Task 8); verify: the `withdraw` tests in
+- [x] 2.2 Add `ledger.withdraw` (plan Task 8); verify: the `withdraw` tests in
       `tests/load/test_ledger.py` pass
 - [ ] 2.3 Plan 同人誌 rows, circles and access points (plan Task 9); verify: the
       pure tests in `tests/load/test_doujinshi.py` pass
