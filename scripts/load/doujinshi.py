@@ -17,6 +17,7 @@ from report import Kind, Report
 
 SOURCE = "同人誌"
 CIRCLE_SOURCE = "サークル"
+WORK_SOURCE = "作品"
 
 
 def parse_event(text: str | None) -> tuple[str, int] | None:
@@ -141,6 +142,39 @@ def resolve_circles(
                 f"サークル link with {circle}: not loaded",
             )
     return links or [("unknown", unknown_id)]
+
+
+def fanwork_links(
+    planned: list[Planned],
+    records: list[dict],
+    doujinshi_ids: dict[str, int],
+    work_ids: dict[str, int],
+    report: Report,
+) -> list[Desired]:
+    """One 同人誌_著作 link per Series link (cut line A2, design D19).
+
+    part is the 作品 record id; work_ids maps it to its main 著作. A link to a
+    作品 that did not load is UNRESOLVED."""
+    series = {r["id"]: r["fields"].get("Series") or [] for r in records}
+    desired = []
+    for p in planned:
+        if p.record not in doujinshi_ids:
+            continue
+        for work in dict.fromkeys(series.get(p.record, [])):
+            if work not in work_ids:
+                report.add(
+                    Kind.UNRESOLVED,
+                    SOURCE,
+                    p.record,
+                    "同人誌_著作",
+                    f"Series link with {work}: not loaded",
+                )
+                continue
+            key = {"同人誌_id": doujinshi_ids[p.record], "著作_id": work_ids[work]}
+            desired.append(
+                Desired(SOURCE, p.record, "同人誌_著作", work, key, dict(key))
+            )
+    return desired
 
 
 def is_base_or_qualified(stored: str, base: str) -> bool:
@@ -365,14 +399,22 @@ def step(
         for p in planned
         if p.record in ids and p.event
     ]
+    existing_works = {i for (i,) in conn.execute('SELECT id FROM "著作"').fetchall()}
+    work_ids = {
+        r: k["id"]
+        for r, k in ledger.target_keys(conn, WORK_SOURCE, "著作").items()
+        if k["id"] in existing_works
+    }
+    fanworks = fanwork_links(planned, records, ids, work_ids, report)
     seen = {p.record for p in planned}
     for target, desired in (
         ("同人誌_サークル", circle_links),
         ("同人誌_即売会_回次", event_links),
+        ("同人誌_著作", fanworks),
     ):
         still = {(d.source_record, d.part) for d in desired}
         ledger.withdraw(conn, SOURCE, target, seen, still, report)
-    ledger.apply(conn, circle_links + event_links, report)
+    ledger.apply(conn, circle_links + event_links + fanworks, report)
 
     # 6. One owned copy per record, then the records gone from Airtable.
     ledger.apply(conn, [copy_row(r, i) for r, i in sorted(ids.items())], report)

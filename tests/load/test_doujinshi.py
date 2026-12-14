@@ -211,6 +211,41 @@ def test_copy_row_has_sticky_status():
     assert d.sticky == frozenset({"status", "read_status"})
 
 
+# Pure: fanwork links (cut line A2, design D19).
+
+W1, W2 = rec("W1")["id"], rec("W2")["id"]
+
+
+def fanwork(series, work_ids):
+    record = rec("A", **BOOK | {"Series": series})
+    planned, _ = plan(record)
+    report = Report()
+    desired = doujinshi.fanwork_links(
+        planned, [record], {record["id"]: 7}, work_ids, report
+    )
+    return [(d.part, d.natural, d.values) for d in desired], kinds(report)
+
+
+def test_series_link_becomes_fanwork_link():
+    desired, reported = fanwork([W1], {W1: 70})
+    assert desired == [
+        (W1, {"同人誌_id": 7, "著作_id": 70}, {"同人誌_id": 7, "著作_id": 70})
+    ]
+    assert reported == []
+
+
+def test_two_series_links_load_two_and_report_nothing():
+    desired, reported = fanwork([W1, W2], {W1: 70, W2: 71})
+    assert [d[1]["著作_id"] for d in desired] == [70, 71]
+    assert reported == []
+
+
+def test_series_link_to_unloaded_work_is_unresolved():
+    desired, reported = fanwork([W1, W2], {W1: 70})
+    assert [d[1]["著作_id"] for d in desired] == [70]
+    assert reported == [(Kind.UNRESOLVED, A)]
+
+
 # Docker: the step.
 
 import psycopg  # noqa: E402
@@ -218,6 +253,7 @@ import pytest  # noqa: E402
 
 import circles  # noqa: E402
 import people  # noqa: E402
+import works  # noqa: E402
 
 PANDA = {"Name": "ぱんだ亭", "ヨミ": "パンダテイ"}
 USAGI = {"Name": "うさぎ堂", "ヨミ": "ウサギドウ"}
@@ -237,11 +273,18 @@ def test_step_is_registered():
     assert module.STEPS["同人誌"] is doujinshi.step
 
 
-def run_step(dsn, circle_records, doujinshi_records):
+def run_step(dsn, circle_records, doujinshi_records, work_records=()):
     report = Report()
     with psycopg.connect(dsn) as conn:
         people.step(conn, {"著者": []}, report)
         circles.step(conn, {"著者": [], "サークル": circle_records}, report)
+        if work_records:
+            works.step(
+                conn,
+                {"著者": [], "作品": list(work_records)}
+                | dict.fromkeys(("紙単行本", "書籍", "レーベル", "出版社"), []),
+                report,
+            )
         report = Report()  # the 同人誌 step's items only
         doujinshi.step(
             conn, {"サークル": circle_records, "同人誌": doujinshi_records}, report
@@ -620,3 +663,19 @@ def test_rerun_unchanged_reports_nothing(migrated_db):
         copies(migrated_db),
     )
     assert after == before
+
+
+@pytest.mark.docker
+def test_removed_series_link_is_withdrawn(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    work = [rec("W1", **{"原題": "原作"})]
+    run_step(migrated_db, circle, [rec("A", **BOOK | {"Series": [W1]})], work)
+    fanworks = (
+        'SELECT d.title, w.title FROM "同人誌_著作" AS l '
+        'JOIN "同人誌" AS d ON d.id = l."同人誌_id" '
+        'JOIN "著作" AS w ON w.id = l."著作_id"'
+    )
+    assert rows(migrated_db, fanworks) == [("夏の本", "原作")]
+    report = run_step(migrated_db, circle, [rec("A", **BOOK)], work)
+    assert rows(migrated_db, fanworks) == []
+    assert report.items == []

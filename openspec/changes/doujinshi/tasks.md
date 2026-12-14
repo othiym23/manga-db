@@ -56,5 +56,5 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 
 - [x] 5.1 A1: add circle placements at an event holding (plan Task 15); verify:
       `mise run db:test` passes `290_circle_placements.test.sql`
-- [ ] 5.2 A2: load Series links as fanwork links (plan Task 16); verify: the
+- [x] 5.2 A2: load Series links as fanwork links (plan Task 16); verify: the
       Series tests in `tests/load/test_doujinshi.py` pass
