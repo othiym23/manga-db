@@ -1,7 +1,7 @@
 # ADR-011: Related works, anthologies and volume-level credits
 
-**Status:** Proposed **Date:** 2026-12-13 **Change:** `related-works`
-**Amends:** ADR-001 §1, §2, §6
+**Status:** Accepted **Date:** 2026-12-13, accepted 2026-12-14 **Change:**
+`related-works` **Amends:** ADR-001 §1, §2, §6
 
 ## Context
 

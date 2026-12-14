@@ -3,16 +3,12 @@
     uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips] [--no-images]
     uv run --locked python scripts/load isbn [--limit N]
     uv run --locked python scripts/load authority [--limit N] [--all]
-    uv run --locked python scripts/load access-points [--apply]   (one-off, D11)
-    uv run --locked python scripts/load remove-moved [--apply]
 
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
 (Storage; not needed with --no-images, which skips covers and label
 marks). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
 loaded in main() and never at import. `isbn` and `authority` need only
-LOAD_DSN. `access-points` needs LOAD_DSN and the Airtable credentials.
-`remove-moved` needs LOAD_DSN and the Airtable credentials, and is a dry run
-unless given --apply. No credential is ever printed.
+LOAD_DSN. No credential is ever printed.
 """
 
 import argparse
@@ -39,8 +35,6 @@ import locks
 import ndl
 import people
 import publishers
-import remove_moved
-import repair_access_points
 import report as report_mod
 import source
 import storage
@@ -189,26 +183,6 @@ def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], st
         if table in config.PRIMARY_FIELD
         for r in rows
     }
-
-
-def run_remove_moved(args: argparse.Namespace) -> int:
-    """Delete the four 紙単行本 records moved to 同人誌 (change doujinshi,
-    design D17): a dry run unless args.apply."""
-    dsn = os.environ.get("LOAD_DSN")
-    if not dsn:
-        print("LOAD_DSN is required", file=sys.stderr)
-        return 2
-    api = pyairtable.Api(os.environ["AIRTABLE_PAT"])
-    records = source.fetch(
-        api, os.environ["BASE_ID"], [remove_moved.PAPER, remove_moved.WORK_SOURCE]
-    )
-    try:
-        conn = db.connect(dsn)
-    except psycopg.OperationalError:
-        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
-        return 1
-    with conn:
-        return remove_moved.run(conn, records, args.apply, REVIEW_DIR)
 
 
 def run_isbn(args: argparse.Namespace) -> int:
@@ -363,17 +337,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="look up everyone without a 典拠ID, ignoring earlier lookups",
     )
-    repair = sub.add_parser(
-        "access-points", help="one-off: rewrite anthology and parent access points"
-    )
-    repair.add_argument(
-        "--apply", action="store_true", help="write (the default is a dry run)"
-    )
-    moved = sub.add_parser(
-        "remove-moved",
-        help="delete the 紙単行本 records moved to 同人誌 (dry run unless --apply)",
-    )
-    moved.add_argument("--apply", action="store_true", help="delete the rows")
     return parser
 
 
@@ -384,10 +347,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "authority":
         return run_authority(args)  # LOAD_DSN only, as isbn
     dotenv.load_dotenv()
-    if args.command == "access-points":
-        return repair_access_points.run(args)
-    if args.command == "remove-moved":
-        return run_remove_moved(args)
     return run_load(args)
 
 

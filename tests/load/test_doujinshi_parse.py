@@ -117,9 +117,3 @@ def test_step_runs_after_works():
     keys = list(config.AIRTABLE_TABLES)
     assert keys.index("同人誌") > keys.index("作品")
     assert keys.index("同人誌") > keys.index("サークル")
-
-
-def test_moved_titles():
-    assert config.MOVED_TO_DOUJINSHI == frozenset(
-        {"彼女のくちづけ 感染するリビドー", "あのこがわたしを女にする"}
-    )

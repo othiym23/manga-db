@@ -251,15 +251,19 @@ Airtable record ID of every row they create:
   シリーズ's 結合商標;
 - a 作品 record as one 著作 with its original Japanese 表現形, plus an English
   表現形 when the 作品 is licensed or has English volumes, with each language's
-  既刊 count as an edition run;
+  既刊 count as an edition run. Its アンソロジー checkbox marks the 著作 as an
+  anthology, and its 関連作品 and 関連の種類 fields become a relationship
+  between 著作;
 - a 著者 record as one 個人;
 - a 紙単行本 record as one 個別資料 of a 体現形 of a 巻. The 巻 belongs to the
   Japanese 表現形, or to the English one when the record's レーベル belongs to a
-  出版社 outside Japan. The record's 著者 links become credits on the 著作.
+  出版社 outside Japan. The record's 著者 links become credits on the 著作, or
+  on the record's 体現形 when the 著作 is an anthology.
 - a 書籍 record as one 個別資料 of a 冊子 体現形 of the 巻 numbered by its 巻数,
   on its 作品's Japanese 表現形, with its インプリント as the 体現形's シリーズ.
-  Its 作家 links become 著者 credits on the 著作, and its 挿絵画家 links
-  become 挿絵者 credits on the Japanese 表現形. When the 作品 also
+  Its 作家 links become 著者 credits on the 著作, or on the record's 体現形
+  when the 著作 is an anthology. Its 挿絵画家 links become
+  挿絵者 credits on the record's 体現形. When the 作品 also
   has 紙単行本 (the 書籍 is a novelization of a manga), the 書籍 instead becomes
   a separate 著作 titled from the 書籍, without its volume number.
 - a 同人誌 record as one 同人誌 with one `shelved`, unread 個別資料. Its
@@ -299,7 +303,7 @@ Airtable record ID of every row they create:
 
 - **WHEN** a 書籍 record links one 作家 and one 挿絵画家
 - **THEN** the 作家 is credited as 著者 on the 著作, the 挿絵画家 as 挿絵者 on
-  the Japanese 表現形, and neither credit is `unknown`
+  the record's 体現形, and neither credit is `unknown`
 
 #### Scenario: A novelization is its own 著作
 
@@ -317,6 +321,38 @@ Airtable record ID of every row they create:
 
 - **WHEN** a 紙単行本 record has no レーベル link
 - **THEN** no 体現形 is created for it, and the report lists it as skipped
+
+#### Scenario: Illustrators who change between volumes stay on their volumes
+
+- **WHEN** 書籍 records for 巻 1 and 巻 2 of one 作品 link different
+  挿絵画家
+- **THEN** each illustrator is credited on their own volume's 体現形 only, and
+  neither appears among the other volume's derived credits
+
+#### Scenario: An anthology volume's creators load on its 体現形
+
+- **WHEN** a 作品 has アンソロジー ticked, and its 紙単行本 for 巻 1 links
+  著者 A and B while its 紙単行本 for 巻 2 links 著者 B and C
+- **THEN** A and B are `unknown` credits on 巻 1's 体現形, B and C on 巻 2's,
+  the anthology 著作 has no credit, and A is not among 巻 2's derived credits
+
+#### Scenario: An anthology 書籍's writers load as 著者 on its 体現形
+
+- **WHEN** a 作品 has アンソロジー ticked, and its 書籍 links 作家 A
+- **THEN** A is a 著者 credit on that 書籍's 体現形, not `unknown`, and the
+  anthology 著作 has no credit
+
+#### Scenario: A series volume's creators still load on the 著作
+
+- **WHEN** a 作品 without アンソロジー has a 紙単行本 linking 著者 A
+- **THEN** A is an `unknown` credit on the 著作, and a 巻 of that 著作 with no
+  Airtable record lists A among its derived credits
+
+#### Scenario: The anthology flag loads from the 作品
+
+- **WHEN** a 作品 has アンソロジー ticked
+- **THEN** its 著作 is marked as an anthology, and unticking it in Airtable
+  unmarks a 著作 not edited in Postgres on the next run
 
 #### Scenario: A doujinshi record loads as one owned copy
 
