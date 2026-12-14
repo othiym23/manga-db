@@ -93,6 +93,11 @@ export async function verifyCode(input) {
   return { error };
 }
 
-export function signOut() {
-  return db.auth.signOut();
+// A global sign-out needs the network; when it fails (offline), the session
+// is removed from this device alone. IndexedDB is never touched: the outbox
+// waits for the next sign-in.
+export async function signOut() {
+  const { error } = await db.auth.signOut();
+  if (!error) return { error };
+  return db.auth.signOut({ scope: "local" });
 }

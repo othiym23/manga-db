@@ -37,6 +37,16 @@ export const LABELS = {
     clearFilter: "絞り込みを解除",
     cover: "書影",
     mark: "マーク",
+    addToCart: "カゴに入れる",
+    inCart: "カゴの中 ✓",
+    pending: "送信待ち",
+    send: "同期",
+    attention: "要確認",
+    changedElsewhere: "他で変更済み",
+    nowStatus: "現在",
+    purchase: "購入",
+    confirmSignOut:
+      "未送信の変更が {n} 件あります。端末に残り、次のサインイン後に送信されます。サインアウトしますか？",
   },
   en: {
     appName: "漫画女神",
@@ -73,6 +83,16 @@ export const LABELS = {
     clearFilter: "Clear filter",
     cover: "Cover",
     mark: "Imprint mark",
+    addToCart: "Add to cart",
+    inCart: "In cart ✓",
+    pending: "Waiting to send",
+    send: "Sync",
+    attention: "Needs attention",
+    changedElsewhere: "Changed elsewhere",
+    nowStatus: "now",
+    purchase: "Purchase",
+    confirmSignOut:
+      "{n} changes are not sent yet. They stay on this device and are sent after the next sign-in. Sign out?",
   },
 };
 

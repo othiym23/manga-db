@@ -3,7 +3,6 @@
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
 import {
   assuranceView,
-  leftAfterAuthError,
   signIn,
   signOut,
   storedSession,
@@ -14,9 +13,9 @@ import {
   imageKey,
   imagesOf,
   pruneImages,
-  refreshSnapshot,
   snapshot,
 } from "./cache.js";
+import { toggleCart } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { get, put } from "./idb.js";
 import {
@@ -28,6 +27,7 @@ import {
   rowsFor,
   sectionOf,
 } from "./lists.js";
+import { attentionList, pendingCount, syncNow } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -167,6 +167,21 @@ $("#free").addEventListener("click", (event) => {
 
 $("#clear-filter").addEventListener("click", () => setFilter(emptyFilter()));
 
+// 「カゴに入れる」 or 「カゴの中 ✓」: queued from the status the card shows
+// (cart.js), drawn at once from the local change, then sent.
+$("#list").addEventListener("click", async (event) => {
+  const button = event.target.closest("article.card button.cart");
+  if (!button) return;
+  const card = button.closest("article.card");
+  const id = Number(card.dataset.copyId);
+  const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
+  if (!row) return;
+  button.disabled = true;
+  if ((await toggleCart({ ...row, status: card.dataset.status })) === null) return;
+  await renderList();
+  await sync();
+});
+
 // A cover or mark, tapped: shown full size until the next tap.
 $("#list").addEventListener("click", (event) => {
   const img = event.target.closest("article.card img");
@@ -196,11 +211,14 @@ async function route() {
   } else if (view === "app") {
     showView("app");
     await renderList();
-    await refresh();
+    await renderQueue();
+    await sync();
   } else if (view === "offline") {
     // No network, and the stored session was at aal2: the cache, as it is.
+    // The queue waits for `online` (or 同期) to be sent.
     showView("app");
     await renderList();
+    await renderQueue();
     $("#offline").hidden = false;
   } else {
     showView(view);
@@ -208,24 +226,64 @@ async function route() {
   }
 }
 
-// Refreshes the snapshot. A request that got no response (status 0) means
-// offline: the cached list stays, and #offline says so.
-async function refresh() {
+// Sends the queue, then refreshes the snapshot (sync.js). No answer means
+// offline: the cached list stays, and #offline says so. A pass refused at
+// aal2 shows its reason; one that left aal2 is routed by `shop:auth`.
+async function sync() {
+  let result;
   try {
-    await refreshSnapshot();
+    result = await syncNow();
   } catch (error) {
-    if (error?.status === 0 || error instanceof TypeError) {
-      $("#offline").hidden = false;
-      return;
-    }
-    if (await leftAfterAuthError(error?.status)) return;
     setMessage({ text: String(error?.message ?? error) });
     return;
   }
-  $("#offline").hidden = true;
+  await renderQueue();
+  if (result.state === "busy" || result.state === "auth") return;
+  if (result.state === "refused") {
+    setMessage({ text: String(result.error?.message ?? result.error) });
+    return;
+  }
+  $("#offline").hidden = result.state !== "offline";
   await renderList();
-  await refreshImages();
+  if (result.state === "ok") await refreshImages();
 }
+
+// How the attention list names a write and says why it was refused.
+function attentionText(item) {
+  const name = item.payload?.label ?? (item.kind === "purchase" ? t("purchase") : item.kind);
+  const { reason } = item;
+  if (reason?.to !== undefined) {
+    const now = reason.actual ?? "—";
+    return `${name}: ${t("changedElsewhere")} (${reason.from} → ${reason.to}; ${t("nowStatus")} ${now})`;
+  }
+  return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
+}
+
+// #pending: the writes waiting to be sent; #attention: the refused ones.
+async function renderQueue() {
+  const [{ writes }, refused] = await Promise.all([pendingCount(), attentionList()]);
+  $("#pending .count").textContent = String(writes);
+  $("#attention ul").replaceChildren(
+    ...refused.map((item) => {
+      const li = document.createElement("li");
+      li.textContent = attentionText(item);
+      return li;
+    }),
+  );
+  $("#attention").hidden = refused.length === 0;
+}
+document.addEventListener("shop:queue", () => renderQueue());
+
+// Sync triggers besides launch and the cart (design D9): back to the
+// foreground, the network back, and 同期. Only while the app view is up.
+const appShown = () => !$("#app").hidden && storedSession();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && appShown()) sync();
+});
+window.addEventListener("online", () => {
+  if (appShown()) sync();
+});
+$("#send").addEventListener("click", () => sync());
 
 // auth.js's leftAfterAuthError: the session dropped below aal2.
 document.addEventListener("shop:auth", () => route());
@@ -291,7 +349,12 @@ $("#otp").addEventListener("submit", (event) => {
   });
 });
 
+// Signing out never clears the outbox (it may hold unsent purchases): it
+// waits on the device for the next sign-in. With anything queued, ask first.
 $("#signout").addEventListener("click", async () => {
+  const { writes, adds } = await pendingCount();
+  const queued = writes + adds;
+  if (queued > 0 && !window.confirm(t("confirmSignOut").replace("{n}", queued))) return;
   await signOut();
   await route();
 });
@@ -301,7 +364,10 @@ $("#lang").addEventListener("click", async () => {
   relabel();
   await put("prefs", currentLang(), "lang");
   // The filter's option labels ("any store") are written by renderFilter.
-  if (!$("#app").hidden) await renderList();
+  if (!$("#app").hidden) {
+    await renderList();
+    await renderQueue();
+  }
 });
 
 // Boot -------------------------------------------------------------------

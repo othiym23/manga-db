@@ -181,6 +181,11 @@ export function renderCard(row) {
     if (value == null || value === "") el.remove();
     else el.textContent = value;
   }
+  // 「カゴに入れる」, or 「カゴの中 ✓」 pressed (cart.js toggles it).
+  const inCart = row.status === "in cart";
+  const cart = card.querySelector("button.cart");
+  cart.dataset.i18n = inCart ? "inCart" : "addToCart";
+  cart.setAttribute("aria-pressed", String(inCart));
   applyLabels(card);
   addImage(card, coverOf(row), "cover");
   addImage(card, markOf(row), "mark");

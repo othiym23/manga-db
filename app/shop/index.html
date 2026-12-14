@@ -78,6 +78,19 @@
       <!-- The app's views; app.js shows one at a time by toggling `hidden`
            (no hash or pushState: design D8). -->
       <div id="app" hidden>
+        <!-- The outbox (sync.js): writes waiting to be sent, the 同期
+             button, and the writes refused for a reason (needing attention). -->
+        <div id="queue">
+          <p id="pending" role="status">
+            <span data-i18n="pending">送信待ち</span>
+            <span class="count">0</span>
+          </p>
+          <button type="button" id="send" data-i18n="send">同期</button>
+        </div>
+        <section id="attention" hidden>
+          <h2 data-i18n="attention">要確認</h2>
+          <ul></ul>
+        </section>
         <section id="view-list" data-view-panel="list">
           <nav id="presets">
             <button type="button" data-preset="want" data-i18n="presetWant">
@@ -172,6 +185,9 @@
           </p>
           <p class="isbn" data-field="isbn"></p>
           <p class="status" data-field="status"></p>
+          <button type="button" class="cart" data-i18n="addToCart">
+            カゴに入れる
+          </button>
         </div>
       </article>
     </template>

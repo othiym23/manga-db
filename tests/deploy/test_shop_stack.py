@@ -15,8 +15,9 @@ Test rows are titled 買物試験…; assertions look only at those rows.
 
 import re
 import struct
+import time
 import zlib
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import psycopg
 import pytest
@@ -404,19 +405,25 @@ def shop_signed_in(stack, shop_aal2_context):
     page.goto(SHOP)
     _app_shown(page)
     yield page
-    # The preset and filter are kept on the device; the next test starts
-    # from the want list with no filter.
-    page.evaluate(RESET_PREFS)
+    # The preset, filter, queue and cart are kept on the device; the next
+    # test starts from the want list with no filter and nothing queued. A
+    # test that closed its page is reset from a new one.
+    if page.is_closed():
+        page = shop_aal2_context.new_page()
+        page.goto(SHOP)
+    page.evaluate(RESET_DEVICE)
     page.close()
 
 
-RESET_PREFS = """() => new Promise((resolve, reject) => {
+RESET_DEVICE = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const t = open.result.transaction("prefs", "readwrite");
+    const stores = ["prefs", "outbox", "attention", "cart"];
+    const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
+    for (const name of stores.slice(1)) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     t.onerror = () => reject(t.error);
   };
@@ -683,3 +690,293 @@ def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):
     page.wait_for_function(
         "(img) => img.complete && img.naturalWidth > 0", arg=mark.element_handle()
     )
+
+
+# The outbox and the cart (plan Task 9) -----------------------------------
+
+
+def _status(stack, copy_id: int) -> str:
+    with psycopg.connect(stack["dsn"]) as conn:
+        row = conn.execute(
+            "SELECT status::text FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+    return row[0]
+
+
+def _await_status(page, stack, copy_id: int, status: str, timeout: float = 15) -> None:
+    """Polls the database until the copy has `status`. Waits through the page,
+    never time.sleep, which would stall the test's route handlers."""
+    deadline = time.monotonic() + timeout
+    while (got := _status(stack, copy_id)) != status:
+        assert time.monotonic() < deadline, (copy_id, got, status)
+        page.wait_for_timeout(200)
+
+
+def _cart_button(page, copy_id: int):
+    return _card(page, copy_id).locator("button.cart")
+
+
+def _pending(page):
+    return page.locator("#pending .count")
+
+
+# The queued status writes' copy ids, in replay order (created_at, op id).
+READ_OUTBOX = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("outbox").objectStore("outbox").getAll();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      open.result.close();
+      const key = (e) => [e.created_at, e.op_id];
+      resolve(request.result
+        .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+        .map((entry) => entry.payload.id));
+    };
+  };
+})"""
+
+
+def _is_copy_patch(request) -> bool:
+    path = unquote(urlparse(request.url).path)
+    return request.method == "PATCH" and path.endswith("/rest/v1/個別資料")
+
+
+def _patched_id(request) -> int:
+    (eq,) = parse_qs(urlparse(request.url).query)["id"]
+    return int(eq.removeprefix("eq."))
+
+
+COPY_ROUTE = re.compile(r".*/rest/v1/.*")
+
+
+def test_cart_add(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    button = _cart_button(page, world["a1"])
+    expect(button).to_have_text("カゴに入れる")
+    expect(button).to_have_attribute("aria-pressed", "false")
+    button.click()
+    _await_status(page, stack, world["a1"], "in cart")
+    button = _cart_button(page, world["a1"])
+    expect(button).to_have_text("カゴの中 ✓")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_cart_undo_restores_status(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    queued = world["c"]["queued"]
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "true")
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "queued")
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "false")
+
+
+def test_cart_undo_unknown_earlier_status_returns_want(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    in_cart = world["c"]["in cart"]  # put in the cart elsewhere; none saved here
+    expect(_cart_button(page, in_cart)).to_have_attribute("aria-pressed", "true")
+    _cart_button(page, in_cart).click()
+    _await_status(page, stack, in_cart, "want")
+
+
+def test_cart_conflict_needs_attention(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    expect(_card(page, a1)).to_have_attribute("data-status", "want")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    _cart_button(page, a1).click()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("want")
+    expect(item).to_contain_text("purchased")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_queue_survives_relaunch(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    copies = [world["a1"], world["a2"]]
+    context.set_offline(True)
+    try:
+        for copy_id in copies:
+            _cart_button(page, copy_id).click()
+            expect(_cart_button(page, copy_id)).to_have_attribute(
+                "aria-pressed", "true"
+            )
+        expect(_pending(page)).to_have_text("2")
+        page.close()
+    finally:
+        context.set_offline(False)
+    assert [_status(stack, c) for c in copies] == ["want", "want"]
+    relaunched = context.new_page()
+    try:
+        relaunched.goto(SHOP)
+        _app_shown(relaunched)
+        for copy_id in copies:
+            _await_status(relaunched, stack, copy_id, "in cart")
+        expect(_pending(relaunched)).to_have_text("0")
+    finally:
+        relaunched.close()
+
+
+def test_partial_replay(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    first, second, third = world["a1"], world["a2"], world["b2"]
+    patches: dict[int, int] = {}
+    blocked = {"on": True}
+
+    def handle(route):
+        request = route.request
+        if not _is_copy_patch(request):
+            route.continue_()
+            return
+        copy_id = _patched_id(request)
+        if copy_id == second and blocked["on"]:
+            route.abort()  # the network fails after the first is sent
+            return
+        patches[copy_id] = patches.get(copy_id, 0) + 1
+        route.continue_()
+
+    context.set_offline(True)
+    try:
+        for copy_id in (first, second, third):
+            _cart_button(page, copy_id).click()
+        expect(_pending(page)).to_have_text("3")
+        # Routed before the network returns: `online` starts a sync.
+        page.route(COPY_ROUTE, handle)
+    finally:
+        context.set_offline(False)
+    try:
+        page.click("#send")
+        _await_status(page, stack, first, "in cart")
+        expect(_pending(page)).to_have_text("2")
+        assert page.evaluate(READ_OUTBOX) == [second, third]
+        assert _status(stack, second) == "want"
+        assert _status(stack, third) == "want"
+        blocked["on"] = False
+        page.click("#send")
+        _await_status(page, stack, second, "in cart")
+        _await_status(page, stack, third, "in cart")
+        expect(_pending(page)).to_have_text("0")
+        assert patches[first] == 1
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_40001_retried(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    patches = {"faked": 0, "sent": 0}
+
+    def handle(route):
+        if not _is_copy_patch(route.request):
+            route.continue_()
+            return
+        if patches["faked"] == 0:
+            patches["faked"] += 1
+            route.fulfill(
+                status=400,
+                json={"code": "40001", "message": "could not serialize access"},
+            )
+            return
+        patches["sent"] += 1
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _cart_button(page, a1).click()
+        _await_status(page, stack, a1, "in cart")
+        expect(_pending(page)).to_have_text("0")
+        assert patches == {"faked": 1, "sent": 1}
+        expect(page.locator("#attention li")).to_have_count(0)
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_refused_write_attention(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    message = "invalid input value for enum item_status"
+
+    def handle(route):
+        if not _is_copy_patch(route.request):
+            route.continue_()
+            return
+        route.fulfill(status=400, json={"code": "22P02", "message": message})
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _cart_button(page, a1).click()
+        item = page.locator("#attention li", has_text=f"{TITLE}A")
+        expect(item).to_contain_text(message)
+        expect(_pending(page)).to_have_text("0")
+        assert page.evaluate(READ_OUTBOX) == []
+        assert _status(stack, a1) == "want"
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    dialogs = []
+
+    def accept(dialog):
+        dialogs.append(dialog.type)
+        dialog.accept()
+
+    context.set_offline(True)
+    try:
+        _cart_button(page, a1).click()
+        expect(_pending(page)).to_have_text("1")
+        page.once("dialog", accept)
+        page.click("#signout")
+        expect(page.locator("#signin")).to_be_visible()
+    finally:
+        context.set_offline(False)
+    assert dialogs == ["confirm"]
+    assert _status(stack, a1) == "want"
+    # Signing in again leaves the shared context at aal2 for later tests.
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    _app_shown(page)
+    _await_status(page, stack, a1, "in cart")
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_error_classes(shop_signed_in):
+    classes = shop_signed_in.evaluate(
+        """async () => {
+          const { classifyError } = await import(new URL("sync.js", location.href));
+          const unique = (name) => ({
+            code: "23505",
+            message: `duplicate key value violates unique constraint "${name}"`,
+          });
+          return [
+            classifyError({ code: "40001", message: "could not serialize" }, 400),
+            classifyError(unique("purchase_op_pkey"), 409),
+            classifyError(unique("購入_natural_key"), 409),
+            classifyError({ code: "PGRST301", message: "JWT expired" }, 401),
+            classifyError(new TypeError("Load failed")),
+          ];
+        }"""
+    )
+    assert classes == ["retry", "replayed", "attention", "auth", "stop"]
