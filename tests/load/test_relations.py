@@ -1,9 +1,11 @@
 """Relations between 著作: the planner and its precedence rules."""
 
+import psycopg
 import pytest
 
 import relations
 import works
+import tests.load.test_works as tw
 from relations import Relation
 from report import Kind, Report
 from tests.load.conftest import rec
@@ -122,3 +124,132 @@ def test_vocabulary_reads_the_designators(migrated_db):
 
     with psycopg.connect(migrated_db) as conn:
         assert {"スピンオフ", "小説化", "続編"} <= relations.vocabulary(conn)
+
+
+# Loading: the guard and the ledger (Task 10)
+
+PAIRS = (
+    'SELECT a.title, b.title, r."関連指示子" FROM "著作間の関連" r '
+    'JOIN "著作" a ON a.id = r."記述対象_著作_id" '
+    'JOIN "著作" b ON b.id = r."関連先_著作_id" ORDER BY 1, 2'
+)
+LEDGER = "SELECT * FROM ingest.load_target ORDER BY 1, 2"
+
+
+def parent_and_child(kind="スピンオフ", **child):
+    parent = tw.work("A", "親")
+    fields = {"関連作品": [parent["id"]], "関連の種類": kind} | child
+    return parent, tw.work("B", "子", **fields)
+
+
+def run_works(dsn, *work_records, books=(), vols=()):
+    people_records = [*tw.SAMPLE_PEOPLE, tw.person("P2", "佐藤花子")] if books else []
+    return tw.run(dsn, tw.all_records(list(work_records), vols, books, people_records))
+
+
+def of_kind(report, kind):
+    return [i for i in report.items if i.kind == kind]
+
+
+@pytest.mark.docker
+def test_relation_loads_and_reruns_unchanged(migrated_db):
+    records = parent_and_child()
+    report = run_works(migrated_db, *records)
+    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "スピンオフ")]
+    assert of_kind(report, Kind.RELATION_KEPT) == []
+    before = tw.rows(migrated_db, LEDGER)
+    modified = tw.rows(migrated_db, 'SELECT modified_at FROM "著作間の関連"')
+    report = run_works(migrated_db, *records)
+    assert tw.rows(migrated_db, LEDGER) == before
+    assert tw.rows(migrated_db, 'SELECT modified_at FROM "著作間の関連"') == modified
+    assert not {Kind.GONE, Kind.KEPT_EDITED} & {i.kind for i in report.items}
+
+
+@pytest.mark.docker
+def test_category_change_reaches_the_relationship(migrated_db):
+    parent, child = parent_and_child()
+    run_works(migrated_db, parent, child)
+    (before,) = tw.rows(migrated_db, 'SELECT id FROM "著作間の関連"')
+    parent, child = parent_and_child("外伝")
+    run_works(migrated_db, parent, child)
+    assert tw.rows(migrated_db, 'SELECT id, "関連指示子" FROM "著作間の関連"') == [
+        (before[0], "外伝")
+    ]
+
+
+@pytest.mark.docker
+def test_app_entered_relation_is_kept(migrated_db):
+    # The owner relates the novel to its manga as 付属 in the app; the run
+    # would load 小説化 manga -> novel for the same pair.
+    original = tw.work("1", "X")
+    books = [tw.book("B1", original["id"], "小説 X １", 1)]
+    vols = [tw.manga("V1", original["id"], 1)]
+    run_works(migrated_db, original, books=books, vols=vols)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            "DELETE FROM ingest.load_source WHERE target_table = '著作間の関連'"
+        )
+        conn.execute(
+            "DELETE FROM ingest.load_target WHERE target_table = '著作間の関連'"
+        )
+        conn.execute('DELETE FROM "著作間の関連"')
+        conn.execute(
+            'INSERT INTO "著作間の関連" ("記述対象_著作_id", "関連先_著作_id", "関連指示子") '
+            'SELECT n.id, x.id, \'付属\' FROM "著作" n, "著作" x '
+            "WHERE n.title = '小説 X' AND x.title = 'X'"
+        )
+        conn.commit()
+    owners = tw.rows(migrated_db, PAIRS)
+    report = run_works(migrated_db, original, books=books, vols=vols)
+    assert tw.rows(migrated_db, PAIRS) == owners == [("小説 X", "X", "付属")]
+    (kept,) = of_kind(report, Kind.RELATION_KEPT)
+    assert "relation 2 (付属)" in kept.detail
+    assert tw.rows(
+        migrated_db,
+        "SELECT count(*) FROM ingest.load_source WHERE target_table = '著作間の関連'",
+    ) == [(0,)]
+
+
+@pytest.mark.docker
+def test_pair_loaded_from_another_work_is_kept(migrated_db):
+    # X's link loads the pair; X then drops it and edition Y of X's 著作 links
+    # the same pair. Y's link is RELATION_KEPT (the row is X's), and X's row is
+    # GONE. A pair freed in the same run (X moving to another pair) is loaded
+    # for Y on the second run.
+    parent = tw.work("A", "親")
+    link = {"関連作品": [parent["id"]], "関連の種類": "続編"}
+    child_x = tw.work("1", "子", **link)
+    edition_y = tw.work("2", "子（新装版）", **link)
+    run_works(migrated_db, parent, child_x)
+    (row,) = tw.rows(migrated_db, 'SELECT id FROM "著作間の関連"')
+    report = run_works(migrated_db, parent, tw.work("1", "子"), edition_y)
+    (kept,) = of_kind(report, Kind.RELATION_KEPT)
+    assert kept.source_record == edition_y["id"]
+    assert f"{row[0]}" in kept.detail
+    gone = [i for i in of_kind(report, Kind.GONE) if "著作間の関連" in i.target]
+    assert [i.source_record for i in gone] == [child_x["id"]]
+    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "続編")]
+
+
+@pytest.mark.docker
+def test_edited_relation_is_kept_edited(migrated_db):
+    records = parent_and_child()
+    run_works(migrated_db, *records)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute('UPDATE "著作間の関連" SET "関連指示子" = \'外伝\'')
+        conn.commit()
+    report = run_works(migrated_db, *records)
+    assert [i.kind for i in report.items if i.target.startswith("著作間の関連")] == [
+        Kind.KEPT_EDITED
+    ]
+    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "外伝")]
+
+
+@pytest.mark.docker
+def test_dropped_link_is_gone_and_kept(migrated_db):
+    parent, child = parent_and_child()
+    run_works(migrated_db, parent, child)
+    report = run_works(migrated_db, parent, tw.work("B", "子"))
+    gone = [i for i in of_kind(report, Kind.GONE) if "著作間の関連" in i.target]
+    assert [i.source_record for i in gone] == [child["id"]]
+    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "スピンオフ")]

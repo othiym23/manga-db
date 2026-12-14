@@ -85,6 +85,7 @@ import access_points
 import config
 import ledger
 import people
+import relations
 import report as report_mod
 from ledger import Desired
 from report import Kind, Report
@@ -778,12 +779,18 @@ def _wanted(p: WorkPlan) -> set[tuple[str, str, str]]:
 
 
 def report_no_longer_produced(
-    conn: psycopg.Connection, p: WorkPlan, present: set[str], report: Report
+    conn: psycopg.Connection,
+    p: WorkPlan,
+    present: set[str],
+    report: Report,
+    relation_refs: set[tuple[str, str, str]] = frozenset(),
 ) -> None:
     """GONE for ledger rows of present 作品 that this plan no longer produces
     (an edition that now joins its original, a renamed novel, a dropped
-    English 表現形). The rows stay in Postgres."""
-    wanted = _wanted(p)
+    English 表現形, a dropped relation link). The rows stay in Postgres.
+
+    relation_refs: what relations.load applied; _wanted(p) can't see them."""
+    wanted = _wanted(p) | relation_refs
     rows = conn.execute(
         "SELECT target_table, source_record, part, target_key "
         "FROM ingest.load_source WHERE source_table = %s "
@@ -830,9 +837,15 @@ def load(
     expression_ids = {by_ref[(r[1], r[3])]: key["id"] for r, key in keys.items()}
     ledger.apply(conn, run_rows(p, expression_ids), report)
     ledger.apply(conn, source_rows(p, expression_ids), report)
+    relation_refs = relations.load(
+        conn,
+        relations.plan(all_records[SOURCE], p, relations.vocabulary(conn), report),
+        work_ids,
+        report,
+    )
     present = {r["id"] for r in all_records[SOURCE]}
     ledger.report_gone(conn, SOURCE, present, report)
-    report_no_longer_produced(conn, p, present, report)
+    report_no_longer_produced(conn, p, present, report, relation_refs)
     return p
 
 

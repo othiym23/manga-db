@@ -315,3 +315,23 @@ def test_membership_of_circle_deleted_in_postgres_is_unresolved(
     assert unresolved(tmp_path, "個人_サークル") == [circle["id"], circle["id"]]
     assert rows(migrated_db, 'SELECT count(*) FROM "サークル"') == [(0,)]
     assert rows(migrated_db, 'SELECT count(*) FROM "個人_サークル"') == [(0,)]
+
+
+def test_relation_loads_in_the_full_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    hoseki = all_records["作品"][0]
+    spin = rec(
+        "W8",
+        原題="宝石の国外伝",
+        関連作品=[hoseki["id"]],
+        関連の種類="スピンオフ",
+    )
+    all_records["作品"].append(spin)
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 0
+    assert rows(
+        migrated_db,
+        'SELECT a.title, b.title, r."関連指示子" FROM "著作間の関連" r '
+        'JOIN "著作" a ON a.id = r."記述対象_著作_id" '
+        'JOIN "著作" b ON b.id = r."関連先_著作_id"',
+    ) == [("宝石の国", "宝石の国外伝", "スピンオフ")]

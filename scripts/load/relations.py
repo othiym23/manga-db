@@ -8,12 +8,14 @@ novelization gets an automatic 小説化 relation from its manga's 著作.
 works.WorkPlan and works.work_key (annotations are deferred in Python 3.14).
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 
 import works
+from ledger import Desired, apply
 from report import Kind, Report
 
 TARGET = "著作間の関連"
@@ -123,3 +125,84 @@ def plan(
             f"{'(owner link)' if kept.part == '' else '(automatic)'} already relates the pair",
         )
     return sorted(winners.values(), key=lambda r: (r.source_record, r.part))
+
+
+def rows(
+    relations: list[Relation], work_ids: Mapping[str, int], report: Report
+) -> list[Desired]:
+    """著作間の関連 rows for the planned relations; an end whose 著作 was not
+    loaded is UNRESOLVED."""
+    desired = []
+    for r in relations:
+        ends = {"記述対象_著作_id": r.subject, "関連先_著作_id": r.related}
+        if missing := [key for key in ends.values() if key not in work_ids]:
+            report.add(
+                Kind.UNRESOLVED,
+                works.SOURCE,
+                r.source_record,
+                TARGET,
+                f"著作 {missing[0]} was not loaded",
+            )
+            continue
+        natural = {column: work_ids[key] for column, key in ends.items()}
+        desired.append(
+            Desired(
+                works.SOURCE,
+                r.source_record,
+                TARGET,
+                r.part,
+                natural,
+                natural | {"関連指示子": r.designator},
+            )
+        )
+    return desired
+
+
+def _owner_wins(
+    conn: psycopg.Connection, desired: list[Desired], report: Report
+) -> list[Desired]:
+    """The rows whose pair no other source's row already relates.
+
+    Postgres keeps one relation per unordered pair. A row for the pair that
+    this row's own source isn't linked to (one the owner entered in the app, or
+    another 作品 loaded) wins: this row is dropped and reported RELATION_KEPT
+    (D10)."""
+    kept = []
+    for d in desired:
+        a, b = d.natural["記述対象_著作_id"], d.natural["関連先_著作_id"]
+        found = conn.execute(
+            'SELECT r.id, r."関連指示子", EXISTS ('
+            "SELECT 1 FROM ingest.load_source AS s "
+            "WHERE s.source_table = %s AND s.source_record = %s "
+            "AND s.target_table = %s AND s.part = %s "
+            "AND s.target_key = jsonb_build_object('id', r.id)) "
+            f'FROM "{TARGET}" AS r '
+            "WHERE least(r.記述対象_著作_id, r.関連先_著作_id) = least(%s, %s) "
+            "AND greatest(r.記述対象_著作_id, r.関連先_著作_id) = greatest(%s, %s)",
+            (d.source_table, d.source_record, TARGET, d.part, a, b, a, b),
+        ).fetchone()
+        if found is None or found[2]:
+            kept.append(d)
+            continue
+        report.add(
+            Kind.RELATION_KEPT,
+            d.source_table,
+            d.source_record,
+            TARGET,
+            f"{d.values['関連指示子']} not loaded: relation {found[0]} "
+            f"({found[1]}) already relates the pair",
+        )
+    return kept
+
+
+def load(
+    conn: psycopg.Connection,
+    relations: list[Relation],
+    work_ids: Mapping[str, int],
+    report: Report,
+) -> set[tuple[str, str, str]]:
+    """Write the relations; returns (target table, 作品 id, part) of each one
+    applied, for works.report_no_longer_produced."""
+    desired = _owner_wins(conn, rows(relations, work_ids, report), report)
+    apply(conn, desired, report)
+    return {(TARGET, d.source_record, d.part) for d in desired}
