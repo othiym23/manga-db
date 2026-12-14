@@ -39,6 +39,20 @@ class Removal:
     著作: list[int]
     kept: dict[int, str] = field(default_factory=dict)  # 著作 id -> reason
     storage_paths: list[str] = field(default_factory=list)
+    # The dependent rows deleted along with the main ones: (table, key).
+    hanging: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+
+
+# Dependent tables: (table, column, the Removal list the column refers to).
+HANGING = (
+    ("体現形_シリーズ", "体現形_id", "体現形"),
+    ("体現形_シリーズ_未確認", "体現形_id", "体現形"),
+    ("書影", "体現形_id", "体現形"),
+    ("isbn_lookup_attempt", "体現形_id", "体現形"),
+    ("関連", "著作_id", "著作"),
+    ("関連", "表現形_id", "表現形"),
+    ("edition_run", "表現形_id", "表現形"),
+)
 
 
 def _ids(conn: psycopg.Connection, query: str, params: Any) -> list[int]:
@@ -120,9 +134,12 @@ def find(
             (manifestations,),
         ).fetchall()
     )
-    return Removal(
+    removal = Removal(
         sources, copies, manifestations, volumes, expressions, works, kept, paths
     )
+    for table, column, attr in HANGING:
+        removal.hanging += _hanging(conn, table, column, getattr(removal, attr), False)
+    return removal
 
 
 def _delete(conn: psycopg.Connection, table: str, column: str, ids: list[int]) -> None:
@@ -135,20 +152,14 @@ def _apply(conn: psycopg.Connection, r: Removal) -> None:
     deleted: list[tuple[str, dict[str, int]]] = []
     _delete(conn, "個別資料", "id", r.copies)
     deleted += [("個別資料", {"id": i}) for i in r.copies]
-    for table in (
-        "体現形_シリーズ",
-        "体現形_シリーズ_未確認",
-        "書影",
-        "isbn_lookup_attempt",
-    ):
-        deleted += _hanging(conn, table, "体現形_id", r.体現形)
+    for table, column, attr in HANGING[:4]:
+        deleted += _hanging(conn, table, column, getattr(r, attr))
     _delete(conn, "体現形", "id", r.体現形)
     deleted += [("体現形", {"id": i}) for i in r.体現形]
     _delete(conn, "巻", "id", r.巻)
     deleted += [("巻", {"id": i}) for i in r.巻]
-    deleted += _hanging(conn, "関連", "著作_id", r.著作)
-    deleted += _hanging(conn, "関連", "表現形_id", r.表現形)
-    deleted += _hanging(conn, "edition_run", "表現形_id", r.表現形)
+    for table, column, attr in HANGING[4:]:
+        deleted += _hanging(conn, table, column, getattr(r, attr))
     _delete(conn, "表現形", "id", r.表現形)
     deleted += [("表現形", {"id": i}) for i in r.表現形]
     _delete(conn, "著作", "id", r.著作)
@@ -173,9 +184,14 @@ def _apply(conn: psycopg.Connection, r: Removal) -> None:
 
 
 def _hanging(
-    conn: psycopg.Connection, table: str, column: str, ids: list[int]
+    conn: psycopg.Connection,
+    table: str,
+    column: str,
+    ids: list[int],
+    delete: bool = True,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Delete table's rows whose column is in ids; their ledger keys."""
+    """Table's rows whose column is in ids, as ledger keys; deletes them when
+    delete is true (find() passes false, to list what _apply will delete)."""
     pk = conn.execute(
         "SELECT array_agg(a.attname::text ORDER BY k.ord) FROM pg_index AS i "
         "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k (attnum, ord) "
@@ -183,14 +199,12 @@ def _hanging(
         "WHERE i.indrelid = format('public.%%I', %s::text)::regclass AND i.indisprimary",
         (table,),
     ).fetchone()[0]
-    keys = conn.execute(
-        f'DELETE FROM "{table}" WHERE "{column}" = ANY(%s) RETURNING '
-        + "jsonb_build_object("
-        + ", ".join(f"'{c}', \"{c}\"" for c in pk)
-        + ")",
-        (ids,),
-    ).fetchall()
-    return [(table, k) for (k,) in keys]
+    key = "jsonb_build_object(" + ", ".join(f"'{c}', \"{c}\"" for c in pk) + ")"
+    if delete:
+        query = f'DELETE FROM "{table}" WHERE "{column}" = ANY(%s) RETURNING {key}'
+    else:
+        query = f'SELECT {key} FROM "{table}" WHERE "{column}" = ANY(%s)'
+    return [(table, k) for (k,) in conn.execute(query, (ids,)).fetchall()]
 
 
 def _rows(r: Removal) -> list[list[str]]:
@@ -203,6 +217,10 @@ def _rows(r: Removal) -> list[list[str]]:
         ("著作", r.著作),
     ):
         rows += [["delete", table, str(i), ""] for i in ids]
+    for table, key in sorted(r.hanging, key=lambda h: (h[0], str(h[1]))):
+        rows.append(
+            ["delete", table, ", ".join(f"{c}={v}" for c, v in key.items()), ""]
+        )
     rows += [["keep", "著作", str(i), why] for i, why in sorted(r.kept.items())]
     rows += [["storage", "書影", p, "unlink in Studio"] for p in r.storage_paths]
     return rows

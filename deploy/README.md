@@ -482,9 +482,12 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-2. Mac: list what the removal of the four 紙単行本 records moved to 同人誌 would
-   delete. It is a dry run unless given `--apply`, and writes
-   `data/review/remove-moved-<stamp>.csv`; read it before step 3.
+2. Airtable, then Mac: first delete the four 紙単行本 records moved to 同人誌
+   from Airtable, because the removal refuses (dry run included) while any of
+   them is still there. Then list what the removal would delete. It is a dry run
+   unless given `--apply`, and writes `data/review/remove-moved-<stamp>.csv`,
+   which lists every row it would delete, dependent rows included; read it
+   before step 3.
 
    ```sh
    env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:remove-moved

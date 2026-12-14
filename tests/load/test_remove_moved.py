@@ -61,12 +61,22 @@ def titles(dsn):
 
 def test_dry_run_changes_nothing(migrated_db, tmp_path):
     load(migrated_db)
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            "INSERT INTO isbn_lookup_attempt (体現形_id, attempted_at, outcome) "
+            "SELECT m.id, now(), 'no-match' FROM \"体現形\" AS m "
+            "JOIN ingest.load_source AS s ON s.target_table = '体現形' "
+            "AND (s.target_key ->> 'id')::integer = m.id "
+            "WHERE s.source_record = %s",
+            (MOVED[0]["id"],),
+        )
     before = counts(migrated_db)
     status, rows = removal(migrated_db, [KEEP], [OTHER], False, tmp_path)
     assert status == 0
     assert counts(migrated_db) == before
     deletes = {(r["table"]) for r in rows if r["action"] == "delete"}
-    assert set(TABLES) <= deletes
+    # Every dependent row the apply deletes is listed too.
+    assert {*TABLES, "関連", "edition_run", "isbn_lookup_attempt"} <= deletes
     assert (
         sum(1 for r in rows if r["action"] == "delete" and r["table"] == "個別資料")
         == 4
