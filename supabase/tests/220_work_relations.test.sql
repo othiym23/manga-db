@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(35);
+SELECT plan(37);
 
 -- Relations between 著作 (spec catalog/work-relations; ADR-011 §1).
 
@@ -119,6 +119,19 @@ SELECT results_eq(
       WHERE v.著作_id = (SELECT id FROM 著作 WHERE title = '関連テストアンソロジー')$$,
     $$VALUES ('原作', 'anthology of', '関連テスト漫画')$$,
     'The anthology lists its series under 原作'
+);
+
+-- The anthology flag (ADR-011 §2).
+SELECT is(
+    (SELECT アンソロジー FROM 著作 WHERE title = '関連テスト漫画'),
+    false,
+    'A new work is not an anthology'
+);
+UPDATE 著作 SET アンソロジー = true WHERE title = '関連テストアンソロジー';
+SELECT is(
+    (SELECT アンソロジー FROM 著作 WHERE title = '関連テストアンソロジー'),
+    true,
+    'An anthology is marked'
 );
 
 -- modified_at is maintained on both tables.

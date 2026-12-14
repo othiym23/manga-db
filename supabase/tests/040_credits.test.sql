@@ -109,11 +109,12 @@ SELECT set_eq(
         ('挿絵者', '表現形', 'NCR2018 付録C.2'),
         ('レタラー', '表現形', 'NCR2018 付録C.2'),
         ('装丁者', '体現形', 'NCR2018 付録C.2'),
+        ('挿絵者', '体現形', 'owner (ADR-011 §3); NCR2018 places 挿絵者 at 表現形 (#C.2.2A)'),
         ('unknown', '著作', 'owner'),
         ('unknown', '表現形', 'owner'),
         ('unknown', '体現形', 'owner')
     $$,
-    'The seeded roles are NCR2018 付録C.2 designators at their levels, plus unknown at each level'
+    'The seeded roles are NCR2018 付録C.2 designators at their levels, plus unknown at each level and the owner''s 体現形 挿絵者'
 );
 SELECT has_column('関連指示子', 'jpo_onix_code', 'A role may record its JPO-ONIX 著者区分 equivalent');
 SELECT col_not_null('関連指示子', 'source', 'Every role records its source');
