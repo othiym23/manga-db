@@ -1141,6 +1141,31 @@ def _report_copy_taken(
     )
 
 
+def _sole_isbn_of_edition(
+    conn: psycopg.Connection,
+    volume_id: int,
+    x: _Placed,
+    given: set[str],
+) -> str | None:
+    """The ISBN a 体現形 of this edition's (巻, キャリア種別, 出版社, 版表示) now
+    carries, when exactly one row matches and none of them has a NULL ISBN: an
+    ISBN set after the load (load:isbn, or by hand) must not make a new copy
+    of the volume insert a parallel 体現形 (issue #126). An ISBN another
+    edition of this run gives is that edition's.
+
+    The row's ledger links are not consulted: another live record linked to it
+    is a twin (same 巻, 出版社 row and 版表示, as when two 出版社 records share
+    a 会社名) and shares the row, as ledger._adopt does for any natural key; a
+    record gone from Airtable leaves its row kept, for the replacement to take.
+    """
+    matches = conn.execute(
+        _SAME_EDITION, (volume_id, CARRIER, x.publisher, x.primary.版表示)
+    ).fetchall()
+    if len(matches) != 1 or matches[0][1] is None or matches[0][1] in given:
+        return None
+    return matches[0][1]
+
+
 def _manifestation_rows(
     conn: psycopg.Connection,
     placed: Sequence[tuple[_Placed, int]],
@@ -1167,6 +1192,7 @@ def _manifestation_rows(
         ).fetchall()
     )
     rows = []
+    given = {n for x, _ in placed if (n := _isbn(x.edition)) is not None}
     for x, volume_id in placed:
         p = x.primary
         number = _isbn(x.edition)
@@ -1185,6 +1211,8 @@ def _manifestation_rows(
                     None,
                 )
             )
+            if lookup is None:
+                lookup = _sole_isbn_of_edition(conn, volume_id, x, given)
         natural = {
             "巻_id": volume_id,
             "キャリア種別": CARRIER,

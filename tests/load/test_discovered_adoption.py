@@ -275,3 +275,103 @@ def test_takeover_of_a_pending_copy_on_a_loaded_manifestation_reported(migrated_
     )
     assert len(statuses) == 2  # taken over, not a third copy
     assert (number, "want") in statuses
+
+
+def _count_7(db):
+    return rows(
+        db,
+        'SELECT t.id, t.isbn FROM "体現形" t JOIN "巻" k ON k.id = t."巻_id" '
+        "WHERE k.\"巻次\" = '7' ORDER BY t.id",
+    )
+
+
+def test_new_copy_after_isbn_set_does_not_insert_parallel_manifestation(migrated_db):
+    # Issue #126: load:isbn (or the owner) set the ISBN after the load; a new
+    # copy record without one joins that 体現形.
+    run(migrated_db, records([W], [V7]))
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            'UPDATE "体現形" SET isbn = %s WHERE "巻_id" IN '
+            '(SELECT id FROM "巻" WHERE "巻次" = \'7\')',
+            (ISBN,),
+        )
+        conn.commit()
+    twin = manga("V9", W, 7, "宝石の国７", status="want")
+    run(migrated_db, records([W], [V7, twin]))
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
+
+
+def test_replacement_record_after_isbn_set_finds_the_manifestation(migrated_db):
+    # Issue #126: the loaded copy's record is gone and a new one stands in for
+    # it, with no ISBN: exactly one 体現形 has its (巻, キャリア種別, 出版社,
+    # 版表示), so it is that row, not a parallel one.
+    run(migrated_db, records([W], [V7]))
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            'UPDATE "体現形" SET isbn = %s WHERE "巻_id" IN '
+            '(SELECT id FROM "巻" WHERE "巻次" = \'7\')',
+            (ISBN,),
+        )
+        conn.commit()
+    fresh = manga("V9", W, 7, "宝石の国７", status="want")
+    run(migrated_db, records([W], [fresh]))
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
+
+
+def _isbn_set_on_7(dsn):
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            'UPDATE "体現形" SET isbn = %s WHERE "巻_id" IN '
+            '(SELECT id FROM "巻" WHERE "巻次" = \'7\')',
+            (ISBN,),
+        )
+        conn.commit()
+
+
+def _twin_publisher_records():
+    """A second 出版社 record with V7's 会社名: one 出版社 row, but the
+    Airtable id is part of the edition key, so its volumes are another
+    edition of the same 巻, 出版社 and 版表示."""
+    pub = rec("PJ2", 会社名="講談社", Country="日本")
+    label = rec("LJ2", **{"spine text": "別KC", "出版社": [pub["id"]]})
+    return pub, label
+
+
+def test_row_owned_by_a_live_record_is_shared_not_paralleled(migrated_db):
+    # Issue #126: the 体現形 with the ISBN is loaded from V7, still in
+    # Airtable. V9 (ISBN-less, another edition of the same row's key) is a
+    # twin of V7, as it was before the ISBN was set (ledger._adopt): it
+    # shares the row, and no parallel 体現形 is inserted.
+    run(migrated_db, records([W], [V7]))
+    _isbn_set_on_7(migrated_db)
+    pub, label = _twin_publisher_records()
+    twin = manga("V9", W, 7, "宝石の国７ 別", status="want", label=label)
+    data = records([W], [V7, twin])
+    data["出版社"] = [*data["出版社"], pub]
+    data["レーベル"] = [*data["レーベル"], label]
+    run(migrated_db, data)
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
+    linked = rows(
+        migrated_db,
+        "SELECT source_record, target_key->>'id' FROM ingest.load_source "
+        "WHERE target_table = '体現形' ORDER BY 1",
+    )
+    assert len({r[1] for r in linked if r[0].endswith(("V7", "V9"))}) == 1
+    assert len(linked) == 2
+
+
+def test_row_whose_record_is_gone_is_taken_by_the_replacement(migrated_db):
+    # Issue #126: V7 is gone from Airtable (GONE, kept in Postgres); the new
+    # ISBN-less record takes its 体現形, now the row's only live source.
+    run(migrated_db, records([W], [V7]))
+    _isbn_set_on_7(migrated_db)
+    fresh = manga("V9", W, 7, "宝石の国７ 別", status="want")
+    report = run(migrated_db, records([W], [fresh]))
+    assert [r[1] for r in _count_7(migrated_db)] == [ISBN]
+    assert [r.source_record for r in kinds(report, Kind.GONE)]
+    linked = rows(
+        migrated_db,
+        "SELECT source_record FROM ingest.load_source "
+        "WHERE target_table = '体現形' ORDER BY 1",
+    )
+    assert [r[0] for r in linked if r[0].endswith("V9")]
