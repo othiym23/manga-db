@@ -103,6 +103,10 @@ def set_progress(db, through: datetime) -> None:
         )
 
 
+def _stamp_of(t: datetime) -> str:
+    return harvest._stamp(t)
+
+
 def progress(db) -> datetime | None:
     with psycopg.connect(db) as c:
         row = c.execute(
@@ -341,6 +345,26 @@ def test_oversized_overlap_skipped_and_progress_never_drops(db):
     (overlap,) = kinds(report, Kind.HARVEST_SKIPPED)
     assert "overlap" in overlap.detail
     assert progress(db) == later + H
+
+
+def test_budget_spent_without_progress_is_reported(db):
+    """Issue #116: when the budget runs out and harvested_through did not move,
+    the report says so (watch only: the budget is unchanged)."""
+    set_progress(db, R)
+    later = R + 2 * H
+    big = page(PAGE, size=300_000, response=later)
+    _, report, _ = go(db, [big, big, page(PAGE, response=later)], R, budget=3)
+    assert progress(db) == R
+    (line,) = kinds(report, Kind.SUMMARY)
+    assert "did not advance" in line.detail and "budget" in line.detail
+    assert _stamp_of(R) in line.target
+
+
+def test_progress_made_is_not_reported_as_a_stall(db):
+    set_progress(db, R)
+    _, report, _ = go(db, [page(response=R + H)], R)
+    assert progress(db) == R + H
+    assert not kinds(report, Kind.SUMMARY)
 
 
 def test_progress_never_moves_backwards(db):
