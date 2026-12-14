@@ -345,3 +345,8 @@ def test_isbn_limit_must_be_positive(cli, value, capsys):
         cli.main(["isbn", "--limit", value])
     assert exit_.value.code == 2
     assert "positive integer" in capsys.readouterr().err
+
+
+def test_remove_moved_defaults_to_dry_run(cli):
+    assert cli.build_parser().parse_args(["remove-moved"]).apply is False
+    assert cli.build_parser().parse_args(["remove-moved", "--apply"]).apply is True

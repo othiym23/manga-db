@@ -32,7 +32,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       pure tests in `tests/load/test_doujinshi.py` pass
 - [x] 2.4 Add the 同人誌 step and register it (plan Task 10); verify:
       `uv run --locked pytest tests/load` passes, Docker tests included
-- [ ] 2.5 Add `load remove-moved`, a dry run unless given `--apply` (plan Task
+- [x] 2.5 Add `load remove-moved`, a dry run unless given `--apply` (plan Task
       11); verify: `tests/load/test_remove_moved.py` and `test_cli.py` pass
 
 ## 3. Core, first to drop (ask the owner before dropping: the spec changes)
