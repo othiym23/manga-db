@@ -195,6 +195,10 @@ def test_step_is_registered():
 
 # Docker
 
+# サークル rows the loader made: the migrations also seed two stand-ins
+# (change doujinshi).
+REAL = '"サークル" WHERE id NOT IN (SELECT "サークル_id" FROM stand_in_circle)'
+
 PERSON = {"名前": "山田太郎", "ヨミ": "ヤマダタロウ", "romaji name": "Yamada Taro"}
 OTHER = PERSON | {
     "名前": "山田花子",
@@ -222,7 +226,7 @@ def test_two_authors_one_circle_load_and_rerun_adds_nothing(migrated_db):
     a, b = rec("A", **PERSON), rec("B", **OTHER)
     c = rec("C", **CIRCLE | {"著者": [A, B], "melonbooks": "ignored"})
     assert run_step(migrated_db, [a, b], [c]).items == []
-    q = 'SELECT "優先名称", "典拠形アクセス・ポイント" FROM "サークル"'
+    q = f'SELECT "優先名称", "典拠形アクセス・ポイント" FROM {REAL}'
     assert rows(migrated_db, q) == [("アトリエ", "アトリエ")]
     m = 'SELECT 個人_id, サークル_id FROM "個人_サークル" ORDER BY 1'
     first = rows(migrated_db, m)
@@ -236,7 +240,10 @@ def test_circle_without_members_loads_alone(migrated_db):
     a = rec("A", **PERSON)
     report = run_step(migrated_db, [a], [rec("C", Name="x", ヨミ="エックス")])
     assert report.items == []
-    assert rows(migrated_db, 'SELECT "優先名称" FROM "サークル"') == [("x",)]
+    assert rows(
+        migrated_db,
+        f'SELECT "優先名称" FROM {REAL}',
+    ) == [("x",)]
     assert rows(migrated_db, 'SELECT 1 FROM "個人_サークル"') == []
 
 
@@ -246,7 +253,10 @@ def test_circle_linked_only_by_skipped_author_loads(migrated_db):
     c = rec("C", **CIRCLE)
     report = run_step(migrated_db, [skipped], [c])
     assert sorted(i.kind.value for i in report.items) == ["skipped", "unresolved"]
-    assert rows(migrated_db, 'SELECT "優先名称" FROM "サークル"') == [("アトリエ",)]
+    assert rows(
+        migrated_db,
+        f'SELECT "優先名称" FROM {REAL}',
+    ) == [("アトリエ",)]
     assert rows(migrated_db, 'SELECT 1 FROM "個人_サークル"') == []
 
 
@@ -255,7 +265,13 @@ def test_skipped_circle_loads_no_membership(migrated_db):
     a = rec("A", **PERSON)
     report = run_step(migrated_db, [a], [rec("C", Name="アトリエ", 著者=[A])])
     assert [i.kind for i in report.items] == [Kind.SKIPPED]
-    assert rows(migrated_db, 'SELECT 1 FROM "サークル"') == []
+    assert (
+        rows(
+            migrated_db,
+            f"SELECT 1 FROM {REAL}",
+        )
+        == []
+    )
     assert rows(migrated_db, 'SELECT 1 FROM "個人_サークル"') == []
 
 
@@ -265,7 +281,8 @@ def test_two_circles_with_one_name_both_load(migrated_db):
     c1, c2 = rec("C1", **CIRCLE), rec("C2", **CIRCLE)
     assert run_step(migrated_db, [a], [c1, c2]).items == []
     aps = rows(
-        migrated_db, 'SELECT "典拠形アクセス・ポイント" FROM "サークル" ORDER BY 1'
+        migrated_db,
+        f'SELECT "典拠形アクセス・ポイント" FROM {REAL} ORDER BY 1',
     )
     assert aps == [("アトリエ",), ("アトリエ (2)",)]
 

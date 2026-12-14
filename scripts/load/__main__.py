@@ -29,6 +29,7 @@ import progress
 import circles
 import config
 import db
+import doujinshi
 import labels
 import locks
 import ndl
@@ -58,6 +59,7 @@ STEPS: dict[str, Step] = {
     "作品": works.step,
     "紙単行本": volumes.step,
     "書籍": volumes.step,
+    "同人誌": doujinshi.step,
 }
 
 # Steps that take an `images` keyword (covers, label marks).

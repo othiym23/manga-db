@@ -209,3 +209,414 @@ def test_copy_row_has_sticky_status():
     assert d.natural == {"体現形_id": None, "同人誌_id": 7, "copy_number": 1}
     assert d.values == d.natural | {"status": "shelved", "read_status": "unread"}
     assert d.sticky == frozenset({"status", "read_status"})
+
+
+# Docker: the step.
+
+import psycopg  # noqa: E402
+import pytest  # noqa: E402
+
+import circles  # noqa: E402
+import people  # noqa: E402
+
+PANDA = {"Name": "ぱんだ亭", "ヨミ": "パンダテイ"}
+USAGI = {"Name": "うさぎ堂", "ヨミ": "ウサギドウ"}
+AP = "ぱんだ亭. 夏の本 (コミックマーケット 107)"
+
+
+def test_step_is_registered():
+    import importlib.util
+
+    from tests.load.conftest import REPO
+
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_reg_doujinshi", REPO / "scripts" / "load" / "__main__.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.STEPS["同人誌"] is doujinshi.step
+
+
+def run_step(dsn, circle_records, doujinshi_records):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        people.step(conn, {"著者": []}, report)
+        circles.step(conn, {"著者": [], "サークル": circle_records}, report)
+        report = Report()  # the 同人誌 step's items only
+        doujinshi.step(
+            conn, {"サークル": circle_records, "同人誌": doujinshi_records}, report
+        )
+        conn.commit()
+    return report
+
+
+def rows(dsn, query, params=()):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(query, params).fetchall()
+
+
+def sql(dsn, *statements):
+    with psycopg.connect(dsn) as conn:
+        for s in statements:
+            conn.execute(s)
+
+
+def books(dsn):
+    return rows(
+        dsn,
+        'SELECT title, "典拠形アクセス・ポイント", "成人指定" FROM "同人誌" ORDER BY id',
+    )
+
+
+def links(dsn):
+    return rows(
+        dsn,
+        'SELECT d.title, s."優先名称", l.display_order FROM "同人誌_サークル" AS l '
+        'JOIN "同人誌" AS d ON d.id = l."同人誌_id" '
+        'JOIN "サークル" AS s ON s.id = l."サークル_id" ORDER BY d.id, l.display_order',
+    )
+
+
+def events(dsn):
+    return rows(
+        dsn,
+        'SELECT d.title, e."優先名称", r."回次" FROM "同人誌_即売会_回次" AS l '
+        'JOIN "同人誌" AS d ON d.id = l."同人誌_id" '
+        'JOIN "即売会_回次" AS r ON r.id = l."即売会_回次_id" '
+        'JOIN "即売会" AS e ON e.id = r."即売会_id" ORDER BY d.id',
+    )
+
+
+def marked(dsn):
+    return rows(
+        dsn,
+        'SELECT d.title FROM "同人誌_成人指定_未確認" AS m '
+        'JOIN "同人誌" AS d ON d.id = m."同人誌_id" ORDER BY d.id',
+    )
+
+
+def copies(dsn):
+    return rows(
+        dsn,
+        "SELECT d.title, c.status::text, c.read_status::text, c.copy_number "
+        'FROM "個別資料" AS c JOIN "同人誌" AS d ON d.id = c."同人誌_id" ORDER BY c.id',
+    )
+
+
+def kind_values(report):
+    return sorted(i.kind.value for i in report.items)
+
+
+@pytest.mark.docker
+def test_record_loads_as_one_owned_copy(migrated_db):
+    report = run_step(migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK)])
+    assert report.items == []
+    assert books(migrated_db) == [("夏の本", AP, "指定なし")]
+    assert copies(migrated_db) == [("夏の本", "shelved", "unread", 1)]
+    assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
+
+
+@pytest.mark.docker
+def test_comiket_event_creates_and_links_holding(migrated_db):
+    run_step(migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK)])
+    assert events(migrated_db) == [("夏の本", "コミックマーケット", 107)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "即売会_回次"') == [(1,)]
+
+
+@pytest.mark.docker
+def test_fullwidth_event_links_holding(migrated_db):
+    run_step(
+        migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK | {"Event": "Ｃ１０７"})]
+    )
+    assert events(migrated_db) == [("夏の本", "コミックマーケット", 107)]
+
+
+@pytest.mark.docker
+def test_comitia_event_links_holding(migrated_db):
+    run_step(
+        migrated_db,
+        [rec("C1", **PANDA)],
+        [rec("A", **BOOK | {"Event": "コミティア150"})],
+    )
+    assert events(migrated_db) == [("夏の本", "コミティア", 150)]
+    assert books(migrated_db)[0][1] == "ぱんだ亭. 夏の本 (コミティア 150)"
+
+
+@pytest.mark.docker
+def test_unparsed_event_loads_and_fails(migrated_db):
+    report = run_step(
+        migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK | {"Event": "C107 2日目"})]
+    )
+    assert books(migrated_db) == [("夏の本", "ぱんだ亭. 夏の本", "指定なし")]
+    assert len(copies(migrated_db)) == 1
+    assert events(migrated_db) == []
+    (item,) = report.items
+    assert (item.kind, item.detail) == (Kind.EVENT_UNPARSED, "C107 2日目")
+    assert report.exit_status(False) == 1
+
+
+@pytest.mark.docker
+def test_empty_event_no_link_no_report(migrated_db):
+    report = run_step(
+        migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK | {"Event": None})]
+    )
+    assert report.items == []
+    assert events(migrated_db) == []
+    assert books(migrated_db)[0][1] == "ぱんだ亭. 夏の本"
+
+
+@pytest.mark.docker
+def test_r18_loads_unmarked(migrated_db):
+    run_step(
+        migrated_db,
+        [rec("C1", **PANDA)],
+        [rec("A", **BOOK | {"Content rating": "R-18"})],
+    )
+    assert books(migrated_db)[0][2] == "成人向け（性）"
+    assert marked(migrated_db) == []
+
+
+@pytest.mark.docker
+def test_r15_loads_local_value(migrated_db):
+    run_step(
+        migrated_db,
+        [rec("C1", **PANDA)],
+        [rec("A", **BOOK | {"Content rating": "R-15"})],
+    )
+    assert books(migrated_db)[0][2] == "指定なし（R-15）"
+
+
+@pytest.mark.docker
+def test_empty_rating_marked_and_reported(migrated_db):
+    report = run_step(
+        migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK | {"Content rating": None})]
+    )
+    assert books(migrated_db)[0][2] == "成人向け（性）"
+    assert marked(migrated_db) == [("夏の本",)]
+    assert kind_values(report) == ["rating-defaulted"]
+    assert report.exit_status(False) == 0
+
+
+@pytest.mark.docker
+def test_rating_added_later_is_reported_not_applied(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    run_step(migrated_db, circle, [rec("A", **BOOK | {"Content rating": None})])
+    report = run_step(migrated_db, circle, [rec("A", **BOOK)])
+    assert books(migrated_db)[0][2] == "成人向け（性）"
+    assert marked(migrated_db) == [("夏の本",)]
+    assert kind_values(report) == ["rating-differs"]
+
+
+@pytest.mark.docker
+def test_cleared_mark_stays_cleared(migrated_db):
+    circle, book = [rec("C1", **PANDA)], [rec("A", **BOOK | {"Content rating": None})]
+    run_step(migrated_db, circle, book)
+    sql(migrated_db, """UPDATE "同人誌" SET "成人指定" = '指定なし'""")
+    report = run_step(migrated_db, circle, book)
+    assert books(migrated_db)[0][2] == "指定なし"
+    assert marked(migrated_db) == []
+    assert "kept-edited" not in kind_values(report)
+    assert "rating-differs" not in kind_values(report)
+
+
+@pytest.mark.docker
+def test_unknown_rating_skipped(migrated_db):
+    report = run_step(
+        migrated_db,
+        [rec("C1", **PANDA)],
+        [rec("A", **BOOK | {"Content rating": "R-12"})],
+    )
+    assert books(migrated_db) == []
+    (item,) = report.items
+    assert item.kind is Kind.SKIPPED and "R-12" in item.detail
+
+
+@pytest.mark.docker
+def test_no_circle_loads_as_unknown(migrated_db):
+    report = run_step(
+        migrated_db, [], [rec("A", **BOOK | {"サークル": [], "Event": None})]
+    )
+    assert books(migrated_db) == [("夏の本", "[サークル不明]. 夏の本", "指定なし")]
+    assert links(migrated_db) == [("夏の本", "[サークル不明]", 1)]
+    assert kind_values(report) == ["stand-in-circle"]
+    assert report.exit_status(False) == 0
+
+
+@pytest.mark.docker
+def test_skipped_only_circle_loads_as_unknown(migrated_db):
+    report = run_step(
+        migrated_db, [rec("C1", Name="ぱんだ亭")], [rec("A", **BOOK | {"Event": None})]
+    )
+    assert links(migrated_db) == [("夏の本", "[サークル不明]", 1)]
+    (item,) = report.items
+    assert (item.kind, item.target) == (Kind.UNRESOLVED, "同人誌_サークル")
+    assert C1 in item.detail
+
+
+@pytest.mark.docker
+def test_link_to_skipped_circle_reported(migrated_db):
+    report = run_step(
+        migrated_db,
+        [rec("C1", Name="ぱんだ亭"), rec("C2", **USAGI)],
+        [rec("A", **BOOK | {"サークル": [C1, C2]})],
+    )
+    assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
+    assert [(i.kind, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, f"サークル link with {C1}: not loaded")
+    ]
+
+
+@pytest.mark.docker
+def test_same_base_two_books(migrated_db):
+    report = run_step(
+        migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK), rec("B", **BOOK)]
+    )
+    assert [b[1] for b in books(migrated_db)] == [AP, AP + " (2)"]
+    assert len(copies(migrated_db)) == 2
+    assert [(i.kind, i.source_record) for i in report.items] == [
+        (Kind.ACCESS_POINT_QUALIFIED, B)
+    ]
+
+
+@pytest.mark.docker
+def test_qualifiers_survive_rerun(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    run_step(migrated_db, circle, [rec("B", **BOOK), rec("C", **BOOK)])
+    report = run_step(
+        migrated_db, circle, [rec("A", **BOOK), rec("B", **BOOK), rec("C", **BOOK)]
+    )
+    found = dict(
+        rows(
+            migrated_db,
+            'SELECT s.source_record, d."典拠形アクセス・ポイント" FROM ingest.load_source AS s '
+            "JOIN \"同人誌\" AS d ON d.id = (s.target_key ->> 'id')::integer "
+            "WHERE s.source_table = '同人誌' AND s.target_table = '同人誌'",
+        )
+    )
+    assert found == {A: AP + " (3)", B: AP, C: AP + " (2)"}
+    assert [(i.kind, i.source_record) for i in report.items] == [
+        (Kind.ACCESS_POINT_QUALIFIED, A)
+    ]
+
+
+@pytest.mark.docker
+def test_circle_added_in_airtable_replaces_unknown(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    run_step(migrated_db, circle, [rec("A", **BOOK | {"サークル": []})])
+    report = run_step(migrated_db, circle, [rec("A", **BOOK)])
+    assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
+    assert books(migrated_db)[0][1] == AP
+    assert report.items == []
+
+
+@pytest.mark.docker
+def test_cleared_event_removes_link(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    run_step(migrated_db, circle, [rec("A", **BOOK)])
+    report = run_step(migrated_db, circle, [rec("A", **BOOK | {"Event": None})])
+    assert events(migrated_db) == []
+    assert books(migrated_db)[0][1] == "ぱんだ亭. 夏の本"
+    assert report.items == []
+
+
+@pytest.mark.docker
+def test_owner_swap_survives_rerun(migrated_db):
+    circle = [rec("C1", **PANDA), rec("C2", **USAGI)]
+    book = [rec("A", **BOOK | {"サークル": []})]
+    run_step(migrated_db, circle, book)
+    with psycopg.connect(migrated_db) as conn:
+        (d,) = conn.execute('SELECT id FROM "同人誌"').fetchone()
+        (c,) = conn.execute(
+            """SELECT id FROM "サークル" WHERE "優先名称" = 'うさぎ堂'"""
+        ).fetchone()
+        conn.execute('DELETE FROM "同人誌_サークル" WHERE "同人誌_id" = %s', (d,))
+        conn.execute(
+            'INSERT INTO "同人誌_サークル" ("同人誌_id", "サークル_id", display_order) '
+            "VALUES (%s, %s, 1)",
+            (d, c),
+        )
+        conn.execute(
+            'UPDATE "同人誌" SET "典拠形アクセス・ポイント" = '
+            '"同人誌_典拠形アクセス・ポイント"(title, %s, '
+            '(SELECT "即売会_回次_id" FROM "同人誌_即売会_回次" WHERE "同人誌_id" = %s)) '
+            "WHERE id = %s",
+            (c, d, d),
+        )
+    report = run_step(migrated_db, circle, book)
+    assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
+    assert books(migrated_db)[0][1] == "うさぎ堂. 夏の本 (コミックマーケット 107)"
+    found = kind_values(report)
+    assert "kept-deleted" in found
+    kept = [i for i in report.items if i.kind is Kind.KEPT_DELETED]
+    assert [i.target.split(" ")[0] for i in kept] == ["同人誌_サークル"]
+
+
+@pytest.mark.docker
+def test_gone_record_keeps_its_links(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    run_step(migrated_db, circle, [rec("A", **BOOK)])
+    report = run_step(migrated_db, circle, [])
+    assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
+    assert events(migrated_db) == [("夏の本", "コミックマーケット", 107)]
+    assert len(copies(migrated_db)) == 1
+    assert [(i.kind, i.source_record) for i in report.items] == [(Kind.GONE, A)]
+
+
+@pytest.mark.docker
+def test_owner_status_change_is_kept_silently(migrated_db):
+    circle, book = [rec("C1", **PANDA)], [rec("A", **BOOK)]
+    run_step(migrated_db, circle, book)
+    sql(migrated_db, """UPDATE "個別資料" SET status = 'boxed'""")
+    report = run_step(migrated_db, circle, book)
+    assert report.items == []
+    assert copies(migrated_db)[0][1] == "boxed"
+
+
+@pytest.mark.docker
+def test_renamed_circle_rebuilds_access_point(migrated_db):
+    circle, book = [rec("C1", **PANDA)], [rec("A", **BOOK)]
+    run_step(migrated_db, circle, book)
+    sql(
+        migrated_db,
+        """UPDATE "サークル" SET "典拠形アクセス・ポイント" = 'ぱんだ亭本舗' WHERE "優先名称" = 'ぱんだ亭'""",
+    )
+    report = run_step(migrated_db, circle, book)
+    assert books(migrated_db)[0][1] == "ぱんだ亭本舗. 夏の本 (コミックマーケット 107)"
+    assert "kept-edited" not in kind_values(report)
+
+
+@pytest.mark.docker
+def test_reordered_circles_follow_airtable(migrated_db):
+    circle = [rec("C1", **PANDA), rec("C2", **USAGI)]
+    run_step(migrated_db, circle, [rec("A", **BOOK | {"サークル": [C1, C2]})])
+    report = run_step(migrated_db, circle, [rec("A", **BOOK | {"サークル": [C2, C1]})])
+    assert links(migrated_db) == [("夏の本", "うさぎ堂", 1), ("夏の本", "ぱんだ亭", 2)]
+    assert books(migrated_db)[0][1] == "うさぎ堂. 夏の本 (コミックマーケット 107)"
+    assert report.items == []
+
+
+@pytest.mark.docker
+def test_rerun_unchanged_reports_nothing(migrated_db):
+    circle, book = (
+        [rec("C1", **PANDA), rec("C2", **USAGI)],
+        [
+            rec("A", **BOOK | {"サークル": [C1, C2]}),
+            rec("B", **BOOK | {"Event": "コミティア150"}),
+        ],
+    )
+    run_step(migrated_db, circle, book)
+    before = (
+        books(migrated_db),
+        links(migrated_db),
+        events(migrated_db),
+        copies(migrated_db),
+    )
+    report = run_step(migrated_db, circle, book)
+    assert report.items == []
+    after = (
+        books(migrated_db),
+        links(migrated_db),
+        events(migrated_db),
+        copies(migrated_db),
+    )
+    assert after == before

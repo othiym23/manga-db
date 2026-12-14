@@ -7,12 +7,16 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
+import psycopg
+
 import access_points
 import config
+import ledger
 from ledger import Desired
 from report import Kind, Report
 
 SOURCE = "同人誌"
+CIRCLE_SOURCE = "サークル"
 
 
 def parse_event(text: str | None) -> tuple[str, int] | None:
@@ -201,3 +205,175 @@ def copy_row(record: str, doujinshi_id: int) -> Desired:
         values=natural | {"status": "shelved", "read_status": "unread"},
         sticky=frozenset({"status", "read_status"}),
     )
+
+
+def _holdings(
+    conn: psycopg.Connection, events: set[tuple[str, int]]
+) -> dict[tuple[str, int], int]:
+    """(即売会 優先名称, 回次) -> 即売会_回次 id, creating missing holdings.
+
+    Holdings belong to no single record, so they stay outside the ledger: the
+    loader never updates or deletes one (design D11)."""
+    ids = {}
+    for name, number in sorted(events):
+        found = conn.execute(
+            'SELECT id FROM "即売会" WHERE "優先名称" = %s', (name,)
+        ).fetchone()
+        if found is None:
+            raise RuntimeError(
+                f"即売会 {name} is not in the database: add it or fix "
+                "config.EVENT_ALIASES"
+            )
+        conn.execute(
+            'INSERT INTO "即売会_回次" ("即売会_id", "回次") VALUES (%s, %s) '
+            'ON CONFLICT ("即売会_id", "回次") DO NOTHING',
+            (found[0], number),
+        )
+        (ids[(name, number)],) = conn.execute(
+            'SELECT id FROM "即売会_回次" WHERE "即売会_id" = %s AND "回次" = %s',
+            (found[0], number),
+        ).fetchone()
+    return ids
+
+
+def step(
+    conn: psycopg.Connection,
+    all_records: dict[str, list[dict[str, Any]]],
+    report: Report,
+) -> None:
+    """Load every 同人誌 record (design D11). Never commits."""
+    records = all_records[SOURCE]
+    # Airtable may reorder a record's circles: positions are rewritten row by
+    # row, so the order key is checked at commit.
+    conn.execute(
+        'SET CONSTRAINTS "同人誌_サークル_同人誌_id_display_order_key" DEFERRED'
+    )
+
+    # 1. Circle ids (rows that still exist) and the unknown stand-in.
+    existing_circles = {
+        i for (i,) in conn.execute('SELECT id FROM "サークル"').fetchall()
+    }
+    circle_ids = {
+        r: k["id"]
+        for r, k in ledger.target_keys(conn, CIRCLE_SOURCE, "サークル").items()
+        if k["id"] in existing_circles
+    }
+    (unknown_id,) = conn.execute(
+        "SELECT \"サークル_id\" FROM stand_in_circle WHERE kind = 'unknown'"
+    ).fetchone()
+
+    # 2. Plan, circles and holdings.
+    planned = plan(records, report)
+    links = {
+        p.record: resolve_circles(p, circle_ids, unknown_id, report) for p in planned
+    }
+    holdings = _holdings(conn, {p.event for p in planned if p.event})
+
+    # 3. Access points: the base from the database function, then stable
+    # qualifiers (design D3, D15).
+    bases = {
+        p.record: conn.execute(
+            'SELECT "同人誌_典拠形アクセス・ポイント"(%s, %s, %s)',
+            (
+                p.values["title"],
+                links[p.record][0][1],
+                holdings.get(p.event) if p.event else None,
+            ),
+        ).fetchone()[0]
+        for p in planned
+    }
+    stored = dict(
+        conn.execute('SELECT id, "典拠形アクセス・ポイント" FROM "同人誌"').fetchall()
+    )
+    existing = {
+        r: stored[k["id"]]
+        for r, k in ledger.target_keys(conn, SOURCE, "同人誌").items()
+        if k["id"] in stored
+    }
+    assigned, qualified = assign_access_points(bases, existing, set(stored.values()))
+    for p in planned:
+        if p.record in qualified:
+            stand_in = links[p.record][0][0] == "unknown"
+            report.add(
+                Kind.ACCESS_POINT_QUALIFIED,
+                SOURCE,
+                p.record,
+                SOURCE,
+                f"same title, first circle and event as another 同人誌: "
+                f"{assigned[p.record]}"
+                + ("; circle is a stand-in" if stand_in else ""),
+            )
+
+    # 4. The 同人誌 rows; a new one from an empty rating is marked unchecked,
+    # and an existing one whose Airtable rating now differs is reported.
+    keys = ledger.apply(
+        conn, [doujinshi_row(p, assigned[p.record]) for p in planned], report
+    )
+    ids = {
+        record: key["id"]
+        for (_, record, target, _), key in keys.items()
+        if target == "同人誌"
+    }
+    for p in planned:
+        if p.record not in ids:
+            continue  # deleted in Postgres (KEPT_DELETED)
+        if ids[p.record] not in stored:
+            if p.defaulted:
+                conn.execute(
+                    'INSERT INTO "同人誌_成人指定_未確認" ("同人誌_id") VALUES (%s)',
+                    (ids[p.record],),
+                )
+            continue
+        # An empty rating asserts nothing, so a designation set in the app is
+        # not reported on every run.
+        (current,) = conn.execute(
+            'SELECT "成人指定" FROM "同人誌" WHERE id = %s', (ids[p.record],)
+        ).fetchone()
+        if not p.defaulted and p.rating != current:
+            report.add(
+                Kind.RATING_DIFFERS,
+                SOURCE,
+                p.record,
+                SOURCE,
+                f"Airtable gives {p.rating}; kept {current}",
+            )
+
+    # 5. Circle and event links: withdraw those no record gives any more, then
+    # apply (design D16).
+    circle_links = [
+        Desired(
+            SOURCE,
+            p.record,
+            "同人誌_サークル",
+            part,
+            {"同人誌_id": ids[p.record], "サークル_id": circle},
+            {"同人誌_id": ids[p.record], "サークル_id": circle, "display_order": n},
+        )
+        for p in planned
+        if p.record in ids
+        for n, (part, circle) in enumerate(links[p.record], start=1)
+    ]
+    event_links = [
+        Desired(
+            SOURCE,
+            p.record,
+            "同人誌_即売会_回次",
+            "",
+            {"同人誌_id": ids[p.record]},
+            {"同人誌_id": ids[p.record], "即売会_回次_id": holdings[p.event]},
+        )
+        for p in planned
+        if p.record in ids and p.event
+    ]
+    seen = {p.record for p in planned}
+    for target, desired in (
+        ("同人誌_サークル", circle_links),
+        ("同人誌_即売会_回次", event_links),
+    ):
+        still = {(d.source_record, d.part) for d in desired}
+        ledger.withdraw(conn, SOURCE, target, seen, still, report)
+    ledger.apply(conn, circle_links + event_links, report)
+
+    # 6. One owned copy per record, then the records gone from Airtable.
+    ledger.apply(conn, [copy_row(r, i) for r, i in sorted(ids.items())], report)
+    ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
