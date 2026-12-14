@@ -214,8 +214,8 @@ English on a toggle.
   `catalog/doujinshi` (from #66), `client/triage-page` (the patterns reused),
   `ingestion/discovery` (the NDL lock and volume creation),
   `platform/api-access`, `platform/deployment`.
-- **Docs:** `docs/domain/glossary.md` (UI labels use its terms; no new rows),
-  `deploy/README.md` (a new step after step 13).
+- **Docs:** `docs/domain/glossary.md` (UI labels use its terms; a new section of
+  16 copy-status rows), `deploy/README.md` (a new step after step 13).
 - **Issues:** #83, #220, #66 (must merge first), #216, #228, #229, #74, #189,
   #21.
 

@@ -887,8 +887,9 @@ Size: 2 h.
     present, else `BarcodeDetectionAPI.BarcodeDetector` after
     `prepareZXingModule({overrides: {locateFile: () => "vendor/zxing_reader.wasm"}})`),
     `formats: ["ean_13"]`; 978 preferred when both codes are in frame.
-  - `startCamera()`/`stopCamera()` (rear camera, width ≥ 1280, one stream,
-    stopped on `visibilitychange`/`pagehide`).
+  - `startCamera()`/`stopCamera()` (rear camera, ideal width 1920 with no
+    minimum, falling back to the rear camera alone on `OverconstrainedError`;
+    one stream, stopped on `visibilitychange`/`pagehide`).
   - `lookupIsbn(isbn): Promise<{kind: "owned"|"listed"|"waiting"|"untracked", status?: string}>`:
     online `rpc("isbn_lookup")` plus `shop_add_state`; offline the snapshot and
     the local adds. `#isbn-input` always available.

@@ -389,7 +389,8 @@ The client filters these offline:
 - **Detection:**
   - feature-detect a native `BarcodeDetector` first;
   - `formats: ["ean_13"]`;
-  - rear camera at width ≥ 1280.
+  - rear camera, ideal width 1920 and no minimum; on `OverconstrainedError`,
+    retry with the rear camera alone.
 - **Filtering:**
   - accept `rawValue` matching `^97[89]\d{10}$` only after two identical reads
     in a row;
