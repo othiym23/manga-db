@@ -361,6 +361,7 @@ select {
 }
 
 #attention li {
+  margin-bottom: 0.35rem;
   overflow-wrap: anywhere;
 }
 

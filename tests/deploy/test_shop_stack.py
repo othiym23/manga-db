@@ -962,9 +962,23 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     expect(_pending(page)).to_have_text("0")
 
 
+# A live reply: POST /rest/v1/rpc/no_such_function against the local test
+# stack (PostgREST in deploy/compose.yaml), captured 2026-12-14 — the shape a
+# client ahead of `deploy:migrate`, or a stale schema cache, gets.
+FUNCTION_NOT_FOUND = {
+    "code": "PGRST202",
+    "details": "Searched for the function public.no_such_function without "
+    "parameters or with a single unnamed json/jsonb parameter, but no matches "
+    "were found in the schema cache.",
+    "hint": None,
+    "message": "Could not find the function public.no_such_function without "
+    "parameters in the schema cache",
+}
+
+
 def test_error_classes(shop_signed_in):
     classes = shop_signed_in.evaluate(
-        """async () => {
+        """async (notFound) => {
           const { classifyError } = await import(new URL("sync.js", location.href));
           const unique = (name) => ({
             code: "23505",
@@ -976,7 +990,115 @@ def test_error_classes(shop_signed_in):
             classifyError(unique("購入_natural_key"), 409),
             classifyError({ code: "PGRST301", message: "JWT expired" }, 401),
             classifyError(new TypeError("Load failed")),
+            classifyError({ code: "", message: "Service Unavailable" }, 503),
+            classifyError(notFound, 404),
+            classifyError({ code: "55000", message: "not buyable" }, 400),
           ];
-        }"""
+        }""",
+        FUNCTION_NOT_FOUND,
     )
-    assert classes == ["retry", "replayed", "attention", "auth", "stop"]
+    assert classes == [
+        "retry",
+        "replayed",
+        "attention",
+        "auth",
+        "stop",
+        "stop",
+        "stop",
+        "attention",
+    ]
+
+
+# Writes needing attention, put straight into the device's `attention` store.
+INJECT_ATTENTION = """(items) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("attention", "readwrite");
+    for (const item of items) t.objectStore("attention").put(item);
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+def _refused(op_id: str, kind: str, payload: dict) -> dict:
+    return {
+        "op_id": op_id,
+        "kind": kind,
+        "payload": payload,
+        "created_at": f"2026-12-14T00:00:0{op_id[-1]}.000Z",
+        "attempts": 0,
+        "last_error": None,
+        "reason": {"code": "22P02", "message": "refused"},
+        "refused_at": "2026-12-14T00:00:10.000Z",
+    }
+
+
+def _attention_item(page, op_id: str):
+    return page.locator(f'#attention li[data-op-id="{op_id}"]')
+
+
+def test_attention_auto_clears(stack, world, shop_signed_in):
+    """A refused status write that took effect another way leaves the list
+    after the next refresh; one that didn't stays."""
+    page = shop_signed_in
+    _fresh(page)
+    done, still = (
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+    )
+    page.evaluate(
+        INJECT_ATTENTION,
+        [
+            _refused(
+                done,
+                "status",
+                {"id": world["a1"], "from": "want", "to": "in cart", "label": "a1"},
+            ),
+            _refused(
+                still,
+                "status",
+                {"id": world["a2"], "from": "want", "to": "in cart", "label": "a2"},
+            ),
+        ],
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
+        )
+    page.click("#send")
+    expect(_attention_item(page, still)).to_have_count(1)
+    expect(_attention_item(page, done)).to_have_count(0)
+
+
+def test_attention_dismiss(shop_signed_in):
+    """Each item can be dismissed; a purchase only after a confirm."""
+    page = shop_signed_in
+    status, purchase = (
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+    )
+    page.evaluate(
+        INJECT_ATTENTION,
+        [
+            _refused(
+                status,
+                "status",
+                {"id": -1, "from": "want", "to": "in cart", "label": "x"},
+            ),
+            _refused(purchase, "purchase", {"lines": []}),
+        ],
+    )
+    page.click("#send")  # a pass redraws the list
+    _attention_item(page, status).locator("button.dismiss").click()
+    expect(_attention_item(page, status)).to_have_count(0)
+    dialogs = []
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.dismiss()))
+    _attention_item(page, purchase).locator("button.dismiss").click()
+    page.wait_for_timeout(300)
+    expect(_attention_item(page, purchase)).to_have_count(1)
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    _attention_item(page, purchase).locator("button.dismiss").click()
+    expect(_attention_item(page, purchase)).to_have_count(0)
+    assert dialogs == ["confirm", "confirm"]

@@ -10,6 +10,10 @@ import { all, del, put, tx } from "./idb.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 const PROBE_TIMEOUT_MS = 5000;
+// Each replay request: shop Wi-Fi can hang a request, and a hung one would
+// hold single flight until WebKit's own fetch timeout. A timeout keeps the
+// write and stops the pass, as no answer does.
+const REQUEST_TIMEOUT_MS = 15000;
 
 // The snapshot sources holding copies by 個別資料_id, whose status a queued
 // write changes locally. 同人誌 copies join this list later (plan Task 14).
@@ -33,20 +37,26 @@ export async function withRetry(request) {
 //   retry     40001 still failing after withRetry: keep it, stop the pass;
 //   replayed  23505 on purchase_op_pkey: the purchase is already recorded
 //             under this op id (D4), so the write is done;
-//   attention any other refusal (a data error, or 23505 on another key such
-//             as 購入_natural_key, Review Focus 1): move it to `attention`.
+//   attention a data error, which no retry fixes: SQLSTATE class 22 or 23
+//             (such as 23505 on 購入_natural_key, Review Focus 1), P0001,
+//             or 55000 (record_purchase: a copy no longer buyable, D4).
+// Anything else keeps the write and stops: 404 and PostgREST's own PGRST
+// codes (a function or table missing from a stale schema cache, or a client
+// ahead of `deploy:migrate`) say nothing about the data.
+const DATA_ERROR = /^(22|23)[0-9A-Z]{3}$|^P0001$|^55000$/;
+
 export function classifyError(error, status) {
   if (error instanceof TypeError || error?.name === "AbortError" || status === 0) {
     return "stop";
   }
   if (status === 401 || status === 403) return "auth";
-  if (error?.code === "40001") return "retry";
-  if (error?.code === "23505") {
+  const code = error?.code ?? "";
+  if (code === "40001") return "retry";
+  if (code === "23505") {
     const text = `${error.message ?? ""} ${error.details ?? ""}`;
-    return text.includes("purchase_op_pkey") ? "replayed" : "attention";
+    if (text.includes("purchase_op_pkey")) return "replayed";
   }
-  if (status >= 500 || status === 408 || status === 429) return "stop";
-  return "attention";
+  return DATA_ERROR.test(code) ? "attention" : "stop";
 }
 
 // Replay order: created_at, then op id.
@@ -109,6 +119,29 @@ export async function enqueue(kind, payload, applyLocal = () => {}) {
   return entry.op_id;
 }
 
+// Runs build(signal), a postgrest-js request, for at most `ms`: past that it
+// is aborted and answers as no answer (status 0). The race also bounds
+// supabase-js's own token refresh, which the abort can't reach.
+async function timed(build, ms) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ error: { name: "AbortError", message: "timeout" }, status: 0 });
+    }, ms);
+  });
+  try {
+    return await Promise.race([build(controller.signal), timeout]);
+  } catch (error) {
+    return { error, status: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const timedRequest = (build) => () => timed(build, REQUEST_TIMEOUT_MS);
+
 // Replays -------------------------------------------------------------------
 //
 // Each returns {outcome: "done"} or {outcome: a classifyError class, status,
@@ -129,18 +162,23 @@ function failure(error, status) {
 // it is already `to`, an earlier send got through (a replay); otherwise the
 // copy changed elsewhere, and the write needs attention.
 async function replayStatus({ payload: { id, from, to } }) {
-  const { data, error, status } = await withRetry(() =>
-    db
-      .from("個別資料")
-      .update({ status: to })
-      .eq("id", id)
-      .eq("status", from)
-      .select("id,status"),
+  const { data, error, status } = await withRetry(
+    timedRequest((signal) =>
+      db
+        .from("個別資料")
+        .update({ status: to })
+        .eq("id", id)
+        .eq("status", from)
+        .select("id,status")
+        .abortSignal(signal),
+    ),
   );
   if (error) return failure(error, status);
   if (data.length > 0) return DONE;
-  const reread = await withRetry(() =>
-    db.from("個別資料").select("status").eq("id", id).retry(false),
+  const reread = await withRetry(
+    timedRequest((signal) =>
+      db.from("個別資料").select("status").eq("id", id).retry(false).abortSignal(signal),
+    ),
   );
   if (reread.error) return failure(reread.error, reread.status);
   const actual = reread.data[0]?.status ?? null;
@@ -150,8 +188,8 @@ async function replayStatus({ payload: { id, from, to } }) {
 
 // D4: record_purchase is idempotent by op_id; payload is its other arguments.
 async function replayPurchase({ op_id, payload }) {
-  const { error, status } = await withRetry(() =>
-    db.rpc("record_purchase", { ...payload, op_id }),
+  const { error, status } = await withRetry(
+    timedRequest((signal) => db.rpc("record_purchase", { ...payload, op_id }).abortSignal(signal)),
   );
   return error ? failure(error, status) : DONE;
 }
@@ -170,45 +208,64 @@ const REAPPLY = {
   },
 };
 
-function reapplyQueued() {
-  return tx(["outbox", "snapshot"], "readwrite", (t) => {
-    const request = t.objectStore("outbox").getAll();
-    request.onsuccess = () => {
-      for (const entry of request.result.sort(byReplayOrder)) {
+// Whether the fresh snapshot (name → rows, as the server has it) shows that
+// a write needing attention took effect another way: a copy now at the
+// write's target status, or an add that has settled. A purchase can't be
+// told: the snapshot holds neither 購入 nor purchase_op, and bought copies
+// leave shop_copy whoever bought them, so purchases are only dismissed.
+const SETTLED = {
+  status: ({ id, to }, rows) =>
+    COPY_SOURCES.some((name) =>
+      (rows[name] ?? []).some((row) => row["個別資料_id"] === id && row.status === to),
+    ),
+  add: (_payload, rows, opId) =>
+    (rows.shop_add_state ?? []).some((row) => row.op_id === opId && row.state !== "queued"),
+};
+
+// Runs inside refreshSnapshot's transaction, after the fresh rows are put:
+// clears the attention items they settle, then re-applies the still-queued
+// writes, so no render sees the server's rows without the device's writes.
+const OVERLAY = {
+  stores: ["outbox", "attention"],
+  apply(t, rows) {
+    const attention = t.objectStore("attention");
+    const refused = attention.getAll();
+    refused.onsuccess = () => {
+      for (const item of refused.result) {
+        if (SETTLED[item.kind]?.(item.payload, rows, item.op_id)) attention.delete(item.op_id);
+      }
+    };
+    const outbox = t.objectStore("outbox").getAll();
+    outbox.onsuccess = () => {
+      for (const entry of outbox.result.sort(byReplayOrder)) {
         REAPPLY[entry.kind]?.(t, entry.payload);
       }
     };
-  });
-}
+  },
+};
 
+// Moves a refused write to `attention`. A cart write's saved earlier status
+// goes with it: the copy never went in the cart.
 function toAttention(entry, reason) {
-  return tx(["outbox", "attention"], "readwrite", (t) => {
+  return tx(["outbox", "attention", "cart"], "readwrite", (t) => {
     t.objectStore("outbox").delete(entry.op_id);
     t.objectStore("attention").put({ ...entry, reason, refused_at: new Date().toISOString() });
+    if (entry.kind === "status" && entry.payload.to === "in cart") {
+      t.objectStore("cart").delete(entry.payload.id);
+    }
   });
 }
 
-// The reachability probe: never navigator.onLine (research §2). The race
-// also bounds supabase-js's own token refresh, which the abort can't reach.
-async function probe() {
-  const controller = new AbortController();
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ error: { message: "timeout" }, status: 0 });
-    }, PROBE_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([
-      db.rpc("transaction_isolation").abortSignal(controller.signal),
-      timeout,
-    ]);
-  } catch (error) {
-    return { error, status: 0 };
-  } finally {
-    clearTimeout(timer);
-  }
+// The owner's dismissal of an attention item (app.js confirms a purchase
+// first: its receipt is held only there).
+export async function dismissAttention(opId) {
+  await del("attention", opId);
+  changed();
+}
+
+// The reachability probe: never navigator.onLine (research §2).
+function probe() {
+  return timed((signal) => db.rpc("transaction_isolation").abortSignal(signal), PROBE_TIMEOUT_MS);
 }
 
 // What a pass ends in, for app.js:
@@ -262,14 +319,14 @@ async function pass() {
   }
 
   try {
-    await refreshSnapshot();
+    await refreshSnapshot(OVERLAY);
   } catch (error) {
     const verdict = classifyError(error, error?.status);
     if (verdict === "stop") return { sent, state: "offline" };
     if (verdict === "auth") return { sent, ...(await settleAuth(error.status, error)) };
     throw error;
   }
-  await reapplyQueued();
+  changed(); // the overlay may have cleared attention items
   return { sent, state: "ok" };
 }
 

@@ -58,15 +58,20 @@ async function fetchSource({ name, select, order, filter }) {
 }
 
 // Reads every source, then replaces the stored snapshot in one transaction:
-// any failure leaves the previous snapshot whole.
-export async function refreshSnapshot() {
+// any failure leaves the previous snapshot whole. `overlay`, when given, is
+// {stores, apply(t, rows)}: apply runs in the same transaction (which also
+// spans `stores`) after the puts, with rows as name → fetched rows (sync.js
+// re-applies the queued writes there).
+export async function refreshSnapshot(overlay = null) {
   const fetched = await Promise.all(SNAPSHOT_SOURCES.map(fetchSource));
   const fetchedAt = new Date().toISOString();
-  await tx(["snapshot"], "readwrite", (t) => {
+  const rows = Object.fromEntries(SNAPSHOT_SOURCES.map(({ name }, i) => [name, fetched[i]]));
+  await tx(["snapshot", ...(overlay?.stores ?? [])], "readwrite", (t) => {
     const store = t.objectStore("snapshot");
     SNAPSHOT_SOURCES.forEach(({ name }, i) => {
       store.put({ rows: fetched[i], fetched_at: fetchedAt }, name);
     });
+    overlay?.apply(t, rows);
   });
 }
 

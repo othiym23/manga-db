@@ -45,6 +45,9 @@ export const LABELS = {
     changedElsewhere: "他で変更済み",
     nowStatus: "現在",
     purchase: "購入",
+    dismiss: "消去",
+    confirmDismissPurchase:
+      "この購入は記録されていません。消去するとレシートの内容はこの端末からも消えます。消去しますか？",
     confirmSignOut:
       "未送信の変更が {n} 件あります。端末に残り、次のサインイン後に送信されます。サインアウトしますか？",
   },
@@ -91,6 +94,9 @@ export const LABELS = {
     changedElsewhere: "Changed elsewhere",
     nowStatus: "now",
     purchase: "Purchase",
+    dismiss: "Dismiss",
+    confirmDismissPurchase:
+      "This purchase was not recorded. Dismissing it deletes the receipt from this device too. Dismiss it?",
     confirmSignOut:
       "{n} changes are not sent yet. They stay on this device and are sent after the next sign-in. Sign out?",
   },

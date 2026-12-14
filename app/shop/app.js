@@ -27,7 +27,7 @@ import {
   rowsFor,
   sectionOf,
 } from "./lists.js";
-import { attentionList, pendingCount, syncNow } from "./sync.js";
+import { attentionList, dismissAttention, pendingCount, syncNow } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -177,7 +177,14 @@ $("#list").addEventListener("click", async (event) => {
   const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
   if (!row) return;
   button.disabled = true;
-  if ((await toggleCart({ ...row, status: card.dataset.status })) === null) return;
+  let queued;
+  try {
+    queued = await toggleCart({ ...row, status: card.dataset.status });
+  } catch (error) {
+    button.disabled = false; // not queued (a quota error, say): tap again
+    throw error;
+  }
+  if (queued === null) return;
   await renderList();
   await sync();
 });
@@ -259,20 +266,39 @@ function attentionText(item) {
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
-// #pending: the writes waiting to be sent; #attention: the refused ones.
+// #pending: the writes waiting to be sent; #attention: the refused ones,
+// each with a button to dismiss it.
 async function renderQueue() {
   const [{ writes }, refused] = await Promise.all([pendingCount(), attentionList()]);
   $("#pending .count").textContent = String(writes);
   $("#attention ul").replaceChildren(
     ...refused.map((item) => {
       const li = document.createElement("li");
-      li.textContent = attentionText(item);
+      li.dataset.opId = item.op_id;
+      li.dataset.kind = item.kind;
+      const text = document.createElement("span");
+      text.textContent = attentionText(item);
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.className = "dismiss";
+      dismiss.dataset.i18n = "dismiss";
+      li.append(text, " ", dismiss);
       return li;
     }),
   );
+  applyLabels($("#attention ul"));
   $("#attention").hidden = refused.length === 0;
 }
 document.addEventListener("shop:queue", () => renderQueue());
+
+// Dismissing a refused purchase asks first: its receipt is held only there.
+$("#attention").addEventListener("click", async (event) => {
+  const button = event.target.closest("button.dismiss");
+  if (!button) return;
+  const { opId, kind } = button.closest("li").dataset;
+  if (kind === "purchase" && !window.confirm(t("confirmDismissPurchase"))) return;
+  await dismissAttention(opId);
+});
 
 // Sync triggers besides launch and the cart (design D9): back to the
 // foreground, the network back, and 同期. Only while the app view is up.
