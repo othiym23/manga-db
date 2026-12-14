@@ -212,8 +212,21 @@ def run_capture(
         print("LOAD_DSN is required", file=sys.stderr)
         return 2
     if client is None:
-        client = ndl.Client(requests.Session(), budget=len(args.isbn))
+        client = ndl.Client(requests.Session(), backoff=(), budget=len(args.isbn))
+    client.backoff = ()  # one request per ISBN: the owner approves a count
     missed = 0
+    current = ""
+
+    def refused(refusal: ndl.Refusal, wait: float | None) -> None:
+        if refusal.status is None:
+            why = "timeout or connection error"
+        else:
+            why = f"HTTP {refusal.status}"
+            if refusal.retry_after is not None:
+                why += f" (Retry-After {refusal.retry_after})"
+        print(f"capture-isbn: {current}: {why}; not retrying", file=sys.stderr)
+
+    client.on_refusal = refused
     try:
         lock_conn = connect(dsn)
     except psycopg.Error:
@@ -234,6 +247,7 @@ def run_capture(
             args.out.mkdir(parents=True, exist_ok=True)
             client.space_from_now()
             for isbn in args.isbn:
+                current = isbn
                 body = client.get(ndl.ENDPOINT, {"isbn": isbn, "cnt": ndl.PAGE})
                 if body is None:
                     print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)

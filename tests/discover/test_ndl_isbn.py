@@ -178,3 +178,29 @@ def test_capture_saves_only_a_readable_reply(tmp_path, monkeypatch, capsys):
     assert rc == 1
     assert list(tmp_path.iterdir()) == []
     assert GOOD[0] in capsys.readouterr().err
+
+
+def test_capture_one_request_per_isbn_and_names_each_refusal(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
+
+    class Session(FakeSession):
+        def get(self, endpoint, params, headers, timeout):
+            super().get(endpoint, params, headers, timeout)
+            if len(self.calls) == 2:
+                return Reply(b"slow down", 429)
+            return Reply(self.body)
+
+    session = Session()
+    # a client with the default back-off: capture must still never retry
+    args = discover_main.parse(["capture-isbn", "--out", str(tmp_path), *GOOD])
+    rc = discover_main.run_capture(args, client(session), lambda dsn: FakeLockConn())
+    assert rc == 1
+    assert [p["isbn"] for _, p in session.calls] == list(GOOD)
+    assert (tmp_path / f"ndl-isbn-{GOOD[0]}.xml").exists()
+    assert not (tmp_path / f"ndl-isbn-{GOOD[1]}.xml").exists()
+    assert (tmp_path / f"ndl-isbn-{GOOD[2]}.xml").exists()
+    err = capsys.readouterr().err
+    assert f"{GOOD[1]}: HTTP 429" in err
+    assert err.count("HTTP 429") == 1
