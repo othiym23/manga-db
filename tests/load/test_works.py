@@ -146,6 +146,7 @@ def test_work_row_maps_fields():
         "連載状況": "完結",
         "mangaupdates_url": "https://www.mangaupdates.com/s",
         "notes": "**注**\n",
+        "アンソロジー": False,
         AP: "山田太郎. 花と虫",
     }
     assert d.natural == {AP: "山田太郎. 花と虫"}
@@ -216,6 +217,119 @@ def test_loaded_work_keeps_access_point_even_if_creator_unresolved():
     )
     assert p.著作[0].values[AP] == "旧. A"
     assert report.items == []
+
+
+ANTHOLOGY = "やがて君になる 公式コミックアンソロジー"
+ZERO_DETAIL = "only 巻次 0 volumes credit a creator"
+
+
+def test_anthology_access_point_is_title():
+    # An anthology's access point is its title
+    w = work("1", ANTHOLOGY, アンソロジー=True)
+    vols = [
+        manga("V1", w["id"], 1, creators=(YAMADA, SATO)),
+        manga("V2", w["id"], 2, creators=(SATO,)),
+    ]
+    p, report = plan([w], vols)
+    (d,) = p.著作
+    assert d.values[AP] == ANTHOLOGY
+    assert d.values["アンソロジー"] is True
+    assert report.items == []
+    rows = works.expression_rows(p, {w["id"]: 1}, {w["id"]: ANTHOLOGY}, set(), {})
+    assert [r.values[AP] for r in rows] == [f"{ANTHOLOGY}. 日本語"]
+
+
+def test_anthology_title_collision_gets_qualifier():
+    # Two anthologies with the same title get qualifiers
+    a = work("A", ANTHOLOGY, アンソロジー=True)
+    b = work("B", ANTHOLOGY, アンソロジー=True)
+    p, _ = plan([b, a], [manga("V1", a["id"], 1), manga("V2", b["id"], 1)])
+    got = {d.source_record: d.values[AP] for d in p.著作}
+    assert got == {a["id"]: ANTHOLOGY, b["id"]: f"{ANTHOLOGY} (2)"}
+
+
+def test_anthology_needs_no_loaded_creator():
+    w = work("1", ANTHOLOGY, アンソロジー=True)
+    p, report = plan([w], [manga("V1", w["id"], 1, creators=("recUNKNOWN0000000",))])
+    assert [d.values[AP] for d in p.著作] == [ANTHOLOGY]
+    assert report.items == []
+
+
+def test_first_creator_prefers_whole_number_volume():
+    # The first creator comes from a whole-number volume
+    w = work("1", "A")
+    vols = [
+        manga("V1", w["id"], 0.5, creators=(YAMADA,)),
+        manga("V2", w["id"], 1, creators=(SATO,)),
+    ]
+    p, _ = plan([w], vols)
+    assert p.著作[0].values[AP] == "佐藤花子. A"
+
+
+def test_first_creator_falls_back_to_decimal():
+    # A decimal volume gives the first creator only as a fallback
+    w = work("1", "A")
+    vols = [
+        manga("V1", w["id"], 3, creators=()),
+        manga("V2", w["id"], 4.1, creators=(YAMADA,)),
+    ]
+    p, _ = plan([w], vols)
+    assert p.著作[0].values[AP] == "山田太郎. A"
+
+
+def test_volume_zero_creator_is_unresolved():
+    # A volume-0 creator never names a new work
+    w = work("1", "A")
+    vols = [
+        manga("V1", w["id"], 0, creators=(YAMADA,)),
+        manga("V2", w["id"], 1, creators=()),
+    ]
+    p, report = plan([w], vols)
+    assert p.著作 == []
+    assert p.work_key == {}
+    assert [(i.kind, i.source_record, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, w["id"], ZERO_DETAIL)
+    ]
+    # a loaded 作品 keeps its access point
+    p, report = plan([w], vols, existing={(w["id"], ""): "旧. A"})
+    assert [d.values[AP] for d in p.著作] == ["旧. A"]
+    assert report.items == []
+
+
+def test_anthology_with_only_volume_zero():
+    # F3: the rule has no anthology exemption
+    w = work("1", ANTHOLOGY, アンソロジー=True)
+    p, report = plan([w], [manga("V1", w["id"], 0, creators=(YAMADA,))])
+    assert p.著作 == []
+    assert p.anthologies == set()
+    assert [(i.kind, i.source_record, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, w["id"], ZERO_DETAIL)
+    ]
+
+
+def test_novel_with_only_volume_zero_is_unresolved():
+    # F11: the 巻次 0 check covers novel parts
+    w = work("1", "X")
+    books = [book("B1", w["id"], "小説 X 0", 0)]
+    p, report = plan([w], [manga("V1", w["id"], 1)], books)
+    assert set(p.work_key) == {w["id"]}
+    assert p.novels == []
+    assert [(i.kind, i.source_record, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, w["id"], ZERO_DETAIL)
+    ]
+
+
+def test_plan_records_anthologies_and_novels():
+    anthology = work("1", ANTHOLOGY, アンソロジー=True)
+    series = work("2", "X")
+    vols = [manga("V1", anthology["id"], 1), manga("V2", series["id"], 1)]
+    books = [book("B1", series["id"], "小説 X １", 1)]
+    p, _ = plan([anthology, series], vols, books)
+    assert p.anthologies == {anthology["id"]}
+    assert p.novels == [(series["id"], "novel:小説 X")]
+    flags = {(d.source_record, d.part): d.values.get("アンソロジー") for d in p.著作}
+    assert flags[(anthology["id"], "")] is True
+    assert flags[(series["id"], "")] is False
 
 
 def test_work_without_title_is_skipped():
@@ -612,6 +726,16 @@ def test_unloaded_creator_is_unresolved(migrated_db):
     report = run(migrated_db, all_records([w], [manga("V1", w["id"], 1)]))
     assert [i.kind for i in report.items] == [Kind.UNRESOLVED]
     assert rows(migrated_db, 'SELECT count(*) FROM "著作"') == [(0,)]
+
+
+@pytest.mark.docker
+def test_anthology_flag_follows_airtable(migrated_db):
+    # The anthology flag loads from the 作品
+    flag = 'SELECT "アンソロジー" FROM "著作"'
+    run(migrated_db, all_records([work("1", ANTHOLOGY, アンソロジー=True)]))
+    assert rows(migrated_db, flag) == [(True,)]
+    run(migrated_db, all_records([work("1", ANTHOLOGY)]))
+    assert rows(migrated_db, flag) == [(False,)]
 
 
 @pytest.mark.docker

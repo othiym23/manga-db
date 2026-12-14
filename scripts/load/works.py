@@ -4,7 +4,9 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
 
 - 著作.title is 原題 without a trailing parenthesized edition (split_edition);
   連載状況 is 完結 when 完結 is ticked, else 連載中; mangaupdates_url is
-  `Baka Updates`; notes is `Notes` (Airtable rich text, kept as Markdown).
+  `Baka Updates`; notes is `Notes` (Airtable rich text, kept as Markdown);
+  アンソロジー is the 作品's アンソロジー checkbox, managed so that unticking it
+  reaches an unedited row (ADR-011 §2). A novel 著作 is never an anthology.
 - An edition-in-name 作品 (「X（新装版）」) is reported as EDITION_FROM_TITLE.
   When another 作品's 原題 equals the stripped title (after NFKC) it joins that
   original (ruling R8): it writes no 著作 or 表現形, only its own edition_run
@@ -27,14 +29,20 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   Japanese 表現形; needs_jp_egress when the host is (a subdomain of) one in
   config.JP_EGRESS_HOSTS. `enabled` is left to its default and not managed.
 - Access points (sticky): 著作 `<first creator's 個人 access point>. <title>`,
-  or the title alone without a creator; 表現形 `<著作 access point>. 日本語` /
-  `. 英語`. Collisions get " (2)", " (3)", … in record-id order; a row already
-  loaded keeps its access point (people.py's existing/taken split). The first
-  creator is the first linked 著者 (紙単行本) or 作家 (書籍) of the volume with
-  the lowest 巻次 / 巻数 (none counts as 1) that has any creator, ties broken
-  by record id; volumes without creators are passed over. A first
-  creator whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a
-  wrong access point is never made sticky.
+  or the title alone for an anthology (NCR2018 #22.1.8.3) or without a
+  creator; 表現形 `<著作 access point>. 日本語` / `. 英語`. Collisions get
+  " (2)", " (3)", … in record-id order; a row already loaded keeps its access
+  point (people.py's existing/taken split), so the anthology rule applies only
+  to rows written from now on (design D7). The first creator is the first
+  linked 著者 (紙単行本) or 作家 (書籍) of the best-ranked volume that has any
+  creator: whole-number 巻次 / 巻数 before decimals, then the lowest number
+  (none counts as 1), then the record id (design D6). Volumes without creators
+  and 巻次 0 volumes (is_volume_zero) are passed over; the same ranking picks
+  the 書籍 whose インプリント gives a books-only 著作's edition. A first creator
+  whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a wrong
+  access point is never made sticky; an anthology needs no creator. A new
+  著作 (or novel part) whose creator-linking volumes are all 巻次 0 is
+  UNRESOLVED ("only 巻次 0 volumes credit a creator"), anthologies included.
 
 Ledger parts: 著作 "" (or "novel:<title>"); 表現形 the language, "ja" or "en"
 (or "novel:<title>"); discovery_source "". An edition_run's part names the
@@ -53,6 +61,9 @@ For the volume steps (Tasks 9 and 10):
 - novel_title(title) -> str, the novel 著作's title and key part
 - WorkPlan.work_key: 作品 id (or novel key) -> the work key its volumes load
   under; a joining edition maps to its original's 作品 id
+- WorkPlan.anthologies: the resolved work keys whose 作品 has アンソロジー
+  ticked (never a novel key)
+- WorkPlan.novels: (作品 id, "novel:<title>") of each novel 著作 planned
 - current_plan(conn, all_records) -> WorkPlan, the plan load() follows
 - expression_keys(conn, plan) -> {(work key, language): 表現形 primary key} for
   every key in plan.work_key, so a joining edition's own 作品 id resolves to
@@ -199,6 +210,8 @@ class WorkPlan:
     runs: list[Run] = field(default_factory=list)
     sources: list[Source] = field(default_factory=list)
     work_key: dict[str, str] = field(default_factory=dict)
+    anthologies: set[str] = field(default_factory=set)
+    novels: list[tuple[str, str]] = field(default_factory=list)
 
 
 def work_key(record: str, part: str) -> str:
@@ -223,10 +236,16 @@ def _number(value: Any) -> float:
     return 1.0 if value is None else float(value)
 
 
+def _rank(record: dict[str, Any], number: str) -> tuple[bool, float, str]:
+    """Whole numbers first, then the number (none counts as 1), then record id."""
+    n = _number(record["fields"].get(number))
+    return (not round(n, 巻次_PLACES).is_integer(), n, record["id"])
+
+
 def _first(records: list[dict[str, Any]], number: str) -> dict[str, Any] | None:
-    return min(
-        records, key=lambda r: (_number(r["fields"].get(number)), r["id"]), default=None
-    )
+    """The best-ranked record that is not 巻次 0 (design D6), or None."""
+    candidates = [r for r in records if not is_volume_zero(r["fields"].get(number))]
+    return min(candidates, key=lambda r: _rank(r, number), default=None)
 
 
 def _int(value: Any) -> int | None:
@@ -313,6 +332,26 @@ def plan(
         first = _first(credited, number)
         return None if first is None else first["fields"][link][0]
 
+    def only_volume_zero(
+        record: str, part: str, vols: list[dict[str, Any]], link: str, number: str
+    ) -> bool:
+        """Report a new 著作 whose creator-linking volumes are all 巻次 0."""
+        credited = [v for v in vols if v["fields"].get(link)]
+        if (
+            not credited
+            or (record, part) in existing
+            or not all(is_volume_zero(v["fields"].get(number)) for v in credited)
+        ):
+            return False
+        report.add(
+            Kind.UNRESOLVED,
+            SOURCE,
+            record,
+            WORK,
+            "only 巻次 0 volumes credit a creator",
+        )
+        return True
+
     def resolvable(record: str, part: str, creator: str | None) -> bool:
         if creator is None or creator in creator_aps or (record, part) in existing:
             return True
@@ -351,8 +390,11 @@ def plan(
         link = "著者" if vols.manga else "作家"
         number = "巻次" if vols.manga else "巻数"
         first = _first(main, number)
-        creator = first_creator(main, link, number)
-        if not resolvable(record_id, "", creator):
+        anthology = bool(fields.get("アンソロジー"))
+        creator = None if anthology else first_creator(main, link, number)
+        if only_volume_zero(record_id, "", main, link, number) or not resolvable(
+            record_id, "", creator
+        ):
             continue
         english = is_english(fields, main)
         planned[record_id] = _Work(
@@ -364,12 +406,15 @@ def plan(
                 "連載状況": "完結" if fields.get("完結") else "連載中",
                 "mangaupdates_url": fields.get("Baka Updates") or None,
                 "notes": fields.get("Notes") or None,
+                "アンソロジー": anthology,
             },
             creator,
             {"ja", "en"} if english else {"ja"},
             (fields.get("licensed title") or "").strip() or None,
         )
         result.work_key[record_id] = record_id
+        if anthology:
+            result.anthologies.add(record_id)
         run_edition = edition or (
             config.DEFAULT_EDITION if vols.manga else imprint_edition(first)
         )
@@ -418,12 +463,15 @@ def plan(
                 key = work_key(record_id, part)
                 first_book = _first(groups[name], "巻数")
                 creator = first_creator(groups[name], "作家", "巻数")
-                if not resolvable(record_id, part, creator):
+                if only_volume_zero(
+                    record_id, part, groups[name], "作家", "巻数"
+                ) or not resolvable(record_id, part, creator):
                     continue
                 planned[key] = _Work(
                     record_id, part, name, {"title": name}, creator, {"ja"}, None
                 )
                 result.work_key[key] = key
+                result.novels.append((record_id, part))
                 book_edition = imprint_edition(first_book)
                 run_specs.append(
                     Run(
