@@ -5,11 +5,13 @@ checkbox per `plan.md` task, tests before implementation (TDD).
 
 ## 1. Design and plan
 
-- [ ] 1.1 Gate 1: the owner answers design.md's questions and approves the
-      proposal and spec delta
+- [x] 1.1 Gate 1: the owner answers design.md's questions and approves the
+      proposal and spec delta (2026-12-14, #237)
 - [ ] 1.2 Confirm `authority-lookup-attempts` and `ndl-lock` are archived, and
-      re-check this change's spec delta against the merged specs
-- [ ] 1.3 Brainstorm design.md (Gate 2)
+      re-check this change's spec deltas against the merged specs (`ndl-lock`
+      archived 2026-12-14; deltas written against it)
+- [ ] 1.3 Brainstorm design.md (Gate 2), including the scope widened to every
+      NDL client (owner, 2026-12-14)
 - [ ] 1.4 Write plan.md and rewrite this file (Gate 3)
 
 ## 2. Implementation
@@ -19,5 +21,6 @@ checkbox per `plan.md` task, tests before implementation (TDD).
 
 ## 3. Deploy
 
-- [ ] 3.1 OWNER: `deploy:migrate` on euterpe, then a `load:authority` run that
-      resumes a person who failed before
+- [ ] 3.1 OWNER: `deploy:migrate` on euterpe, then the worker rebuild
+      (`deploy/README.md` step 12), then a `load:authority` run that resumes a
+      person who failed before, across the worker's window
