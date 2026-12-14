@@ -35,12 +35,7 @@ SELECT
     cv.image_path AS cover_path,
     coalesce(mk.image_path, pm.image_path) AS mark_path,
     coalesce(mk.image_mime, pm.image_mime) AS mark_mime,
-    array(
-        SELECT DISTINCT e.統制語_id
-        FROM 巻_実効_統制語 AS e
-        WHERE e.巻_id = s.巻_id
-        ORDER BY e.統制語_id
-    ) AS term_ids,
+    coalesce(tm.term_ids, '{}') AS term_ids,
     array(
         SELECT DISTINCT ts.シリーズ_id
         FROM 体現形 AS b
@@ -53,6 +48,14 @@ INNER JOIN 体現形_一覧 AS s ON c.体現形_id = s.体現形_id
 INNER JOIN 著作 AS w ON s.著作_id = w.id
 LEFT JOIN シリーズ AS sr ON s.シリーズ_id = sr.id
 LEFT JOIN 書影 AS cv ON s.体現形_id = cv.体現形_id AND cv.is_main
+LEFT JOIN (  -- noqa: ST05
+    -- Once per 巻, not once per copy: 巻_実効_統制語 is costly to evaluate.
+    SELECT
+        e.巻_id,
+        array_agg(DISTINCT e.統制語_id ORDER BY e.統制語_id) AS term_ids
+    FROM 巻_実効_統制語 AS e
+    GROUP BY e.巻_id
+) AS tm ON s.巻_id = tm.巻_id
 LEFT JOIN 体現形_実効_結合商標 AS em ON s.体現形_id = em.体現形_id
 LEFT JOIN 結合商標 AS mk ON em.結合商標_id = mk.id
 LEFT JOIN LATERAL (

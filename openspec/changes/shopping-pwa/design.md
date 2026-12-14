@@ -344,8 +344,9 @@ lock in time, it skips the tick. Then, for each add, oldest first:
   - It also has `term_ids int[]`, the effective terms of the copy's 巻
     (`巻_実効_統制語`), and `series_ids int[]`, the シリーズ of every 体現形 of
     the same 巻 and 版表示: the same rule as `section_purchase_list`.
-- **`isbn_holding`:** one row per 体現形 with an ISBN: `isbn`, `体現形_id`,
-  title, 巻次, 版表示 and `item_statuses[]`. It is the offline answer to a scan.
+- **`isbn_holding`:** one row per 体現形 with an ISBN or any copy (`isbn` is
+  NULL for a copy with no ISBN): `isbn`, `体現形_id`, title, 巻次, 版表示 and
+  `item_statuses[]`. It is the offline answer to a scan.
 
 The client filters these offline:
 

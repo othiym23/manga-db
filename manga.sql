@@ -4656,20 +4656,21 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
     cv.image_path AS cover_path,
     COALESCE(mk.image_path, pm.image_path) AS mark_path,
     COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
-    ARRAY( SELECT DISTINCT e."統制語_id"
-           FROM public."巻_実効_統制語" e
-          WHERE (e."巻_id" = s."巻_id")
-          ORDER BY e."統制語_id") AS term_ids,
+    COALESCE(tm.term_ids, '{}'::integer[]) AS term_ids,
     ARRAY( SELECT DISTINCT ts."シリーズ_id"
            FROM (public."体現形" b
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
           ORDER BY ts."シリーズ_id") AS series_ids
-   FROM (((((((public."個別資料" c
+   FROM ((((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
      LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
      LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
+     LEFT JOIN ( SELECT e."巻_id",
+            array_agg(DISTINCT e."統制語_id" ORDER BY e."統制語_id") AS term_ids
+           FROM public."巻_実効_統制語" e
+          GROUP BY e."巻_id") tm ON ((s."巻_id" = tm."巻_id")))
      LEFT JOIN public."体現形_実効_結合商標" em ON ((s."体現形_id" = em."体現形_id")))
      LEFT JOIN public."結合商標" mk ON ((em."結合商標_id" = mk.id)))
      LEFT JOIN LATERAL ( SELECT k.image_path,

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(14);
+SELECT plan(15);
 
 -- shop_copy and isbn_holding, the shopping PWA's read views (migration
 -- 20261215000300; change shopping-pwa D10; spec client/shopping-pwa).
@@ -72,6 +72,20 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (4008, pg_temp.book(1942, '1', 1901, NULL), 'want'),
 (4009, pg_temp.book(1942, '2', 1901, NULL, '9784088820118'), 'shelved');
 
+-- Parity cases. 4012: a sibling of 4006's 巻 and 版表示 from another 出版社, in
+-- no シリーズ: it matches the section through the sibling's シリーズ. 4013: a
+-- sibling of another 版表示: it does not. 4014: a 百合 volume whose 百合 term is
+-- excluded on its 巻: it drops out.
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
+(4012, pg_temp.book(1941, '1', 1900), 'want'),
+(4013, pg_temp.book(1941, '1', 1902), 'want'),
+(4014, pg_temp.book(1940, '7', 1900, 1910), 'want');
+UPDATE 体現形 SET 版表示 = '特装版' WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = 4013);
+INSERT INTO 付与 (統制語_id, 巻_id, source, excluded)
+SELECT 1930, t.巻_id, '所有者', true
+FROM 個別資料 AS c INNER JOIN 体現形 AS t ON c.体現形_id = t.id
+WHERE c.id = 4014;
+
 -- A copy whose 出版社 and シリーズ have no mark.
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (4011, pg_temp.book(1943, '1', 1902), 'want');
 
@@ -97,8 +111,8 @@ SELECT is(
 );
 
 SELECT is(
-    (SELECT array_agg(status::text ORDER BY status) FROM shop_copy WHERE 個別資料_id IN (4004, 4005, 4006, 4007)),
-    ARRAY['out of print', 'research', 'queued', 'in cart'],
+    (SELECT array_agg(status::text ORDER BY status::text) FROM shop_copy WHERE 個別資料_id IN (4004, 4005, 4006, 4007)),
+    ARRAY['in cart', 'out of print', 'queued', 'research'],
     'shop_copy includes research, queued, in cart and out of print'
 );
 
@@ -167,7 +181,24 @@ SELECT set_eq(
         SELECT 個別資料_id FROM section_purchase_list
         WHERE section_id = 1961 AND status IN ('research', 'queued', 'want', 'in cart')
     $$,
-    'shop_copy arrays reproduce section_purchase_list'
+    'shop_copy arrays reproduce section_purchase_list, including sibling editions and 巻 exclusions'
+);
+
+-- set_eq ignores duplicates: the row counts must agree too. 4012 matches only
+-- through its sibling, 4013 and 4014 do not match.
+SELECT is(
+    (
+        SELECT count(*) FROM shop_copy AS c
+        WHERE
+            c.status IN ('research', 'queued', 'want', 'in cart')
+            AND (c.term_ids && ARRAY(SELECT 統制語_id FROM 売場_統制語 WHERE 売場_id = 1961)
+                OR c.series_ids && ARRAY(SELECT シリーズ_id FROM 売場_シリーズ WHERE 売場_id = 1961))
+    ),
+    (
+        SELECT count(*) FROM section_purchase_list
+        WHERE section_id = 1961 AND status IN ('research', 'queued', 'want', 'in cart')
+    ),
+    'shop_copy and section_purchase_list return the same number of rows'
 );
 
 SELECT results_eq(
