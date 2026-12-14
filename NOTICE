@@ -1,0 +1,51 @@
+# Notice
+
+Copyright 2026 零Rei.
+
+The project's own code, schema and documentation are licensed under the Parity
+Public License 7.0.0 (`LICENSE`, SPDX `Parity-7.0.0`). That license covers only
+what the contributor wrote. The material below belongs to others and is not
+licensed under Parity; it is used under quotation or under its owners' terms.
+
+## Standards, vocabularies and quoted definitions
+
+Terms, field names and codes from these sources are used as identifiers, and
+short definitions are quoted with attribution in `docs/domain/` (著作権法
+第32条, 引用). The sources' own texts are not reproduced and are not in this
+repository.
+
+- 日本目録規則 2018年版 (NCR2018): 日本図書館協会 目録委員会.
+- 出版情報登録センター (JPRO), 入力マニュアル; JPO ONIX データ仕様:
+  日本出版インフラセンター.
+- ONIX for Books code lists: EDItEUR.
+- 日本図書コード, 雑誌コード: 日本図書コード管理センター, 雑誌コード管理センター.
+- 国立国会図書館: NDLSH, Web NDL Authorities, DC-NDL, cataloguing standards.
+- デジタル大辞泉 and 精選版 日本国語大辞典 (小学館), and 図書館情報学用語辞典
+  第5版 (丸善出版), via kotobank.jp.
+- Other sources are cited where they are quoted, with the source keys in
+  `docs/domain/glossary.md`.
+
+## Data from the NDL Search API
+
+The data loaders and the discovery worker use the NDL Search API
+(国立国会図書館サーチ). Some test fixtures under `tests/load/fixtures/` and
+`tests/discover/fixtures/` are recorded NDL Search replies; each fixture
+directory's `README.md` says what was captured and when. Their records come from
+these data providers, under the conditions NDL Search lists for each
+(<https://ndlsearch.ndl.go.jp/help/api/provider>, read 2026-12-14):
+
+- 国立国会図書館蔵書 (R100000002) and 視覚障害者等用デジタル資料 (R100000073):
+  compatible with CC BY 4.0. Source: 国立国会図書館.
+- 出版情報登録センター（JPRO） (R100000137), CiNii Research (R100000136) and
+  障害者用資料総合目録 (R100000049): free for non-commercial use; commercial use
+  needs an application to NDL. These records are not licensed under Parity,
+  and the commercial use Parity allows for the project's own code does not
+  extend to them.
+
+Authority data from Web NDL Authorities is the copyright of 国立国会図書館 and is
+used as NDL's terms allow (<https://id.ndl.go.jp/information/use>).
+
+## Vendored software
+
+- `app/triage/vendor/supabase.js`: `@supabase/supabase-js`, MIT License,
+  copyright Supabase. See `app/triage/vendor/README.md`.
