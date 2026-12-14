@@ -7,6 +7,12 @@ is `title=<著作 title>&publisher=<latest 出版社.native_name>`. The latest
 tie the run earlier in the edition_type enum wins, then the higher 巻次, then
 the higher id. check_sources searches each due source once and acts on every
 result against all runs, since a record can belong to any followed series.
+
+Deliberate (owner, 2026-12-13, #117): results are classified against every
+followed series, not only the searched one. That costs no extra requests, and a
+record matching two followed series goes to review (series.classify) instead of
+being filed silently under the searched series. The archived design D4's
+"restricted to the source's series" was wrong; the main spec never said it.
 """
 
 from dataclasses import dataclass
