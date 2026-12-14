@@ -609,6 +609,29 @@ a missing circle; ADR-010 §2)';
 
 
 --
+-- Name: clear_unchecked_rating(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_unchecked_rating() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id = NEW.id;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION clear_unchecked_rating(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.clear_unchecked_rating() IS 'Clears a 同人誌''s unchecked mark when an UPDATE sets its 成人指定, to a new
+value or the same one: that is how the owner confirms a designation
+(catalog/doujinshi: Every 同人誌 has an adult designation)';
+
+
+--
 -- Name: dismiss_discovered(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4375,6 +4398,28 @@ FD: 同人誌_id -> 即売会_回次_id';
 
 
 --
+-- Name: 同人誌_成人指定_未確認; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_成人指定_未確認" (
+    "同人誌_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "同人誌_成人指定_未確認"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_成人指定_未確認" IS 'A row asserts that the 同人誌''s 成人指定 was defaulted at load and nobody has
+checked it yet: "not yet known" as its own fact, the review-table pattern. An
+update that sets the 成人指定 clears it (clear_unchecked_rating), and so does
+deleting the row (catalog/doujinshi: Every 同人誌 has an adult designation;
+ADR-006 §3)';
+
+
+--
 -- Name: 同人誌_書影; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5705,6 +5750,14 @@ ALTER TABLE ONLY public."同人誌_即売会_回次"
 
 
 --
+-- Name: 同人誌_成人指定_未確認 同人誌_成人指定_未確認_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_成人指定_未確認"
+    ADD CONSTRAINT "同人誌_成人指定_未確認_pkey" PRIMARY KEY ("同人誌_id");
+
+
+--
 -- Name: 同人誌_書影 同人誌_書影_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6375,6 +6428,13 @@ CREATE CONSTRAINT TRIGGER circle_link_check AFTER INSERT OR DELETE OR UPDATE ON 
 
 
 --
+-- Name: 同人誌 clear_unchecked_rating; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER clear_unchecked_rating AFTER UPDATE OF "成人指定" ON public."同人誌" FOR EACH ROW EXECUTE FUNCTION public.clear_unchecked_rating();
+
+
+--
 -- Name: 体現形 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6736,6 +6796,13 @@ CREATE TRIGGER "set_同人誌_サークル_modified_at" BEFORE UPDATE ON public.
 --
 
 CREATE TRIGGER "set_同人誌_即売会_回次_modified_at" BEFORE UPDATE ON public."同人誌_即売会_回次" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 同人誌_成人指定_未確認 set_同人誌_成人指定_未確認_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_成人指定_未確認_modified_at" BEFORE UPDATE ON public."同人誌_成人指定_未確認" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -7402,6 +7469,14 @@ ALTER TABLE ONLY public."同人誌_即売会_回次"
 
 ALTER TABLE ONLY public."同人誌"
     ADD CONSTRAINT "同人誌_成人指定_fkey" FOREIGN KEY ("成人指定") REFERENCES public."成人指定"(name) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_成人指定_未確認 同人誌_成人指定_未確認_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_成人指定_未確認"
+    ADD CONSTRAINT "同人誌_成人指定_未確認_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
 
 
 --

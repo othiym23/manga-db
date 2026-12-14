@@ -398,3 +398,46 @@ identified by its access point)';
 REVOKE EXECUTE ON FUNCTION 同人誌_典拠形アクセス・ポイント(text, integer, integer)
 FROM PUBLIC, anon, service_role, discovery_worker;
 GRANT EXECUTE ON FUNCTION 同人誌_典拠形アクセス・ポイント(text, integer, integer) TO authenticated;
+
+--
+-- The unchecked-designation mark (design D13).
+--
+
+CREATE TABLE 同人誌_成人指定_未確認 (
+    同人誌_id integer PRIMARY KEY REFERENCES 同人誌 (id) ON DELETE RESTRICT,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE 同人誌_成人指定_未確認 IS
+'A row asserts that the 同人誌''s 成人指定 was defaulted at load and nobody has
+checked it yet: "not yet known" as its own fact, the review-table pattern. An
+update that sets the 成人指定 clears it (clear_unchecked_rating), and so does
+deleting the row (catalog/doujinshi: Every 同人誌 has an adult designation;
+ADR-006 §3)';
+
+CREATE TRIGGER set_同人誌_成人指定_未確認_modified_at BEFORE UPDATE ON 同人誌_成人指定_未確認
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+CREATE FUNCTION clear_unchecked_rating()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id = NEW.id;
+    RETURN NULL;
+END;
+$$;
+
+COMMENT ON FUNCTION clear_unchecked_rating() IS
+'Clears a 同人誌''s unchecked mark when an UPDATE sets its 成人指定, to a new
+value or the same one: that is how the owner confirms a designation
+(catalog/doujinshi: Every 同人誌 has an adult designation)';
+
+CREATE TRIGGER clear_unchecked_rating
+AFTER UPDATE OF 成人指定 ON 同人誌
+FOR EACH ROW EXECUTE FUNCTION clear_unchecked_rating();
+
+-- Trigger functions are kept from every caller (migration 20261206001400).
+REVOKE EXECUTE ON FUNCTION clear_unchecked_rating()
+FROM PUBLIC, anon, authenticated, discovery_worker, service_role;

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(23);
+SELECT plan(28);
 
 -- The reshaped 同人誌, its 成人指定 and its fanwork links (migration
 -- 20261214000100; change doujinshi, design D2, D7, D8; spec catalog/doujinshi).
@@ -146,6 +146,50 @@ SELECT throws_ok(
 );
 
 SELECT has_table('同人誌_著作', 'the fanwork link table exists');
+
+-- The unchecked-designation mark (design D13).
+SELECT pg_temp.doujinshi('印本甲', 'ぱんだ亭. 印本甲', 92001);
+SELECT pg_temp.doujinshi('印本乙', 'ぱんだ亭. 印本乙', 92001);
+SELECT pg_temp.doujinshi('印本丙', 'ぱんだ亭. 印本丙', 92001);
+SELECT pg_temp.doujinshi('印本丁', 'ぱんだ亭. 印本丁', 92001);
+UPDATE 同人誌 SET 成人指定 = '成人向け（性）' WHERE title LIKE '印本%';
+INSERT INTO 同人誌_成人指定_未確認 (同人誌_id)
+SELECT id FROM 同人誌 WHERE title LIKE '印本%';
+
+-- Scenario: Setting the designation clears the unchecked mark.
+UPDATE 同人誌 SET 成人指定 = '指定なし' WHERE title = '印本甲';
+SELECT is_empty(
+    $$SELECT 1 FROM 同人誌_成人指定_未確認 AS m JOIN 同人誌 AS d ON d.id = m.同人誌_id
+      WHERE d.title = '印本甲'$$,
+    'setting the 成人指定 clears the unchecked mark'
+);
+
+-- Scenario: Confirming the same designation clears the mark.
+UPDATE 同人誌 SET 成人指定 = '成人向け（性）' WHERE title = '印本乙';
+SELECT is_empty(
+    $$SELECT 1 FROM 同人誌_成人指定_未確認 AS m JOIN 同人誌 AS d ON d.id = m.同人誌_id
+      WHERE d.title = '印本乙'$$,
+    'setting the same 成人指定 again clears the unchecked mark'
+);
+SELECT is(
+    (SELECT 成人指定 FROM 同人誌 WHERE title = '印本乙'),
+    '成人向け（性）',
+    'confirming leaves the 成人指定 unchanged'
+);
+
+-- Scenario: Other updates keep the mark.
+UPDATE 同人誌 SET notes = 'メモ' WHERE title = '印本丙';
+SELECT isnt_empty(
+    $$SELECT 1 FROM 同人誌_成人指定_未確認 AS m JOIN 同人誌 AS d ON d.id = m.同人誌_id
+      WHERE d.title = '印本丙'$$,
+    'an update of notes keeps the unchecked mark'
+);
+
+SELECT lives_ok(
+    $$DELETE FROM 同人誌_成人指定_未確認
+      WHERE 同人誌_id = (SELECT id FROM 同人誌 WHERE title = '印本丁')$$,
+    'deleting the mark clears it'
+);
 
 SELECT * FROM finish(true);
 ROLLBACK;
