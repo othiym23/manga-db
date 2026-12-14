@@ -22,6 +22,10 @@ COMITIA = "コミティア"
         ("Ｃ１０７", (COMIKET, 107)),
         ("  C1  ", (COMIKET, 1)),
         ("C999", (COMIKET, 999)),
+        ("コミケット１０３", (COMIKET, 103)),
+        ("コミケット０９９", (COMIKET, 99)),
+        ("コミケット９９", (COMIKET, 99)),
+        ("コミティア１４４", (COMITIA, 144)),
         ("コミティア150", (COMITIA, 150)),
         ("COMITIA 150", (COMITIA, 150)),
         ("comitia150", (COMITIA, 150)),
@@ -38,7 +42,17 @@ def test_parse_event_empty_is_none(text):
 
 
 @pytest.mark.parametrize(
-    "text", ["C107 2日目", "夏コミ", "BOOTH", "C0", "C1000", "ComiketX 1", "C 07x"]
+    "text",
+    [
+        "C107 2日目",
+        "夏コミ",
+        "BOOTH",
+        "C0",
+        "C1000",
+        "ComiketX 1",
+        "C 07x",
+        "関西コミティア63",
+    ],
 )
 def test_parse_event_rejects(text):
     with pytest.raises(ValueError):

@@ -106,7 +106,7 @@ READ_STATUS = {
 # NFKC normalization and trimming; its one group is the 回次 (1-999). The
 # 即売会 named must exist in the database.
 EVENT_ALIASES: dict[str, str] = {
-    r"(?:C|Comiket|コミケ|コミックマーケット)\s*([0-9]{1,3})": "コミックマーケット",
+    r"(?:C|Comiket|コミケット|コミケ|コミックマーケット)\s*([0-9]{1,3})": "コミックマーケット",
     r"(?:COMITIA|コミティア|ティア)\s*([0-9]{1,3})": "コミティア",
 }
 
