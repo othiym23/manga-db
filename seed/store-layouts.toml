@@ -9,9 +9,10 @@
 # Only floors that carry comics or light novels are included. display_order
 # runs up the building; reorder to the owner's walking route.
 #
-# Sections list terms only: each シリーズ's audience default (classification.toml)
-# already brings its volumes to the matching section. Add `series = [[出版社,
-# シリーズ], …]` to a section where a label is shelved against its audience.
+# Most sections list terms only: each シリーズ's default terms
+# (classification.toml) already bring its volumes to the matching section.
+# `series = [[出版社, シリーズ], …]` names labels shelved in a section of their
+# own; the pairs are euterpe's spellings (see classification.toml).
 
 # ---------------------------------------------------------------------------
 # 書泉ブックタワー (秋葉原). Floor guide: https://www.shosen.co.jp/tower/
@@ -19,7 +20,7 @@
 # 少女向け）」, 6F 「コミック（青年・成年向け）・アメコミ・MANGA (English
 # translation)」. The floor-map image linked there is a placeholder.
 # UNVERIFIED — owner to check in store: the 女性向け section's floor and sign
-# wording (see that section).
+# wording, and the 一迅社 section's sign wording (see those sections).
 [[store]]
 title = "書泉ブックタワー"
 store_location = "秋葉原"
@@ -31,10 +32,23 @@ name = "コミック（青年・成年向け）・アメコミ・MANGA (English 
 display_order = 1
 terms = ["青年"]
 
+# owner, 2026-12-14: some 百合姫 volumes are shelved in an 一迅社 section on
+# the 青年 floor (6F). UNVERIFIED — owner to check the sign wording in store.
+# No terms: the section holds one publisher's labels, every 一迅社 シリーズ in
+# euterpe's table.
+[[store.section]]
+floor_label = "6F"
+name = "一迅社"
+display_order = 2
+series = [
+  ["一迅社", "HOWL Comics"],
+  ["一迅社", "YH Yurihime Comics"],
+]
+
 [[store.section]]
 floor_label = "7F"
 name = "コミック（少年・少女向け）"
-display_order = 2
+display_order = 3
 terms = ["少年", "少女"]
 
 # owner, 2026-12-14: josei and BL in a 女性向け section next to 少女, 6F or 7F;
@@ -42,36 +56,42 @@ terms = ["少年", "少女"]
 # 7F コミック（少年・少女向け） and 6F 青年・成年向け, so 7F;
 # UNVERIFIED — owner to check floor and sign wording in store.
 # シリーズ: the labels classification.toml tags 女性 or BL, except
-# 百合姫コミックス, which the owner reports on 8F's 百合 section.
+# YH Yurihime Comics (8F 百合, 6F 一迅社) and the UNSURE-tagged ones.
 [[store.section]]
 floor_label = "7F"
 name = "女性向け"
-display_order = 3
+display_order = 4
 terms = ["女性", "BL"]
 series = [
-  ["一迅社", "ZERO-SUMコミックス"],
-  ["芳文社", "花音コミックス"],
-  ["KADOKAWA", "B's-LOG COMICS"],
-  ["講談社", "KC KISS"],
-  ["集英社", "クイーンズコミックス"],
-  ["祥伝社", "フィールコミックス"],
+  ["講談社", "KC Kiss"],
+  ["集英社", "ココハナ MARGARET COMICS"],
+  ["祥伝社", "FC swing"],
+  ["祥伝社", "FC"],
+  ["祥伝社", "B onBLUE Comics"],
+  ["秋田書店", "A.L.C. DX"],
+  ["双葉社", "JOUR COMICS"],
 ]
 
 [[store.section]]
 floor_label = "8F"
 name = "ラノベ・ゲーム・ガンダム"
-display_order = 4
+display_order = 5
 terms = ["ライトノベル"]
 
 # Source: owner, 2026-12-14: 百合 has its own section on 8F, which the floor
 # guide does not name. Section name is a placeholder for the shelf sign.
-# Of the labels in classification.toml only 百合姫コミックス is wholly 百合.
+# シリーズ: the labels classification.toml tags 百合, except the UNSURE ones.
 [[store.section]]
 floor_label = "8F"
 name = "百合"
-display_order = 5
+display_order = 6
 terms = ["百合"]
-series = [["一迅社", "百合姫コミックス"]]
+series = [
+  ["一迅社", "YH Yurihime Comics"],
+  ["芳文社", "MANGA TIME KR COMICS tsubomi series"],
+  ["ガレットワークス", "GW"],
+  ["新書館", "ひ hirari comics"],
+]
 
 # ---------------------------------------------------------------------------
 # アニメイト池袋本店. Floor guide: https://www.animate.co.jp/shop/ikebukuro/floor/
