@@ -213,6 +213,15 @@ class WorkPlan:
     work_key: dict[str, str] = field(default_factory=dict)
     anthologies: set[str] = field(default_factory=set)
     novels: list[tuple[str, str]] = field(default_factory=list)
+    # (作品 id, part) -> the 著作's access point before any qualifier
+    bases: dict[tuple[str, str], str] = field(default_factory=dict)
+
+
+def access_point_base(creator_ap: str | None, title: str) -> str:
+    """A 著作's access point before collisions are qualified: the title alone
+    for an anthology or a 著作 without a creator, else `<creator AP>. <title>`.
+    The caller passes creator_ap None for an anthology."""
+    return f"{creator_ap}. {title}" if creator_ap else title
 
 
 def work_key(record: str, part: str) -> str:
@@ -528,8 +537,14 @@ def plan(
     def ref(w: _Work) -> str:
         return f"{w.record}\x00{w.part}"
 
+    # A kept 著作 may have an unloaded creator (its base goes unused).
+    bases = {
+        (w.record, w.part): access_point_base(creator_aps.get(w.creator), w.title)
+        for w in planned.values()
+    }
+    result.bases = bases
     fresh = {
-        ref(w): (f"{creator_aps[w.creator]}. {w.title}" if w.creator else w.title)
+        ref(w): bases[(w.record, w.part)]
         for w in planned.values()
         if (w.record, w.part) not in existing
     }

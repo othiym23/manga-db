@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
+STAMP_FORMAT = "%Y%m%dT%H%M%S%fZ"  # UTC, in the review file names
 HEADER = [
     "kind",
     "source_table",
@@ -99,7 +100,7 @@ class Report:
         source record or one no longer in Airtable."""
         titles = titles or {}
         directory.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp = datetime.now(UTC).strftime(STAMP_FORMAT)
         path = directory / f"{prefix}-{stamp}.csv"
         with path.open("x", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
