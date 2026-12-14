@@ -394,7 +394,10 @@ SELECT set_eq(
         '巻_id_seq:USAGE', '体現形_id_seq:USAGE', '個別資料_id_seq:USAGE',
         'discovery_source:INSERT', 'discovery_source_id_seq:USAGE',
         'discovery_harvest:SELECT', 'discovery_harvest:INSERT', 'discovery_harvest:UPDATE',
-        'isbn_lookup_attempt:SELECT', 'isbn_lookup_attempt:INSERT', 'isbn_lookup_attempt:UPDATE'
+        'isbn_lookup_attempt:SELECT', 'isbn_lookup_attempt:INSERT', 'isbn_lookup_attempt:UPDATE',
+        -- shopping-pwa (20261215000200) lets it read the add queue; 310 tests it.
+        'shop_add:SELECT', 'shop_add_added:SELECT', 'shop_add_kept:SELECT',
+        'shop_add_purchase:SELECT', 'shop_add_state:SELECT'
     ],
     'discovery_worker holds exactly its table, view and sequence grants'
 );
