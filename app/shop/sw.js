@@ -2,7 +2,7 @@
 // files, written by `mise run shop:version`; tests/app/test_shop_files.py
 // checks it and that PRECACHE names exactly the folder's files, plus
 // config.js, minus sw.js and vendor/README.md. Never edit VERSION by hand.
-const VERSION = "f4ac288d79be";
+const VERSION = "51b5503bd3ff";
 const PRECACHE = [
   "app.js",
   "auth.js",
@@ -24,7 +24,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
+      // cache: "reload" bypasses the HTTP cache, so a new VERSION never
+      // stores a stale file the browser kept from the old one.
+      .then((cache) =>
+        cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" }))),
+      )
       .then(() => self.skipWaiting()),
   );
 });

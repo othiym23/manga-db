@@ -6,6 +6,7 @@ import {
   leftAfterAuthError,
   signIn,
   signOut,
+  storedSession,
   verifyCode,
 } from "./auth.js";
 import { refreshSnapshot, snapshot } from "./cache.js";
@@ -121,6 +122,11 @@ async function route() {
     showView("app");
     await renderList();
     await refresh();
+  } else if (view === "offline") {
+    // No network, and the stored session was at aal2: the cache, as it is.
+    showView("app");
+    await renderList();
+    $("#offline").hidden = false;
   } else {
     showView(view);
     if (view === "otp") $("#otp input[name=code]").focus();
@@ -235,7 +241,9 @@ async function boot() {
   registerServiceWorker();
   navigator.storage?.persist?.().catch(() => {});
   // D12: what is cached shows at once; route() then follows the session.
-  if ((await renderList()) > 0) {
+  // With no stored session (signed out) nothing shows before sign-in; the
+  // stores themselves are kept, since the outbox may hold unsent writes.
+  if (storedSession() && (await renderList()) > 0) {
     $("#app").hidden = false;
     showPanel("list");
   }

@@ -221,6 +221,19 @@ def test_password_alone_shows_nothing(stack, world, shop_page):
     expect(shop_page.locator("#bar")).to_be_hidden()
 
 
+# The stored supabase-js session (auth.storageKey "manga-megami-shop"):
+# EXPIRE_SESSION backdates expires_at and returns the original for
+# RESTORE_SESSION, since the aal2 context is shared across the module.
+EXPIRE_SESSION = """() => {
+  const saved = localStorage.getItem("manga-megami-shop");
+  const session = JSON.parse(saved);
+  session.expires_at = Math.floor(Date.now() / 1000) - 60;
+  localStorage.setItem("manga-megami-shop", JSON.stringify(session));
+  return saved;
+}"""
+RESTORE_SESSION = """(saved) => localStorage.setItem("manga-megami-shop", saved)"""
+
+
 def test_launch_offline_shows_cache(stack, world, shop_signed_in):
     page = shop_signed_in
     page.reload()  # the world was made after the fixture's first load
@@ -228,13 +241,24 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
         expect(_card(page, copy_id)).to_be_visible()
     expect(page.locator("#offline")).to_be_hidden()
     page.context.set_offline(True)
+    saved = None
     try:
         page.reload()
         for copy_id in world["want"]:
             expect(_card(page, copy_id)).to_be_visible()
         expect(page.locator("#offline")).to_be_visible()
+        # An hour after the last online use the access token has expired:
+        # still the cache and #offline, never the sign-in form (review C1).
+        saved = page.evaluate(EXPIRE_SESSION)
+        page.reload()
+        for copy_id in world["want"]:
+            expect(_card(page, copy_id)).to_be_visible()
+        expect(page.locator("#offline")).to_be_visible()
+        expect(page.locator("#signin")).to_be_hidden()
     finally:
         page.context.set_offline(False)
+        if saved is not None:
+            page.evaluate(RESTORE_SESSION, saved)
 
 
 def test_language_toggle(shop_signed_in):
