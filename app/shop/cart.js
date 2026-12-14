@@ -6,7 +6,7 @@
 // 「購入を記録」 queues one record_purchase. All go through the outbox, so they
 // work offline, and a recorded purchase is never lost to a failed request.
 // A row is any snapshot row with 個別資料_id and status: a book copy from
-// shop_copy now, a 同人誌 copy later (plan Task 14).
+// shop_copy, or a 同人誌 copy from doujinshi_purchase_list.
 // 「＋ スキャンして追加」 puts an ISBN-only line on the board: kept in the
 // `cart` store under its line key "isbn:<ISBN>:<uuid>" as {key, isbn,
 // added_at}, and recorded with the purchase (record_purchase takes a copy of a
@@ -158,10 +158,11 @@ export function resetBoard(filter) {
 }
 
 // The board's lines are the copies `in cart`, in the used-bookstore preset's
-// shelf order, then the ISBN-only lines (`isbnLines`, from boardIsbns) in the
-// order added. Prices typed so far are kept across a redraw, and the same
+// shelf order, then the 同人誌 copies `in cart` (`doujinshi`, rows already in
+// market order), then the ISBN-only lines (`isbnLines`, from boardIsbns) in
+// the order added. Prices typed so far are kept across a redraw, and the same
 // lines are left in place, so a sync finishing mid-entry keeps the focus.
-export function renderBoard(copies, stores, filter, isbnLines = []) {
+export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = []) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
   const shown = [...list.children];
@@ -170,9 +171,10 @@ export function renderBoard(copies, stores, filter, isbnLines = []) {
   );
   const template =
     document.getElementById("board-line").content.firstElementChild;
-  const rows = copies
-    .filter((row) => row.status === IN_CART)
-    .sort(compareRows("used"));
+  const rows = [
+    ...copies.filter((row) => row.status === IN_CART).sort(compareRows("used")),
+    ...doujinshi.filter((row) => row.status === IN_CART),
+  ];
   const keys = [
     ...rows.map((row) => `copy:${row["個別資料_id"]}`),
     ...isbnLines.map((line) => line.key),

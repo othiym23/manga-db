@@ -177,9 +177,10 @@
           <div id="scan-output" role="status"></div>
         </section>
 
-        <!-- Title search (search.js) over the device's copies, owned volumes
-             and adds; with no match, the add form, the title filled in. The
-             adds and their outcomes (adds.js) follow. -->
+        <!-- Title search (search.js) over the device's copies, owned volumes,
+             同人誌 and adds, and circle search; with no match, the add form,
+             the title filled in. The adds and their outcomes (adds.js)
+             follow. -->
         <section id="view-search" data-view-panel="search" hidden>
           <h2 data-i18n="search">検索</h2>
           <form id="search-form" role="search" novalidate>
@@ -195,6 +196,9 @@
             </label>
           </form>
           <ul id="search-results"></ul>
+          <!-- サークル whose name, reading or romanized name matches
+               (search.js), each with its placements and 同人誌. -->
+          <div id="circle-results"></div>
           <form id="add-form" novalidate hidden>
             <p data-i18n="noMatch">該当する資料はありません。追加しますか？</p>
             <label>
@@ -299,6 +303,21 @@
           </p>
           <p class="isbn" data-field="isbn"></p>
           <p class="status" data-field="status"></p>
+          <button type="button" class="cart" data-i18n="addToCart">
+            カゴに入れる
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- A wanted 同人誌 copy's card (lists.js), in the market preset. -->
+    <template id="doujinshi-card">
+      <article class="card doujinshi">
+        <div class="body">
+          <p class="title" data-field="title"></p>
+          <p class="imprint" data-field="circles"></p>
+          <p class="edition" data-field="event"></p>
+          <p class="status"></p>
           <button type="button" class="cart" data-i18n="addToCart">
             カゴに入れる
           </button>

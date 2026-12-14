@@ -1,8 +1,10 @@
-// Title search (spec client/shopping-pwa: Search by title; design D8). It
-// reads only what is on the device: the snapshot's listed copies (shop_copy)
-// and owned volumes (isbn_holding), and the adds (adds.js). 同人誌 join the
-// sources later (plan Task 14). Results are built with textContent only.
-import { applyLabels } from "./i18n.js";
+// Title search (spec client/shopping-pwa: Search by title; design D8), and
+// circle search and browsing (Browse circles). Title search reads only what
+// is on the device: the snapshot's listed copies (shop_copy), owned volumes
+// (isbn_holding), 同人誌 (同人誌_一覧) and the adds (adds.js). Circle search
+// mirrors circle_or_title_lookup's circle match over the cached サークル, so
+// it works offline. Results are built with textContent only.
+import { applyLabels, currentLang } from "./i18n.js";
 
 // The owned set, as the schema's is_owned() defines it (and scan.js).
 const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
@@ -25,18 +27,23 @@ function byResult(a, b) {
   );
 }
 
-// Match = {source: "copy" | "owned" | "add", key, title, volume, isbn,
-// status, reason}. `status` is the copy's status, "owned", or the add's
-// state (adds.js: unsent, queued, added, kept, refused); `reason` is a kept
-// add's reason.
+// Match = {source: "copy" | "owned" | "doujinshi" | "add", key, title,
+// volume, isbn, status, reason}. `status` is the copy's status, "owned", a
+// 同人誌's (doujinshiState: "owned", its wanted status, or "none"), or the
+// add's state (adds.js: unsent, queued, added, kept, refused); `reason` is a
+// kept add's reason.
 //
-// sources: {copies: shop_copy rows, holdings: isbn_holding rows, adds: as
-// adds.js knownAdds()}. A holding is a match only when one of its copies is
-// owned: its listed copies are already among `copies`.
-export function searchTitles(query, { copies = [], holdings = [], adds = [] }) {
-  const wanted = fold(query).trim();
-  if (wanted === "") return [];
-  const hit = (title) => fold(title).includes(wanted);
+// sources: {copies: shop_copy rows, holdings: isbn_holding rows, books:
+// 同人誌_一覧 rows, wanted: doujinshi_purchase_list rows, adds: as adds.js
+// knownAdds()}. A holding is a match only when one of its copies is owned:
+// its listed copies are already among `copies`.
+export function searchTitles(
+  query,
+  { copies = [], holdings = [], books = [], wanted = [], adds = [] },
+) {
+  const needle = fold(query).trim();
+  if (needle === "") return [];
+  const hit = (title) => fold(title).includes(needle);
   const matches = [];
   for (const row of copies) {
     if (!hit(row["著作の優先タイトル"])) continue;
@@ -63,6 +70,20 @@ export function searchTitles(query, { copies = [], holdings = [], adds = [] }) {
       reason: null,
     });
   }
+  const local = localStatuses(wanted);
+  for (const row of books) {
+    if (!hit(row.title)) continue;
+    const { state, status } = doujinshiState(row, local);
+    matches.push({
+      source: "doujinshi",
+      key: row["同人誌_id"],
+      title: row.title,
+      volume: null,
+      isbn: null,
+      status: state === "owned" ? "owned" : (status ?? "none"),
+      reason: null,
+    });
+  }
   for (const add of adds) {
     if (!add.title || !hit(add.title)) continue;
     matches.push({
@@ -80,7 +101,8 @@ export function searchTitles(query, { copies = [], holdings = [], adds = [] }) {
 
 // The label key for a match's status.
 export function statusKey({ source, status }) {
-  if (source === "owned") return "owned";
+  if (source === "owned" || status === "owned") return "owned";
+  if (source === "doujinshi" && status === "none") return "notInCollection";
   if (source === "add") return `addState.${status}`;
   return `status.${status}`;
 }
@@ -102,6 +124,7 @@ export function renderResults(matches) {
     li.dataset.status = match.status;
     if (match.source === "copy") li.dataset.copyId = String(match.key);
     if (match.source === "owned") li.dataset.manifestationId = String(match.key);
+    if (match.source === "doujinshi") li.dataset.doujinshiId = String(match.key);
     if (match.source === "add") li.dataset.opId = match.key;
     const title = [match.title, match.volume].filter((part) => part).join(" ");
     li.append(line("title", title));
@@ -112,4 +135,140 @@ export function renderResults(matches) {
     return li;
   });
   return items;
+}
+
+// Circles (spec client/shopping-pwa: Browse circles) -----------------------
+
+// The statuses doujinshi_purchase_list lists: a 同人誌 copy in one is wanted.
+const WANTED = new Set([
+  "pending",
+  "research",
+  "queued",
+  "want",
+  "in cart",
+  "proxy request",
+  "ordered",
+]);
+
+// 個別資料_id → status from doujinshi_purchase_list rows. The device's copy
+// carries the queued writes (sync.js), which 同人誌_一覧's arrays do not.
+const localStatuses = (wanted) =>
+  new Map(wanted.map((row) => [row["個別資料_id"], row.status]));
+
+// A 同人誌_一覧 row as {state: "owned" | "wanted" | "neither", status?}: owned
+// when any copy is (所蔵, or a local status in the owned set), else wanted
+// with the first wanted copy's status, in copy order.
+export function doujinshiState(row, local = new Map()) {
+  const ids = row["個別資料_id"] ?? [];
+  const statuses = (row.item_statuses ?? []).map((status, i) => local.get(ids[i]) ?? status);
+  if (row["所蔵"] || statuses.some((status) => OWNED.has(status))) return { state: "owned" };
+  const status = statuses.find((s) => WANTED.has(s));
+  return status ? { state: "wanted", status } : { state: "neither" };
+}
+
+const circleKey = (circle) => circle["優先名称の読み"] ?? circle["優先名称"];
+
+// The cached サークル whose 優先名称, reading or romanized name contains the
+// query, both sides NFKC-normalized and lower-cased, as
+// circle_or_title_lookup matches them. Stand-in circles (stand_in_circle
+// rows) never match. Sorted by reading, then name and id.
+export function searchCircles(query, circles, standIns = []) {
+  const wanted = fold(query).trim();
+  if (wanted === "") return [];
+  const skip = new Set(standIns.map((row) => row["サークル_id"]));
+  return circles
+    .filter(
+      (circle) =>
+        !skip.has(circle.id) &&
+        [circle["優先名称"], circle["優先名称の読み"], circle["優先名称_ローマ字読み形"]].some(
+          (name) => name != null && fold(name).includes(wanted),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        byText(circleKey(a), circleKey(b)) ||
+        byText(a["優先名称"], b["優先名称"]) ||
+        a.id - b.id,
+    );
+}
+
+// A circle's 同人誌 as {row, state, status?}, by title then id. books:
+// 同人誌_一覧 rows (or circle_or_title_lookup's, the same shape); wanted:
+// doujinshi_purchase_list rows.
+export function circleBooks(circleId, { books = [], wanted = [] }) {
+  const local = localStatuses(wanted);
+  return books
+    .filter((row) => (row["サークル_id"] ?? []).includes(circleId))
+    .sort((a, b) => byText(a.title, b.title) || a["同人誌_id"] - b["同人誌_id"])
+    .map((row) => ({ row, ...doujinshiState(row, local) }));
+}
+
+const eventName = (placement) => {
+  const iteration = placement["即売会_回次"];
+  return [iteration?.["即売会"]?.["優先名称"], iteration?.["回次"]]
+    .filter((part) => part != null)
+    .join(" ");
+};
+
+// A circle's placements (サークル_即売会_回次 rows, with the 回次 and 即売会
+// name embedded), by day, then event and 配置場所.
+export function circlePlacements(circleId, placements) {
+  return placements
+    .filter((row) => row["サークル_id"] === circleId)
+    .sort(
+      (a, b) =>
+        byText(a["参加日"], b["参加日"]) ||
+        byText(eventName(a), eventName(b)) ||
+        byText(a["配置場所"], b["配置場所"]),
+    );
+}
+
+// 参加日 (a date, YYYY-MM-DD) as month and day: 12月30日, or December 30.
+export function formatDay(date, lang = currentLang()) {
+  return new Intl.DateTimeFormat(lang === "en" ? "en" : "ja", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+// One <section class="circle" data-circle-id> per found circle: its name and
+// romanized name, a .placement line per placement (event, day, 配置場所), and
+// its 同人誌, each <li data-doujinshi-id data-state> with its title and
+// state. sources: {books, wanted, placements}.
+export function renderCircles(found, { books = [], wanted = [], placements = [] }) {
+  return found.map((circle) => {
+    const section = document.createElement("section");
+    section.className = "circle";
+    section.dataset.circleId = String(circle.id);
+    const name = document.createElement("h3");
+    name.textContent = circle["優先名称"];
+    if (circle["優先名称_ローマ字読み形"]) {
+      const romanized = document.createElement("span");
+      romanized.className = "romanized";
+      romanized.textContent = circle["優先名称_ローマ字読み形"];
+      name.append(" ", romanized);
+    }
+    section.append(name);
+    for (const placement of circlePlacements(circle.id, placements)) {
+      const text = [eventName(placement), formatDay(placement["参加日"]), placement["配置場所"]];
+      section.append(line("placement", text.filter((part) => part).join(" ")));
+    }
+    const list = document.createElement("ul");
+    list.className = "circle-books";
+    for (const { row, state, status } of circleBooks(circle.id, { books, wanted })) {
+      const li = document.createElement("li");
+      li.dataset.doujinshiId = String(row["同人誌_id"]);
+      li.dataset.state = state;
+      if (status) li.dataset.status = status;
+      li.append(line("title", row.title));
+      const key =
+        state === "owned" ? "owned" : state === "wanted" ? `status.${status}` : "notInCollection";
+      li.append(line("status", null, key));
+      list.append(li);
+    }
+    section.append(list);
+    applyLabels(section);
+    return section;
+  });
 }

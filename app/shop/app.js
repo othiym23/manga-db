@@ -4,6 +4,7 @@
 import { AddError, knownAdds, renderAdds, saveAdd } from "./adds.js";
 import {
   assuranceView,
+  db,
   signIn,
   signOut,
   storedSession,
@@ -35,6 +36,8 @@ import {
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { get, put } from "./idb.js";
 import {
+  compareDoujinshi,
+  doujinshiRowsFor,
   emptyFilter,
   PRESETS,
   renderFilter,
@@ -44,8 +47,14 @@ import {
   sectionOf,
 } from "./lists.js";
 import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
-import { renderResults, searchTitles } from "./search.js";
-import { attentionList, dismissAttention, pendingCount, syncNow } from "./sync.js";
+import { renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
+import {
+  attentionList,
+  COPY_SOURCES,
+  dismissAttention,
+  pendingCount,
+  syncNow,
+} from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -137,21 +146,43 @@ let preset = "want";
 let filter = emptyFilter();
 
 async function renderList() {
-  const [copies, stores, sections, terms, publishers, series] = await Promise.all(
-    ["shop_copy", "小売店", "小売店_売場", "統制語", "出版社", "シリーズ"].map(snapshot),
-  );
+  const [copies, stores, sections, terms, publishers, series, doujinshi, circles] =
+    await Promise.all(
+      [
+        "shop_copy",
+        "小売店",
+        "小売店_売場",
+        "統制語",
+        "出版社",
+        "シリーズ",
+        "doujinshi_purchase_list",
+        "サークル",
+      ].map(snapshot),
+    );
   filter = resolveFilter(filter, stores, sections);
   const inPreset = rowsFor(preset, copies, emptyFilter());
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
   const rows = rowsFor(preset, copies, filter);
-  $("#list").replaceChildren(listNodes(preset, rows));
-  $("#empty").hidden = rows.length > 0;
-  renderBoard(copies, stores, filter, await boardIsbns());
+  const books = doujinshiRowsFor(preset, doujinshi, filter, circles);
+  $("#list").replaceChildren(listNodes(preset, rows, books));
+  $("#empty").hidden = rows.length + books.length > 0;
+  const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
+  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder);
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
   }
-  return rows.length;
+  return rows.length + books.length;
+}
+
+// A copy by 個別資料_id from the snapshot sources that hold copies (a book in
+// shop_copy, or a wanted 同人誌), or undefined.
+async function findCopy(id) {
+  for (const name of COPY_SOURCES) {
+    const row = (await snapshot(name)).find((r) => r["個別資料_id"] === id);
+    if (row) return row;
+  }
+  return undefined;
 }
 
 async function setFilter(next) {
@@ -200,8 +231,7 @@ $("#list").addEventListener("click", async (event) => {
   const button = event.target.closest("article.card button.cart");
   if (!button) return;
   const card = button.closest("article.card");
-  const id = Number(card.dataset.copyId);
-  const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
+  const row = await findCopy(Number(card.dataset.copyId));
   if (!row) return;
   button.disabled = true;
   let queued;
@@ -274,8 +304,7 @@ $("#board-lines").addEventListener("click", async (event) => {
     await renderList();
     return;
   }
-  const id = Number(button.closest("li").dataset.copyId);
-  const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
+  const row = await findCopy(Number(button.closest("li").dataset.copyId));
   if (!row) return;
   button.disabled = true;
   let queued;
@@ -340,21 +369,41 @@ async function refreshImages() {
 let prefilledFor = null;
 let searchRuns = 0;
 
-// The matches for the search box (search.js), and, with none, the add form
-// with the searched title; then the adds and their outcomes (adds.js).
+// The matches for the search box (search.js): titles, then circles with
+// their placements and 同人誌; with neither, the add form with the searched
+// title; then the adds and their outcomes (adds.js). Circles are drawn from
+// the cache first; online, circle_or_title_lookup's rows then redraw them
+// with the server's 同人誌.
 async function renderSearch() {
   const run = ++searchRuns;
   const query = $("#search-input").value;
-  const [copies, holdings, adds] = await Promise.all([
-    snapshot("shop_copy"),
-    snapshot("isbn_holding"),
-    knownAdds(),
-  ]);
+  const [copies, holdings, books, wanted, circles, placements, standIns, adds] =
+    await Promise.all([
+      snapshot("shop_copy"),
+      snapshot("isbn_holding"),
+      snapshot("同人誌_一覧"),
+      snapshot("doujinshi_purchase_list"),
+      snapshot("サークル"),
+      snapshot("サークル_即売会_回次"),
+      snapshot("stand_in_circle"),
+      knownAdds(),
+    ]);
   if (run !== searchRuns) return; // a later search is drawing
-  const matches = searchTitles(query, { copies, holdings, adds });
+  const matches = searchTitles(query, { copies, holdings, books, wanted, adds });
   $("#search-results").replaceChildren(...renderResults(matches));
+  const found = searchCircles(query, circles, standIns);
+  const drawCircles = (rows) =>
+    $("#circle-results").replaceChildren(
+      ...renderCircles(found, { books: rows, wanted, placements }),
+    );
+  drawCircles(books);
+  if (found.length > 0 && $("#offline").hidden) {
+    lookupDoujinshi(query).then((rows) => {
+      if (rows && run === searchRuns) drawCircles(rows);
+    });
+  }
   const form = $("#add-form");
-  const offer = query.trim() !== "" && matches.length === 0;
+  const offer = query.trim() !== "" && matches.length === 0 && found.length === 0;
   if (offer && prefilledFor !== query) {
     form.elements.title.value = query.trim();
     prefilledFor = query;
@@ -363,6 +412,20 @@ async function renderSearch() {
   form.hidden = !offer;
   $("#adds ul").replaceChildren(...renderAdds(adds));
   $("#adds").hidden = adds.length === 0;
+}
+
+// circle_or_title_lookup's rows for the query, or null when it can't be
+// read (offline, or refused): the cached rows stand.
+async function lookupDoujinshi(query) {
+  try {
+    const { data, error } = await db
+      .rpc("circle_or_title_lookup", { query })
+      .retry(false)
+      .abortSignal(AbortSignal.timeout(5000));
+    return error ? null : data;
+  } catch {
+    return null;
+  }
 }
 
 $("#search-form").addEventListener("input", () => renderSearch());

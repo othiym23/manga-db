@@ -7,8 +7,8 @@ import { del, get, keys, put, tx } from "./idb.js";
 // a request, so each source is read in pages on a stable order.
 const PAGE = 1000;
 
-// What the app syncs. `order` makes the paging stable; `filter`, where given,
-// narrows the query.
+// What the app syncs. `order` (a column, or columns in turn) makes the paging
+// stable; `filter`, where given, narrows the query.
 export const SNAPSHOT_SOURCES = [
   { name: "shop_copy", select: "*", order: "個別資料_id" },
   { name: "isbn_holding", select: "*", order: "体現形_id" },
@@ -27,6 +27,22 @@ export const SNAPSHOT_SOURCES = [
     order: "id",
   },
   { name: "shop_add_state", select: "*", order: "shop_add_id" },
+  // 同人誌 (#66): the wanted copies, every 同人誌 with its circles and
+  // copies' statuses, the circles' names, their placements at events, and
+  // the stand-in circles, which a circle search never matches.
+  { name: "doujinshi_purchase_list", select: "*", order: "個別資料_id" },
+  { name: "同人誌_一覧", select: "*", order: "同人誌_id" },
+  {
+    name: "サークル",
+    select: "id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形",
+    order: "id",
+  },
+  {
+    name: "サークル_即売会_回次",
+    select: "*, 即売会_回次(回次, 即売会(優先名称))",
+    order: ["サークル_id", "即売会_回次_id", "参加日"],
+  },
+  { name: "stand_in_circle", select: "サークル_id", order: "サークル_id" },
 ];
 
 // A failed read: status 0 is a network failure (postgrest-js reports a fetch
@@ -45,10 +61,10 @@ async function fetchSource({ name, select, order, filter }) {
   for (let from = 0; ; from += PAGE) {
     let query = db.from(name).select(select);
     if (filter) query = filter(query);
+    for (const column of [order].flat()) query = query.order(column);
     // retry(false): postgrest-js would otherwise retry a failed GET three
     // times over 7 s before reporting it, and offline must show at once.
     const { data, error, status } = await query
-      .order(order)
       .range(from, from + PAGE - 1)
       .retry(false);
     if (error) throw new SnapshotError(name, error, status);

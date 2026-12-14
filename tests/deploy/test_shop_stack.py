@@ -108,8 +108,11 @@ def _clear_world(stack) -> None:
     """Delete every row the shop tests made: 著作 titled 買物試験…, their
     volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
     the 買物試験 小売店, its sections and the purchases made there; the
-    買物試験 vocabularies; and the adds the tests sent, by title or by ISBN
-    (an ISBN-only add has no title; every test ISBN is in 97840099…)."""
+    買物試験 vocabularies; the adds the tests sent, by title or by ISBN
+    (an ISBN-only add has no title; every test ISBN is in 97840099…); and
+    the 同人誌 titled 買物試験… with their links and copies, the サークル
+    試験サークル with its placements, and the 即売会_回次 the tests made
+    (notes 買物試験)."""
     adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
@@ -121,6 +124,8 @@ def _clear_world(stack) -> None:
     vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
+    doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
+    circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
     statements = [
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
         f"OR 購入_id IN ({purchases})",
@@ -147,10 +152,19 @@ def _clear_world(stack) -> None:
         "DELETE FROM 小売店 WHERE title LIKE %(like)s",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
         "DELETE FROM vocabulary WHERE name LIKE %(like)s",
+        f"DELETE FROM 個別資料 WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_サークル WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id IN ({doujinshi})",
+        "DELETE FROM 同人誌 WHERE title LIKE %(like)s",
+        f"DELETE FROM サークル_即売会_回次 WHERE サークル_id IN ({circles})",
+        f"DELETE FROM サークル WHERE id IN ({circles})",
+        "DELETE FROM 即売会_回次 WHERE notes LIKE %(like)s",
     ]
+    params = {"like": f"{TITLE}%", "isbns": "97840099%", "circle": CIRCLE}
     with psycopg.connect(stack["dsn"]) as conn:
         for statement in statements:
-            conn.execute(statement, {"like": f"{TITLE}%", "isbns": "97840099%"})
+            conn.execute(statement, params)
 
 
 def _publisher(conn, native: str, english: str) -> int:
@@ -225,6 +239,11 @@ class _Builder:
         return copy_id, manifestation
 
 
+CIRCLE = "試験サークル"
+CIRCLE_ROMAJI = "Shiken Circle"
+DOUJINSHI_OWNED = f"{TITLE}同人誌・所蔵"
+DOUJINSHI_WANT = f"{TITLE}同人誌・欲しい"
+MARKET = "コミックマーケット"
 SERIES_1 = f"{TITLE}レーベル一"
 SERIES_2 = f"{TITLE}レーベル二"
 PUBLISHER_B = f"{PUBLISHER}B"
@@ -1623,3 +1642,165 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     expect(item).to_contain_text("保留")
     expect(item).to_contain_text("該当なし")
     expect(item.locator("button")).to_have_count(0)  # no 取り下げる
+
+
+# Circles and the market's 同人誌 (plan Task 14) -----------------------------
+
+
+def _doujinshi(stack) -> dict:
+    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`
+    and one `want` 同人誌, the wanted one at コミックマーケット 109, and a
+    placement there on 2026-12-30 at め-01a. Returns the copy ids ("owned",
+    "want"), the 同人誌 ids ("owned_book", "want_book") and the circle id."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (circle,) = conn.execute(
+            "INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, "
+            "優先名称_ローマ字読み形) VALUES (%s, 'シケンサークル', %s, %s) RETURNING id",
+            (CIRCLE, CIRCLE, CIRCLE_ROMAJI),
+        ).fetchone()
+        (event,) = conn.execute(
+            "SELECT id FROM 即売会 WHERE 優先名称 = %s", (MARKET,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO 即売会_回次 (即売会_id, 回次, notes) VALUES (%s, 109, %s) "
+            "ON CONFLICT DO NOTHING",
+            (event, TITLE),
+        )
+        (iteration,) = conn.execute(
+            "SELECT id FROM 即売会_回次 WHERE 即売会_id = %s AND 回次 = 109", (event,)
+        ).fetchone()
+        out = {"circle": circle}
+        for key, title, status in (
+            ("owned", DOUJINSHI_OWNED, "shelved"),
+            ("want", DOUJINSHI_WANT, "want"),
+        ):
+            (book,) = conn.execute(
+                "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
+                "VALUES (%s, %s, '指定なし') RETURNING id",
+                (title, f"{CIRCLE}. {title}"),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order) "
+                "VALUES (%s, %s, 1)",
+                (book, circle),
+            )
+            (out[key],) = conn.execute(
+                "INSERT INTO 個別資料 (同人誌_id, status) VALUES (%s, %s) RETURNING id",
+                (book, status),
+            ).fetchone()
+            out[f"{key}_book"] = book
+        conn.execute(
+            "INSERT INTO 同人誌_即売会_回次 (同人誌_id, 即売会_回次_id) VALUES (%s, %s)",
+            (out["want_book"], iteration),
+        )
+        conn.execute(
+            "INSERT INTO サークル_即売会_回次 (サークル_id, 即売会_回次_id, 参加日, 配置場所) "
+            "VALUES (%s, %s, '2026-12-30', 'め-01a')",
+            (circle, iteration),
+        )
+    return out
+
+
+@pytest.fixture
+def doujinshi(stack, world):
+    """The 同人誌 world, beside the books; `world`'s teardown clears both."""
+    return _doujinshi(stack)
+
+
+def _circle(page, circle_id: int):
+    return page.locator(f'#circle-results [data-circle-id="{circle_id}"]')
+
+
+def _circle_book(page, circle_id: int, book_id: int):
+    return _circle(page, circle_id).locator(f'li[data-doujinshi-id="{book_id}"]')
+
+
+def _group_of(page, copy_id: int):
+    """The h2 a card is grouped under (the nearest one before it)."""
+    return page.locator(
+        f'xpath=//article[@data-copy-id="{copy_id}"]/preceding-sibling::h2[1]'
+    )
+
+
+def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    want = doujinshi["want"]
+    _shows(page, [world["a1"]], [want, doujinshi["owned"]])  # not on the want list
+    _preset(page, "market")
+    card = _card(page, want)
+    expect(card).to_contain_text(DOUJINSHI_WANT)
+    expect(card).to_contain_text(CIRCLE)
+    expect(card).to_contain_text(f"{MARKET} 109")
+    group = _group_of(page, want)
+    expect(group).to_have_class("group-circle")
+    expect(group).to_have_text(CIRCLE)
+    _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
+    # Into the cart from the market list, and onto the 会計 board.
+    _cart_button(page, want).click()
+    _await_status(page, stack, want, "in cart")
+    expect(_cart_button(page, want)).to_have_attribute("aria-pressed", "true")
+    _open_board(page)
+    expect(_board_line(page, want)).to_contain_text(DOUJINSHI_WANT)
+
+
+def test_circle_books(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_search(page)
+    # Online, the circles' 同人誌 come from circle_or_title_lookup.
+    lookup = "/rest/v1/rpc/circle_or_title_lookup"
+    with page.expect_response(lambda r: unquote(r.url).endswith(lookup)) as answer:
+        page.fill("#search-input", "shiken")
+    assert answer.value.ok, answer.value.text()
+    circle = doujinshi["circle"]
+    expect(_circle(page, circle)).to_contain_text(CIRCLE)
+    owned = _circle_book(page, circle, doujinshi["owned_book"])
+    expect(owned).to_have_attribute("data-state", "owned")
+    expect(owned).to_contain_text("所蔵")
+    wanted = _circle_book(page, circle, doujinshi["want_book"])
+    expect(wanted).to_have_attribute("data-state", "wanted")
+    expect(wanted).to_contain_text("欲しい")
+    # Title search finds 同人誌 too.
+    page.fill("#search-input", DOUJINSHI_WANT)
+    result = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["want_book"]}"]'
+    )
+    expect(result).to_have_attribute("data-status", "want")
+
+
+def test_circle_placement(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_search(page)
+    page.fill("#search-input", CIRCLE_ROMAJI)
+    placement = _circle(page, doujinshi["circle"]).locator(".placement")
+    expect(placement).to_contain_text("12月30日")
+    expect(placement).to_contain_text("め-01a")
+    expect(placement).to_contain_text(f"{MARKET} 109")
+
+
+def test_circles_offline(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    _preset(page, "market")
+    _shows(page, [doujinshi["want"]])  # the snapshot holds this world
+    with psycopg.connect(stack["dsn"]) as conn:
+        stand_ins = [
+            r[0] for r in conn.execute("SELECT サークル_id FROM stand_in_circle")
+        ]
+    context.set_offline(True)
+    try:
+        _open_search(page)
+        page.fill("#search-input", "シケン")  # the reading
+        circle = doujinshi["circle"]
+        expect(_circle_book(page, circle, doujinshi["owned_book"])).to_be_visible()
+        expect(_circle_book(page, circle, doujinshi["want_book"])).to_be_visible()
+        # The stand-ins' names ([サークル不明], [サークル名なし]) never match.
+        page.fill("#search-input", "サークル")
+        expect(_circle(page, circle)).to_be_visible()
+        for stand_in in stand_ins:
+            expect(_circle(page, stand_in)).to_have_count(0)
+    finally:
+        context.set_offline(False)

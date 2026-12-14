@@ -16,8 +16,8 @@ const PROBE_TIMEOUT_MS = 5000;
 const REQUEST_TIMEOUT_MS = 15000;
 
 // The snapshot sources holding copies by 個別資料_id, whose status a queued
-// write changes locally. 同人誌 copies join this list later (plan Task 14).
-export const COPY_SOURCES = ["shop_copy"];
+// write changes locally: books, and wanted 同人誌.
+export const COPY_SOURCES = ["shop_copy", "doujinshi_purchase_list"];
 
 // D4, as triage: SQLSTATE 40001 is retried up to three times.
 export async function withRetry(request) {

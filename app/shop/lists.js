@@ -110,6 +110,47 @@ export function compareRows(preset) {
   };
 }
 
+// 同人誌 (doujinshi_purchase_list rows) -------------------------------------
+
+// The 同人誌 statuses the market preset lists, after its books (design D10).
+export const DOUJINSHI_STATUSES = ["want", "in cart"];
+
+// Market order: by first サークル (its reading, from the cached サークル,
+// else its name; then its id), then title, then copy id.
+export function compareDoujinshi(circles = []) {
+  const reading = new Map(circles.map((circle) => [circle.id, circle["優先名称の読み"]]));
+  const firstId = (row) => row["サークル_id"]?.[0] ?? null;
+  const circleKey = (row) => reading.get(firstId(row)) ?? row["サークル"]?.[0];
+  const keys = [
+    (a, b) => byText(circleKey(a), circleKey(b)),
+    (a, b) => byNumber(firstId(a), firstId(b)),
+    (a, b) => byText(a.title, b.title),
+    (a, b) => byNumber(a["個別資料_id"], b["個別資料_id"]),
+  ];
+  return (a, b) => {
+    for (const key of keys) {
+      const order = key(a, b);
+      if (order) return order;
+    }
+    return 0;
+  };
+}
+
+// The wanted 同人誌 a preset lists under the filter: only the market lists
+// them. A 同人誌 has no terms, 出版社 or シリーズ, so a chosen section or chip
+// leaves none, as it would a book that matched none of them.
+export function doujinshiRowsFor(preset, rows, filter, circles = []) {
+  if (preset !== "market") return [];
+  return rows
+    .filter(
+      (row) =>
+        DOUJINSHI_STATUSES.includes(row.status) &&
+        (!filter.section || matchesSection(row, filter.section)) &&
+        matchesFree(row, filter.free),
+    )
+    .sort(compareDoujinshi(circles));
+}
+
 // The copies a preset lists under the filter, in shelf order.
 export function rowsFor(preset, copies, filter) {
   const statuses = PRESETS[preset] ?? PRESETS.want;
@@ -134,8 +175,10 @@ function heading(tag, className, text, labelKey) {
 }
 
 // The list's nodes: an h2.group-publisher at each 出版社 and, for the want
-// list, an h3.group-series at each シリーズ (or "no レーベル"), then the cards.
-export function renderList(preset, rows) {
+// list, an h3.group-series at each シリーズ (or "no レーベル"), then the cards;
+// then the 同人誌 (doujinshiRowsFor), an h2.group-circle at each first
+// サークル.
+export function renderList(preset, rows, doujinshi = []) {
   const fragment = document.createDocumentFragment();
   let publisher;
   let series;
@@ -151,8 +194,47 @@ export function renderList(preset, rows) {
     }
     fragment.append(renderCard(row));
   }
+  let circle;
+  for (const row of doujinshi) {
+    const first = row["サークル_id"]?.[0] ?? null;
+    if (first !== circle) {
+      circle = first;
+      fragment.append(heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
+    }
+    fragment.append(renderDoujinshiCard(row));
+  }
   applyLabels(fragment);
   return fragment;
+}
+
+// Sets the cart button as the status shows: 「カゴに入れる」, or 「カゴの中
+// ✓」 pressed (cart.js toggles it).
+function setCartButton(card, status) {
+  const inCart = status === "in cart";
+  const cart = card.querySelector("button.cart");
+  cart.dataset.i18n = inCart ? "inCart" : "addToCart";
+  cart.setAttribute("aria-pressed", String(inCart));
+}
+
+// A wanted 同人誌 copy's card: its title, サークル, 即売会 and 回次, and
+// status, every value in full; the cart button as on a book's card.
+export function renderDoujinshiCard(row) {
+  const card = document
+    .getElementById("doujinshi-card")
+    .content.firstElementChild.cloneNode(true);
+  card.dataset.copyId = row["個別資料_id"];
+  card.dataset.status = row.status;
+  const event = [row["即売会"], row["回次"]].filter((part) => part != null).join(" ");
+  const values = { title: row.title, circles: (row["サークル"] ?? []).join("、"), event };
+  for (const el of card.querySelectorAll("[data-field]")) {
+    const value = values[el.dataset.field];
+    if (value == null || value === "") el.remove();
+    else el.textContent = value;
+  }
+  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
+  setCartButton(card, row.status);
+  applyLabels(card);
+  return card;
 }
 
 // Adds a cached image to the card once it is read: the cover first, the mark
@@ -181,11 +263,7 @@ export function renderCard(row) {
     if (value == null || value === "") el.remove();
     else el.textContent = value;
   }
-  // 「カゴに入れる」, or 「カゴの中 ✓」 pressed (cart.js toggles it).
-  const inCart = row.status === "in cart";
-  const cart = card.querySelector("button.cart");
-  cart.dataset.i18n = inCart ? "inCart" : "addToCart";
-  cart.setAttribute("aria-pressed", String(inCart));
+  setCartButton(card, row.status);
   applyLabels(card);
   addImage(card, coverOf(row), "cover");
   addImage(card, markOf(row), "mark");
