@@ -200,12 +200,28 @@ def _spinoff_subtitle(subtitle: str | None) -> str | None:
     return None
 
 
+# A marker inside the title (#234): a whole token, after white space, followed
+# only by a volume token or 上/下-style part, a subtitle, or both ("X 新装版 3",
+# "X 新装版 : sub"). Titles are read in either width (the add processor skips
+# NFKC); \s and \d cover the ideographic space and full-width digits. A
+# marker followed by more title words ("X 完全版 Y") is left in the title.
+_MID_MARKER = re.compile(
+    r"(?P<head>.*?\S)\s+(?P<marker>"
+    + "|".join(EDITION_MARKERS)
+    + r")(?P<tail>\s*[:=：＝].*|\s+(?:第?[(\[（［]?\d+(?:\.\d+)?[)\]）］]?巻?|"
+    + "|".join(_PARTS)
+    + r")(?:\s*[:=：＝].*)?)"
+)
+
+
 def _strip_marker(title: str) -> tuple[str, str | None]:
     for marker in EDITION_MARKERS:
         if title.startswith(marker):
             return title[len(marker) :].strip(), marker
         if title.endswith(marker):
             return title[: -len(marker)].strip(), marker
+    if found := _MID_MARKER.fullmatch(title):
+        return found["head"] + found["tail"], found["marker"]
     return title, None
 
 
