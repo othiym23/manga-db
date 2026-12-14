@@ -5,7 +5,7 @@
 //              index created_at (replay order)
 //   attention  writes refused for a reason a retry can't fix (keyPath op_id)
 //   adds       local adds and their mirrored outcomes (keyPath op_id)
-//   images     Storage path → Blob                  (out-of-line keys)
+//   images     Storage path → {type, bytes}         (out-of-line keys)
 //   prefs      name → value: preset, filter, lang   (out-of-line keys)
 //   cart       個別資料 id → the cart entry          (out-of-line keys)
 
@@ -57,7 +57,9 @@ export async function tx(stores, mode, fn) {
     const transaction = db.transaction(stores, mode);
     let result;
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => reject(transaction.error);
+    // A failed request's error reaches here before the transaction aborts,
+    // while transaction.error is still null: report the request's.
+    transaction.onerror = (event) => reject(event.target.error ?? transaction.error);
     transaction.onabort = () => reject(transaction.error ?? new Error("aborted"));
     try {
       result = fn(transaction);
@@ -88,6 +90,15 @@ export function del(store, key) {
   return tx([store], "readwrite", (t) => {
     t.objectStore(store).delete(key);
   });
+}
+
+// Every key in the store, in key order.
+export async function keys(store) {
+  let request;
+  await tx([store], "readonly", (t) => {
+    request = t.objectStore(store).getAllKeys();
+  });
+  return request.result;
 }
 
 // Every value in the store, in key order, or in `index` order when given.

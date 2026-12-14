@@ -9,9 +9,25 @@ import {
   storedSession,
   verifyCode,
 } from "./auth.js";
-import { refreshSnapshot, snapshot } from "./cache.js";
+import {
+  cacheImages,
+  imageKey,
+  imagesOf,
+  pruneImages,
+  refreshSnapshot,
+  snapshot,
+} from "./cache.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { get, put } from "./idb.js";
+import {
+  emptyFilter,
+  PRESETS,
+  renderFilter,
+  renderList as listNodes,
+  resolveFilter,
+  rowsFor,
+  sectionOf,
+} from "./lists.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -89,27 +105,86 @@ $("#bar").addEventListener("click", (event) => {
   showPanel(pressed ? "list" : button.dataset.view);
 });
 
-// The want list, from the snapshot: the copies a preset shows, one card each
-// (textContent only). Task 8's lists.js replaces this with the presets, the
-// filter layer and shelf order.
+// The list: the chosen preset over the snapshot, under the store filter
+// (lists.js). Both are kept in prefs on this device and never sent.
+let preset = "want";
+let filter = emptyFilter();
+
 async function renderList() {
-  const rows = (await snapshot("shop_copy")).filter((row) =>
-    ["want", "in cart"].includes(row.status),
+  const [copies, stores, sections, terms, publishers, series] = await Promise.all(
+    ["shop_copy", "小売店", "小売店_売場", "統制語", "出版社", "シリーズ"].map(snapshot),
   );
-  $("#list").replaceChildren(...rows.map(renderCard));
+  filter = resolveFilter(filter, stores, sections);
+  const inPreset = rowsFor(preset, copies, emptyFilter());
+  renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
+  const rows = rowsFor(preset, copies, filter);
+  $("#list").replaceChildren(listNodes(preset, rows));
   $("#empty").hidden = rows.length > 0;
+  // Set with the list, so aria-pressed means the preset's list is shown.
+  for (const button of document.querySelectorAll("#presets button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
+  }
   return rows.length;
 }
 
-function renderCard(row) {
-  const card = $("#card").content.firstElementChild.cloneNode(true);
-  card.dataset.copyId = row["個別資料_id"];
-  card.dataset.status = row.status;
-  for (const dd of card.querySelectorAll("[data-field]")) {
-    dd.textContent = row[dd.dataset.field] ?? "—";
-  }
-  applyLabels(card);
-  return card;
+async function setFilter(next) {
+  filter = next;
+  await put("prefs", filter, "filter");
+  await renderList();
+}
+
+$("#presets").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-preset]");
+  if (!button) return;
+  preset = button.dataset.preset;
+  await put("prefs", preset, "preset");
+  await renderList();
+});
+
+$("#store").addEventListener("change", (event) => {
+  const store = event.target.value === "" ? null : Number(event.target.value);
+  setFilter({ ...filter, store, section: null });
+});
+
+$("#section").addEventListener("change", async (event) => {
+  const id = Number(event.target.value);
+  const row = (await snapshot("小売店_売場")).find((section) => section.id === id);
+  setFilter({ ...filter, section: row ? sectionOf(row) : null });
+});
+
+$("#free").addEventListener("click", (event) => {
+  const chip = event.target.closest("button.chip");
+  if (!chip) return;
+  const { kind } = chip.closest("[data-kind]").dataset;
+  const id = Number(chip.dataset.id);
+  const chosen = filter.free[kind];
+  const free = {
+    ...filter.free,
+    [kind]: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id],
+  };
+  setFilter({ ...filter, free });
+});
+
+$("#clear-filter").addEventListener("click", () => setFilter(emptyFilter()));
+
+// A cover or mark, tapped: shown full size until the next tap.
+$("#list").addEventListener("click", (event) => {
+  const img = event.target.closest("article.card img");
+  if (!img) return;
+  $("#full img").src = img.src;
+  $("#full img").alt = img.alt;
+  $("#full").showModal();
+});
+$("#full").addEventListener("click", () => $("#full").close());
+
+// Caches the covers and marks of every listed copy (the presets together
+// cover all of shop_copy), drops the ones no longer listed, and redraws the
+// list when any were added.
+async function refreshImages() {
+  const images = imagesOf(await snapshot("shop_copy"));
+  const added = await cacheImages(images);
+  await pruneImages(images.map(imageKey));
+  if (added > 0) await renderList();
 }
 
 // Routing ----------------------------------------------------------------
@@ -149,6 +224,7 @@ async function refresh() {
   }
   $("#offline").hidden = true;
   await renderList();
+  await refreshImages();
 }
 
 // auth.js's leftAfterAuthError: the session dropped below aal2.
@@ -224,6 +300,8 @@ $("#lang").addEventListener("click", async () => {
   setLang(currentLang() === "ja" ? "en" : "ja");
   relabel();
   await put("prefs", currentLang(), "lang");
+  // The filter's option labels ("any store") are written by renderFilter.
+  if (!$("#app").hidden) await renderList();
 });
 
 // Boot -------------------------------------------------------------------
@@ -236,6 +314,9 @@ function registerServiceWorker() {
 
 async function boot() {
   setLang(await get("prefs", "lang"));
+  const savedPreset = await get("prefs", "preset");
+  if (Object.hasOwn(PRESETS, savedPreset ?? "")) preset = savedPreset;
+  filter = (await get("prefs", "filter")) ?? emptyFilter();
   relabel();
   setMessage("loading");
   registerServiceWorker();

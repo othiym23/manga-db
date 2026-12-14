@@ -13,10 +13,14 @@ requests be fulfilled (checked in WebKit, 2026-12-14) while /rest, /auth and
 Test rows are titled 買物試験…; assertions look only at those rows.
 """
 
+import re
+import struct
+import zlib
 from urllib.parse import urlparse
 
 import psycopg
 import pytest
+import requests
 import smoke
 from playwright.sync_api import expect
 
@@ -54,42 +58,106 @@ def _isbn13(stem: str) -> str:
     return stem + str(-total % 10)
 
 
+def _png(width: int = 8, height: int = 12) -> bytes:
+    """A valid RGB PNG, built with zlib (imgproxy must be able to read it)."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data)
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    rows = b"".join(b"\x00" + b"\xc0\x40\x40" * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+    b'<rect width="20" height="20" fill="#e8c46a"/></svg>'
+)
+
+
+def _upload(stack, bucket: str, path: str, body: bytes, mime: str) -> None:
+    """Puts an object into Storage with the service key (overwriting)."""
+    service = stack["keys"]["SERVICE_ROLE_KEY"]
+    r = requests.post(
+        f"{API}/storage/v1/object/{bucket}/{path}",
+        headers={
+            "apikey": service,
+            "Authorization": f"Bearer {service}",
+            "Content-Type": mime,
+            "x-upsert": "true",
+        },
+        data=body,
+        timeout=20,
+    )
+    assert r.ok, r.text
+
+
 def _clear_world(stack) -> None:
-    """Delete every row the shop tests made (titles starting 買物試験)."""
-    works = "SELECT id FROM 著作 WHERE title LIKE %s"
+    """Delete every row the shop tests made: 著作 titled 買物試験…, their
+    volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
+    the 買物試験 小売店 and its sections; the 買物試験 vocabularies."""
+    works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
     manifestations = f"SELECT id FROM 体現形 WHERE 巻_id IN ({volumes})"
-    like = (f"{TITLE}%",)
+    series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s"
+    stores = "SELECT id FROM 小売店 WHERE title LIKE %(like)s"
+    sections = f"SELECT id FROM 小売店_売場 WHERE 小売店_id IN ({stores})"
+    vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
+    terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
+    statements = [
+        f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 書影 WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 体現形_シリーズ WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 体現形 WHERE id IN ({manifestations})",
+        f"DELETE FROM 巻 WHERE id IN ({volumes})",
+        f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})",
+        f"DELETE FROM 表現形 WHERE id IN ({expressions})",
+        f"DELETE FROM 付与 WHERE 著作_id IN ({works})",
+        "DELETE FROM 著作 WHERE title LIKE %(like)s",
+        f"DELETE FROM 結合商標 WHERE シリーズ_id IN ({series})",
+        "DELETE FROM シリーズ WHERE name LIKE %(like)s",
+        f"DELETE FROM 売場_統制語 WHERE 売場_id IN ({sections})",
+        f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
+        f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
+        "DELETE FROM 小売店 WHERE title LIKE %(like)s",
+        f"DELETE FROM 統制語 WHERE id IN ({terms})",
+        "DELETE FROM vocabulary WHERE name LIKE %(like)s",
+    ]
     with psycopg.connect(stack["dsn"]) as conn:
-        conn.execute(
-            f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})", like
-        )
-        conn.execute(f"DELETE FROM 体現形 WHERE id IN ({manifestations})", like)
-        conn.execute(f"DELETE FROM 巻 WHERE id IN ({volumes})", like)
-        conn.execute(
-            f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})", like
-        )
-        conn.execute(f"DELETE FROM 表現形 WHERE id IN ({expressions})", like)
-        conn.execute("DELETE FROM 著作 WHERE title LIKE %s", like)
+        for statement in statements:
+            conn.execute(statement, {"like": f"{TITLE}%"})
 
 
-def _world(stack) -> dict:
-    """A fresh world: one 出版社 and one 著作 (買物試験A) with two volumes, each
-    with a `want` copy. Returns {"want": [個別資料 ids]}; later tasks add to it."""
-    _clear_world(stack)
-    with psycopg.connect(stack["dsn"]) as conn:
-        publisher = (
-            conn.execute(
-                "INSERT INTO 出版社 (native_name, english_name) VALUES (%s, 'Kaimono') "
-                "ON CONFLICT DO NOTHING RETURNING id",
-                (PUBLISHER,),
-            ).fetchone()
-            or conn.execute(
-                "SELECT id FROM 出版社 WHERE native_name = %s", (PUBLISHER,)
-            ).fetchone()
-        )
-        title = f"{TITLE}A"
+def _publisher(conn, native: str, english: str) -> int:
+    row = (
+        conn.execute(
+            "INSERT INTO 出版社 (native_name, english_name) VALUES (%s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING id",
+            (native, english),
+        ).fetchone()
+        or conn.execute(
+            "SELECT id FROM 出版社 WHERE native_name = %s", (native,)
+        ).fetchone()
+    )
+    return row[0]
+
+
+class _Builder:
+    """Inserts test 著作, volumes and copies; numbers the ISBNs."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.isbns = 0
+
+    def work(self, title: str, terms: tuple[int, ...] = ()) -> int:
+        conn = self.conn
         (work_id,) = conn.execute(
             "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
             "RETURNING id",
@@ -104,25 +172,157 @@ def _world(stack) -> dict:
             "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
             (expression,),
         )
-        want = []
-        for volume in ("1", "2"):
-            (volume_id,) = conn.execute(
-                "INSERT INTO 巻 (表現形_id, edition_type, 巻次) "
-                "VALUES (%s, '単行本', %s) RETURNING id",
-                (expression, volume),
+        for term in terms:
+            conn.execute(
+                "INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES (%s, %s, '所有者')",
+                (term, work_id),
+            )
+        return expression
+
+    def copy(
+        self, expression: int, volume: str, publisher: int, status: str, series=None
+    ) -> tuple[int, int]:
+        """One 巻, 体現形 and copy; returns (個別資料 id, 体現形 id)."""
+        conn = self.conn
+        (volume_id,) = conn.execute(
+            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) "
+            "VALUES (%s, '単行本', %s) RETURNING id",
+            (expression, volume),
+        ).fetchone()
+        self.isbns += 1
+        (manifestation,) = conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
+            (volume_id, _isbn13(f"97840099{self.isbns:04d}"), publisher),
+        ).fetchone()
+        if series is not None:
+            conn.execute(
+                "INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (%s, %s)",
+                (manifestation, series),
+            )
+        (copy_id,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, %s) RETURNING id",
+            (manifestation, status),
+        ).fetchone()
+        return copy_id, manifestation
+
+
+SERIES_1 = f"{TITLE}レーベル一"
+SERIES_2 = f"{TITLE}レーベル二"
+PUBLISHER_B = f"{PUBLISHER}B"
+STORE = f"{TITLE} 書泉ブックタワー"
+LONG_TITLE = f"{TITLE}F" + "とても長いタイトルの例、" * 8
+
+
+def _world(stack) -> dict:
+    """A fresh world (shopping-pwa plan Tasks 7 and 8):
+
+    - 出版社 A (買物試験社): 著作 A (青年) vols 1 and 2 in シリーズ 一 (a PNG
+      mark; vol 1 has a PNG cover), 著作 B vols 25.10 and 25.2 in シリーズ 二
+      (an SVG mark); all `want`.
+    - 出版社 B (買物試験社B), no シリーズ: 著作 C (青年) with a copy in every
+      status; 著作 D (百合), E (少年) and F (a long title), one `want` each.
+    - 小売店 買物試験 書泉ブックタワー: sections 8F 百合 and 3F 少年.
+
+    Returns copy ids by name; "want" is 著作 A's two copies."""
+    _clear_world(stack)
+    with psycopg.connect(stack["dsn"]) as conn:
+        a = _publisher(conn, PUBLISHER, "Kaimono")
+        b = _publisher(conn, PUBLISHER_B, "Kaimono B")
+        (s1,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノイチ') RETURNING id",
+            (a, SERIES_1),
+        ).fetchone()
+        (s2,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノニ') RETURNING id",
+            (a, SERIES_2),
+        ).fetchone()
+        terms = {}
+        for role, labels in (
+            ("著作の形式", ("百合",)),
+            ("対象利用者", ("少年", "青年")),
+        ):
+            (vocabulary,) = conn.execute(
+                "INSERT INTO vocabulary (name, maintainer, authority_level, role) "
+                "VALUES (%s, 'owner', 'personal', %s) RETURNING id",
+                (f"{TITLE} {role}", role),
             ).fetchone()
-            (manifestation,) = conn.execute(
-                "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
-                "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
-                (volume_id, _isbn13(f"97840099100{volume}"), publisher[0]),
+            for label in labels:
+                (terms[label],) = conn.execute(
+                    "INSERT INTO 統制語 (vocabulary_id, role, label) "
+                    "VALUES (%s, %s, %s) RETURNING id",
+                    (vocabulary, role, label),
+                ).fetchone()
+        (store,) = conn.execute(
+            "INSERT INTO 小売店 (title) VALUES (%s) RETURNING id", (STORE,)
+        ).fetchone()
+        for order, (floor, label, role) in enumerate(
+            (("8F", "百合", "著作の形式"), ("3F", "少年", "対象利用者"))
+        ):
+            (section,) = conn.execute(
+                "INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) "
+                "VALUES (%s, %s, %s, %s) RETURNING id",
+                (store, floor, label, order),
             ).fetchone()
-            (copy_id,) = conn.execute(
-                "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, 'want') "
-                "RETURNING id",
-                (manifestation,),
-            ).fetchone()
-            want.append(copy_id)
-    return {"want": want}
+            conn.execute(
+                "INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES (%s, %s, %s)",
+                (section, terms[label], role),
+            )
+
+        build = _Builder(conn)
+        work_a = build.work(f"{TITLE}A", (terms["青年"],))
+        a1, a1_manifestation = build.copy(work_a, "1", a, "want", s1)
+        a2, _ = build.copy(work_a, "2", a, "want", s1)
+        work_b = build.work(f"{TITLE}B")
+        b10, _ = build.copy(work_b, "25.10", a, "want", s2)
+        b2, _ = build.copy(work_b, "25.2", a, "want", s2)
+        work_c = build.work(f"{TITLE}C", (terms["青年"],))
+        c = {}
+        statuses = (
+            "want",
+            "proxy request",
+            "ordered",
+            "queued",
+            "research",
+            "out of print",
+            "in cart",
+        )
+        for number, status in enumerate(statuses, 1):
+            c[status], _ = build.copy(work_c, str(number), b, status)
+        d, _ = build.copy(build.work(f"{TITLE}D", (terms["百合"],)), "1", b, "want")
+        e, _ = build.copy(build.work(f"{TITLE}E", (terms["少年"],)), "1", b, "want")
+        f, _ = build.copy(build.work(LONG_TITLE), "1", b, "want")
+
+        cover = f"shop-test/{a1_manifestation}.png"
+        _upload(stack, "cover_image", cover, _png(), "image/png")
+        conn.execute(
+            "INSERT INTO 書影 (体現形_id, image_path, image_mime, is_main) "
+            "VALUES (%s, %s, 'image/png', true)",
+            (a1_manifestation, cover),
+        )
+        for series, path, body, mime in (
+            (s1, f"shop-test/{s1}.png", _png(16, 16), "image/png"),
+            (s2, f"shop-test/{s2}.svg", SVG, "image/svg+xml"),
+        ):
+            _upload(stack, "composite_mark", path, body, mime)
+            conn.execute(
+                "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+                "VALUES (%s, %s, %s)",
+                (series, path, mime),
+            )
+    return {
+        "want": [a1, a2],
+        "a1": a1,
+        "a2": a2,
+        "b2": b2,
+        "b10": b10,
+        "c": c,
+        "d": d,
+        "e": e,
+        "f": f,
+    }
 
 
 def _shop_context(webkit, stack):
@@ -204,7 +404,23 @@ def shop_signed_in(stack, shop_aal2_context):
     page.goto(SHOP)
     _app_shown(page)
     yield page
+    # The preset and filter are kept on the device; the next test starts
+    # from the want list with no filter.
+    page.evaluate(RESET_PREFS)
     page.close()
+
+
+RESET_PREFS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("prefs", "readwrite");
+    t.objectStore("prefs").delete("preset");
+    t.objectStore("prefs").delete("filter");
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
 
 
 @pytest.fixture
@@ -273,3 +489,197 @@ def test_language_toggle(shop_signed_in):
 
 def test_shop_credit_line(shop_page):
     expect(shop_page.locator("#credit")).to_have_text(smoke.CREDIT)
+
+
+# Presets, the store filter, cards and images (plan Task 8) ----------------
+
+
+def _fresh(page) -> None:
+    """Reload after the world was made (the fixture's first load predates
+    it), and wait until the refreshed list shows it."""
+    page.reload()
+    _app_shown(page)
+
+
+def _preset(page, name: str) -> None:
+    """Choose a preset; aria-pressed is set when its list has rendered."""
+    button = page.locator(f'#presets button[data-preset="{name}"]')
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+
+
+def _shows(page, shown, hidden=()) -> None:
+    """The cards in `shown` are listed and those in `hidden` are not. The
+    shown ones are awaited first, so a stale list can't pass for hidden."""
+    for copy_id in shown:
+        expect(_card(page, copy_id)).to_be_visible()
+    for copy_id in hidden:
+        expect(_card(page, copy_id)).to_have_count(0)
+
+
+def _chip(page, kind: str, label: str):
+    return page.locator(f'#free [data-kind="{kind}"]').get_by_role(
+        "button", name=label, exact=True
+    )
+
+
+def test_presets_hide_committed(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    c = world["c"]
+    for preset in ("want", "used", "market"):
+        _preset(page, preset)
+        _shows(page, [c["want"]], [c["proxy request"], c["ordered"]])
+
+
+def test_want_list_order(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _shows(page, [world["a1"]])
+    ids = {str(world[k]) for k in ("a1", "a2", "b2", "b10")}
+    sequence = page.evaluate(
+        """() => [...document.querySelectorAll("#list > *")].map((el) =>
+          el.matches("article.card") ? el.dataset.copyId
+          : el.tagName.toLowerCase() + ":" + el.textContent.trim())"""
+    )
+    items = [
+        item
+        for item in sequence
+        if item in ids or (":" in item and item.split(":", 1)[1].startswith(TITLE))
+    ]
+    assert items[:8] == [
+        f"h2:{PUBLISHER}",
+        f"h3:{SERIES_1}",
+        str(world["a1"]),
+        str(world["a2"]),
+        f"h3:{SERIES_2}",
+        str(world["b2"]),
+        str(world["b10"]),
+        f"h2:{PUBLISHER_B}",
+    ]
+    assert page.locator("#list h2.group-publisher", has_text=PUBLISHER_B).count() == 1
+
+
+def test_out_of_print_market_only(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    out_of_print = world["c"]["out of print"]
+    _shows(page, [world["c"]["want"]], [out_of_print])
+    _preset(page, "market")
+    _shows(page, [out_of_print])
+    _preset(page, "used")
+    _shows(page, [world["c"]["want"]], [out_of_print])
+
+
+def test_queued_used_bookstore_only(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    queued = world["c"]["queued"]
+    _shows(page, [world["c"]["want"]], [queued])
+    _preset(page, "used")
+    _shows(page, [queued, world["c"]["research"]])
+    _preset(page, "market")
+    _shows(page, [world["c"]["want"]], [queued])
+
+
+def test_store_section_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    others = [world["a1"], world["b2"], world["c"]["want"], world["e"], world["f"]]
+    _shows(page, [world["d"], *others])
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="8F 百合")
+    _shows(page, [world["d"]], others)
+
+
+def test_free_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    c = world["c"]
+    both = [c["want"], c["queued"], c["research"], c["in cart"]]
+    others = [world["a1"], world["a2"], world["d"], world["e"], world["f"]]
+    _shows(page, [*both, *others])
+    page.click("#free summary")
+    _chip(page, "terms", "青年").click()
+    _chip(page, "publishers", PUBLISHER_B).click()
+    expect(_chip(page, "publishers", PUBLISHER_B)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    _shows(page, both, others)
+
+
+def test_clear_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    c = world["c"]
+    used = [world["a1"], world["a2"], world["b2"], world["b10"], world["d"]]
+    used += [world["e"], world["f"], c["want"], c["queued"], c["research"]]
+    used += [c["in cart"]]
+    _shows(page, used)
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="3F 少年")
+    _shows(page, [world["e"]], [world["d"]])
+    page.click("#clear-filter")
+    _shows(page, used)
+    expect(page.locator("#store")).to_have_value("")
+
+
+def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
+    page = shop_signed_in
+    page.set_viewport_size({"width": 320, "height": 640})
+    _fresh(page)
+    card = _card(page, world["f"])
+    expect(card).to_be_visible()
+    expect(card).to_contain_text(LONG_TITLE)
+    with psycopg.connect(stack["dsn"]) as conn:
+        (isbn,) = conn.execute(
+            "SELECT isbn FROM shop_copy WHERE 個別資料_id = %s", (world["f"],)
+        ).fetchone()
+    assert (card.text_content() or "").replace("-", "").count(isbn) == 1
+    problems = card.evaluate(
+        """(card) => [card, ...card.querySelectorAll("*")]
+          .filter((el) => el.scrollWidth > el.clientWidth
+            || getComputedStyle(el).textOverflow === "ellipsis")
+          .map((el) => el.outerHTML.slice(0, 80))"""
+    )
+    assert problems == []
+    width = page.evaluate("document.documentElement.scrollWidth")
+    assert width <= 320
+
+
+def test_cover_and_mark(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    card = _card(page, world["a1"])
+    expect(card.locator("img.cover")).to_have_count(1)
+    expect(card.locator("img.mark")).to_have_count(1)
+    assert card.evaluate("(c) => c.firstElementChild.matches('img.cover')")
+    assert card.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+    card.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    expect(page.locator("#full img")).to_have_attribute("src", re.compile("^blob:"))
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+
+
+def test_no_cover_no_placeholder(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    card = _card(page, world["a2"])
+    # Its シリーズ mark shows once the images are cached; by then a cover
+    # would have shown too.
+    expect(card.locator("img.mark")).to_have_count(1)
+    expect(card.locator("img.cover")).to_have_count(0)
+    assert card.evaluate("(c) => c.firstElementChild.matches('.body')")
+
+
+def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    mark = _card(page, world["b2"]).locator("img.mark")
+    expect(mark).to_have_attribute("src", re.compile("^blob:"))
+    page.wait_for_function(
+        "(img) => img.complete && img.naturalWidth > 0", arg=mark.element_handle()
+    )

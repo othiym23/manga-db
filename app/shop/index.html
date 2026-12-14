@@ -90,6 +90,40 @@
               即売会
             </button>
           </nav>
+          <!-- The store filter layer (design D10): a 小売店 section, or chips
+               for a store with no recorded layout. Saved on this device only. -->
+          <div id="filter">
+            <label>
+              <span data-i18n="store">小売店</span>
+              <select id="store"></select>
+            </label>
+            <label hidden>
+              <span data-i18n="section">売場</span>
+              <select id="section"></select>
+            </label>
+            <details id="free">
+              <summary data-i18n="refine">絞り込み</summary>
+              <div data-kind="terms" data-role="対象利用者">
+                <h3 data-i18n="audience">対象利用者</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="terms" data-role="著作の形式">
+                <h3 data-i18n="form">著作の形式</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="publishers">
+                <h3 data-i18n="publisher">出版社</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="series">
+                <h3 data-i18n="series">レーベル</h3>
+                <div class="chips"></div>
+              </div>
+            </details>
+            <button type="button" id="clear-filter" data-i18n="clearFilter" hidden>
+              絞り込みを解除
+            </button>
+          </div>
           <div id="list"></div>
           <p id="empty" data-i18n="empty" hidden>該当する資料はありません</p>
         </section>
@@ -122,28 +156,30 @@
       </button>
     </nav>
 
+    <!-- A card (lists.js): the cover is prepended and the mark appended
+         once read from the image cache; a missing one leaves no element. -->
     <template id="card">
       <article class="card">
-        <dl>
-          <div class="title">
-            <dt data-i18n="title">書名</dt>
-            <dd data-field="著作の優先タイトル"></dd>
-          </div>
-          <div>
-            <dt data-i18n="volume">巻次</dt>
-            <dd data-field="巻次"></dd>
-          </div>
-          <div>
-            <dt data-i18n="publisher">出版社</dt>
-            <dd data-field="出版社"></dd>
-          </div>
-          <div>
-            <dt data-i18n="isbn">ISBN</dt>
-            <dd data-field="isbn"></dd>
-          </div>
-        </dl>
+        <div class="body">
+          <p class="title">
+            <span data-field="著作の優先タイトル"></span>
+            <span class="volume" data-field="巻次"></span>
+          </p>
+          <p class="edition" data-field="版表示"></p>
+          <p class="imprint">
+            <span data-field="出版社"></span>
+            <span data-field="シリーズ"></span>
+          </p>
+          <p class="isbn" data-field="isbn"></p>
+          <p class="status" data-field="status"></p>
+        </div>
       </article>
     </template>
+
+    <!-- A cover or mark full size (the 600 px rendition); a tap closes it. -->
+    <dialog id="full">
+      <img alt="" />
+    </dialog>
 
     <!-- A dynamic import rejects when app.js or any dependency (config.js,
          vendor/supabase.js) fails to load, and otherwise waits as long as the

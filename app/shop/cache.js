@@ -1,7 +1,7 @@
 // The snapshot (design D9, D10): the rows the app filters offline, fetched
 // whole and kept in IndexedDB's `snapshot` store as name → {rows, fetched_at}.
 import { db } from "./auth.js";
-import { get, tx } from "./idb.js";
+import { del, get, keys, put, tx } from "./idb.js";
 
 // PostgREST answers at most PGRST_DB_MAX_ROWS (1000, deploy/compose.yaml) rows
 // a request, so each source is read in pages on a stable order.
@@ -78,4 +78,109 @@ export async function snapshot(name) {
 export async function fetchedAt() {
   const entry = await get("snapshot", SNAPSHOT_SOURCES[0].name);
   return entry ? new Date(entry.fetched_at) : null;
+}
+
+// Images (design D9) -------------------------------------------------------
+//
+// Covers and marks are kept in IndexedDB's `images` store as {type, bytes}
+// (an ArrayBuffer: WebKit refuses Blobs in IndexedDB in an ephemeral
+// session), keyed by their Storage path, "<bucket>/<path>". Storage needs
+// aal2, so a plain <img src> can't load them, and signed URLs would expire
+// offline.
+
+const COVER_BUCKET = "cover_image";
+const MARK_BUCKET = "composite_mark";
+// imgproxy's 600 px serves as both the thumbnail and the full-size view.
+const WIDTH = 600;
+// Downloads in flight at once.
+const LANES = 4;
+
+export const imageKey = ({ bucket, path }) => `${bucket}/${path}`;
+
+// A shop_copy row's cover and mark as {bucket, path, mime}, or null.
+export function coverOf(row) {
+  return row.cover_path ? { bucket: COVER_BUCKET, path: row.cover_path, mime: null } : null;
+}
+
+export function markOf(row) {
+  return row.mark_path
+    ? { bucket: MARK_BUCKET, path: row.mark_path, mime: row.mark_mime }
+    : null;
+}
+
+// Every cover and mark of the rows, once each, sorted by key.
+export function imagesOf(rows) {
+  const byKey = new Map();
+  for (const row of rows) {
+    for (const image of [coverOf(row), markOf(row)]) {
+      if (image) byKey.set(imageKey(image), image);
+    }
+  }
+  return [...byKey.keys()].sort().map((key) => byKey.get(key));
+}
+
+// The 600 px rendition, or the original for an SVG (imgproxy rasterizes
+// it) or when the rendition fails. null when neither can be read.
+async function download({ bucket, path, mime }) {
+  const store = db.storage.from(bucket);
+  if (mime !== "image/svg+xml") {
+    const { data, error } = await store.download(path, { transform: { width: WIDTH } });
+    if (!error) return data;
+  }
+  const { data, error } = await store.download(path);
+  return error ? null : data;
+}
+
+const isQuotaError = (error) => error?.name === "QuotaExceededError";
+
+// Downloads the images not yet cached, in key order. Within local-storage
+// limits: once a write is refused for quota, the rest are left uncached (the
+// cards show no image for them). Returns how many were added.
+export async function cacheImages(paths) {
+  const have = new Set(await keys("images"));
+  const todo = paths.filter((image) => !have.has(imageKey(image)));
+  let added = 0;
+  let full = false;
+  let next = 0;
+  async function lane() {
+    while (!full && next < todo.length) {
+      const image = todo[next++];
+      const blob = await download(image);
+      if (!blob || full) continue;
+      const entry = { type: blob.type, bytes: await blob.arrayBuffer() };
+      try {
+        await put("images", entry, imageKey(image));
+        added += 1;
+      } catch (error) {
+        if (!isQuotaError(error)) throw error;
+        full = true;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: LANES }, lane));
+  return added;
+}
+
+// key → object URL, made once per page and revoked when the image is pruned.
+const urls = new Map();
+
+// An object URL for a cached image, or null when it isn't cached.
+export async function imageUrl(key) {
+  if (urls.has(key)) return urls.get(key);
+  const entry = await get("images", key);
+  if (!entry) return null;
+  const blob = new Blob([entry.bytes], { type: entry.type });
+  if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob));
+  return urls.get(key);
+}
+
+// Deletes the cached images whose keys are not in `keep`.
+export async function pruneImages(keep) {
+  const wanted = new Set(keep);
+  for (const key of await keys("images")) {
+    if (wanted.has(key)) continue;
+    await del("images", key);
+    if (urls.has(key)) URL.revokeObjectURL(urls.get(key));
+    urls.delete(key);
+  }
 }
