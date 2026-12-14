@@ -4,7 +4,7 @@ import psycopg
 import pytest
 
 import people
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 
 FULL = {
@@ -252,7 +252,7 @@ def test_access_point_taken_by_hand_made_row(migrated_db):
 def test_step_is_registered():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg_people", REPO / "scripts" / "load" / "__main__.py"

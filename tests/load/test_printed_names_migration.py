@@ -13,7 +13,7 @@ import subprocess
 import psycopg
 import pytest
 
-from conftest import REPO, deploy_conftest
+from tests.load.conftest import REPO, deploy_conftest
 
 pytestmark = pytest.mark.docker
 

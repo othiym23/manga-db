@@ -5,7 +5,7 @@ import pytest
 
 import circles
 import people
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 
 A, B = rec("A")["id"], rec("B")["id"]
@@ -183,7 +183,7 @@ def test_primary_field_and_table_id():
 def test_step_is_registered():
     import importlib.util
 
-    from conftest import REPO
+    from tests.load.conftest import REPO
 
     spec = importlib.util.spec_from_file_location(
         "load_cli_reg_circles", REPO / "scripts" / "load" / "__main__.py"

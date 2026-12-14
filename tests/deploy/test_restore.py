@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO
+from tests.deploy.conftest import REPO
 
 SCRIPT = REPO / "scripts" / "deploy" / "restore.sh"
 

@@ -4,7 +4,7 @@ import pytest
 
 import volumes
 import works
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind, Report
 from volumes import Lookups, format_巻次, volume_edition
 

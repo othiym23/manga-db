@@ -4,7 +4,7 @@ duplicated"; design D11, openspec/changes/discovery-workers). Docker."""
 
 import psycopg
 import pytest
-from test_load_volumes import (
+from tests.load.test_load_volumes import (
     AMAZON,
     ISBN,
     ITEM_QUERY,
@@ -17,7 +17,7 @@ from test_load_volumes import (
     work,
 )
 
-from conftest import rec
+from tests.load.conftest import rec
 from report import Kind
 
 pytestmark = pytest.mark.docker

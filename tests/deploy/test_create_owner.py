@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO
+from tests.deploy.conftest import REPO
 
 SCRIPT = REPO / "scripts" / "deploy" / "create_owner.sh"
 PASSWORD = 'pa"ss\\wörd $(x)'

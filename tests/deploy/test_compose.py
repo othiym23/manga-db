@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO, docker_available
+from tests.deploy.conftest import REPO, docker_available
 
 DEPLOY = REPO / "deploy"
 SERVICES = {
