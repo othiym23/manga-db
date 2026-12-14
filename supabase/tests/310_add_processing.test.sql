@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(30);
+SELECT plan(35);
 
 -- apply_add, keep_add and the worker's grants on the add queue (migration
 -- 20261215000200; change shopping-pwa; specs catalog/volume-drafts and
@@ -81,7 +81,10 @@ CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
 --   31040 (ISBN X1 9784758000109): copy 31050 shelved
 --   31041 (ISBN X2 9784758000116): copy 31051 damaged
 --   31042 (ISBN X3 9784758000123): copy 31052 want
--- and a 購入 that bought two adds. No 体現形 has the other ISBNs.
+--   31043 (ISBN X4 9784758000185): copy 31053 out of print
+--   31044 (ISBN X5 9784758000192): copy 31054 ordered
+--   31045 (ISBN X6 9784758000208): copy 31055 out of print
+-- and a 購入 that bought four adds. No 体現形 has the other ISBNs.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (31000, '一迅社', 'Ichijinsha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (31005, 31000, '百合姫コミックス');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (31010, '既知作品', '既知作品');
@@ -91,15 +94,24 @@ INSERT INTO edition_run (表現形_id, edition_type) VALUES (31020, '単行本')
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (31030, 31020, '単行本', '1'),
 (31031, 31020, '単行本', '2'),
-(31032, 31020, '単行本', '3');
+(31032, 31020, '単行本', '3'),
+(31033, 31020, '単行本', '10'),
+(31034, 31020, '単行本', '11'),
+(31035, 31020, '単行本', '12');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (31040, 31030, '冊子', '9784758000109', 31000, '通常版'),
 (31041, 31031, '冊子', '9784758000116', 31000, '通常版'),
-(31042, 31032, '冊子', '9784758000123', 31000, '通常版');
+(31042, 31032, '冊子', '9784758000123', 31000, '通常版'),
+(31043, 31033, '冊子', '9784758000185', 31000, '通常版'),
+(31044, 31034, '冊子', '9784758000192', 31000, '通常版'),
+(31045, 31035, '冊子', '9784758000208', 31000, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (31050, 31040, 'shelved'),
 (31051, 31041, 'damaged'),
-(31052, 31042, 'want');
+(31052, 31042, 'want'),
+(31053, 31043, 'out of print'),
+(31054, 31044, 'ordered'),
+(31055, 31045, 'out of print');
 INSERT INTO 小売店 (id, title) VALUES (31090, '試験書店');
 INSERT INTO 購入 (id, 小売店_id, purchased_at) VALUES (31095, 31090, '2026-12-20 10:00+09');
 INSERT INTO shop_add (id, op_id, isbn) VALUES
@@ -110,10 +122,15 @@ INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31104, '31000000-0000-4000-8000-000000000104', '9784758000154'),
 (31105, '31000000-0000-4000-8000-000000000105', '9784758000123'),
 (31106, '31000000-0000-4000-8000-000000000106', '9784758000161'),
-(31107, '31000000-0000-4000-8000-000000000107', '9784758000178');
+(31107, '31000000-0000-4000-8000-000000000107', '9784758000178'),
+(31108, '31000000-0000-4000-8000-000000000108', '9784758000185'),
+(31109, '31000000-0000-4000-8000-000000000109', '9784758000192'),
+(31110, '31000000-0000-4000-8000-000000000110', '9784758000208');
 INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy) VALUES
 (31104, 31095, 500),
-(31105, 31095, 500);
+(31105, 31095, 500),
+(31108, 31095, 400),
+(31109, 31095, 300);
 
 --
 -- apply_add: a new 著作
@@ -218,6 +235,14 @@ SELECT results_eq(
     'apply_add already tracked: kept, reason already_tracked'
 );
 
+SELECT is(pg_temp.worker_apply(31110), NULL, 'apply_add already tracked: an out of print copy counts as tracked');
+SELECT results_eq(
+    $$ SELECT state, reason::text, (SELECT count(*)::integer FROM 個別資料 WHERE 体現形_id = 31045)
+       FROM shop_add_state WHERE shop_add_id = 31110 $$,
+    $$ VALUES ('kept', 'already_tracked', 1) $$,
+    'apply_add already tracked: out of print only, kept as already_tracked, no copy created'
+);
+
 INSERT INTO r SELECT 'damaged', pg_temp.worker_apply(31103);
 SELECT results_eq(
     $$ SELECT c.id, c.status::text, s.state FROM 個別資料 AS c JOIN shop_add_state AS s ON s.個別資料_id = c.id
@@ -237,11 +262,13 @@ SELECT 'bought', pg_temp.worker_apply(31104, '{
     "巻次": "5", "出版社_id": 31000, "シリーズ_id": 31005
 }');
 SELECT results_eq(
-    $$ SELECT c.status::text, c.purchase_date, i.購入_id, i.price_jpy
-       FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+    $$ SELECT c.status::text, c.purchase_date, i.購入_id, i.price_jpy, s.state
+       FROM 個別資料 AS c
+       JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'bought') $$,
-    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31095, 500::numeric) $$,
-    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, line at 500)'
+    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31095, 500::numeric, 'added') $$,
+    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, line at 500, added)'
 );
 
 INSERT INTO r SELECT 'arrived', pg_temp.worker_apply(31105);
@@ -260,6 +287,27 @@ SELECT results_eq(
     'apply_add: bought add with a known ISBN records the line (purchased, line at 500, added, not already_tracked)'
 );
 
+-- The copy a bought add takes is one record_purchase's ISBN line would take
+-- (is_buyable): out of print, yes; ordered, no.
+INSERT INTO r SELECT 'out_of_print', pg_temp.worker_apply(31108);
+SELECT results_eq(
+    $$ SELECT c.id, c.status::text, i.price_jpy, s.state
+       FROM 個別資料 AS c
+       JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN shop_add_state AS s ON s.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'out_of_print') $$,
+    $$ VALUES (31053, 'purchased', 400::numeric, 'added') $$,
+    'apply_add: a bought add takes an out of print copy, as record_purchase would'
+);
+INSERT INTO r SELECT 'ordered', pg_temp.worker_apply(31109);
+SELECT results_eq(
+    $$ SELECT c.status::text, i.price_jpy, (SELECT status::text FROM 個別資料 WHERE id = 31054)
+       FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'ordered') AND c.体現形_id = 31044 AND c.id <> 31054 $$,
+    $$ VALUES ('purchased', 300::numeric, 'ordered') $$,
+    'apply_add: a bought add leaves an ordered copy alone and gets a new purchased copy'
+);
+
 --
 -- apply_add: repeats, retries and refusals
 --
@@ -267,6 +315,7 @@ SELECT results_eq(
 INSERT INTO r
 SELECT 'counts', (SELECT count(*) FROM 著作) + (SELECT count(*) FROM 巻) + (SELECT count(*) FROM 体現形)
     + (SELECT count(*) FROM 個別資料) + (SELECT count(*) FROM purchase_item);
+SELECT is(pg_temp.worker_apply(31102), NULL, 'apply_add second call is a no-op: a kept add returns NULL');
 SELECT is(
     pg_temp.worker_apply(31100, '{
         "title": "新規作品", "著作_ap": "新規作品 2", "表現形_ap": "新規作品 2. ja",

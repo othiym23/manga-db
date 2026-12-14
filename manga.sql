@@ -435,12 +435,13 @@ BEGIN
         -- 2. The ISBN is on a 体現形 already.
         IF v_purchase_id IS NOT NULL THEN
             -- A bought add is never kept: its line goes to the lowest-numbered
-            -- copy in a want-list status, else to a new copy (below).
+            -- copy record_purchase's ISBN line would take (is_buyable), else to
+            -- a new copy (below).
             SELECT c.id INTO v_copy_id
             FROM 個別資料 AS c
             WHERE
                 c.体現形_id = v_manifestation_id
-                AND c.status IN ('pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered')
+                AND is_buyable(c.status)
             ORDER BY c.copy_number
             LIMIT 1
             FOR UPDATE;
@@ -451,7 +452,10 @@ BEGIN
                 c.体現形_id = v_manifestation_id
                 AND (
                     is_owned(c.status)
-                    OR c.status IN ('pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered')
+                    OR c.status IN (
+                        'pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered',
+                        'out of print'
+                    )
                 )
         ) THEN
             PERFORM keep_add(apply_add.shop_add_id, 'already_tracked');
@@ -563,10 +567,10 @@ $$;
 
 COMMENT ON FUNCTION public.apply_add(shop_add_id integer, volume jsonb) IS 'Settles a queued add with an ISBN as a copy, in one transaction, and returns the copy''s id, or
 NULL when the add is kept or already settled (a repeat is a no-op; a not_found add is retried).
-When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered copy in a
-want-list status, or a new copy, as purchased with a purchase_item at the add''s price; any other
-add gets a want copy only if no copy has a want-list or owned status, else it is kept as
-already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title", "読み"|null,
+When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered copy that
+record_purchase''s ISBN line would take (is_buyable), or a new copy, as purchased with a
+purchase_item at the add''s price; any other add gets a want copy only if no copy has a want-list
+status, out of print or an owned status, else it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title", "読み"|null,
 "著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id", "出版者"|null,
 "release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or null) it makes the 著作 and its
 original ja 表現形; it makes the 単行本 edition_run and 巻 unless they exist, the 冊子 体現形, and
@@ -1608,6 +1612,26 @@ COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen,
 
 
 --
+-- Name: is_buyable(public.item_status); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_buyable(status public.item_status) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT status::text IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+$$;
+
+
+--
+-- Name: FUNCTION is_buyable(status public.item_status); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_buyable(status public.item_status) IS 'The statuses a copy can be bought from: pending, research, queued, want, in cart, out of print.
+proxy request and ordered are already on their way. One set for record_purchase and for a bought
+add''s apply_add (spec catalog/purchases, catalog/volume-drafts)';
+
+
+--
 -- Name: is_credited_on_manifestation(integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1938,7 +1962,7 @@ BEGIN
                 RAISE EXCEPTION 'copy % not found', v_copy_id
                     USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
             END IF;
-            IF v_status NOT IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print') THEN
+            IF NOT is_buyable(v_status) THEN
                 RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
                     USING
                         ERRCODE = '55000',
@@ -1976,7 +2000,7 @@ BEGIN
             FROM 個別資料 AS c
             WHERE
                 c.体現形_id = v_manifestation_id
-                AND c.status IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+                AND is_buyable(c.status)
             ORDER BY c.copy_number
             LIMIT 1
             FOR UPDATE;

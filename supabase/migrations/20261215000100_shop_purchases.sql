@@ -237,6 +237,22 @@ FOR EACH ROW EXECUTE FUNCTION update_modified_at();
 
 REVOKE ALL ON purchase_op FROM discovery_worker;
 
+CREATE FUNCTION is_buyable(status item_status)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT status::text IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+$$;
+
+COMMENT ON FUNCTION is_buyable(item_status) IS
+'The statuses a copy can be bought from: pending, research, queued, want, in cart, out of print.
+proxy request and ordered are already on their way. One set for record_purchase and for a bought
+add''s apply_add (spec catalog/purchases, catalog/volume-drafts)';
+
+REVOKE EXECUTE ON FUNCTION is_buyable(item_status) FROM public, anon;
+GRANT EXECUTE ON FUNCTION is_buyable(item_status) TO authenticated, discovery_worker, service_role;
+
 CREATE FUNCTION record_purchase(
     op_id uuid,
     小売店_id integer,
@@ -322,7 +338,7 @@ BEGIN
                 RAISE EXCEPTION 'copy % not found', v_copy_id
                     USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
             END IF;
-            IF v_status NOT IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print') THEN
+            IF NOT is_buyable(v_status) THEN
                 RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
                     USING
                         ERRCODE = '55000',
@@ -360,7 +376,7 @@ BEGIN
             FROM 個別資料 AS c
             WHERE
                 c.体現形_id = v_manifestation_id
-                AND c.status IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+                AND is_buyable(c.status)
             ORDER BY c.copy_number
             LIMIT 1
             FOR UPDATE;
