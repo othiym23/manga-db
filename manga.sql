@@ -4440,6 +4440,131 @@ ALTER SEQUENCE public."著作_id_seq" OWNED BY public."著作".id;
 
 
 --
+-- Name: 著作間の関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作間の関連" (
+    id integer NOT NULL,
+    "記述対象_著作_id" integer NOT NULL,
+    "関連先_著作_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "著作間の関連_distinct_check" CHECK (("記述対象_著作_id" <> "関連先_著作_id"))
+);
+
+
+--
+-- Name: TABLE "著作間の関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."著作間の関連" IS 'A relationship between two 著作 (NCR2018 §43.1, 付録C.1). The 関連指示子 names what
+the 関連先 is to the 記述対象, so the parent is the 記述対象 and a derived work the
+関連先. One row per pair, whichever 著作 is the 記述対象, and a 著作 cannot relate
+to itself (work-relations: Works relate to works under a designator; ADR-011 §1).
+FD: 記述対象_著作_id, 関連先_著作_id -> 関連指示子, notes';
+
+
+--
+-- Name: 著作間の関連_関連指示子; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作間の関連_関連指示子" (
+    name text NOT NULL,
+    inverse text NOT NULL,
+    english_label text NOT NULL,
+    english_inverse_label text NOT NULL,
+    source text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "著作間の関連_関連指示子_english_inverse_label_check" CHECK ((btrim(english_inverse_label) <> ''::text)),
+    CONSTRAINT "著作間の関連_関連指示子_english_label_check" CHECK ((btrim(english_label) <> ''::text)),
+    CONSTRAINT "著作間の関連_関連指示子_inverse_check" CHECK ((btrim(inverse) <> ''::text)),
+    CONSTRAINT "著作間の関連_関連指示子_name_check" CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT "著作間の関連_関連指示子_source_check" CHECK ((btrim(source) <> ''::text))
+);
+
+
+--
+-- Name: TABLE "著作間の関連_関連指示子"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."著作間の関連_関連指示子" IS 'The designators of 著作間の関連 (NCR2018 付録C.1), each with its inverse, English
+labels for the app, and its source. A designator names what the 関連先 is to the
+記述対象; the inverse reads from the 関連先''s side. 外伝 is used when the original
+writer is involved, even with another artist; スピンオフ when neither the original
+writer nor the original artist is (work-relations: Work-relation designators are
+sourced and labelled; ADR-011 §1)';
+
+
+--
+-- Name: COLUMN "著作間の関連_関連指示子".source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作間の関連_関連指示子".source IS 'Where the term comes from. A local term (NCR2018 #C.1.0) names the 付録C.1 term it
+falls under (ADR-011 §1)';
+
+
+--
+-- Name: 著作_関連先; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."著作_関連先" WITH (security_invoker='true') AS
+ SELECT r."記述対象_著作_id" AS "著作_id",
+    r."関連先_著作_id",
+    r.id AS "著作間の関連_id",
+    r."関連指示子",
+    d.english_label,
+    w.title,
+    w."典拠形アクセス・ポイント"
+   FROM ((public."著作間の関連" r
+     JOIN public."著作間の関連_関連指示子" d ON ((r."関連指示子" = d.name)))
+     JOIN public."著作" w ON ((r."関連先_著作_id" = w.id)))
+UNION ALL
+ SELECT r."関連先_著作_id" AS "著作_id",
+    r."記述対象_著作_id" AS "関連先_著作_id",
+    r.id AS "著作間の関連_id",
+    d.inverse AS "関連指示子",
+    d.english_inverse_label AS english_label,
+    w.title,
+    w."典拠形アクセス・ポイント"
+   FROM ((public."著作間の関連" r
+     JOIN public."著作間の関連_関連指示子" d ON ((r."関連指示子" = d.name)))
+     JOIN public."著作" w ON ((r."記述対象_著作_id" = w.id)));
+
+
+--
+-- Name: VIEW "著作_関連先"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."著作_関連先" IS 'Every 著作 related to a 著作, read from either side: the designator and English
+label as seen from 著作_id (the term when it is the 記述対象, else the inverse),
+with the title and access point of the 関連先 (work-relations: Related works read in
+both directions; ADR-011 §1)';
+
+
+--
+-- Name: 著作間の関連_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."著作間の関連_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: 著作間の関連_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."著作間の関連_id_seq" OWNED BY public."著作間の関連".id;
+
+
+--
 -- Name: 表現形_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -4732,6 +4857,13 @@ ALTER TABLE ONLY public."統制語" ALTER COLUMN id SET DEFAULT nextval('public.
 --
 
 ALTER TABLE ONLY public."著作" ALTER COLUMN id SET DEFAULT nextval('public."著作_id_seq"'::regclass);
+
+
+--
+-- Name: 著作間の関連 id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連" ALTER COLUMN id SET DEFAULT nextval('public."著作間の関連_id_seq"'::regclass);
 
 
 --
@@ -5471,6 +5603,30 @@ COMMENT ON CONSTRAINT "著作_典拠形アクセス・ポイント_key" ON publi
 
 
 --
+-- Name: 著作間の関連 著作間の関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連"
+    ADD CONSTRAINT "著作間の関連_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 著作間の関連 著作間の関連_記述対象_著作_id_関連先_著作__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連"
+    ADD CONSTRAINT "著作間の関連_記述対象_著作_id_関連先_著作__key" UNIQUE ("記述対象_著作_id", "関連先_著作_id");
+
+
+--
+-- Name: 著作間の関連_関連指示子 著作間の関連_関連指示子_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連_関連指示子"
+    ADD CONSTRAINT "著作間の関連_関連指示子_pkey" PRIMARY KEY (name);
+
+
+--
 -- Name: 表現形 表現形_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5805,6 +5961,35 @@ CREATE INDEX "結合商標_出版社_id_idx" ON public."結合商標" USING btre
 --
 
 CREATE INDEX "統制語_vocabulary_id_role_idx" ON public."統制語" USING btree (vocabulary_id, role);
+
+
+--
+-- Name: 著作間の関連_pair_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "著作間の関連_pair_key" ON public."著作間の関連" USING btree (LEAST("記述対象_著作_id", "関連先_著作_id"), GREATEST("記述対象_著作_id", "関連先_著作_id"));
+
+
+--
+-- Name: INDEX "著作間の関連_pair_key"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON INDEX public."著作間の関連_pair_key" IS 'Rejects the reversed pair: (A, B) and (B, A) are the same relation (work-relations:
+Works relate to works under a designator; ADR-011 §1)';
+
+
+--
+-- Name: 著作間の関連_関連先_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "著作間の関連_関連先_著作_id_idx" ON public."著作間の関連" USING btree ("関連先_著作_id");
+
+
+--
+-- Name: 著作間の関連_関連指示子_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "著作間の関連_関連指示子_idx" ON public."著作間の関連" USING btree ("関連指示子");
 
 
 --
@@ -6267,6 +6452,20 @@ CREATE TRIGGER "set_統制語_modified_at" BEFORE UPDATE ON public."統制語" F
 --
 
 CREATE TRIGGER "set_著作_modified_at" BEFORE UPDATE ON public."著作" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 著作間の関連 set_著作間の関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_著作間の関連_modified_at" BEFORE UPDATE ON public."著作間の関連" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 著作間の関連_関連指示子 set_著作間の関連_関連指示子_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_著作間の関連_関連指示子_modified_at" BEFORE UPDATE ON public."著作間の関連_関連指示子" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -6892,6 +7091,30 @@ ALTER TABLE ONLY public."結合商標"
 
 ALTER TABLE ONLY public."統制語"
     ADD CONSTRAINT "統制語_vocabulary_id_role_fkey" FOREIGN KEY (vocabulary_id, role) REFERENCES public.vocabulary(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: 著作間の関連 著作間の関連_記述対象_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連"
+    ADD CONSTRAINT "著作間の関連_記述対象_著作_id_fkey" FOREIGN KEY ("記述対象_著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 著作間の関連 著作間の関連_関連先_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連"
+    ADD CONSTRAINT "著作間の関連_関連先_著作_id_fkey" FOREIGN KEY ("関連先_著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 著作間の関連 著作間の関連_関連指示子_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作間の関連"
+    ADD CONSTRAINT "著作間の関連_関連指示子_fkey" FOREIGN KEY ("関連指示子") REFERENCES public."著作間の関連_関連指示子"(name) ON DELETE RESTRICT;
 
 
 --
