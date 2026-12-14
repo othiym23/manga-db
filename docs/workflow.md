@@ -83,7 +83,23 @@ The rules:
    and says "Part of #N" for the change issue. The archive PR closes the change
    issue. An open change issue means the change is not finished.
 4. What to do next is the highest board item in the current Phase that is not
-   Done; for a change issue, its Stage says which step.
+   Done; for a change issue, its Stage says which step. This order holds within
+   `pre-trip` and `next`; backlog items are not ranked.
+5. The repo decides a change's state: it is archived when its folder is in
+   `openspec/changes/archive/`. After merging a change's PR, and before saying
+   what's next, run the drift check in the `tracking-changes-on-github` skill
+   and fix what it reports. A squash merge can close a change issue early.
+6. Backlog review findings are fixed by module. A change's design lists the open
+   findings on the files it will touch, and says which it fixes and which it
+   leaves open.
+7. An open change issue's body starts with a `## Before this closes` checklist:
+   the gates still to pass, the remaining task groups, each owner step on
+   euterpe, each open sub-issue, and the archive PR last. Update it with every
+   gate comment, Stage move, merge and deploy report.
+
+The board has three saved views besides the full table: **Changes** (items with
+a Change value), **Trip** (the "Japan trip" milestone) and **Findings** (open
+backlog items).
 
 ## When to open an OpenSpec change
 
