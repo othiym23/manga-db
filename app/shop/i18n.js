@@ -1,0 +1,92 @@
+// The JA/EN label table (spec client/shopping-pwa: Japanese first; design D8).
+// Japanese is the default; the data labels are glossary terms.
+
+export const LABELS = {
+  ja: {
+    appName: "漫画女神",
+    lang: "EN",
+    signin: "サインイン",
+    signout: "サインアウト",
+    email: "メールアドレス",
+    password: "パスワード",
+    code: "確認コード",
+    verify: "確認",
+    codeFormat: "6桁の数字を入力してください",
+    noFactor:
+      "確認コードの設定がありません。scripts/deploy/owner_mfa.py で登録してください。",
+    loading: "読み込み中…",
+    offline: "オフライン",
+    scan: "スキャン",
+    search: "検索",
+    checkout: "会計",
+    presetWant: "欲しい物",
+    presetUsed: "古本屋",
+    presetMarket: "即売会",
+    empty: "該当する資料はありません",
+    title: "書名",
+    volume: "巻次",
+    publisher: "出版社",
+    isbn: "ISBN",
+  },
+  en: {
+    appName: "漫画女神",
+    lang: "日本語",
+    signin: "Sign in",
+    signout: "Sign out",
+    email: "Email",
+    password: "Password",
+    code: "Verification code",
+    verify: "Verify",
+    codeFormat: "Enter the 6-digit code",
+    noFactor:
+      "This account has no verification-code factor. Enrol one with scripts/deploy/owner_mfa.py.",
+    loading: "Loading…",
+    offline: "Offline",
+    scan: "Scan",
+    search: "Search",
+    checkout: "Checkout",
+    presetWant: "Want list",
+    presetUsed: "Used bookstore",
+    presetMarket: "Market",
+    empty: "Nothing to show",
+    title: "Title",
+    volume: "Volume",
+    publisher: "Publisher",
+    isbn: "ISBN",
+  },
+};
+
+let lang = "ja";
+
+export const currentLang = () => lang;
+
+export function setLang(value) {
+  lang = value === "en" ? "en" : "ja";
+}
+
+// A label in the current language; a missing key shows itself, so a gap in
+// the table is visible rather than blank.
+export function t(key) {
+  return LABELS[lang][key] ?? key;
+}
+
+// Fills [data-i18n] (text), [data-i18n-label] (aria-label) and
+// [data-error-key] (an error line holding a label) under root; for the whole
+// document also the page language, title and the language button.
+export function applyLabels(root = document) {
+  if (root === document) {
+    document.documentElement.lang = lang;
+    document.title = t("appName");
+    const button = document.getElementById("lang");
+    if (button) button.textContent = t("lang");
+  }
+  for (const el of root.querySelectorAll("[data-i18n]")) {
+    el.textContent = t(el.dataset.i18n);
+  }
+  for (const el of root.querySelectorAll("[data-error-key]")) {
+    el.textContent = t(el.dataset.errorKey);
+  }
+  for (const el of root.querySelectorAll("[data-i18n-label]")) {
+    el.setAttribute("aria-label", t(el.dataset.i18nLabel));
+  }
+}

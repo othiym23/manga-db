@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#111113" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="漫画女神" />
+    <title>漫画女神</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="shop.css" />
+    <!-- Design D8, as triage's D2: the UMD bundle defines window.supabase;
+         config.js (not in git) exports the anon key; app.js is the app. -->
+    <script src="vendor/supabase.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1 data-i18n="appName">漫画女神</h1>
+      <p id="offline" data-i18n="offline" role="status" hidden>オフライン</p>
+      <nav>
+        <button type="button" id="lang">EN</button>
+        <button type="button" id="signout" data-i18n="signout" hidden>
+          サインアウト
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <p id="message" role="status">読み込み中…</p>
+
+      <form id="signin" hidden>
+        <h2 data-i18n="signin">サインイン</h2>
+        <label>
+          <span data-i18n="email">メールアドレス</span>
+          <input
+            name="email"
+            type="email"
+            autocomplete="username"
+            autocapitalize="off"
+            required
+          />
+        </label>
+        <label>
+          <span data-i18n="password">パスワード</span>
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="signin">サインイン</button>
+      </form>
+
+      <form id="otp" hidden>
+        <h2 data-i18n="code">確認コード</h2>
+        <label>
+          <span data-i18n="code">確認コード</span>
+          <input
+            name="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="16"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="verify">確認</button>
+      </form>
+
+      <!-- The app's views; app.js shows one at a time by toggling `hidden`
+           (no hash or pushState: design D8). -->
+      <div id="app" hidden>
+        <section id="view-list" data-view-panel="list">
+          <nav id="presets">
+            <button type="button" data-preset="want" data-i18n="presetWant">
+              欲しい物
+            </button>
+            <button type="button" data-preset="used" data-i18n="presetUsed">
+              古本屋
+            </button>
+            <button type="button" data-preset="market" data-i18n="presetMarket">
+              即売会
+            </button>
+          </nav>
+          <div id="list"></div>
+          <p id="empty" data-i18n="empty" hidden>該当する資料はありません</p>
+        </section>
+
+        <section id="view-scan" data-view-panel="scan" hidden>
+          <h2 data-i18n="scan">スキャン</h2>
+          <video id="camera" playsinline muted></video>
+        </section>
+
+        <section id="view-search" data-view-panel="search" hidden>
+          <h2 data-i18n="search">検索</h2>
+        </section>
+
+        <section id="view-checkout" data-view-panel="checkout" hidden>
+          <h2 data-i18n="checkout">会計</h2>
+        </section>
+      </div>
+    </main>
+
+    <footer id="credit">
+      Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from
+      出版情報登録センター (JPRO).
+    </footer>
+
+    <nav id="bar" hidden>
+      <button type="button" data-view="scan" data-i18n="scan">スキャン</button>
+      <button type="button" data-view="search" data-i18n="search">検索</button>
+      <button type="button" data-view="checkout" data-i18n="checkout">
+        会計
+      </button>
+    </nav>
+
+    <template id="card">
+      <article class="card">
+        <dl>
+          <div class="title">
+            <dt data-i18n="title">書名</dt>
+            <dd data-field="著作の優先タイトル"></dd>
+          </div>
+          <div>
+            <dt data-i18n="volume">巻次</dt>
+            <dd data-field="巻次"></dd>
+          </div>
+          <div>
+            <dt data-i18n="publisher">出版社</dt>
+            <dd data-field="出版社"></dd>
+          </div>
+          <div>
+            <dt data-i18n="isbn">ISBN</dt>
+            <dd data-field="isbn"></dd>
+          </div>
+        </dl>
+      </article>
+    </template>
+
+    <!-- A dynamic import rejects when app.js or any dependency (config.js,
+         vendor/supabase.js) fails to load, and otherwise waits as long as the
+         network needs, so a slow link never shows a false failure (#171). -->
+    <script>
+      import("./app.js").catch(function (e) {
+        var message = document.getElementById("message");
+        message.textContent =
+          "読み込めませんでした / Failed to load (config.js?) " + e.message;
+        message.hidden = false;
+      });
+    </script>
+  </body>
+</html>

@@ -66,6 +66,10 @@ run = 'scripts/db/test.sh ${usage_reverse:+--reverse} --migrations "$usage_migra
 description = "Regenerate manga.sql from the migrations"
 run = "scripts/db/dump.sh"
 
+[tasks."shop:version"]
+description = "Write the content hash of app/shop/'s precached files into sw.js's VERSION (design D9)"
+run = "uv run --locked python scripts/app/shop_files.py --write-version"
+
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"

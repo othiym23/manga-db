@@ -1,0 +1,196 @@
+/* The shopping app (design D8): dark theme, one column, large touch targets,
+   cards, and the bottom bar. No value is truncated at any width. */
+
+:root {
+  color-scheme: dark;
+  --bg: #111113;
+  --card: #1c1c1f;
+  --text: #ececef;
+  --muted: #9a9aa2;
+  --line: #34343a;
+  --accent: #ff6b74;
+  --error: #ff7b7b;
+  --bar-height: 3.5rem;
+  font-family:
+    -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
+    sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 40rem;
+  padding: 0 max(1rem, env(safe-area-inset-right))
+    calc(var(--bar-height) + env(safe-area-inset-bottom) + 1rem)
+    max(1rem, env(safe-area-inset-left));
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0 0.75rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+#offline {
+  margin: 0;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+#message {
+  color: var(--muted);
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+input {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.error {
+  margin: 0;
+  color: var(--error);
+}
+
+.error:empty {
+  display: none;
+}
+
+#presets {
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+#list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.card {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.75rem;
+  margin: 0;
+}
+
+.card dl > div {
+  display: contents;
+}
+
+.card dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Every value whole, at any width: wrap anywhere, never ellipsize. */
+.card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card .title dd {
+  font-weight: 600;
+}
+
+#camera {
+  width: 100%;
+  border-radius: 12px;
+  background: #000;
+}
+
+#credit {
+  margin: 2rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+#bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right))
+    max(0.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+#bar button {
+  flex: 1;
+  max-width: 12rem;
+}
