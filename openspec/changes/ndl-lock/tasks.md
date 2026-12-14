@@ -10,7 +10,7 @@ One checkbox per task in `plan.md`.
 
 ## 2. Progress
 
-- [ ] 2.1 Give `Progress` a unit noun, `begin_wait` and `end_wait`; verify
+- [x] 2.1 Give `Progress` a unit noun, `begin_wait` and `end_wait`; verify
       `tests/load/test_progress.py::test_wait_is_announced_once_and_shown`
       passes (plan Task 2)
 

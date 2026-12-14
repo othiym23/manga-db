@@ -241,7 +241,9 @@ def run_authority(args: argparse.Namespace) -> int:
     try:
         with (
             conn,
-            progress.Progress("load:authority", client, total=args.limit) as prog,
+            progress.Progress(
+                "load:authority", client, "people", total=args.limit
+            ) as prog,
         ):
             try:
                 authority.run(

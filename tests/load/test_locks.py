@@ -12,6 +12,7 @@ import pytest
 
 import locks
 
+
 def worker_dsn(migrated_db: str) -> str:
     """Give discovery_worker a login and a random password (never printed);
     return the database's DSN for that role. As tests/discover/test_create.py
@@ -23,6 +24,7 @@ def worker_dsn(migrated_db: str) -> str:
     base = psycopg.conninfo.conninfo_to_dict(migrated_db)
     base.update(user="discovery_worker", password=password)
     return psycopg.conninfo.make_conninfo(**base)
+
 
 _HOLDER = """
 SELECT l.pid FROM pg_locks AS l, (SELECT hashtextextended(%s, 0) AS h) AS k
