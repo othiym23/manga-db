@@ -26,10 +26,16 @@ SHALL be able to record its price as printed on the receipt, or none.
 
 ### Requirement: Recording a purchase in one step
 
-A function SHALL record a purchase from a client operation id, a 小売店, a time,
+A function SHALL record a purchase from a client operation id, a store, a time,
 one or more lines, an optional total and an optional tax. Each line SHALL name a
-個別資料 or an ISBN, with an optional price. In one transaction it SHALL:
+個別資料 or an ISBN, with an optional price. The store SHALL be either an
+existing 小売店 or a new store, given as a name and an optional branch or
+location; exactly one of the two SHALL be given, and otherwise the call SHALL be
+refused, naming the problem. A new store's name SHALL be trimmed and SHALL NOT
+be blank; a blank location SHALL count as none. In one transaction it SHALL:
 
+- for a new store, use the 小売店 with that name and location (a store with no
+  location matching only one with none), or create it if there is none;
 - create one 購入 with that 小売店, time, total and tax, and status
   `in luggage`;
 - for each 個別資料 line, record the line with its price, and set the copy's
@@ -47,6 +53,23 @@ SHALL be written, and the error SHALL name the line.
   and both copies are `purchased` with the purchase's time as their purchase
   date
 
+#### Scenario: New store created with the purchase
+
+- **WHEN** a purchase is recorded at a new store named まんが新店, at 神保町,
+  which no 小売店 matches
+- **THEN** a 小売店 まんが新店 at 神保町 exists, and the 購入 is at it
+
+#### Scenario: Same new store twice reuses the row
+
+- **WHEN** two purchases, with different operation ids, are each recorded at the
+  new store まんが新店 at 神保町
+- **THEN** one 小売店 まんが新店 at 神保町 exists, and both 購入 are at it
+
+#### Scenario: Store given twice or not at all
+
+- **WHEN** a purchase names both an existing 小売店 and a new store, or neither
+- **THEN** the call is refused, saying which, and nothing is written
+
 #### Scenario: A copy already bought
 
 - **WHEN** a purchase names one `in cart` copy and one copy that is already
@@ -56,8 +79,8 @@ SHALL be written, and the error SHALL name the line.
 ### Requirement: Repeating a purchase is harmless
 
 Recording a purchase SHALL be idempotent by its client operation id: a second
-call with the same id SHALL write nothing and SHALL return the 購入 the first
-call made.
+call with the same id SHALL write nothing, a new store included, and SHALL
+return the 購入 the first call made.
 
 #### Scenario: Replayed after a lost response
 

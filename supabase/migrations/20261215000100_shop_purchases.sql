@@ -259,7 +259,9 @@ CREATE FUNCTION record_purchase(
     purchased_at timestamptz,
     lines jsonb,
     total_jpy numeric DEFAULT NULL,
-    tax_jpy numeric DEFAULT NULL
+    tax_jpy numeric DEFAULT NULL,
+    new_store_title text DEFAULT NULL,
+    new_store_location text DEFAULT NULL
 )
 RETURNS integer
 LANGUAGE plpgsql
@@ -275,6 +277,9 @@ DECLARE
     v_manifestation_id integer;
     v_price numeric;
     v_add_id integer;
+    v_store_id integer := record_purchase.小売店_id;
+    v_store_title text := btrim(record_purchase.new_store_title);
+    v_store_location text := nullif(btrim(record_purchase.new_store_location), '');
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -294,12 +299,46 @@ BEGIN
         RAISE EXCEPTION 'a purchase needs at least one line' USING ERRCODE = '22023';
     END IF;
 
+    -- The store: an existing 小売店_id, or a new store's title (and location),
+    -- found by its natural key or created here (design D16). Several offline
+    -- purchases at one new store need no ordering: the first creates it, later
+    -- ones find it.
+    IF v_store_id IS NULL AND record_purchase.new_store_title IS NULL THEN
+        IF v_store_location IS NOT NULL THEN
+            RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
+                USING ERRCODE = '22023';
+        END IF;
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not neither'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NOT NULL AND record_purchase.new_store_title IS NOT NULL THEN
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not both'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NOT NULL AND record_purchase.new_store_location IS NOT NULL THEN
+        RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NULL THEN
+        IF v_store_title = '' THEN
+            RAISE EXCEPTION 'a new store needs a name' USING ERRCODE = '22023';
+        END IF;
+        SELECT s.id INTO v_store_id
+        FROM 小売店 AS s
+        WHERE s.title = v_store_title AND s.store_location IS NOT DISTINCT FROM v_store_location;
+        IF NOT FOUND THEN
+            INSERT INTO 小売店 (title, store_location)
+            VALUES (v_store_title, v_store_location)
+            RETURNING id INTO v_store_id;
+        END IF;
+    END IF;
+
     -- 2. The 購入 and its operation id. An unknown 小売店 is 23503, a negative
     -- amount 23514, and the same store and time under another op_id 23505 on
     -- 購入_natural_key.
     INSERT INTO 購入 (小売店_id, purchased_at, status, total_jpy, tax_jpy)
     VALUES (
-        record_purchase.小売店_id,
+        v_store_id,
         record_purchase.purchased_at,
         'in luggage',
         record_purchase.total_jpy,
@@ -399,7 +438,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric) IS
+COMMENT ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric, text, text) IS
 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
 購入). lines is a JSON array of {"個別資料_id": n, "price_jpy": n|null} or {"isbn": s, "price_jpy":
 n|null}; the 購入 is `in luggage`. A copy line takes a copy that is pending, research, queued, want,
@@ -409,9 +448,14 @@ linked to the 購入. Errors: 22023 (bad ISBN, price barcode 192…, empty lines
 23503 (unknown 小売店 or copy), 23514 (negative amount), 23505 (same store and time under another
 op_id: 購入_natural_key). Also 22023 for a NULL purchased_at and a negative or fractional line price.
 A concurrent replay of one op_id surfaces as 23505 or 40001, which the client retries; the retry
-returns the first call''s id. Runs as the caller (spec catalog/purchases; ADR-006, ADR-007)';
+returns the first call''s id. The store is 小売店_id, or, with 小売店_id NULL, a new store:
+new_store_title (required, trimmed) and new_store_location (optional; blank is none). A new store is
+the 小売店 with that title and location (NULL-safe), else one created in this transaction, so
+purchases queued offline at one new store share one row in any order. Exactly one of 小売店_id and
+new_store_title, else 22023 naming the problem; also 22023 for a blank title, or a location without
+a title. Runs as the caller (spec catalog/purchases; ADR-006, ADR-007; design D16)';
 
-REVOKE EXECUTE ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric)
+REVOKE EXECUTE ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric, text, text)
 FROM PUBLIC, anon, service_role, discovery_worker;
-GRANT EXECUTE ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric)
+GRANT EXECUTE ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric, text, text)
 TO authenticated;

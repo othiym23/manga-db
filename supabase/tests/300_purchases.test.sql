@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(45);
+SELECT plan(57);
 
 -- record_purchase, tax_jpy and the add queue (migration 20261215000100; change
 -- shopping-pwa; specs catalog/purchases and catalog/volume-drafts).
@@ -83,7 +83,12 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (30066, 30044, 'in cart'),
 (30067, 30044, 'queued'),
 (30068, 30044, 'queued'),
-(30069, 30044, 'queued');
+(30069, 30044, 'queued'),
+(30070, 30044, 'want'),
+(30071, 30044, 'want'),
+(30072, 30044, 'want'),
+(30073, 30044, 'want'),
+(30074, 30044, 'want');
 INSERT INTO 小売店 (id, title) VALUES (30090, '試験書店');
 
 --
@@ -335,6 +340,102 @@ SELECT throws_ok(
 );
 
 --
+-- A new store, created with the purchase (owner decision 2026-12-14, design D16)
+--
+
+CREATE TEMP TABLE store_snap AS SELECT count(*) AS stores FROM 小売店;
+
+INSERT INTO r
+SELECT 'newstore', record_purchase(
+    '30000000-0000-4000-8000-000000000090', NULL, '2026-12-21 10:00+09',
+    '[{"個別資料_id": 30070}]', NULL, NULL, '  まんが新店  ', ' 神保町 '
+);
+SELECT is(
+    (SELECT s.title || '/' || s.store_location FROM 購入 AS p JOIN 小売店 AS s ON s.id = p.小売店_id
+     WHERE p.id = (SELECT v FROM r WHERE k = 'newstore')),
+    'まんが新店/神保町',
+    'New store created with the purchase: the 購入 is at a new 小売店, its name and location trimmed'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 小売店) - (SELECT stores::integer FROM store_snap),
+    1,
+    'New store created with the purchase: one 小売店 row created'
+);
+
+INSERT INTO r
+SELECT 'samestore', record_purchase(
+    '30000000-0000-4000-8000-000000000091', NULL, '2026-12-21 11:00+09',
+    '[{"個別資料_id": 30071}]', NULL, NULL, 'まんが新店', '神保町'
+);
+INSERT INTO r
+SELECT 'samestore-replay', record_purchase(
+    '30000000-0000-4000-8000-000000000091', NULL, '2026-12-21 11:00+09',
+    '[{"個別資料_id": 30071}]', NULL, NULL, 'まんが新店', '神保町'
+);
+SELECT is(
+    (SELECT count(DISTINCT 小売店_id)::integer FROM 購入
+     WHERE id IN ((SELECT v FROM r WHERE k = 'newstore'), (SELECT v FROM r WHERE k = 'samestore'))),
+    1,
+    'Same new store twice reuses the row: both 購入 are at one 小売店'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 小売店) - (SELECT stores::integer FROM store_snap),
+    1,
+    'Same new store twice reuses the row: no second 小売店, and the replay made none'
+);
+
+-- No location: the NULL-safe match finds the fixture store 試験書店 (30090),
+-- and a blank location counts as none.
+INSERT INTO r
+SELECT 'nolocation', record_purchase(
+    '30000000-0000-4000-8000-000000000092', NULL, '2026-12-21 12:00+09',
+    '[{"個別資料_id": 30072}]', NULL, NULL, '試験書店', '  '
+);
+SELECT is(
+    (SELECT 小売店_id FROM 購入 WHERE id = (SELECT v FROM r WHERE k = 'nolocation')),
+    30090,
+    'Same new store twice reuses the row: a name with no location reuses the row with none'
+);
+-- The same name at another location is another store.
+INSERT INTO r
+SELECT 'otherbranch', record_purchase(
+    '30000000-0000-4000-8000-000000000093', NULL, '2026-12-21 13:00+09',
+    '[{"個別資料_id": 30073}]', NULL, NULL, 'まんが新店', '秋葉原'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 小売店 WHERE title = 'まんが新店'),
+    2,
+    'new store: the same name at another location is a second 小売店'
+);
+
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000094', NULL, '2026-12-21 14:00+09', '[{"個別資料_id": 30074}]') $$),
+    '22023  | a purchase names its store: a 小売店_id or a new store''s title, not neither',
+    'new store: neither a 小売店_id nor a new store is refused, naming the problem'
+);
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000095', 30090, '2026-12-21 14:01+09', '[{"個別資料_id": 30074}]', NULL, NULL, '別の店') $$),
+    '22023  | a purchase names its store: a 小売店_id or a new store''s title, not both',
+    'new store: both a 小売店_id and a new store are refused, naming the problem'
+);
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000096', 30090, '2026-12-21 14:02+09', '[{"個別資料_id": 30074}]', NULL, NULL, NULL, '中野') $$),
+    '22023  | a new store''s location needs its title, and a 小売店_id takes neither',
+    'new store: a location with a 小売店_id is refused'
+);
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000097', NULL, '2026-12-21 14:03+09', '[{"個別資料_id": 30074}]', NULL, NULL, '   ') $$),
+    '22023  | a new store needs a name',
+    'new store: a blank name is refused'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 購入 WHERE purchased_at BETWEEN '2026-12-21 14:00+09' AND '2026-12-21 14:03+09')
+        + (SELECT count(*)::integer FROM 小売店 WHERE title = '別の店'),
+    0,
+    'new store: a refused call writes no 購入 and no 小売店'
+);
+
+--
 -- Grants
 --
 
@@ -375,6 +476,20 @@ SELECT is(
     (SELECT count(*)::integer FROM 購入 WHERE purchased_at BETWEEN '2026-12-20 18:01+09' AND '2026-12-20 18:03+09'),
     0,
     'grants record_purchase: no 購入 written by a refused call'
+);
+
+SELECT pg_temp.as_role(
+    'authenticated', '{"role":"authenticated","aal":"aal2"}',
+    $q$ SELECT record_purchase(
+        '30000000-0000-4000-8000-000000000204', NULL, '2026-12-20 18:04+09',
+        '[{"個別資料_id": 30074}]', NULL, NULL, '持ち主の新店', NULL
+    ) $q$
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 購入 AS p JOIN 小売店 AS s ON s.id = p.小売店_id
+     WHERE p.purchased_at = '2026-12-20 18:04+09' AND s.title = '持ち主の新店' AND s.store_location IS NULL),
+    1,
+    'grants record_purchase: the owner (aal2) records a purchase at a new store'
 );
 
 SELECT pg_temp.as_role(

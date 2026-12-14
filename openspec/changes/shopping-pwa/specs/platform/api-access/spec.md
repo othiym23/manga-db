@@ -6,7 +6,9 @@
 
 Only a session running as `authenticated` at `aal2` SHALL be able to record a
 purchase through the purchase function, and to queue adds. `anon`, an `aal1`
-session and `discovery_worker` SHALL be refused both.
+session and `discovery_worker` SHALL be refused both. A store new to the
+database SHALL be created only as part of recording a purchase, through the
+purchase function; no other function or grant SHALL be added for it.
 
 #### Scenario: Owner records a purchase
 
