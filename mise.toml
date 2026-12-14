@@ -119,3 +119,7 @@ run = "uv run --locked python scripts/load isbn"
 [tasks."load:authority"]
 description = "Link NDL 典拠ID for loaded people (LOAD_DSN)"
 run = "uv run --locked python scripts/load authority"
+
+[tasks.seed]
+description = "Apply seed/classification.toml and seed/store-layouts.toml (LOAD_DSN; --dry-run after -- rolls back)"
+run = "uv run --locked python scripts/seed"

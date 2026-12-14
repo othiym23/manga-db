@@ -1,0 +1,267 @@
+# Classification seed: vocabularies, シリーズ default terms, per-著作 overrides.
+# Applied by `mise run seed` (design D13); the owner reviews this file first.
+#
+# Drafted by Claude on 2026-12-14. Every vocabulary and every シリーズ cites its
+# source in a comment. A term is named by its label alone, so a label may appear
+# in only one vocabulary below (the seed refuses the file otherwise).
+#
+# シリーズ names are matched exactly (出版社.native_name + シリーズ.name) against
+# the database, which this draft could not see: names that match nothing are
+# reported as `unresolved` and skipped. `# UNSURE` marks a name whose exact
+# printed form or 出版社 name was not confirmed on a public page.
+
+# ---------------------------------------------------------------------------
+# 対象利用者 (NCR2018 §4.21). Personal level: the only standard audience code
+# is 販売対象 5 女性 (glossary row 女性; 手引き2025 p.24, 「主として女性の読者を
+# 対象とするもの」); there is no 少年/青年/少女 code. The other three labels
+# follow the stores' floor guides, which shelve comics by them:
+#   書泉ブックタワー 「コミック（少年・少女向け）」「コミック（青年・成年向け）」
+#     https://www.shosen.co.jp/tower/ (retrieved 2026-12-14)
+#   アニメイト池袋本店 「少年・青年マンガ」「少女・女性マンガ」
+#     https://www.animate.co.jp/shop/ikebukuro/floor/ (retrieved 2026-12-14)
+# source_url is the standard behind 女性; retrieved_on is the drafting date
+# (the PDF is cited through the glossary, not re-read for this draft).
+[[vocabulary]]
+name = "対象利用者"
+maintainer = "owner"
+authority_level = "personal"
+role = "対象利用者"
+source_url = "https://isbn.jpo.or.jp/doc/ISBN_jp2025.pdf"
+retrieved_on = 2026-12-14
+terms = [
+  { label = "少年", definition = "Boys' comics (少年マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "青年", definition = "Adult men's comics (青年マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "少女", definition = "Girls' comics (少女マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "女性", definition = "販売対象 5: 主として女性の読者を対象とするもの (手引き2025 p.24)" },
+]
+
+# ---------------------------------------------------------------------------
+# 著作の形式 (NCR2018 §4.3): the owner's genre and form terms. Personal level,
+# no single source: each term cites the usage it follows.
+#   百合: the catalog/classification spec's own examples; 一迅社 「百合姫
+#     コミックス」 https://www.ichijinsha.co.jp/yurihime/ (retrieved 2026-12-14)
+#   4コマ: spec catalog/classification (まんがタイムKRコミックス defaults to 4コマ);
+#     芳文社 label list https://houbunsha.co.jp/search/label.php (2026-12-14)
+#   BL: アニメイト池袋本店 3F 「少女・女性マンガ、BLを中心に展開。」
+#     https://www.animate.co.jp/shop/ikebukuro/floor/ (retrieved 2026-12-14)
+#   ライトノベル: アニメイト池袋本店 2F 「…ライトノベルを中心に展開。」 (same page);
+#     書泉ブックタワー 8F prints it 「ラノベ」 https://www.shosen.co.jp/tower/
+[[vocabulary]]
+name = "著作の形式"
+maintainer = "owner"
+authority_level = "personal"
+role = "著作の形式"
+retrieved_on = 2026-12-14
+terms = [
+  { label = "百合", definition = "Stories centred on love or close bonds between women" },
+  { label = "4コマ", definition = "Four-panel comic strips" },
+  { label = "BL", definition = "Boys' love: stories centred on love between men" },
+  { label = "ライトノベル", definition = "Light novels" },
+]
+
+# ---------------------------------------------------------------------------
+# シリーズ (レーベル) defaults. Audience from the magazine each label collects
+# (my knowledge, unless a source is cited); genre only where the whole label
+# is that genre. A 著作 that differs is fixed with a work_override below.
+
+# 一迅社. Label names: https://www.ichijinsha.co.jp/ and
+# https://www.ichijinsha.co.jp/yurihime/ (retrieved 2026-12-14). The site
+# prints 「百合姫コミックス」 in its news; the 一迅社 site does not print the
+# other comics labels' names, so they are from knowledge.
+[[series_terms]]
+publisher = "一迅社"
+series = "百合姫コミックス"
+terms = ["女性", "百合"]
+
+[[series_terms]]
+publisher = "一迅社"
+series = "REXコミックス" # UNSURE: printed as 「IDコミックス/REXコミックス」 on books
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "一迅社"
+series = "ZERO-SUMコミックス" # UNSURE: exact printed form
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "一迅社"
+series = "4コマKINGSぱれっとコミックス" # UNSURE: exact printed form; audience left unset
+terms = ["4コマ"]
+
+# 芳文社. Label names from https://houbunsha.co.jp/search/label.php
+# (retrieved 2026-12-14), which lists 芳文社コミックス, 花音コミックス,
+# まんがタイムコミックス, まんがタイムKRコミックス and 「芳文社コミックス/FUZコミックス」.
+[[series_terms]]
+publisher = "芳文社"
+series = "まんがタイムKRコミックス"
+terms = ["青年", "4コマ"] # as in spec catalog/classification's example
+
+[[series_terms]]
+publisher = "芳文社"
+series = "まんがタイムコミックス"
+terms = ["青年", "4コマ"]
+
+[[series_terms]]
+publisher = "芳文社"
+series = "FUZコミックス" # UNSURE: the label page prints 「芳文社コミックス/FUZコミックス」
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "芳文社"
+series = "芳文社コミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "芳文社"
+series = "花音コミックス" # collects 「花音」「ｋｙａｐｉ！」 (label page)
+terms = ["女性", "BL"]
+
+# KADOKAWA. Label names from the label menu on https://www.kadokawa.co.jp/
+# (read 2026-12-14 from the menu of /label/, which itself answered 404).
+# UNSURE: the 出版社 may be recorded as 「株式会社KADOKAWA」 or 「KADOKAWA」.
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "電撃コミックスNEXT"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "MFコミックス アライブシリーズ"
+terms = ["青年"] # UNSURE: audience (月刊コミックアライブ)
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "MFコミックス フラッパーシリーズ"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "ハルタコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "ビームコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "角川コミックス・エース"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "KADOKAWA"
+series = "B's-LOG COMICS"
+terms = ["女性"]
+
+# 講談社. From knowledge: the label page was not read
+# (www.kodansha.co.jp filters some automated clients; docs/domain/source-access.md).
+[[series_terms]]
+publisher = "講談社"
+series = "アフタヌーンKC"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "モーニングKC"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "ヤンマガKC" # UNSURE: or 「ヤングマガジンKC」
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "講談社コミックス" # 週刊少年マガジン's label
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "KC KISS" # UNSURE: exact printed form
+terms = ["女性"]
+
+# 小学館. From knowledge: no label page read.
+[[series_terms]]
+publisher = "小学館"
+series = "ビッグコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "少年サンデーコミックス"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "フラワーコミックス"
+terms = ["少女"]
+
+# 集英社. From knowledge: s-manga.net blocks non-Japanese IPs
+# (docs/domain/source-access.md), so no label page was read.
+[[series_terms]]
+publisher = "集英社"
+series = "ジャンプコミックス"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "ヤングジャンプコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "マーガレットコミックス"
+terms = ["少女"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "クイーンズコミックス" # UNSURE: exact printed form
+terms = ["女性"]
+
+# 白泉社. Label names seen on https://www.hakusensha.co.jp/ (retrieved
+# 2026-12-14): 花とゆめコミックス, ヤングアニマルコミックス.
+[[series_terms]]
+publisher = "白泉社"
+series = "花とゆめコミックス"
+terms = ["少女"]
+
+[[series_terms]]
+publisher = "白泉社"
+series = "ヤングアニマルコミックス"
+terms = ["青年"]
+
+# Others, from knowledge.
+[[series_terms]]
+publisher = "双葉社"
+series = "アクションコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "スクウェア・エニックス"
+series = "ビッグガンガンコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "新潮社"
+series = "バンチコミックス"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "祥伝社"
+series = "フィールコミックス"
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "秋田書店"
+series = "少年チャンピオン・コミックス" # form attested in the glossary (電子単行本 row)
+terms = ["少年"]
+
+# ---------------------------------------------------------------------------
+# Per-著作 overrides (付与, source 所有者), keyed by 典拠形アクセス・ポイント.
+# None drafted: the owner adds them, for example
+#
+# [[work_overrides]]
+# access_point = "<the 著作's 典拠形アクセス・ポイント>"
+# term = "青年"
+# excluded = false

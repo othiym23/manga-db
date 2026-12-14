@@ -1,0 +1,116 @@
+# Store layouts: three reference 小売店 and the sections where the owner shops.
+# Applied by `mise run seed` (design D13); the owner reviews this file first.
+#
+# Drafted by Claude on 2026-12-14 from each store's public floor guide (cited
+# per store). Floor labels and section names are copied as the guide prints
+# them. The terms on each section are inferred from the guide's wording, and
+# say so. No guide names where 百合 is shelved; 書泉's 百合 section is the
+# owner's report.
+# Only floors that carry comics or light novels are included. display_order
+# runs up the building; reorder to the owner's walking route.
+#
+# Sections list terms only: each シリーズ's audience default (classification.toml)
+# already brings its volumes to the matching section. Add `series = [[出版社,
+# シリーズ], …]` to a section where a label is shelved against its audience.
+
+# ---------------------------------------------------------------------------
+# 書泉ブックタワー (秋葉原). Floor guide: https://www.shosen.co.jp/tower/
+# (retrieved 2026-12-14): 8F 「ラノベ・ゲーム・ガンダム」, 7F 「コミック（少年・
+# 少女向け）」, 6F 「コミック（青年・成年向け）・アメコミ・MANGA (English
+# translation)」. The floor-map image linked there is a placeholder.
+# UNVERIFIED — owner to check in store: the 女性向け section's floor and sign
+# wording (see that section).
+[[store]]
+title = "書泉ブックタワー"
+store_location = "秋葉原"
+homepage_url = "https://www.shosen.co.jp/tower/"
+
+[[store.section]]
+floor_label = "6F"
+name = "コミック（青年・成年向け）・アメコミ・MANGA (English translation)"
+display_order = 1
+terms = ["青年"]
+
+[[store.section]]
+floor_label = "7F"
+name = "コミック（少年・少女向け）"
+display_order = 2
+terms = ["少年", "少女"]
+
+# owner, 2026-12-14: josei and BL in a 女性向け section next to 少女, 6F or 7F;
+# official guide https://www.shosen.co.jp/tower/ (retrieved 2026-12-14) lists
+# 7F コミック（少年・少女向け） and 6F 青年・成年向け, so 7F;
+# UNVERIFIED — owner to check floor and sign wording in store.
+# シリーズ: the labels classification.toml tags 女性 or BL, except
+# 百合姫コミックス, which the owner reports on 8F's 百合 section.
+[[store.section]]
+floor_label = "7F"
+name = "女性向け"
+display_order = 3
+terms = ["女性", "BL"]
+series = [
+  ["一迅社", "ZERO-SUMコミックス"],
+  ["芳文社", "花音コミックス"],
+  ["KADOKAWA", "B's-LOG COMICS"],
+  ["講談社", "KC KISS"],
+  ["集英社", "クイーンズコミックス"],
+  ["祥伝社", "フィールコミックス"],
+]
+
+[[store.section]]
+floor_label = "8F"
+name = "ラノベ・ゲーム・ガンダム"
+display_order = 4
+terms = ["ライトノベル"]
+
+# Source: owner, 2026-12-14: 百合 has its own section on 8F, which the floor
+# guide does not name. Section name is a placeholder for the shelf sign.
+# Of the labels in classification.toml only 百合姫コミックス is wholly 百合.
+[[store.section]]
+floor_label = "8F"
+name = "百合"
+display_order = 5
+terms = ["百合"]
+series = [["一迅社", "百合姫コミックス"]]
+
+# ---------------------------------------------------------------------------
+# アニメイト池袋本店. Floor guide: https://www.animate.co.jp/shop/ikebukuro/floor/
+# (retrieved 2026-12-14; reachable, unlike animate-onlineshop.jp):
+#   2F 「マンガ」: 「少年・青年マンガ、ライトノベルを中心に展開。」
+#   3F 「マンガ・画材」: 「少女・女性マンガ、BLを中心に展開。」
+# UNVERIFIED — owner to check in store: where 百合 is shelved.
+[[store]]
+title = "アニメイト"
+store_location = "池袋本店"
+homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
+
+[[store.section]]
+floor_label = "2F"
+name = "マンガ"
+display_order = 1
+terms = ["少年", "青年", "ライトノベル"]
+
+[[store.section]]
+floor_label = "3F"
+name = "マンガ・画材"
+display_order = 2
+terms = ["少女", "女性", "BL"]
+
+# ---------------------------------------------------------------------------
+# 紀伊國屋書店 新宿本店. Floor guide:
+# https://store.kinokuniya.co.jp/floorguide/shinjuku-main-store/ (retrieved
+# 2026-12-14): 8F 「コミック」 and 「DVD」; no other floor names comics or light
+# novels (2F is 「文学／文庫・新書／BOOK SALON」).
+# The guide gives no split within 8F, so the section takes every audience.
+# UNVERIFIED — owner to check in store: how 8F is divided, and where light
+# novels and 百合 are shelved.
+[[store]]
+title = "紀伊國屋書店"
+store_location = "新宿本店"
+homepage_url = "https://store.kinokuniya.co.jp/store/shinjuku-main-store/"
+
+[[store.section]]
+floor_label = "8F"
+name = "コミック"
+display_order = 1
+terms = ["少年", "青年", "少女", "女性"]
