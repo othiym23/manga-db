@@ -40,3 +40,10 @@ on 2026-12-14:
   `sha512-JcAPYEebzxAg739eg3d3x9CQEFFDL/kjeFExjAT976w2ULqdOz5spxSZhi+QC/Ge8vF6Q8jGHhNsjGtoNSeu/Q==`
 
 Licence of both: MIT (Copyright (c) 2023 Ze-Zheng Wu).
+
+`zxing_reader.wasm` is compiled from zxing-cpp
+(<https://github.com/zxing-cpp/zxing-cpp>), which zxing-wasm 3.1.9 pins at
+commit `16f1d281f280700abb73ea14b16f6af197a98a09`. Licence: Apache-2.0;
+zxing-cpp ships no NOTICE file. zint, which zxing-cpp can build in for writing
+barcodes, is not in the reader build. Both licence texts are in `licenses/` at
+the repository root, and `NOTICE` credits each package.
