@@ -28,7 +28,7 @@ One checkbox per task in `plan.md`.
 
 ## 4. Worker
 
-- [ ] 4.1 The worker holds `ndl` for its run or skips after an hour
+- [x] 4.1 The worker holds `ndl` for its run or skips after an hour
       (`ndl-lock-held`), with the CLAUDE.md § Deployment wording; verify
       `tests/discover/test_runner.py::test_lock_held_skips_the_run` and
       `::test_run_holds_the_lock_and_spaces_its_first_request` pass (plan

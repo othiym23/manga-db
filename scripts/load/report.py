@@ -48,6 +48,7 @@ class Kind(StrEnum):
     ADOPTED_DISCOVERED = "adopted-discovered"
     SOURCE_CHECKED = "source-checked"  # a discovery search that returned a list
     ISBN_SET = "isbn-set"  # an ISBN written by the NDL lookup
+    NDL_LOCK_HELD = "ndl-lock-held"  # a discovery run skipped: NDL lock held
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

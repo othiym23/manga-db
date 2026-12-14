@@ -9,7 +9,8 @@ zone of TZ (default: the machine's), and never returns (the worker container).
 Environment: DISCOVER_DSN (the discovery_worker role; required),
 DISCOVER_REPORT_DIR (default data/review under the repo). NDL trouble never
 changes the exit status; a database failure does (1). The DSN is never
-printed.
+printed. A run holds the NDL lock while it talks to NDL (#216): it waits up
+to WAIT seconds for a loader's unit in flight, else skips with a report line.
 """
 
 import argparse
@@ -33,12 +34,14 @@ import psycopg  # noqa: E402
 import requests  # noqa: E402
 
 import db  # noqa: E402
+import locks  # noqa: E402
 import ndl  # noqa: E402
 import report as report_mod  # noqa: E402
 import runner  # noqa: E402
 import schedule  # noqa: E402
 
 BUDGET = 90  # requests a run may make (design D6)
+WAIT = 3600.0  # seconds a run waits for the NDL lock (#216, design D6)
 
 
 def endpoint(dsn: str) -> str:
@@ -90,6 +93,28 @@ def login_failed(err: psycopg.Error) -> bool:
     )
 
 
+def take_ndl_lock(lock_conn: psycopg.Connection, rep: report_mod.Report) -> bool:
+    """Take the NDL lock for this run, queueing ahead of the loaders for at
+    most WAIT seconds. False, with a report line, if it stayed held (spec
+    ingestion/discovery; design D6)."""
+    if locks.try_lock(lock_conn, locks.NDL):
+        return True
+    minutes = round(WAIT / 60)
+    print(f"discover: waiting for the NDL lock (up to {minutes} min)", flush=True)
+    if locks.lock(lock_conn, locks.NDL, timeout=WAIT):
+        return True
+    rep.add(
+        report_mod.Kind.NDL_LOCK_HELD,
+        runner.SOURCE,
+        "",
+        detail=(
+            f"the NDL lock was held for {minutes} min by another NDL client; "
+            "nothing was requested"
+        ),
+    )
+    return False
+
+
 def run_discover(args: argparse.Namespace) -> int:
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
@@ -98,9 +123,15 @@ def run_discover(args: argparse.Namespace) -> int:
     rep = report_mod.Report()
     client = ndl.Client(requests.Session(), budget=args.budget)
     status = 0
+    conn = None
     try:
         conn = db.connect(dsn)
+        # The NDL lock's own connection; closed, and the lock freed, at the
+        # end of each run (under schedule the process never exits).
+        lock_conn = locks.connect(dsn)
     except psycopg.Error as err:
+        if conn is not None:
+            conn.close()
         where = endpoint(dsn)  # never the DSN: it may hold the password
         if login_failed(err):
             print(f"cannot log in to the database at {where}", file=sys.stderr)
@@ -116,8 +147,10 @@ def run_discover(args: argparse.Namespace) -> int:
         status = 1
     try:
         if conn is not None:
-            with conn:
-                runner.run(conn, client, rep)
+            with conn, lock_conn:
+                if take_ndl_lock(lock_conn, rep):
+                    client.space_from_now()
+                    runner.run(conn, client, rep)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1
