@@ -1,4 +1,4 @@
-# Design: authority-lookup-resume
+# Design: take-ndl-turns-and-resume-lookups
 
 **Gate 1 approved 2026-12-14** by the owner (#237), with all eight
 recommendations: a new change, implemented after #62 archives; one ISBN request
@@ -666,6 +666,10 @@ sessions. Deploy: one `deploy:migrate` and a worker rebuild.
   progress line and `ndl_pause` show it.
 
 ## Questions for Gate 2
+
+**Gate 2 approved 2026-12-14:** the owner answered yes to all eight
+recommendations below (#237). The change is renamed; question 4's timeout change
+lands here, after #83 (merged in PR #242).
 
 1. **Rename the change?** It now covers every NDL client. Recommended: rename to
    `take-ndl-turns-and-resume-lookups` (kebab-case verb, per

@@ -1,4 +1,4 @@
-# Proposal: authority-lookup-resume
+# Proposal: take-ndl-turns-and-resume-lookups
 
 Change issue: #237. Related: #62 (`authority-lookup-attempts`, deployed,
 awaiting its last check and archive), #216 (`ndl-lock`, archived 2026-12-14),
@@ -9,9 +9,9 @@ double-counts), #199 (stop early once books agree), #82 (observability), #75
 **Gate 1 approved 2026-12-14** with all eight recommendations (#237). The owner
 then widened the scope the same day (§ Scope widened, below); this version of
 the proposal carries both. **Name:** the change now covers every NDL client, not
-only `load:authority`. A rename to `take-ndl-turns-and-resume-lookups` is
-proposed for Gate 2 (design.md, question 1); the folder is not renamed until the
-owner agrees, and the change issue stays #237 either way.
+only `load:authority`. It was renamed from `authority-lookup-resume` to
+`take-ndl-turns-and-resume-lookups` at Gate 2 (design.md, question 1); the
+change issue stays #237.
 
 ## Why
 
