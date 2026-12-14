@@ -209,13 +209,18 @@ def run(args: argparse.Namespace) -> int:
     with conn:
         try:
             repairs, written = db.retry_serializable(work, on_retry=conn.rollback)
-        except psycopg.errors.UniqueViolation:
-            conn.rollback()
-            print("access-points: unique violation; nothing written", file=sys.stderr)
-            return 1
         except psycopg.Error as err:
             conn.rollback()
-            print(f"access-points: failed ({type(err).__name__})", file=sys.stderr)
+            # The server's message and detail name the colliding value (an
+            # access point, never the DSN).
+            what = " ".join(
+                filter(None, (err.diag.message_primary, err.diag.message_detail))
+            )
+            print(
+                f"access-points: failed ({type(err).__name__}), nothing written: "
+                f"{what}",
+                file=sys.stderr,
+            )
             return 1
     for line in _lines(repairs):
         print("\t".join(line))

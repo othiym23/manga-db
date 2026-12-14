@@ -141,6 +141,28 @@ def test_rewrite_gets_qualifier_on_collision(migrated_db):
 
 
 @pytest.mark.docker
+def test_unique_violation_exits_1_and_writes_nothing(
+    migrated_db, tmp_path, monkeypatch, capsys
+):
+    records = build(migrated_db)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    monkeypatch.setenv("AIRTABLE_PAT", "pat")
+    monkeypatch.setenv("BASE_ID", "app")
+    monkeypatch.setattr(rap.source, "fetch", lambda api, base, tables: records)
+    (anthology,) = tw.rows(migrated_db, "SELECT id FROM \"著作\" WHERE title = 'アン'")
+    # a rewrite onto a group C point: the placeholder pass has run by then
+    bad = rap.Repair(anthology[0], "A", "旧. アン", "旧. 普通", ())
+    monkeypatch.setattr(rap, "plan_repairs", lambda conn, recs: [bad])
+    before = tw.rows(migrated_db, WORKS) + tw.rows(migrated_db, EXPRESSIONS)
+
+    assert rap.run(argparse.Namespace(apply=True)) == 1
+
+    assert "旧. 普通" in capsys.readouterr().err
+    assert tw.rows(migrated_db, WORKS) + tw.rows(migrated_db, EXPRESSIONS) == before
+
+
+@pytest.mark.docker
 def test_apply_twice_writes_nothing(migrated_db):
     records = build(migrated_db)
     apply(migrated_db, repairs(migrated_db, records))
