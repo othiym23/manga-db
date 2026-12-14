@@ -204,6 +204,26 @@ CREATE TYPE public.read_status AS ENUM (
 
 
 --
+-- Name: shop_add_kept_reason; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.shop_add_kept_reason AS ENUM (
+    'not_found',
+    'ambiguous',
+    'unknown_publisher',
+    'title_only',
+    'already_tracked'
+);
+
+
+--
+-- Name: TYPE shop_add_kept_reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.shop_add_kept_reason IS 'Why a queued add stayed in the owner''s hands instead of becoming a copy (spec catalog/volume-drafts)';
+
+
+--
 -- Name: story_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1314,7 +1334,10 @@ CREATE TABLE public."購入" (
     total_jpy numeric(10,0),
     total_usd numeric(10,2),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    tax_jpy numeric(10,0),
+    CONSTRAINT "購入_tax_jpy_check" CHECK ((tax_jpy >= (0)::numeric)),
+    CONSTRAINT "購入_total_jpy_check" CHECK ((total_jpy >= (0)::numeric))
 );
 
 
@@ -1344,6 +1367,27 @@ COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque t
 --
 
 COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
+
+
+--
+-- Name: COLUMN "購入".tax_jpy; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".tax_jpy IS 'The consumption tax paid, in yen, as printed on the receipt; NULL when unknown (spec catalog/purchases)';
+
+
+--
+-- Name: CONSTRAINT "購入_tax_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_tax_jpy_check" ON public."購入" IS 'The tax is never negative (spec catalog/purchases: Negative tax rejected)';
+
+
+--
+-- Name: CONSTRAINT "購入_total_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_total_jpy_check" ON public."購入" IS 'The total is never negative (spec catalog/purchases)';
 
 
 --
@@ -1583,6 +1627,148 @@ COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits
 
 
 --
+-- Name: record_purchase(uuid, integer, timestamp with time zone, jsonb, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric DEFAULT NULL::numeric, tax_jpy numeric DEFAULT NULL::numeric) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_purchase_id integer;
+    v_line jsonb;
+    v_copy_id integer;
+    v_status item_status;
+    v_code text;
+    v_manifestation_id integer;
+    v_price numeric;
+    v_add_id integer;
+BEGIN
+    -- 1. A replay returns the 購入 the first call made.
+    SELECT o.購入_id INTO v_purchase_id
+    FROM purchase_op AS o
+    WHERE o.op_id = record_purchase.op_id;
+    IF FOUND THEN
+        RETURN v_purchase_id;
+    END IF;
+
+    IF jsonb_typeof(record_purchase.lines) IS DISTINCT FROM 'array'
+        OR jsonb_array_length(record_purchase.lines) = 0
+    THEN
+        RAISE EXCEPTION 'a purchase needs at least one line' USING ERRCODE = '22023';
+    END IF;
+
+    -- 2. The 購入 and its operation id. An unknown 小売店 is 23503, a negative
+    -- amount 23514, and the same store and time under another op_id 23505 on
+    -- 購入_natural_key.
+    INSERT INTO 購入 (小売店_id, purchased_at, status, total_jpy, tax_jpy)
+    VALUES (
+        record_purchase.小売店_id,
+        record_purchase.purchased_at,
+        'in luggage',
+        record_purchase.total_jpy,
+        record_purchase.tax_jpy
+    )
+    RETURNING id INTO v_purchase_id;
+
+    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+
+    -- 3. Each line in array order. A copy is marked purchased as its line is
+    -- recorded, so a later line cannot take it again.
+    FOR v_line IN SELECT e.value FROM jsonb_array_elements(record_purchase.lines) AS e LOOP
+        IF jsonb_typeof(v_line) IS DISTINCT FROM 'object'
+            OR (v_line ? '個別資料_id') = (v_line ? 'isbn')
+        THEN
+            RAISE EXCEPTION 'a line names a 個別資料_id or an isbn: %', v_line
+                USING ERRCODE = '22023';
+        END IF;
+        v_price := (v_line ->> 'price_jpy')::numeric;
+        v_copy_id := NULL;
+
+        IF v_line ? '個別資料_id' THEN
+            v_copy_id := (v_line ->> '個別資料_id')::integer;
+            SELECT c.status INTO v_status
+            FROM 個別資料 AS c
+            WHERE c.id = v_copy_id
+            FOR UPDATE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'copy % not found', v_copy_id
+                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            END IF;
+            IF v_status NOT IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print') THEN
+                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
+                    USING
+                        ERRCODE = '55000',
+                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
+            END IF;
+        ELSE
+            v_code := isbn_normalize(v_line ->> 'isbn');
+            IF v_code LIKE '192%' THEN
+                RAISE EXCEPTION 'price barcode, not an ISBN: %', v_code
+                    USING
+                        ERRCODE = '22023',
+                        DETAIL = 'price_barcode',
+                        HINT = '上段のバーコードをスキャンしてください';
+            END IF;
+            IF NOT isbn13_is_valid(v_code) OR v_code !~ '^97[89]' THEN
+                RAISE EXCEPTION 'not a valid ISBN: %', v_line ->> 'isbn' USING ERRCODE = '22023';
+            END IF;
+
+            SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_code;
+            IF NOT FOUND THEN
+                -- No 体現形 has it: queue an add, bought in this 購入.
+                INSERT INTO shop_add (op_id, isbn)
+                VALUES (gen_random_uuid(), v_code)
+                RETURNING id INTO v_add_id;
+                INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy)
+                VALUES (v_add_id, v_purchase_id, v_price);
+                CONTINUE;
+            END IF;
+
+            -- The lowest-numbered copy that can still be bought, else a new one.
+            SELECT c.id INTO v_copy_id
+            FROM 個別資料 AS c
+            WHERE
+                c.体現形_id = v_manifestation_id
+                AND c.status IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+            ORDER BY c.copy_number
+            LIMIT 1
+            FOR UPDATE;
+            IF NOT FOUND THEN
+                INSERT INTO 個別資料 (体現形_id, status, purchase_date)
+                VALUES (v_manifestation_id, 'purchased', record_purchase.purchased_at)
+                RETURNING id INTO v_copy_id;
+            END IF;
+        END IF;
+
+        -- 4. The line, and the copy bought at the purchase's time.
+        INSERT INTO purchase_item (購入_id, 個別資料_id, price_jpy)
+        VALUES (v_purchase_id, v_copy_id, v_price);
+        UPDATE 個別資料
+        SET status = 'purchased', purchase_date = record_purchase.purchased_at
+        WHERE id = v_copy_id;
+    END LOOP;
+
+    RETURN v_purchase_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+購入). lines is a JSON array of {"個別資料_id": n, "price_jpy": n|null} or {"isbn": s, "price_jpy":
+n|null}; the 購入 is `in luggage`. A copy line takes a copy that is pending, research, queued, want,
+in cart or out of print, else 55000 with DETAIL 個別資料_id=N status=S. An ISBN line takes the
+体現形''s lowest-numbered such copy, else makes a purchased copy, else (no 体現形) queues a shop_add
+linked to the 購入. Errors: 22023 (bad ISBN, price barcode 192…, empty lines, a malformed line),
+23503 (unknown 小売店 or copy), 23514 (negative amount), 23505 (same store and time under another
+op_id: 購入_natural_key). Runs as the caller (spec catalog/purchases; ADR-006, ADR-007)';
+
+
+--
 -- Name: require_second_factor(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1732,6 +1918,68 @@ $$;
 COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
 name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
 display form; ADR-009 §3)';
+
+
+--
+-- Name: shop_add_isbn_normalize(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.shop_add_isbn_normalize() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    code text;
+BEGIN
+    IF NEW.isbn IS NOT NULL THEN
+        code := isbn_normalize(NEW.isbn);
+        IF code LIKE '192%' THEN
+            RAISE EXCEPTION 'price barcode, not an ISBN: %', code
+                USING
+                    ERRCODE = '22023',
+                    DETAIL = 'price_barcode',
+                    HINT = '上段のバーコードをスキャンしてください';
+        END IF;
+        NEW.isbn := code;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION shop_add_isbn_normalize(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.shop_add_isbn_normalize() IS 'Writes shop_add.isbn as its 13 digits (isbn_normalize) and refuses a price barcode (192…)
+with 22023, DETAIL price_barcode, as isbn_lookup does (ADR-006; spec catalog/volume-drafts)';
+
+
+--
+-- Name: shop_add_outcome_exclusive(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.shop_add_outcome_exclusive() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM shop_add_added AS a WHERE a.shop_add_id = NEW.shop_add_id)
+        AND EXISTS (SELECT 1 FROM shop_add_kept AS k WHERE k.shop_add_id = NEW.shop_add_id)
+    THEN
+        RAISE EXCEPTION 'shop_add %: added and kept are exclusive', NEW.shop_add_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION shop_add_outcome_exclusive(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.shop_add_outcome_exclusive() IS 'Deferred check that an add is not in both shop_add_added and shop_add_kept; fails with 23514
+(spec catalog/volume-drafts)';
 
 
 --
@@ -3514,6 +3762,27 @@ COMMENT ON VIEW public.purchase_list_terms IS 'purchase_list × the effective te
 
 
 --
+-- Name: purchase_op; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_op (
+    op_id uuid NOT NULL,
+    "購入_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_op; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_op IS 'The client operation id of the call that made a 購入, so a replayed record_purchase returns
+that 購入 and writes nothing (spec catalog/purchases: Repeating a purchase is harmless)
+FD: op_id -> 購入_id';
+
+
+--
 -- Name: 売場_シリーズ; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3767,6 +4036,181 @@ CREATE TABLE public.shipping_methods (
 --
 
 COMMENT ON TABLE public.shipping_methods IS 'How a 購入 reached the owner';
+
+
+--
+-- Name: shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add (
+    id integer NOT NULL,
+    op_id uuid NOT NULL,
+    isbn text,
+    title text,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shop_add_isbn_check CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
+    CONSTRAINT shop_add_target_check CHECK ((num_nonnulls(isbn, title) >= 1)),
+    CONSTRAINT shop_add_title_check CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: TABLE shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add IS 'A volume the owner asked to add while shopping, by ISBN, title or both. It waits here until
+the discovery worker or the owner settles it: shop_add_added, shop_add_kept, or neither
+(queued). op_id is the client''s operation id, so a replayed insert (PostgREST
+resolution=ignore-duplicates) writes once (spec catalog/volume-drafts)
+FD: op_id -> isbn, title, note';
+
+
+--
+-- Name: COLUMN shop_add.op_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add.op_id IS 'Client operation id; the natural key (ADR-006 §2)';
+
+
+--
+-- Name: COLUMN shop_add.isbn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add.isbn IS 'The 13-digit ISBN, normalized on write by shop_add_isbn_normalize; NULL for a title-only add';
+
+
+--
+-- Name: CONSTRAINT shop_add_isbn_check ON shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT shop_add_isbn_check ON public.shop_add IS 'A valid ISBN-13 with a 978 or 979 prefix: a price barcode (192…) is refused by the trigger first';
+
+
+--
+-- Name: CONSTRAINT shop_add_target_check ON shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT shop_add_target_check ON public.shop_add IS 'An add names an ISBN or a title';
+
+
+--
+-- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_added (
+    shop_add_id integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
+FD: shop_add_id -> 個別資料_id';
+
+
+--
+-- Name: shop_add_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.shop_add_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: shop_add_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.shop_add_id_seq OWNED BY public.shop_add.id;
+
+
+--
+-- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_kept (
+    shop_add_id integer NOT NULL,
+    reason public.shop_add_kept_reason NOT NULL,
+    detail text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
+FD: shop_add_id -> reason, detail';
+
+
+--
+-- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_purchase (
+    shop_add_id integer NOT NULL,
+    "購入_id" integer NOT NULL,
+    price_jpy numeric(10,0),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shop_add_purchase_price_jpy_check CHECK ((price_jpy >= (0)::numeric))
+);
+
+
+--
+-- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_purchase IS 'The purchase an add was bought in, at its receipt price: an ISBN line of record_purchase that no
+体現形 has queues an add and links it here (spec catalog/purchases: Unknown ISBN)
+FD: shop_add_id -> 購入_id, price_jpy';
+
+
+--
+-- Name: shop_add_state; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
+ SELECT a.id AS shop_add_id,
+    a.op_id,
+    a.isbn,
+    a.title,
+    a.note,
+    a.created_at,
+        CASE
+            WHEN (d.shop_add_id IS NOT NULL) THEN 'added'::text
+            WHEN (k.shop_add_id IS NOT NULL) THEN 'kept'::text
+            ELSE 'queued'::text
+        END AS state,
+    k.reason,
+    k.detail,
+    d."個別資料_id",
+    p."購入_id"
+   FROM (((public.shop_add a
+     LEFT JOIN public.shop_add_added d ON ((a.id = d.shop_add_id)))
+     LEFT JOIN public.shop_add_kept k ON ((a.id = k.shop_add_id)))
+     LEFT JOIN public.shop_add_purchase p ON ((a.id = p.shop_add_id)));
+
+
+--
+-- Name: VIEW shop_add_state; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_add_state IS 'Each add with its state: added (a copy), kept (with a reason), or queued (neither); and the
+purchase it was bought in, if any. Runs with the caller''s rights (spec catalog/volume-drafts)';
 
 
 --
@@ -5421,6 +5865,13 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: shop_add id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add ALTER COLUMN id SET DEFAULT nextval('public.shop_add_id_seq'::regclass);
+
+
+--
 -- Name: stories id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5710,6 +6161,22 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
+-- Name: purchase_op purchase_op_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT purchase_op_pkey PRIMARY KEY (op_id);
+
+
+--
+-- Name: purchase_op purchase_op_購入_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT "purchase_op_購入_id_key" UNIQUE ("購入_id");
+
+
+--
 -- Name: seen_identifier seen_identifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5739,6 +6206,54 @@ ALTER TABLE ONLY public.series_titles
 
 ALTER TABLE ONLY public.shipping_methods
     ADD CONSTRAINT shipping_methods_pkey PRIMARY KEY (method_name);
+
+
+--
+-- Name: shop_add_added shop_add_added_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT shop_add_added_pkey PRIMARY KEY (shop_add_id);
+
+
+--
+-- Name: shop_add_added shop_add_added_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT "shop_add_added_個別資料_id_key" UNIQUE ("個別資料_id");
+
+
+--
+-- Name: shop_add_kept shop_add_kept_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_kept
+    ADD CONSTRAINT shop_add_kept_pkey PRIMARY KEY (shop_add_id);
+
+
+--
+-- Name: shop_add shop_add_op_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add
+    ADD CONSTRAINT shop_add_op_id_key UNIQUE (op_id);
+
+
+--
+-- Name: shop_add shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add
+    ADD CONSTRAINT shop_add_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_pkey PRIMARY KEY (shop_add_id);
 
 
 --
@@ -6577,6 +7092,13 @@ CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btr
 
 
 --
+-- Name: shop_add_purchase_購入_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "shop_add_purchase_購入_id_idx" ON public.shop_add_purchase USING btree ("購入_id");
+
+
+--
 -- Name: stories_著作_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7062,6 +7584,13 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 
 
 --
+-- Name: purchase_op set_purchase_op_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_op_modified_at BEFORE UPDATE ON public.purchase_op FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: seen_identifier set_seen_identifier_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7087,6 +7616,34 @@ CREATE TRIGGER set_series_titles_modified_at BEFORE UPDATE ON public.series_titl
 --
 
 CREATE TRIGGER set_shipping_methods_modified_at BEFORE UPDATE ON public.shipping_methods FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_added set_shop_add_added_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_added_modified_at BEFORE UPDATE ON public.shop_add_added FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_kept set_shop_add_kept_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_kept_modified_at BEFORE UPDATE ON public.shop_add_kept FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add set_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_modified_at BEFORE UPDATE ON public.shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_purchase set_shop_add_purchase_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_purchase_modified_at BEFORE UPDATE ON public.shop_add_purchase FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -7440,6 +7997,27 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 
 
 --
+-- Name: shop_add shop_add_isbn_normalize; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER shop_add_isbn_normalize BEFORE INSERT OR UPDATE ON public.shop_add FOR EACH ROW EXECUTE FUNCTION public.shop_add_isbn_normalize();
+
+
+--
+-- Name: shop_add_added shop_add_outcome_exclusive; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_added DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
+
+
+--
+-- Name: shop_add_kept shop_add_outcome_exclusive; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_kept DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
+
+
+--
 -- Name: 個人_サークル stand_in_member_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7659,6 +8237,14 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
+-- Name: purchase_op purchase_op_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: series_scanlations series_scanlations_title_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7672,6 +8258,46 @@ ALTER TABLE ONLY public.series_scanlations
 
 ALTER TABLE ONLY public.series_titles
     ADD CONSTRAINT "series_titles_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_added shop_add_added_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT shop_add_added_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_added shop_add_added_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT "shop_add_added_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_kept shop_add_kept_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_kept
+    ADD CONSTRAINT shop_add_kept_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT "shop_add_purchase_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
 
 
 --
