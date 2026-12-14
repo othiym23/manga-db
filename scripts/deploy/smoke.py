@@ -1,8 +1,9 @@
 """Smoke test for the deployed stack (spec platform/deployment, "Live smoke
 test"; spec platform/api-access).
 
-Signed in at aal2 it checks the owner's reads, isbn_lookup and isolation; it
-also checks that anon, sign-up, password-only (aal1) sessions, Studio on the
+Signed in at aal2 it checks the owner's reads, isbn_lookup,
+circle_or_title_lookup and isolation; it also checks that anon, sign-up,
+password-only (aal1) sessions, the doujinshi lookup at aal1, Studio on the
 tailnet and SMS factors are all refused. natural_sort is checked over the
 database tunnel. Prints PASS/FAIL per check; exits 1 if any fails.
 
@@ -117,6 +118,31 @@ def aal2_runs_isbn_lookup(ctx: Context) -> None:
         raise CheckFailed(f"isbn_lookup returned {r.text[:200]}")
 
 
+def aal2_runs_circle_or_title_lookup(ctx: Context) -> None:
+    # The doujinshi lookup (change doujinshi): a query no title matches.
+    r = ctx.request(
+        "POST",
+        "/rest/v1/rpc/circle_or_title_lookup",
+        "aal2",
+        json={"query": "zzz-smoke"},
+    )
+    _ok(r, "circle_or_title_lookup")
+    if not isinstance(r.json(), list):
+        raise CheckFailed(f"circle_or_title_lookup returned {r.text[:200]}")
+
+
+def aal1_cannot_run_circle_or_title_lookup(ctx: Context) -> None:
+    _refused(
+        ctx.request(
+            "POST",
+            "/rest/v1/rpc/circle_or_title_lookup",
+            "aal1",
+            json={"query": "zzz-smoke"},
+        ),
+        "aal1 circle_or_title_lookup",
+    )
+
+
 def requests_serializable(ctx: Context) -> None:
     r = ctx.request("POST", "/rest/v1/rpc/transaction_isolation", "aal2", json={})
     _ok(r, "transaction_isolation")
@@ -199,6 +225,8 @@ CHECKS: list[Check] = [
     ("aal1 cannot read 体現形", aal1_cannot_read),
     ("aal2 reads purchase_list", aal2_reads_purchase_list),
     ("aal2 runs isbn_lookup", aal2_runs_isbn_lookup),
+    ("aal2 runs circle_or_title_lookup", aal2_runs_circle_or_title_lookup),
+    ("aal1 cannot run circle_or_title_lookup", aal1_cannot_run_circle_or_title_lookup),
     ("requests run serializable", requests_serializable),
     ("natural_sort orders 25.2 before 25.10", natural_sort),
     ("studio not served on tailnet", studio_not_on_tailnet),

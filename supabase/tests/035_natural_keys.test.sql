@@ -16,7 +16,8 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (9600, 9500, '�
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES
 (9700, 9600, '冊子', 9100, '通常版'),
 (9701, 9600, 'オンライン資料', 9100, '通常版');
-INSERT INTO 同人誌 (id, title) VALUES (9800, '鍵本');
+INSERT INTO 同人誌 (id, title, 典拠形アクセス・ポイント, 成人指定)
+VALUES (9800, '鍵本', '試験. 鍵本', '指定なし');
 
 -- 典拠形アクセス・ポイント
 

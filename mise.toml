@@ -108,6 +108,10 @@ run = "uv run --locked python scripts/discover run"
 description = "Recover ISBNs from NDL for loaded volumes (LOAD_DSN)"
 run = "uv run --locked python scripts/load isbn"
 
+[tasks."load:remove-moved"]
+description = "One-off (#66): delete the 4 紙単行本 records moved to 同人誌; dry run unless -- --apply (LOAD_DSN)"
+run = "uv run --locked python scripts/load remove-moved"
+
 [tasks."load:authority"]
 description = "Link NDL 典拠ID for loaded people (LOAD_DSN)"
 run = "uv run --locked python scripts/load authority"

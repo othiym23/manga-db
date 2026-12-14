@@ -103,6 +103,7 @@ def sample():
         "作品": [hoseki, mezon, shinsou, novel],
         "紙単行本": vols,
         "書籍": books,
+        "同人誌": [],
     }
     assert sum(len(v) for v in all_records.values()) == 20
     return all_records
@@ -307,13 +308,19 @@ def test_membership_of_circle_deleted_in_postgres_is_unresolved(
     all_records["サークル"] = [circle]
     use(monkeypatch, all_records)
     assert cli.main(["load", "--no-images"]) == 0
-    delete_rows(migrated_db, 'DELETE FROM "個人_サークル"', 'DELETE FROM "サークル"')
+    delete_rows(
+        migrated_db,
+        'DELETE FROM "個人_サークル"',
+        'DELETE FROM "サークル" WHERE id NOT IN (SELECT "サークル_id" FROM stand_in_circle)',
+    )
     capsys.readouterr()
     circle["fields"]["著者"] = [YAMADA["id"], SUZUKI["id"]]
     assert cli.main(["load", "--no-images"]) == 1
     later_steps_ran(capsys)
     assert unresolved(tmp_path, "個人_サークル") == [circle["id"], circle["id"]]
-    assert rows(migrated_db, 'SELECT count(*) FROM "サークル"') == [(0,)]
+    assert rows(migrated_db, 'SELECT count(*) FROM "サークル"') == [
+        (2,)
+    ]  # the stand-ins
     assert rows(migrated_db, 'SELECT count(*) FROM "個人_サークル"') == [(0,)]
 
 

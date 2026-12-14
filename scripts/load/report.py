@@ -51,10 +51,15 @@ class Kind(StrEnum):
     ISBN_SET = "isbn-set"  # an ISBN written by the NDL lookup
     NDL_LOCK_HELD = "ndl-lock-held"  # a discovery run skipped: NDL lock held
     RELATION_KEPT = "relation-kept"  # a relation lost to another for one pair
+    EVENT_UNPARSED = "event-unparsed"  # a 同人誌 Event the parser cannot read
+    RATING_DEFAULTED = "rating-defaulted"  # empty Content rating, marked unchecked
+    RATING_DIFFERS = "rating-differs"  # Airtable rating differs from the stored one
+    STAND_IN_CIRCLE = "stand-in-circle"  # a 同人誌 with no サークル link
+    ACCESS_POINT_QUALIFIED = "access-point-qualified"  # given (2), (3), ...
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
-FAILING = {Kind.SKIPPED, Kind.MERGED, Kind.UNRESOLVED}
+FAILING = {Kind.SKIPPED, Kind.MERGED, Kind.UNRESOLVED, Kind.EVENT_UNPARSED}
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,8 @@ AIRTABLE_TABLES = {
     "作品": "tblXcd6NK8KeiblbU",
     "紙単行本": "tblQ9IrSgJvGaxBdW",
     "書籍": "tblRFkA38JTMTPbrs",
+    # After 作品 and サークル: its step reads both through the ledger.
+    "同人誌": "tbl4DSHrNW2op1SfF",
 }
 
 # Each source table's primary field (airtable_schema.json): the record's title
@@ -28,6 +30,7 @@ PRIMARY_FIELD = {
     "作品": "原題",
     "紙単行本": "単行本のタイトル",
     "書籍": "単行本のタイトル",
+    "同人誌": "同人誌名",
 }
 
 # Airtable Country select values -> territory enum values.
@@ -97,3 +100,33 @@ READ_STATUS = {
     "EN licensed": "read licensed",
     "日本語": "read in Japanese",
 }
+
+# 同人誌 Event text -> 即売会 優先名称 (change doujinshi, design D12). Each
+# pattern is matched with re.fullmatch, ignoring case, against the text after
+# NFKC normalization and trimming; its one group is the 回次 (1-999). The
+# 即売会 named must exist in the database.
+EVENT_ALIASES: dict[str, str] = {
+    r"(?:C|Comiket|コミケット|コミケ|コミックマーケット)\s*([0-9]{1,3})": "コミックマーケット",
+    r"(?:COMITIA|コミティア|ティア)\s*([0-9]{1,3})": "コミティア",
+    # fullmatch, so the コミティア alias above can't read 関西コミティア63 and
+    # the order of these entries doesn't matter.
+    r"関西コミティア\s*([0-9]{1,3})": "関西コミティア",
+    r"こみっくトレジャー\s*([0-9]{1,3})": "こみっくトレジャー",
+    # Official name 秋葉原超同人祭＋ (full-width ＋); NFKC turns it into "+".
+    r"秋葉原「?超」?同人祭\+\s*([0-9]{1,3})": "秋葉原超同人祭＋",
+}
+
+# 同人誌 Content rating -> 成人指定 (design D13). An empty rating loads as
+# DEFAULT_RATING, marked unchecked, so the cover stays hidden until checked.
+RATINGS = {
+    "All ages": "指定なし",
+    "R-15": "指定なし（R-15）",
+    "R-18": "成人向け（性）",
+}
+DEFAULT_RATING = "成人向け（性）"
+
+# The 著作 titles of the 紙単行本 the owner moved to 同人誌; `load
+# remove-moved` deletes their old rows (design D17).
+MOVED_TO_DOUJINSHI = frozenset(
+    {"彼女のくちづけ 感染するリビドー", "あのこがわたしを女にする"}
+)

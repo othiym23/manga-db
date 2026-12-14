@@ -45,7 +45,7 @@ research starts, not before.
 | `formats-and-editions.md` | 判型 (B6, A5, 新書判, …), 単行本 / 文庫 / 新装版 / 愛蔵版 / 完全版, 特装版・限定版, レーベル vs. 叢書 vs. 出版社, 雑誌 vs. ムック | not started |
 | `distribution.md`         | 取次 (日販, トーハン), 委託販売, 再販売価格維持制度, 返品, 配本, 発売日 vs. 搬入日, 書店 operations                               | not started |
 | `manga-production.md`     | 連載 → 単行本 pipeline, 掲載誌, 編集部, レーベル structure at major manga publishers, 電子書籍 distribution                       | not started |
-| `doujinshi.md`            | 同人誌即売会 (コミックマーケット, COMITIA), サークル, 委託販売 at 同人ショップ, 成年向け labeling                                 | not started |
+| `doujinshi.md`            | 同人誌即売会 (コミックマーケット, COMITIA), サークル, 委託販売 at 同人ショップ, 成年向け labeling                                 | draft       |
 | `source-access.md`        | Which publisher and retail sites refuse access from outside Japan or from automated clients, with dated observations              | draft       |
 | `classification.md`       | How libraries (NCR2018, NDL) and the trade (Cコード, 成年コミック, stores) classify manga by audience, genre and form             | draft       |
 | `industry-it.md`          | Industry IT initiatives: JPO/JPRO, 出版VAN, 書店 inventory sharing, RFID trials, publisher-distributor data exchange              | not started |

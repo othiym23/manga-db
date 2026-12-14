@@ -93,6 +93,7 @@ mise run check:md-lint -- <file>.md  # one check on given files (also check:md-f
 mise run db:test                     # migrations + pgTAP + snapshot check (Docker)
 mise run load -- --only 出版社        # one source table; also --no-images, --allow-skips
 mise run load:authority              # NDL 典拠ID lookup by ISBN (LOAD_DSN only; --limit N [--all])
+mise run load:remove-moved           # dry run; -- --apply to delete (one-off, #66)
 uv run python scripts/<script>.py    # run another migration script
 mise exec -- openspec list           # active changes
 ```
