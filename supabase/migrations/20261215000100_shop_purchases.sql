@@ -268,6 +268,10 @@ BEGIN
         RETURN v_purchase_id;
     END IF;
 
+    IF record_purchase.purchased_at IS NULL THEN
+        RAISE EXCEPTION 'a purchase needs the time it was made' USING ERRCODE = '22023';
+    END IF;
+
     IF jsonb_typeof(record_purchase.lines) IS DISTINCT FROM 'array'
         OR jsonb_array_length(record_purchase.lines) = 0
     THEN
@@ -299,10 +303,17 @@ BEGIN
                 USING ERRCODE = '22023';
         END IF;
         v_price := (v_line ->> 'price_jpy')::numeric;
+        IF v_price < 0 OR v_price <> trunc(v_price) THEN
+            RAISE EXCEPTION 'a line price is a whole number of yen, not negative: %', v_line
+                USING ERRCODE = '22023';
+        END IF;
         v_copy_id := NULL;
 
         IF v_line ? '個別資料_id' THEN
             v_copy_id := (v_line ->> '個別資料_id')::integer;
+            IF v_copy_id IS NULL THEN
+                RAISE EXCEPTION 'a line needs its 個別資料_id: %', v_line USING ERRCODE = '22023';
+            END IF;
             SELECT c.status INTO v_status
             FROM 個別資料 AS c
             WHERE c.id = v_copy_id
@@ -319,6 +330,9 @@ BEGIN
             END IF;
         ELSE
             v_code := isbn_normalize(v_line ->> 'isbn');
+            IF v_code IS NULL THEN
+                RAISE EXCEPTION 'a line needs its isbn: %', v_line USING ERRCODE = '22023';
+            END IF;
             IF v_code LIKE '192%' THEN
                 RAISE EXCEPTION 'price barcode, not an ISBN: %', v_code
                     USING
@@ -377,7 +391,9 @@ in cart or out of print, else 55000 with DETAIL 個別資料_id=N status=S. An I
 体現形''s lowest-numbered such copy, else makes a purchased copy, else (no 体現形) queues a shop_add
 linked to the 購入. Errors: 22023 (bad ISBN, price barcode 192…, empty lines, a malformed line),
 23503 (unknown 小売店 or copy), 23514 (negative amount), 23505 (same store and time under another
-op_id: 購入_natural_key). Runs as the caller (spec catalog/purchases; ADR-006, ADR-007)';
+op_id: 購入_natural_key). Also 22023 for a NULL purchased_at and a negative or fractional line price.
+A concurrent replay of one op_id surfaces as 23505 or 40001, which the client retries; the retry
+returns the first call''s id. Runs as the caller (spec catalog/purchases; ADR-006, ADR-007)';
 
 REVOKE EXECUTE ON FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric)
 FROM PUBLIC, anon, service_role, discovery_worker;

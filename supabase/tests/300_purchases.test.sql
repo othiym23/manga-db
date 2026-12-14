@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(40);
+SELECT plan(45);
 
 -- record_purchase, tax_jpy and the add queue (migration 20261215000100; change
 -- shopping-pwa; specs catalog/purchases and catalog/volume-drafts).
@@ -253,6 +253,27 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$ SELECT record_purchase('30000000-0000-4000-8000-000000000072', 39999, '2026-12-20 16:02+09', '[{"個別資料_id": 30067}]') $$,
     '23503', NULL, 'unknown 小売店 refused'
+);
+
+SELECT throws_ok(
+    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000073', 30090, '2026-12-20 16:03+09', '[{"isbn": null}]') $$,
+    '22023', NULL, 'a null ISBN line refused'
+);
+SELECT throws_ok(
+    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000074', 30090, '2026-12-20 16:04+09', '[{"個別資料_id": null}]') $$,
+    '22023', NULL, 'a null 個別資料_id line refused'
+);
+SELECT throws_ok(
+    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000075', 30090, '2026-12-20 16:05+09', '[{"個別資料_id": 30067, "price_jpy": -1}]') $$,
+    '22023', NULL, 'a negative line price refused'
+);
+SELECT throws_ok(
+    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000076', 30090, '2026-12-20 16:06+09', '[{"個別資料_id": 30067, "price_jpy": 660.5}]') $$,
+    '22023', NULL, 'a fractional line price refused'
+);
+SELECT throws_ok(
+    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000077', 30090, NULL, '[{"個別資料_id": 30067}]') $$,
+    '22023', NULL, 'a purchase without a time refused'
 );
 
 -- Review Focus 1: the same store and time under another op id is the natural
