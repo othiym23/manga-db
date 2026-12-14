@@ -450,8 +450,10 @@ def _source(tag: str, cover_url: str, logo_url: str | None = None) -> dict:
         "レーベル": [label],
         "著者": [author],
         "作品": [work],
+        "サークル": [],
         "紙単行本": [volume],
         "書籍": [],
+        "同人誌": [],
     }
 
 
