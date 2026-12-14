@@ -496,6 +496,11 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
     (csv,) = (tmp_path / "data" / "review").glob("load-*.csv")
     assert "rec000000000000A1" in csv.read_text(encoding="utf-8")  # 山田 only
     assert attempts(migrated_db) == {"山田, J太": ("no-isbn", [])}  # 深沢 untouched
+    import locks
+
+    with psycopg.connect(migrated_db, autocommit=True) as other:  # #216: both free
+        assert locks.try_lock(other, locks.NDL)
+        assert locks.try_lock(other, locks.NDL_LOADERS)
 
 
 @pytest.mark.docker
@@ -1159,3 +1164,89 @@ def test_lock_is_released_when_the_run_ends(migrated_db, monkeypatch, tmp_path):
     assert cli.main(["authority", "--limit", "5"]) == 0
     with psycopg.connect(migrated_db, autocommit=True) as other:
         assert locks.try_lock(other, locks.AUTHORITY)
+
+
+@pytest.mark.docker
+def test_authority_yields_between_people(migrated_db):
+    """#216: a worker that queues during a 個人's lookup waits for all of that
+    person's ISBNs, then goes before the next 個人; the wait is announced once
+    and shown on the progress lines; a 個人 whose ISBNs were all fetched
+    earlier in the run takes no turn."""
+    import io
+    import threading
+    import time
+
+    import locks
+    import progress
+    from tests.load.test_locks import wait_for_waiters
+    from tests.load.test_ndl import worker_dsn
+
+    w1, w2 = work("W1", "A"), work("W2", "B")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA, P_YOSHIDA],
+            [w1, w2],
+            [
+                volume("V1", w1, 1, [P_YAMADA, P_YOSHIDA], isbn13(1)),
+                volume("V2", w1, 2, [P_YAMADA], isbn13(2)),
+                volume("V3", w1, 3, [P_YAMADA], isbn13(3)),
+                volume("V4", w2, 1, [P_FUKAZAWA], isbn13(4)),
+            ],
+        ),
+    )
+    worker = worker_dsn(migrated_db)
+    events: list = []
+    threads: list[threading.Thread] = []
+
+    def worker_run():
+        with (
+            locks.connect(worker) as w,
+            psycopg.connect(migrated_db, autocommit=True) as watch,
+        ):
+            locks.lock(w, locks.NDL)
+            events.append("worker-granted")
+            wait_for_waiters(watch, 1)  # the loader waits for its next turn
+            time.sleep(0.4)  # several progress intervals
+            events.append("worker-released")
+            locks.unlock(w, locks.NDL)
+
+    with (
+        psycopg.connect(migrated_db, autocommit=True) as obs,
+        locks.connect(migrated_db) as lock_conn,
+    ):
+
+        class Session(SruSession):
+            def get(self, url, params=None, headers=None, timeout=None):
+                events.append(re.search(r"isbn=(\d{13})", params["query"]).group(1))
+                if not threads:
+                    threads.append(threading.Thread(target=worker_run, daemon=True))
+                    threads[0].start()
+                    wait_for_waiters(obs, 1)
+                return super().get(url, params, headers, timeout)
+
+        c = client(Session())
+        out = io.StringIO()
+        entries = []
+        prog = progress.Progress("load:authority", c, "people", interval=0.05, out=out)
+        turns = locks.Turns(lock_conn, c, prog)
+
+        def counting():
+            entries.append(1)
+            return turns()
+
+        with psycopg.connect(migrated_db) as conn, prog:
+            authority.run(conn, c, Report(), None, progress=prog, turns=counting)
+        threads[0].join(5)
+    assert sorted(events[:3]) == [isbn13(1), isbn13(2), isbn13(3)]
+    assert events[3:] == ["worker-granted", "worker-released", isbn13(4)]
+    assert len(entries) == 2  # 吉田's only ISBN was fetched for 山田
+    lines = out.getvalue().splitlines()
+    wait = "waiting for the NDL lock (another NDL client holds it or is waiting for it)"
+    assert sum(wait in line for line in lines) == 1
+    waiting = [
+        line
+        for line in lines
+        if "; waiting for the NDL lock since" in line and line.endswith("min)")
+    ]
+    assert len(waiting) >= 2

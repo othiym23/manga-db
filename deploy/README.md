@@ -317,7 +317,12 @@ time: it sends no more requests, rolls back the person in progress, still writes
 the review report with every line so far, prints
 `interrupted; the remaining people are left for the next run` and exits 130.
 People already decided stay decided. For a long run on the Mac, prefix the
-command with `caffeinate -i`, and keep it clear of the worker's 03:30 JST run.
+command with `caffeinate -i`. The run may cross the worker's 03:30 JST run: it
+takes its turn at the NDL lock for each 個人 (all of that person's ISBNs) and
+yields to the worker between people, so the two never talk to NDL at once. While
+it waits it prints one `waiting for the NDL lock` line, and the progress lines
+say since when. A `load:isbn` run beside it takes turns with it, one unit each.
+This needs a worker image that includes the NDL lock (step 12).
 
 With the tunnel from step 5 still up:
 

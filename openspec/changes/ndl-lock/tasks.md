@@ -21,7 +21,7 @@ One checkbox per task in `plan.md`.
       `tests/load/test_ndl.py::test_isbn_takes_turns_per_search` and
       `tests/load/test_cli.py::test_isbn_lock_connection_failure_exits_1` pass
       (plan Task 3)
-- [ ] 3.2 `load:authority` takes a turn per 個人, with the `deploy/README.md`
+- [x] 3.2 `load:authority` takes a turn per 個人, with the `deploy/README.md`
       step 11 wording; verify
       `tests/load/test_authority.py::test_authority_yields_between_people` and
       the extended `test_interrupt_writes_the_report` pass (plan Task 4)
