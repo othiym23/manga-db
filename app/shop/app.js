@@ -15,7 +15,17 @@ import {
   pruneImages,
   snapshot,
 } from "./cache.js";
-import { toggleCart } from "./cart.js";
+import {
+  IN_CART,
+  prefillBoard,
+  readBoard,
+  recordPurchase,
+  refreshBoard,
+  renderBoard,
+  resetBoard,
+  tidyMoney,
+  toggleCart,
+} from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { get, put } from "./idb.js";
 import {
@@ -88,8 +98,10 @@ function showView(view, message = "") {
 }
 
 // Inside the app: the list, or one of the bottom bar's views. Tapping the
-// shown view's button again goes back to the list.
+// shown view's button again goes back to the list. The 会計 board takes the
+// store filter's 小売店 and the time as it opens.
 function showPanel(name) {
+  if (name === "checkout") prefillBoard(filter);
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
@@ -120,6 +132,7 @@ async function renderList() {
   const rows = rowsFor(preset, copies, filter);
   $("#list").replaceChildren(listNodes(preset, rows));
   $("#empty").hidden = rows.length > 0;
+  renderBoard(copies, stores, filter);
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
@@ -186,6 +199,64 @@ $("#list").addEventListener("click", async (event) => {
   }
   if (queued === null) return;
   await renderList();
+  await sync();
+});
+
+// The 会計 board. The store and time, once set by the owner, are kept until
+// the purchase is recorded; a money field is tidied as ¥1,430 when left.
+$("#board").addEventListener("input", (event) => {
+  if (event.target.matches("select, input[type=datetime-local]")) {
+    event.target.dataset.touched = "1";
+  }
+  refreshBoard();
+});
+$("#board").addEventListener("change", (event) => {
+  if (event.target.matches("input.money")) tidyMoney(event.target);
+  if (event.target.matches("select, input[type=datetime-local]")) {
+    event.target.dataset.touched = "1";
+  }
+  refreshBoard();
+});
+
+// 「カゴから外す」: the copy goes back to the status it had (cart.js).
+$("#board-lines").addEventListener("click", async (event) => {
+  const button = event.target.closest("button.remove");
+  if (!button) return;
+  const id = Number(button.closest("li").dataset.copyId);
+  const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
+  if (!row) return;
+  button.disabled = true;
+  let queued;
+  try {
+    queued = await toggleCart({ ...row, status: IN_CART });
+  } catch (error) {
+    button.disabled = false;
+    throw error;
+  }
+  if (queued === null) return;
+  await renderList();
+  await sync();
+});
+
+// 「購入を記録」: queued even when online (a failed request never loses the
+// receipt), drawn at once from the local change, then sent. The button is
+// disabled before the first await, so a double tap records once.
+let recording = false;
+$("#board").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const board = readBoard();
+  if (!board || recording) return;
+  recording = true;
+  event.currentTarget.querySelector("button[type=submit]").disabled = true;
+  try {
+    await recordPurchase(board);
+    await renderList(); // the recorded lines leave the board
+    resetBoard(filter);
+  } finally {
+    // Not queued (a quota error, say): the board is as it was.
+    recording = false;
+    refreshBoard();
+  }
   await sync();
 });
 

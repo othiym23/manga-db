@@ -83,18 +83,39 @@ function nextCreatedAt() {
   return new Date(lastCreated).toISOString();
 }
 
+// Changes waiting on a snapshot read, by transaction and source name.
+const waitingStatus = new WeakMap();
+
 // Sets a copy's status in the snapshot, inside transaction `t` (which must
-// include "snapshot").
+// include "snapshot"). Calls made while a source's read is outstanding join
+// that read's one put: each call reading and putting on its own would let
+// the last put overwrite the others' changes (two copies bought together).
 export function setLocalStatus(t, id, status) {
+  if (!waitingStatus.has(t)) waitingStatus.set(t, new Map());
+  const waiting = waitingStatus.get(t);
   const store = t.objectStore("snapshot");
   for (const name of COPY_SOURCES) {
+    if (waiting.has(name)) {
+      waiting.get(name).push({ id, status });
+      continue;
+    }
+    const changes = [{ id, status }];
+    waiting.set(name, changes);
     const request = store.get(name);
     request.onsuccess = () => {
+      waiting.delete(name);
       const entry = request.result;
-      const rows = entry?.rows.filter((row) => row["個別資料_id"] === id) ?? [];
-      if (!rows.some((row) => row.status !== status)) return;
-      for (const row of rows) row.status = status;
-      store.put(entry, name);
+      if (!entry) return;
+      let changed = false;
+      for (const change of changes) {
+        for (const row of entry.rows) {
+          if (row["個別資料_id"] === change.id && row.status !== change.status) {
+            row.status = change.status;
+            changed = true;
+          }
+        }
+      }
+      if (changed) store.put(entry, name);
     };
   }
 }

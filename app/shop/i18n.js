@@ -50,6 +50,16 @@ export const LABELS = {
       "この購入は記録されていません。消去するとレシートの内容はこの端末からも消えます。消去しますか？",
     confirmSignOut:
       "未送信の変更が {n} 件あります。端末に残り、次のサインイン後に送信されます。サインアウトしますか？",
+    purchasedAt: "日時",
+    chooseStore: "小売店を選んでください",
+    boardEmpty: "カゴは空です",
+    price: "価格",
+    linesSum: "明細の合計",
+    unpriced: "未入力",
+    receiptTotal: "レシートの合計",
+    taxIncluded: "うち消費税",
+    removeFromCart: "カゴから外す",
+    recordPurchase: "購入を記録",
   },
   en: {
     appName: "漫画女神",
@@ -99,6 +109,16 @@ export const LABELS = {
       "This purchase was not recorded. Dismissing it deletes the receipt from this device too. Dismiss it?",
     confirmSignOut:
       "{n} changes are not sent yet. They stay on this device and are sent after the next sign-in. Sign out?",
+    purchasedAt: "Date and time",
+    chooseStore: "Choose a store",
+    boardEmpty: "The cart is empty",
+    price: "Price",
+    linesSum: "Sum of lines",
+    unpriced: "not entered",
+    receiptTotal: "Receipt total",
+    taxIncluded: "Of which tax",
+    removeFromCart: "Remove from cart",
+    recordPurchase: "Record purchase",
   },
 };
 

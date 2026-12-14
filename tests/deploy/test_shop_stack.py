@@ -102,7 +102,8 @@ def _upload(stack, bucket: str, path: str, body: bytes, mime: str) -> None:
 def _clear_world(stack) -> None:
     """Delete every row the shop tests made: 著作 titled 買物試験…, their
     volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
-    the 買物試験 小売店 and its sections; the 買物試験 vocabularies."""
+    the 買物試験 小売店, its sections and the purchases made there; the
+    買物試験 vocabularies."""
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
@@ -112,7 +113,11 @@ def _clear_world(stack) -> None:
     sections = f"SELECT id FROM 小売店_売場 WHERE 小売店_id IN ({stores})"
     vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
+    purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
     statements = [
+        f"DELETE FROM purchase_item WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM 購入 WHERE id IN ({purchases})",
         f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
         f"DELETE FROM 書影 WHERE 体現形_id IN ({manifestations})",
         f"DELETE FROM 体現形_シリーズ WHERE 体現形_id IN ({manifestations})",
@@ -807,6 +812,7 @@ def test_queue_survives_relaunch(stack, world, shop_signed_in):
     context = page.context
     _fresh(page)
     copies = [world["a1"], world["a2"]]
+    expect(_card(page, copies[0])).to_be_visible()  # this world, before offline
     context.set_offline(True)
     try:
         for copy_id in copies:
@@ -850,6 +856,7 @@ def test_partial_replay(stack, world, shop_signed_in):
         patches[copy_id] = patches.get(copy_id, 0) + 1
         route.continue_()
 
+    expect(_card(page, first)).to_be_visible()  # this world, before offline
     context.set_offline(True)
     try:
         for copy_id in (first, second, third):
@@ -936,6 +943,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     context = page.context
     _fresh(page)
     a1 = world["a1"]
+    expect(_card(page, a1)).to_be_visible()  # this world, before offline
     dialogs = []
 
     def accept(dialog):
@@ -1102,3 +1110,137 @@ def test_attention_dismiss(shop_signed_in):
     _attention_item(page, purchase).locator("button.dismiss").click()
     expect(_attention_item(page, purchase)).to_have_count(0)
     assert dialogs == ["confirm", "confirm"]
+
+
+# The 会計 board (plan Task 10) -------------------------------------------
+
+
+def _open_board(page) -> None:
+    page.click('#bar button[data-view="checkout"]')
+    expect(page.locator("#board")).to_be_visible()
+
+
+def _board_line(page, copy_id: int):
+    return page.locator(f'#board-lines li[data-copy-id="{copy_id}"]')
+
+
+def _price(page, copy_id: int):
+    return _board_line(page, copy_id).locator("input.price")
+
+
+def _cart_of_two(stack, world, page) -> tuple[int, int]:
+    """著作 A vol 1 put in the cart elsewhere, beside 著作 C's `in cart`
+    copy; returns once the page shows this world, not the cached last one
+    (whose 小売店 has another id)."""
+    first, second = world["a1"], world["c"]["in cart"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (first,))
+    _fresh(page)
+    expect(_card(page, first)).to_have_attribute("data-status", "in cart")
+    return first, second
+
+
+def _purchases(stack) -> list[tuple]:
+    """The 購入 at the test store: (id, total_jpy, tax_jpy, op rows, items),
+    items as {個別資料_id: price_jpy}."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        rows = conn.execute(
+            "SELECT b.id, b.total_jpy, b.tax_jpy, "
+            "(SELECT count(*) FROM purchase_op AS o WHERE o.購入_id = b.id) "
+            "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
+            "WHERE s.title = %s ORDER BY b.id",
+            (STORE,),
+        ).fetchall()
+        out = []
+        for purchase_id, total, tax, ops in rows:
+            items = conn.execute(
+                "SELECT 個別資料_id, price_jpy FROM purchase_item WHERE 購入_id = %s",
+                (purchase_id,),
+            ).fetchall()
+            out.append((purchase_id, total, tax, ops, dict(items)))
+    return out
+
+
+def test_checkout_blank_prices(stack, world, shop_signed_in):
+    page = shop_signed_in
+    first, second = _cart_of_two(stack, world, page)
+    _open_board(page)
+    expect(page.locator("#board-lines li")).to_have_count(2)
+    record = page.locator("#board button[type=submit]")
+    expect(record).to_have_text("購入を記録")
+    expect(record).to_be_disabled()  # no store yet
+    _price(page, first).fill("660")
+    page.select_option("#board-store", label=STORE)
+    expect(record).to_be_enabled()
+    record.click()
+    _await_status(page, stack, first, "purchased")
+    _await_status(page, stack, second, "purchased")
+    ((_, total, tax, ops, items),) = _purchases(stack)
+    assert (total, tax, ops) == (None, None, 1)
+    assert items == {first: 660, second: None}
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_checkout_totals(stack, world, shop_signed_in):
+    page = shop_signed_in
+    first, second = _cart_of_two(stack, world, page)
+    page.select_option("#store", label=STORE)  # the board prefills from it
+    _open_board(page)
+    _price(page, first).fill("660")
+    _price(page, second).fill("７７０")
+    receipt = page.locator("#receipt")
+    receipt.fill("¥1,430")
+    expect(page.locator("#lines-sum")).to_have_text("¥1,430")
+    expect(receipt).to_have_value("¥1,430")
+    expect(page.locator("#board-totals")).to_contain_text("明細の合計")
+    expect(page.locator("#board-totals")).to_contain_text("レシートの合計")
+    expect(page.locator("#board-totals")).to_contain_text("うち消費税")
+    _price(page, second).blur()
+    expect(_price(page, second)).to_have_value("¥770")
+    page.locator("#tax").fill("１３０")
+    page.click("#board button[type=submit]")  # the store came from the filter
+    _await_status(page, stack, first, "purchased")
+    ((_, total, tax, _ops, items),) = _purchases(stack)
+    assert (total, tax) == (1430, 130)
+    assert items == {first: 660, second: 770}
+
+
+def test_checkout_offline_once(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    first, second = _cart_of_two(stack, world, page)
+    _open_board(page)
+    page.select_option("#board-store", label=STORE)
+    context.set_offline(True)
+    try:
+        page.click("#board button[type=submit]")
+        expect(_pending(page)).to_have_text("1")
+        expect(page.locator("#board-lines li")).to_have_count(0)
+        assert _purchases(stack) == []
+    finally:
+        context.set_offline(False)
+    page.click("#send")
+    _await_status(page, stack, first, "purchased")
+    page.click("#send")  # a second sync sends nothing again
+    expect(_pending(page)).to_have_text("0")
+    ((_, _total, _tax, ops, items),) = _purchases(stack)
+    assert ops == 1
+    assert set(items) == {first, second}
+
+
+def test_checkout_remove_line(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    queued = world["c"]["queued"]
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    _open_board(page)
+    line = _board_line(page, queued)
+    expect(line).to_have_count(1)
+    expect(line.locator("button.remove")).to_have_text("カゴから外す")
+    line.locator("button.remove").click()
+    expect(line).to_have_count(0)
+    expect(_board_line(page, world["c"]["in cart"])).to_have_count(1)
+    _await_status(page, stack, queued, "queued")

@@ -1,10 +1,15 @@
-// The cart (spec client/shopping-pwa: Putting a copy in the cart; design D5).
+// The cart and the 会計 board (spec client/shopping-pwa: Putting a copy in
+// the cart, Checkout records the purchase; design D4, D5).
 // 「カゴに入れる」 queues a compare-and-set from the status the card showed to
 // `in cart`, and saves that status in the `cart` store (個別資料 id → status);
-// 「カゴの中 ✓」 queues the way back. Both go through the outbox, so they work
-// offline. A row is any snapshot row with 個別資料_id and status: a book copy
-// from shop_copy now, a 同人誌 copy later (plan Task 14).
+// 「カゴの中 ✓」 and the board's 「カゴから外す」 queue the way back.
+// 「購入を記録」 queues one record_purchase. All go through the outbox, so they
+// work offline, and a recorded purchase is never lost to a failed request.
+// A row is any snapshot row with 個別資料_id and status: a book copy from
+// shop_copy now, a 同人誌 copy later (plan Task 14).
+import { applyLabels, t } from "./i18n.js";
 import { get } from "./idb.js";
+import { compareRows } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
 export const IN_CART = "in cart";
@@ -43,4 +48,193 @@ export async function toggleCart(row) {
   } finally {
     busy.delete(id);
   }
+}
+
+// The 会計 board -------------------------------------------------------------
+
+// Money as typed: blank is null; full-width digits, ￥/¥ and commas are
+// folded by NFKC and dropped. Anything but a whole number of yen is NaN.
+export function parseYen(text) {
+  const plain = String(text ?? "")
+    .normalize("NFKC")
+    .replace(/[¥,\s]/g, "");
+  if (plain === "") return null;
+  return /^[0-9]+$/.test(plain) ? Number(plain) : NaN;
+}
+
+export const formatYen = (yen) => `¥${yen.toLocaleString("en-US")}`;
+
+// The sum of the entered line prices (blank lines add nothing), beside the
+// receipt total as entered.
+export function boardTotals(lines, receipt) {
+  const linesSum = lines.reduce((sum, line) => sum + (line.price_jpy ?? 0), 0);
+  return { linesSum, receipt };
+}
+
+// Now in the form a datetime-local input takes, to the second.
+function localNow() {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` +
+    `T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+  );
+}
+
+const boardForm = () => document.getElementById("board");
+
+// Fills the store from the store filter and the time with now, unless the
+// owner has set them on the board since it was last reset.
+export function prefillBoard(filter) {
+  const form = boardForm();
+  if (!form.purchased_at.dataset.touched) form.purchased_at.value = localNow();
+  if (!form.store.dataset.touched) form.store.value = filter.store ?? "";
+  refreshBoard();
+}
+
+// After a purchase is recorded: every field blank, store and time prefilled.
+export function resetBoard(filter) {
+  const form = boardForm();
+  form.total.value = "";
+  form.tax.value = "";
+  delete form.store.dataset.touched;
+  delete form.purchased_at.dataset.touched;
+  prefillBoard(filter);
+}
+
+// The board's lines are the copies `in cart`, in the used-bookstore preset's
+// shelf order. Prices typed so far are kept across a redraw, and the same
+// lines are left in place, so a sync finishing mid-entry keeps the focus.
+export function renderBoard(copies, stores, filter) {
+  const form = boardForm();
+  const list = document.getElementById("board-lines");
+  const shown = [...list.children];
+  const typed = new Map(
+    shown.map((li) => [
+      li.dataset.copyId,
+      li.querySelector("input.price").value,
+    ]),
+  );
+  const template =
+    document.getElementById("board-line").content.firstElementChild;
+  const rows = copies
+    .filter((row) => row.status === IN_CART)
+    .sort(compareRows("used"));
+  const ids = rows.map((row) => String(row["個別資料_id"]));
+  const same =
+    ids.length === shown.length &&
+    ids.every((id, i) => id === shown[i].dataset.copyId);
+  const lines = same
+    ? shown
+    : rows.map((row) => {
+        const li = template.cloneNode(true);
+        li.dataset.copyId = row["個別資料_id"];
+        li.querySelector(".title").textContent = labelOf(row);
+        const isbn = li.querySelector(".isbn");
+        if (row.isbn) isbn.textContent = row.isbn.replace(/-/g, "");
+        else isbn.remove();
+        li.querySelector("input.price").value =
+          typed.get(String(row["個別資料_id"])) ?? "";
+        return li;
+      });
+  if (!same) list.replaceChildren(...lines);
+  applyLabels(list);
+  document.getElementById("board-empty").hidden = lines.length > 0;
+
+  const select = form.store;
+  const chosen = select.dataset.touched
+    ? select.value
+    : String(filter.store ?? "");
+  const sorted = [...stores].sort(
+    (a, b) => a.title.localeCompare(b.title, "ja") || a.id - b.id,
+  );
+  const option = (value, text) => {
+    const el = document.createElement("option");
+    el.value = value;
+    el.textContent = text;
+    return el;
+  };
+  select.replaceChildren(
+    option("", t("chooseStore")),
+    ...sorted.map((store) => option(store.id, store.title)),
+  );
+  select.value = sorted.some((store) => String(store.id) === chosen)
+    ? chosen
+    : "";
+  refreshBoard();
+}
+
+// Reads the board: the record_purchase arguments but op_id (the outbox adds
+// it), or null while it lacks a store, a time or a line, or holds a money
+// field that is not a whole number of yen.
+export function readBoard() {
+  const form = boardForm();
+  const lines = [...form.querySelectorAll("#board-lines li")].map((li) => ({
+    個別資料_id: Number(li.dataset.copyId),
+    price_jpy: parseYen(li.querySelector("input.price").value),
+  }));
+  const total = parseYen(form.total.value);
+  const tax = parseYen(form.tax.value);
+  const when = new Date(form.purchased_at.value);
+  const money = [...lines.map((line) => line.price_jpy), total, tax];
+  if (
+    form.store.value === "" ||
+    lines.length === 0 ||
+    Number.isNaN(when.getTime()) ||
+    money.some(Number.isNaN)
+  ) {
+    return null;
+  }
+  return {
+    小売店_id: Number(form.store.value),
+    purchased_at: when.toISOString(),
+    lines,
+    total_jpy: total,
+    tax_jpy: tax,
+  };
+}
+
+// Redraws 明細の合計 (with how many lines are still blank), marks money
+// fields that can't be read, and enables 「購入を記録」 when the board can
+// be recorded.
+export function refreshBoard() {
+  const form = boardForm();
+  const prices = [...form.querySelectorAll("#board-lines input.price")];
+  for (const input of [...prices, form.total, form.tax]) {
+    input.setAttribute(
+      "aria-invalid",
+      String(Number.isNaN(parseYen(input.value))),
+    );
+  }
+  const values = prices.map((input) => parseYen(input.value));
+  const lines = values.map((yen) => ({
+    price_jpy: Number.isNaN(yen) ? null : yen,
+  }));
+  const { linesSum } = boardTotals(lines, null);
+  const blank = values.filter((yen) => yen === null).length;
+  document.getElementById("lines-sum").textContent =
+    formatYen(linesSum) + (blank > 0 ? ` + ${t("unpriced")} ${blank}` : "");
+  form.querySelector("button[type=submit]").disabled = readBoard() === null;
+}
+
+// A money field, once left: shown as ¥1,430 when it can be read.
+export function tidyMoney(input) {
+  const yen = parseYen(input.value);
+  if (yen !== null && !Number.isNaN(yen)) input.value = formatYen(yen);
+}
+
+// Queues the purchase and applies it locally, in one transaction: its copies
+// are `purchased` and leave the cart. Resolves with the op id, which is
+// record_purchase's op_id.
+export function recordPurchase(board) {
+  const ids = board.lines
+    .map((line) => line["個別資料_id"])
+    .filter((id) => id != null);
+  return enqueue("purchase", board, (tr) => {
+    const cart = tr.objectStore("cart");
+    for (const id of ids) {
+      setLocalStatus(tr, id, "purchased");
+      cart.delete(id);
+    }
+  });
 }

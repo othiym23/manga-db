@@ -150,8 +150,50 @@
           <h2 data-i18n="search">検索</h2>
         </section>
 
+        <!-- The 会計 board (cart.js): the copies in the cart, the store and
+             time, a price per line, the receipt total and its tax. Every
+             money field may stay blank. -->
         <section id="view-checkout" data-view-panel="checkout" hidden>
-          <h2 data-i18n="checkout">会計</h2>
+          <form id="board" novalidate>
+            <h2 data-i18n="checkout">会計</h2>
+            <div class="board-head">
+              <label>
+                <span data-i18n="store">小売店</span>
+                <select id="board-store" name="store"></select>
+              </label>
+              <label>
+                <span data-i18n="purchasedAt">日時</span>
+                <input name="purchased_at" type="datetime-local" step="1" />
+              </label>
+            </div>
+            <ul id="board-lines"></ul>
+            <p id="board-empty" data-i18n="boardEmpty" hidden>カゴは空です</p>
+            <div id="board-totals">
+              <span data-i18n="linesSum">明細の合計</span>
+              <output id="lines-sum">¥0</output>
+              <label for="receipt" data-i18n="receiptTotal">レシートの合計</label>
+              <input
+                id="receipt"
+                name="total"
+                class="money"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="¥"
+              />
+              <label for="tax" data-i18n="taxIncluded">うち消費税</label>
+              <input
+                id="tax"
+                name="tax"
+                class="money"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="¥"
+              />
+            </div>
+            <button type="submit" data-i18n="recordPurchase" disabled>
+              購入を記録
+            </button>
+          </form>
         </section>
       </div>
     </main>
@@ -190,6 +232,26 @@
           </button>
         </div>
       </article>
+    </template>
+
+    <!-- A line on the 会計 board (cart.js). -->
+    <template id="board-line">
+      <li class="line">
+        <div class="body">
+          <p class="title"></p>
+          <p class="isbn"></p>
+        </div>
+        <input
+          class="price money"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="¥"
+          data-i18n-label="price"
+        />
+        <button type="button" class="remove" data-i18n="removeFromCart">
+          カゴから外す
+        </button>
+      </li>
     </template>
 
     <!-- A cover or mark full size (the 600 px rendition); a tap closes it. -->
