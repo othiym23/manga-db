@@ -80,12 +80,17 @@
       <!-- The app's views; app.js shows one at a time by toggling `hidden`
            (no hash or pushState: design D8). -->
       <div id="app" hidden>
-        <!-- The outbox (sync.js): writes waiting to be sent, the 同期
-             button, and the writes refused for a reason (needing attention). -->
+        <!-- The outbox (sync.js): writes and adds waiting to be sent, the
+             同期 button, and the writes refused for a reason (needing
+             attention). -->
         <div id="queue">
           <p id="pending" role="status">
             <span data-i18n="pending">送信待ち</span>
             <span class="count">0</span>
+          </p>
+          <p id="unsent" role="status">
+            <span data-i18n="unsentAdds">未送信の追加</span>
+            <span id="unsent-adds">0</span>
           </p>
           <button type="button" id="send" data-i18n="send">同期</button>
         </div>
@@ -172,8 +177,45 @@
           <div id="scan-output" role="status"></div>
         </section>
 
+        <!-- Title search (search.js) over the device's copies, owned volumes
+             and adds; with no match, the add form, the title filled in. The
+             adds and their outcomes (adds.js) follow. -->
         <section id="view-search" data-view-panel="search" hidden>
           <h2 data-i18n="search">検索</h2>
+          <form id="search-form" role="search" novalidate>
+            <label>
+              <span data-i18n="searchTitle">書名</span>
+              <input
+                id="search-input"
+                name="q"
+                type="search"
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+            </label>
+          </form>
+          <ul id="search-results"></ul>
+          <form id="add-form" novalidate hidden>
+            <p data-i18n="noMatch">該当する資料はありません。追加しますか？</p>
+            <label>
+              <span data-i18n="isbn">ISBN</span>
+              <input name="isbn" inputmode="numeric" autocomplete="off" />
+            </label>
+            <label>
+              <span data-i18n="searchTitle">書名</span>
+              <input name="title" autocomplete="off" />
+            </label>
+            <label>
+              <span data-i18n="note">メモ</span>
+              <input name="note" autocomplete="off" />
+            </label>
+            <p class="error" role="alert"></p>
+            <button type="submit" data-i18n="add">追加</button>
+          </form>
+          <section id="adds" hidden>
+            <h3 data-i18n="addsHeading">追加した資料</h3>
+            <ul></ul>
+          </section>
         </section>
 
         <!-- The 会計 board (cart.js): the copies in the cart, the store and

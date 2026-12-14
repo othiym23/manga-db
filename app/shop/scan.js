@@ -187,8 +187,8 @@ function classify(statuses, known, waiting) {
 const titleOf = (row) =>
   [row["著作の優先タイトル"], row["巻次"]].filter((part) => part != null && part !== "").join(" ");
 
-// An add saved on this device and not yet settled (plan Task 12 writes them:
-// {op_id, isbn, …}, with the mirrored state once sent).
+// An add saved on this device and not yet settled (adds.js writes them:
+// {op_id, isbn, …, state}, state mirrored from shop_add_state once sent).
 async function localAddWaiting(isbn) {
   const adds = await all("adds");
   return adds.some(
@@ -307,7 +307,7 @@ function renderResult(isbn, { kind, status, title }) {
   result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
   if (status) result.append(line("status", null, `status.${status}`));
   if (kind === "untracked") {
-    // 「追加」: plan Task 12 saves the add, on this `shop:add` event.
+    // 「追加」: app.js saves the add (adds.js), on this `shop:add` event.
     const add = document.createElement("button");
     add.type = "button";
     add.className = "add";

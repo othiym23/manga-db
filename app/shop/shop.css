@@ -337,7 +337,8 @@ select {
   margin-bottom: 0.75rem;
 }
 
-#pending {
+#pending,
+#unsent {
   margin: 0;
   color: var(--muted);
 }
@@ -537,4 +538,59 @@ select {
 #board-notice {
   color: var(--error);
   font-weight: 700;
+}
+
+/* Title search and adds (search.js, adds.js): a result or an add per row,
+   every value shown whole. */
+#search-results,
+#adds ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+#search-results li,
+#adds li {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+#search-results p,
+#adds p {
+  margin: 0 0 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+#search-results .isbn,
+#adds .isbn {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+#search-results .status,
+#adds .state {
+  font-weight: 700;
+}
+
+#search-results li[data-status="owned"] .status {
+  color: var(--accent);
+}
+
+#adds li[data-state="kept"] .state,
+#adds li[data-state="refused"] .state {
+  color: var(--error);
+}
+
+#adds .reason,
+#adds .note,
+#adds .detail {
+  color: var(--muted);
+}
+
+#adds h3 {
+  margin: 1rem 0 0;
+  font-size: 1rem;
 }

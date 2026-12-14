@@ -1,6 +1,7 @@
 // The shopping app's boot, views and language toggle (spec client/shopping-pwa;
 // design D8, D9, D12). Cached data renders before auth resolves (D12); the
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
+import { AddError, knownAdds, renderAdds, saveAdd } from "./adds.js";
 import {
   assuranceView,
   signIn,
@@ -43,6 +44,7 @@ import {
   sectionOf,
 } from "./lists.js";
 import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
+import { renderResults, searchTitles } from "./search.js";
 import { attentionList, dismissAttention, pendingCount, syncNow } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -118,6 +120,7 @@ function showPanel(name) {
   }
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
+  if (name === "search") renderSearch();
 }
 
 $("#bar").addEventListener("click", (event) => {
@@ -330,6 +333,79 @@ async function refreshImages() {
   if (added > 0) await renderList();
 }
 
+// Title search and adds ---------------------------------------------------
+
+// The search for which the add form's title was last filled in: a redraw
+// for the same search keeps what the owner typed there.
+let prefilledFor = null;
+let searchRuns = 0;
+
+// The matches for the search box (search.js), and, with none, the add form
+// with the searched title; then the adds and their outcomes (adds.js).
+async function renderSearch() {
+  const run = ++searchRuns;
+  const query = $("#search-input").value;
+  const [copies, holdings, adds] = await Promise.all([
+    snapshot("shop_copy"),
+    snapshot("isbn_holding"),
+    knownAdds(),
+  ]);
+  if (run !== searchRuns) return; // a later search is drawing
+  const matches = searchTitles(query, { copies, holdings, adds });
+  $("#search-results").replaceChildren(...renderResults(matches));
+  const form = $("#add-form");
+  const offer = query.trim() !== "" && matches.length === 0;
+  if (offer && prefilledFor !== query) {
+    form.elements.title.value = query.trim();
+    prefilledFor = query;
+  }
+  if (!offer) prefilledFor = null;
+  form.hidden = !offer;
+  $("#adds ul").replaceChildren(...renderAdds(adds));
+  $("#adds").hidden = adds.length === 0;
+}
+
+$("#search-form").addEventListener("input", () => renderSearch());
+$("#search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  renderSearch();
+});
+
+// 「追加」 on the add form: saved on the device, then sent at once.
+$("#add-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  whileBusy(form, async () => {
+    formError(form, "");
+    const { isbn, title, note } = form.elements;
+    try {
+      await saveAdd({ isbn: isbn.value, title: title.value, note: note.value }, sync);
+    } catch (error) {
+      if (!(error instanceof AddError)) throw error;
+      formError(form, { key: error.key });
+      return;
+    }
+    form.reset();
+    prefilledFor = null;
+    await renderSearch();
+  });
+});
+
+// 「追加」 on an untracked scan result (scan.js): saved and sent, then the
+// ISBN is looked up again, so the result shows it waiting to be added.
+document.addEventListener("shop:add", async (event) => {
+  const { isbn } = event.detail;
+  const button = $("#scan-result button.add");
+  if (button) button.disabled = true; // before the first await: one add a tap
+  try {
+    await saveAdd({ isbn }, sync);
+  } catch (error) {
+    if (button) button.disabled = false;
+    throw error;
+  }
+  submitTyped(isbn);
+});
+
 // Routing ----------------------------------------------------------------
 
 async function route() {
@@ -378,7 +454,14 @@ async function sync() {
 
 // How the attention list names a write and says why it was refused.
 function attentionText(item) {
-  const name = item.payload?.label ?? (item.kind === "purchase" ? t("purchase") : item.kind);
+  const { payload } = item;
+  const name =
+    payload?.label ??
+    (item.kind === "purchase"
+      ? t("purchase")
+      : item.kind === "add"
+        ? (payload?.title ?? payload?.isbn)
+        : item.kind);
   const { reason } = item;
   if (reason?.to !== undefined) {
     const now = reason.actual ?? "—";
@@ -387,11 +470,13 @@ function attentionText(item) {
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
-// #pending: the writes waiting to be sent; #attention: the refused ones,
-// each with a button to dismiss it.
+// #pending: the writes waiting to be sent; #unsent-adds: the adds; and
+// #attention: the refused ones, each with a button to dismiss it. The search
+// view, when shown, is redrawn too: it lists the adds' states.
 async function renderQueue() {
-  const [{ writes }, refused] = await Promise.all([pendingCount(), attentionList()]);
+  const [{ writes, adds }, refused] = await Promise.all([pendingCount(), attentionList()]);
   $("#pending .count").textContent = String(writes);
+  $("#unsent-adds").textContent = String(adds);
   $("#attention ul").replaceChildren(
     ...refused.map((item) => {
       const li = document.createElement("li");
@@ -409,6 +494,7 @@ async function renderQueue() {
   );
   applyLabels($("#attention ul"));
   $("#attention").hidden = refused.length === 0;
+  if (!$("#view-search").hidden) await renderSearch();
 }
 document.addEventListener("shop:queue", () => renderQueue());
 

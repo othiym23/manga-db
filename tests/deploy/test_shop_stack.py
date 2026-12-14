@@ -108,7 +108,9 @@ def _clear_world(stack) -> None:
     """Delete every row the shop tests made: 著作 titled 買物試験…, their
     volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
     the 買物試験 小売店, its sections and the purchases made there; the
-    買物試験 vocabularies."""
+    買物試験 vocabularies; and the adds the tests sent, by title or by ISBN
+    (an ISBN-only add has no title; every test ISBN is in 97840099…)."""
+    adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
@@ -120,6 +122,11 @@ def _clear_world(stack) -> None:
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
     statements = [
+        f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
+        f"OR 購入_id IN ({purchases})",
+        f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add WHERE id IN ({adds})",
         f"DELETE FROM purchase_item WHERE 購入_id IN ({purchases})",
         f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
         f"DELETE FROM 購入 WHERE id IN ({purchases})",
@@ -143,7 +150,7 @@ def _clear_world(stack) -> None:
     ]
     with psycopg.connect(stack["dsn"]) as conn:
         for statement in statements:
-            conn.execute(statement, {"like": f"{TITLE}%"})
+            conn.execute(statement, {"like": f"{TITLE}%", "isbns": "97840099%"})
 
 
 def _publisher(conn, native: str, english: str) -> int:
@@ -429,7 +436,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const stores = ["prefs", "outbox", "attention", "cart"];
+    const stores = ["prefs", "outbox", "attention", "cart", "adds"];
     const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
@@ -1465,3 +1472,154 @@ def test_leaving_scan_stops_camera(shop_signed_in):
     page.wait_for_function(
         "() => window.__tracks.every((t) => t.readyState === 'ended')"
     )
+
+
+# Title search and adds (plan Task 12) -------------------------------------
+
+
+def _open_search(page) -> None:
+    page.click('#bar button[data-view="search"]')
+    expect(page.locator("#search-input")).to_be_visible()
+
+
+def _unsent_adds(page):
+    return page.locator("#unsent-adds")
+
+
+def _server_adds(stack, isbn: str) -> list[tuple]:
+    """The adds of `isbn` on the server, as (id, state)."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT shop_add_id, state FROM shop_add_state WHERE isbn = %s "
+            "ORDER BY shop_add_id",
+            (isbn,),
+        ).fetchall()
+
+
+def _await_server_adds(page, stack, isbn: str, timeout: float = 15) -> list[tuple]:
+    """Polls until the server has an add of `isbn`; returns them all."""
+    deadline = time.monotonic() + timeout
+    while not (adds := _server_adds(stack, isbn)):
+        assert time.monotonic() < deadline, isbn
+        page.wait_for_timeout(200)
+    return adds
+
+
+def _add_scanned(page, isbn: str) -> None:
+    """Types an untracked ISBN on the scan view and taps 「追加」."""
+    _open_scan(page)
+    _type_isbn(page, isbn)
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "untracked")
+    result.get_by_role("button", name="追加", exact=True).click()
+
+
+def test_title_search_found(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _shows(page, [world["c"]["want"]])  # the snapshot holds this world
+    _open_search(page)
+    page.fill("#search-input", "試験Ｃ")  # full-width, upper case: NFKC, folded
+    queued = page.locator(f'#search-results li[data-copy-id="{world["c"]["queued"]}"]')
+    expect(queued).to_have_attribute("data-status", "queued")
+    expect(queued).to_contain_text("購入予定")
+    expect(page.locator("#add-form")).to_be_hidden()
+
+
+def test_title_search_offers_add(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_search(page)
+    title = f"{TITLE}どこにもない本"
+    page.fill("#search-input", title)
+    expect(page.locator("#search-results li")).to_have_count(0)
+    form = page.locator("#add-form")
+    expect(form.locator("input[name=title]")).to_have_value(title)
+    form.get_by_role("button", name="追加", exact=True).click()
+    # A title-only add: the server has it, queued.
+    deadline = time.monotonic() + 15
+    while True:
+        with psycopg.connect(stack["dsn"]) as conn:
+            rows = conn.execute(
+                "SELECT isbn, state FROM shop_add_state WHERE title = %s", (title,)
+            ).fetchall()
+        if rows:
+            break
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(200)
+    assert rows == [(None, "queued")]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_add_offline_sent_online(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    context.set_offline(True)
+    try:
+        _add_scanned(page, UNTRACKED)
+        expect(_unsent_adds(page)).to_have_text("1")
+        expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
+    finally:
+        context.set_offline(False)
+    assert _server_adds(stack, UNTRACKED) == []
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    adds = _await_server_adds(page, stack, UNTRACKED)
+    assert [state for _, state in adds] == ["queued"]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_add_online_sent(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _add_scanned(page, UNTRACKED)
+    adds = _await_server_adds(page, stack, UNTRACKED)
+    assert [state for _, state in adds] == ["queued"]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_manual_sync(stack, world, shop_signed_in):
+    page = shop_signed_in
+    posts = {"n": 0}
+
+    def handle(route):
+        request = route.request
+        path = unquote(urlparse(request.url).path)
+        if request.method == "POST" and path.endswith("/rest/v1/shop_add"):
+            posts["n"] += 1
+            if posts["n"] == 1:
+                route.abort()  # the first send fails
+                return
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _add_scanned(page, UNTRACKED)
+        deadline = time.monotonic() + 15
+        while posts["n"] < 1:
+            assert time.monotonic() < deadline
+            page.wait_for_timeout(100)
+        expect(_unsent_adds(page)).to_have_text("1")
+        expect(page.locator("#offline")).to_be_visible()
+        assert _server_adds(stack, UNTRACKED) == []
+        page.click("#send")
+        adds = _await_server_adds(page, stack, UNTRACKED)
+        assert [state for _, state in adds] == ["queued"]
+        expect(_unsent_adds(page)).to_have_text("0")
+        assert posts["n"] == 2
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_add_outcome_shown(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _add_scanned(page, UNTRACKED)
+    ((add_id, _),) = _await_server_adds(page, stack, UNTRACKED)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
+    page.click("#send")  # a refresh mirrors the outcome
+    _open_search(page)
+    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    expect(item).to_have_attribute("data-state", "kept")
+    expect(item).to_have_attribute("data-reason", "not_found")
+    expect(item).to_contain_text("保留")
+    expect(item).to_contain_text("該当なし")
+    expect(item.locator("button")).to_have_count(0)  # no 取り下げる

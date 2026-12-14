@@ -6,7 +6,7 @@
 // outbox or `attention` wholesale, so sign-out and reloads keep them.
 import { db, leftAfterAuthError } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
-import { all, del, put, tx } from "./idb.js";
+import { all, put, tx } from "./idb.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 const PROBE_TIMEOUT_MS = 5000;
@@ -120,9 +120,10 @@ export function setLocalStatus(t, id, status) {
   }
 }
 
-// Queues a write and applies it locally, in one transaction: applyLocal(t)
-// gets the transaction over the outbox, snapshot, cart and adds stores.
-// For a purchase, the op id is record_purchase's op_id. Returns the op id.
+// Queues a write and applies it locally, in one transaction: applyLocal(t,
+// entry) gets the transaction over the outbox, snapshot, cart and adds
+// stores, and the queued entry (its op id included). For a purchase, the op
+// id is record_purchase's op_id; for an add, shop_add's. Returns the op id.
 export async function enqueue(kind, payload, applyLocal = () => {}) {
   const entry = {
     op_id: crypto.randomUUID(),
@@ -134,7 +135,7 @@ export async function enqueue(kind, payload, applyLocal = () => {}) {
   };
   await tx(["outbox", "snapshot", "cart", "adds"], "readwrite", (t) => {
     t.objectStore("outbox").add(entry);
-    applyLocal(t);
+    applyLocal(t, entry);
   });
   changed();
   return entry.op_id;
@@ -215,9 +216,23 @@ async function replayPurchase({ op_id, payload }) {
   return error ? failure(error, status) : DONE;
 }
 
-// Kinds with no replay here (adds, until plan Task 12) stay queued and are
-// skipped: they never hold up the others.
-const REPLAY = { status: replayStatus, purchase: replayPurchase };
+// D3: an insert idempotent by op_id. A replay of an add the server already
+// has is ignored (ON CONFLICT DO NOTHING), so it succeeds as the first did.
+async function replayAdd({ op_id, payload: { isbn, title, note } }) {
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db
+        .from("shop_add")
+        .upsert({ op_id, isbn, title, note }, { onConflict: "op_id", ignoreDuplicates: true })
+        .abortSignal(signal),
+    ),
+  );
+  return error ? failure(error, status) : DONE;
+}
+
+// A kind with no replay here stays queued and is skipped: it never holds up
+// the others.
+const REPLAY = { status: replayStatus, purchase: replayPurchase, add: replayAdd };
 
 // Re-applies a still-queued write to a freshly fetched snapshot.
 const REAPPLY = {
@@ -231,7 +246,9 @@ const REAPPLY = {
 
 // Whether the fresh snapshot (name → rows, as the server has it) shows that
 // a write needing attention took effect another way: a copy now at the
-// write's target status, or an add that has settled. A purchase can't be
+// write's target status, or an add the server has under its op id (in any
+// state: a refused insert leaves no row, so a row means it got in). A
+// purchase can't be
 // told: the snapshot holds neither 購入 nor purchase_op, and bought copies
 // leave shop_copy whoever bought them, so purchases are only dismissed.
 const SETTLED = {
@@ -239,16 +256,40 @@ const SETTLED = {
     COPY_SOURCES.some((name) =>
       (rows[name] ?? []).some((row) => row["個別資料_id"] === id && row.status === to),
     ),
-  add: (_payload, rows, opId) =>
-    (rows.shop_add_state ?? []).some((row) => row.op_id === opId && row.state !== "queued"),
+  add: (_payload, rows, opId) => (rows.shop_add_state ?? []).some((row) => row.op_id === opId),
 };
 
+// Copies each local add's outcome from the server's row for its op id
+// (shop_add_state: state queued, added or kept, with the reason): a row
+// there also means the add was sent, even if its answer never came back.
+function mirrorAdds(t, rows) {
+  const byOp = new Map((rows.shop_add_state ?? []).map((row) => [row.op_id, row]));
+  const store = t.objectStore("adds");
+  const local = store.getAll();
+  local.onsuccess = () => {
+    for (const add of local.result) {
+      const row = byOp.get(add.op_id);
+      if (!row) continue;
+      const next = {
+        ...add,
+        sent: true,
+        state: row.state,
+        reason: row.reason ?? null,
+        detail: row.detail ?? null,
+      };
+      if (JSON.stringify(next) !== JSON.stringify(add)) store.put(next);
+    }
+  };
+}
+
 // Runs inside refreshSnapshot's transaction, after the fresh rows are put:
-// clears the attention items they settle, then re-applies the still-queued
-// writes, so no render sees the server's rows without the device's writes.
+// clears the attention items they settle, mirrors the adds' outcomes, then
+// re-applies the still-queued writes, so no render sees the server's rows
+// without the device's writes.
 const OVERLAY = {
-  stores: ["outbox", "attention"],
+  stores: ["outbox", "attention", "adds"],
   apply(t, rows) {
+    mirrorAdds(t, rows);
     const attention = t.objectStore("attention");
     const refused = attention.getAll();
     refused.onsuccess = () => {
@@ -265,22 +306,50 @@ const OVERLAY = {
   },
 };
 
+// Sets fields of the local add `opId`, inside transaction `t` (over "adds").
+function updateAdd(t, opId, fields) {
+  const store = t.objectStore("adds");
+  const request = store.get(opId);
+  request.onsuccess = () => {
+    if (request.result) store.put({ ...request.result, ...fields });
+  };
+}
+
+// A replayed write is done: it leaves the outbox, and an add is marked sent
+// in the same transaction (never before the server accepted it).
+function settle(entry) {
+  return tx(["outbox", "adds"], "readwrite", (t) => {
+    t.objectStore("outbox").delete(entry.op_id);
+    if (entry.kind === "add") updateAdd(t, entry.op_id, { sent: true });
+  });
+}
+
 // Moves a refused write to `attention`. A cart write's saved earlier status
-// goes with it: the copy never went in the cart.
+// goes with it: the copy never went in the cart. A refused add is marked so
+// in the adds list; it is held in `attention` until dismissed.
 function toAttention(entry, reason) {
-  return tx(["outbox", "attention", "cart"], "readwrite", (t) => {
+  return tx(["outbox", "attention", "cart", "adds"], "readwrite", (t) => {
     t.objectStore("outbox").delete(entry.op_id);
     t.objectStore("attention").put({ ...entry, reason, refused_at: new Date().toISOString() });
     if (entry.kind === "status" && entry.payload.to === "in cart") {
       t.objectStore("cart").delete(entry.payload.id);
     }
+    if (entry.kind === "add") updateAdd(t, entry.op_id, { state: "refused" });
   });
 }
 
 // The owner's dismissal of an attention item (app.js confirms a purchase
-// first: its receipt is held only there).
+// first: its receipt is held only there). A dismissed add leaves the adds
+// list too: the server never had it.
 export async function dismissAttention(opId) {
-  await del("attention", opId);
+  await tx(["attention", "adds"], "readwrite", (t) => {
+    const attention = t.objectStore("attention");
+    const request = attention.get(opId);
+    request.onsuccess = () => {
+      if (request.result?.kind === "add") t.objectStore("adds").delete(opId);
+      attention.delete(opId);
+    };
+  });
   changed();
 }
 
@@ -318,7 +387,7 @@ async function pass() {
     tried.add(entry.op_id);
     const result = await REPLAY[entry.kind](entry);
     if (result.outcome === "done" || result.outcome === "replayed") {
-      await del("outbox", entry.op_id);
+      await settle(entry);
       sent += 1;
       changed();
       continue;
