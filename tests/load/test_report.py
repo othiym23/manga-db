@@ -75,6 +75,7 @@ def test_discovery_kinds_not_failing():
         Kind.ADOPTED_DISCOVERED,
         Kind.SOURCE_CHECKED,
         Kind.ISBN_SET,
+        Kind.RELATION_KEPT,
     ):
         r.add(kind, "", "")
     assert r.exit_status(allow_skips=False) == 0
