@@ -109,11 +109,13 @@ SELECT set_eq(
         ('挿絵者', '表現形', 'NCR2018 付録C.2'),
         ('レタラー', '表現形', 'NCR2018 付録C.2'),
         ('装丁者', '体現形', 'NCR2018 付録C.2'),
+        ('挿絵者', '体現形', 'owner (ADR-011 §3); NCR2018 places 挿絵者 at 表現形 (#C.2.2A)'),
+        ('著者', '体現形', 'owner (ADR-011 §3); NCR2018 places 著者 at 著作 (付録C.2)'),
         ('unknown', '著作', 'owner'),
         ('unknown', '表現形', 'owner'),
         ('unknown', '体現形', 'owner')
     $$,
-    'The seeded roles are NCR2018 付録C.2 designators at their levels, plus unknown at each level'
+    'The seeded roles are NCR2018 付録C.2 designators at their levels, plus unknown at each level and the owner''s 体現形 挿絵者 and 著者'
 );
 SELECT has_column('関連指示子', 'jpo_onix_code', 'A role may record its JPO-ONIX 著者区分 equivalent');
 SELECT col_not_null('関連指示子', 'source', 'Every role records its source');
@@ -159,11 +161,11 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$
         INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id)
-        SELECT 401, '著者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4001, 'ja', '単行本', '1')
+        SELECT 401, '美術制作者', t.id FROM 体現形 AS t WHERE t.巻_id = pg_temp.vol(4001, 'ja', '単行本', '1')
     $$,
     '23503',
     'insert or update on table "関連" violates foreign key constraint "関連_関連指示子_fkey"',
-    'Credits attach to the level the role belongs to: 著者 on a 体現形 is rejected'
+    'Credits attach to the level the role belongs to: 美術制作者 on a 体現形 is rejected (著者 is seeded there since ADR-011 §3)'
 );
 SELECT throws_ok(
     $$ INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES (402, '原作者', 4002) $$,

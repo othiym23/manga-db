@@ -3,12 +3,14 @@
     uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips] [--no-images]
     uv run --locked python scripts/load isbn [--limit N]
     uv run --locked python scripts/load authority [--limit N] [--all]
+    uv run --locked python scripts/load access-points [--apply]   (one-off, D11)
 
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
 (Storage; not needed with --no-images, which skips covers and label
 marks). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
 loaded in main() and never at import. `isbn` and `authority` need only
-LOAD_DSN. No credential is ever printed.
+LOAD_DSN; `access-points` needs LOAD_DSN and the Airtable credentials.
+No credential is ever printed.
 """
 
 import argparse
@@ -34,6 +36,7 @@ import locks
 import ndl
 import people
 import publishers
+import repair_access_points
 import report as report_mod
 import source
 import storage
@@ -335,12 +338,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="look up everyone without a 典拠ID, ignoring earlier lookups",
     )
+    repair = sub.add_parser(
+        "access-points", help="one-off: rewrite anthology and parent access points"
+    )
+    repair.add_argument(
+        "--apply", action="store_true", help="write (the default is a dry run)"
+    )
     args = parser.parse_args(argv)
     if args.command == "isbn":
         return run_isbn(args)  # LOAD_DSN only: no Airtable credentials
     if args.command == "authority":
         return run_authority(args)  # LOAD_DSN only, as isbn
     dotenv.load_dotenv()
+    if args.command == "access-points":
+        return repair_access_points.run(args)
     return run_load(args)
 
 
