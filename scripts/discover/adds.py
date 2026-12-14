@@ -18,10 +18,12 @@ Logs hold counts and reasons only, never a DSN.
 import dataclasses
 import re
 import sys
+import time
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -35,6 +37,7 @@ from ndl import (
     Candidate,
     Unreadable,
     _norm,
+    _retry_after_seconds,
     _publisher_matches,
     _spinoff_subtitle,
     _strip_marker,
@@ -51,6 +54,9 @@ SOURCE = "shop_add"
 STOPPED = "stopped"
 ADDED = "added"
 LANGUAGE = "日本語"  # the ja 表現形's access point suffix, as works.py writes it
+# Seconds the add tick sends no NDL request after a tick whose requests all
+# failed: the first, second, and third and later such ticks in a row.
+COOLDOWN = (15 * 60, 60 * 60, 6 * 60 * 60)
 
 # A trailing ", 1971-" or ", 1928-1989" on a 個人 優先名称.
 _DATES = re.compile(r",\s*\d{4}-(?:\d{4})?$")
@@ -457,6 +463,55 @@ def _decision(conn: psycopg.Connection, isbn: str, cands: list[Candidate]) -> An
     if len(records) > 1:
         return _raise(_Keep("ambiguous", f"{len(records)} records"))
     return lambda: describe(conn, records[0])
+
+
+class NdlCooldown:
+    """The add tick's "not before" for NDL requests, kept across ticks by the
+    worker process (review I4). Each tick builds a new ndl.Client, so without
+    this an NDL outage would be met with a fresh round of requests every
+    minute, and a Retry-After past the client's max_retry_after (which the
+    client gives up on rather than waits out) would be ignored.
+
+    After each tick, record(client) sets not_before to the longest Retry-After
+    any refusal named and, when every request of the tick failed, at least the
+    next COOLDOWN step; a tick with a reply resets the steps. While not ready,
+    the tick runs with a budget of 0: adds that need no request still settle."""
+
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._clock = clock
+        self._now = now
+        self.not_before: float | None = None
+        self.failed_ticks = 0
+
+    def ready(self) -> bool:
+        return self.not_before is None or self._clock() >= self.not_before
+
+    def record(self, client: Any) -> None:
+        sent = client.requests_made
+        if sent == 0:
+            return
+        refusals = client.refusals
+        wait = max(
+            (_retry_after_seconds(r.retry_after, self._now) or 0.0 for r in refusals),
+            default=0.0,
+        )
+        if len(refusals) >= sent:  # no reply at all
+            step = COOLDOWN[min(self.failed_ticks, len(COOLDOWN) - 1)]
+            self.failed_ticks += 1
+            wait = max(wait, step)
+        else:
+            self.failed_ticks = 0
+        self.not_before = self._clock() + wait if wait > 0 else None
+        if wait > 0:
+            print(f"adds: no NDL request for {round(wait)} s", flush=True)
+
+
+# The worker process's one cooldown (the tick runs run_adds every minute).
+NDL_COOLDOWN = NdlCooldown()
 
 
 def process(

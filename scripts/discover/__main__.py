@@ -203,11 +203,14 @@ def run_adds(
     connect: Callable[[str], Any] = db.connect,
     lock_connect: Callable[[str], Any] = locks.connect,
     make_client: Callable[[int], Any] = adds_client,
+    cooldown: adds.NdlCooldown = adds.NDL_COOLDOWN,
 ) -> int:
     """One pass over the add queue (the worker's 60 s tick). Opens only the
     data connection to ask whether anything is due; the lock connection and
-    the NDL client exist only for a pass with work. Writes adds-<time>.csv
-    only when the pass settled an add."""
+    the NDL client exist only for a pass with work. While `cooldown` is not
+    ready (NDL refused earlier ticks), the client's budget is 0, so only adds
+    that need no request settle. Writes adds-<time>.csv only when the pass
+    settled an add."""
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
         print("DISCOVER_DSN is required", file=sys.stderr)
@@ -220,11 +223,11 @@ def run_adds(
             if not adds.has_work(conn):
                 return 0
             lock_conn = lock_connect(dsn)
+            client = make_client(adds.BUDGET if cooldown.ready() else 0)
             try:
-                settled = adds.process(
-                    conn, lock_conn, make_client(adds.BUDGET), rep, args.limit
-                )
+                settled = adds.process(conn, lock_conn, client, rep, args.limit)
             finally:
+                cooldown.record(client)
                 lock_conn.close()
         finally:
             conn.close()

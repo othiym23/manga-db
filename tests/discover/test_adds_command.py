@@ -3,6 +3,7 @@ database and NDL: no test connects or sends a request."""
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import adds
 import ndl
@@ -45,7 +46,7 @@ class World:
         def make_client(budget):
             self.opened.append("client")
             self.budgets.append(budget)
-            return object()
+            return SimpleNamespace(requests_made=0, refusals=[])
 
         def process(conn, lock_conn, client, rep, limit=adds.LIMIT):
             self.limits.append(limit)
@@ -60,9 +61,9 @@ class World:
         )
 
 
-def run(world, tmp_path, *extra):
+def run(world, tmp_path, *extra, **seams):
     args = discover_main.parse(["adds", "--report-dir", str(tmp_path), *extra])
-    return discover_main.run_adds(args, **world.seams)
+    return discover_main.run_adds(args, **world.seams, **seams)
 
 
 def test_adds_in_help_and_parse():
@@ -108,3 +109,46 @@ def test_missing_dsn(monkeypatch, tmp_path, capsys):
     world = World(monkeypatch, work=True, outcomes={})
     assert run(world, tmp_path) == 2
     assert world.opened == []
+
+
+class Reply:
+    def __init__(self, status, retry_after=None):
+        self.status_code, self.content = status, b"<rss/>"
+        self.headers = {} if retry_after is None else {"Retry-After": retry_after}
+
+
+def test_ndl_refusals_are_remembered_across_ticks(monkeypatch, tmp_path):
+    """Review I4: after a tick whose requests all failed, later ticks send
+    nothing until max(Retry-After, a cooldown rising 15 min -> 1 h -> 6 h); a
+    Retry-After past the client's max_retry_after is honoured; a reply resets
+    it. A fake clock and session: no request leaves the test."""
+    monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
+    world = World(monkeypatch, work=True, outcomes={})
+    replies, sent, clock = [], [], [0.0]
+    session = SimpleNamespace(get=lambda *a, **k: (sent.append(1), replies.pop(0))[1])
+    world.seams["make_client"] = lambda budget: ndl.Client(
+        session, budget=budget, backoff=(), sleep=lambda s: None, clock=lambda: 0
+    )
+    monkeypatch.setattr(
+        adds,
+        "process",
+        lambda conn, lock_conn, client, rep, limit: (client.get(ndl.ENDPOINT, {}), {})[
+            1
+        ],
+    )
+    cooldown = adds.NdlCooldown(clock=lambda: clock[0])
+
+    def tick_at(seconds, *reply):
+        clock[0] = seconds
+        replies[:] = list(reply)
+        before = len(sent)
+        run(world, tmp_path, cooldown=cooldown)
+        return len(sent) - before
+
+    assert tick_at(0, Reply(503, "7200")) == 1  # past max_retry_after (3600)
+    assert tick_at(3600, Reply(200)) == 0  # the Retry-After outlasts 15 min
+    assert tick_at(7200, Reply(503)) == 1  # second failed tick: 1 h
+    assert tick_at(7200 + 3599, Reply(200)) == 0
+    assert tick_at(7200 + 3600, Reply(200)) == 1  # a reply resets the cooldown
+    assert tick_at(7200 + 3660, Reply(503)) == 1
+    assert tick_at(7200 + 3660 + 899, Reply(200)) == 0  # back to 15 min
