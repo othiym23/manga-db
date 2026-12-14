@@ -1151,7 +1151,8 @@ def _sole_isbn_of_edition(
     carries, when exactly one row matches and none of them has a NULL ISBN: an
     ISBN set after the load (load:isbn, or by hand) must not make a new copy
     of the volume insert a parallel 体現形 (issue #126). An ISBN another
-    edition of this run gives is that edition's.
+    edition of this run gives, or a discovered 体現形 it adopts, is that
+    edition's.
 
     The row's ledger links are not consulted: another live record linked to it
     is a twin (same 巻, 出版社 row and 版表示, as when two 出版社 records share
@@ -1193,6 +1194,10 @@ def _manifestation_rows(
     )
     rows = []
     given = {n for x, _ in placed if (n := _isbn(x.edition)) is not None}
+    # A discovered 体現形 another edition adopts is that edition's: the #126
+    # fallback must not reach it too, or two editions would take over its one
+    # pending copy (issue #125's review line says the record gets its own).
+    given |= {found.isbn for found in adopted.values()}
     for x, volume_id in placed:
         p = x.primary
         number = _isbn(x.edition)
