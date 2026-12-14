@@ -53,7 +53,8 @@ processor SHALL, in one transaction:
 When a 体現形 already has the ISBN, the processor SHALL create a `want` copy
 only if that 体現形 has no copy in a want-list or owned status. Otherwise it
 SHALL set the outcome to `kept`, with reason "already tracked", and create
-nothing.
+nothing. A bought add is the exception (next requirement): its purchase line is
+never dropped.
 
 #### Scenario: Unknown work added
 
@@ -131,7 +132,10 @@ An add kept as "not found" SHALL be looked up again at most once a week.
 An add made by a purchase SHALL be linked to that 購入, with the price from the
 receipt or none. When it is processed and added, its copy SHALL be `purchased`
 rather than `want`, and the purchase SHALL record a line for that copy at the
-add's price.
+add's price. When the ISBN's 体現形 already exists by the time the add is
+processed, the line SHALL go to that 体現形's copy in a want-list status, which
+becomes `purchased`; if it has none, a new `purchased` copy SHALL be created for
+the line. A bought add is never kept as "already tracked".
 
 #### Scenario: Bought add processed
 
@@ -139,3 +143,10 @@ add's price.
   finds it
 - **THEN** its copy is `purchased`, and the 購入 has a line for that copy at
   ¥500
+
+#### Scenario: Bought add whose volume arrived first
+
+- **WHEN** a purchase records an unknown ISBN at ¥500, and before the processor
+  reaches the add, discovery creates that 体現形 with a `want` copy
+- **THEN** that copy becomes `purchased`, the 購入 has a line for it at ¥500,
+  and the add is `added`, not kept as "already tracked"

@@ -1274,6 +1274,7 @@ Key: `pg:` a pgTAP description in `supabase/tests/<file>`, `py:` a pytest test,
 | catalog/volume-drafts | Existing 著作 without a volume number      | `py: test_adds.py::test_adds_known_work_no_volume_kept`                                    | 5    |
 | catalog/volume-drafts | Existing 巻 without an ISBN                | `py: test_adds.py::test_adds_volume_without_isbn_kept`                                     | 5    |
 | catalog/volume-drafts | Bought add processed                       | `pg (220): apply_add purchased with line`; `py: test_adds.py::test_adds_bought`            | 2, 5 |
+| catalog/volume-drafts | Bought add whose volume arrived first      | `pg (310): apply_add: bought add with a known ISBN records the line`                       | 2    |
 | platform/api-access   | Owner records a purchase                   | `pg (210): grants record_purchase`                                                         | 1    |
 | platform/api-access   | Other roles cannot record a purchase       | `pg (210): grants record_purchase`                                                         | 1    |
 | platform/api-access   | Owner queues an add                        | `pg (210): grants shop_add`                                                                | 1    |
