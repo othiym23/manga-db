@@ -4,7 +4,7 @@ One checkbox per task in `plan.md`.
 
 ## 1. Lock primitives
 
-- [ ] 1.1 Add `locks.connect`, `lock`, `unlock`, `NDL`, `NDL_LOADERS` and
+- [x] 1.1 Add `locks.connect`, `lock`, `unlock`, `NDL`, `NDL_LOADERS` and
       `Turns`; verify `tests/load/test_locks.py::test_ndl_lock_queue` and
       `::test_loaders_alternate` pass (plan Task 1)
 
