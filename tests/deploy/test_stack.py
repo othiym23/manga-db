@@ -21,7 +21,6 @@ import sys
 import time
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlparse
-from zoneinfo import ZoneInfo
 
 import owner_mfa
 import psycopg
@@ -125,13 +124,18 @@ WHERE isbn IS NOT NULL AND (state = 'queued' OR reason = 'not_found')
 """
 
 
-def _minutes_to_daily_run(now: datetime) -> float:
-    """Minutes from now to the worker's next 03:30 JST (compose WORKER_AT)."""
-    jst = now.astimezone(ZoneInfo("Asia/Tokyo"))
-    due = jst.replace(hour=3, minute=30, second=0, microsecond=0)
-    if due <= jst:
-        due += timedelta(days=1)
-    return (due - jst).total_seconds() / 60
+def _daily_run_too_close(logs: str, now: datetime) -> str | None:
+    """Why the role must not get its password now, or None. Reads the worker's
+    own timer, the last `schedule: next run <iso>` it logged (schedule.loop
+    logs it at start and after each run): a missing timer, a past one (a run
+    missed while the VM slept fires on wake) or one under 10 minutes away."""
+    found = re.findall(r"schedule: next run (\S+)", logs)
+    if not found:
+        return "the worker has not logged its next run"
+    due = datetime.fromisoformat(found[-1])
+    if due - now < timedelta(minutes=10):
+        return f"the worker's daily run is due at {due.isoformat()}"
+    return None
 
 
 def test_worker_settles_title_only_add(stack, owner):
@@ -139,9 +143,24 @@ def test_worker_settles_title_only_add(stack, owner):
     title_only, with no NDL request (design D7 step 1). The role gets the
     .env's password only for this test: elsewhere the worker cannot log in, so
     no tick and no daily run can reach NDL."""
-    # The daily run (03:30 JST) would query NDL once the role can log in.
-    if _minutes_to_daily_run(datetime.now().astimezone()) < 10:
-        pytest.skip("within 10 minutes of the worker's 03:30 JST daily run")
+    now = datetime.now().astimezone()
+    # The guard reads the last timer line; a past one is too close.
+    tomorrow = f"schedule: next run {(now + timedelta(days=1)).isoformat()}"
+    missed = f"schedule: next run {(now - timedelta(minutes=1)).isoformat()}"
+    assert _daily_run_too_close(f"{tomorrow}\n", now) is None
+    assert _daily_run_too_close(f"{tomorrow}\n{missed}\n", now) is not None
+    # The daily run would query NDL once the role can log in.
+    deadline = time.monotonic() + 30
+    while True:
+        logs = compose(
+            stack["workdir"], stack["project"], "logs", "worker", check=False
+        ).stdout
+        if "schedule: next run" in logs or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    too_close = _daily_run_too_close(logs, datetime.now().astimezone())
+    if too_close:
+        pytest.skip(too_close)
     title = "試験ワーカー題名のみ"
     with psycopg.connect(stack["dsn"]) as conn:
         # The shop tests clear their adds; settle any left (a failed teardown)
@@ -188,7 +207,14 @@ def test_worker_settles_title_only_add(stack, owner):
     finally:
         with psycopg.connect(stack["dsn"], autocommit=True) as conn:
             conn.execute("ALTER ROLE discovery_worker PASSWORD NULL")
-            conn.execute("DELETE FROM shop_add_kept WHERE shop_add_id = %s", (add_id,))
+            # Whatever the outcome, so a failed assertion above is the one shown.
+            for child in ("shop_add_kept", "shop_add_added", "shop_add_purchase"):
+                conn.execute(
+                    sql.SQL("DELETE FROM {} WHERE shop_add_id = %s").format(
+                        sql.Identifier(child)
+                    ),
+                    (add_id,),
+                )
             conn.execute("DELETE FROM shop_add WHERE id = %s", (add_id,))
 
 

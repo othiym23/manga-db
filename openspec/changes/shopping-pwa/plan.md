@@ -119,7 +119,7 @@ Executors read the deltas and the design beside this plan.
 | `tests/deploy/conftest.py`                                   | session-scoped `stack`, `owner`, `webkit`, `fresh_code` moved here             | 7        |
 | `tests/deploy/test_shop_stack.py`                            | every `wk:` test (marker `stack`)                                              | 7–14, 16 |
 | `scripts/seed/`, `seed/*.toml`                               | seed task and reviewed data (D13)                                              | 15       |
-| `deploy/*`, `scripts/deploy/smoke.py`                        | serve, mount, sync, smoke, README step 14                                      | 16       |
+| `deploy/*`, `scripts/deploy/smoke.py`                        | serve, mount, sync, smoke, README step 15                                      | 16       |
 
 Plan choices beyond the design (each small, each flagged in the Gate 3 reply):
 
@@ -1136,7 +1136,7 @@ Size: 1½ h.
   description updated)
 - Modify: `scripts/deploy/smoke.py` (`shop_app_served`, `CHECKS` entry
   `("shop app served", shop_app_served)`)
-- Modify: `deploy/README.md` (step 14)
+- Modify: `deploy/README.md` (step 15)
 - Modify: `tests/deploy/test_compose.py`, `test_deploy_tasks.py`,
   `test_smoke.py`, `test_stack.py`
 
@@ -1162,7 +1162,7 @@ Size: 1½ h.
     postgres → within 90 s `shop_add_state.state = 'kept'`, reason `title_only`
     (the real worker, its role and the tick; no NDL)
 - [ ] **Step 2: Run** `uv run --locked pytest tests/deploy -q` — FAIL.
-- [ ] **Step 3: Implement**; README step 14, every owner command one line:
+- [ ] **Step 3: Implement**; README step 15, every owner command one line:
   1. `mise run deploy:migrate` with `--dry-run` first, over `deploy:tunnel`.
   2. Mac: `mise run deploy:sync` (copies `app/shop/`, never `config.js`).
   3. OWNER: `sudo mkdir -p /volume1/docker/manga-megami/shop`, then the step

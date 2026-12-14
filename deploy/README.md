@@ -162,11 +162,7 @@ Expected: `TOTP factor verified.`
 With the tunnel still up:
 
 ```sh
-env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" \
-  SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
-  SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net \
-  --email "$(op item get manga-megami --fields label=username)"
+env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
 ```
 
 Expected: thirteen `PASS` lines and exit status 0. The checks use two TOTP
@@ -450,9 +446,7 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    empty one:
 
    ```sh
-   cd /volume1/docker/manga-megami
-   sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' &&
-   sudo /usr/local/bin/docker compose up -d --force-recreate ts
+   cd /volume1/docker/manga-megami && sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' && sudo /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
 4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the

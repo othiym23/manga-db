@@ -452,7 +452,7 @@ The client filters these offline:
    source).
 3. **`deploy:sync`:** add `app/shop` beside `app/triage`. `config.js` is already
    excluded.
-4. **README step 14:** the owner writes `shop/config.js` with step 13.3's
+4. **README step 15:** the owner writes `shop/config.js` with step 13.3's
    one-liner, changed only in its path, then runs `up -d --force-recreate ts`.
    Then `build worker` and `up -d worker`, since the worker now carries
    `adds.py` and the 60 s tick. `deploy:worker-context` already copies
