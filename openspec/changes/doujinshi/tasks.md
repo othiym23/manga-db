@@ -17,7 +17,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       `mise run db:test` passes `213_doujinshi_access_point.test.sql`
 - [x] 1.5 Add the unchecked-designation mark and its trigger (plan Task 5);
       verify: the mark tests in `210_doujinshi.test.sql` pass
-- [ ] 1.6 Add the lookup, the list, the wanted list and the grants (plan Task
+- [x] 1.6 Add the lookup, the list, the wanted list and the grants (plan Task
       6); verify: `mise run db:test` passes
       `220_doujinshi_read_surface.test.sql`, and `manga.sql` is regenerated
 

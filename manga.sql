@@ -609,6 +609,490 @@ a missing circle; ADR-010 §2)';
 
 
 --
+-- Name: is_owned(public.item_status); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_owned(status public.item_status) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT status::text IN ('purchased', 'shelved', 'boxed', 'stored', 'superseded')
+$$;
+
+
+--
+-- Name: FUNCTION is_owned(status public.item_status); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_owned(status public.item_status) IS 'The owned set: purchased, shelved, boxed, stored, superseded (ADR-001 §7; airtable-loaders)';
+
+
+--
+-- Name: サークル; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."サークル" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.name_reading NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "優先名称_ローマ字読み形" text,
+    x_url text,
+    pixiv_url text,
+    booth_url text,
+    melonbooks_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "サークル_優先名称_check" CHECK ((btrim("優先名称") <> ''::text)),
+    CONSTRAINT "サークル_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "サークル"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."サークル" IS 'A doujin circle. Surrogate key id; the natural key is 典拠形アクセス・ポイント,
+built like a 個人''s (the name, plus (2) ... on collision) and sticky
+(creator-authority: Circles have members; ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称" IS 'The name the circle goes by; not blank (creator-authority: Circles have members;
+ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称の読み" IS 'Reading of the 優先名称, under the same rules as a 個人''s: see the domain
+name_reading (creator-authority: Circles have members; ADR-009 §2, §5)';
+
+
+--
+-- Name: COLUMN "サークル"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."典拠形アクセス・ポイント" IS 'The natural key: unique and not blank (creator-authority: Circles have members;
+ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル"."優先名称_ローマ字読み形"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル"."優先名称_ローマ字読み形" IS 'Romaji form of the name. No CHECK: validated in the application, as for 個人
+(creator-authority: Circles have members; ADR-009 §5)';
+
+
+--
+-- Name: COLUMN "サークル".melonbooks_url; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."サークル".melonbooks_url IS 'Loaded as typed and never fetched or checked: メロンブックス blocks non-Japanese
+IPs (docs/domain/source-access.md; creator-authority: Circles have members)';
+
+
+--
+-- Name: 個別資料; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."個別資料" (
+    id integer NOT NULL,
+    "体現形_id" integer,
+    "同人誌_id" integer,
+    status public.item_status NOT NULL,
+    read_status public.read_status DEFAULT 'unread'::public.read_status NOT NULL,
+    purchase_date timestamp with time zone,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    copy_number integer NOT NULL,
+    CONSTRAINT "個別資料_copy_number_check" CHECK ((copy_number > 0)),
+    CONSTRAINT "個別資料_target_check" CHECK ((num_nonnulls("体現形_id", "同人誌_id") = 1))
+);
+
+
+--
+-- Name: TABLE "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."個別資料" IS 'One owned or wanted copy of a 体現形 or a 同人誌';
+
+
+--
+-- Name: COLUMN "個別資料".copy_number; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."個別資料".copy_number IS '1, 2, … within the 体現形 or 同人誌; assigned on insert when not given';
+
+
+--
+-- Name: CONSTRAINT "個別資料_target_check" ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "個別資料_target_check" ON public."個別資料" IS 'Exclusive FK: a copy is of a commercial 体現形 or of a 同人誌, never both or neither (ADR-001 §4)';
+
+
+--
+-- Name: 即売会; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."即売会" (
+    id integer NOT NULL,
+    "優先名称" text NOT NULL,
+    "優先名称の読み" public.name_reading NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "即売会_優先名称_check" CHECK ((btrim("優先名称") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "即売会"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."即売会" IS 'A 同人誌 sale event (即売会), named without its number (NCR2018 §8.1.4.1D), such as
+コミックマーケット. Surrogate key id; the natural key is 優先名称
+(catalog/doujinshi: A 同人誌 links at most one event holding; ADR-010 §1).
+FD: id -> 優先名称, 優先名称の読み, notes';
+
+
+--
+-- Name: 即売会_回次; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."即売会_回次" (
+    id integer NOT NULL,
+    "即売会_id" integer NOT NULL,
+    "回次" integer NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "即売会_回次_回次_check" CHECK (("回次" > 0))
+);
+
+
+--
+-- Name: TABLE "即売会_回次"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."即売会_回次" IS 'One numbered holding of a 即売会, such as コミックマーケット 107: the 回次 as the
+number alone (NCR2018 records 「第107回」). Surrogate key id
+(catalog/doujinshi: A 同人誌 links at most one event holding).
+FD: id -> 即売会_id, 回次, notes';
+
+
+--
+-- Name: 同人誌; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    publication_date date,
+    purchase_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "成人指定" text NOT NULL,
+    CONSTRAINT "同人誌_title_check" CHECK ((btrim(title) <> ''::text)),
+    CONSTRAINT "同人誌_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "同人誌"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌" IS 'A 同人誌: a work self-published by a circle. Surrogate key id; the natural
+key is 典拠形アクセス・ポイント, which its writer stores from the function
+同人誌_典拠形アクセス・ポイント (catalog/doujinshi: A 同人誌 is identified by its
+access point; ADR-001 §4, ADR-010).
+FD: id -> title, 典拠形アクセス・ポイント, 成人指定, publication_date, purchase_url, notes';
+
+
+--
+-- Name: COLUMN "同人誌"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌"."典拠形アクセス・ポイント" IS 'The natural key: <first circle''s access point>. <title>, plus
+" (<即売会> <回次>)" when linked to a holding, plus " (2)", " (3)", ... on
+collision. Stored by the writer; access_point_drift lists rows whose links no
+longer give it (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "同人誌"."成人指定"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌"."成人指定" IS 'The adult designation. No default: an insert that omits it fails, because the
+owner filters covers by it (catalog/doujinshi: Every 同人誌 has an adult
+designation)';
+
+
+--
+-- Name: 同人誌_サークル; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_サークル" (
+    "同人誌_id" integer NOT NULL,
+    "サークル_id" integer NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "同人誌_サークル_display_order_check" CHECK ((display_order > 0))
+);
+
+
+--
+-- Name: TABLE "同人誌_サークル"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_サークル" IS 'A circle of a 同人誌, each at most once, at a distinct position; a 合同誌 links
+several. The lowest display_order is the first circle, which the access point
+names. Every 同人誌 has at least one link, and a stand-in only alone, checked at
+commit by circle_link_check (catalog/doujinshi: Every 同人誌 links at least one
+サークル).
+FD: 同人誌_id, サークル_id -> display_order';
+
+
+--
+-- Name: 同人誌_即売会_回次; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_即売会_回次" (
+    "同人誌_id" integer NOT NULL,
+    "即売会_回次_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "同人誌_即売会_回次"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_即売会_回次" IS 'The holding a 同人誌 was sold at, at most one. A 同人誌 sold only online or in
+shops has no row (catalog/doujinshi: A 同人誌 links at most one event holding;
+ADR-006 §3).
+FD: 同人誌_id -> 即売会_回次_id';
+
+
+--
+-- Name: 同人誌_成人指定_未確認; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_成人指定_未確認" (
+    "同人誌_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "同人誌_成人指定_未確認"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_成人指定_未確認" IS 'A row asserts that the 同人誌''s 成人指定 was defaulted at load and nobody has
+checked it yet: "not yet known" as its own fact, the review-table pattern. An
+update that sets the 成人指定 clears it (clear_unchecked_rating), and so does
+deleting the row (catalog/doujinshi: Every 同人誌 has an adult designation;
+ADR-006 §3)';
+
+
+--
+-- Name: 同人誌_著作; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_著作" (
+    "同人誌_id" integer NOT NULL,
+    "著作_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "同人誌_著作"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_著作" IS 'A 同人誌 is a fanwork of a 著作, each pair at most once; a crossover links
+several. A 同人誌 with no link has no row (catalog/doujinshi: A 同人誌 may be a
+fanwork of several works; ADR-006 §3)';
+
+
+--
+-- Name: 成人指定; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."成人指定" (
+    name text NOT NULL,
+    jpro_code text NOT NULL,
+    informal_name text NOT NULL,
+    source text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "成人指定_informal_name_check" CHECK ((btrim(informal_name) <> ''::text)),
+    CONSTRAINT "成人指定_jpro_code_check" CHECK ((jpro_code ~ '^0[0-6]$'::text)),
+    CONSTRAINT "成人指定_name_check" CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT "成人指定_source_check" CHECK ((source = ANY (ARRAY['JPRO'::text, 'owner'::text])))
+);
+
+
+--
+-- Name: TABLE "成人指定"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."成人指定" IS 'An adult designation: a JPRO B0610 code with its name, or a local refinement of
+one (source owner). Several names may share a code (指定なし and 指定なし（R-15）
+are both 00), so the name is the key. New rows come by migration
+(catalog/doujinshi: Every 同人誌 has an adult designation).
+FD: name -> jpro_code, informal_name, source';
+
+
+--
+-- Name: COLUMN "成人指定".jpro_code; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".jpro_code IS 'JPRO 【成人指定】 (B0610) code, 00 to 06 (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "成人指定".informal_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".informal_name IS 'The everyday label (All ages, R-15, R-18, R-18G), as Airtable and shops use it;
+unique (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "成人指定".source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".source IS 'JPRO for a name from the JPRO code list, owner for a local refinement
+(catalog/doujinshi)';
+
+
+--
+-- Name: 同人誌_一覧; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."同人誌_一覧" WITH (security_invoker='true') AS
+ WITH circles AS (
+         SELECT l."同人誌_id",
+            array_agg(l."サークル_id" ORDER BY l.display_order) AS "サークル_id",
+            array_agg(s."優先名称" ORDER BY l.display_order) AS "サークル"
+           FROM (public."同人誌_サークル" l
+             JOIN public."サークル" s ON ((l."サークル_id" = s.id)))
+          GROUP BY l."同人誌_id"
+        ), works AS (
+         SELECT w."同人誌_id",
+            array_agg(w."著作_id" ORDER BY w."著作_id") AS "著作_id"
+           FROM public."同人誌_著作" w
+          GROUP BY w."同人誌_id"
+        ), copies AS (
+         SELECT c."同人誌_id",
+            bool_or(public.is_owned(c.status)) AS "所蔵",
+            array_agg(c.id ORDER BY c.copy_number) AS "個別資料_id",
+            array_agg(c.status ORDER BY c.copy_number) AS item_statuses
+           FROM public."個別資料" c
+          WHERE (c."同人誌_id" IS NOT NULL)
+          GROUP BY c."同人誌_id"
+        )
+ SELECT d.id AS "同人誌_id",
+    d.title,
+    d."典拠形アクセス・ポイント",
+    COALESCE(circles."サークル_id", '{}'::integer[]) AS "サークル_id",
+    COALESCE(circles."サークル", '{}'::text[]) AS "サークル",
+    h."即売会_回次_id",
+    e."優先名称" AS "即売会",
+    o."回次",
+    d."成人指定",
+    r.informal_name,
+    (m."同人誌_id" IS NOT NULL) AS "成人指定_未確認",
+    d.publication_date,
+    d.purchase_url,
+    COALESCE(works."著作_id", '{}'::integer[]) AS "著作_id",
+    COALESCE(copies."所蔵", false) AS "所蔵",
+    COALESCE(copies."個別資料_id", '{}'::integer[]) AS "個別資料_id",
+    COALESCE(copies.item_statuses, '{}'::public.item_status[]) AS item_statuses
+   FROM ((((((((public."同人誌" d
+     JOIN public."成人指定" r ON ((d."成人指定" = r.name)))
+     LEFT JOIN public."同人誌_即売会_回次" h ON ((d.id = h."同人誌_id")))
+     LEFT JOIN public."即売会_回次" o ON ((h."即売会_回次_id" = o.id)))
+     LEFT JOIN public."即売会" e ON ((o."即売会_id" = e.id)))
+     LEFT JOIN public."同人誌_成人指定_未確認" m ON ((d.id = m."同人誌_id")))
+     LEFT JOIN circles ON ((d.id = circles."同人誌_id")))
+     LEFT JOIN works ON ((d.id = works."同人誌_id")))
+     LEFT JOIN copies ON ((d.id = copies."同人誌_id")));
+
+
+--
+-- Name: VIEW "同人誌_一覧"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."同人誌_一覧" IS 'One row per 同人誌: its circles (ids and 優先名称, in link order), its event
+holding, its 成人指定 with the informal name and whether it is unchecked, its
+fanwork 著作, whether it is owned (所蔵: any copy in an owned status), and its
+copies'' ids and statuses. Arrays are empty, never NULL (catalog/doujinshi,
+the lookup requirement)';
+
+
+--
+-- Name: circle_or_title_lookup(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.circle_or_title_lookup(query text) RETURNS SETOF public."同人誌_一覧"
+    LANGUAGE sql STABLE
+    AS $$
+    -- strpos, not LIKE: % and _ in a query match literally.
+    WITH q AS (
+        SELECT lower(normalize(btrim(circle_or_title_lookup.query), NFKC)) AS q
+    )
+    SELECT v.*
+    FROM 同人誌_一覧 AS v, q
+    WHERE
+        q.q <> ''
+        AND (
+            strpos(lower(normalize(v.title, NFKC)), q.q) > 0
+            OR EXISTS (
+                SELECT 1
+                FROM 同人誌_サークル AS l
+                INNER JOIN サークル AS s ON l.サークル_id = s.id
+                WHERE
+                    l.同人誌_id = v.同人誌_id
+                    AND NOT EXISTS (SELECT 1 FROM stand_in_circle AS x WHERE x.サークル_id = s.id)
+                    AND (
+                        strpos(lower(normalize(s.優先名称, NFKC)), q.q) > 0
+                        OR strpos(lower(normalize(s.優先名称の読み, NFKC)), q.q) > 0
+                        OR strpos(lower(normalize(coalesce(s.優先名称_ローマ字読み形, ''), NFKC)), q.q) > 0
+                    )
+            )
+        )
+    ORDER BY v.title, v.同人誌_id;
+$$;
+
+
+--
+-- Name: FUNCTION circle_or_title_lookup(query text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.circle_or_title_lookup(query text) IS 'The shop-floor lookup: each 同人誌 whose title, or a linked circle''s 優先名称,
+reading or romanized name, contains the query, both sides compared after NFKC
+normalization and lower-casing, as 同人誌_一覧 rows in title order. Stand-in
+circles'' names never match. A blank query returns no rows. Runs as the caller
+(catalog/doujinshi, the lookup
+requirement)';
+
+
+--
 -- Name: clear_unchecked_rating(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -962,24 +1446,6 @@ $$;
 COMMENT ON FUNCTION public.is_loaded_volume("巻_id" integer) IS 'True when the 巻 came from the Airtable load (the ledger has a source for it).
 SECURITY DEFINER: reveals one boolean from schema ingest, which callers cannot
 read (spec platform/api-access; design D5)';
-
-
---
--- Name: is_owned(public.item_status); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.is_owned(status public.item_status) RETURNS boolean
-    LANGUAGE sql IMMUTABLE
-    AS $$
-    SELECT status::text IN ('purchased', 'shelved', 'boxed', 'stored', 'superseded')
-$$;
-
-
---
--- Name: FUNCTION is_owned(status public.item_status); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.is_owned(status public.item_status) IS 'The owned set: purchased, shelved, boxed, stored, superseded (ADR-001 §7; airtable-loaders)';
 
 
 --
@@ -1824,47 +2290,6 @@ COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printe
 
 
 --
--- Name: 個別資料; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."個別資料" (
-    id integer NOT NULL,
-    "体現形_id" integer,
-    "同人誌_id" integer,
-    status public.item_status NOT NULL,
-    read_status public.read_status DEFAULT 'unread'::public.read_status NOT NULL,
-    purchase_date timestamp with time zone,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    copy_number integer NOT NULL,
-    CONSTRAINT "個別資料_copy_number_check" CHECK ((copy_number > 0)),
-    CONSTRAINT "個別資料_target_check" CHECK ((num_nonnulls("体現形_id", "同人誌_id") = 1))
-);
-
-
---
--- Name: TABLE "個別資料"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."個別資料" IS 'One owned or wanted copy of a 体現形 or a 同人誌';
-
-
---
--- Name: COLUMN "個別資料".copy_number; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."個別資料".copy_number IS '1, 2, … within the 体現形 or 同人誌; assigned on insert when not given';
-
-
---
--- Name: CONSTRAINT "個別資料_target_check" ON "個別資料"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "個別資料_target_check" ON public."個別資料" IS 'Exclusive FK: a copy is of a commercial 体現形 or of a 同人誌, never both or neither (ADR-001 §4)';
-
-
---
 -- Name: 巻; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2375,6 +2800,39 @@ CREATE SEQUENCE public.discovery_source_id_seq
 --
 
 ALTER SEQUENCE public.discovery_source_id_seq OWNED BY public.discovery_source.id;
+
+
+--
+-- Name: doujinshi_purchase_list; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.doujinshi_purchase_list WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    c.status,
+    c.notes,
+    v."同人誌_id",
+    v.title,
+    v."典拠形アクセス・ポイント",
+    v."サークル_id",
+    v."サークル",
+    v."即売会_回次_id",
+    v."即売会",
+    v."回次",
+    v."成人指定",
+    v.informal_name
+   FROM (public."個別資料" c
+     JOIN public."同人誌_一覧" v ON ((c."同人誌_id" = v."同人誌_id")))
+  WHERE (c.status = ANY (ARRAY['pending'::public.item_status, 'research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'proxy request'::public.item_status, 'ordered'::public.item_status]));
+
+
+--
+-- Name: VIEW doujinshi_purchase_list; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.doujinshi_purchase_list IS '同人誌 個別資料 with a want-list status (the statuses purchase_list uses, which
+lists books only), with the copy''s id, status and notes and the 同人誌''s title,
+circles, event and 成人指定 (catalog/doujinshi, the wanted-list
+requirement; ADR-010 §3)';
 
 
 --
@@ -3436,77 +3894,6 @@ COMMENT ON TABLE public.volume_titles IS 'A 巻''s title in another language, at
 
 
 --
--- Name: サークル; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."サークル" (
-    id integer NOT NULL,
-    "優先名称" text NOT NULL,
-    "優先名称の読み" public.name_reading NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    "優先名称_ローマ字読み形" text,
-    x_url text,
-    pixiv_url text,
-    booth_url text,
-    melonbooks_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "サークル_優先名称_check" CHECK ((btrim("優先名称") <> ''::text)),
-    CONSTRAINT "サークル_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: TABLE "サークル"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."サークル" IS 'A doujin circle. Surrogate key id; the natural key is 典拠形アクセス・ポイント,
-built like a 個人''s (the name, plus (2) ... on collision) and sticky
-(creator-authority: Circles have members; ADR-009 §5)';
-
-
---
--- Name: COLUMN "サークル"."優先名称"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."サークル"."優先名称" IS 'The name the circle goes by; not blank (creator-authority: Circles have members;
-ADR-009 §5)';
-
-
---
--- Name: COLUMN "サークル"."優先名称の読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."サークル"."優先名称の読み" IS 'Reading of the 優先名称, under the same rules as a 個人''s: see the domain
-name_reading (creator-authority: Circles have members; ADR-009 §2, §5)';
-
-
---
--- Name: COLUMN "サークル"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."サークル"."典拠形アクセス・ポイント" IS 'The natural key: unique and not blank (creator-authority: Circles have members;
-ADR-009 §5)';
-
-
---
--- Name: COLUMN "サークル"."優先名称_ローマ字読み形"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."サークル"."優先名称_ローマ字読み形" IS 'Romaji form of the name. No CHECK: validated in the application, as for 個人
-(creator-authority: Circles have members; ADR-009 §5)';
-
-
---
--- Name: COLUMN "サークル".melonbooks_url; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."サークル".melonbooks_url IS 'Loaded as typed and never fetched or checked: メロンブックス blocks non-Japanese
-IPs (docs/domain/source-access.md; creator-authority: Circles have members)';
-
-
---
 -- Name: サークル_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -4203,31 +4590,6 @@ ALTER SEQUENCE public."出版社_id_seq" OWNED BY public."出版社".id;
 
 
 --
--- Name: 即売会; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."即売会" (
-    id integer NOT NULL,
-    "優先名称" text NOT NULL,
-    "優先名称の読み" public.name_reading NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "即売会_優先名称_check" CHECK ((btrim("優先名称") <> ''::text))
-);
-
-
---
--- Name: TABLE "即売会"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."即売会" IS 'A 同人誌 sale event (即売会), named without its number (NCR2018 §8.1.4.1D), such as
-コミックマーケット. Surrogate key id; the natural key is 優先名称
-(catalog/doujinshi: A 同人誌 links at most one event holding; ADR-010 §1).
-FD: id -> 優先名称, 優先名称の読み, notes';
-
-
---
 -- Name: 即売会_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -4242,31 +4604,6 @@ ALTER TABLE public."即売会" ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENT
 
 
 --
--- Name: 即売会_回次; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."即売会_回次" (
-    id integer NOT NULL,
-    "即売会_id" integer NOT NULL,
-    "回次" integer NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "即売会_回次_回次_check" CHECK (("回次" > 0))
-);
-
-
---
--- Name: TABLE "即売会_回次"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."即売会_回次" IS 'One numbered holding of a 即売会, such as コミックマーケット 107: the 回次 as the
-number alone (NCR2018 records 「第107回」). Surrogate key id
-(catalog/doujinshi: A 同人誌 links at most one event holding).
-FD: id -> 即売会_id, 回次, notes';
-
-
---
 -- Name: 即売会_回次_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -4278,55 +4615,6 @@ ALTER TABLE public."即売会_回次" ALTER COLUMN id ADD GENERATED BY DEFAULT A
     NO MAXVALUE
     CACHE 1
 );
-
-
---
--- Name: 同人誌; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."同人誌" (
-    id integer NOT NULL,
-    title text NOT NULL,
-    publication_date date,
-    purchase_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    "成人指定" text NOT NULL,
-    CONSTRAINT "同人誌_title_check" CHECK ((btrim(title) <> ''::text)),
-    CONSTRAINT "同人誌_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: TABLE "同人誌"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."同人誌" IS 'A 同人誌: a work self-published by a circle. Surrogate key id; the natural
-key is 典拠形アクセス・ポイント, which its writer stores from the function
-同人誌_典拠形アクセス・ポイント (catalog/doujinshi: A 同人誌 is identified by its
-access point; ADR-001 §4, ADR-010).
-FD: id -> title, 典拠形アクセス・ポイント, 成人指定, publication_date, purchase_url, notes';
-
-
---
--- Name: COLUMN "同人誌"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."同人誌"."典拠形アクセス・ポイント" IS 'The natural key: <first circle''s access point>. <title>, plus
-" (<即売会> <回次>)" when linked to a holding, plus " (2)", " (3)", ... on
-collision. Stored by the writer; access_point_drift lists rows whose links no
-longer give it (catalog/doujinshi)';
-
-
---
--- Name: COLUMN "同人誌"."成人指定"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."同人誌"."成人指定" IS 'The adult designation. No default: an insert that omits it fails, because the
-owner filters covers by it (catalog/doujinshi: Every 同人誌 has an adult
-designation)';
 
 
 --
@@ -4347,76 +4635,6 @@ CREATE SEQUENCE public."同人誌_id_seq"
 --
 
 ALTER SEQUENCE public."同人誌_id_seq" OWNED BY public."同人誌".id;
-
-
---
--- Name: 同人誌_サークル; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."同人誌_サークル" (
-    "同人誌_id" integer NOT NULL,
-    "サークル_id" integer NOT NULL,
-    display_order integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "同人誌_サークル_display_order_check" CHECK ((display_order > 0))
-);
-
-
---
--- Name: TABLE "同人誌_サークル"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."同人誌_サークル" IS 'A circle of a 同人誌, each at most once, at a distinct position; a 合同誌 links
-several. The lowest display_order is the first circle, which the access point
-names. Every 同人誌 has at least one link, and a stand-in only alone, checked at
-commit by circle_link_check (catalog/doujinshi: Every 同人誌 links at least one
-サークル).
-FD: 同人誌_id, サークル_id -> display_order';
-
-
---
--- Name: 同人誌_即売会_回次; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."同人誌_即売会_回次" (
-    "同人誌_id" integer NOT NULL,
-    "即売会_回次_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "同人誌_即売会_回次"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."同人誌_即売会_回次" IS 'The holding a 同人誌 was sold at, at most one. A 同人誌 sold only online or in
-shops has no row (catalog/doujinshi: A 同人誌 links at most one event holding;
-ADR-006 §3).
-FD: 同人誌_id -> 即売会_回次_id';
-
-
---
--- Name: 同人誌_成人指定_未確認; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."同人誌_成人指定_未確認" (
-    "同人誌_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "同人誌_成人指定_未確認"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."同人誌_成人指定_未確認" IS 'A row asserts that the 同人誌''s 成人指定 was defaulted at load and nobody has
-checked it yet: "not yet known" as its own fact, the review-table pattern. An
-update that sets the 成人指定 clears it (clear_unchecked_rating), and so does
-deleting the row (catalog/doujinshi: Every 同人誌 has an adult designation;
-ADR-006 §3)';
 
 
 --
@@ -4461,27 +4679,6 @@ CREATE SEQUENCE public."同人誌_書影_id_seq"
 --
 
 ALTER SEQUENCE public."同人誌_書影_id_seq" OWNED BY public."同人誌_書影".id;
-
-
---
--- Name: 同人誌_著作; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."同人誌_著作" (
-    "同人誌_id" integer NOT NULL,
-    "著作_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "同人誌_著作"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."同人誌_著作" IS 'A 同人誌 is a fanwork of a 著作, each pair at most once; a crossover links
-several. A 同人誌 with no link has no row (catalog/doujinshi: A 同人誌 may be a
-fanwork of several works; ADR-006 §3)';
 
 
 --
@@ -4654,58 +4851,6 @@ entries, its 表現形 and its 体現形; came_from names the source, and 著作
 the 著作 credited (the contribution, for a contents entry) or, for 表現形 and
 体現形 credits, the 巻''s own 著作. Printed names are per 体現形: see 体現形_関連
 (spec catalog/credits)';
-
-
---
--- Name: 成人指定; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."成人指定" (
-    name text NOT NULL,
-    jpro_code text NOT NULL,
-    informal_name text NOT NULL,
-    source text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "成人指定_informal_name_check" CHECK ((btrim(informal_name) <> ''::text)),
-    CONSTRAINT "成人指定_jpro_code_check" CHECK ((jpro_code ~ '^0[0-6]$'::text)),
-    CONSTRAINT "成人指定_name_check" CHECK ((btrim(name) <> ''::text)),
-    CONSTRAINT "成人指定_source_check" CHECK ((source = ANY (ARRAY['JPRO'::text, 'owner'::text])))
-);
-
-
---
--- Name: TABLE "成人指定"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."成人指定" IS 'An adult designation: a JPRO B0610 code with its name, or a local refinement of
-one (source owner). Several names may share a code (指定なし and 指定なし（R-15）
-are both 00), so the name is the key. New rows come by migration
-(catalog/doujinshi: Every 同人誌 has an adult designation).
-FD: name -> jpro_code, informal_name, source';
-
-
---
--- Name: COLUMN "成人指定".jpro_code; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."成人指定".jpro_code IS 'JPRO 【成人指定】 (B0610) code, 00 to 06 (catalog/doujinshi)';
-
-
---
--- Name: COLUMN "成人指定".informal_name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."成人指定".informal_name IS 'The everyday label (All ages, R-15, R-18, R-18G), as Airtable and shops use it;
-unique (catalog/doujinshi)';
-
-
---
--- Name: COLUMN "成人指定".source; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."成人指定".source IS 'JPRO for a name from the JPRO code list, owner for a local refinement
-(catalog/doujinshi)';
 
 
 --

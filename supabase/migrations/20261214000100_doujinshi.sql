@@ -441,3 +441,166 @@ FOR EACH ROW EXECUTE FUNCTION clear_unchecked_rating();
 -- Trigger functions are kept from every caller (migration 20261206001400).
 REVOKE EXECUTE ON FUNCTION clear_unchecked_rating()
 FROM PUBLIC, anon, authenticated, discovery_worker, service_role;
+
+--
+-- The read surface: the list, the lookup and the wanted list (design D9).
+--
+
+CREATE VIEW 同人誌_一覧 WITH (security_invoker = true) AS
+WITH circles AS (
+    SELECT
+        l.同人誌_id,
+        array_agg(l.サークル_id ORDER BY l.display_order) AS サークル_id,
+        array_agg(s.優先名称 ORDER BY l.display_order) AS サークル
+    FROM 同人誌_サークル AS l
+    INNER JOIN サークル AS s ON l.サークル_id = s.id
+    GROUP BY l.同人誌_id
+),
+
+works AS (
+    SELECT
+        w.同人誌_id,
+        array_agg(w.著作_id ORDER BY w.著作_id) AS 著作_id
+    FROM 同人誌_著作 AS w
+    GROUP BY w.同人誌_id
+),
+
+copies AS (
+    SELECT
+        c.同人誌_id,
+        bool_or(is_owned(c.status)) AS 所蔵,
+        array_agg(c.id ORDER BY c.copy_number) AS 個別資料_id,
+        array_agg(c.status ORDER BY c.copy_number) AS item_statuses
+    FROM 個別資料 AS c
+    WHERE c.同人誌_id IS NOT NULL
+    GROUP BY c.同人誌_id
+)
+
+SELECT
+    d.id AS 同人誌_id,
+    d.title,
+    d.典拠形アクセス・ポイント,
+    coalesce(circles.サークル_id, '{}') AS サークル_id,
+    coalesce(circles.サークル, '{}') AS サークル,
+    h.即売会_回次_id,
+    e.優先名称 AS 即売会,
+    o.回次,
+    d.成人指定,
+    r.informal_name,
+    m.同人誌_id IS NOT NULL AS 成人指定_未確認,
+    d.publication_date,
+    d.purchase_url,
+    coalesce(works.著作_id, '{}') AS 著作_id,
+    coalesce(copies.所蔵, false) AS 所蔵,
+    coalesce(copies.個別資料_id, '{}') AS 個別資料_id,
+    coalesce(copies.item_statuses, '{}') AS item_statuses
+FROM 同人誌 AS d
+INNER JOIN 成人指定 AS r ON d.成人指定 = r.name
+LEFT JOIN 同人誌_即売会_回次 AS h ON d.id = h.同人誌_id
+LEFT JOIN 即売会_回次 AS o ON h.即売会_回次_id = o.id
+LEFT JOIN 即売会 AS e ON o.即売会_id = e.id
+LEFT JOIN 同人誌_成人指定_未確認 AS m ON d.id = m.同人誌_id
+LEFT JOIN circles ON d.id = circles.同人誌_id
+LEFT JOIN works ON d.id = works.同人誌_id
+LEFT JOIN copies ON d.id = copies.同人誌_id;
+
+COMMENT ON VIEW 同人誌_一覧 IS
+'One row per 同人誌: its circles (ids and 優先名称, in link order), its event
+holding, its 成人指定 with the informal name and whether it is unchecked, its
+fanwork 著作, whether it is owned (所蔵: any copy in an owned status), and its
+copies'' ids and statuses. Arrays are empty, never NULL (catalog/doujinshi,
+the lookup requirement)';
+
+CREATE FUNCTION circle_or_title_lookup(query text)
+RETURNS SETOF 同人誌_一覧
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+AS $$
+    -- strpos, not LIKE: % and _ in a query match literally.
+    WITH q AS (
+        SELECT lower(normalize(btrim(circle_or_title_lookup.query), NFKC)) AS q
+    )
+    SELECT v.*
+    FROM 同人誌_一覧 AS v, q
+    WHERE
+        q.q <> ''
+        AND (
+            strpos(lower(normalize(v.title, NFKC)), q.q) > 0
+            OR EXISTS (
+                SELECT 1
+                FROM 同人誌_サークル AS l
+                INNER JOIN サークル AS s ON l.サークル_id = s.id
+                WHERE
+                    l.同人誌_id = v.同人誌_id
+                    AND NOT EXISTS (SELECT 1 FROM stand_in_circle AS x WHERE x.サークル_id = s.id)
+                    AND (
+                        strpos(lower(normalize(s.優先名称, NFKC)), q.q) > 0
+                        OR strpos(lower(normalize(s.優先名称の読み, NFKC)), q.q) > 0
+                        OR strpos(lower(normalize(coalesce(s.優先名称_ローマ字読み形, ''), NFKC)), q.q) > 0
+                    )
+            )
+        )
+    ORDER BY v.title, v.同人誌_id;
+$$;
+
+COMMENT ON FUNCTION circle_or_title_lookup(text) IS
+'The shop-floor lookup: each 同人誌 whose title, or a linked circle''s 優先名称,
+reading or romanized name, contains the query, both sides compared after NFKC
+normalization and lower-casing, as 同人誌_一覧 rows in title order. Stand-in
+circles'' names never match. A blank query returns no rows. Runs as the caller
+(catalog/doujinshi, the lookup
+requirement)';
+
+REVOKE EXECUTE ON FUNCTION circle_or_title_lookup(text)
+FROM PUBLIC, anon, service_role, discovery_worker;
+GRANT EXECUTE ON FUNCTION circle_or_title_lookup(text) TO authenticated;
+
+CREATE VIEW doujinshi_purchase_list WITH (security_invoker = true) AS
+SELECT
+    c.id AS 個別資料_id,
+    c.status,
+    c.notes,
+    v.同人誌_id,
+    v.title,
+    v.典拠形アクセス・ポイント,
+    v.サークル_id,
+    v.サークル,
+    v.即売会_回次_id,
+    v.即売会,
+    v.回次,
+    v.成人指定,
+    v.informal_name
+FROM 個別資料 AS c
+INNER JOIN 同人誌_一覧 AS v ON c.同人誌_id = v.同人誌_id
+WHERE
+    c.status = ANY(
+        ARRAY[
+            'pending'::item_status,
+            'research'::item_status,
+            'queued'::item_status,
+            'want'::item_status,
+            'in cart'::item_status,
+            'proxy request'::item_status,
+            'ordered'::item_status
+        ]
+    );
+
+COMMENT ON VIEW doujinshi_purchase_list IS
+'同人誌 個別資料 with a want-list status (the statuses purchase_list uses, which
+lists books only), with the copy''s id, status and notes and the 同人誌''s title,
+circles, event and 成人指定 (catalog/doujinshi, the wanted-list
+requirement; ADR-010 §3)';
+
+--
+-- API exposure (design D10). The owner's role keeps its default grants on the
+-- new tables, except the fixed vocabularies. The discovery worker gets nothing.
+--
+
+REVOKE INSERT, UPDATE, DELETE ON 成人指定, stand_in_circle FROM authenticated;
+
+REVOKE ALL ON
+同人誌, 成人指定, 同人誌_サークル, stand_in_circle, 同人誌_成人指定_未確認,
+即売会, 即売会_回次, 同人誌_即売会_回次, 同人誌_著作, 同人誌_一覧,
+doujinshi_purchase_list
+FROM discovery_worker;
