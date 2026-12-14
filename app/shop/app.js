@@ -30,6 +30,7 @@ import {
   recordPurchase,
   refreshBoard,
   removeBoardIsbn,
+  restoreLocalCart,
   renderBoard,
   resetBoard,
   restoreBoard,
@@ -38,7 +39,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
-import { get, put } from "./idb.js";
+import { all, get, put } from "./idb.js";
 import {
   compareDoujinshi,
   doujinshiRowsFor,
@@ -576,6 +577,19 @@ function attentionText(item) {
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
+// One line of a refused purchase as 「title ¥price」: the copy's name from the
+// entry's meta, else the snapshot, else its id; an ISBN-only line's ISBN.
+async function lineText(item, line) {
+  const id = line["個別資料_id"];
+  let name = line.isbn;
+  if (id != null) {
+    const row = await findCopy(id);
+    name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
+  }
+  const price = line.price_jpy == null ? t("unpriced") : formatYen(line.price_jpy);
+  return `${name} ${price}`;
+}
+
 // A refused purchase's receipt, so it can be read and re-entered: the store
 // and time, then each line's title (or ISBN) and price. Names come from the
 // entry's meta (as the board showed them), else the snapshot, else the id.
@@ -593,18 +607,11 @@ async function receiptNodes(item) {
   const time = Number.isNaN(when.getTime())
     ? ""
     : localTime(when).slice(0, 16).replace("T", " ");
-  const yen = (price) => (price == null ? t("unpriced") : formatYen(price));
   const lines = document.createElement("ul");
   for (const line of payload?.lines ?? []) {
-    const id = line["個別資料_id"];
-    let name = line.isbn;
-    if (id != null) {
-      const row = await findCopy(id);
-      name = meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
-    }
     const li = document.createElement("li");
     li.className = "receipt-line";
-    li.textContent = `${name} ${yen(line.price_jpy)}`;
+    li.textContent = await lineText(item, line);
     lines.append(li);
   }
   const box = document.createElement("div");
@@ -653,42 +660,74 @@ async function renderQueue() {
 document.addEventListener("shop:queue", () => renderQueue());
 
 // 「ボードに戻す」: a refused purchase's lines go back on the 会計 board with
-// its prices, store, time and totals, and the attention item goes. A copy
-// still listed goes back in the cart (a status write, when it left it); a
-// copy bought or no longer listed can't, and the board says how many. An
-// ISBN-only line becomes a new ISBN-only line.
+// its prices, store, time and totals. Never loses a line:
+// - a copy still listed goes back in the cart (a status write, when it left
+//   it); one shown `purchased` only because of this refused receipt (its
+//   refusal came, but the snapshot refresh after it didn't) goes back to `in
+//   cart` locally, as the server still has it;
+// - an ISBN-only line becomes an ISBN-only line keyed by this receipt and its
+//   place, so a second tap adds nothing twice;
+// - a copy no longer listed, or bought by another queued purchase, or with a
+//   toggle already running, can't: the item stays, and the board names each
+//   such line. The item goes only when every line went back.
+// A receipt being typed on the board (store or time set by the owner, or a
+// total or tax) is replaced only after a confirm.
 async function backToBoard(opId) {
   const item = (await attentionList()).find((entry) => entry.op_id === opId);
   if (item?.kind !== "purchase") return;
+  const form = $("#board");
+  const typing =
+    form.store.dataset.touched ||
+    form.purchased_at.dataset.touched ||
+    form.total.value !== "" ||
+    form.tax.value !== "";
+  if (typing && !window.confirm(t("confirmReplaceBoard"))) return;
   const { payload } = item;
+  const otherPurchases = new Set(
+    (await all("outbox"))
+      .filter((entry) => entry.kind === "purchase")
+      .flatMap((entry) => entry.payload.lines ?? [])
+      .map((line) => line["個別資料_id"])
+      .filter((id) => id != null),
+  );
   const prices = [];
-  let skipped = 0;
+  const skipped = [];
+  const unmark = [];
   let queued = false;
-  for (const line of payload.lines ?? []) {
+  for (const [index, line] of (payload.lines ?? []).entries()) {
     const id = line["個別資料_id"];
     if (id == null) {
-      prices.push([await addBoardIsbn(line.isbn), line.price_jpy]);
+      const key = await addBoardIsbn(line.isbn, `isbn:${line.isbn}:${opId}:${index}`);
+      prices.push([key, line.price_jpy]);
       continue;
     }
     const row = await findCopy(id);
-    if (!row || row.status === "purchased") {
-      skipped += 1;
+    if (!row || (row.status === "purchased" && otherPurchases.has(id))) {
+      skipped.push(line);
       continue;
     }
-    if (row.status !== IN_CART) {
+    if (row.status === "purchased") {
+      unmark.push(id); // set by this refused receipt alone
+    } else if (row.status !== IN_CART) {
       if ((await toggleCart(row)) === null) {
-        skipped += 1;
+        skipped.push(line);
         continue;
       }
       queued = true;
     }
     prices.push([`copy:${id}`, line.price_jpy]);
   }
+  await restoreLocalCart(unmark);
   restoreBoard(payload, prices);
-  await dismissAttention(opId);
+  if (skipped.length === 0) await dismissAttention(opId);
   await renderList();
   showPanel("checkout");
-  showBoardNotice(skipped > 0 ? "notReturned" : null, skipped);
+  if (skipped.length > 0) {
+    const names = await Promise.all(skipped.map((line) => lineText(item, line)));
+    showBoardNotice("notReturned", names.join("、"));
+  } else {
+    showBoardNotice(null);
+  }
   if (queued) await sync();
 }
 
@@ -697,7 +736,11 @@ $("#attention").addEventListener("click", async (event) => {
   const back = event.target.closest("button.back");
   if (back) {
     back.disabled = true;
-    await backToBoard(back.closest("li").dataset.opId);
+    try {
+      await backToBoard(back.closest("li").dataset.opId);
+    } finally {
+      back.disabled = false; // the item stays when a line could not go back
+    }
     return;
   }
   const button = event.target.closest("button.dismiss");

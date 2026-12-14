@@ -1091,6 +1091,28 @@ INJECT_ATTENTION = """(items) => new Promise((resolve, reject) => {
 })"""
 
 
+# Sets a copy's status in the device's shop_copy snapshot only, as a recorded
+# purchase does before it is sent.
+MARK_PURCHASED_LOCALLY = """(id) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("snapshot", "readwrite");
+    const store = t.objectStore("snapshot");
+    const request = store.get("shop_copy");
+    request.onsuccess = () => {
+      const entry = request.result;
+      for (const row of entry.rows) {
+        if (row["個別資料_id"] === id) row.status = "purchased";
+      }
+      store.put(entry, "shop_copy");
+    };
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
 def _refused(op_id: str, kind: str, payload: dict) -> dict:
     return {
         "op_id": op_id,
@@ -1143,13 +1165,16 @@ def test_attention_auto_clears(stack, world, shop_signed_in):
 
 def test_attention_dismiss(stack, world, shop_signed_in):
     """Each item can be dismissed; a purchase only after a confirm. A refused
-    purchase shows its receipt, and 「ボードに戻す」 puts it on the board."""
+    purchase shows its receipt, and 「ボードに戻す」 puts it on the board, even
+    a copy still shown `purchased` (the refresh after the refusal failed). A
+    line that can't go back keeps the item, and the board names it."""
     page = shop_signed_in
     _fresh(page)
-    status, purchase, receipt = (
+    status, purchase, receipt, gone = (
         "00000000-0000-4000-8000-000000000003",
         "00000000-0000-4000-8000-000000000004",
         "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
     )
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
@@ -1180,6 +1205,18 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                     "tax_jpy": None,
                 },
             ),
+            {
+                **_refused(
+                    gone,
+                    "purchase",
+                    {
+                        "小売店_id": store,
+                        "purchased_at": "2026-12-14T03:05:00.000Z",
+                        "lines": [{"個別資料_id": 2_000_000_000, "price_jpy": 500}],
+                    },
+                ),
+                "meta": {"store": STORE, "titles": {"2000000000": "消えた本"}},
+            },
         ],
     )
     page.click("#send")  # a pass redraws the list
@@ -1200,6 +1237,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, purchase)).to_have_count(0)
     assert dialogs == ["confirm", "confirm"]
 
+    page.evaluate(MARK_PURCHASED_LOCALLY, in_cart)  # refusal, then no refresh
     _attention_item(page, receipt).locator("button.back").click()
     expect(_attention_item(page, receipt)).to_have_count(0)
     expect(page.locator("#board")).to_be_visible()
@@ -1210,6 +1248,12 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#receipt")).to_have_value("¥1,430")
     expect(page.locator("#board-store option:checked")).to_have_text(STORE)
     _await_status(page, stack, want, "in cart")
+
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    _attention_item(page, gone).locator("button.back").click()  # the board is set
+    expect(page.locator("#board-notice")).to_contain_text("消えた本 ¥500")
+    expect(_attention_item(page, gone)).to_have_count(1)
+    assert dialogs == ["confirm", "confirm", "confirm"]
 
 
 # The 会計 board (plan Task 10) -------------------------------------------

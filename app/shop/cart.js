@@ -13,7 +13,7 @@
 // known ISBN, makes one, or queues an add). One ISBN may be on several lines:
 // two copies on one receipt.
 import { applyLabels, t } from "./i18n.js";
-import { all, del, get, put } from "./idb.js";
+import { all, del, get, put, tx } from "./idb.js";
 import { compareRows, sortStores, storeLabel } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
@@ -67,11 +67,21 @@ export async function boardIsbns() {
 }
 
 // Adds an ISBN-only line, even when the ISBN is on the board already.
-// Resolves with its line key.
-export async function addBoardIsbn(isbn) {
-  const key = `isbn:${isbn}:${crypto.randomUUID()}`;
+// Resolves with its line key: a new one, or `key` (an existing line under it
+// is kept, so adding it again adds nothing).
+export async function addBoardIsbn(isbn, key = `isbn:${isbn}:${crypto.randomUUID()}`) {
+  if (await get("cart", key)) return key;
   await put("cart", { key, isbn, added_at: new Date().toISOString() }, key);
   return key;
+}
+
+// Copies a refused purchase had marked `purchased` on this device go back to
+// `in cart` in the snapshot (the server never took the purchase).
+export function restoreLocalCart(ids) {
+  if (ids.length === 0) return Promise.resolve();
+  return tx(["snapshot"], "readwrite", (t) => {
+    for (const id of ids) setLocalStatus(t, id, IN_CART);
+  });
 }
 
 export function removeBoardIsbn(key) {
