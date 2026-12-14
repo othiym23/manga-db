@@ -250,17 +250,74 @@ def test_adds_ambiguous(db):
 def test_adds_duplicate_records_merged(db):
     dsn, conn = db
     publisher(dsn, "集英社")
-    (ndl_record,) = ndl.parse(fixture("ndl-isbn-oneshot.xml"))
-    # JPRO's record of the same book: same title, volume and 出版社 after
-    # _norm, fewer fields.
+    (record,) = ndl.parse(fixture("ndl-isbn-oneshot.xml"))
+    # NDL gives the volume in dcndl:volume, JPRO's record of the same book
+    # only in the title (with full-width digit and space), and fewer fields.
+    ndl_record = dataclasses.replace(record, volume="2")
     jpro = dataclasses.replace(
-        ndl_record, title="環と周 ", publisher="集英社", creators=(), title_reading=None
+        record, title="環と周\u3000２", volume=None, creators=(), title_reading=None
     )
     add_id = add(dsn, ONESHOT)
-    assert settle(conn, StubClient({ONESHOT: [ndl_record, jpro]}), add_id) == "added"
-    assert q(dsn, 'SELECT "典拠形アクセス・ポイント" FROM "著作"') == [
-        ("よしなが, ふみ. 環と周",)
-    ]
+    assert settle(conn, StubClient({ONESHOT: [jpro, ndl_record]}), add_id) == "added"
+    # The new 著作's title has its volume number split off.
+    assert q(
+        dsn,
+        'SELECT w.title, w."典拠形アクセス・ポイント", k."巻次" FROM "著作" AS w '
+        'JOIN "表現形" AS e ON e."著作_id" = w.id JOIN "巻" AS k ON k."表現形_id" = e.id',
+    ) == [("環と周", "よしなが, ふみ. 環と周", "2")]
+
+
+def test_adds_volume_in_title(db):
+    dsn, conn = db
+    publisher(dsn, "少年画報社")
+    _, eid = work(dsn, "サチとユーカ", "サチとユーカ")
+    (record,) = ndl.parse(fixture("ndl-isbn-wanted.xml"))
+    in_title = dataclasses.replace(record, title="サチとユーカ 3", volume=None)
+    add_id = add(dsn, WANTED)
+    assert settle(conn, StubClient({WANTED: [in_title]}), add_id) == "added"
+    assert q(dsn, 'SELECT count(*) FROM "著作"') == [(1,)]
+    assert q(dsn, 'SELECT "表現形_id", "巻次" FROM "巻"') == [(eid, "3")]
+
+
+def test_adds_spinoff_subtitle_kept(db):
+    dsn, conn = db
+    publisher(dsn, "少年画報社")
+    work(dsn, "サチとユーカ", "サチとユーカ")
+    (record,) = ndl.parse(fixture("ndl-isbn-wanted.xml"))
+    spinoff = dataclasses.replace(record, title="サチとユーカ : 公式ファンブック")
+    before = counts(dsn)
+    add_id = add(dsn, WANTED)
+    assert settle(conn, StubClient({WANTED: [spinoff]}), add_id) == "ambiguous"
+    assert counts(dsn) == before
+
+
+def test_adds_edition_marker_kept(db):
+    dsn, conn = db
+    publisher(dsn, "集英社")
+    work(dsn, "環と周", "環と周")
+    (record,) = ndl.parse(fixture("ndl-isbn-oneshot.xml"))
+    marked = dataclasses.replace(record, title="環と周 新装版", volume="1")
+    before = counts(dsn)
+    add_id = add(dsn, ONESHOT)
+    assert settle(conn, StubClient({ONESHOT: [marked]}), add_id) == "ambiguous"
+    assert state(dsn, add_id) == ("kept", "ambiguous", "edition 新装版")
+    assert counts(dsn) == before
+
+
+def test_adds_refused_write_kept_and_logged(db, monkeypatch, capsys):
+    dsn, conn = db
+    publisher(dsn, "集英社")
+    real = adds.describe
+    # A 版表示 the CHECK refuses, as a bug in describe would produce.
+    monkeypatch.setattr(adds, "describe", lambda c, r: real(c, r) | {"版表示": " "})
+    add_id = add(dsn, ONESHOT)
+    client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
+    assert settle(conn, client, add_id) == "ambiguous"
+    detail = "database refused (23514 体現形_版表示_check)"
+    assert state(dsn, add_id) == ("kept", "ambiguous", detail)
+    assert add_id not in [a.id for a in adds.due_adds(conn)]
+    assert "23514 体現形_版表示_check" in capsys.readouterr().err
+    assert counts(dsn)[0] == 0  # the 著作 insert was rolled back
 
 
 def test_adds_known_work_no_volume_kept(db):

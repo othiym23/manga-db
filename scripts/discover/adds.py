@@ -17,6 +17,7 @@ Logs hold counts and reasons only, never a DSN.
 
 import dataclasses
 import re
+import sys
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
@@ -35,8 +36,8 @@ from ndl import (
     Unreadable,
     _norm,
     _publisher_matches,
+    _spinoff_subtitle,
     _strip_marker,
-    _title_proper,
     bare_volume,
     volume_of,
 )
@@ -98,8 +99,58 @@ def creator_name(creator: str) -> str:
     return _DATES.sub("", creator.strip()).strip()
 
 
-def _record_key(c: Candidate) -> tuple[str, str, str]:
-    return (_norm(c.title), _norm(c.volume or ""), _norm(c.publisher))
+# Edition markers that name an edition_type of their own: apply_add writes
+# 単行本 only, so such a record is the owner's to file.
+_EDITION_TYPES = {"新装版", "文庫版", "完全版", "愛蔵版"}
+# The published title is read without NFKC, so the ISBD separator and the
+# volume token are matched in either width (\s covers the ideographic space).
+_SEPARATOR = re.compile(r"\s[:=：＝]\s")
+_TRAILING_VOLUME = re.compile(r"(.*?\D.*?)\s*(第?[(\[（［]?\d+[)\]）］]?巻?)")
+
+
+@dataclass(frozen=True)
+class _Title:
+    """A record's dc:title, as published, read into its parts."""
+
+    unmarked: str  # without an edition marker; subtitle and volume kept
+    full: str  # the title proper: no marker, no subtitle
+    proper: str  # the title proper without a trailing volume token
+    volume: str | None  # that trailing volume token
+    subtitle: str | None
+    marker: str | None
+
+
+def _read_title(title: str) -> _Title:
+    unmarked, marker = _strip_marker(title.strip())
+    full, subtitle = unmarked, None
+    if found := _SEPARATOR.search(unmarked):
+        full = unmarked[: found.start()].strip()
+        subtitle = unmarked[found.end() :].strip()
+    if numbered := _TRAILING_VOLUME.fullmatch(full):
+        return _Title(
+            unmarked, full, numbered[1].strip(), numbered[2], subtitle, marker
+        )
+    return _Title(unmarked, full, full, None, subtitle, marker)
+
+
+def _record_volume(c: Candidate, t: _Title) -> str | None:
+    """The record's volume: dcndl:volume, else the number after the title."""
+    if c.volume is not None and _norm(c.volume):
+        return bare_volume(c.volume)
+    return bare_volume(t.volume) if t.volume else None
+
+
+def _record_key(c: Candidate) -> tuple[str, ...]:
+    """Records of one book agree on this: the title without its volume, the
+    volume read from either place, subtitle, marker and 出版社."""
+    t = _read_title(c.title)
+    return (
+        _norm(t.proper),
+        _record_volume(c, t) or "",
+        _norm(t.subtitle or ""),
+        t.marker or "",
+        _norm(c.publisher),
+    )
 
 
 def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
@@ -107,7 +158,7 @@ def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
     after _norm merged into one (the NDL and JPRO records of one book, D7 step
     4). A merged record keeps the first record's fields and fills each empty one
     from a later record."""
-    merged: dict[tuple[str, str, str], Candidate] = {}
+    merged: dict[tuple[str, ...], Candidate] = {}
     for c in cands:
         if isbn not in c.isbns:
             continue
@@ -150,10 +201,33 @@ def _one_publisher(conn: psycopg.Connection, c: Candidate) -> int:
     return ids[0]
 
 
-def _proper_title(c: Candidate) -> str:
-    """D7 step 6: the title proper, without an edition marker."""
-    proper, _ = _title_proper(unicodedata.normalize("NFKC", c.title).strip())
-    return _strip_marker(proper)[0]
+def _one_work(
+    conn: psycopg.Connection, c: Candidate, t: _Title
+) -> tuple[int, str | None] | None:
+    """D7 steps 6-7: the 著作 the record belongs to and its volume, or None for
+    a new 著作. A 著作 matches when volume_of reads the record as one of its
+    volumes (its title alone or followed by a number), or its title is the
+    record's title proper. Of several, the one whose title is exactly the
+    title proper (with or without the number) wins; otherwise ambiguous."""
+    unmarked = dataclasses.replace(c, title=t.unmarked)
+    exact = {_norm(t.proper), _norm(t.full)}
+    found: dict[int, tuple[str, str | None]] = {}
+    for wid, title in conn.execute('SELECT id, title FROM "著作"'):
+        read = volume_of(unmarked, title)
+        if read is not None or _norm(title) in exact:
+            found[wid] = (title, read)
+    if len(found) > 1:
+        found = {w: m for w, m in found.items() if _norm(m[0]) in exact}
+        if len(found) != 1:
+            raise _Keep("ambiguous", "several works")
+    if not found:
+        return None
+    ((wid, (title, read)),) = found.items()
+    if read is not None:
+        return wid, bare_volume(read)
+    # volume_of reads only digits after the title; a "第3巻" form is read
+    # when the 著作 title is the title proper without it.
+    return wid, _record_volume(c, t) if _norm(title) == _norm(t.proper) else None
 
 
 def _existing_volume(
@@ -202,16 +276,13 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
     """apply_add's volume argument for the record (D7 steps 5-8), or _Keep.
     Reads only; runs inside the caller's transaction."""
     publisher_id = _one_publisher(conn, c)
-    title = _proper_title(c)
-    works = [
-        wid
-        for wid, work_title in conn.execute('SELECT id, title FROM "著作"')
-        if _norm(work_title) == _norm(title)
-    ]
-    if len(works) > 1:
-        raise _Keep("ambiguous", f"{len(works)} works")
-    found = volume_of(dataclasses.replace(c, title=title), title)
-    number = bare_volume(found) if found else None
+    t = _read_title(c.title)
+    if t.marker in _EDITION_TYPES:
+        raise _Keep("ambiguous", f"edition {t.marker}")
+    subtitle = unicodedata.normalize("NFKC", t.subtitle or "")
+    if _spinoff_subtitle(subtitle):
+        raise _Keep("ambiguous", f"spin-off: {t.subtitle}")
+    matched = _one_work(conn, c, t)
     edition = c.edition or "通常版"
     volume: dict[str, Any] = {
         "版表示": edition,
@@ -220,12 +291,15 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
         "release_date": _release_date(c.issued),
         "シリーズ_id": _series(conn, publisher_id, c),
     }
-    if works:
+    if matched is not None:
+        work_id, number = matched
         if number is None:
             raise _Keep("ambiguous", "no volume")
-        volume["著作_id"] = works[0]
-        volume["巻次"] = _existing_volume(conn, works[0], number, edition)
+        volume["著作_id"] = work_id
+        volume["巻次"] = _existing_volume(conn, work_id, number, edition)
         return volume
+    # A new 著作, titled as published, without its volume number.
+    title = t.proper
     # A new 著作: works.access_point_base's form, `<first creator>. <title>`,
     # or the title alone without a creator; qualified on collision.
     creator = creator_name(c.creators[0]) if c.creators else ""
@@ -240,7 +314,8 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
         "読み": reading if reading and _KATAKANA.fullmatch(reading) else None,
         "著作_ap": work_ap,
         "表現形_ap": expression_ap,
-        "巻次": number or "1",  # a one-shot (Gate 2, owner decision 2)
+        # No readable volume: a one-shot (Gate 2, owner decision 2).
+        "巻次": _record_volume(c, t) or "1",
     }
     return volume
 
@@ -286,9 +361,19 @@ def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | 
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as err:
         # A refused write (a constraint, a race on an access point, a value
         # the column refuses) keeps the add for the owner rather than failing
-        # it again on every pass. Any other error is a fault and propagates.
+        # it again on every pass; stderr names the constraint, so a bug in
+        # describe shows in the log as well as in the review list. A unique
+        # violation from a concurrent insert is kept too, not retried: safe
+        # while one processor holds the NDL lock. Any other error propagates.
         conn.rollback()
-        detail = f"database refused ({err.sqlstate})"
+        constraint = err.diag.constraint_name
+        named = f"{err.sqlstate} {constraint}" if constraint else str(err.sqlstate)
+        print(
+            f"adds: add {add.id} refused by the database ({named})",
+            file=sys.stderr,
+            flush=True,
+        )
+        detail = f"database refused ({named})"
         db.retry_serializable(
             lambda: (_keep(conn, add, "ambiguous", detail), conn.commit()),
             on_retry=conn.rollback,
