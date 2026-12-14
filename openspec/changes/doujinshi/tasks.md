@@ -44,7 +44,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 
 ## 4. Core close-out
 
-- [ ] 4.1 Fill the glossary's Schema column (rows stay `unverified`), add the
+- [x] 4.1 Fill the glossary's Schema column (rows stay `unverified`), add the
       smoke checks and deploy steps, and run the full verification (plan Task
       14); verify: `db:test`, `pytest`, `mise run check` and
       `openspec validate doujinshi --strict` pass, and the scenario → test table

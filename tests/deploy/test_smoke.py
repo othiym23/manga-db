@@ -149,6 +149,22 @@ def test_aal1_read_leak_fails(api, ctx, capsys):
     assert "FAIL aal1 cannot read 体現形" in capsys.readouterr().out
 
 
+def test_lookup_refused_at_aal2_fails(api, ctx, capsys):
+    api.overrides[("POST", "/rest/v1/rpc/circle_or_title_lookup", AAL2)] = response(
+        404, {"code": "PGRST202"}
+    )
+    assert smoke.run(ctx) == 1
+    assert "FAIL aal2 runs circle_or_title_lookup" in capsys.readouterr().out
+
+
+def test_lookup_leak_at_aal1_fails(api, ctx, capsys):
+    api.overrides[("POST", "/rest/v1/rpc/circle_or_title_lookup", AAL1)] = response(
+        200, []
+    )
+    assert smoke.run(ctx) == 1
+    assert "FAIL aal1 cannot run circle_or_title_lookup" in capsys.readouterr().out
+
+
 def test_one_failure_still_runs_rest(api, ctx, capsys):
     api.overrides[("POST", "/auth/v1/signup", ANON)] = response(200, {"id": "x"})
     assert smoke.run(ctx) == 1
@@ -239,6 +255,8 @@ def test_check_names():
         "aal1 cannot read 体現形",
         "aal2 reads purchase_list",
         "aal2 runs isbn_lookup",
+        "aal2 runs circle_or_title_lookup",
+        "aal1 cannot run circle_or_title_lookup",
         "requests run serializable",
         "natural_sort orders 25.2 before 25.10",
         "studio not served on tailnet",

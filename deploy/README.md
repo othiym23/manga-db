@@ -464,6 +464,56 @@ If `/triage` misbehaves (Tailscale Serve's file handler was read from source,
 not seen live), the fallback is a small static web server behind envoy; see the
 `triage-page` design's Risks.
 
+### 14. doujinshi
+
+The `doujinshi` change (#66) reshapes `同人誌`, drops `events`, and loads the
+Airtable 同人誌 table. Every command below is one line; run them with the tunnel
+from step 5 up, outside the worker's 03:30 JST window. The commands assume no
+Storage upload (`--no-images`): the 同人誌 step loads no covers.
+
+1. Mac: `mise run deploy:sync`, then apply the migration, dry run first. The
+   migration refuses to run if `同人誌` or `events` has a row.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+2. Mac: list what the removal of the four 紙単行本 records moved to 同人誌 would
+   delete. It is a dry run unless given `--apply`, and writes
+   `data/review/remove-moved-<stamp>.csv`; read it before step 3.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:remove-moved
+   ```
+
+3. Mac: apply the removal. It changes nothing and exits 1 unless it finds
+   exactly the four records, gone from Airtable, and nothing else refers to
+   their rows. The covers it lists under `storage` stay in Storage: remove them
+   in Studio once `mise run deploy:storage-check` reports them as orphans.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:remove-moved -- --apply
+   ```
+
+4. Mac: load the circles and the 同人誌 (one `--only` with both names; a second
+   `--only` would replace the first).
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images --only サークル 同人誌
+   ```
+
+   `event-unparsed` items fail the run: fix the Event text in Airtable, or add
+   the form to `config.EVENT_ALIASES`, and load again. `rating-defaulted` items
+   are loaded as 成人向け（性） and marked unchecked; `access-point-qualified`
+   items are separate books that share a title, first circle and event.
+
+5. OWNER: enter C109 by hand (Studio or the app): its `即売会_回次` row (回次
+   109), its `即売会_回次_開催` schedule, and any placements.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
