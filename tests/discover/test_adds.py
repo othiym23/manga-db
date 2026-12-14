@@ -267,6 +267,36 @@ def test_adds_duplicate_records_merged(db):
     ) == [("環と周", "よしなが, ふみ. 環と周", "2")]
 
 
+@pytest.mark.parametrize(
+    ("title", "volume", "outcome", "written"),
+    [
+        # dcndl:volume disagrees with the trailing number: the title is whole.
+        ("NO.6", "1", "added", [("NO.6", "1")]),
+        # a decimal volume, split at the space, never at the dot
+        ("環と周 2.5", None, "added", [("環と周", "2.5")]),
+        # a glued number and no dcndl:volume: title or volume?
+        ("No.6", None, "ambiguous", []),
+    ],
+)
+def test_adds_new_work_volume_split(db, title, volume, outcome, written):
+    dsn, conn = db
+    publisher(dsn, "集英社")
+    (record,) = ndl.parse(fixture("ndl-isbn-oneshot.xml"))
+    record = dataclasses.replace(record, title=title, volume=volume)
+    add_id = add(dsn, ONESHOT)
+    assert settle(conn, StubClient({ONESHOT: [record]}), add_id) == outcome
+    assert (
+        q(
+            dsn,
+            'SELECT w.title, k."巻次" FROM "著作" AS w JOIN "表現形" AS e '
+            'ON e."著作_id" = w.id JOIN "巻" AS k ON k."表現形_id" = e.id',
+        )
+        == written
+    )
+    if not written:
+        assert state(dsn, add_id) == ("kept", "ambiguous", "volume unclear")
+
+
 def test_adds_volume_in_title(db):
     dsn, conn = db
     publisher(dsn, "少年画報社")

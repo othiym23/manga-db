@@ -105,7 +105,13 @@ _EDITION_TYPES = {"新装版", "文庫版", "完全版", "愛蔵版"}
 # The published title is read without NFKC, so the ISBD separator and the
 # volume token are matched in either width (\s covers the ideographic space).
 _SEPARATOR = re.compile(r"\s[:=：＝]\s")
-_TRAILING_VOLUME = re.compile(r"(.*?\D.*?)\s*(第?[(\[（［]?\d+[)\]）］]?巻?)")
+# A trailing volume number, decimals allowed (works.py's _TRAILING_NUMBER):
+# "X 2.5" splits at the space, never at the dot. lead is what stands before
+# the number: white space, 第 or a bracket; empty when it is glued ("No.6").
+_TRAILING_VOLUME = re.compile(
+    r"(?P<title>.*?\D)(?P<lead>\s*第|\s*[(\[（［]|\s+|)"
+    r"(?P<number>\d+(?:\.\d+)?)[)\]）］]?巻?"
+)
 
 
 @dataclass(frozen=True)
@@ -115,7 +121,8 @@ class _Title:
     unmarked: str  # without an edition marker; subtitle and volume kept
     full: str  # the title proper: no marker, no subtitle
     proper: str  # the title proper without a trailing volume token
-    volume: str | None  # that trailing volume token
+    volume: str | None  # that trailing volume number
+    glued: bool  # nothing stands between the number and the title
     subtitle: str | None
     marker: str | None
 
@@ -128,25 +135,39 @@ def _read_title(title: str) -> _Title:
         subtitle = unmarked[found.end() :].strip()
     if numbered := _TRAILING_VOLUME.fullmatch(full):
         return _Title(
-            unmarked, full, numbered[1].strip(), numbered[2], subtitle, marker
+            unmarked,
+            full,
+            numbered["title"].strip(),
+            numbered["number"],
+            not numbered["lead"],
+            subtitle,
+            marker,
         )
-    return _Title(unmarked, full, full, None, subtitle, marker)
+    return _Title(unmarked, full, full, None, False, subtitle, marker)
 
 
-def _record_volume(c: Candidate, t: _Title) -> str | None:
-    """The record's volume: dcndl:volume, else the number after the title."""
-    if c.volume is not None and _norm(c.volume):
-        return bare_volume(c.volume)
-    return bare_volume(t.volume) if t.volume else None
+def _split(c: Candidate, t: _Title) -> tuple[str, str | None, bool]:
+    """(title, volume, unclear) for the record. The trailing number is split
+    off the title only when dcndl:volume is absent or the same number; when
+    dcndl:volume differs, the number belongs to the title ("NO.6" volume 1).
+    unclear: a glued number ("No.6") with no dcndl:volume to settle it."""
+    field = bare_volume(c.volume) if c.volume is not None and _norm(c.volume) else None
+    if t.volume is None:
+        return t.full, field, False
+    token = bare_volume(t.volume)
+    if field is None:
+        return (t.full, None, True) if t.glued else (t.proper, token, False)
+    return (t.proper if field == token else t.full), field, False
 
 
 def _record_key(c: Candidate) -> tuple[str, ...]:
     """Records of one book agree on this: the title without its volume, the
     volume read from either place, subtitle, marker and 出版社."""
     t = _read_title(c.title)
+    title, volume, _ = _split(c, t)
     return (
-        _norm(t.proper),
-        _record_volume(c, t) or "",
+        _norm(title),
+        volume or "",
         _norm(t.subtitle or ""),
         t.marker or "",
         _norm(c.publisher),
@@ -227,7 +248,7 @@ def _one_work(
         return wid, bare_volume(read)
     # volume_of reads only digits after the title; a "第3巻" form is read
     # when the 著作 title is the title proper without it.
-    return wid, _record_volume(c, t) if _norm(title) == _norm(t.proper) else None
+    return wid, _split(c, t)[1] if _norm(title) == _norm(t.proper) else None
 
 
 def _existing_volume(
@@ -298,8 +319,10 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
         volume["著作_id"] = work_id
         volume["巻次"] = _existing_volume(conn, work_id, number, edition)
         return volume
-    # A new 著作, titled as published, without its volume number.
-    title = t.proper
+    # A new 著作, titled as published, its volume split off only by _split.
+    title, number, unclear = _split(c, t)
+    if unclear:
+        raise _Keep("ambiguous", "volume unclear")
     # A new 著作: works.access_point_base's form, `<first creator>. <title>`,
     # or the title alone without a creator; qualified on collision.
     creator = creator_name(c.creators[0]) if c.creators else ""
@@ -315,7 +338,7 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
         "著作_ap": work_ap,
         "表現形_ap": expression_ap,
         # No readable volume: a one-shot (Gate 2, owner decision 2).
-        "巻次": _record_volume(c, t) or "1",
+        "巻次": number or "1",
     }
     return volume
 
