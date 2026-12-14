@@ -28,3 +28,20 @@ is kept verbatim.
 Each record's `dcterms:abstract` (the publisher's 内容紹介) is replaced with
 「（内容紹介は省略）」: it is the publisher's own text, no code reads it, and it
 stays out of the repository (see `NOTICE`).
+
+## NDL isbn= fixtures
+
+Live replies to `https://ndlsearch.ndl.go.jp/api/opensearch` (read-only GET, one
+request per ISBN, made by `discover capture-isbn`), kept unchanged. No test
+calls NDL. Full captures are under `data/captures/` (gitignored).
+
+- `ndl-isbn-wanted.xml`: query `isbn=9784785980597&cnt=200`, captured 2026-12-14
+  by the owner. One record: サチとユーカ vol 3, creator 詩原, ヒロ,
+  publisher 少年画報社, `titleTranscription` "サチ ト ユーカ". Two traps for the
+  processor: `seriesTitle` is the label YKコミックス, not a シリーズ; and
+  `dcterms:issued` is the partial date "2025.11" (year and month only), which
+  must be stored as NULL (ruling F5).
+
+Pending, until a later owner-approved capture provides them: the one-shot
+fixture (a single volume with no series) and the unknown-ISBN fixture
+(`totalResults` 0). Their tests are not written yet.

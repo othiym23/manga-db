@@ -204,3 +204,19 @@ def test_capture_one_request_per_isbn_and_names_each_refusal(
     err = capsys.readouterr().err
     assert f"{GOOD[1]}: HTTP 429" in err
     assert err.count("HTTP 429") == 1
+
+
+def test_parse_reads_creator_reading_series_issued():
+    # Live reply, 2026-12-14 (fixtures/README.md).
+    body = (Path(__file__).parent / "fixtures" / "ndl-isbn-wanted.xml").read_bytes()
+    (found,) = ndl.parse(body)
+    assert found.title == "サチとユーカ"
+    assert found.volume == "3"
+    assert found.publisher == "少年画報社"
+    assert found.isbns == {"9784785980597"}
+    assert found.creators == ("詩原, ヒロ",)
+    assert found.title_reading == "サチ ト ユーカ"
+    # Trap 1: this is the label (YKコミックス), not a シリーズ.
+    assert found.series_title == "YKコミックス"
+    # Trap 2: a partial date; the processor must pass it as NULL (ruling F5).
+    assert found.issued == "2025.11"
