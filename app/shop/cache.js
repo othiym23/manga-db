@@ -1,6 +1,6 @@
 // The snapshot (design D9, D10): the rows the app filters offline, fetched
 // whole and kept in IndexedDB's `snapshot` store as name → {rows, fetched_at}.
-import { db } from "./auth.js";
+import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { del, get, keys, put, tx } from "./idb.js";
 
 // PostgREST answers at most PGRST_DB_MAX_ROWS (1000, deploy/compose.yaml) rows
@@ -64,9 +64,13 @@ async function fetchSource({ name, select, order, filter }) {
     for (const column of [order].flat()) query = query.order(column);
     // retry(false): postgrest-js would otherwise retry a failed GET three
     // times over 7 s before reporting it, and offline must show at once.
-    const { data, error, status } = await query
-      .range(from, from + PAGE - 1)
-      .retry(false);
+    // timed(): a page that never answers ends as no answer (status 0), so the
+    // pass ends offline and lets go of the sync lock.
+    const page = query.range(from, from + PAGE - 1).retry(false);
+    const { data, error, status } = await timed(
+      (signal) => page.abortSignal(signal),
+      REQUEST_TIMEOUT_MS,
+    );
     if (error) throw new SnapshotError(name, error, status);
     rows.push(...data);
     if (data.length < PAGE) return rows;

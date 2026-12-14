@@ -76,6 +76,20 @@ function byText(a, b) {
 
 const byNumber = (a, b) => (a ?? Infinity) - (b ?? Infinity);
 
+// A 小売店 as the menus show it: its title, then its store_location when set,
+// so a branch is told from a row of the same chain (アニメイト 池袋本店 beside
+// アニメイト).
+export function storeLabel(store) {
+  return [store.title, store.store_location]
+    .filter((part) => part != null && part !== "")
+    .join(" ");
+}
+
+// 小売店 rows in menu order: by label, then id.
+export function sortStores(stores) {
+  return [...stores].sort((a, b) => byText(storeLabel(a), storeLabel(b)) || a.id - b.id);
+}
+
 const publisherKey = (row) => row["出版社"];
 const seriesKey = (row) => row.series_reading ?? row["シリーズ"];
 const workKey = (row) => row.work_reading ?? row["著作の優先タイトル"];
@@ -260,6 +274,7 @@ export function renderCard(row) {
     if (value == null || value === "") el.remove();
     else el.textContent = value;
   }
+  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
   setCartButton(card, row.status);
   applyLabels(card);
   addImage(card, coverOf(row), "cover");
@@ -280,10 +295,11 @@ function option(value, text, selected) {
 // on the preset's copies, plus any chosen ones.
 export function renderFilter(filter, { rows, stores, sections, terms, publishers, series }) {
   const storeSelect = document.getElementById("store");
-  const sortedStores = [...stores].sort((a, b) => byText(a.title, b.title) || a.id - b.id);
   storeSelect.replaceChildren(
     option("", t("anyStore"), filter.store == null),
-    ...sortedStores.map((store) => option(store.id, store.title, store.id === filter.store)),
+    ...sortStores(stores).map((store) =>
+      option(store.id, storeLabel(store), store.id === filter.store),
+    ),
   );
 
   const sectionSelect = document.getElementById("section");

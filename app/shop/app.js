@@ -22,6 +22,9 @@ import {
   boardIsbns,
   boardLineKeys,
   IN_CART,
+  formatYen,
+  labelOf,
+  localTime,
   prefillBoard,
   readBoard,
   recordPurchase,
@@ -29,6 +32,7 @@ import {
   removeBoardIsbn,
   renderBoard,
   resetBoard,
+  restoreBoard,
   showBoardNotice,
   tidyMoney,
   toggleCart,
@@ -45,6 +49,7 @@ import {
   resolveFilter,
   rowsFor,
   sectionOf,
+  storeLabel,
 } from "./lists.js";
 import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
@@ -550,6 +555,9 @@ async function sync() {
   if (result.state === "ok") await refreshImages();
 }
 
+// A status as the glossary names it (status.*), or — when unknown.
+const statusLabel = (status) => (status == null ? "—" : t(`status.${status}`));
+
 // How the attention list names a write and says why it was refused.
 function attentionText(item) {
   const { payload } = item;
@@ -562,42 +570,136 @@ function attentionText(item) {
         : item.kind);
   const { reason } = item;
   if (reason?.to !== undefined) {
-    const now = reason.actual ?? "—";
-    return `${name}: ${t("changedElsewhere")} (${reason.from} → ${reason.to}; ${t("nowStatus")} ${now})`;
+    const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
+    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
   }
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
+// A refused purchase's receipt, so it can be read and re-entered: the store
+// and time, then each line's title (or ISBN) and price. Names come from the
+// entry's meta (as the board showed them), else the snapshot, else the id.
+async function receiptNodes(item) {
+  const { payload, meta } = item;
+  const p = (text) => {
+    const el = document.createElement("p");
+    el.textContent = text;
+    return el;
+  };
+  const storeId = payload?.["小売店_id"];
+  const store = (await snapshot("小売店")).find((row) => row.id === storeId);
+  const where = meta?.store || (store ? storeLabel(store) : `#${storeId}`);
+  const when = new Date(payload?.purchased_at);
+  const time = Number.isNaN(when.getTime())
+    ? ""
+    : localTime(when).slice(0, 16).replace("T", " ");
+  const yen = (price) => (price == null ? t("unpriced") : formatYen(price));
+  const lines = document.createElement("ul");
+  for (const line of payload?.lines ?? []) {
+    const id = line["個別資料_id"];
+    let name = line.isbn;
+    if (id != null) {
+      const row = await findCopy(id);
+      name = meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
+    }
+    const li = document.createElement("li");
+    li.className = "receipt-line";
+    li.textContent = `${name} ${yen(line.price_jpy)}`;
+    lines.append(li);
+  }
+  const box = document.createElement("div");
+  box.className = "receipt";
+  box.append(p(`${where} ${time}`), lines);
+  if (payload?.total_jpy != null) {
+    box.append(p(`${t("receiptTotal")} ${formatYen(payload.total_jpy)}`));
+  }
+  return box;
+}
+
 // #pending: the writes waiting to be sent; #unsent-adds: the adds; and
-// #attention: the refused ones, each with a button to dismiss it. The search
-// view, when shown, is redrawn too: it lists the adds' states.
+// #attention: the refused ones, each with a button to dismiss it, and a
+// refused purchase with its receipt and 「ボードに戻す」. The search view,
+// when shown, is redrawn too: it lists the adds' states.
 async function renderQueue() {
   const [{ writes, adds }, refused] = await Promise.all([pendingCount(), attentionList()]);
   $("#pending .count").textContent = String(writes);
   $("#unsent-adds").textContent = String(adds);
-  $("#attention ul").replaceChildren(
-    ...refused.map((item) => {
-      const li = document.createElement("li");
-      li.dataset.opId = item.op_id;
-      li.dataset.kind = item.kind;
-      const text = document.createElement("span");
-      text.textContent = attentionText(item);
-      const dismiss = document.createElement("button");
-      dismiss.type = "button";
-      dismiss.className = "dismiss";
-      dismiss.dataset.i18n = "dismiss";
-      li.append(text, " ", dismiss);
-      return li;
-    }),
-  );
+  const button = (className, key) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = className;
+    el.dataset.i18n = key;
+    return el;
+  };
+  const items = [];
+  for (const item of refused) {
+    const li = document.createElement("li");
+    li.dataset.opId = item.op_id;
+    li.dataset.kind = item.kind;
+    const text = document.createElement("span");
+    text.textContent = attentionText(item);
+    li.append(text, " ");
+    if (item.kind === "purchase") {
+      li.append(await receiptNodes(item), button("back", "backToBoard"));
+    }
+    li.append(button("dismiss", "dismiss"));
+    items.push(li);
+  }
+  $("#attention ul").replaceChildren(...items);
   applyLabels($("#attention ul"));
   $("#attention").hidden = refused.length === 0;
   if (!$("#view-search").hidden) await renderSearch();
 }
 document.addEventListener("shop:queue", () => renderQueue());
 
+// 「ボードに戻す」: a refused purchase's lines go back on the 会計 board with
+// its prices, store, time and totals, and the attention item goes. A copy
+// still listed goes back in the cart (a status write, when it left it); a
+// copy bought or no longer listed can't, and the board says how many. An
+// ISBN-only line becomes a new ISBN-only line.
+async function backToBoard(opId) {
+  const item = (await attentionList()).find((entry) => entry.op_id === opId);
+  if (item?.kind !== "purchase") return;
+  const { payload } = item;
+  const prices = [];
+  let skipped = 0;
+  let queued = false;
+  for (const line of payload.lines ?? []) {
+    const id = line["個別資料_id"];
+    if (id == null) {
+      prices.push([await addBoardIsbn(line.isbn), line.price_jpy]);
+      continue;
+    }
+    const row = await findCopy(id);
+    if (!row || row.status === "purchased") {
+      skipped += 1;
+      continue;
+    }
+    if (row.status !== IN_CART) {
+      if ((await toggleCart(row)) === null) {
+        skipped += 1;
+        continue;
+      }
+      queued = true;
+    }
+    prices.push([`copy:${id}`, line.price_jpy]);
+  }
+  restoreBoard(payload, prices);
+  await dismissAttention(opId);
+  await renderList();
+  showPanel("checkout");
+  showBoardNotice(skipped > 0 ? "notReturned" : null, skipped);
+  if (queued) await sync();
+}
+
 // Dismissing a refused purchase asks first: its receipt is held only there.
 $("#attention").addEventListener("click", async (event) => {
+  const back = event.target.closest("button.back");
+  if (back) {
+    back.disabled = true;
+    await backToBoard(back.closest("li").dataset.opId);
+    return;
+  }
   const button = event.target.closest("button.dismiss");
   if (!button) return;
   const { opId, kind } = button.closest("li").dataset;

@@ -14,7 +14,7 @@
 // two copies on one receipt.
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put } from "./idb.js";
-import { compareRows } from "./lists.js";
+import { compareRows, sortStores, storeLabel } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
 export const IN_CART = "in cart";
@@ -23,8 +23,8 @@ export const IN_CART = "in cart";
 // before a reinstall) has no saved status here, and returns to `want`.
 const UNKNOWN_EARLIER = "want";
 
-// How the attention list names the copy.
-function labelOf(row) {
+// How the attention list and the board name a copy.
+export function labelOf(row) {
   return [row["著作の優先タイトル"] ?? row.title, row["巻次"]]
     .filter((part) => part != null && part !== "")
     .join(" ");
@@ -67,9 +67,11 @@ export async function boardIsbns() {
 }
 
 // Adds an ISBN-only line, even when the ISBN is on the board already.
-export function addBoardIsbn(isbn) {
+// Resolves with its line key.
+export async function addBoardIsbn(isbn) {
   const key = `isbn:${isbn}:${crypto.randomUUID()}`;
-  return put("cart", { key, isbn, added_at: new Date().toISOString() }, key);
+  await put("cart", { key, isbn, added_at: new Date().toISOString() }, key);
+  return key;
 }
 
 export function removeBoardIsbn(key) {
@@ -107,13 +109,16 @@ function renderNotice() {
 }
 
 // Money as typed: blank is null; full-width digits, ￥/¥ and commas are
-// folded by NFKC and dropped. Anything but a whole number of yen is NaN.
+// folded by NFKC and dropped. Anything but a whole number of yen, of at most
+// 10 digits, is NaN.
 export function parseYen(text) {
   const plain = String(text ?? "")
     .normalize("NFKC")
     .replace(/[¥,\s]/g, "");
   if (plain === "") return null;
-  return /^[0-9]+$/.test(plain) ? Number(plain) : NaN;
+  // At most 10 digits: record_purchase's prices are numeric(10,0), and a
+  // longer one would refuse the whole receipt (22003).
+  return /^[0-9]{1,10}$/.test(plain) ? Number(plain) : NaN;
 }
 
 export const formatYen = (yen) => `¥${yen.toLocaleString("en-US")}`;
@@ -125,9 +130,9 @@ export function boardTotals(lines, receipt) {
   return { linesSum, receipt };
 }
 
-// Now in the form a datetime-local input takes, to the second.
-function localNow() {
-  const d = new Date();
+// A time (now by default) in the form a datetime-local input takes, to the
+// second, in the device's time zone.
+export function localTime(d = new Date()) {
   const two = (n) => String(n).padStart(2, "0");
   return (
     `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` +
@@ -141,7 +146,7 @@ const boardForm = () => document.getElementById("board");
 // owner has set them on the board since it was last reset.
 export function prefillBoard(filter) {
   const form = boardForm();
-  if (!form.purchased_at.dataset.touched) form.purchased_at.value = localNow();
+  if (!form.purchased_at.dataset.touched) form.purchased_at.value = localTime();
   if (!form.store.dataset.touched) form.store.value = filter.store ?? "";
   refreshBoard();
 }
@@ -155,6 +160,29 @@ export function resetBoard(filter) {
   delete form.store.dataset.touched;
   delete form.purchased_at.dataset.touched;
   prefillBoard(filter);
+}
+
+// A refused purchase put back on the board (「ボードに戻す」): its store,
+// time and totals are set as the owner's own, and its prices (line key →
+// yen) fill their lines' blank price fields when the board is next drawn.
+let restoredStore = null;
+const restoredPrices = new Map();
+
+export function restoreBoard({ 小売店_id, purchased_at, total_jpy, tax_jpy }, prices) {
+  const form = boardForm();
+  const yen = (value) => (value == null ? "" : formatYen(value));
+  restoredStore = String(小売店_id);
+  form.store.dataset.touched = "1";
+  const when = new Date(purchased_at);
+  if (!Number.isNaN(when.getTime())) {
+    form.purchased_at.value = localTime(when);
+    form.purchased_at.dataset.touched = "1";
+  }
+  form.total.value = yen(total_jpy);
+  form.tax.value = yen(tax_jpy);
+  for (const [key, price] of prices) {
+    if (price != null) restoredPrices.set(key, yen(price));
+  }
 }
 
 // The board's lines are the copies `in cart`, in the used-bookstore preset's
@@ -206,17 +234,21 @@ export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = 
         return li;
       });
   if (!same) list.replaceChildren(...lines);
+  for (const li of lines) {
+    const key = lineKey(li);
+    const input = li.querySelector("input.price");
+    if (restoredPrices.has(key) && input.value === "") input.value = restoredPrices.get(key);
+    restoredPrices.delete(key);
+  }
   applyLabels(list);
   renderNotice();
   document.getElementById("board-empty").hidden = lines.length > 0;
 
   const select = form.store;
-  const chosen = select.dataset.touched
-    ? select.value
-    : String(filter.store ?? "");
-  const sorted = [...stores].sort(
-    (a, b) => a.title.localeCompare(b.title, "ja") || a.id - b.id,
-  );
+  const chosen =
+    restoredStore ?? (select.dataset.touched ? select.value : String(filter.store ?? ""));
+  restoredStore = null;
+  const sorted = sortStores(stores);
   const option = (value, text) => {
     const el = document.createElement("option");
     el.value = value;
@@ -225,7 +257,7 @@ export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = 
   };
   select.replaceChildren(
     option("", t("chooseStore")),
-    ...sorted.map((store) => option(store.id, store.title)),
+    ...sorted.map((store) => option(store.id, storeLabel(store))),
   );
   select.value = sorted.some((store) => String(store.id) === chosen)
     ? chosen
@@ -296,12 +328,22 @@ export function tidyMoney(input) {
 
 // Queues the purchase and applies it locally, in one transaction: its copies
 // are `purchased` and leave the cart, and its ISBN-only lines (`lineKeys`,
-// from boardLineKeys) leave the board. Resolves with the op id, which is
-// record_purchase's op_id.
+// from boardLineKeys) leave the board. The entry's `meta` keeps the store's
+// and copies' names as the board showed them, so a refused receipt can be
+// read in the attention list after its copies have left the snapshot.
+// Resolves with the op id, which is record_purchase's op_id.
 export function recordPurchase(board, lineKeys = []) {
   const ids = board.lines
     .map((line) => line["個別資料_id"])
     .filter((id) => id != null);
+  const form = boardForm();
+  const titles = Object.fromEntries(
+    [...document.querySelectorAll("#board-lines li[data-copy-id]")].map((li) => [
+      li.dataset.copyId,
+      li.querySelector(".title")?.textContent ?? "",
+    ]),
+  );
+  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles };
   return enqueue("purchase", board, (tr) => {
     const cart = tr.objectStore("cart");
     for (const id of ids) {
@@ -309,5 +351,5 @@ export function recordPurchase(board, lineKeys = []) {
       cart.delete(id);
     }
     for (const key of lineKeys) cart.delete(key);
-  });
+  }, meta);
 }

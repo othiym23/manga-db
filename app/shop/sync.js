@@ -4,16 +4,12 @@
 // leaves the outbox only after its own success, or for `attention` when the
 // API refuses it for a reason a retry can't fix. Nothing here ever clears the
 // outbox or `attention` wholesale, so sign-out and reloads keep them.
-import { db, leftAfterAuthError } from "./auth.js";
+import { db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
 import { all, put, tx } from "./idb.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 const PROBE_TIMEOUT_MS = 5000;
-// Each replay request: shop Wi-Fi can hang a request, and a hung one would
-// hold single flight until WebKit's own fetch timeout. A timeout keeps the
-// write and stops the pass, as no answer does.
-const REQUEST_TIMEOUT_MS = 15000;
 
 // The snapshot sources holding copies by 個別資料_id, whose status a queued
 // write changes locally: books, and wanted 同人誌.
@@ -123,8 +119,9 @@ export function setLocalStatus(t, id, status) {
 // Queues a write and applies it locally, in one transaction: applyLocal(t,
 // entry) gets the transaction over the outbox, snapshot, cart and adds
 // stores, and the queued entry (its op id included). For a purchase, the op
-// id is record_purchase's op_id; for an add, shop_add's. Returns the op id.
-export async function enqueue(kind, payload, applyLocal = () => {}) {
+// id is record_purchase's op_id; for an add, shop_add's. `meta`, when given,
+// is kept on the entry for display only and never sent. Returns the op id.
+export async function enqueue(kind, payload, applyLocal = () => {}, meta = undefined) {
   const entry = {
     op_id: crypto.randomUUID(),
     kind,
@@ -132,6 +129,7 @@ export async function enqueue(kind, payload, applyLocal = () => {}) {
     created_at: nextCreatedAt(),
     attempts: 0,
     last_error: null,
+    ...(meta === undefined ? {} : { meta }),
   };
   await tx(["outbox", "snapshot", "cart", "adds"], "readwrite", (t) => {
     t.objectStore("outbox").add(entry);
@@ -139,27 +137,6 @@ export async function enqueue(kind, payload, applyLocal = () => {}) {
   });
   changed();
   return entry.op_id;
-}
-
-// Runs build(signal), a postgrest-js request, for at most `ms`: past that it
-// is aborted and answers as no answer (status 0). The race also bounds
-// supabase-js's own token refresh, which the abort can't reach.
-async function timed(build, ms) {
-  const controller = new AbortController();
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ error: { name: "AbortError", message: "timeout" }, status: 0 });
-    }, ms);
-  });
-  try {
-    return await Promise.race([build(controller.signal), timeout]);
-  } catch (error) {
-    return { error, status: 0 };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 const timedRequest = (build) => () => timed(build, REQUEST_TIMEOUT_MS);

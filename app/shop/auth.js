@@ -11,6 +11,33 @@ export const db = window.supabase.createClient(window.location.origin, anonKey, 
   auth: { storageKey: STORAGE_KEY },
 });
 
+// Each API request the sync makes (a replay, a snapshot page): shop Wi-Fi
+// can hang a request, and a hung one would hold the sync's single flight and
+// Web Lock until WebKit's own fetch timeout. A timeout answers as no answer,
+// so the pass stops and the app shows offline.
+export const REQUEST_TIMEOUT_MS = 15000;
+
+// Runs build(signal), a postgrest-js request, for at most `ms`: past that it
+// is aborted and answers as no answer (status 0). The race also bounds
+// supabase-js's own token refresh, which the abort can't reach.
+export async function timed(build, ms) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ error: { name: "AbortError", message: "timeout" }, status: 0 });
+    }, ms);
+  });
+  try {
+    return await Promise.race([build(controller.signal), timeout]);
+  } catch (error) {
+    return { error, status: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The session supabase-js keeps in localStorage, or null.
 export function storedSession() {
   try {

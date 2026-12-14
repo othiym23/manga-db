@@ -46,6 +46,8 @@ export const LABELS = {
     nowStatus: "現在",
     purchase: "購入",
     dismiss: "消去",
+    backToBoard: "ボードに戻す",
+    notReturned: "{n}点は購入済みか一覧にないため、戻していません",
     confirmDismissPurchase:
       "この購入は記録されていません。消去するとレシートの内容はこの端末からも消えます。消去しますか？",
     confirmSignOut:
@@ -155,6 +157,8 @@ export const LABELS = {
     nowStatus: "now",
     purchase: "Purchase",
     dismiss: "Dismiss",
+    backToBoard: "Back to the board",
+    notReturned: "{n} line(s) already bought or no longer listed: not put back",
     confirmDismissPurchase:
       "This purchase was not recorded. Dismissing it deletes the receipt from this device too. Dismiss it?",
     confirmSignOut:

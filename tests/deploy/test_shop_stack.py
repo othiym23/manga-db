@@ -798,6 +798,7 @@ def test_cart_add(stack, world, shop_signed_in):
     button = _cart_button(page, world["a1"])
     expect(button).to_have_text("カゴの中 ✓")
     expect(button).to_have_attribute("aria-pressed", "true")
+    expect(_card(page, world["a1"]).locator(".status")).to_have_text("カート")
     expect(_pending(page)).to_have_text("0")
 
 
@@ -832,8 +833,8 @@ def test_cart_conflict_needs_attention(stack, world, shop_signed_in):
         conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
     _cart_button(page, a1).click()
     item = page.locator("#attention li", has_text=f"{TITLE}A")
-    expect(item).to_contain_text("want")
-    expect(item).to_contain_text("purchased")
+    expect(item).to_contain_text("欲しい → カート")
+    expect(item).to_contain_text("購入済み")
     assert _status(stack, a1) == "purchased"
     expect(_pending(page)).to_have_text("0")
 
@@ -943,6 +944,35 @@ def test_40001_retried(stack, world, shop_signed_in):
         expect(page.locator("#attention li")).to_have_count(0)
     finally:
         page.unroute(COPY_ROUTE, handle)
+
+
+def test_hung_snapshot_ends_offline(stack, world, shop_signed_in):
+    """A snapshot page that never answers ends the pass offline at the 15 s
+    request bound and lets go of the sync, so the next pass runs (review I3)."""
+    page = shop_signed_in
+    _fresh(page)
+    held = []
+
+    def handle(route):
+        path = unquote(urlparse(route.request.url).path)
+        if route.request.method == "GET" and path.endswith("/rest/v1/小売店"):
+            held.append(route)  # never answered
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        page.click("#send")
+        expect(page.locator("#offline")).to_be_visible(timeout=25_000)
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+        for route in held:
+            try:
+                route.abort()
+            except Exception:
+                pass  # the page gave up on it already
+    page.click("#send")
+    expect(page.locator("#offline")).to_be_hidden()
 
 
 def test_refused_write_attention(stack, world, shop_signed_in):
@@ -1111,13 +1141,21 @@ def test_attention_auto_clears(stack, world, shop_signed_in):
     expect(_attention_item(page, done)).to_have_count(0)
 
 
-def test_attention_dismiss(shop_signed_in):
-    """Each item can be dismissed; a purchase only after a confirm."""
+def test_attention_dismiss(stack, world, shop_signed_in):
+    """Each item can be dismissed; a purchase only after a confirm. A refused
+    purchase shows its receipt, and 「ボードに戻す」 puts it on the board."""
     page = shop_signed_in
-    status, purchase = (
+    _fresh(page)
+    status, purchase, receipt = (
         "00000000-0000-4000-8000-000000000003",
         "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
     )
+    with psycopg.connect(stack["dsn"]) as conn:
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE title = %s", (STORE,)
+        ).fetchone()
+    in_cart, want = world["c"]["in cart"], world["a2"]
     page.evaluate(
         INJECT_ATTENTION,
         [
@@ -1127,9 +1165,29 @@ def test_attention_dismiss(shop_signed_in):
                 {"id": -1, "from": "want", "to": "in cart", "label": "x"},
             ),
             _refused(purchase, "purchase", {"lines": []}),
+            _refused(
+                receipt,
+                "purchase",
+                {
+                    "小売店_id": store,
+                    "purchased_at": "2026-12-14T03:04:00.000Z",
+                    "lines": [
+                        {"個別資料_id": in_cart, "price_jpy": 660},
+                        {"個別資料_id": want, "price_jpy": None},
+                        {"isbn": UNTRACKED, "price_jpy": 770},
+                    ],
+                    "total_jpy": 1430,
+                    "tax_jpy": None,
+                },
+            ),
         ],
     )
     page.click("#send")  # a pass redraws the list
+    lines = _attention_item(page, receipt).locator(".receipt-line")
+    expect(_attention_item(page, receipt).locator(".receipt")).to_contain_text(STORE)
+    expect(lines).to_have_text(
+        [f"{TITLE}C 7 ¥660", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+    )
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
     dialogs = []
@@ -1141,6 +1199,17 @@ def test_attention_dismiss(shop_signed_in):
     _attention_item(page, purchase).locator("button.dismiss").click()
     expect(_attention_item(page, purchase)).to_have_count(0)
     assert dialogs == ["confirm", "confirm"]
+
+    _attention_item(page, receipt).locator("button.back").click()
+    expect(_attention_item(page, receipt)).to_have_count(0)
+    expect(page.locator("#board")).to_be_visible()
+    expect(_price(page, in_cart)).to_have_value("¥660")
+    expect(_price(page, want)).to_have_value("")
+    isbn_line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
+    expect(isbn_line.locator("input.price")).to_have_value("¥770")
+    expect(page.locator("#receipt")).to_have_value("¥1,430")
+    expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+    _await_status(page, stack, want, "in cart")
 
 
 # The 会計 board (plan Task 10) -------------------------------------------
@@ -1229,6 +1298,8 @@ def test_checkout_totals(stack, world, shop_signed_in):
     expect(page.locator("#board-totals")).to_contain_text("うち消費税")
     _price(page, second).blur()
     expect(_price(page, second)).to_have_value("¥770")
+    page.locator("#tax").fill("12345678901")  # past numeric(10,0)
+    expect(page.locator("#tax")).to_have_attribute("aria-invalid", "true")
     page.locator("#tax").fill("１３０")
     page.click("#board button[type=submit]")  # the store came from the filter
     _await_status(page, stack, first, "purchased")
