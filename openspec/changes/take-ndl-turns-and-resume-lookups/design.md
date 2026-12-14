@@ -13,6 +13,11 @@ no client holds it for more than a few successful requests. The proposal was
 updated first (§ Scope widened), with a new `ingestion/discovery` delta. This is
 the Gate 2 design, D1–D14, with the open questions at the end.
 
+ADR-012, drafted at Gate 3 as `Proposed` (question 8):
+[`docs/adrs/adr-012-ndl-shared-resource.md`](../../../docs/adrs/adr-012-ndl-shared-resource.md).
+The plan's § Adjustments to the design lists where `plan.md` departs from
+D1–D14.
+
 ## Context
 
 What the code on main (6622933) does today, for every NDL client.
