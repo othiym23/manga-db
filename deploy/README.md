@@ -116,8 +116,7 @@ DSM update; if the tunnel fails again, check that the block is still there.
 In one terminal: `mise run deploy:tunnel` (leave it running). In another:
 
 ```sh
-env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:migrate -- --storage supabase/storage/setup.sql
+env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --storage supabase/storage/setup.sql
 ```
 
 Expected: `applied <file>.sql` for each migration, then
@@ -147,9 +146,7 @@ Expected: one line, `{"id":"…","email":"…","role":"authenticated"}`.
 Then, on the Mac, enroll TOTP:
 
 ```sh
-uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net \
-  --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
-  --email "$(op item get manga-megami --fields label=username)"
+uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" --email "$(op item get manga-megami --fields label=username)"
 ```
 
 It asks for the password, prints an `otpauth://` URI, and waits. Paste the URI
@@ -202,8 +199,7 @@ limits to match idle use. Then `mise run deploy:sync` and
 ### 10. Mac: Storage check
 
 ```sh
-env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:storage-check
+env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:storage-check
 ```
 
 Expected: `storage: consistent`.
@@ -219,9 +215,7 @@ reading and romaji carry 「, 」 alike). Read-only, with the tunnel from step 5
 up; the password stays in the environment:
 
 ```sh
-env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" \
-  PGOPTIONS='-c default_transaction_read_only=on' \
-  psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
 SELECT id, "優先名称", "優先名称の読み", "優先名称_ローマ字読み形"
 FROM "個人"
 WHERE NOT (
@@ -325,10 +319,7 @@ includes the NDL lock (step 12).
 With the tunnel from step 5 still up:
 
 ```sh
-env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 \
-  STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" \
-  mise run load
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" mise run load
 ```
 
 `mise run load -- --only 作品 紙単行本` runs chosen source tables only,
@@ -356,8 +347,7 @@ Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
 so it is slow):
 
 ```sh
-env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run load:isbn -- --limit 100
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:isbn -- --limit 100
 ```
 
 Its review list (several candidates, an ISBN already in use) lands in
@@ -389,8 +379,7 @@ run.
    the vault `Private`):
 
    ```sh
-   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" \
-     | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
+   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
    ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"\nDISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
    ```
 
@@ -610,8 +599,7 @@ euterpe's loopback (the host can't reach its own sidecar over the tailnet):
 
 ```sh
 cd /volume1/docker/manga-megami
-sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" \
-  -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
+sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
 ```
 
 Note the owner's `id`. With the same two headers, `GET`

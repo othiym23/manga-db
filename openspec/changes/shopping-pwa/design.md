@@ -396,9 +396,15 @@ The client filters these offline:
   - drop `^192` and `^491`;
   - when both codes are in frame, take the 978 one;
   - a 192 code alone shows 「上段のバーコードをスキャンしてください」.
-- **Camera lifetime:** start it on the スキャン tap, keep one stream for the
-  session, and stop it on `visibilitychange`/`pagehide` (WebKit bug 280394).
-  Typing the ISBN is always available.
+- **Camera lifetime:** start it when the scan view opens (the スキャン tap), and
+  stop every track when the scan view is left, as well as on
+  `visibilitychange`/`pagehide` (WebKit bug 280394: a stream kept in the
+  background stops delivering frames). Back in the foreground on the scan view,
+  the camera is asked for again. Typing the ISBN is always available.
+  - The owner ruled this on 2026-12-14, replacing the earlier plan of one stream
+    kept for the whole session: a live stream drains the battery and keeps the
+    camera light on while the owner browses the lists. The cost is a possible
+    permission prompt on the next スキャン tap.
 - **Rejected:** the ES build (two files, no gain); zxing-js (in maintenance
   mode); Quagga2 (false positives); commercial SDKs (licence keys) (research
   §3).

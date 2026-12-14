@@ -48,4 +48,11 @@ used as NDL's terms allow (<https://id.ndl.go.jp/information/use>).
 ## Vendored software
 
 - `app/triage/vendor/supabase.js`: `@supabase/supabase-js`, MIT License,
-  copyright Supabase. See `app/triage/vendor/README.md`.
+  copyright Supabase. See `app/triage/vendor/README.md`. The shopping app
+  carries an identical copy as `app/shop/vendor/supabase.js`.
+- `app/shop/vendor/zxing_reader.wasm`: the barcode decoder from `zxing-wasm`
+  3.1.9, MIT License, copyright (c) 2023 Ze-Zheng Wu. See
+  `app/shop/vendor/README.md`.
+- `app/shop/vendor/barcode-detector.iife.js`: `barcode-detector` 3.2.6, which
+  loads that decoder, MIT License, copyright (c) 2023 Ze-Zheng Wu. See
+  `app/shop/vendor/README.md`.
