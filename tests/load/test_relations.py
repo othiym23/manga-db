@@ -60,10 +60,13 @@ def test_category_without_link_is_skipped():
     assert out == [] and kinds(report) == [Kind.SKIPPED]
 
 
-def test_link_without_category_is_skipped_for_now():
-    # Task 11 gives this case its own handling
+def test_link_without_category_is_skipped():
     out, report = plan_of([work("A"), work("B", "A")])
     assert out == [] and kinds(report) == [Kind.SKIPPED]
+    assert (
+        report.items[0].detail
+        == "関連作品 without 関連の種類: every link needs a type (#200)"
+    )
 
 
 def test_self_link_is_skipped():

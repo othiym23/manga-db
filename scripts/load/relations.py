@@ -65,6 +65,8 @@ def _owner_links(
             skip(f"{len(links)} 関連作品; a relation has one 記述対象")
         elif not links:
             skip(f"関連の種類 {category} without a 関連作品")
+        elif not category:
+            skip("関連作品 without 関連の種類: every link needs a type (#200)")
         elif category not in vocabulary:
             skip(f"関連の種類 {category!r} is not in the vocabulary")
         else:

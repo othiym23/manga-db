@@ -335,3 +335,13 @@ def test_relation_loads_in_the_full_run(cli, monkeypatch, tmp_path, migrated_db)
         'JOIN "著作" a ON a.id = r."記述対象_著作_id" '
         'JOIN "著作" b ON b.id = r."関連先_著作_id"',
     ) == [("宝石の国", "宝石の国外伝", "スピンオフ")]
+
+
+def test_link_without_category_fails_the_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    hoseki = all_records["作品"][0]
+    all_records["作品"].append(rec("W8", 原題="宝石の国外伝", 関連作品=[hoseki["id"]]))
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 1
+    assert rows(migrated_db, 'SELECT count(*) FROM "著作間の関連"') == [(0,)]
+    assert cli.main(["load", "--no-images", "--allow-skips"]) == 0
