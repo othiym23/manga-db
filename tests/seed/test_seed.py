@@ -4,6 +4,7 @@ import copy
 import datetime
 
 import psycopg
+import pytest
 
 import seed
 from tests.seed.conftest import REPO
@@ -122,6 +123,27 @@ def test_section_links_match_file(migrated_db):
     )
     assert _count(migrated_db, sql) == "6F"
 
+    # Rename and re-floor a section: the row keeps its id and its links.
+    sec_id = "SELECT id FROM 小売店_売場 WHERE floor_label = %s AND name = %s"
+    old_id = _count(migrated_db, sec_id, ("6F", "コミック（青年・成年向け）"))
+    second.update(floor_label="5F", name="青年", renamed_from=["6F", second["name"]])
+    report = _apply(migrated_db, moved)
+    assert (report.inserted, report.updated, report.removed) == (0, 1, 0)
+    assert _count(migrated_db, sec_id, ("5F", "青年")) == old_id
+    assert _count(migrated_db, sql) == "5F"
+    report = _apply(migrated_db, moved)  # renamed_from left in: a no-op
+    assert (report.inserted, report.updated, report.removed) == (0, 0, 0)
+
+    # A position held by a section the file doesn't name is reported by name.
+    with psycopg.connect(migrated_db, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order)"
+            " SELECT id, '1F', '話題書', 3 FROM 小売店"
+        )
+    second["display_order"] = 3
+    with pytest.raises(ValueError, match="書泉ブックタワー 1F 話題書"):
+        _apply(migrated_db, moved)
+
 
 def test_unnamed_rows_untouched(migrated_db):
     pub = _world(migrated_db)
@@ -139,6 +161,16 @@ def test_unnamed_rows_untouched(migrated_db):
             "INSERT INTO シリーズ_統制語 (シリーズ_id, 統制語_id) VALUES (%s, %s)",
             (other, term),
         )
+        # A named シリーズ's link to a term of a vocabulary the file doesn't
+        # define (an import, say) is not the file's to remove.
+        conn.execute(
+            "WITH v AS (INSERT INTO vocabulary (name, maintainer, authority_level,"
+            " role) VALUES ('genre', 'import', 'platform', '著作の形式')"
+            " RETURNING id, role), t AS (INSERT INTO 統制語 (vocabulary_id, role,"
+            " label) SELECT id, role, '百合' FROM v RETURNING id)"
+            " INSERT INTO シリーズ_統制語 (シリーズ_id, 統制語_id)"
+            " SELECT s.id, t.id FROM シリーズ s, t WHERE s.name = '百合姫コミックス'"
+        )
     report = _apply(migrated_db, DATA)
     assert (report.inserted, report.updated, report.removed) == (0, 0, 0)
     assert (
@@ -152,6 +184,14 @@ def test_unnamed_rows_untouched(migrated_db):
             (other,),
         )
         == 1
+    )
+    assert (
+        _count(
+            migrated_db,
+            "SELECT count(*) FROM シリーズ_統制語 l JOIN シリーズ s"
+            " ON s.id = l.シリーズ_id WHERE s.name = '百合姫コミックス'",
+        )
+        == 3
     )
 
 

@@ -34,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 report = seed.apply(conn, data, dry_run=args.dry_run)
                 break
+            except ValueError as err:
+                print(f"seed: {err}", file=sys.stderr)
+                return 1
             except psycopg.errors.SerializationFailure:
                 if attempt == ATTEMPTS:
                     raise

@@ -160,6 +160,57 @@ class _Seeder:
             )
             self.report.inserted += 1
 
+    def section_id(self, store_id: int, floor_label: str, name: str) -> int | None:
+        return self.one(
+            "SELECT id FROM 小売店_売場"
+            " WHERE 小売店_id = %s AND floor_label = %s AND name = %s",
+            (store_id, floor_label, name),
+        )
+
+    def rename_section(self, store_id: int, title: str, section: dict) -> None:
+        """With renamed_from = [floor_label, name], move that section to the
+        file's floor_label and name in place, keeping its id and links. Once
+        done, the old key is gone and this does nothing."""
+        if "renamed_from" not in section:
+            return
+        old_floor, old_name = section["renamed_from"]
+        old_id = self.section_id(store_id, old_floor, old_name)
+        if old_id is None:
+            return
+        new = (section["floor_label"], section["name"])
+        if self.section_id(store_id, *new) is not None:
+            raise ValueError(
+                f"{title}: section {old_floor} {old_name} is renamed_from, but"
+                f" {new[0]} {new[1]} already exists; remove one of them first"
+            )
+        self.conn.execute(
+            "UPDATE 小売店_売場 SET floor_label = %s, name = %s, display_order = %s"
+            " WHERE id = %s",
+            (*new, section["display_order"], old_id),
+        )
+        self.report.updated += 1
+
+    def check_positions(self, store_id: int, store: dict) -> None:
+        """Name the section in the way when the file's display_order collides
+        with one it doesn't name (the deferred unique key would only say a
+        position is taken)."""
+        named = {(x["floor_label"], x["name"]) for x in store.get("section", [])}
+        rows = self.conn.execute(
+            "SELECT floor_label, name, display_order FROM 小売店_売場"
+            " WHERE 小売店_id = %s AND display_order IN ("
+            "  SELECT display_order FROM 小売店_売場 WHERE 小売店_id = %s"
+            "  GROUP BY display_order HAVING count(*) > 1)"
+            " ORDER BY display_order, floor_label, name",
+            (store_id, store_id),
+        ).fetchall()
+        for floor, name, order in rows:
+            if (floor, name) not in named:
+                raise ValueError(
+                    f"display_order {order} is held by {store['title']} {floor}"
+                    f" {name}, a section the file doesn't name: give the file's"
+                    " section another position, or name that section"
+                )
+
     def series(self, publisher: str, name: str) -> int | None:
         sid = self.one(
             "SELECT s.id FROM シリーズ s JOIN 出版社 p ON p.id = s.出版社_id"
@@ -241,6 +292,7 @@ def apply(conn: psycopg.Connection, data: dict, dry_run: bool) -> SeedReport:
                 _present(store, "homepage_url", "notes"),
             )
             for section in store.get("section", []):
+                s.rename_section(store_id, store["title"], section)
                 sec_id = s.upsert(
                     "小売店_売場",
                     {
@@ -262,6 +314,7 @@ def apply(conn: psycopg.Connection, data: dict, dry_run: bool) -> SeedReport:
                 s.match_links(
                     "売場_シリーズ", "売場_id", sec_id, "シリーズ_id", wanted, None
                 )
+            s.check_positions(store_id, store)
         conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
     except BaseException:
         conn.rollback()

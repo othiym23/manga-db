@@ -13,6 +13,13 @@
 # (classification.toml) already bring its volumes to the matching section.
 # `series = [[出版社, シリーズ], …]` names labels shelved in a section of their
 # own; the pairs are euterpe's spellings (see classification.toml).
+#
+# To rename a section or move it to another floor, edit its floor_label and
+# name and add `renamed_from = ["<old floor_label>", "<old name>"]`: the seed
+# updates that row in place, keeping its links, and the line can stay (once
+# applied, it does nothing). Without it, the edited section is a new row and the
+# old one stays. A section the file doesn't name keeps its display_order; the
+# seed stops and names it if the file wants that position.
 
 # ---------------------------------------------------------------------------
 # 書泉ブックタワー (秋葉原). Floor guide: https://www.shosen.co.jp/tower/
@@ -55,8 +62,10 @@ terms = ["少年", "少女"]
 # official guide https://www.shosen.co.jp/tower/ (retrieved 2026-12-14) lists
 # 7F コミック（少年・少女向け） and 6F 青年・成年向け, so 7F;
 # UNVERIFIED — owner to check floor and sign wording in store.
-# シリーズ: the labels classification.toml tags 女性 or BL, except
-# YH Yurihime Comics (8F 百合, 6F 一迅社) and the UNSURE-tagged ones.
+# シリーズ: the labels classification.toml tags 女性 or BL, except the
+# UNSURE-tagged ones. YH Yurihime Comics isn't listed, as it has 8F 百合 and
+# 6F 一迅社, but it is tagged 女性, so its volumes still show here through the
+# 女性 term (fine, owner 2026-12-14).
 [[store.section]]
 floor_label = "7F"
 name = "女性向け"
