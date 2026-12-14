@@ -60,9 +60,9 @@ The migrations come before the ledger tasks: the ledger split tests need the
 
 ## 7. Verification and rehearsal
 
-- [ ] 7.1 Plan Task 13: full checks, scenario map, OWNER glossary verification,
-      Gate 4 (verify: `mise run check`, `mise run db:test`,
-      `uv run --locked pytest`)
+- [ ] 7.1 Plan Task 13: full checks, scenario map, drop `著作間の関連_不明` from
+      the glossary's 著作間の関連 row, OWNER glossary verification, Gate 4
+      (verify: `mise run check`, `mise run db:test`, `uv run --locked pytest`)
 - [ ] 7.2 Plan Task 14: rehearsal on a restored euterpe backup; OWNER copies the
       dump (verify: the Task 18 figures and an idempotent second run; dump and
       container deleted)

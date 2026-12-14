@@ -230,19 +230,25 @@ under a broader NCR2018 term. The Airtable choice is what the derived
 design. The NCR2018 PDF prints English equivalents (adapted as novel, guide,
 expanded as, and so on), but those read poorly in a UI.
 
-| Airtable choice | Stored designator (inverse)     | English label (inverse)          | Source                          | For                                                  |
-| --------------- | ------------------------------- | -------------------------------- | ------------------------------- | ---------------------------------------------------- |
-| アンソロジー    | アンソロジー (原作), under 派生 | anthology (based on)             | local, #C.1.0; broader #C.1.1.1 | official anthologies                                 |
-| スピンオフ      | スピンオフ (原作), under 派生   | spin-off (based on)              | local, #C.1.0; broader #C.1.1.1 | もっと!天幕のジャードゥーガル                        |
-| 外伝            | 外伝 (本編), under 派生         | side story (main story)          | local, #C.1.0; broader #C.1.1.1 | 生徒会にも穴はある! 1.1/1.2 (decision 13)            |
-| 小説化          | 小説化 (小説化の原作)           | novelization (novelized from)    | #C.1.1.1                        | 小説 とんがり帽子, チェンソーマン バディ             |
-| 漫画化          | 漫画化 (漫画化の原作)           | manga adaptation (adapted from)  | #C.1.1.1                        | 安達としまむら and スーパーカブ manga (decision 15)  |
-| 増補            | 増補 (増補の対象)               | expanded version (expanded from) | #C.1.1.1                        | a substantially expanded new 著作 (#22.1.3)          |
-| ガイド          | ガイド (ガイドの対象)           | guide (guide to)                 | #C.1.1.4                        | 図鑑, 名鑑, ダイズカン, fan books                    |
-| 図版            | 図版 (図版の対象)               | art book (art from)              | #C.1.1.4                        | art and illustration books                           |
-| 付属            | 付属 (本体)                     | companion (main work)            | #C.1.1.4                        | SS volumes, スーパーカブreserve, omake (decision 15) |
-| 続編, 過去編    | 続編 (前編), 過去編 (正編)      | sequel (sequel to), prequel (…)  | #C.1.1.5                        | sequels and prequels filed as other 作品             |
-| (none set)      | `unknown`                       | unknown                          | owner                           | a link without a category (decision 11)              |
+| Airtable choice | Stored designator (inverse)     | English label (inverse)          | Source                          | For                                                            |
+| --------------- | ------------------------------- | -------------------------------- | ------------------------------- | -------------------------------------------------------------- |
+| アンソロジー    | アンソロジー (原作), under 派生 | anthology (based on)             | local, #C.1.0; broader #C.1.1.1 | official anthologies                                           |
+| スピンオフ      | スピンオフ (原作), under 派生   | spin-off (based on)              | local, #C.1.0; broader #C.1.1.1 | もっと!天幕のジャードゥーガル                                  |
+| 外伝            | 外伝 (本編), under 派生         | side story (main story)          | local, #C.1.0; broader #C.1.1.1 | 生徒会にも穴はある! 1.1/1.2 (decision 13)                      |
+| 小説化          | 小説化 (小説化の原作)           | novelization (novelized from)    | #C.1.1.1                        | 小説 とんがり帽子, チェンソーマン バディ                       |
+| 漫画化          | 漫画化 (漫画化の原作)           | manga adaptation (adapted from)  | #C.1.1.1                        | 安達としまむら and スーパーカブ manga (decision 15)            |
+| 増補            | 増補 (増補の対象)               | expanded version (expanded from) | #C.1.1.1                        | a substantially expanded new 著作 (#22.1.3)                    |
+| ガイド          | ガイド (ガイドの対象)           | guide (guide to)                 | #C.1.1.4                        | 図鑑, 名鑑, ダイズカン, fan books                              |
+| 図版            | 図版 (図版の対象)               | art book (art from)              | #C.1.1.4                        | art and illustration books                                     |
+| 付属            | 付属 (本体)                     | companion (main work)            | #C.1.1.4                        | SS volumes, スーパーカブreserve, omake (decision 15)           |
+| 続編, 過去編    | 続編 (前編), 過去編 (正編)      | sequel (sequel to), prequel (…)  | #C.1.1.5                        | sequels and prequels filed as other 作品                       |
+| (none set)      | `unknown`                       | unknown                          | owner                           | a link without a category (decision 11; superseded, see below) |
+
+_Superseded:_ owner decision 4 (Gate 3, 2026-12-13) replaces the `unknown`
+behaviour described under What Changes, Core item 1 (the `unknown` designator
+and its review view) and item 4 (a link with no category loads as `unknown`),
+and in the `(none set)` row above. A `関連作品` without a `関連の種類` now fails
+the run, and no `unknown` work-relation designator is seeded.
 
 - **増補** is 「増補 (著作)」, defined as 「記述対象の内容を拡充した著作」, with
   the inverse 増補の対象 (著作). It is in the 派生 group (#C.1.1.1), not

@@ -803,6 +803,10 @@ Kept apart so that the rule is one task to change.
       過去編, 外伝, 本編, スピンオフ, アンソロジー, 記述対象, 関連先), or leave
       them `unverified` with a note in the PR. Claude flips only the rows the
       owner names.
+- [ ] **Step 3a:** In `docs/domain/glossary.md`, drop `著作間の関連_不明` from
+      the identifiers of the 著作間の関連 row (line 219): decision 4 dropped the
+      view. Take the file through `mise run format` only, never re-aligning the
+      table by hand (see "Coordination with doujinshi").
 - [ ] **Step 4:** Rebase onto main per "Coordination with doujinshi", then
       re-run step 1. Gate 4 report to the owner, with the scenario table.
 
