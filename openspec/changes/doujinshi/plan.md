@@ -100,7 +100,7 @@ test in the task named.
 | `supabase/tests/213_doujinshi_access_point.test.sql`       | 4            | the access-point function, swap                       |
 | `supabase/tests/214_event_schedule.test.sql`               | 12           | 即売会_回次_開催, 開催年 (first to drop)              |
 | `supabase/tests/215_access_point_drift.test.sql`           | 13           | `access_point_drift` (first to drop)                  |
-| `supabase/tests/220_doujinshi_read_surface.test.sql`       | 6            | list, lookup, wanted list, grants                     |
+| `supabase/tests/216_doujinshi_read_surface.test.sql`       | 6            | list, lookup, wanted list, grants                     |
 | `supabase/tests/290_circle_placements.test.sql`            | 15           | cut line A1                                           |
 | `scripts/load/config.py`                                   | 7, 11        | table id, aliases, ratings, moved titles              |
 | `scripts/load/report.py`                                   | 7            | five new kinds                                        |
@@ -376,7 +376,7 @@ runs long (design, Sizing), saving about 1.25 hours.
 **Files:**
 
 - Modify: the core migration
-- Test: `supabase/tests/220_doujinshi_read_surface.test.sql`
+- Test: `supabase/tests/216_doujinshi_read_surface.test.sql`
 
 **Interfaces:**
 
@@ -1033,15 +1033,15 @@ pgTAP tests are named by their description string; pytest tests by function.
 | Other updates keep the mark                              | 210: notes update keeps                                             | 5    |
 | A crossover links two works                              | 210: two 著作 links                                                 | 1    |
 | The same work twice is refused                           | 210: `23505`                                                        | 1    |
-| A half-width query finds a full-width title              | 220: `new game` finds 「ＮＥＷ ＧＡＭＥ本」                         | 6    |
-| A circle's romanized name finds its books                | 220: `PANDA` finds Panda-tei                                        | 6    |
-| An owned copy shows as owned                             | 220: shelved → 所蔵 true                                            | 6    |
-| A wanted copy is not owned                               | 220: want → 所蔵 false                                              | 6    |
-| A stand-in's name does not match                         | 220: `不明` is_empty                                                | 6    |
-| A blank query returns nothing                            | 220: `'  '` no rows                                                 | 6    |
-| A wanted doujinshi is on its own list                    | 220: want copy in `doujinshi_purchase_list`, not in `purchase_list` | 6    |
-| An owned doujinshi is not on the list                    | 220: shelved absent                                                 | 6    |
-| The two lists use the same statuses                      | 220: set_eq of the two predicates                                   | 6    |
+| A half-width query finds a full-width title              | 216: `new game` finds 「ＮＥＷ ＧＡＭＥ本」                         | 6    |
+| A circle's romanized name finds its books                | 216: `PANDA` finds Panda-tei                                        | 6    |
+| An owned copy shows as owned                             | 216: shelved → 所蔵 true                                            | 6    |
+| A wanted copy is not owned                               | 216: want → 所蔵 false                                              | 6    |
+| A stand-in's name does not match                         | 216: `不明` is_empty                                                | 6    |
+| A blank query returns nothing                            | 216: `'  '` no rows                                                 | 6    |
+| A wanted doujinshi is on its own list                    | 216: want copy in `doujinshi_purchase_list`, not in `purchase_list` | 6    |
+| An owned doujinshi is not on the list                    | 216: shelved absent                                                 | 6    |
+| The two lists use the same statuses                      | 216: set_eq of the two predicates                                   | 6    |
 | A placement is recorded (A1)                             | 290: placement ordered                                              | 15   |
 | A blank 配置場所 is refused (A1)                         | 290: `23514`                                                        | 15   |
 | A duplicate placement is refused (A1)                    | 290: `23505`                                                        | 15   |
@@ -1093,9 +1093,9 @@ pgTAP tests are named by their description string; pytest tests by function.
 
 | Scenario                                         | Test                                                        | Task |
 | ------------------------------------------------ | ----------------------------------------------------------- | ---- |
-| The owner looks up a doujinshi                   | 220: aal2 lookup shows owned                                | 6    |
-| The owner adds a wanted doujinshi                | 220: aal2 inserts 同人誌, link, want copy; on wanted list   | 6    |
-| The owner clears an unchecked designation        | 220: aal2 deletes mark                                      | 6    |
-| The owner cannot change the fixed vocabularies   | 220: aal2 delete 成人指定 / stand_in_circle `42501`         | 6    |
-| The discovery worker cannot read doujinshi       | 220: discovery_worker select / lookup `42501`               | 6    |
-| A password-only session cannot look up doujinshi | 220: aal1 `require_second_factor` `42501`; smoke check aal1 | 6,14 |
+| The owner looks up a doujinshi                   | 216: aal2 lookup shows owned                                | 6    |
+| The owner adds a wanted doujinshi                | 216: aal2 inserts 同人誌, link, want copy; on wanted list   | 6    |
+| The owner clears an unchecked designation        | 216: aal2 deletes mark                                      | 6    |
+| The owner cannot change the fixed vocabularies   | 216: aal2 delete 成人指定 / stand_in_circle `42501`         | 6    |
+| The discovery worker cannot read doujinshi       | 216: discovery_worker select / lookup `42501`               | 6    |
+| A password-only session cannot look up doujinshi | 216: aal1 `require_second_factor` `42501`; smoke check aal1 | 6,14 |

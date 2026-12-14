@@ -19,7 +19,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       verify: the mark tests in `210_doujinshi.test.sql` pass
 - [x] 1.6 Add the lookup, the list, the wanted list and the grants (plan Task
       6); verify: `mise run db:test` passes
-      `220_doujinshi_read_surface.test.sql`, and `manga.sql` is regenerated
+      `216_doujinshi_read_surface.test.sql`, and `manga.sql` is regenerated
 
 ## 2. Core loader
 
