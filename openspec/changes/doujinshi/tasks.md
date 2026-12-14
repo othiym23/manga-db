@@ -49,7 +49,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       14); verify: `db:test`, `pytest`, `mise run check` and
       `openspec validate doujinshi --strict` pass, and the scenario → test table
       is in the report
-- [ ] 4.2 The owner verifies the twelve glossary rows before merge; verify:
+- [x] 4.2 The owner verifies the twelve glossary rows before merge; verify:
       their Status reads `verified`
 
 ## 5. Cut line A (only if the core passes Gate 4 by about 2026-12-17)
