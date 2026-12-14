@@ -3532,6 +3532,141 @@ COMMENT ON VIEW public.edition_run_holdings IS 'Per run: 既刊 (stored) and 所
 
 
 --
+-- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."シリーズ" (
+    id integer NOT NULL,
+    "出版社_id" integer NOT NULL,
+    name text NOT NULL,
+    "読み" public.katakana_text,
+    homepage_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
+
+
+--
+-- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
+
+
+--
+-- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_シリーズ" (
+    "体現形_id" integer NOT NULL,
+    "シリーズ_id" integer NOT NULL,
+    "シリーズ内番号" text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
+3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
+
+
+--
+-- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
+
+
+--
+-- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
+ SELECT t.id AS "体現形_id",
+    t."巻_id",
+    k."巻次",
+    k.edition_type,
+    k."表現形_id",
+    h.language,
+    h."著作_id",
+    w.title AS "著作の優先タイトル",
+    t."キャリア種別",
+    t."版表示",
+    t.isbn,
+    m."シリーズ_id",
+    s.name AS "シリーズ",
+    m."シリーズ内番号",
+    t."出版社_id",
+    p.native_name AS "出版社",
+    t."出版者",
+    t."頒布者",
+    t."成年コミック"
+   FROM ((((((public."体現形" t
+     JOIN public."巻" k ON ((t."巻_id" = k.id)))
+     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+     JOIN public."著作" w ON ((h."著作_id" = w.id)))
+     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
+     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
+     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
+
+
+--
+-- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
+
+
+--
+-- Name: isbn_holding; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
+ SELECT isbn,
+    "体現形_id",
+    "著作の優先タイトル",
+    "巻次",
+    "版表示",
+    "出版社",
+    ARRAY( SELECT c.status
+           FROM public."個別資料" c
+          WHERE (c."体現形_id" = s."体現形_id")
+          ORDER BY c.status) AS item_statuses
+   FROM public."体現形_一覧" s
+  WHERE ((isbn IS NOT NULL) OR (EXISTS ( SELECT 1
+           FROM public."個別資料" c
+          WHERE (c."体現形_id" = s."体現形_id"))));
+
+
+--
+-- Name: VIEW isbn_holding; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.isbn_holding IS 'One row per 体現形 that has an ISBN or any copy, with the status of each copy (empty: none
+owned or wanted). The offline answer to a scan; a 体現形 with copies but no ISBN is here for
+title search, with isbn NULL. Runs with the caller''s rights (change shopping-pwa D10)';
+
+
+--
+-- Name: COLUMN isbn_holding.item_statuses; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding.item_statuses IS 'Status of each 個別資料 of the 体現形, in enum order; empty when none';
+
+
+--
 -- Name: isbn_lookup_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3679,104 +3814,6 @@ CREATE TABLE public.purchase_item (
 --
 
 COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
-
-
---
--- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."シリーズ" (
-    id integer NOT NULL,
-    "出版社_id" integer NOT NULL,
-    name text NOT NULL,
-    "読み" public.katakana_text,
-    homepage_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
-
-
---
--- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
-
-
---
--- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_シリーズ" (
-    "体現形_id" integer NOT NULL,
-    "シリーズ_id" integer NOT NULL,
-    "シリーズ内番号" text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
-3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
-
-
---
--- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
-
-
---
--- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
- SELECT t.id AS "体現形_id",
-    t."巻_id",
-    k."巻次",
-    k.edition_type,
-    k."表現形_id",
-    h.language,
-    h."著作_id",
-    w.title AS "著作の優先タイトル",
-    t."キャリア種別",
-    t."版表示",
-    t.isbn,
-    m."シリーズ_id",
-    s.name AS "シリーズ",
-    m."シリーズ内番号",
-    t."出版社_id",
-    p.native_name AS "出版社",
-    t."出版者",
-    t."頒布者",
-    t."成年コミック"
-   FROM ((((((public."体現形" t
-     JOIN public."巻" k ON ((t."巻_id" = k.id)))
-     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-     JOIN public."著作" w ON ((h."著作_id" = w.id)))
-     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
-     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
-     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
-
-
---
--- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
 
 
 --
@@ -4486,6 +4523,221 @@ purchase it was bought in, if any. Runs with the caller''s rights (spec catalog/
 
 
 --
+-- Name: 体現形_結合商標; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_結合商標" (
+    "体現形_id" integer NOT NULL,
+    "結合商標_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.シリーズ_id = 体現形_シリーズ.シリーズ_id
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.出版社_id = 体現形.出版社_id (体現形 with no シリーズ)';
+
+
+--
+-- Name: 結合商標; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."結合商標" (
+    id integer NOT NULL,
+    "シリーズ_id" integer,
+    "出版社_id" integer,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    description text,
+    display_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "結合商標_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/svg+xml'::text, 'image/webp'::text]))),
+    CONSTRAINT "結合商標_owner_check" CHECK ((num_nonnulls("シリーズ_id", "出版社_id") = 1))
+);
+
+
+--
+-- Name: TABLE "結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."結合商標" IS 'A mark: logo combined with the name, as printed (商標法 §2). Belongs to exactly one シリーズ or one 出版社 (ADR-001 §4 exclusive FK). The image is a Storage path, not bytea';
+
+
+--
+-- Name: COLUMN "結合商標".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."結合商標".display_order IS 'Lowest first: a 体現形 with no recorded mark shows its owner''s first mark';
+
+
+--
+-- Name: 体現形_実効_結合商標; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true') AS
+ SELECT "体現形_id",
+    "結合商標_id"
+   FROM ( SELECT t.id AS "体現形_id",
+            COALESCE(r."結合商標_id",
+                CASE
+                    WHEN (m."体現形_id" IS NOT NULL) THEN ( SELECT k.id
+                       FROM public."結合商標" k
+                      WHERE (k."シリーズ_id" = m."シリーズ_id")
+                      ORDER BY k.display_order, k.id
+                     LIMIT 1)
+                    ELSE ( SELECT k.id
+                       FROM public."結合商標" k
+                      WHERE (k."出版社_id" = t."出版社_id")
+                      ORDER BY k.display_order, k.id
+                     LIMIT 1)
+                END) AS "結合商標_id"
+           FROM ((public."体現形" t
+             LEFT JOIN public."体現形_結合商標" r ON ((t.id = r."体現形_id")))
+             LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))) e
+  WHERE ("結合商標_id" IS NOT NULL);
+
+
+--
+-- Name: 書影; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."書影" (
+    id integer NOT NULL,
+    "体現形_id" integer NOT NULL,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    is_main boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
+);
+
+
+--
+-- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
+
+
+--
+-- Name: shop_copy; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    c.status,
+    c.notes,
+    s."体現形_id",
+    s.isbn,
+    s."巻次",
+    s."版表示",
+    s.edition_type,
+    s.language,
+    s."著作_id",
+    s."著作の優先タイトル",
+    s."シリーズ_id",
+    s."シリーズ",
+    s."シリーズ内番号",
+    s."出版社_id",
+    s."出版社",
+    s."出版者",
+    s."キャリア種別",
+    s."成年コミック",
+    w."読み" AS work_reading,
+    sr."読み" AS series_reading,
+    cv.image_path AS cover_path,
+    mk.image_path AS mark_path,
+    mk.image_mime AS mark_mime,
+    ARRAY( SELECT DISTINCT e."統制語_id"
+           FROM public."巻_実効_統制語" e
+          WHERE (e."巻_id" = s."巻_id")
+          ORDER BY e."統制語_id") AS term_ids,
+    ARRAY( SELECT DISTINCT ts."シリーズ_id"
+           FROM (public."体現形" b
+             JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
+          WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
+          ORDER BY ts."シリーズ_id") AS series_ids
+   FROM ((((((public."個別資料" c
+     JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."著作" w ON ((s."著作_id" = w.id)))
+     LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
+     LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
+     LEFT JOIN public."体現形_実効_結合商標" em ON ((s."体現形_id" = em."体現形_id")))
+     LEFT JOIN public."結合商標" mk ON ((em."結合商標_id" = mk.id)))
+  WHERE (c.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status]));
+
+
+--
+-- Name: VIEW shop_copy; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_copy IS 'Copies the shopper can still act on in a shop (status research, queued, want, in cart or out
+of print), with purchase_list''s columns, the 著作 and シリーズ readings for sorting, the main
+書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標; bucket
+composite_mark), term_ids (the effective terms of the 巻) and series_ids (the シリーズ of
+every 体現形 of the same 巻 and 版表示): section_purchase_list''s rule as arrays, so a section
+keeps a copy when term_ids or series_ids meets its ids. Runs with the caller''s rights
+(change shopping-pwa D10)';
+
+
+--
+-- Name: COLUMN shop_copy.work_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.work_reading IS '著作.読み, for sorting; NULL when unrecorded';
+
+
+--
+-- Name: COLUMN shop_copy.series_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.series_reading IS 'シリーズ.読み, for sorting; NULL when unrecorded or no シリーズ';
+
+
+--
+-- Name: COLUMN shop_copy.cover_path; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.cover_path IS 'image_path of the 体現形''s main 書影 in bucket cover_image; NULL when none';
+
+
+--
+-- Name: COLUMN shop_copy.mark_path; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.mark_path IS 'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark';
+
+
+--
+-- Name: COLUMN shop_copy.mark_mime; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.mark_mime IS 'image_mime of mark_path';
+
+
+--
+-- Name: COLUMN shop_copy.term_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.term_ids IS '統制語 ids effective on the copy''s 巻 (巻_実効_統制語); empty when none';
+
+
+--
+-- Name: COLUMN shop_copy.series_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.series_ids IS 'シリーズ ids of every 体現形 of the same 巻 and 版表示 (section_purchase_list''s rule); empty when none';
+
+
+--
 -- Name: stand_in_circle; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4944,87 +5196,6 @@ CREATE VIEW public."体現形_冊子" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."体現形_冊子" IS 'Every 体現形 whose キャリア種別 is 冊子, of any edition type';
-
-
---
--- Name: 体現形_結合商標; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_結合商標" (
-    "体現形_id" integer NOT NULL,
-    "結合商標_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_結合商標"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)
-3NF: 体現形_結合商標.結合商標_id -> 結合商標.シリーズ_id = 体現形_シリーズ.シリーズ_id
-3NF: 体現形_結合商標.結合商標_id -> 結合商標.出版社_id = 体現形.出版社_id (体現形 with no シリーズ)';
-
-
---
--- Name: 結合商標; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."結合商標" (
-    id integer NOT NULL,
-    "シリーズ_id" integer,
-    "出版社_id" integer,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    description text,
-    display_order integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "結合商標_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/svg+xml'::text, 'image/webp'::text]))),
-    CONSTRAINT "結合商標_owner_check" CHECK ((num_nonnulls("シリーズ_id", "出版社_id") = 1))
-);
-
-
---
--- Name: TABLE "結合商標"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."結合商標" IS 'A mark: logo combined with the name, as printed (商標法 §2). Belongs to exactly one シリーズ or one 出版社 (ADR-001 §4 exclusive FK). The image is a Storage path, not bytea';
-
-
---
--- Name: COLUMN "結合商標".display_order; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."結合商標".display_order IS 'Lowest first: a 体現形 with no recorded mark shows its owner''s first mark';
-
-
---
--- Name: 体現形_実効_結合商標; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true') AS
- SELECT "体現形_id",
-    "結合商標_id"
-   FROM ( SELECT t.id AS "体現形_id",
-            COALESCE(r."結合商標_id",
-                CASE
-                    WHEN (m."体現形_id" IS NOT NULL) THEN ( SELECT k.id
-                       FROM public."結合商標" k
-                      WHERE (k."シリーズ_id" = m."シリーズ_id")
-                      ORDER BY k.display_order, k.id
-                     LIMIT 1)
-                    ELSE ( SELECT k.id
-                       FROM public."結合商標" k
-                      WHERE (k."出版社_id" = t."出版社_id")
-                      ORDER BY k.display_order, k.id
-                     LIMIT 1)
-                END) AS "結合商標_id"
-           FROM ((public."体現形" t
-             LEFT JOIN public."体現形_結合商標" r ON ((t.id = r."体現形_id")))
-             LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))) e
-  WHERE ("結合商標_id" IS NOT NULL);
 
 
 --
@@ -5692,30 +5863,6 @@ entries, its 表現形 and its 体現形; came_from names the source, and 著作
 the 著作 credited (the contribution, for a contents entry) or, for 表現形 and
 体現形 credits, the 巻''s own 著作. Printed names are per 体現形: see 体現形_関連
 (spec catalog/credits)';
-
-
---
--- Name: 書影; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."書影" (
-    id integer NOT NULL,
-    "体現形_id" integer NOT NULL,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    is_main boolean DEFAULT false NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
-);
-
-
---
--- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
 
 
 --
