@@ -28,7 +28,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       `uv run --locked pytest tests/load/test_doujinshi_parse.py` passes
 - [x] 2.2 Add `ledger.withdraw` (plan Task 8); verify: the `withdraw` tests in
       `tests/load/test_ledger.py` pass
-- [ ] 2.3 Plan 同人誌 rows, circles and access points (plan Task 9); verify: the
+- [x] 2.3 Plan 同人誌 rows, circles and access points (plan Task 9); verify: the
       pure tests in `tests/load/test_doujinshi.py` pass
 - [ ] 2.4 Add the 同人誌 step and register it (plan Task 10); verify:
       `uv run --locked pytest tests/load` passes, Docker tests included
