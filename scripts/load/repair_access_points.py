@@ -14,7 +14,9 @@ would today, with nothing taken and nothing kept, then:
 - group B: the 記述対象 of a loader-written owner link whose point differs:
   rewritten;
 - group C: any other 著作 that differs (mostly a 個人 renamed since): listed
-  only.
+  only;
+- group "-": a loaded 著作 the fresh plan can't resolve (its creator is no
+  longer loaded, or an anthology with only 巻次 0 volumes): left alone, listed.
 
 works.plan already qualifies collisions inside its batch (`T (2)`), so its
 points are never fed back to access_points.assign (that would give
@@ -53,7 +55,7 @@ REWRITTEN = ("A", "B")
 @dataclass(frozen=True)
 class Repair:
     work_id: int
-    group: str  # "A" anthology, "B" parent, "C" listed only
+    group: str  # "A" anthology, "B" parent, "C" listed only, "-" not planned
     old: str
     new: str
     expressions: tuple[tuple[int, str, str], ...]  # (表現形.id, old, new)
@@ -129,6 +131,10 @@ def plan_repairs(
     expressions = _expressions(conn, rewritten, new_work)
 
     found = []
+    # loaded 著作 the fresh plan can't resolve (a creator no longer loaded, an
+    # anthology with only 巻次 0 volumes): left as they are, but listed
+    for i in sorted(set(current) - set(group)):
+        found.append(Repair(i, "-", current[i], "", ()))
     for i in sorted(group):
         if i in rewritten:
             if new_work[i] != current[i] or i in expressions:
@@ -224,8 +230,11 @@ def run(args: argparse.Namespace) -> int:
             return 1
     for line in _lines(repairs):
         print("\t".join(line))
-    counts = {g: sum(r.group == g for r in repairs) for g in "ABC"}
-    print(f"A {counts['A']}, B {counts['B']}, C {counts['C']} (C is never written)")
+    counts = {g: sum(r.group == g for r in repairs) for g in "ABC-"}
+    print(
+        f"A {counts['A']}, B {counts['B']}, C {counts['C']} (C is never written), "
+        f"- {counts['-']} (loaded, not in today's plan: left as they are)"
+    )
     print(f"csv: {write_csv(repairs)}")
     print(f"updated {written} rows" if args.apply else "dry run: nothing written")
     return 0

@@ -879,6 +879,11 @@ The dump holds password hashes and the TOTP secret. It lives only in `data/`
 
 ### Task 16: OWNER present: the loader on euterpe (D12 step 2)
 
+- [ ] **Step 0: OWNER OK**: re-export `airtable_schema.json` and confirm
+      the 作品 fields `アンソロジー`, `関連作品` and `関連の種類` exist with
+      those exact names before the euterpe load (Task 16); if a name differs,
+      the load treats every 作品 as not an anthology and writes no relations,
+      silently.
 - [ ] **Step 1: OWNER:**
       `env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images`.
 - [ ] **Step 2:** Claude reads the report CSV (`data/review/load-*.csv`, the

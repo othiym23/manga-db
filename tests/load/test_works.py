@@ -490,7 +490,11 @@ def test_novelization_is_own_work():
     key = f"novel:{w['id']}:小説 X"
     got = by_key(p)
     novel = got[w["id"] + "|novel:小説 X"]
-    assert novel.values == {"title": "小説 X", AP: "佐藤花子. 小説 X"}
+    assert novel.values == {
+        "title": "小説 X",
+        "アンソロジー": False,
+        AP: "佐藤花子. 小説 X",
+    }
     assert got[w["id"] + "|"].values[AP] == "山田太郎. X"
     assert p.work_key == {w["id"]: w["id"], key: key}
     assert [(e.work, e.language, e.part) for e in p.expressions if e.work == key] == [

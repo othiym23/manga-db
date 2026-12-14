@@ -478,7 +478,13 @@ def plan(
                 ) or not resolvable(record_id, part, creator):
                     continue
                 planned[key] = _Work(
-                    record_id, part, name, {"title": name}, creator, {"ja"}, None
+                    record_id,
+                    part,
+                    name,
+                    {"title": name, "アンソロジー": False},
+                    creator,
+                    {"ja"},
+                    None,
                 )
                 result.work_key[key] = key
                 result.novels.append((record_id, part))

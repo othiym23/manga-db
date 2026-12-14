@@ -36,7 +36,9 @@ def build(dsn):
     plain = tw.work("4", "普通")
     works = [anthology, parent, child, plain]
     vols = [tw.manga(f"V{w['id'][-1]}", w["id"], 1) for w in works]
-    records = tw.all_records(works, vols, (), tw.SAMPLE_PEOPLE)
+    # a novel 著作 has no アンソロジー value of its own to read
+    novels = [tw.book("B1", plain["id"], "小説 X １", 1, (tw.YAMADA,))]
+    records = tw.all_records(works, vols, novels, tw.SAMPLE_PEOPLE)
     tw.run(dsn, records)
     guest(dsn)
     return records
@@ -72,7 +74,9 @@ def test_dry_run_lists_groups_and_writes_nothing(
     monkeypatch.setenv("LOAD_DSN", migrated_db)
     monkeypatch.setenv("AIRTABLE_PAT", "pat")
     monkeypatch.setenv("BASE_ID", "app")
-    monkeypatch.setattr(rap.source, "fetch", lambda api, base, tables: records)
+    # 普通 and its novel are loaded but gone from the fetched 作品: listed, as "-"
+    fetched = {**records, "作品": records["作品"][:3]}
+    monkeypatch.setattr(rap.source, "fetch", lambda api, base, tables: fetched)
     before = tw.rows(migrated_db, WORKS) + tw.rows(migrated_db, EXPRESSIONS)
 
     assert rap.run(argparse.Namespace(apply=False)) == 0
@@ -86,7 +90,9 @@ def test_dry_run_lists_groups_and_writes_nothing(
     # a row per 著作 and a row per 表現形 under it
     assert [(r[1], r[4]) for r in rows[1:]].count(("A", "表現形")) == 1
     assert [(r[1], r[4]) for r in rows[1:]].count(("A", "著作")) == 1
-    assert {r[1] for r in rows[1:]} == {"A", "B", "C"}
+    assert {r[1] for r in rows[1:]} == {"A", "B", "C", "-"}
+    assert sorted(r[2] for r in rows[1:] if r[1] == "-") == ["旧. 小説 X", "旧. 普通"]
+    assert "- 2 (loaded, not in today's plan" in out
 
 
 @pytest.mark.docker
@@ -101,6 +107,7 @@ def test_apply_rewrites_anthology_and_parent(migrated_db):
     assert tw.rows(migrated_db, WORKS) == [
         ("アン", "アン"),
         ("子", "旧. 子"),
+        ("小説 X", "旧. 小説 X"),
         ("普通", "旧. 普通"),
         ("親", "山田太郎. 親"),
     ]
@@ -108,6 +115,7 @@ def test_apply_rewrites_anthology_and_parent(migrated_db):
         ("アン. 日本語",),
         ("山田太郎. 親. 日本語",),
         ("旧. 子. 日本語",),
+        ("旧. 小説 X. 日本語",),
         ("旧. 普通. 日本語",),
     ]
 
@@ -116,7 +124,11 @@ def test_apply_rewrites_anthology_and_parent(migrated_db):
 def test_group_c_is_never_written(migrated_db):
     records = build(migrated_db)
     found = repairs(migrated_db, records)
-    assert sorted(r.old for r in found if r.group == "C") == ["旧. 子", "旧. 普通"]
+    assert sorted(r.old for r in found if r.group == "C") == [
+        "旧. 子",
+        "旧. 小説 X",
+        "旧. 普通",
+    ]
     apply(migrated_db, found)
     after = dict(tw.rows(migrated_db, WORKS))
     assert after["子"] == "旧. 子" and after["普通"] == "旧. 普通"
