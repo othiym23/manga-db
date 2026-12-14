@@ -986,14 +986,18 @@ def _linked(conn: psycopg.Connection, target_table: str) -> dict[tuple[str, str]
 
 
 def _discovered_manifestations(
-    conn: psycopg.Connection, placed: Sequence[tuple[_Placed, int]]
+    conn: psycopg.Connection,
+    placed: Sequence[tuple[_Placed, int]],
+    report: Report | None = None,
 ) -> dict[Edition, _Discovered]:
     """Editions none of whose copies is loaded yet that adopt a
     discovery-created 体現形 (design D11): their 巻 holds exactly one such
     体現形 with the same キャリア種別, 出版社 and 版表示, and either the
     edition's ISBN equals its ISBN, or the edition has no ISBN and no 体現形
     has the edition's natural key with a NULL ISBN. A 体現形 is adopted by one
-    edition at most."""
+    edition at most. An edition with several candidates, or whose one candidate
+    another edition took, adopts none; a non-failing DISCOVERY_REVIEW line says
+    so (issue #125)."""
     linked = _linked(conn, MANIFESTATION)
     found: dict[Edition, _Discovered] = {}
     for x, volume_id in placed:
@@ -1013,10 +1017,28 @@ def _discovered_manifestations(
             + " ORDER BY t.id",
             (*args, number, number, MANIFESTATION),
         ).fetchall()
+        why = None
         if len(candidates) == 1:
             candidate = _Discovered(*candidates[0])
             if candidate not in found.values():
                 found[x.edition] = candidate
+            else:
+                why = (
+                    f"the discovery-created 体現形 {candidate.id} was adopted by "
+                    "another edition"
+                )
+        elif len(candidates) > 1:
+            ids = ", ".join(str(c[0]) for c in candidates)
+            why = f"{len(candidates)} discovery-created 体現形 match ({ids})"
+        if why is not None and report is not None:
+            p = x.primary
+            report.add(
+                Kind.DISCOVERY_REVIEW,
+                p.source_table,
+                p.record_id,
+                f"{VOLUME} {json.dumps({'id': volume_id})}",
+                f"{why}; none adopted, the record gets its own 体現形",
+            )
     return found
 
 
@@ -1334,7 +1356,7 @@ def load(
             with_volume.append((x, volume_id))
         else:
             block(x.edition, _BELOW_PLACE[2:])
-    adopted = _discovered_manifestations(conn, with_volume)
+    adopted = _discovered_manifestations(conn, with_volume, report)
     manifestation_rows = _manifestation_rows(conn, with_volume, report, adopted)
     _fill_discovered(conn, with_volume, adopted)
     # A record moved to another publisher's label changes its 体現形's 出版社

@@ -17,6 +17,7 @@ from test_load_volumes import (
     work,
 )
 
+from conftest import rec
 from report import Kind
 
 pytestmark = pytest.mark.docker
@@ -196,6 +197,35 @@ def test_two_candidates_not_adopted(migrated_db):
     manifestations, _ = volume_8(migrated_db)
     assert len(manifestations) == 3
     assert kinds(report, Kind.ADOPTED_DISCOVERED) == []
+    # Issue #125: the record is not silently left unadopted.
+    (line,) = kinds(report, Kind.DISCOVERY_REVIEW)
+    assert line.source_record.endswith("V8")
+    assert "2 discovery-created" in line.detail
+    assert report.exit_status(allow_skips=False) == 0
+
+
+def test_candidate_taken_by_another_edition_reported(migrated_db):
+    # Two 出版社 records with one 会社名 load into one 出版社 row, but their
+    # volumes are separate editions (the group key holds the Airtable 出版社
+    # id), so two editions can ask for the same 巻, 出版社 and 版表示 and the
+    # one discovery-created 体現形 (issue #125).
+    tid = seeded(migrated_db)
+    twin_pub = rec("PJ2", 会社名="講談社", Country="日本")
+    twin_label = rec("LJ2", **{"spine text": "別KC", "出版社": [twin_pub["id"]]})
+    first = manga("V8", W, 8, "宝石の国８", status="want")
+    second = manga("V9", W, 8, "宝石の国８ 別", status="want", label=twin_label)
+    data = records([W], [V7, first, second])
+    data["出版社"] = [*data["出版社"], twin_pub]
+    data["レーベル"] = [*data["レーベル"], twin_label]
+    report = run(migrated_db, data)
+    (adopted,) = kinds(report, Kind.ADOPTED_DISCOVERED)
+    assert adopted.source_record.endswith("V8")
+    (line,) = kinds(report, Kind.DISCOVERY_REVIEW)
+    assert line.source_record.endswith("V9")
+    assert f"体現形 {tid} was adopted by another edition" in line.detail
+    assert report.exit_status(allow_skips=False) == 0
+    manifestations, _ = volume_8(migrated_db)
+    assert len(manifestations) == 2  # the adopted one and V9's own
 
 
 def test_loaded_manifestation_not_adopted(migrated_db):
