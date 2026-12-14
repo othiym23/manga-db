@@ -220,7 +220,8 @@ SELECT throws_ok(
 );
 
 -- A 同人誌 has at most one main cover.
-INSERT INTO 同人誌 (id, title) VALUES (900, '本');
+INSERT INTO 同人誌 (id, title, 典拠形アクセス・ポイント, 成人指定)
+VALUES (900, '本', '試験. 本', '指定なし');
 INSERT INTO 同人誌_書影 (同人誌_id, image_path, image_mime, is_main) VALUES
 (900, '同人誌/900/a.jpg', 'image/jpeg', true);
 SELECT throws_ok(

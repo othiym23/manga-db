@@ -2312,19 +2312,6 @@ COMMENT ON VIEW public.edition_run_holdings IS 'Per run: 既刊 (stored) and 所
 
 
 --
--- Name: events; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.events (
-    event_name text NOT NULL,
-    nicknames text[],
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
 -- Name: isbn_lookup_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4045,23 +4032,46 @@ ALTER SEQUENCE public."出版社_id_seq" OWNED BY public."出版社".id;
 CREATE TABLE public."同人誌" (
     id integer NOT NULL,
     title text NOT NULL,
-    "著作_id" integer,
-    event_name text,
-    content_rating text,
-    circle_name text,
     publication_date date,
     purchase_url text,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "成人指定" text NOT NULL,
+    CONSTRAINT "同人誌_title_check" CHECK ((btrim(title) <> ''::text)),
+    CONSTRAINT "同人誌_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
 );
 
 
 --
--- Name: COLUMN "同人誌"."著作_id"; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE "同人誌"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public."同人誌"."著作_id" IS 'The 著作 this is a fanwork of, if any';
+COMMENT ON TABLE public."同人誌" IS 'A 同人誌: a work self-published by a circle. Surrogate key id; the natural
+key is 典拠形アクセス・ポイント, which its writer stores from the function
+同人誌_典拠形アクセス・ポイント (catalog/doujinshi: A 同人誌 is identified by its
+access point; ADR-001 §4, ADR-010).
+FD: id -> title, 典拠形アクセス・ポイント, 成人指定, publication_date, purchase_url, notes';
+
+
+--
+-- Name: COLUMN "同人誌"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌"."典拠形アクセス・ポイント" IS 'The natural key: <first circle''s access point>. <title>, plus
+" (<即売会> <回次>)" when linked to a holding, plus " (2)", " (3)", ... on
+collision. Stored by the writer; access_point_drift lists rows whose links no
+longer give it (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "同人誌"."成人指定"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌"."成人指定" IS 'The adult designation. No default: an insert that omits it fails, because the
+owner filters covers by it (catalog/doujinshi: Every 同人誌 has an adult
+designation)';
 
 
 --
@@ -4126,6 +4136,27 @@ CREATE SEQUENCE public."同人誌_書影_id_seq"
 --
 
 ALTER SEQUENCE public."同人誌_書影_id_seq" OWNED BY public."同人誌_書影".id;
+
+
+--
+-- Name: 同人誌_著作; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."同人誌_著作" (
+    "同人誌_id" integer NOT NULL,
+    "著作_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "同人誌_著作"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_著作" IS 'A 同人誌 is a fanwork of a 著作, each pair at most once; a crossover links
+several. A 同人誌 with no link has no row (catalog/doujinshi: A 同人誌 may be a
+fanwork of several works; ADR-006 §3)';
 
 
 --
@@ -4298,6 +4329,58 @@ entries, its 表現形 and its 体現形; came_from names the source, and 著作
 the 著作 credited (the contribution, for a contents entry) or, for 表現形 and
 体現形 credits, the 巻''s own 著作. Printed names are per 体現形: see 体現形_関連
 (spec catalog/credits)';
+
+
+--
+-- Name: 成人指定; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."成人指定" (
+    name text NOT NULL,
+    jpro_code text NOT NULL,
+    informal_name text NOT NULL,
+    source text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "成人指定_informal_name_check" CHECK ((btrim(informal_name) <> ''::text)),
+    CONSTRAINT "成人指定_jpro_code_check" CHECK ((jpro_code ~ '^0[0-6]$'::text)),
+    CONSTRAINT "成人指定_name_check" CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT "成人指定_source_check" CHECK ((source = ANY (ARRAY['JPRO'::text, 'owner'::text])))
+);
+
+
+--
+-- Name: TABLE "成人指定"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."成人指定" IS 'An adult designation: a JPRO B0610 code with its name, or a local refinement of
+one (source owner). Several names may share a code (指定なし and 指定なし（R-15）
+are both 00), so the name is the key. New rows come by migration
+(catalog/doujinshi: Every 同人誌 has an adult designation).
+FD: name -> jpro_code, informal_name, source';
+
+
+--
+-- Name: COLUMN "成人指定".jpro_code; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".jpro_code IS 'JPRO 【成人指定】 (B0610) code, 00 to 06 (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "成人指定".informal_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".informal_name IS 'The everyday label (All ages, R-15, R-18, R-18G), as Airtable and shops use it;
+unique (catalog/doujinshi)';
+
+
+--
+-- Name: COLUMN "成人指定".source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."成人指定".source IS 'JPRO for a name from the JPRO code list, owner for a local refinement
+(catalog/doujinshi)';
 
 
 --
@@ -4843,14 +4926,6 @@ ALTER TABLE ONLY public.edition_run
 
 
 --
--- Name: events events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.events
-    ADD CONSTRAINT events_pkey PRIMARY KEY (event_name);
-
-
---
 -- Name: isbn_lookup_attempt isbn_lookup_attempt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5239,6 +5314,22 @@ ALTER TABLE ONLY public."同人誌"
 
 
 --
+-- Name: 同人誌 同人誌_典拠形アクセス・ポイント_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌"
+    ADD CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" UNIQUE ("典拠形アクセス・ポイント");
+
+
+--
+-- Name: CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" ON "同人誌"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" ON public."同人誌" IS 'Natural key: the first circle''s access point, the title and the event holding,
+plus a numeric qualifier when two books share them (ADR-006 §2)';
+
+
+--
 -- Name: 同人誌_書影 同人誌_書影_image_path_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5259,6 +5350,14 @@ COMMENT ON CONSTRAINT "同人誌_書影_image_path_key" ON public."同人誌_書
 
 ALTER TABLE ONLY public."同人誌_書影"
     ADD CONSTRAINT "同人誌_書影_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: 同人誌_著作 同人誌_著作_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_著作"
+    ADD CONSTRAINT "同人誌_著作_pkey" PRIMARY KEY ("同人誌_id", "著作_id");
 
 
 --
@@ -5360,6 +5459,22 @@ ALTER TABLE ONLY public."巻"
 
 ALTER TABLE ONLY public."巻"
     ADD CONSTRAINT "巻_表現形_id_edition_type_巻次_key" UNIQUE ("表現形_id", edition_type, "巻次");
+
+
+--
+-- Name: 成人指定 成人指定_informal_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."成人指定"
+    ADD CONSTRAINT "成人指定_informal_name_key" UNIQUE (informal_name);
+
+
+--
+-- Name: 成人指定 成人指定_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."成人指定"
+    ADD CONSTRAINT "成人指定_pkey" PRIMARY KEY (name);
 
 
 --
@@ -5724,10 +5839,10 @@ CREATE INDEX "内容細目_著作_id_idx" ON public."内容細目" USING btree (
 
 
 --
--- Name: 同人誌_event_name_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: 同人誌_成人指定_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "同人誌_event_name_idx" ON public."同人誌" USING btree (event_name);
+CREATE INDEX "同人誌_成人指定_idx" ON public."同人誌" USING btree ("成人指定");
 
 
 --
@@ -5745,10 +5860,10 @@ CREATE INDEX "同人誌_書影_同人誌_id_idx" ON public."同人誌_書影" US
 
 
 --
--- Name: 同人誌_著作_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: 同人誌_著作_著作_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "同人誌_著作_id_idx" ON public."同人誌" USING btree ("著作_id");
+CREATE INDEX "同人誌_著作_著作_id_idx" ON public."同人誌_著作" USING btree ("著作_id");
 
 
 --
@@ -5952,13 +6067,6 @@ CREATE TRIGGER set_discovery_source_modified_at BEFORE UPDATE ON public.discover
 --
 
 CREATE TRIGGER set_edition_run_modified_at BEFORE UPDATE ON public.edition_run FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: events set_events_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_events_modified_at BEFORE UPDATE ON public.events FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -6200,6 +6308,13 @@ CREATE TRIGGER "set_同人誌_書影_modified_at" BEFORE UPDATE ON public."同�
 
 
 --
+-- Name: 同人誌_著作 set_同人誌_著作_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_同人誌_著作_modified_at" BEFORE UPDATE ON public."同人誌_著作" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 同人誌_関連 set_同人誌_関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -6239,6 +6354,13 @@ CREATE TRIGGER "set_小売店_売場_modified_at" BEFORE UPDATE ON public."小�
 --
 
 CREATE TRIGGER "set_巻_modified_at" BEFORE UPDATE ON public."巻" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: 成人指定 set_成人指定_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_成人指定_modified_at" BEFORE UPDATE ON public."成人指定" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -6775,11 +6897,11 @@ ALTER TABLE ONLY public."内容細目"
 
 
 --
--- Name: 同人誌 同人誌_event_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 同人誌 同人誌_成人指定_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."同人誌"
-    ADD CONSTRAINT "同人誌_event_name_fkey" FOREIGN KEY (event_name) REFERENCES public.events(event_name) ON DELETE RESTRICT;
+    ADD CONSTRAINT "同人誌_成人指定_fkey" FOREIGN KEY ("成人指定") REFERENCES public."成人指定"(name) ON DELETE RESTRICT;
 
 
 --
@@ -6791,11 +6913,19 @@ ALTER TABLE ONLY public."同人誌_書影"
 
 
 --
--- Name: 同人誌 同人誌_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: 同人誌_著作 同人誌_著作_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public."同人誌"
-    ADD CONSTRAINT "同人誌_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public."同人誌_著作"
+    ADD CONSTRAINT "同人誌_著作_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 同人誌_著作 同人誌_著作_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_著作"
+    ADD CONSTRAINT "同人誌_著作_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
 
 
 --

@@ -110,7 +110,8 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (20057, 20046, 'pending'),
 (20059, 20047, 'pending'),
 (20061, 20048, 'pending');
-INSERT INTO 同人誌 (id, title) VALUES (20070, '却下試験の同人誌');
+INSERT INTO 同人誌 (id, title, 典拠形アクセス・ポイント, 成人指定)
+VALUES (20070, '却下試験の同人誌', '却下試験. 却下試験の同人誌', '指定なし');
 INSERT INTO 個別資料 (id, 同人誌_id, status) VALUES (20058, 20070, 'pending');
 INSERT INTO 内容細目 (巻_id, position, first_chapter, last_chapter)
 VALUES (20037, 1, 1, 9);

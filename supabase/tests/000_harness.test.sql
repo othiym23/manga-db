@@ -179,7 +179,6 @@ CREATE TEMPORARY TABLE key_exemption (
     reason text NOT NULL CHECK (btrim(reason) <> '')
 );
 INSERT INTO key_exemption (table_name, reason) VALUES
-('同人誌', 'Owner-approved 2026-12-05 until the post-trip 同人誌 domain, which must give it a natural key, most likely from some subset of title, circle, venue of sale and associated 著作; this exemption is removed then'),
 ('stories', 'Owner-approved 2026-12-05: no natural key until the post-trip magazine-contents (掲載) change, which must define one; extras per 巻 are recorded in 内容細目 meanwhile');
 
 -- Functional dependencies are declared in COMMENT ON TABLE, one per line:

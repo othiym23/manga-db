@@ -135,7 +135,7 @@ SELECT is_empty(
     $$
         SELECT proname FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
-          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|doujinshi|_review|serialization_status|書籍jan|'
+          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|(?<!catalog/)doujinshi(?!_purchase_list)|_review|serialization_status|書籍jan|'
                      || 'contents_type_統制語|related_出版社|namae_romaji|著作_title|run_所持|unknown_関連|付与_applied|_effective_|'
                      || '体現形_summary|個人_works|contents_unknown|個別資料_ids|個別資料_statuses|'
                      || '''(tankoubon|bunkoban|kanzenban|aizouban|wideban|copybon|shinsoban|magazine|omnibus|anthology|chapbook|'
@@ -160,11 +160,13 @@ SELECT is_empty(
     'No column keeps an old English or romanized name'
 );
 
--- Comments are API documentation (PostgREST): none names an old identifier
+-- Comments are API documentation (PostgREST): none names an old identifier.
+-- The spec name catalog/doujinshi and the view doujinshi_purchase_list are
+-- not old identifiers (ADR-010 §3: doujinshi as a loanword).
 SELECT is_empty(
     $$
         SELECT description FROM pg_description
-        WHERE description ~ ('contents_unknown_巻|edition_type magazine|doujinshi|contents_type_統制語|'
+        WHERE description ~ ('contents_unknown_巻|edition_type magazine|(?<!catalog/)doujinshi(?!_purchase_list)|contents_type_統制語|'
                              || 'run_所持|付与_applied|体現形_summary|serialization_status')
     $$,
     'No comment names an old identifier'
