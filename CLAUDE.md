@@ -83,34 +83,23 @@ procedure is in `docs/workflow.md`.
 
 ## Commands
 
-Tasks live in `mise.toml`; `mise tasks` lists them. Tools are pinned there, so
-run everything through `mise run`.
+Tasks live in `mise.toml`; `mise tasks` lists them with descriptions. Tools are
+pinned there, so run everything through `mise run`.
 
 ```bash
 mise run format                      # prettier (Markdown) and ruff, in place
-mise run check                       # format, lint, OpenSpec, ruff and sqlfluff checks
+mise run check                       # every check; changes nothing
 mise run check:md-lint -- <file>.md  # one check on given files (also check:md-format, check:sql)
-mise run anki                        # build the glossary Anki deck
 mise run db:test                     # migrations + pgTAP + snapshot check (Docker)
-mise run db:dump                     # regenerate manga.sql from the migrations
-mise run load                        # Airtable -> Postgres (LOAD_DSN, STORAGE_*)
 mise run load -- --only 出版社        # one source table; also --no-images, --allow-skips
-mise run load:isbn                   # NDL ISBN lookup (LOAD_DSN only)
 mise run load:authority              # NDL 典拠ID lookup by ISBN (LOAD_DSN only; --limit N [--all])
-mise run discover                    # one discovery run (DISCOVER_DSN; --budget N)
 uv run python scripts/<script>.py    # run another migration script
 mise exec -- openspec list           # active changes
-mise run deploy:sync                 # copy deploy/ to euterpe (never .env)
-mise run deploy:tunnel               # 127.0.0.1:15432 -> euterpe's Postgres
-mise run deploy:migrate              # apply new migrations (MIGRATE_DSN)
-mise run deploy:smoke                # live checks against the deployed API
-mise run deploy:storage-check        # missing and orphaned Storage objects
 ```
 
-`check:specs` runs `openspec validate --all --strict`. `check:sql` lints
-`supabase/migrations/` through `scripts/sqlfluff_ja.py`, which widens sqlfluff's
-postgres dialect to the Japanese names Postgres accepts (plain `sqlfluff` skips
-most of each file as unparsable).
+`check:sql` lints `supabase/migrations/` through `scripts/sqlfluff_ja.py`, which
+widens sqlfluff's postgres dialect to the Japanese names Postgres accepts (plain
+`sqlfluff` skips most of each file as unparsable).
 
 **Schema tests.** `mise run db:test` starts a throwaway `supabase/postgres`
 container, applies `supabase/migrations/*.sql`, runs the pgTAP files in
