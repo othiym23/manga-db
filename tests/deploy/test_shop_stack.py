@@ -14,6 +14,7 @@ Test rows are titled 買物試験…; assertions look only at those rows.
 """
 
 import base64
+import json
 import re
 import struct
 import time
@@ -1356,10 +1357,9 @@ def test_untracked_offers_add(shop_signed_in):
 def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
+    _shows(page, [world["c"]["in cart"]])  # the snapshot holds this world
     _open_board(page)
-    page.get_by_role("button", name="＋ スキャンして追加").click()
-    _type_isbn(page, UNTRACKED)
-    expect(page.locator("#board")).to_be_visible()
+    _scan_to_board(page, UNTRACKED)
     line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
     expect(line).to_have_count(1)
     expect(line.locator(".isbn")).to_have_text(UNTRACKED)
@@ -1368,3 +1368,100 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     page.select_option("#board-store", label=STORE)
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
     assert {"isbn": UNTRACKED, "price_jpy": None} in board["lines"]
+    expect(page.locator("#board-notice")).to_be_hidden()
+    # A copy of this ISBN is already in the cart: added, with a notice.
+    in_cart = _isbn_of(stack, world["c"]["in cart"])
+    _scan_to_board(page, in_cart)
+    expect(page.locator(f'#board-lines li[data-isbn="{in_cart}"]')).to_have_count(1)
+    expect(page.locator("#board-notice")).to_have_text(
+        "このISBNの資料はもうカゴにあります（2冊目）"
+    )
+
+
+def _isbn_of(stack, copy_id: int) -> str:
+    with psycopg.connect(stack["dsn"]) as conn:
+        (isbn,) = conn.execute(
+            "SELECT t.isbn FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id "
+            "WHERE c.id = %s",
+            (copy_id,),
+        ).fetchone()
+    return isbn
+
+
+def _scan_to_board(page, isbn: str) -> None:
+    page.get_by_role("button", name="＋ スキャンして追加").click()
+    _type_isbn(page, isbn)
+    expect(page.locator("#board")).to_be_visible()
+
+
+def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
+    # Two copies of one ISBN on one receipt: both lines are kept and sent,
+    # and the second is pointed out in case it is a mistake.
+    page = shop_signed_in
+    wanted = world["e"]
+    isbn = _isbn_of(stack, wanted)
+    _fresh(page)
+    _shows(page, [wanted])
+    _open_board(page)
+    _scan_to_board(page, isbn)
+    expect(page.locator("#board-notice")).to_be_hidden()
+    _scan_to_board(page, isbn)
+    expect(page.locator(f'#board-lines li[data-isbn="{isbn}"]')).to_have_count(2)
+    expect(page.locator("#board-notice")).to_have_text(
+        "同じISBNがもう明細にあります（2冊目）"
+    )
+    page.select_option("#board-store", label=STORE)
+    page.click("#board button[type=submit]")
+    _await_status(page, stack, wanted, "purchased")
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(page.locator("#board-notice")).to_be_hidden()
+    # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
+    # new copy made for the second.
+    ((_, _total, _tax, ops, items),) = _purchases(stack)
+    assert ops == 1
+    assert len(items) == 3
+    assert {wanted, world["c"]["in cart"]} <= set(items)
+
+
+# A camera for WebKit: getUserMedia refuses the first (ideal) constraints as
+# OverconstrainedError, as a camera short of 1920 px might, then gives a
+# canvas stream. Every track made is kept in window.__tracks.
+FAKE_CAMERA = """(() => {
+  window.__tracks = [];
+  window.__asked = [];
+  // On the prototype: WebKit can hand the page a MediaDevices object other
+  // than the one an init script sees.
+  MediaDevices.prototype.getUserMedia = async (constraints) => {
+    window.__asked.push(constraints);
+    if (window.__asked.length === 1) {
+      throw Object.assign(new Error("overconstrained"), { name: "OverconstrainedError" });
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    canvas.getContext("2d").fillRect(0, 0, 320, 240);
+    const stream = canvas.captureStream(5);
+    window.__tracks.push(...stream.getTracks());
+    return stream;
+  };
+})()"""
+
+
+def test_leaving_scan_stops_camera(shop_signed_in):
+    page = shop_signed_in
+    page.add_init_script(FAKE_CAMERA)
+    page.reload()
+    _app_shown(page)
+    _open_scan(page)
+    page.wait_for_function(
+        "() => window.__tracks.length > 0 && window.__tracks.every((t) => t.readyState === 'live')"
+    )
+    expect(page.locator("#camera-note")).to_be_hidden()
+    # The fallback asked for the rear camera alone, with no width.
+    asked = page.evaluate("() => window.__asked")
+    assert asked[1] == {"audio": False, "video": {"facingMode": "environment"}}
+    assert "min" not in json.dumps(asked)
+    page.click('#bar button[data-view="checkout"]')
+    page.wait_for_function(
+        "() => window.__tracks.every((t) => t.readyState === 'ended')"
+    )

@@ -10,9 +10,10 @@ import { db } from "./auth.js";
 import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
 import { all } from "./idb.js";
+import { acceptCode, ISBN_CODE, normalizeIsbn } from "./isbn.js";
 
-const ISBN_CODE = /^97[89]\d{10}$/;
-const DROPPED = /^(192|491)/;
+export { acceptCode, normalizeIsbn };
+
 const LOOKUP_TIMEOUT_MS = 5000;
 const FRAME_INTERVAL_MS = 150;
 
@@ -30,55 +31,6 @@ const LISTED_ORDER = [
   "ordered",
   "pending",
 ];
-
-// ISBNs ---------------------------------------------------------------------
-
-// Hyphens, the dashes U+2010–U+2015, the minus sign U+2212, the long vowel
-// mark U+30FC and whitespace: what isbn_normalize removes after NFKC.
-const SEPARATORS = new RegExp(
-  `[-${String.fromCharCode(0x2010)}-${String.fromCharCode(0x2015)}` +
-    `${String.fromCharCode(0x2212)}${String.fromCharCode(0x30fc)}\\s]`,
-  "g",
-);
-
-const eanCheck = (twelve) =>
-  String(
-    (10 -
-      ([...twelve].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0) %
-        10)) %
-      10,
-  );
-
-// A scanned or typed code as its 13 digits, mirroring isbn_normalize: NFKC,
-// upper-cased, separators removed, an ISBN-10 checked and converted; and, as
-// isbn13_is_valid, the EAN-13 check digit verified. null when it is neither.
-export function normalizeIsbn(raw) {
-  if (raw == null) return null;
-  const s = String(raw).normalize("NFKC").toUpperCase().replace(SEPARATORS, "");
-  if (/^\d{13}$/.test(s)) return s[12] === eanCheck(s.slice(0, 12)) ? s : null;
-  if (!/^\d{9}[\dX]$/.test(s)) return null;
-  const total = [...s].reduce(
-    (sum, c, i) => sum + (c === "X" ? 10 : Number(c)) * (10 - i),
-    0,
-  );
-  if (s.slice(0, 9).includes("X") || total % 11 !== 0) return null;
-  const body = `978${s.slice(0, 9)}`;
-  return body + eanCheck(body);
-}
-
-// One read from the camera, given the previous one (`last`). An ISBN is
-// accepted only when read twice in a row; 192 and 491 codes are dropped, and
-// a 192 code asks for the upper barcode.
-export function acceptCode(raw, last) {
-  const code = String(raw ?? "");
-  if (DROPPED.test(code)) {
-    return { isbn: null, hint: code.startsWith("192") ? "upper" : null, last: null };
-  }
-  if (!ISBN_CODE.test(code) || normalizeIsbn(code) !== code) {
-    return { isbn: null, hint: null, last: null };
-  }
-  return { isbn: code === last ? code : null, hint: null, last: code };
-}
 
 // Detection -----------------------------------------------------------------
 
@@ -125,8 +77,7 @@ function showCameraNote(shown) {
   video().hidden = shown;
 }
 
-// One frame every FRAME_INTERVAL_MS while the scan view is shown; the stream
-// is kept while other views are, so the camera is asked for once.
+// One frame every FRAME_INTERVAL_MS while the scan view is shown.
 function nextFrame() {
   timer = setTimeout(async () => {
     if (!stream) return;
@@ -142,20 +93,46 @@ function nextFrame() {
   }, FRAME_INTERVAL_MS);
 }
 
-// The rear camera at 1280 px wide or more, one stream for the session. When
-// it can't be had (refused, no camera), the view says so and typing remains.
+// The rear camera, asked for 1920 px wide (D11 wants 1280 or more, but a
+// camera that can't is still better than none): only `ideal` constraints,
+// and on OverconstrainedError a second try with the rear camera alone.
+const CONSTRAINTS = {
+  audio: false,
+  video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
+};
+const FALLBACK = { audio: false, video: { facingMode: "environment" } };
+
+function getCamera() {
+  const media = navigator.mediaDevices;
+  return media.getUserMedia(CONSTRAINTS).catch((error) => {
+    if (error?.name !== "OverconstrainedError") throw error;
+    return media.getUserMedia(FALLBACK);
+  });
+}
+
+const stopTracks = (media) => {
+  for (const track of media?.getTracks() ?? []) track.stop();
+};
+
+// Starts the camera for the scan view. The owner's decision (2026-12-14,
+// overriding D11's one stream for the session): the stream lives only while
+// the scan view is shown, so the camera light goes out elsewhere, at the
+// cost of a possible permission prompt on the next スキャン tap. When it
+// can't be had (refused, no camera), the view says so and typing remains.
 export function startCamera() {
   if (stream || starting) return starting ?? Promise.resolve();
   if (!navigator.mediaDevices?.getUserMedia) {
     showCameraNote(true);
     return Promise.resolve();
   }
-  starting = navigator.mediaDevices
-    .getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { min: 1280, ideal: 1920 } },
-    })
+  starting = getCamera()
     .then(async (media) => {
+      // The page went to the background, or the owner left the scan view,
+      // while the camera was being asked for.
+      if (document.visibilityState === "hidden" || !scanShown()) {
+        stopTracks(media);
+        return;
+      }
       stream = media;
       showCameraNote(false);
       const el = video();
@@ -170,13 +147,14 @@ export function startCamera() {
   return starting;
 }
 
-// Stops the stream (WebKit bug 280394: a stream kept in the background stops
-// delivering frames); back in the foreground on the scan view, or at the next
-// スキャン tap, it is asked for again.
+// Stops every track: on leaving the scan view (app.js), and in the
+// background (WebKit bug 280394: a stream kept there stops delivering
+// frames). Back in the foreground on the scan view, or at the next スキャン
+// tap, the camera is asked for again.
 export function stopCamera() {
   clearTimeout(timer);
   timer = null;
-  for (const track of stream?.getTracks() ?? []) track.stop();
+  stopTracks(stream);
   stream = null;
   const el = video();
   if (el) el.srcObject = null;
@@ -200,8 +178,8 @@ function classify(statuses, known, waiting) {
     const [status] = [...statuses].sort((a, b) => rank(a) - rank(b));
     return { kind: "listed", status };
   }
-  // A 体現形 with no copy is known, not untracked: an add would be kept as
-  // already tracked.
+  // A 体現形 with no copy is known, not untracked (an add would be kept as
+  // already tracked); shown as in the database but on no list.
   if (known) return { kind: "listed" };
   return { kind: waiting ? "waiting" : "untracked" };
 }
@@ -326,8 +304,8 @@ function renderResult(isbn, { kind, status, title }) {
   if (status) result.dataset.status = status;
   result.append(line("isbn", isbn));
   if (title) result.append(line("title", title));
-  result.append(line("kind", null, kind));
-  if (status) result.append(line("status", status));
+  result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
+  if (status) result.append(line("status", null, `status.${status}`));
   if (kind === "untracked") {
     // 「追加」: plan Task 12 saves the add, on this `shop:add` event.
     const add = document.createElement("button");
@@ -346,7 +324,16 @@ function renderResult(isbn, { kind, status, title }) {
 async function accept(isbn) {
   showHint(null);
   if (target) {
-    await target(isbn);
+    // One ISBN per 「＋ スキャンして追加」 tap: the target is dropped before it
+    // runs, so the frames that follow add nothing.
+    const take = target;
+    scanInto(null);
+    try {
+      await take(isbn);
+    } catch (error) {
+      console.error(error);
+      showHint("addFailed");
+    }
     return;
   }
   clearResult();
@@ -363,8 +350,9 @@ export function handleCodes(codes) {
   const read = acceptCode(code, last);
   last = read.last;
   if (read.hint) {
-    shown = null;
-    clearResult();
+    // A 192 read while a result is shown is the code under the ISBN coming
+    // into view: the result stays.
+    if (document.getElementById("scan-result")) return;
     showHint("scanUpper");
     return;
   }

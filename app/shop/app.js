@@ -18,6 +18,7 @@ import {
 import {
   addBoardIsbn,
   boardIsbns,
+  boardLineKeys,
   IN_CART,
   prefillBoard,
   readBoard,
@@ -26,6 +27,7 @@ import {
   removeBoardIsbn,
   renderBoard,
   resetBoard,
+  showBoardNotice,
   tidyMoney,
   toggleCart,
 } from "./cart.js";
@@ -40,7 +42,7 @@ import {
   rowsFor,
   sectionOf,
 } from "./lists.js";
-import { scanInto, startCamera, submitTyped } from "./scan.js";
+import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
 import { attentionList, dismissAttention, pendingCount, syncNow } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -104,16 +106,18 @@ function showView(view, message = "") {
 // Inside the app: the list, or one of the bottom bar's views. Tapping the
 // shown view's button again goes back to the list. The 会計 board takes the
 // store filter's 小売店 and the time as it opens; the scan view starts the
-// camera (scan.js keeps its one stream while other views are shown).
+// camera, and leaving it stops every track (the owner's decision, 2026-12-14).
 function showPanel(name) {
   if (name === "checkout") prefillBoard(filter);
-  if (name === "scan") startCamera();
+  if (name !== "scan") stopCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
   for (const button of document.querySelectorAll("#bar button[data-view]")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === name));
   }
+  // Once the panel is shown: scan.js drops a stream that arrives off it.
+  if (name === "scan") startCamera();
 }
 
 $("#bar").addEventListener("click", (event) => {
@@ -226,13 +230,24 @@ $("#board").addEventListener("change", (event) => {
 });
 
 // 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
-// ISBN-only line, its price blank, and the board is shown again.
+// ISBN-only line, its price blank, and the board is shown again. A second
+// copy of an ISBN is allowed (two on one receipt), but the board says so, as
+// it does when a copy of that ISBN is already in the cart: either may be a
+// mistake, and 「カゴから外す」 takes the line off.
 $("#scan-to-board").addEventListener("click", () => {
   scanInto(async (isbn) => {
-    scanInto(null);
+    const plain = (code) => String(code ?? "").replace(/-/g, "");
+    const inCart = (await snapshot("shop_copy")).filter(
+      (row) => row.status === IN_CART && plain(row.isbn) === isbn,
+    ).length;
+    const onBoard = (await boardIsbns()).filter((line) => line.isbn === isbn).length;
     await addBoardIsbn(isbn);
     await renderList();
     showPanel("checkout");
+    showBoardNotice(
+      onBoard > 0 ? "sameIsbnOnBoard" : inCart > 0 ? "sameIsbnInCart" : null,
+      inCart + onBoard + 1,
+    );
   });
   $("#isbn-input").value = "";
   showPanel("scan");
@@ -249,9 +264,10 @@ $("#isbn-form").addEventListener("submit", (event) => {
 $("#board-lines").addEventListener("click", async (event) => {
   const button = event.target.closest("button.remove");
   if (!button) return;
-  const { isbn } = button.closest("li").dataset;
-  if (isbn) {
-    await removeBoardIsbn(isbn);
+  const { lineKey } = button.closest("li").dataset;
+  if (lineKey) {
+    await removeBoardIsbn(lineKey);
+    showBoardNotice(null);
     await renderList();
     return;
   }
@@ -278,11 +294,12 @@ let recording = false;
 $("#board").addEventListener("submit", async (event) => {
   event.preventDefault();
   const board = readBoard();
+  const lineKeys = boardLineKeys();
   if (!board || recording) return;
   recording = true;
   event.currentTarget.querySelector("button[type=submit]").disabled = true;
   try {
-    await recordPurchase(board);
+    await recordPurchase(board, lineKeys);
     await renderList(); // the recorded lines leave the board
     resetBoard(filter);
   } finally {

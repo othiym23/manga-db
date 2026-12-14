@@ -8,10 +8,12 @@
 // A row is any snapshot row with 個別資料_id and status: a book copy from
 // shop_copy now, a 同人誌 copy later (plan Task 14).
 // 「＋ スキャンして追加」 puts an ISBN-only line on the board: kept in the
-// `cart` store under "isbn:<ISBN>" as {isbn, added_at}, and recorded with the
-// purchase (record_purchase settles a known ISBN or queues an add).
+// `cart` store under its line key "isbn:<ISBN>:<uuid>" as {key, isbn,
+// added_at}, and recorded with the purchase (record_purchase takes a copy of a
+// known ISBN, makes one, or queues an add). One ISBN may be on several lines:
+// two copies on one receipt.
 import { applyLabels, t } from "./i18n.js";
-import { all, del, get, tx } from "./idb.js";
+import { all, del, get, put } from "./idb.js";
 import { compareRows } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
@@ -55,32 +57,54 @@ export async function toggleCart(row) {
 
 // The 会計 board -------------------------------------------------------------
 
-const isbnKey = (isbn) => `isbn:${isbn}`;
-
-// The board's ISBN-only lines, in the order added.
+// The board's ISBN-only lines, {key, isbn, added_at}, in the order added.
 export async function boardIsbns() {
+  const byAdded = (a, b) =>
+    a.added_at < b.added_at ? -1 : a.added_at > b.added_at ? 1 : a.key < b.key ? -1 : 1;
   return (await all("cart"))
-    .filter((entry) => typeof entry?.isbn === "string")
-    .sort((a, b) => (a.added_at < b.added_at ? -1 : a.added_at > b.added_at ? 1 : 0));
+    .filter((entry) => typeof entry?.isbn === "string" && typeof entry.key === "string")
+    .sort(byAdded);
 }
 
-// Adds an ISBN-only line; an ISBN already on the board is not added twice.
+// Adds an ISBN-only line, even when the ISBN is on the board already.
 export function addBoardIsbn(isbn) {
-  return tx(["cart"], "readwrite", (tr) => {
-    const cart = tr.objectStore("cart");
-    const request = cart.get(isbnKey(isbn));
-    request.onsuccess = () => {
-      if (!request.result) cart.put({ isbn, added_at: new Date().toISOString() }, isbnKey(isbn));
-    };
-  });
+  const key = `isbn:${isbn}:${crypto.randomUUID()}`;
+  return put("cart", { key, isbn, added_at: new Date().toISOString() }, key);
 }
 
-export function removeBoardIsbn(isbn) {
-  return del("cart", isbnKey(isbn));
+export function removeBoardIsbn(key) {
+  return del("cart", key);
 }
 
-// A board line's key: its copy, or its ISBN.
-const lineKey = (li) => (li.dataset.isbn ? isbnKey(li.dataset.isbn) : `copy:${li.dataset.copyId}`);
+// A board line's key: its copy, or its ISBN-only line's own key.
+const lineKey = (li) => li.dataset.lineKey ?? `copy:${li.dataset.copyId}`;
+
+// The line keys of the ISBN-only lines on the board, for recordPurchase.
+export function boardLineKeys() {
+  return [...document.querySelectorAll("#board-lines li[data-line-key]")].map(
+    (li) => li.dataset.lineKey,
+  );
+}
+
+// The notice under the lines, or none (key null). `n` is the copy this line
+// makes of its ISBN: 「（2冊目）」.
+export function showBoardNotice(key, n = 0) {
+  const notice = document.getElementById("board-notice");
+  notice.hidden = !key;
+  if (key) {
+    notice.dataset.noticeKey = key;
+    notice.dataset.n = String(n);
+  } else {
+    delete notice.dataset.noticeKey;
+  }
+  renderNotice();
+}
+
+function renderNotice() {
+  const notice = document.getElementById("board-notice");
+  const key = notice.dataset.noticeKey;
+  notice.textContent = key ? t(key).replace("{n}", notice.dataset.n) : "";
+}
 
 // Money as typed: blank is null; full-width digits, ￥/¥ and commas are
 // folded by NFKC and dropped. Anything but a whole number of yen is NaN.
@@ -125,6 +149,7 @@ export function prefillBoard(filter) {
 // After a purchase is recorded: every field blank, store and time prefilled.
 export function resetBoard(filter) {
   const form = boardForm();
+  showBoardNotice(null);
   form.total.value = "";
   form.tax.value = "";
   delete form.store.dataset.touched;
@@ -150,7 +175,7 @@ export function renderBoard(copies, stores, filter, isbnLines = []) {
     .sort(compareRows("used"));
   const keys = [
     ...rows.map((row) => `copy:${row["個別資料_id"]}`),
-    ...isbnLines.map((line) => isbnKey(line.isbn)),
+    ...isbnLines.map((line) => line.key),
   ];
   const same =
     keys.length === shown.length &&
@@ -164,8 +189,9 @@ export function renderBoard(copies, stores, filter, isbnLines = []) {
     else isbn.remove();
     return li;
   };
-  const isbnLine = ({ isbn }) => {
+  const isbnLine = ({ key, isbn }) => {
     const li = template.cloneNode(true);
+    li.dataset.lineKey = key;
     li.dataset.isbn = isbn;
     li.querySelector(".title").remove();
     li.querySelector(".isbn").textContent = isbn;
@@ -179,6 +205,7 @@ export function renderBoard(copies, stores, filter, isbnLines = []) {
       });
   if (!same) list.replaceChildren(...lines);
   applyLabels(list);
+  renderNotice();
   document.getElementById("board-empty").hidden = lines.length > 0;
 
   const select = form.store;
@@ -266,19 +293,19 @@ export function tidyMoney(input) {
 }
 
 // Queues the purchase and applies it locally, in one transaction: its copies
-// are `purchased` and leave the cart, and its ISBN-only lines leave the
-// board. Resolves with the op id, which is record_purchase's op_id.
-export function recordPurchase(board) {
+// are `purchased` and leave the cart, and its ISBN-only lines (`lineKeys`,
+// from boardLineKeys) leave the board. Resolves with the op id, which is
+// record_purchase's op_id.
+export function recordPurchase(board, lineKeys = []) {
   const ids = board.lines
     .map((line) => line["個別資料_id"])
     .filter((id) => id != null);
-  const isbns = board.lines.map((line) => line.isbn).filter((isbn) => isbn != null);
   return enqueue("purchase", board, (tr) => {
     const cart = tr.objectStore("cart");
     for (const id of ids) {
       setLocalStatus(tr, id, "purchased");
       cart.delete(id);
     }
-    for (const isbn of isbns) cart.delete(isbnKey(isbn));
+    for (const key of lineKeys) cart.delete(key);
   });
 }

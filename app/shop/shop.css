@@ -533,3 +533,8 @@ select {
 #scan-to-board {
   margin: 0.6rem 0;
 }
+
+#board-notice {
+  color: var(--error);
+  font-weight: 700;
+}
