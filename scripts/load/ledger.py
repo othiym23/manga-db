@@ -42,6 +42,9 @@ class Desired:
     # Written once only, then the owner's: never updated, and an edit to one
     # in Postgres does not make the row KEPT_EDITED.
     sticky: frozenset[str] = field(default=frozenset())
+    # Columns a None from the plan clears even once written; every other
+    # column keeps the never-blank rule (a credit moving target, D9.1).
+    clearable: frozenset[str] = field(default=frozenset())
 
 
 def _default(value: Any) -> Any:
@@ -248,7 +251,7 @@ def _refresh(
         for c, v in source.items()
         if v != from_source.get(c)
         and c not in d.sticky
-        and not (v is None and written.get(c) is not None)
+        and not (v is None and written.get(c) is not None and c not in d.clearable)
     }
     if pk_changed := sorted(c for c in update if c in key):
         report.add(

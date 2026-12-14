@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import psycopg
+import psycopg.errors
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -437,3 +438,89 @@ def test_all_sources_leaving_together_refresh_in_place(migrated_db):
     assert new_keys == keys
     assert row(migrated_db, "集英社") is None
     assert row(migrated_db, "株式会社集英社") is not None
+
+
+def _credit_targets(dsn):
+    """One 著作 with a ja 表現形 and three 巻, each with a 体現形 (M1-M3), plus
+    a 個人: the targets a 関連 credit can move between."""
+    with psycopg.connect(dsn) as conn:
+        publisher = conn.execute(
+            """INSERT INTO "出版社" (native_name, english_name) """
+            "VALUES ('集英社', 'Shueisha') RETURNING id"
+        ).fetchone()[0]
+        work = conn.execute(
+            'INSERT INTO "著作" (title, "典拠形アクセス・ポイント") '
+            "VALUES ('X', 'X') RETURNING id"
+        ).fetchone()[0]
+        expr = conn.execute(
+            'INSERT INTO "表現形" ("著作_id", language, "典拠形アクセス・ポイント") '
+            "VALUES (%s, 'ja', 'X. ja') RETURNING id",
+            (work,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO edition_run (\"表現形_id\", edition_type) VALUES (%s, '単行本')",
+            (expr,),
+        )
+        manifestations = []
+        for n in range(1, 4):
+            volume = conn.execute(
+                'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+                "VALUES (%s, '単行本', %s) RETURNING id",
+                (expr, str(n)),
+            ).fetchone()[0]
+            manifestations.append(
+                conn.execute(
+                    'INSERT INTO "体現形" ("巻_id", "キャリア種別", "版表示", "出版社_id") '
+                    "VALUES (%s, '冊子', '通常版', %s) RETURNING id",
+                    (volume, publisher),
+                ).fetchone()[0]
+            )
+        person = conn.execute(
+            'INSERT INTO "個人" ("優先名称", "優先名称の読み", '
+            '"優先名称_ローマ字読み形", "典拠形アクセス・ポイント") '
+            "VALUES ('山田太郎', 'ヤマダタロウ', 'Yamada Taro', '山田太郎') RETURNING id"
+        ).fetchone()[0]
+        conn.commit()
+    m1, m2, m3 = manifestations
+    return {"work": work, "expr": expr, "person": person, "M1": m1, "M2": m2, "M3": m3}
+
+
+def _credit(ids, clearable, **target):
+    natural = {
+        "個人_id": ids["person"],
+        "関連指示子": "unknown",
+        "著作_id": None,
+        "表現形_id": None,
+        "体現形_id": None,
+    } | target
+    return Desired(
+        "作品", REC_A, "関連", f"{REC_A}:unknown", natural, natural, clearable=clearable
+    )
+
+
+CREDIT_TARGETS = frozenset({"著作_id", "表現形_id", "体現形_id"})
+
+
+def _credit_rows(dsn):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            'SELECT id, level::text, "著作_id", "体現形_id" FROM "関連"'
+        ).fetchall()
+
+
+def test_clearable_column_moves_credit_in_place(migrated_db):
+    ids = _credit_targets(migrated_db)
+    run(migrated_db, [_credit(ids, CREDIT_TARGETS, 著作_id=ids["work"])])
+    (before,) = _credit_rows(migrated_db)
+    _, report = run(migrated_db, [_credit(ids, CREDIT_TARGETS, 体現形_id=ids["M1"])])
+    assert _credit_rows(migrated_db) == [(before[0], "体現形", None, ids["M1"])]
+    assert report.items == []
+
+
+def test_clearable_is_opt_in(migrated_db):
+    # Without the flag the None never blanks 著作_id, so the UPDATE sets a
+    # second target and 関連_target_check rejects it.
+    ids = _credit_targets(migrated_db)
+    run(migrated_db, [_credit(ids, frozenset(), 著作_id=ids["work"])])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        run(migrated_db, [_credit(ids, frozenset(), 体現形_id=ids["M1"])])
