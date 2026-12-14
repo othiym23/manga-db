@@ -73,7 +73,7 @@ def run(work_records, manga_records=(), book_records=()):
         works.label_info(LABELS, PUBLISHERS),
         Report(),
     )
-    ctx = Lookups.build(all_records, wp.work_key)
+    ctx = Lookups.build(all_records, wp.work_key, frozenset(wp.anthologies))
     report = Report()
     p = volumes.plan(all_records, ctx, report)
     return p, report, {v.record_id: v for e in p.editions for v in e.volumes}
@@ -485,22 +485,87 @@ def test_ln_creators_have_roles():
     b = book("B1", w, "小説", 1, 挿絵画家=[SUZUKI])
     p, report, by_id = run([w], [], [b])
     assert by_id[b["id"]].creators == ((SATO, "著者"), (SUZUKI, "挿絵者"))
-    assert {(c.creator, c.role, c.language) for c in p.credits} == {
+    assert {(c.creator, c.role, c.edition) for c in p.credits} == {
         (SATO, "著者", None),
-        (SUZUKI, "挿絵者", "ja"),
+        (SUZUKI, "挿絵者", ("書籍", b["id"])),
     }
     assert not kinds(report, Kind.UNKNOWN_CREDIT)
 
 
-def test_manga_creators_are_unknown_once():
+def test_series_credit_stays_on_work():
     w = work("W1", "X")
     a, b = manga("M1", w, 1, "X 1"), manga("M2", w, 2, "X 2")
     p, report, _ = run([w], [a, b])
-    assert [(c.work, c.creator, c.role, c.language) for c in p.credits] == [
-        (w["id"], YAMADA, "unknown", None)
+    assert [(c.work, c.creator, c.role, c.edition, c.sources) for c in p.credits] == [
+        (
+            w["id"],
+            YAMADA,
+            "unknown",
+            None,
+            (("紙単行本", a["id"]), ("紙単行本", b["id"])),
+        )
     ]
     [item] = kinds(report, Kind.UNKNOWN_CREDIT)
     assert item.source_record == a["id"]
+
+
+def test_anthology_credits_are_per_edition():
+    w = work("W1", "アンソロジー", アンソロジー=True)
+    m1 = manga("M1", w, 1, "X 1", 著者=[YAMADA, SATO])
+    # a copy of 巻 1 that links only one guest is still a source of both
+    m1b = manga("M3", w, 1, "X 1", 著者=[YAMADA], status="duplicate")
+    m2 = manga("M2", w, 2, "X 2", 著者=[SATO, SUZUKI])
+    novel = work("W2", "小説アンソロジー", アンソロジー=True)
+    b1 = book("B1", novel, "小説アンソロジー", 1, 作家=[SATO])
+    p, report, _ = run([w, novel], [m1, m1b, m2], [b1])
+    e1, e2 = ("紙単行本", m1["id"]), ("紙単行本", m2["id"])
+    eb = ("書籍", b1["id"])
+    both = (e1, ("紙単行本", m1b["id"]))
+    assert sorted(
+        (c.work, c.creator, c.role, c.edition, c.sources) for c in p.credits
+    ) == sorted(
+        [
+            (w["id"], YAMADA, "unknown", e1, both),
+            (w["id"], SATO, "unknown", e1, both),
+            (w["id"], SATO, "unknown", e2, (e2,)),
+            (w["id"], SUZUKI, "unknown", e2, (e2,)),
+            (novel["id"], SATO, "unknown", eb, (eb,)),
+        ]
+    )
+
+    def line(creator, record, number, work_record):
+        return (
+            f"著者 {creator} on 体現形 of {record['id']} (巻次 {number}) "
+            f"of anthology 著作 {work_record['id']}"
+        )
+
+    assert sorted(
+        (i.source_record, i.detail) for i in kinds(report, Kind.UNKNOWN_CREDIT)
+    ) == sorted(
+        [
+            (m1["id"], line(YAMADA, m1, 1, w)),
+            (m1["id"], line(SATO, m1, 1, w)),
+            (m2["id"], line(SATO, m2, 2, w)),
+            (m2["id"], line(SUZUKI, m2, 2, w)),
+            (b1["id"], line(SATO, b1, 1, novel)),
+        ]
+    )
+
+
+def test_illustrator_credit_is_per_edition():
+    w = work("W1", "小説")
+    b1 = book("B1", w, "小説 1", 1, 挿絵画家=[SUZUKI])
+    b2 = book("B2", w, "小説 2", 2, 挿絵画家=[SUZUKI])
+    p, report, _ = run([w], [], [b1, b2])
+    r1, r2 = ("書籍", b1["id"]), ("書籍", b2["id"])
+    assert sorted(
+        (c.creator, c.role, c.edition or (), c.sources) for c in p.credits
+    ) == [
+        (SATO, "著者", (), (r1, r2)),
+        (SUZUKI, "挿絵者", r1, (r1,)),
+        (SUZUKI, "挿絵者", r2, (r2,)),
+    ]
+    assert not kinds(report, Kind.UNKNOWN_CREDIT)
 
 
 def test_bunko_imprint_and_trade_novel():
