@@ -24,7 +24,11 @@ start_container() {
     CONTAINER="manga-db-test-$(openssl rand -hex 4)"
     trap cleanup EXIT
     trap 'exit 130' INT TERM
-    docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=test "$IMAGE" >/dev/null
+    # MANGA_DB_TEST_RUN (optional) labels the container so a caller can find
+    # only its own containers, not those of parallel runs (issue #84).
+    local label=()
+    [[ -z "${MANGA_DB_TEST_RUN:-}" ]] || label=(--label "manga-db-test-run=$MANGA_DB_TEST_RUN")
+    docker run -d --name "$CONTAINER" ${label[@]+"${label[@]}"} -e POSTGRES_PASSWORD=test "$IMAGE" >/dev/null
     # The image may restart postgres once while initialising, so wait for a
     # real query rather than pg_isready alone.
     local i

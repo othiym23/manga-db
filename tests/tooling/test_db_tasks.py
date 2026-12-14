@@ -1,8 +1,10 @@
 """Behaviour tests for the db:test / db:dump mise tasks (need Docker)."""
 
+import os
 import re
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
@@ -32,10 +34,16 @@ pytestmark = [
 ]
 
 
+# Labels the containers this process starts, so a run's leftover check ignores
+# other runs' containers on the same machine (issue #84).
+RUN_ID = uuid.uuid4().hex
+
+
 def db_test(*args):
     return subprocess.run(
         ["mise", "run", "db:test", *args],
         cwd=REPO,
+        env={**os.environ, "MANGA_DB_TEST_RUN": RUN_ID},
         capture_output=True,
         text=True,
         check=False,
@@ -44,7 +52,14 @@ def db_test(*args):
 
 def leftover_containers():
     out = subprocess.run(
-        ["docker", "ps", "-a", "-q", "--filter", "name=manga-db-test"],
+        [
+            "docker",
+            "ps",
+            "-a",
+            "-q",
+            "--filter",
+            f"label=manga-db-test-run={RUN_ID}",
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -100,6 +115,24 @@ def test_failing_assertion_fails(tmp_path):
     done = db_test("--migrations", str(mig), "--tests", str(tst))
     assert done.returncode != 0
     assert "boom" in out(done)
+
+
+def test_container_carries_run_label():
+    # Issue #84: the container is labelled so a run can find only its own
+    script = (
+        f'source "{REPO}/scripts/db/lib.sh"; start_container || exit 1; '
+        "docker inspect -f '{{index .Config.Labels \"manga-db-test-run\"}}' "
+        '"$CONTAINER"'
+    )
+    done = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "MANGA_DB_TEST_RUN": "label-check"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().splitlines()[-1] == "label-check"
 
 
 def test_container_removed(tmp_path):
