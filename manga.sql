@@ -1556,6 +1556,36 @@ COMMENT ON FUNCTION public."内容細目_補完"() IS 'Defaults 著作_id of a c
 
 
 --
+-- Name: 同人誌_典拠形アクセス・ポイント(text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."同人誌_典拠形アクセス・ポイント"(title text, "サークル_id" integer, "即売会_回次_id" integer) RETURNS text
+    LANGUAGE sql STABLE
+    AS $$
+    -- Arguments are qualified by the function name: column names win in SQL
+    -- functions.
+    SELECT
+        s.典拠形アクセス・ポイント || '. ' || 同人誌_典拠形アクセス・ポイント.title
+        || coalesce(' (' || e.優先名称 || ' ' || r.回次 || ')', '')
+    FROM サークル AS s
+    LEFT JOIN 即売会_回次 AS r ON r.id = 同人誌_典拠形アクセス・ポイント.即売会_回次_id
+    LEFT JOIN 即売会 AS e ON r.即売会_id = e.id
+    WHERE s.id = 同人誌_典拠形アクセス・ポイント.サークル_id;
+$$;
+
+
+--
+-- Name: FUNCTION "同人誌_典拠形アクセス・ポイント"(title text, "サークル_id" integer, "即売会_回次_id" integer); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."同人誌_典拠形アクセス・ポイント"(title text, "サークル_id" integer, "即売会_回次_id" integer) IS 'The base access point of a 同人誌: the circle''s 典拠形アクセス・ポイント, ". ",
+the title, and " (<即売会> <回次>)" when a holding is given (NULL for none). Pass
+the first circle by display_order. NULL when the circle does not exist. A stored
+access point may add " (2)", " (3)", ... to it (catalog/doujinshi: A 同人誌 is
+identified by its access point)';
+
+
+--
 -- Name: 結合商標_帰属_検査(); Type: FUNCTION; Schema: public; Owner: -
 --
 

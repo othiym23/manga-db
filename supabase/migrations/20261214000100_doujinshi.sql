@@ -364,3 +364,37 @@ FD: 同人誌_id -> 即売会_回次_id';
 
 CREATE TRIGGER set_同人誌_即売会_回次_modified_at BEFORE UPDATE ON 同人誌_即売会_回次
 FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+--
+-- The base access point (design D3). The loader and the PWA both call it; the
+-- writer stores its result, plus a numeric qualifier on collision.
+--
+
+CREATE FUNCTION 同人誌_典拠形アクセス・ポイント(title text, サークル_id integer, 即売会_回次_id integer)
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+    -- Arguments are qualified by the function name: column names win in SQL
+    -- functions.
+    SELECT
+        s.典拠形アクセス・ポイント || '. ' || 同人誌_典拠形アクセス・ポイント.title
+        || coalesce(' (' || e.優先名称 || ' ' || r.回次 || ')', '')
+    FROM サークル AS s
+    LEFT JOIN 即売会_回次 AS r ON r.id = 同人誌_典拠形アクセス・ポイント.即売会_回次_id
+    LEFT JOIN 即売会 AS e ON r.即売会_id = e.id
+    WHERE s.id = 同人誌_典拠形アクセス・ポイント.サークル_id;
+$$;
+
+COMMENT ON FUNCTION 同人誌_典拠形アクセス・ポイント(text, integer, integer) IS
+'The base access point of a 同人誌: the circle''s 典拠形アクセス・ポイント, ". ",
+the title, and " (<即売会> <回次>)" when a holding is given (NULL for none). Pass
+the first circle by display_order. NULL when the circle does not exist. A stored
+access point may add " (2)", " (3)", ... to it (catalog/doujinshi: A 同人誌 is
+identified by its access point)';
+
+-- PostgreSQL grants EXECUTE on a new function to PUBLIC, and Supabase's default
+-- privileges to the API roles: only the owner's role may run it.
+REVOKE EXECUTE ON FUNCTION 同人誌_典拠形アクセス・ポイント(text, integer, integer)
+FROM PUBLIC, anon, service_role, discovery_worker;
+GRANT EXECUTE ON FUNCTION 同人誌_典拠形アクセス・ポイント(text, integer, integer) TO authenticated;

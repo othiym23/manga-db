@@ -13,7 +13,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       verify: `mise run db:test` passes `211_doujinshi_circles.test.sql`
 - [x] 1.3 Add 即売会, holdings and the 同人誌 event link (plan Task 3); verify:
       `mise run db:test` passes `212_doujinshi_events.test.sql`
-- [ ] 1.4 Add the access-point function (plan Task 4); verify:
+- [x] 1.4 Add the access-point function (plan Task 4); verify:
       `mise run db:test` passes `213_doujinshi_access_point.test.sql`
 - [ ] 1.5 Add the unchecked-designation mark and its trigger (plan Task 5);
       verify: the mark tests in `210_doujinshi.test.sql` pass
