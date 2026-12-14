@@ -47,7 +47,10 @@ a 関連指示子.
 - **外伝 vs スピンオフ.** 外伝 is used when the original writer is involved,
   even with another artist. スピンオフ is used when neither the original writer
   nor the original artist is.
-- **A link without a category** is `unknown` and is listed for review.
+- **A link without a category fails the run** (the loader reports it skipped),
+  as does a category without a link: every link needs a type. There is no
+  `unknown` work-relation designator (owner decision at Gate 3, #200,
+  2026-12-13).
 - **A view reads the relation in both directions,** the ADR-009 §4 pattern.
 - **Precedence:** a pair the owner related in Postgres keeps that row over
   anything the loader would write.

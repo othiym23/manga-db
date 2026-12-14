@@ -44,15 +44,15 @@ A 著作 that takes part in a relationship SHALL NOT be deletable.
 Each designator in the work-relation vocabulary SHALL record its inverse term,
 an English label for the term and for its inverse, and its source. The seeded
 designators SHALL be アンソロジー, スピンオフ, 外伝, 小説化, 漫画化, 増補,
-ガイド, 図版, 付属, 続編, 過去編 and `unknown`. Their inverses SHALL be, in
-order: 原作, 原作, 本編, 小説化の原作, 漫画化の原作, 増補の対象, ガイドの対象,
-図版の対象, 本体, 前編, 正編 and `unknown`. A designator that is not an
-NCR2018 付録C.1 term SHALL name the NCR2018 term it falls under in its source.
+ガイド, 図版, 付属, 続編 and 過去編. Their inverses SHALL be, in order: 原作,
+原作, 本編, 小説化の原作, 漫画化の原作, 増補の対象, ガイドの対象, 図版の対象,
+本体, 前編 and 正編. A designator that is not an NCR2018 付録C.1 term SHALL name
+the NCR2018 term it falls under in its source.
 
 #### Scenario: Every seeded designator has an inverse and English labels
 
 - **WHEN** the vocabulary is read
-- **THEN** each of the twelve seeded designators has a non-empty inverse,
+- **THEN** each of the eleven seeded designators has a non-empty inverse,
   English label, English inverse label and source, and 外伝's inverse is 本編
 
 #### Scenario: A local designator names its broader term
@@ -71,14 +71,3 @@ given 著作: the term when the given 著作 is the 記述対象, else the inver
 - **WHEN** an anthology 著作 is the 関連先 of a series 著作 under アンソロジー
 - **THEN** the series lists the anthology with アンソロジー and "anthology", and
   the anthology lists the series with 原作 and its inverse English label
-
-### Requirement: Relations without a category are reviewable
-
-A relationship whose category is not known SHALL use the designator `unknown`.
-Such relationships SHALL be listable for review with both 著作.
-
-#### Scenario: Review list of unknown relations
-
-- **WHEN** a relationship with designator `unknown` exists between two 著作
-- **THEN** a query lists it with both 著作's titles, and a relationship under
-  any other designator is not listed

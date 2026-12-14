@@ -9,24 +9,28 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
       2026-12-13)
 - [x] 1.2 Write plan.md and rewrite this file one checkbox per plan task
       (verify: owner approves at Gate 3)
-- [ ] 1.3 Plan Task 1: rebase onto main and revise the deltas, design and
-      ADR-011 for "a link needs a type" (verify:
-      `openspec validate related-works --strict`, md-lint)
+- [ ] 1.3 Plan Task 1: rebase onto main, revise the deltas, design and ADR-011
+      for "a link needs a type", and fold the pre-flight rulings (F1–F23) into
+      plan.md and this file (verify: `openspec validate related-works --strict`,
+      md-lint)
 
-## 2. Ledger
+## 2. Schema
 
-- [ ] 2.1 Plan Task 2: `Desired.clearable`; pytest first (verify:
+The migrations come before the ledger tasks: the ledger split tests need the
+体現形 挿絵者 seed (pre-flight F1).
+
+- [ ] 2.1 Plan Task 2: migration `work_relations`, pgTAP first (verify:
+      `mise run db:test`, `220_work_relations`)
+- [ ] 2.2 Plan Task 3: migrations `anthology_flag` and `manifestation_credits`,
+      pgTAP first (verify: `mise run db:test`, `230_manifestation_credits`)
+
+## 3. Ledger
+
+- [ ] 3.1 Plan Task 4: `Desired.clearable`; pytest first (verify:
       `test_clearable_column_moves_credit_in_place`)
-- [ ] 2.2 Plan Task 3: a row whose sources want different keys splits; pytest
+- [ ] 3.2 Plan Task 5: a row whose sources want different keys splits; pytest
       first (verify: `test_row_splits_when_sources_want_different_keys`,
       `test_split_with_copies_of_one_manifestation`)
-
-## 3. Schema
-
-- [ ] 3.1 Plan Task 4: migration `work_relations`, pgTAP first (verify:
-      `mise run db:test`, `210_work_relations`)
-- [ ] 3.2 Plan Task 5: migrations `anthology_flag` and `manifestation_credits`,
-      pgTAP first (verify: `mise run db:test`, `220_manifestation_credits`)
 
 ## 4. Loader credit and access-point rules
 
@@ -34,7 +38,7 @@ One checkbox per plan task (`plan.md`). Tests are written before implementation
       (verify: `test_volume_zero_fails_the_run`)
 - [ ] 4.2 Plan Task 7: anthology flag, title-only access point, whole-number
       first creator; pytest first (verify: the six access-point scenarios in
-      `test_works.py`)
+      `test_works.py`; an anthology with only a 巻次 0 volume is UNRESOLVED)
 - [ ] 4.3 Plan Task 8: anthology and illustrator credits on the 体現形; pytest
       first (verify: the credit and "rows follow a record" scenarios in
       `test_load_volumes.py`)

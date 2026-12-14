@@ -60,7 +60,8 @@ Gate 1 answers, 2026-12-13:
     深夜食堂 8.5). Only **巻次 0 is rejected**, and the run fails until it is
     fixed.
 11. **A `関連作品` link with no category** loads as `unknown` and goes to a
-    review list.
+    review list. _Superseded 2026-12-13 (Gate 3): a link without a type fails
+    the run._
 12. **The 小説化 relation for the novelization split is created automatically.**
 13. **生徒会にも穴はある! 1.1 and 1.2 become their own series** (new strips in
     the same setting, not a new edition), which the owner links to the main
@@ -284,7 +285,7 @@ rows is a design and plan task.
 
 - `catalog/work-relations`: 著作 relate to 著作 under a designator from a seeded
   vocabulary (NCR2018 付録C.1 plus local terms), with English labels, readable
-  in both directions, and a review list of `unknown` links.
+  in both directions.
 
 ### Modified Capabilities
 

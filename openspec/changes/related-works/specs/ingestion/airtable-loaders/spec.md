@@ -245,10 +245,9 @@ relationship. The linked 作品's 著作 SHALL be the 記述対象, the 作品's
 relationship on the next run, unless it was edited in Postgres. The report SHALL
 list:
 
-- a link without 関連の種類, which loads with the designator `unknown`;
-- a 関連の種類 the vocabulary lacks, a 作品 linking more than one 関連作品, a
-  関連の種類 without a link, and a link resolving to the 作品's own 著作, as
-  skipped, with no relationship loaded;
+- a link without 関連の種類, a 関連の種類 the vocabulary lacks, a 作品 linking
+  more than one 関連作品, a 関連の種類 without a link, and a link resolving to
+  the 作品's own 著作, as skipped, with no relationship loaded;
 - a link to a 作品 that was not loaded, as unresolved.
 
 #### Scenario: A spin-off links to its original
@@ -258,16 +257,21 @@ list:
 - **THEN** one relationship has 「天幕のジャードゥーガル」's 著作 as 記述対象,
   「もっと!天幕のジャードゥーガル」's as 関連先 and the designator スピンオフ
 
-#### Scenario: A link without a category loads as unknown
+#### Scenario: A link without a category is skipped
 
 - **WHEN** a 作品 links a 関連作品 and leaves 関連の種類 empty
-- **THEN** the relationship loads with designator `unknown`, and the report
-  lists it for review without failing the run
+- **THEN** no relationship is loaded for it, the report lists it as skipped, and
+  the run exits non-zero
+
+#### Scenario: A category without a link is skipped
+
+- **WHEN** a 作品 sets 関連の種類 外伝 and links no 関連作品
+- **THEN** no relationship is loaded for it, and the report lists it as skipped
 
 #### Scenario: A category change reaches the relationship
 
 - **WHEN** a loaded relationship's 関連の種類 is changed in Airtable from
-  `(empty)` to 外伝, and the row was not edited in Postgres
+  スピンオフ to 外伝, and the row was not edited in Postgres
 - **THEN** the next run sets its designator to 外伝 and creates no second row
 
 #### Scenario: Two parents are skipped

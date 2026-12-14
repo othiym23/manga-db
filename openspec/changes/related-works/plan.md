@@ -40,6 +40,14 @@ comment of 2026-12-13.
    revises the spec deltas, design and ADR-011 to match, before any code. The
    failing branch is its own small task (Task 11).
 
+**Pre-flight review (2026-12-13).** A read-only scan of this plan against the
+deltas and the code found 23 conflicts (F1–F23). Each ruling is written into the
+task it affects and tagged with its number. F1 reordered the tasks: the schema
+migrations (now Tasks 2 and 3) run before the ledger tasks (now 4 and 5),
+because the ledger split tests need the 体現形 挿絵者 seed. F3 was ruled for the
+approved spec: an anthology whose only volume is 巻次 0 is UNRESOLVED (Review
+Focus 4).
+
 ## Global Constraints
 
 - **Migrations:** new files only (ADR-005), named
@@ -59,7 +67,7 @@ comment of 2026-12-13.
   `unverified`): 著作間の関連, 記述対象, 関連先, アンソロジー and every seeded
   designator. They stay `unverified` until the owner verifies them before merge
   (Task 13). No new Japanese identifier may be added without a row.
-- **Vocabulary seed** (11 rows, design D2 minus `unknown`), exact values:
+- **Vocabulary seed** (11 rows, design D2), exact values:
 
   | name         | inverse      | english_label    | english_inverse_label | source                                        |
   | ------------ | ------------ | ---------------- | --------------------- | --------------------------------------------- |
@@ -84,8 +92,10 @@ comment of 2026-12-13.
 - **Writes** run SERIALIZABLE and retry on 40001 (ADR-007,
   `db.retry_serializable`).
 - **Tests:** pytest imports helpers as `from tests.load.conftest import rec`
-  (main #214); database tests carry `pytestmark = pytest.mark.docker` and use
-  `migrated_db`. No test calls Airtable or NDL.
+  (main #214); database tests use `migrated_db`. A file of database tests only
+  carries `pytestmark = pytest.mark.docker`; a file that mixes pure and database
+  tests (`test_relations.py`, `test_works.py`) marks each database test
+  `@pytest.mark.docker` instead (F19). No test calls Airtable or NDL.
 - **Secrets:** never read `.env` or euterpe's `.env`, and never print a DSN with
   a password; DSNs go in environment variables (`LOAD_DSN`, `MIGRATE_DSN`) set
   from `op` at call time. Commands for the owner are one line, no `\`.
@@ -101,15 +111,17 @@ comment of 2026-12-13.
    records r1 and r3 (two copies of 巻 1) and r2 (巻 2) must end as two rows,
    not as a MOVED report. D9's narrative ("the last source moves the row in
    place") fails here: r1 and r2 relink first, so r3's in-place move finds r1's
-   new row and reports MOVED. Task 3 makes the **first** source move the row and
+   new row and reports MOVED. Task 5 makes the **first** source move the row and
    the later ones relink by the existing rule. Test:
-   `test_split_with_copies_of_one_manifestation` (Task 3).
+   `test_split_with_copies_of_one_manifestation` (Task 5).
 2. **A pair already loaded from another 作品.** 作品 X once linked A → B; X now
    links C, and 作品 Y links B → A. Without a guard, Y's insert hits
    `著作間の関連_pair_key` and aborts the whole 作品 step. Any existing row for
    the pair that this desired row's own ledger source isn't linked to counts as
-   kept (RELATION_KEPT), which widens D10's "no ledger source of this step".
-   Test: `test_pair_loaded_from_another_work_is_kept` (Task 10).
+   kept (RELATION_KEPT), as D10 now states. `relations.load` returns the refs it
+   applied, so X's stale row is reported GONE. A pair freed in the same run
+   converges on the next run (F5). Test:
+   `test_pair_loaded_from_another_work_is_kept` (Task 10).
 3. **Unticking アンソロジー.** Each guest's credits should go back from the
    体現形 to the 著作. Neither D9 fix merges rows. So the first volume's credit
    moves to the 著作 in place, and every other volume's credit for that 個人
@@ -118,17 +130,19 @@ comment of 2026-12-13.
    `test_unticking_anthology_moves_credits_back` (Task 8) pins exactly this, so
    that a later change can choose to merge instead. No anthology is expected to
    be unticked before the trip.
-4. **An anthology whose only volume is 巻次 0.** The volume is SKIPPED, the
-   anthology 著作 still loads (it needs no first creator), and the run fails
-   until the record is fixed. Test: `test_anthology_with_only_volume_zero` (Task
-   7).
+4. **An anthology whose only volume is 巻次 0.** The volume is SKIPPED (Task 6).
+   The spec's rule "a new 作品 whose only creator-linking volumes have 巻次 0 is
+   not loaded" has no anthology exemption, so the anthology 著作 is not loaded
+   either: the 作品 is UNRESOLVED, and the run fails until the record is fixed
+   (F3, ruled for the approved spec). Test:
+   `test_anthology_with_only_volume_zero` (Task 7) expects UNRESOLVED.
 5. **Re-running `access-points --apply`.** A second apply finds nothing in
    groups A and B and writes nothing. Test: `test_apply_twice_writes_nothing`
    (Task 12).
 
 ---
 
-### Task 1: Rebase and revise the docs for decision 4
+### Task 1: Rebase, revise the docs for decision 4, fold in the pre-flight rulings
 
 **Files:**
 
@@ -138,11 +152,11 @@ comment of 2026-12-13.
 - Modify: `openspec/changes/related-works/design.md`,
   `openspec/changes/related-works/proposal.md`
 - Modify: `docs/adrs/adr-011-related-works-anthologies-volume-credits.md`
+- Modify: `openspec/changes/related-works/plan.md`,
+  `openspec/changes/related-works/tasks.md`
 
-- [ ] **Step 1: Rebase onto main.** `jj rebase -b @ -d main` (the workspace
-      branched at b00a715; main has #213 and #214, which make `tests/` a
-      package). Run `uv run --locked pytest tests/load -q -m "not docker"`.
-      Expected: pass.
+- [x] **Step 1: Rebase onto main.** Done by the controller before Task 1 (onto
+      main 5062c82, which has #213 and #214; #214 makes `tests/` a package).
 - [ ] **Step 2: work-relations delta.**
   - Delete the requirement "Relations without a category are reviewable" and its
     scenario.
@@ -168,18 +182,139 @@ comment of 2026-12-13.
     table row becomes SKIPPED. D9's first worked case reads "r1 moves 145 in
     place; r2…r17 relink" (Review Focus 1). D12 step 2 drops UNKNOWN_RELATION.
     Migrations and the scenario table follow.
+  - Also in design.md (F9): D9.2's rule text becomes this plan's mechanism (only
+    twins wanting the same new key disagree; the first source moves the row;
+    `_leaves_shared_row` unchanged), and D10's guard becomes "not this row's own
+    source" (Review Focus 2). D6 states that an anthology has no 巻次-0
+    exemption (F3). D12 step 4's relation total allows for skipped and kept
+    links (F21). The pgTAP files are `220_…` and `230_…` (F16).
   - In ADR-011 §1, the line "A link without a category…" now says it fails the
     run.
   - In proposal.md, add a note under decision 11: "Superseded 2026-12-13 (Gate
-    3): a link without a type fails the run."
+    3): a link without a type fails the run." Drop "a review list of `unknown`
+    links" from the new-capability line (F20).
+- [ ] **Step 4a: Fold the pre-flight rulings** F1, F2 and F4–F23 into the tasks
+      they affect, in this file and `tasks.md`. Reorder per F1 (old Tasks 4 and
+      5 become 2 and 3; old 2 and 3 become 4 and 5), keeping the `### Task N:`
+      headings. Update Review Focus 4 and `test_anthology_with_only_volume_zero`
+      to expect UNRESOLVED (F3).
 - [ ] **Step 5: Verify.** Run `mise run format`,
       `mise run check:md-lint -- <changed files>` and
       `mise exec -- openspec validate related-works --strict`. Expected: all
       pass.
 - [ ] **Step 6: Commit.**
-      `jj commit -m "docs(openspec): related-works: a link needs a type (#200)"`
+      `jj commit -m "docs(openspec): related-works: a link needs a type (#200)"`,
+      with a body naming the folded rulings.
 
-### Task 2: Ledger: clearable columns (D9.1)
+### Task 2: Migration `work_relations` (D1–D3)
+
+**Files:**
+
+- Create: `supabase/migrations/20261213000500_work_relations.sql`
+- Create: `supabase/tests/220_work_relations.test.sql` (doujinshi holds
+  `210_doujinshi` and `211_doujinshi_circles`, F16)
+- Modify: `manga.sql` (via `mise run db:dump`)
+
+**Interfaces:**
+
+- Produces: table `著作間の関連_関連指示子` (`name` text PK, `inverse`,
+  `english_label`, `english_inverse_label`, `source`, all NOT NULL with
+  `btrim <> ''`; audit columns and trigger), seeded with the 11 rows in Global
+  Constraints. Table `著作間の関連` exactly as design D1: `id serial`,
+  `記述対象_著作_id`, `関連先_著作_id`, `関連指示子` FK to the vocabulary's
+  `name`, `notes`, audit; `UNIQUE (記述対象_著作_id, 関連先_著作_id)`,
+  `著作間の関連_distinct_check`, unique index `著作間の関連_pair_key` on
+  `(least(…), greatest(…))`, indexes on `関連先_著作_id` and `関連指示子`. View
+  `著作_関連先` (security_invoker) with columns `著作_id`, `関連先_著作_id`,
+  `著作間の関連_id`, `関連指示子`, `english_label`, `title`,
+  `典拠形アクセス・ポイント` (of the 関連先).
+
+- [ ] **Step 1: Write `220_work_relations.test.sql`** (one transaction,
+      following `170_creator_authority.test.sql`; fixtures: three 著作 by SQL):
+  - `has_table`/`has_view`; `col_is_pk`; `fk_ok` ×3; `col_type_is` for every
+    column;
+  - "A novelization relates to its manga": `lives_ok` insert (manga, novel,
+    小説化);
+  - "The reversed pair is rejected": `throws_ok` 23505;
+  - "A work cannot relate to itself": `throws_ok` 23514;
+  - "A designator outside the vocabulary is rejected": 映画化 → `throws_ok`
+    23503;
+  - "A related work cannot be deleted": `DELETE` of the 関連先 → `throws_ok`
+    23503;
+  - "Every seeded designator…": `results_eq` of the vocabulary's names (11, in
+    name order); `is(count(*) … WHERE btrim(inverse) = '' OR …, 0)`; 外伝's
+    inverse is 本編;
+  - "A local designator names its broader term": the 3 rows' `source` each match
+    `%#C.1.0%` and `%派生%`;
+  - "A series lists its anthology…": series → anthology under アンソロジー;
+    `results_eq` from the series gives (アンソロジー, anthology), and from the
+    anthology (原作, anthology of);
+  - `modified_at` changes on update, for both tables.
+- [ ] **Step 2: Run** `mise run db:test`. Expected: 220 fails (no table).
+- [ ] **Step 3: Write the migration.** COMMENTs:
+  - on the table: direction (付録C.1: the designator names what the 関連先 is to
+    the 記述対象), one row per pair, and
+    `FD: 記述対象_著作_id, 関連先_著作_id -> 関連指示子, notes`, citing ADR-011
+    §1;
+  - on the vocabulary: the 外伝/スピンオフ line (the original writer is involved
+    / neither the original writer nor artist);
+  - on the view: "read from either side".
+- [ ] **Step 4: Run** `mise run db:dump`, then `mise run db:test` and
+      `mise run check:sql`. Expected: pass, including the harness (natural key,
+      FD line, anon, security_invoker).
+- [ ] **Step 5: Commit.**
+      `jj commit -m "feat(schema): relations between 著作 (#200, #56)"`
+
+### Task 3: Migrations `anthology_flag` and `manifestation_credits` (D4, D5)
+
+**Files:**
+
+- Create: `supabase/migrations/20261213000600_anthology_flag.sql`
+- Create: `supabase/migrations/20261213000700_manifestation_credits.sql`
+- Create: `supabase/tests/230_manifestation_credits.test.sql`
+- Modify: `supabase/tests/220_work_relations.test.sql` (the anthology flag
+  scenarios), `manga.sql`
+
+**Interfaces:**
+
+- Produces:
+  - `著作.アンソロジー boolean NOT NULL DEFAULT false`, with a COMMENT citing
+    ADR-011 §2;
+  - a new `COMMENT ON TYPE edition_type` saying アンソロジー is unused;
+  - the `関連指示子` row
+    `('挿絵者', '体現形', 'owner (ADR-011 §3); NCR2018 places 挿絵者 at 表現形 (#C.2.2A)', <jpo_onix_code of the 表現形 row>)`;
+  - `関連_不明` replaced (`CREATE OR REPLACE VIEW`): same columns, plus `巻次`
+    appended last. `著作_id` and `title` come from the credit's 著作, else
+    through its 表現形, else through 体現形 → 巻 → 表現形. The COMMENT drops
+    "load on the 著作".
+  - the `関連指示子` table COMMENT and its `source` column COMMENT updated to
+    say 挿絵者 also has an owner-sourced 体現形 row (ADR-011 §3), as design's
+    Migrations §3 lists (F18).
+
+- [ ] **Step 1: Write the tests.**
+  - In 220: "A new work is not an anthology" (insert without the column →
+    `is (アンソロジー, false)`); "An anthology is marked" (`true` reads back).
+  - In 230:
+    - "An illustrator credited on one volume": 挿絵者 on 巻 9's 体現形 is
+      accepted, and `体現形_関連` lists it for 巻 9's 体現形 and not for 巻
+      10's;
+    - "An illustrator on a work rejected": 挿絵者 on a 著作 → `throws_ok` 23503;
+    - "An anthology contributor in the review queue": `unknown` on the 体現形
+      of 巻 2 → `results_eq` from `関連_不明` gives (anthology 著作 id, title,
+      `2`);
+    - a 著作-level `unknown` credit still lists with a null `巻次`;
+    - `has_column('関連_不明', '巻次')`;
+    - the two COMMENTs (F18): `obj_description`/`col_description` mention the
+      体現形 挿絵者.
+- [ ] **Step 2: Run** `mise run db:test`. Expected: the new assertions fail.
+- [ ] **Step 3: Write both migrations.**
+- [ ] **Step 4: Run** `mise run db:dump`, `mise run db:test`,
+      `mise run check:sql`. Expected: pass. `040_credits`' "Review queue"
+      assertions still pass unchanged.
+- [ ] **Step 5: Commit.**
+      `jj commit -m "feat(schema): anthology flag and per-volume illustrators (#200)"`
+
+### Task 4: Ledger: clearable columns (D9.1)
 
 **Files:**
 
@@ -194,17 +329,18 @@ comment of 2026-12-13.
 
 - [ ] **Step 1: Write the failing tests** in `test_ledger.py`, on `関連`. Add a
       helper `_credit_targets(dsn) -> dict` that inserts by SQL one 出版社,
-      著作, 表現形 (ja), `edition_run`, two 巻, a 体現形 for each, and one 個人,
-      and returns their ids.
+      著作, 表現形 (ja), `edition_run`, **three** 巻, a 体現形 for each, and one
+      個人, and returns their ids (`M1`, `M2`, `M3` for the 体現形). Task 5's
+      split test needs all three (F2).
   - `test_clearable_column_moves_credit_in_place`: a `Desired` on `関連`, part
     `"<p>:unknown"`, natural
     `{個人_id, 関連指示子: "unknown", 著作_id: W, 表現形_id: None, 体現形_id: None}`,
     values = natural, `clearable={"著作_id","表現形_id","体現形_id"}`. Apply it,
     then re-apply with `著作_id: None, 体現形_id: M1`. Assert the same `id`,
     `level = '体現形'`, `体現形_id = M1`, no report items.
-  - `test_clearable_is_opt_in`: the same move without `clearable` leaves
-    `著作_id = W` (and `関連_target_check` then rejects the UPDATE: assert
-    `psycopg.errors.CheckViolation`). This pins why the flag exists.
+  - `test_clearable_is_opt_in`: the same move without `clearable` keeps
+    `著作_id = W` in the UPDATE, so `関連_target_check` rejects it: assert
+    `psycopg.errors.CheckViolation`. This pins why the flag exists.
   - The existing `test_empty_airtable_value_never_blanks_written` must still
     pass.
 - [ ] **Step 2: Run**
@@ -219,7 +355,7 @@ comment of 2026-12-13.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(load): ledger columns a plan may clear (#200)"`
 
-### Task 3: Ledger: a row whose sources want different keys splits (D9.2)
+### Task 5: Ledger: a row whose sources want different keys splits (D9.2)
 
 **Files:**
 
@@ -228,14 +364,17 @@ comment of 2026-12-13.
 
 **Interfaces:**
 
-- Consumes: `Desired.clearable` (Task 2).
+- Consumes: `Desired.clearable` and `_credit_targets` (Task 4); the
+  `('挿絵者', '体現形')` row of `関連指示子` (Task 3). Without that seed,
+  `関連`'s composite FK rejects a 挿絵者 credit on a 体現形 (23503), which is
+  why the migrations come first (F1).
 - Produces: no new names. `apply` now splits a row: the first in-run source (in
   record order) that wants a new natural key moves the row in place. Each later
   source wanting another key is relinked by the existing `_leaves_shared_row`
   rule (another source now wants the row's key), and adopts or inserts its own
   row. TWIN_DISAGREES keeps its meaning: same natural key, different values.
 
-- [ ] **Step 1: Write the failing tests** (helper from Task 2):
+- [ ] **Step 1: Write the failing tests** (helper from Task 4):
   - `test_row_splits_when_sources_want_different_keys`: one 表現形 挿絵者 row
     with three sources r1, r2, r3 (applied together). Re-apply with r1 → M1, r2
     → M2, r3 → M3. Assert: three rows, one per 体現形, none on the 表現形; r1's
@@ -261,127 +400,36 @@ comment of 2026-12-13.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(load): split a ledger row whose sources want different keys (#200)"`
 
-### Task 4: Migration `work_relations` (D1–D3)
-
-**Files:**
-
-- Create: `supabase/migrations/20261213000500_work_relations.sql`
-- Create: `supabase/tests/210_work_relations.test.sql`
-- Modify: `manga.sql` (via `mise run db:dump`)
-
-**Interfaces:**
-
-- Produces: table `著作間の関連_関連指示子` (`name` text PK, `inverse`,
-  `english_label`, `english_inverse_label`, `source`, all NOT NULL with
-  `btrim <> ''`; audit columns and trigger), seeded with the 11 rows in Global
-  Constraints. Table `著作間の関連` exactly as design D1: `id serial`,
-  `記述対象_著作_id`, `関連先_著作_id`, `関連指示子` FK to the vocabulary's
-  `name`, `notes`, audit; `UNIQUE (記述対象_著作_id, 関連先_著作_id)`,
-  `著作間の関連_distinct_check`, unique index `著作間の関連_pair_key` on
-  `(least(…), greatest(…))`, indexes on `関連先_著作_id` and `関連指示子`. View
-  `著作_関連先` (security_invoker) with columns `著作_id`, `関連先_著作_id`,
-  `著作間の関連_id`, `関連指示子`, `english_label`, `title`,
-  `典拠形アクセス・ポイント` (of the 関連先).
-
-- [ ] **Step 1: Write `210_work_relations.test.sql`** (one transaction,
-      following `170_creator_authority.test.sql`; fixtures: three 著作 by SQL):
-  - `has_table`/`has_view`; `col_is_pk`; `fk_ok` ×3; `col_type_is` for every
-    column;
-  - "A novelization relates to its manga": `lives_ok` insert (manga, novel,
-    小説化);
-  - "The reversed pair is rejected": `throws_ok` 23505;
-  - "A work cannot relate to itself": `throws_ok` 23514;
-  - "A designator outside the vocabulary is rejected": 映画化 → `throws_ok`
-    23503;
-  - "A related work cannot be deleted": `DELETE` of the 関連先 → `throws_ok`
-    23503;
-  - "Every seeded designator…": `results_eq` of the vocabulary's names (11, in
-    name order); `is(count(*) … WHERE btrim(inverse) = '' OR …, 0)`; 外伝's
-    inverse is 本編;
-  - "A local designator names its broader term": the 3 rows' `source` each match
-    `%#C.1.0%` and `%派生%`;
-  - "A series lists its anthology…": series → anthology under アンソロジー;
-    `results_eq` from the series gives (アンソロジー, anthology), and from the
-    anthology (原作, anthology of);
-  - `modified_at` changes on update, for both tables.
-- [ ] **Step 2: Run** `mise run db:test`. Expected: 210 fails (no table).
-- [ ] **Step 3: Write the migration.** COMMENTs:
-  - on the table: direction (付録C.1: the designator names what the 関連先 is to
-    the 記述対象), one row per pair, and
-    `FD: 記述対象_著作_id, 関連先_著作_id -> 関連指示子, notes`, citing ADR-011
-    §1;
-  - on the vocabulary: the 外伝/スピンオフ line (the original writer is involved
-    / neither the original writer nor artist);
-  - on the view: "read from either side".
-- [ ] **Step 4: Run** `mise run db:dump`, then `mise run db:test` and
-      `mise run check:sql`. Expected: pass, including the harness (natural key,
-      FD line, anon, security_invoker).
-- [ ] **Step 5: Commit.**
-      `jj commit -m "feat(schema): relations between 著作 (#200, #56)"`
-
-### Task 5: Migrations `anthology_flag` and `manifestation_credits` (D4, D5)
-
-**Files:**
-
-- Create: `supabase/migrations/20261213000600_anthology_flag.sql`
-- Create: `supabase/migrations/20261213000700_manifestation_credits.sql`
-- Create: `supabase/tests/220_manifestation_credits.test.sql`
-- Modify: `supabase/tests/210_work_relations.test.sql` (the anthology flag
-  scenarios), `manga.sql`
-
-**Interfaces:**
-
-- Produces:
-  - `著作.アンソロジー boolean NOT NULL DEFAULT false`, with a COMMENT citing
-    ADR-011 §2;
-  - a new `COMMENT ON TYPE edition_type` saying アンソロジー is unused;
-  - the `関連指示子` row
-    `('挿絵者', '体現形', 'owner (ADR-011 §3); NCR2018 places 挿絵者 at 表現形 (#C.2.2A)', <jpo_onix_code of the 表現形 row>)`;
-  - `関連_不明` replaced (`CREATE OR REPLACE VIEW`): same columns, plus `巻次`
-    appended last. `著作_id` and `title` come from the credit's 著作, else
-    through its 表現形, else through 体現形 → 巻 → 表現形. The COMMENT drops
-    "load on the 著作".
-
-- [ ] **Step 1: Write the tests.**
-  - In 210: "A new work is not an anthology" (insert without the column →
-    `is (アンソロジー, false)`); "An anthology is marked" (`true` reads back).
-  - In 220:
-    - "An illustrator credited on one volume": 挿絵者 on 巻 9's 体現形 is
-      accepted, and `体現形_関連` lists it for 巻 9's 体現形 and not for 巻
-      10's;
-    - "An illustrator on a work rejected": 挿絵者 on a 著作 → `throws_ok` 23503;
-    - "An anthology contributor in the review queue": `unknown` on the 体現形
-      of 巻 2 → `results_eq` from `関連_不明` gives (anthology 著作 id, title,
-      `2`);
-    - a 著作-level `unknown` credit still lists with a null `巻次`;
-    - `has_column('関連_不明', '巻次')`.
-- [ ] **Step 2: Run** `mise run db:test`. Expected: the new assertions fail.
-- [ ] **Step 3: Write both migrations.**
-- [ ] **Step 4: Run** `mise run db:dump`, `mise run db:test`,
-      `mise run check:sql`. Expected: pass. `040_credits`' "Review queue"
-      assertions still pass unchanged.
-- [ ] **Step 5: Commit.**
-      `jj commit -m "feat(schema): anthology flag and per-volume illustrators (#200)"`
-
 ### Task 6: 巻次 0 is skipped (D6)
 
 **Files:**
 
-- Modify: `scripts/load/volumes.py` (`resolve`)
+- Modify: `scripts/load/volumes.py` (`resolve`), `scripts/load/works.py` (the
+  shared predicate)
 - Test: `tests/load/test_volume_plan.py`, `tests/load/test_load_end_to_end.py`
+
+**Interfaces:**
+
+- Produces: `works.is_volume_zero(n: float | int | None) -> bool`, true when `n`
+  is not None and rounds to 0 at `format_巻次`'s 4 places. Task 6 uses it in
+  `volumes.resolve` and Task 7 in `works._first`: one predicate, not two (F14;
+  `volumes` already imports `works`).
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_volume_zero_is_skipped` (plan): a 紙単行本 with 巻次 `0`, and a 書籍
     with 巻数 `0.0` → `resolve` returns None, one SKIPPED each, with the detail
-    `巻次 0: give the book its own 作品, or a printed number (#200)`.
+    `巻次 0: give the book its own 作品, or a printed number (#200)`. Also a
+    巻次-0 volume whose 作品 is not planned → SKIPPED, not UNRESOLVED (F8).
   - `test_printed_decimal_loads` (plan): 巻次 `7.8` resolves to `巻次 == "7.8"`
     with no report item.
   - `test_volume_zero_fails_the_run` (end-to-end): `sample()` plus one 巻次 0
     record → exit status 1; no 巻 or 個別資料 for it; with `--allow-skips`, 0.
 - [ ] **Step 2: Run** them. Expected: the zero tests fail.
-- [ ] **Step 3: Implement** in `resolve`: after `number = format_巻次(…)`, if
-      `number == "0"`, return `skip(<detail above>)`. Document the rule in the
-      module docstring.
+- [ ] **Step 3: Implement** `works.is_volume_zero`, and in `resolve` check it on
+      the record's 巻次/巻数 **before** the 作品 and work-key resolution, so the
+      spec's "the report lists it as skipped" holds for a volume of an
+      unplanned 作品 too (F8): return `skip(<detail above>)`. Document the rule
+      in the module docstring.
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load`. Expected: pass.
 - [ ] **Step 5: Commit.** `jj commit -m "feat(load): reject 巻次 0 (#200)"`
 
@@ -401,9 +449,10 @@ comment of 2026-12-13.
   - `WorkPlan.novels: list[tuple[str, str]]`, (作品 id, novel part
     `"novel:<title>"`) for each novel 著作 planned;
   - the 著作 values gain `"アンソロジー": bool`, managed (not sticky).
-- `_first(records, number)` now drops records whose number is exactly 0. It
-  ranks the rest by (number is not whole, number with None as 1, record id) and
-  serves both the first creator and the imprint edition's first 書籍.
+- `_first(records, number)` now drops records for which `works.is_volume_zero`
+  (Task 6) holds (F14). It ranks the rest by (number is not whole, number with
+  None as 1, record id) and serves both the first creator and the imprint
+  edition's first 書籍.
 
 - [ ] **Step 1: Write the failing tests** (pure `works.plan` unless noted):
   - `test_anthology_access_point_is_title`: やがて君になる
@@ -422,18 +471,27 @@ comment of 2026-12-13.
     `only 巻次 0 volumes credit a creator`. With `existing` holding it, the AP
     is kept.
   - `test_anthology_with_only_volume_zero` (Review Focus 4): ticked, one 巻次 0
-    volume → planned under its title, no UNRESOLVED.
+    volume linking a creator → not planned, UNRESOLVED with the detail
+    `only 巻次 0 volumes credit a creator` (F3: the spec has no anthology
+    exemption).
+  - `test_novel_with_only_volume_zero_is_unresolved`: a とんがり-style split
+    whose 書籍 all have 巻数 0 → the novel 著作 is not planned, UNRESOLVED
+    (F11).
   - `test_plan_records_anthologies_and_novels`: `anthologies` holds the ticked
     work key; `novels` holds `(id, "novel:小説 X")` for the とんがり-style
     split.
-  - `test_anthology_flag_follows_airtable` (db, `migrated_db`): tick → `true`;
-    untick → `false` on an unedited row.
+  - `test_anthology_flag_follows_airtable` (db, `migrated_db`,
+    `@pytest.mark.docker` per test, F19): tick → `true`; untick → `false` on an
+    unedited row.
+  - Updated: `test_work_row_maps_fields` asserts the exact 著作 `values`, so it
+    gains `"アンソロジー": False` (F4).
 - [ ] **Step 2: Run** `uv run --locked pytest tests/load/test_works.py`.
       Expected: the new tests fail; the old ones pass.
 - [ ] **Step 3: Implement.** An anthology `_Work` gets `creator=None`. The
-      巻次-0 check is in `plan` before `resolvable`: creator-linking volumes
-      exist but all are 0, and `(id, "")` is not in `existing`. Update the
-      docstring's access-point rule.
+      巻次-0 check is in `plan` before `resolvable`, per `(id, part)` so that
+      novel parts are covered too (F11): creator-linking volumes exist but all
+      are 0, and `(id, part)` is not in `existing`. It applies to anthologies
+      too (F3). Update the docstring's access-point rule.
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load`. Expected: pass
       (`test_first_creator_is_lowest_volume_then_record_id` still holds).
 - [ ] **Step 5: Commit.**
@@ -444,16 +502,18 @@ comment of 2026-12-13.
 **Files:**
 
 - Modify: `scripts/load/volumes.py` (`Credit`, `Lookups`, `plan_credits`,
-  `_credit_rows`, `load`, `step`, `_BELOW_PLACE`, the module docstring)
+  `_credit_rows`, `plan`, `load`, `step`, `_BELOW_PLACE`, the module docstring).
+  `plan` must pass `ctx.anthologies` to `plan_credits` (F17).
 - Test: `tests/load/test_volume_plan.py`, `tests/load/test_load_volumes.py`
 
 **Interfaces:**
 
 - Consumes: `WorkPlan.anthologies` (Task 7); `Desired.clearable` and the split
-  (Tasks 2–3).
+  (Tasks 4–5); the 体現形 挿絵者 seed (Task 3).
 - Produces:
   - `Credit.edition: tuple[str, str] | None = None`: (source table, record id)
-    of the edition's primary volume, for a 体現形 credit;
+    of the edition's primary volume, for a 体現形 credit. It replaces
+    `Credit.language`, which is dead once `EXPRESSION_ROLES` goes (F17);
   - `Lookups.anthologies: frozenset[str]`, passed to
     `Lookups.build(all_records, work_key, anthologies=frozenset())`;
   - `plan_credits(editions, work_key, anthologies, report)`;
@@ -468,7 +528,7 @@ comment of 2026-12-13.
     edition's records as sources;
   - every 書籍 挿絵画家 becomes 挿絵者 on its 体現形;
   - everything else stays as today;
-  - `EXPRESSION_ROLES` goes;
+  - `EXPRESSION_ROLES` goes, and with it `_credit_rows`' 表現形 branch (F17);
   - UNKNOWN_CREDIT for a 体現形 credit has the detail
     `著者 <id> on 体現形 of <record> (巻次 <n>) of anthology 著作 <work>`;
   - `CREDIT` joins the end of `_BELOW_PLACE`, and a credit whose 体現形 wasn't
@@ -478,9 +538,14 @@ comment of 2026-12-13.
   - Plan: `test_anthology_credits_are_per_edition`;
     `test_illustrator_credit_is_per_edition`; `test_series_credit_stays_on_work`
     (no `edition`).
+  - Plan, updated (F4): `test_ln_creators_have_roles` asserts the 挿絵者's
+    `edition` instead of `c.language == "ja"`.
   - Database (`test_load_volumes.py`), the spec scenarios:
     - `test_light_novel_credits_have_roles`, updated: 挿絵者 on the record's
       体現形;
+    - `test_author_illustrator_gets_both_credits`, updated (F4): the 挿絵者
+      credit is on the 体現形, the 著者 credit on the 著作 (spec "A light
+      novel's creators load with their roles");
     - `test_illustrators_stay_on_their_volumes`;
     - `test_anthology_credits_on_each_manifestation` (A and B on 巻 1, B and C
       on 巻 2, the 著作 has none, A not in 巻 2's `体現形_関連`);
@@ -498,12 +563,14 @@ comment of 2026-12-13.
     - `test_shared_credit_stays_with_the_series`: the series credit's id is
       unchanged, and the moved record's credit is a new row;
     - `test_unwritten_manifestation_gets_no_credit` (label deleted in Postgres):
-      no GONE for its credit.
+      no GONE for its credit, the edition's UNRESOLVED line is reported, and no
+      `関連` row targets any 体現形 for that record (F22).
 - [ ] **Step 2: Run**
       `uv run --locked pytest tests/load/test_volume_plan.py     tests/load/test_load_volumes.py`.
       Expected: the new tests fail.
 - [ ] **Step 3: Implement.** In `load`, build `manifestations` from
-      `with_manifestation`. `step` passes `wp.anthologies`.
+      `with_manifestation`. `step` passes `wp.anthologies`, and `plan` passes
+      `ctx.anthologies` to `plan_credits`.
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load`. Expected: pass.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(load): anthology and illustrator credits on the 体現形 (#200)"`
@@ -540,15 +607,24 @@ comment of 2026-12-13.
 
 - Rules:
   - An owner link is (`work_key[linked]`, `work_key[this]`, `関連の種類`).
-  - An automatic link is (`id`, `work_key(id, part)`, 小説化) for each
-    `p.novels`.
+  - An automatic link is (`p.work_key[id]`, `works.work_key(id, part)`,
+    小説化) for each `p.novels`: the subject is the resolved work key, as for an
+    owner link, not the raw 作品 id (F12).
   - SKIPPED: a 関連の種類 not in the vocabulary; more than one 関連作品; a
     関連の種類 with no 関連作品; both ends on one 著作.
   - UNRESOLVED: the linked 作品 or this 作品 not in `p.work_key`.
   - Within the plan, for one unordered pair, an owner link beats the automatic
     one, and the lower record id beats a later owner link. Each loser is
     RELATION_KEPT.
-  - **An empty 関連の種類 with a link is not handled here** (Task 11).
+  - **An empty 関連の種類 with a link is not handled here** (Task 11). For now
+    it falls to the vocabulary check and is SKIPPED as a 関連の種類 not in the
+    vocabulary (F10).
+  - Imports: plain `import works` here and `import relations` in `works`, never
+    `from works import …` at top level: `works.load` calls `relations`, which
+    uses `works.WorkPlan` and `works.work_key` (F13; Python 3.14 defers
+    annotations).
+  - `test_relations.py` mixes pure and database tests: mark each database test
+    `@pytest.mark.docker`, no module `pytestmark` (F19).
   - Output sorted by (source_record, part).
 
 - [ ] **Step 1: Write the failing tests** (pure, `rec` records):
@@ -586,16 +662,19 @@ comment of 2026-12-13.
   - `relations.rows(relations, work_ids: Mapping[str, int], report) -> list[Desired]`:
     target `著作間の関連`, natural `{記述対象_著作_id, 関連先_著作_id}`, values
     add `関連指示子`. An end with no 著作 id is UNRESOLVED.
-  - `relations.load(conn, relations, work_ids, report) -> None`. Before
-    `ledger.apply`, each row whose unordered pair already has a row in Postgres
-    that this row's own (作品, record, 著作間の関連, part) source isn't linked
-    to is dropped and reported RELATION_KEPT, naming the existing row's id and
-    designator (Review Focus 2).
+  - `relations.load(conn, relations, work_ids, report) -> set[tuple[str, str, str]]`.
+    Before `ledger.apply`, each row whose unordered pair already has a row in
+    Postgres that this row's own (作品, record, 著作間の関連, part) source isn't
+    linked to is dropped and reported RELATION_KEPT, naming the existing row's
+    id and designator (Review Focus 2, D10). It returns the refs
+    `(著作間の関連, record, part)` it applied, after the guard (F5).
   - `works.load` calls
     `relations.load(conn, relations.plan(all_records[SOURCE], p, relations.vocabulary(conn), report), work_ids, report)`
-    after the 表現形
-    rows. `_wanted` gains `(著作間の関連, record, part)` per planned relation,
-    so a dropped link is GONE and kept.
+    after the 表現形 rows, and passes the returned refs to
+    `report_no_longer_produced(conn, p, present, report, relation_refs)`, which
+    adds them to `_wanted`. `_wanted(p)` alone can't see the relations (F5). A
+    dropped link, or a stale row whose source's new pair was kept, is then GONE
+    and kept.
 
 - [ ] **Step 1: Write the failing tests** (database):
   - `test_relation_loads_and_reruns_unchanged`;
@@ -604,12 +683,16 @@ comment of 2026-12-13.
   - `test_app_entered_relation_is_kept` (the owner's 付属 row novel → manga by
     SQL; the run would load 小説化 manga → novel. The owner's row is unchanged,
     no row is added, and RELATION_KEPT is reported);
-  - `test_pair_loaded_from_another_work_is_kept`;
+  - `test_pair_loaded_from_another_work_is_kept`: Y's link is RELATION_KEPT, X's
+    old row is reported GONE. The docstring says that a pair freed in the same
+    run converges on the second run (F5);
   - `test_edited_relation_is_kept_edited` (the designator changed in SQL →
     KEPT_EDITED);
   - `test_dropped_link_is_gone_and_kept`;
-  - end-to-end: `sample()` gains a spin-off 作品, and the run exits 0 with the
-    row present.
+  - end-to-end: the test adds a spin-off 作品 to `sample()`'s records itself, as
+    `test_merge_fails_run` does, and the run exits 0 with the row present.
+    `sample()` itself is left alone: it asserts 20 records, `COUNTS` pins 12
+    figures, and doujinshi edits it too (F6).
 - [ ] **Step 2: Run** them. Expected: fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load`. Expected: pass.
@@ -631,7 +714,9 @@ Kept apart so that the rule is one task to change.
     `関連作品 without 関連の種類: every link needs a type (#200)`.
   - `test_link_without_category_fails_the_run` (end-to-end): exit 1, no row;
     exit 0 with `--allow-skips`.
-- [ ] **Step 2: Run** them. Expected: fail.
+- [ ] **Step 2: Run** them. Expected: the pure test fails on its detail (Task
+      9's vocabulary check already SKIPs the empty value under another detail).
+      The end-to-end test already passes, and pins the exit status (F10).
 - [ ] **Step 3: Implement** the branch in `plan`, before the vocabulary check.
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load`. Expected: pass.
 - [ ] **Step 5: Commit.**
@@ -647,8 +732,11 @@ Kept apart so that the rule is one task to change.
 
 **Interfaces:**
 
-- Consumes: `works.plan`, `works.work_ids`, `access_points.assign`,
-  `db.retry_serializable`, `relations.TARGET`.
+- Consumes: `works.plan`, `works.work_ids`, `works.LANGUAGE_NAMES`,
+  `access_points.assign`, `db.retry_serializable`, `relations.TARGET`.
+- Produces in `works.py`: a small helper giving a 著作's unqualified access
+  point base (the title for an anthology, else `<creator AP>. <title>`), used by
+  both `works.plan` and `plan_repairs` (F7).
 - Produces:
 
   ```python
@@ -671,12 +759,19 @@ Kept apart so that the rule is one task to change.
   - group B: each 記述対象 of a loader-written owner link (ledger part `""`)
     whose AP differs;
   - group C: every other differing 著作, listed only;
-  - qualifiers from `access_points.assign(new, every AP not being rewritten)`;
-  - 表現形 get `<new>. 日本語` / `. 英語`, qualified the same way;
+  - `works.plan` already returns qualified APs (`T (2)` within the batch), so
+    feeding them to `assign` would give `T (2) (2)`. Instead, derive the
+    unqualified base through the shared helper, and qualify it only through
+    `access_points.assign(base, every AP not being rewritten)` (F7);
+  - 表現形 APs are built from `works.LANGUAGE_NAMES` (`<new>. 日本語` /
+    `. 英語`), qualified the same way, not by hand (F7);
   - `--apply` runs one SERIALIZABLE transaction through `db.retry_serializable`,
     and exits 1 with no write on a unique violation;
-  - the printed table shows id, group, old and new; the CSV goes to
-    `data/review/access-points-<UTC>.csv` (`Report.write_csv` prefix).
+  - the printed table shows id, group, old and new. The module writes its own
+    CSV (id, group, old, new, plus a row per 表現形) to
+    `data/review/access-points-<UTC>.csv`, reusing only `Report.write_csv`'s
+    timestamp format. Repairs aren't report `Item`s, and a new Kind would break
+    "one new report kind" (F15).
 
 - [ ] **Step 1: Write the failing tests** (database, records loaded through
       `works.load` and `volumes.step`, then APs forced to the old guest form by
@@ -684,7 +779,8 @@ Kept apart so that the rule is one task to change.
   - `test_dry_run_lists_groups_and_writes_nothing`;
   - `test_apply_rewrites_anthology_and_parent` (著作 and both 表現形);
   - `test_group_c_is_never_written`;
-  - `test_rewrite_gets_qualifier_on_collision`;
+  - `test_rewrite_gets_qualifier_on_collision`: two anthologies with one title
+    get `T` and `T (2)`, never `T (2) (2)` (F7);
   - `test_apply_twice_writes_nothing` (Review Focus 5);
   - `test_cli_requires_load_dsn` (exit 2, as `run_load`).
 - [ ] **Step 2: Run** them. Expected: ImportError.
@@ -740,20 +836,26 @@ The dump holds password hashes and the TOTP secret. It lives only in `data/`
       `data/rehearsal/before.txt`.
 - [ ] **Step 5: Step 0 under main's code.** From
       `/Users/ogd/projects/manga-db-migration` (at main), apply main's pending
-      migrations (`migrate.py --dsn …`, DSN from the environment) and run
+      migrations
+      (`MIGRATE_DSN=$REHEARSAL_DSN uv run --locked python scripts/deploy/migrate.py`;
+      no DSN on the command line, F23) and run
       `uv run --locked python scripts/load load --no-images` with
       `LOAD_DSN=$REHEARSAL_DSN`. Expected: the moved records move; no
       MOVED/TWIN_DISAGREES on `関連`.
-- [ ] **Step 6: This change.** From the workspace: `migrate.py` (applies
-      000500–000700), then the loader with `--no-images`. Expected:
-      UNKNOWN_CREDIT per 体現形 guest; SKIPPED only for remaining 巻次 0 records
-      or untyped links (list them for the owner); no MOVED, no TWIN_DISAGREES.
+- [ ] **Step 6: This change.** From the workspace:
+      `MIGRATE_DSN=$REHEARSAL_DSN uv run --locked python scripts/deploy/migrate.py`
+      (applies 000500–000700, F23), then the loader with `--no-images`.
+      Expected: UNKNOWN_CREDIT per 体現形 guest; SKIPPED only for
+      remaining 巻次 0 records or untyped links (list them for the owner); no
+      MOVED, no TWIN_DISAGREES.
 - [ ] **Step 7:** `access-points` dry run, show the owner groups A–C, then
       `--apply`.
 - [ ] **Step 8:** Run the Task 18 queries. Expected: as in Task 18.
 - [ ] **Step 9: Idempotence.** Record `count(*)` and `max(modified_at)` of
       `関連`, `著作間の関連`, `著作`, `体現形` and `巻`. Run the loader again
-      and compare: identical, and the report has no failing kind.
+      and compare: identical, and the report has no failing kind. A pair freed
+      in the same run (Review Focus 2) may still show as RELATION_KEPT until the
+      owner deletes the GONE row; that is expected (F5).
 - [ ] **Step 10: Clean up.** `docker rm -f -v manga-rehearsal`, then
       `rm -rf data/rehearsal`. Confirm both are gone (`docker ps -a`,
       `ls data`).
@@ -806,7 +908,8 @@ or a short `uv run python -c` that reads it.
     Expected: 16 (41 before).
   - relations: `SELECT 関連指示子, count(*) FROM 著作間の関連 GROUP BY 1`.
     Expected: the total equals the 作品 with 関連作品 in Airtable (from the
-    run's fetch), plus 1 小説化.
+    run's fetch), less the SKIPPED, UNRESOLVED and RELATION_KEPT relation lines
+    in the run's report, plus 1 小説化 (F21).
   - `SELECT count(*) FROM 体現形_関連`, before and after. The difference should
     be about the 845 wrong rows, less the new per-体現形 rows.
 - [ ] **Step 2:** Comment on #200 with the figures and the date.
@@ -887,29 +990,29 @@ Take only if Gate 4 is passed by about 2026-12-18.
   | `docs/domain/glossary.md`               | design commit re-aligned the whole table (prettier)   | new rows                                      | take main's file, re-add the other branch's rows, `mise run format`; never merge the table by hand |
   | `manga.sql`                             | generated                                             | generated                                     | take main's, then `mise run db:dump`; never hand-merge                                             |
   | `docs/adrs/README.md`                   | ADR-011 row                                           | ADR-010 row                                   | keep both, in number order                                                                         |
-  | pgTAP numbers                           | `210_…`, `220_…`                                      | not yet chosen                                | the second to merge renumbers if they clash                                                        |
+  | pgTAP numbers                           | `220_…`, `230_…` (F16)                                | `210_doujinshi`, `211_doujinshi_circles`      | no clash; a later clash is renumbered by the second to merge                                       |
   | `ingestion/airtable-loaders` spec delta | MODIFIED "Each source record has one defined target"  | may modify the same requirement               | at archive, the second change re-bases its MODIFIED text on the merged spec                        |
 
 ## Scenario → test map
 
 | Delta                      | Scenario                                                      | Test                                                                                                                                |
 | -------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| catalog/collection-model   | A new work is not an anthology                                | pgTAP `210_work_relations` (Task 5)                                                                                                 |
-| catalog/collection-model   | An anthology is marked                                        | pgTAP `210_work_relations` (Task 5)                                                                                                 |
+| catalog/collection-model   | A new work is not an anthology                                | pgTAP `220_work_relations` (Task 3)                                                                                                 |
+| catalog/collection-model   | An anthology is marked                                        | pgTAP `220_work_relations` (Task 3)                                                                                                 |
 | catalog/credits            | Translator on a work rejected                                 | pgTAP `040_credits` (existing)                                                                                                      |
 | catalog/credits            | Solo mangaka                                                  | pgTAP `040_credits` (existing)                                                                                                      |
-| catalog/credits            | An illustrator credited on one volume                         | pgTAP `220_manifestation_credits`                                                                                                   |
-| catalog/credits            | An illustrator on a work rejected                             | pgTAP `220_manifestation_credits`                                                                                                   |
+| catalog/credits            | An illustrator credited on one volume                         | pgTAP `230_manifestation_credits`                                                                                                   |
+| catalog/credits            | An illustrator on a work rejected                             | pgTAP `230_manifestation_credits`                                                                                                   |
 | catalog/credits            | Review queue                                                  | pgTAP `040_credits` (existing)                                                                                                      |
-| catalog/credits            | An anthology contributor in the review queue                  | pgTAP `220_manifestation_credits`                                                                                                   |
-| catalog/work-relations     | A novelization relates to its manga                           | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | The reversed pair is rejected                                 | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | A work cannot relate to itself                                | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | A designator outside the vocabulary is rejected               | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | A related work cannot be deleted                              | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | Every seeded designator has an inverse and English labels     | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | A local designator names its broader term                     | pgTAP `210_work_relations`                                                                                                          |
-| catalog/work-relations     | A series lists its anthology, and the anthology its series    | pgTAP `210_work_relations`                                                                                                          |
+| catalog/credits            | An anthology contributor in the review queue                  | pgTAP `230_manifestation_credits`                                                                                                   |
+| catalog/work-relations     | A novelization relates to its manga                           | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | The reversed pair is rejected                                 | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | A work cannot relate to itself                                | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | A designator outside the vocabulary is rejected               | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | A related work cannot be deleted                              | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | Every seeded designator has an inverse and English labels     | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | A local designator names its broader term                     | pgTAP `220_work_relations`                                                                                                          |
+| catalog/work-relations     | A series lists its anthology, and the anthology its series    | pgTAP `220_work_relations`                                                                                                          |
 | ingestion/airtable-loaders | A Japanese volume loads into all five levels                  | `test_load_volumes::test_japanese_volume_all_five_levels` (existing)                                                                |
 | ingestion/airtable-loaders | An English volume loads under the English 表現形              | `test_load_volumes::test_english_volume_under_english_expression` (existing)                                                        |
 | ingestion/airtable-loaders | A `duplicate` with a twin is a second copy                    | `test_load_volumes::test_twin_copies_numbered` (existing)                                                                           |
@@ -933,7 +1036,7 @@ Take only if Gate 4 is passed by about 2026-12-18.
 | ingestion/airtable-loaders | Two anthologies with the same title get qualifiers            | `test_works::test_anthology_title_collision_gets_qualifier`                                                                         |
 | ingestion/airtable-loaders | The first creator comes from a whole-number volume            | `test_works::test_first_creator_prefers_whole_number_volume`                                                                        |
 | ingestion/airtable-loaders | A decimal volume gives the first creator only as a fallback   | `test_works::test_first_creator_falls_back_to_decimal`                                                                              |
-| ingestion/airtable-loaders | A volume-0 creator never names a new work                     | `test_works::test_volume_zero_creator_is_unresolved`                                                                                |
+| ingestion/airtable-loaders | A volume-0 creator never names a new work                     | `test_works::test_volume_zero_creator_is_unresolved`, `test_works::test_anthology_with_only_volume_zero`                            |
 | ingestion/airtable-loaders | A volume 0 is skipped                                         | `test_volume_plan::test_volume_zero_is_skipped`, `test_load_end_to_end::test_volume_zero_fails_the_run`                             |
 | ingestion/airtable-loaders | A printed decimal volume loads                                | `test_volume_plan::test_printed_decimal_loads`                                                                                      |
 | ingestion/airtable-loaders | A spin-off links to its original                              | `test_relations::test_spin_off_links_to_original`, `test_relations::test_relation_loads_and_reruns_unchanged`                       |
@@ -957,11 +1060,11 @@ its requirement.
 
 | Task                                 | Hours |
 | ------------------------------------ | ----- |
-| 1 Rebase, docs for decision 4        | 0.5   |
-| 2 Ledger: clearable                  | 0.25  |
-| 3 Ledger: split                      | 0.5   |
-| 4 Migration work_relations, pgTAP    | 0.75  |
-| 5 Migrations flag and 体現形 credits | 0.5   |
+| 1 Docs for decision 4, rulings       | 0.5   |
+| 2 Migration work_relations, pgTAP    | 0.75  |
+| 3 Migrations flag and 体現形 credits | 0.5   |
+| 4 Ledger: clearable                  | 0.25  |
+| 5 Ledger: split                      | 0.5   |
 | 6 巻次 0                             | 0.25  |
 | 7 Works: flag, AP, first creator     | 0.75  |
 | 8 Volumes: 体現形 credits            | 1     |

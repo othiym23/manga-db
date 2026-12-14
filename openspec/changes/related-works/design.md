@@ -2,8 +2,10 @@
 
 Change issue #200 (takes in #56). **Gate 1 approved 2026-12-13** (proposal
 commits 0a41fb01, e8d1f699), with the owner's answers in #200 and the last Gate
-1 answer on 外伝 and スピンオフ (#200, 2026-12-13). This is the Gate 2 draft.
-The decisions that outlive the change are in
+1 answer on 外伝 and スピンオフ (#200, 2026-12-13). Gate 2 approved it. Revised
+at Gate 3 (2026-12-13) for owner decision 4, "a link needs a type" (D2, D3, D8,
+D12), and for the plan's pre-flight review (D9.2, D10). The decisions that
+outlive the change are in
 [ADR-011](../../../docs/adrs/adr-011-related-works-anthologies-volume-credits.md)
 (Proposed). It amends ADR-001 §1, §2 and §6.
 
@@ -127,7 +129,6 @@ drafts for the owner, and the inverse labels read from the derived work's page:
 | 付属         | 本体         | companion        | companion to          | NCR2018 付録C.1 #C.1.1.4                      |
 | 続編         | 前編         | sequel           | sequel to             | NCR2018 付録C.1 #C.1.1.5                      |
 | 過去編       | 正編         | prequel          | prequel to            | NCR2018 付録C.1 #C.1.1.5                      |
-| unknown      | unknown      | unknown          | unknown               | owner (#200, decision 11)                     |
 
 - **外伝 vs スピンオフ** (the owner's last Gate 1 answer). 外伝 is used when the
   original writer is involved, even with another artist. スピンオフ is used when
@@ -135,20 +136,22 @@ drafts for the owner, and the inverse labels read from the derived work's page:
   vocabulary table states the line, so the app can show it.
 - **The broader term goes in `source`, not a column.** A nullable `broader`
   column is the kind of null ADR-006 §5 asks new tables to avoid. A side table
-  would have no consumer yet. Only three local terms need it, and `unknown` has
-  no NCR2018 term at all.
+  would have no consumer yet. Only three local terms need it.
   - _Rejected:_ a self-FK `broader`. The NCR2018 parents (派生, 本体/付属's
-    group) would need rows nobody uses, and `unknown` would need a fake parent.
+    group) would need rows nobody uses.
 - **Its own table, not `関連指示子`.** `関連` has a composite FK to
   `関連指示子 (name, level)`. Seeding 小説化 there would let a credit carry it.
   Credits and work relations are different NCR2018 relationships (ch. 44 vs ch.
   43), as `個人と個人との関連` already shows.
-- **`unknown` as a designator,** the credits precedent (decision 11), not a
-  review table. Its review view is D3.
+- _Rejected:_ an `unknown` designator for a link without a type, the credits
+  precedent (proposal decision 11), with a review view. Superseded at Gate 3
+  (owner decision 4, 2026-12-13): every link needs a type, so a link without one
+  fails the run (D8), and nothing else writes a relation without a type. A later
+  migration can add `unknown` if one is ever needed.
 - **Not seeded:** NCR2018's other terms (映画化, パロディ and so on). The app
   adds rows as needed. The owner's Airtable select is the seed list.
 
-### D3. The views `著作_関連先` and `著作間の関連_不明`
+### D3. The view `著作_関連先`
 
 - **`著作_関連先`** (security_invoker). Every 著作 with each related 著作, in
   both directions, as `個人_別名` does (ADR-009 §4). Its columns:
@@ -160,9 +163,8 @@ drafts for the owner, and the inverse labels read from the derived work's page:
   A series page asks `WHERE 著作_id = $1` and gets 「アンソロジー: …」 or, from
   the anthology, 「原作: …」.
 
-- **`著作間の関連_不明`** (security_invoker). Rows with 関連指示子 `unknown`,
-  with both titles and both access points. The owner sets a designator by
-  updating the row, or by setting `関連の種類` in Airtable (D10).
+- _Rejected:_ a review view `著作間の関連_不明` for `unknown` relations. With no
+  `unknown` designator (D2, owner decision 4), it would have nothing to list.
 
 ### D4. The anthology flag `著作.アンソロジー`
 
@@ -238,7 +240,9 @@ number has a creator. The same rule picks the imprint edition's first 書籍.
 
 - **Only 巻次-0 volumes carry a creator:** a new 作品 is UNRESOLVED ("only
   巻次 0 volumes credit a creator"), so a guest never becomes a sticky access
-  point. An existing 作品 keeps its access point, as today.
+  point. An existing 作品 keeps its access point, as today. The rule has no
+  anthology exemption (spec as approved), so an anthology whose only volume is
+  巻次 0 is UNRESOLVED too, until the record is fixed.
 - **巻次 0 is rejected.** `volumes.resolve` SKIPs a 紙単行本 or 書籍 whose
   巻次/巻数 formats to `0`, with the detail "巻次 0: give the book its own 作品,
   or a printed number (#200)". SKIPPED fails the run unless `--allow-skips` is
@@ -267,10 +271,10 @@ The step runs inside `works.load`, after the 著作 and 表現形 are written, s
 it needs 著作 ids for both ends, including novel 著作. It runs before the volume
 step. Rows go through `ledger.apply` with source table 作品.
 
-| Row                    | Ledger source record       | part            | 記述対象 → 関連先                     | 関連指示子                 |
-| ---------------------- | -------------------------- | --------------- | ------------------------------------- | -------------------------- |
-| owner link             | the derived 作品           | `""`            | linked 作品's 著作 → this 作品's 著作 | `関連の種類`, or `unknown` |
-| automatic novelization | the manga 作品 that splits | `novel:<title>` | manga 著作 → novel 著作               | 小説化                     |
+| Row                    | Ledger source record       | part            | 記述対象 → 関連先                     | 関連指示子   |
+| ---------------------- | -------------------------- | --------------- | ------------------------------------- | ------------ |
+| owner link             | the derived 作品           | `""`            | linked 作品's 著作 → this 作品's 著作 | `関連の種類` |
+| automatic novelization | the manga 作品 that splits | `novel:<title>` | manga 著作 → novel 著作               | 小説化       |
 
 The natural key is `(記述対象_著作_id, 関連先_著作_id)`. The values add
 `関連指示子`, which is managed, so a changed category is refreshed in place.
@@ -278,14 +282,14 @@ The natural key is `(記述対象_著作_id, 関連先_著作_id)`. The values a
 **Resolving a link.** The linked 作品 resolves through `WorkPlan.work_key`. A
 link to an edition-in-name 作品 therefore lands on its original.
 
-| Case                                              | Result                 | Report kind            |
-| ------------------------------------------------- | ---------------------- | ---------------------- |
-| `関連の種類` empty                                | row loads as `unknown` | UNKNOWN_RELATION (new) |
-| `関連の種類` not in the vocabulary                | no row                 | SKIPPED                |
-| more than one `関連作品`                          | no row                 | SKIPPED                |
-| `関連の種類` set, no `関連作品`                   | no row                 | SKIPPED                |
-| linked 作品 not planned, or this 作品 not written | no row                 | UNRESOLVED             |
-| both ends resolve to one 著作 (a self-link)       | no row                 | SKIPPED                |
+| Case                                              | Result | Report kind |
+| ------------------------------------------------- | ------ | ----------- |
+| `関連の種類` empty, a `関連作品` linked           | no row | SKIPPED     |
+| `関連の種類` not in the vocabulary                | no row | SKIPPED     |
+| more than one `関連作品`                          | no row | SKIPPED     |
+| `関連の種類` set, no `関連作品`                   | no row | SKIPPED     |
+| linked 作品 not planned, or this 作品 not written | no row | UNRESOLVED  |
+| both ends resolve to one 著作 (a self-link)       | no row | SKIPPED     |
 
 The vocabulary is read from Postgres at plan time, so a designator added in the
 app is accepted without a code change.
@@ -299,20 +303,29 @@ Two changes in `ledger.py`, each with its own test:
    `{著作_id, 表現形_id, 体現形_id}`: moving between targets is a change of
    target, not a blank Airtable field. Every other column keeps the never-blank
    rule, so discovery's ISBN stays.
-2. **A split.** `_leaves_shared_row` also relinks a source whose natural key
-   differs from the row's when another in-run source of the row wants a natural
-   key different from this source's. Before, the other source had to want the
-   row's old key.
-   - The last source left refreshes the row in place.
+2. **A split.** `_disagreeing_twins` counts as disagreeing only the in-run twins
+   that want the **same** new natural key as this source but different values. A
+   twin wanting another key no longer blocks the move.
+   - The **first** in-run source (in record order) that wants a new natural key
+     moves the row in place.
+   - Each later source wanting another key is then relinked by the existing
+     `_leaves_shared_row` rule (another source now wants the row's key), and
+     adopts or inserts its own row. `_leaves_shared_row` is unchanged.
    - Sources that agree with each other are untouched. TWIN_DISAGREES keeps its
      meaning: same natural key, different values.
+   - _Rejected:_ the last source moving the row in place. With copies of one
+     体現形 (r1 and r3 → M1, r2 → M2), r1 and r2 relink first, so r3's in-place
+     move finds r1's new row and reports MOVED.
 
 **Worked cases** (each is a pytest case):
 
 - 挿絵者 145 on 表現形 E, with sources r1…r17, each now wanting its own
-  体現形: r1…r16 relink to new rows, and r17 moves 145 in place.
-- An anthology guest on 著作 W, given by vol 1 and vol 2: one row is inserted,
-  and the other is moved in place.
+  体現形: r1 moves 145 in place; r2…r17 relink to new rows.
+- The same row where r1 and r3 are copies of one 体現形 and r2 is another: r1
+  moves the row in place, r3 relinks to it, and r2 gets a new row. Two rows, no
+  MOVED.
+- An anthology guest on 著作 W, given by vol 1 and vol 2: vol 1's moves the row
+  in place, and vol 2's is inserted.
 - A record changing 作品, which hasn't been tested before (analysis §1.1):
   - its 巻 is the only source, so it refreshes in place onto the new 表現形 and
     keeps its 体現形 and 個別資料;
@@ -330,9 +343,18 @@ rows would only be reported GONE and kept, since the loader never deletes. The
 **Rule.** A pair of 著作 has one relation. When the step plans a row for a pair
 that Postgres already relates, it keeps the existing row, writes nothing for
 that pair, and reports RELATION_KEPT (new, non-failing). The existing row counts
-when no ledger source of this step is linked to it, whichever its direction or
-designator: the owner entered it in the app or in Studio. The check runs before
-`ledger.apply`, because a reversed pair would otherwise hit `_pair_key`.
+when the planned row's own ledger source (作品, record, `著作間の関連`, part) is
+not linked to it, whichever its direction or designator. That covers a row the
+owner entered in the app or in Studio, and also a row another 作品's link loaded
+(作品 X once linked A → B; X now links C, and 作品 Y links B → A). The check
+runs before `ledger.apply`, because a reversed pair would otherwise hit
+`_pair_key`.
+
+The guard is wider than the spec's "a row the loaders did not write", which it
+contains. A pair freed in the same run (X's old row reported GONE while Y's link
+is kept) converges on the next run once the owner deletes the old row. Only the
+rows `relations.load` applies (after the guard) count as wanted, so a source
+whose new pair is kept has its stale old row reported GONE.
 
 Within the plan, an owner link beats the automatic 小説化 for the same pair, and
 the automatic row is reported RELATION_KEPT. This can't arise from today's
@@ -342,8 +364,8 @@ guard, tested on the pure planner. Two owner links naming one pair (A → B and 
 
 When the owner gives a split novel its own 作品 (proposal §4), the split stops.
 The novel's 巻 then move to the new 著作, and the automatic row is reported GONE
-and kept (works' `report_no_longer_produced` gains the relation rows). The owner
-deletes it if the new link replaces it.
+and kept (works' `report_no_longer_produced` gains the relation refs that
+`relations.load` returns). The owner deletes it if the new link replaces it.
 
 ### D11. The one-off access-point rewrite
 
@@ -396,8 +418,8 @@ rebuild.
    migrations.
 2. **`mise run load -- --no-images`.** The report should hold:
    - UNKNOWN_CREDIT for each 体現形 guest;
-   - UNKNOWN_RELATION for links without a category;
-   - SKIPPED only for remaining 巻次 0 records, if any.
+   - SKIPPED only for remaining 巻次 0 records or links without a category, if
+     any.
 
    It should hold no MOVED and no TWIN_DISAGREES on `関連`.
 
@@ -408,7 +430,8 @@ rebuild.
    - 0 wrong `体現形_関連` rows;
    - 未幡 at 16 ISBNs;
    - no 表現形-level 挿絵者 left from the loader;
-   - `著作間の関連` holds one row per Airtable link, plus 1 automatic 小説化.
+   - `著作間の関連` holds one row per Airtable link, less the links reported
+     SKIPPED, UNRESOLVED or RELATION_KEPT, plus 1 automatic 小説化.
 5. **`load:authority` re-check (cut line A).** Plain chunks need nothing:
    recorded attempts hold supersets of the new ISBN lists, so `_skippable`
    counts those people as covered. Re-checking the 20 `review` outcomes needs
@@ -430,7 +453,7 @@ On the local stack, before step 1 on euterpe:
 5. **Run `access-points`,** dry run, then `--apply`.
 6. **Run the D12 step 4 queries.**
 7. **Run the loader again.** It must insert and update nothing, and report only
-   UNKNOWN_* lines.
+   UNKNOWN_CREDIT and other non-failing lines.
 
 The ledger cases in D9 are pytest tests first. The rehearsal is the end-to-end
 check that real data has no case they miss.
@@ -459,8 +482,8 @@ check that real data has no case they miss.
 Three files, timestamps set at implementation after main's latest:
 
 1. **`work_relations`:**
-   - `著作間の関連_関連指示子` and its seed, `著作間の関連`;
-   - the views `著作_関連先` and `著作間の関連_不明`;
+   - `著作間の関連_関連指示子` and its seed (11 rows), `著作間の関連`;
+   - the view `著作_関連先`;
    - COMMENTs citing ADR-011 §1;
    - grants and RLS.
 2. **`anthology_flag`:**
@@ -469,10 +492,10 @@ Three files, timestamps set at implementation after main's latest:
 3. **`manifestation_credits`:**
    - the 体現形 挿絵者 seed;
    - `関連_不明` replaced;
-   - the `関連指示子` table comment.
+   - the `関連指示子` table comment and its `source` column comment.
 
-pgTAP: `210_work_relations.test.sql`, `220_manifestation_credits.test.sql`. Then
-`db:dump`.
+pgTAP: `220_work_relations.test.sql`, `230_manifestation_credits.test.sql`
+(doujinshi holds 210 and 211). Then `db:dump`.
 
 ## Size (Claude work, by task)
 
@@ -496,9 +519,9 @@ reuses the ledger as is. D9 adds an hour the proposal didn't see.
 
 | Delta                      | Scenarios                                             | Test                                               |
 | -------------------------- | ----------------------------------------------------- | -------------------------------------------------- |
-| catalog/work-relations     | all                                                   | pgTAP `210_work_relations.test.sql`                |
-| catalog/credits            | 体現形 挿絵者, unknown on a 体現形, review shows 著作 | pgTAP `220_manifestation_credits.test.sql`         |
-| catalog/collection-model   | anthology flag                                        | pgTAP `210_work_relations.test.sql`                |
+| catalog/work-relations     | all                                                   | pgTAP `220_work_relations.test.sql`                |
+| catalog/credits            | 体現形 挿絵者, unknown on a 体現形, review shows 著作 | pgTAP `230_manifestation_credits.test.sql`         |
+| catalog/collection-model   | anthology flag                                        | pgTAP `220_work_relations.test.sql`                |
 | ingestion/airtable-loaders | credits, first creator, 巻次 0, access points         | pytest `test_volume_plan.py`, `test_works.py`      |
 | ingestion/airtable-loaders | relation load, precedence                             | pytest `test_works.py`, `test_load_end_to_end.py`  |
 | ingestion/airtable-loaders | rows follow a record (move, split)                    | pytest `test_ledger.py`, `test_load_end_to_end.py` |
