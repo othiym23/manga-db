@@ -56,16 +56,14 @@ def row(dsn, native):
         ).fetchone()
 
 
-def counters(conn):
+def counters(conn, tables=LEDGER_TABLES):
     """Rows inserted, updated and deleted in this transaction, per table."""
     rows = conn.execute(
         "SELECT schemaname, relname, n_tup_ins, n_tup_upd, n_tup_del "
-        "FROM pg_stat_xact_user_tables "
-        "WHERE (schemaname, relname) IN (('public', '出版社'), "
-        "('ingest', 'load_target'), ('ingest', 'load_source'))"
+        "FROM pg_stat_xact_user_tables"
     ).fetchall()
     found = {(r[0], r[1]): r[2:] for r in rows}
-    return {t: found.get(t, (0, 0, 0)) for t in LEDGER_TABLES}
+    return {t: found.get(t, (0, 0, 0)) for t in tables}
 
 
 def kinds(report):
@@ -524,3 +522,136 @@ def test_clearable_is_opt_in(migrated_db):
     run(migrated_db, [_credit(ids, frozenset(), 著作_id=ids["work"])])
     with pytest.raises(psycopg.errors.CheckViolation):
         run(migrated_db, [_credit(ids, frozenset(), 体現形_id=ids["M1"])])
+
+
+CREDIT_TABLES = [("public", "関連"), *LEDGER_TABLES[1:]]
+
+
+def _illustrator(ids, record, designator="挿絵者", notes=None, **target):
+    """record's credit of ids["person"] on one target (D9.2's split cases)."""
+    natural = {
+        "個人_id": ids["person"],
+        "関連指示子": designator,
+        "著作_id": None,
+        "表現形_id": None,
+        "体現形_id": None,
+    } | target
+    return Desired(
+        "作品",
+        record,
+        "関連",
+        designator,
+        natural,
+        natural | {"notes": notes},
+        clearable=CREDIT_TARGETS,
+    )
+
+
+def _split_rows(dsn):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            'SELECT id, "表現形_id", "体現形_id" FROM "関連" ORDER BY "体現形_id"'
+        ).fetchall()
+
+
+def _assert_settled(dsn, desired):
+    """A further apply reports nothing and writes nothing."""
+    with psycopg.connect(dsn) as conn:
+        report = Report()
+        apply(conn, desired, report)
+        assert counters(conn, CREDIT_TABLES) == {t: (0, 0, 0) for t in CREDIT_TABLES}
+    assert report.items == []
+
+
+def test_row_splits_when_sources_want_different_keys(migrated_db):
+    ids = _credit_targets(migrated_db)
+    records = (REC_A, REC_B, REC_C)
+    run(migrated_db, [_illustrator(ids, r, 表現形_id=ids["expr"]) for r in records])
+    ((original, _, _),) = _split_rows(migrated_db)
+    split = [
+        _illustrator(ids, r, 体現形_id=ids[m])
+        for r, m in zip(records, ("M1", "M2", "M3"), strict=True)
+    ]
+    keys, report = run(migrated_db, split)
+    assert report.items == []
+    rows = _split_rows(migrated_db)
+    assert [(e, m) for _, e, m in rows] == [
+        (None, ids["M1"]),
+        (None, ids["M2"]),
+        (None, ids["M3"]),
+    ]
+    assert rows[0][0] == original
+    assert keys[("作品", REC_A, "関連", "挿絵者")] == {"id": original}
+    _assert_settled(migrated_db, split)
+
+
+def test_split_with_copies_of_one_manifestation(migrated_db):
+    # Review Focus 1: REC_A and REC_C are two copies of 巻 1, REC_B is 巻 2.
+    ids = _credit_targets(migrated_db)
+    records = (REC_A, REC_B, REC_C)
+    run(migrated_db, [_illustrator(ids, r, 表現形_id=ids["expr"]) for r in records])
+    split = [
+        _illustrator(ids, r, 体現形_id=ids[m])
+        for r, m in zip(records, ("M1", "M2", "M1"), strict=True)
+    ]
+    keys, report = run(migrated_db, split)
+    assert report.items == []
+    assert [(e, m) for _, e, m in _split_rows(migrated_db)] == [
+        (None, ids["M1"]),
+        (None, ids["M2"]),
+    ]
+    assert (
+        keys[("作品", REC_A, "関連", "挿絵者")]
+        == keys[("作品", REC_C, "関連", "挿絵者")]
+        != keys[("作品", REC_B, "関連", "挿絵者")]
+    )
+    _assert_settled(migrated_db, split)
+
+
+def test_twins_differing_only_in_values_still_disagree(migrated_db):
+    ids = _credit_targets(migrated_db)
+    run(
+        migrated_db,
+        [_illustrator(ids, r, 表現形_id=ids["expr"]) for r in (REC_A, REC_B)],
+    )
+    before = _split_rows(migrated_db)
+    _, report = run(
+        migrated_db,
+        [
+            _illustrator(ids, REC_A, notes="a", 体現形_id=ids["M1"]),
+            _illustrator(ids, REC_B, notes="b", 体現形_id=ids["M1"]),
+        ],
+    )
+    assert kinds(report) == [
+        (Kind.TWIN_DISAGREES, REC_A),
+        (Kind.TWIN_DISAGREES, REC_B),
+    ]
+    assert _split_rows(migrated_db) == before
+
+
+def test_anthology_guest_moves_and_splits(migrated_db):
+    # A guest's 著作 credit from 巻 1 (REC_A) and 巻 2 (REC_B) moves to each
+    # volume's 体現形 once アンソロジー is ticked.
+    ids = _credit_targets(migrated_db)
+    run(
+        migrated_db,
+        [
+            _illustrator(ids, r, designator="unknown", 著作_id=ids["work"])
+            for r in (REC_A, REC_B)
+        ],
+    )
+    ((original, _, _),) = _split_rows(migrated_db)
+    guest = [
+        _illustrator(ids, REC_A, designator="unknown", 体現形_id=ids["M1"]),
+        _illustrator(ids, REC_B, designator="unknown", 体現形_id=ids["M2"]),
+    ]
+    keys, report = run(migrated_db, guest)
+    assert report.items == []
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            'SELECT id, level::text, "著作_id", "体現形_id" FROM "関連" ORDER BY id'
+        ).fetchall() == [
+            (original, "体現形", None, ids["M1"]),
+            (keys[("作品", REC_B, "関連", "unknown")]["id"], "体現形", None, ids["M2"]),
+        ]
+    assert keys[("作品", REC_B, "関連", "unknown")]["id"] > original

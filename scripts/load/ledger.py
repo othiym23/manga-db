@@ -217,7 +217,12 @@ def _disagreeing_twins(
     source: dict[str, Any],
     by_ref: dict[SourceRef, dict[str, Any]],
 ) -> list[str]:
-    """Other records of this target, in this run, whose values differ."""
+    """Other records of this target, in this run, that want the same natural
+    key as this source but other values.
+
+    A twin wanting another natural key is not a disagreement: the row splits
+    (D9.2). This source moves the row, and the twin relinks on its own turn
+    (_leaves_shared_row) once the row has this source's key."""
     twins = conn.execute(
         "SELECT source_table, source_record, target_table, part "
         "FROM ingest.load_source WHERE target_table = %s AND target_key = %s "
@@ -225,10 +230,13 @@ def _disagreeing_twins(
         "ORDER BY source_table, source_record, part",
         (d.target_table, Jsonb(key), d.source_table, d.source_record, d.part),
     ).fetchall()
+    wanted = {c: source.get(c) for c in d.natural}
     return [
         f"{t[0]} {t[1]}"
         for t in twins
-        if (ref := (t[0], t[1], t[2], t[3])) in by_ref and by_ref[ref] != source
+        if (ref := (t[0], t[1], t[2], t[3])) in by_ref
+        and by_ref[ref] != source
+        and {c: by_ref[ref].get(c) for c in d.natural} == wanted
     ]
 
 
@@ -419,16 +427,20 @@ def apply(
     primary key, for every row that exists (not for rows deleted in Postgres).
 
     Contract: callers sort desired by Airtable record id, and every source of
-    one target (twin records) passes the same values. Twins that disagree are
-    reported as TWIN_DISAGREES and the row keeps what it has; an Airtable fix
-    reaches the row once every twin in this run agrees on it.
+    one target (twin records) passes the same values. Twins that want the same
+    natural key but other values are reported as TWIN_DISAGREES and the row
+    keeps what it has; an Airtable fix reaches the row once every twin in this
+    run agrees on it.
 
     A source whose natural key leaves a shared row (a copy whose 巻次 was
     fixed) is relinked when another source of the row in this run still
     wants the row's natural key: its link is dropped (with the row's ledger
     entry if no source is left) and it is resolved afresh, adopting the row
-    its new natural key names or inserting one. A sole source, or one whose
-    co-sources all want the new key, refreshes the row in place.
+    its new natural key names or inserting one. Otherwise the source refreshes
+    the row in place. So a row whose sources each want a different key splits
+    (D9.2): the first of them, in record order, moves the row to its key, and
+    each later one, finding the row no longer has the key it wants while that
+    first source does, relinks.
 
     Must run inside a transaction (autocommit off): the SET LOCALs below pin
     jsonb's rendering of timestamptz, interval and float8, so that comparisons
