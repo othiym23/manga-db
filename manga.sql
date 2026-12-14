@@ -759,7 +759,7 @@ CREATE TABLE public."即売会" (
 
 COMMENT ON TABLE public."即売会" IS 'A 同人誌 sale event (即売会), named without its number (NCR2018 §8.1.4.1D), such as
 コミックマーケット. Surrogate key id; the natural key is 優先名称
-(catalog/doujinshi: A 同人誌 links at most one event holding; ADR-010 §1).
+(catalog/doujinshi: A 同人誌 links at most one event iteration; ADR-010 §1).
 FD: id -> 優先名称, 優先名称の読み, notes';
 
 
@@ -782,9 +782,9 @@ CREATE TABLE public."即売会_回次" (
 -- Name: TABLE "即売会_回次"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."即売会_回次" IS 'One numbered holding of a 即売会, such as コミックマーケット 107: the 回次 as the
+COMMENT ON TABLE public."即売会_回次" IS 'One numbered iteration of a 即売会, such as コミックマーケット 107: the 回次 as the
 number alone (NCR2018 records 「第107回」). Surrogate key id
-(catalog/doujinshi: A 同人誌 links at most one event holding).
+(catalog/doujinshi: A 同人誌 links at most one event iteration).
 FD: id -> 即売会_id, 回次, notes';
 
 
@@ -823,7 +823,7 @@ FD: id -> title, 典拠形アクセス・ポイント, 成人指定, publication
 --
 
 COMMENT ON COLUMN public."同人誌"."典拠形アクセス・ポイント" IS 'The natural key: <first circle''s access point>. <title>, plus
-" (<即売会> <回次>)" when linked to a holding, plus " (2)", " (3)", ... on
+" (<即売会> <回次>)" when linked to an iteration, plus " (2)", " (3)", ... on
 collision. Stored by the writer; access_point_drift lists rows whose links no
 longer give it (catalog/doujinshi)';
 
@@ -879,8 +879,8 @@ CREATE TABLE public."同人誌_即売会_回次" (
 -- Name: TABLE "同人誌_即売会_回次"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."同人誌_即売会_回次" IS 'The holding a 同人誌 was sold at, at most one. A 同人誌 sold only online or in
-shops has no row (catalog/doujinshi: A 同人誌 links at most one event holding;
+COMMENT ON TABLE public."同人誌_即売会_回次" IS 'The iteration a 同人誌 was sold at, at most one. A 同人誌 sold only online or in
+shops has no row (catalog/doujinshi: A 同人誌 links at most one event iteration;
 ADR-006 §3).
 FD: 同人誌_id -> 即売会_回次_id';
 
@@ -1039,7 +1039,7 @@ CREATE VIEW public."同人誌_一覧" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."同人誌_一覧" IS 'One row per 同人誌: its circles (ids and 優先名称, in link order), its event
-holding, its 成人指定 with the informal name and whether it is unchecked, its
+iteration, its 成人指定 with the informal name and whether it is unchecked, its
 fanwork 著作, whether it is owned (所蔵: any copy in an owned status), and its
 copies'' ids and statuses. Arrays are empty, never NULL (catalog/doujinshi,
 the lookup requirement)';
@@ -2068,7 +2068,7 @@ $$;
 --
 
 COMMENT ON FUNCTION public."同人誌_典拠形アクセス・ポイント"(title text, "サークル_id" integer, "即売会_回次_id" integer) IS 'The base access point of a 同人誌: the circle''s 典拠形アクセス・ポイント, ". ",
-the title, and " (<即売会> <回次>)" when a holding is given (NULL for none). Pass
+the title, and " (<即売会> <回次>)" when an iteration is given (NULL for none). Pass
 the first circle by display_order. NULL when the circle does not exist. A stored
 access point may add " (2)", " (3)", ... to it (catalog/doujinshi: A 同人誌 is
 identified by its access point)';
@@ -2133,10 +2133,10 @@ CREATE TABLE public."即売会_回次_開催" (
 -- Name: TABLE "即売会_回次_開催"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public."即売会_回次_開催" IS 'Where and on which days a holding is held, entered by hand; a holding with no
+COMMENT ON TABLE public."即売会_回次_開催" IS 'Where and on which days an iteration is held, entered by hand; an iteration with no
 schedule has no row. The last day is no earlier than the first. 開催年 is derived
 by the function 開催年 (catalog/doujinshi: A 同人誌 links at most one event
-holding; ADR-006 §3, §6).
+iteration; ADR-006 §3, §6).
 FD: 即売会_回次_id -> 開催地, first_day, last_day';
 
 
@@ -2155,7 +2155,7 @@ $_$;
 -- Name: FUNCTION "開催年"(public."即売会_回次_開催"); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public."開催年"(public."即売会_回次_開催") IS 'The year a holding is held: the year of its first day. Computed, not stored
+COMMENT ON FUNCTION public."開催年"(public."即売会_回次_開催") IS 'The year an iteration is held: the year of its first day. Computed, not stored
 (catalog/doujinshi; ADR-006 §6)';
 
 
@@ -2242,7 +2242,7 @@ CREATE VIEW public.access_point_drift WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public.access_point_drift IS 'Each 同人誌 whose stored 典拠形アクセス・ポイント is neither the base its links
-give now (同人誌_典拠形アクセス・ポイント over the first circle and the holding)
+give now (同人誌_典拠形アクセス・ポイント over the first circle and the iteration)
 nor that base plus a numeric qualifier: a circle renamed or swapped without a
 rebuild (catalog/doujinshi: A 同人誌 is identified by its access point)';
 
@@ -4009,7 +4009,7 @@ CREATE TABLE public."サークル_即売会_回次" (
 --
 
 COMMENT ON TABLE public."サークル_即売会_回次" IS 'Where a circle has its table (配置場所, such as め-01a) on one day (参加日) of
-a holding, entered by hand (catalog/doujinshi: Circle placements at an event;
+an iteration, entered by hand (catalog/doujinshi: Circle placements at an event;
 ADR-006 §3).
 FD: サークル_id, 即売会_回次_id, 参加日 -> 配置場所, notes';
 
@@ -5942,7 +5942,7 @@ ALTER TABLE ONLY public."即売会_回次"
 -- Name: CONSTRAINT "即売会_回次_natural_key" ON "即売会_回次"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON CONSTRAINT "即売会_回次_natural_key" ON public."即売会_回次" IS 'Natural key: each holding of a 即売会 once (ADR-006 §2)';
+COMMENT ON CONSTRAINT "即売会_回次_natural_key" ON public."即売会_回次" IS 'Natural key: each iteration of a 即売会 once (ADR-006 §2)';
 
 
 --
@@ -6005,7 +6005,7 @@ ALTER TABLE ONLY public."同人誌"
 -- Name: CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" ON "同人誌"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" ON public."同人誌" IS 'Natural key: the first circle''s access point, the title and the event holding,
+COMMENT ON CONSTRAINT "同人誌_典拠形アクセス・ポイント_key" ON public."同人誌" IS 'Natural key: the first circle''s access point, the title and the event iteration,
 plus a numeric qualifier when two books share them (ADR-006 §2)';
 
 

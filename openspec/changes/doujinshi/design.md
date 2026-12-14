@@ -58,28 +58,28 @@ shops, discovery, app editing). Also:
 One core migration, `20261214000100_doujinshi.sql`. Cut line A adds
 `20261214000200_circle_placements.sql` (D18). Names in **bold** are new.
 
-| Object                                | Kind     | Key                                      | Notes                                                                      |
-| ------------------------------------- | -------- | ---------------------------------------- | -------------------------------------------------------------------------- |
-| `同人誌`                              | table    | `id`; UNIQUE `典拠形アクセス・ポイント`  | reshaped (D2)                                                              |
-| **`成人指定`**                        | lookup   | `name`; UNIQUE `informal_name`           | 4 seeded rows (D7)                                                         |
-| **`同人誌_サークル`**                 | link     | (`同人誌_id`, `サークル_id`)             | `display_order`; UNIQUE (`同人誌_id`, `display_order`) DEFERRABLE (D4)     |
-| **`stand_in_circle`**                 | side     | `サークル_id`; UNIQUE `kind`             | marks the 2 seeded stand-in サークル, with `english_name` (D5)             |
-| **`同人誌_成人指定_未確認`**          | side     | `同人誌_id`                              | a designation defaulted at load, not yet checked (D13)                     |
-| **`即売会`**                          | table    | `id`; UNIQUE `優先名称`                  | seeded コミックマーケット, コミティア (D6)                                 |
-| **`即売会_回次`**                     | table    | `id`; UNIQUE (`即売会_id`, `回次`)       | one numbered holding (D6)                                                  |
-| **`即売会_回次_開催`**                | side     | `即売会_回次_id`                         | `開催地`, `first_day`, `last_day`, all NOT NULL; optional per holding (D6) |
-| **`同人誌_即売会_回次`**              | side     | `同人誌_id`                              | at most one holding per 同人誌 (D6)                                        |
-| **`同人誌_著作`**                     | link     | (`同人誌_id`, `著作_id`)                 | fanwork-of; replaces `同人誌.著作_id` (D8)                                 |
-| **`同人誌_典拠形アクセス・ポイント`** | function | (title, サークル_id, 即売会_回次_id)     | the base access point (D3)                                                 |
-| **`開催年`**                          | function | over `即売会_回次_開催`                  | year of `first_day` (D6)                                                   |
-| **`access_point_drift`**              | view     |                                          | 同人誌 whose stored access point its links no longer give (D3)             |
-| **`同人誌_一覧`**                     | view     |                                          | one row per 同人誌, with `所蔵` (D9)                                       |
-| **`doujinshi_purchase_list`**         | view     |                                          | wanted 同人誌 copies (D9)                                                  |
-| **`circle_or_title_lookup`**          | function |                                          | the shop-floor lookup (D9)                                                 |
-| **`check_circle_links`**              | trigger  | deferred constraint trigger              | at least one circle; a stand-in alone (D4, D5)                             |
-| **`check_stand_in_circle`**           | trigger  | BEFORE on `個人_サークル` and `サークル` | stand-ins get no members and keep their names (D5)                         |
-| **`clear_unchecked_rating`**          | trigger  | AFTER UPDATE OF `成人指定` on `同人誌`   | setting the designation by hand clears the unchecked mark (D13)            |
-| `events`                              | table    |                                          | dropped (D6)                                                               |
+| Object                                | Kind     | Key                                      | Notes                                                                        |
+| ------------------------------------- | -------- | ---------------------------------------- | ---------------------------------------------------------------------------- |
+| `同人誌`                              | table    | `id`; UNIQUE `典拠形アクセス・ポイント`  | reshaped (D2)                                                                |
+| **`成人指定`**                        | lookup   | `name`; UNIQUE `informal_name`           | 4 seeded rows (D7)                                                           |
+| **`同人誌_サークル`**                 | link     | (`同人誌_id`, `サークル_id`)             | `display_order`; UNIQUE (`同人誌_id`, `display_order`) DEFERRABLE (D4)       |
+| **`stand_in_circle`**                 | side     | `サークル_id`; UNIQUE `kind`             | marks the 2 seeded stand-in サークル, with `english_name` (D5)               |
+| **`同人誌_成人指定_未確認`**          | side     | `同人誌_id`                              | a designation defaulted at load, not yet checked (D13)                       |
+| **`即売会`**                          | table    | `id`; UNIQUE `優先名称`                  | seeded コミックマーケット, コミティア (D6)                                   |
+| **`即売会_回次`**                     | table    | `id`; UNIQUE (`即売会_id`, `回次`)       | one numbered iteration (D6)                                                  |
+| **`即売会_回次_開催`**                | side     | `即売会_回次_id`                         | `開催地`, `first_day`, `last_day`, all NOT NULL; optional per iteration (D6) |
+| **`同人誌_即売会_回次`**              | side     | `同人誌_id`                              | at most one iteration per 同人誌 (D6)                                        |
+| **`同人誌_著作`**                     | link     | (`同人誌_id`, `著作_id`)                 | fanwork-of; replaces `同人誌.著作_id` (D8)                                   |
+| **`同人誌_典拠形アクセス・ポイント`** | function | (title, サークル_id, 即売会_回次_id)     | the base access point (D3)                                                   |
+| **`開催年`**                          | function | over `即売会_回次_開催`                  | year of `first_day` (D6)                                                     |
+| **`access_point_drift`**              | view     |                                          | 同人誌 whose stored access point its links no longer give (D3)               |
+| **`同人誌_一覧`**                     | view     |                                          | one row per 同人誌, with `所蔵` (D9)                                         |
+| **`doujinshi_purchase_list`**         | view     |                                          | wanted 同人誌 copies (D9)                                                    |
+| **`circle_or_title_lookup`**          | function |                                          | the shop-floor lookup (D9)                                                   |
+| **`check_circle_links`**              | trigger  | deferred constraint trigger              | at least one circle; a stand-in alone (D4, D5)                               |
+| **`check_stand_in_circle`**           | trigger  | BEFORE on `個人_サークル` and `サークル` | stand-ins get no members and keep their names (D5)                           |
+| **`clear_unchecked_rating`**          | trigger  | AFTER UPDATE OF `成人指定` on `同人誌`   | setting the designation by hand clears the unchecked mark (D13)              |
+| `events`                              | table    |                                          | dropped (D6)                                                                 |
 
 Every FK is `ON DELETE RESTRICT`, every entity and link table gets `created_at`,
 `modified_at` and a `set_…_modified_at` trigger, and FK columns get an index
@@ -132,7 +132,7 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
 ### D3. The access point: stored, built by one SQL function, drift reported
 
 - **Format:** `<first circle's 典拠形アクセス・ポイント>. <title>`, plus a space
-  and `(<即売会.優先名称> <回次>)` when the 同人誌 links a holding. Examples:
+  and `(<即売会.優先名称> <回次>)` when the 同人誌 links an iteration. Examples:
   `ぱんだ亭. 夏の本 (コミックマーケット 107)`, `[サークル不明]. 夏の本`. The
   first circle is the link with the lowest `display_order`. This follows the
   著作 access point that the loaders already build (`<creator>. <title>`), with
@@ -232,7 +232,7 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
   the stand-in link, insert the real one, update the access point from the
   function. There's no RPC for it (non-goal). #83 can add one.
 
-### D6. Events: 即売会, its numbered holdings, and an optional schedule
+### D6. Events: 即売会, its numbered iterations, and an optional schedule
 
 - `即売会` (`id` identity, `優先名称` text UNIQUE not blank, `優先名称の読み`
   `name_reading`, `notes`, audit). Seeded: コミックマーケット (reading
@@ -253,7 +253,7 @@ Dropped: `circle_name`, `event_name` (and its FK), `content_rating`, `著作_id`
 - `events` and `同人誌.event_name` are dropped.
 - **Options:**
   - (a) the above;
-  - (b) one `events` row per holding, keyed by text such as `C107`;
+  - (b) one `events` row per iteration, keyed by text such as `C107`;
   - (c) 開催地 and the days as nullable columns on `即売会_回次`.
 - **Pick: (a).** (b) is today's placeholder: free text where NCR2018 has
   elements. (c) adds three tolerated NULLs where a side table is just as easy,
@@ -356,8 +356,8 @@ SERIALIZABLE transaction, retried on 40001 like every step. Phases:
 
 1. **Read** circle ids from the サークル ledger (`ledger.target_keys`) and the
    stand-in ids from `stand_in_circle`.
-2. **Holdings:** parse every Event (D12). For each (即売会, 回次) not in
-   `即売会_回次`, INSERT it. Holdings belong to no single record, so they stay
+2. **Iterations:** parse every Event (D12). For each (即売会, 回次) not in
+   `即売会_回次`, INSERT it. Iterations belong to no single record, so they stay
    outside the ledger: the loader never updates or deletes one.
 3. **同人誌:** per record, compute the base access point with
    `同人誌_典拠形アクセス・ポイント` (one query per record; a few hundred),

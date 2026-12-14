@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: A doujinshi's Event text is parsed into an event holding
+### Requirement: A doujinshi's Event text is parsed into an event iteration
 
 The 同人誌 loader SHALL read a record's Event text after NFKC normalization and
 trimming, and SHALL accept:
@@ -13,24 +13,24 @@ trimming, and SHALL accept:
   that 回次 of コミティア.
 
 Latin letters match in any case, white space before the number is allowed, and
-the number is 1 to 999. A holding the database lacks SHALL be created. An empty
-Event SHALL give no event link and no report item. Any other text SHALL give no
-event link, and the report SHALL list the record with the text. The run SHALL
-then exit non-zero unless given `--allow-skips`, while the 同人誌 and its copy
-still load.
+the number is 1 to 999. An iteration the database lacks SHALL be created. An
+empty Event SHALL give no event link and no report item. Any other text SHALL
+give no event link, and the report SHALL list the record with the text. The run
+SHALL then exit non-zero unless given `--allow-skips`, while the 同人誌 and its
+copy still load.
 
-#### Scenario: A Comiket shorthand links the holding
+#### Scenario: A Comiket shorthand links the iteration
 
 - **WHEN** a 同人誌 record's Event is `C107`
-- **THEN** its 同人誌 is linked to コミックマーケット 回次 107, and that holding
-  exists
+- **THEN** its 同人誌 is linked to コミックマーケット 回次 107, and that
+  iteration exists
 
 #### Scenario: Full-width text is read as half-width
 
 - **WHEN** a 同人誌 record's Event is `Ｃ１０７`
 - **THEN** its 同人誌 is linked to コミックマーケット 回次 107
 
-#### Scenario: A COMITIA number links the holding
+#### Scenario: A COMITIA number links the iteration
 
 - **WHEN** a 同人誌 record's Event is `コミティア150`
 - **THEN** its 同人誌 is linked to コミティア 回次 150

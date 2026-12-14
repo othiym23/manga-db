@@ -3,7 +3,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
 SELECT plan(5);
 
--- サークル_即売会_回次: where a circle has its table at a holding (migration
+-- サークル_即売会_回次: where a circle has its table at an iteration (migration
 -- 20261214000200; change doujinshi, design D18; spec catalog/doujinshi, Circle
 -- placements at an event).
 
@@ -41,7 +41,7 @@ SELECT results_eq(
       ORDER BY p.参加日, p.配置場所$$,
     $$VALUES ('ぱんだ亭'::text, '2026-12-30'::date, 'め-01a'::text),
              ('うさぎ堂', '2026-12-31', 'あ-01b')$$,
-    'the holding''s placements, ordered by 参加日 and 配置場所'
+    'the iteration''s placements, ordered by 参加日 and 配置場所'
 );
 
 -- Scenario: A blank 配置場所 is refused.
@@ -59,7 +59,7 @@ SELECT throws_ok(
       VALUES (92901, 92901, '2026-12-30', 'め-02a')$$,
     '23505',
     NULL,
-    'the same circle, holding and 参加日 twice is refused'
+    'the same circle, iteration and 参加日 twice is refused'
 );
 
 SELECT lives_ok(

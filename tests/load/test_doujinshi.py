@@ -360,14 +360,14 @@ def test_record_loads_as_one_owned_copy(migrated_db):
 
 
 @pytest.mark.docker
-def test_comiket_event_creates_and_links_holding(migrated_db):
+def test_comiket_event_creates_and_links_iteration(migrated_db):
     run_step(migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK)])
     assert events(migrated_db) == [("夏の本", "コミックマーケット", 107)]
     assert rows(migrated_db, 'SELECT count(*) FROM "即売会_回次"') == [(1,)]
 
 
 @pytest.mark.docker
-def test_fullwidth_event_links_holding(migrated_db):
+def test_fullwidth_event_links_iteration(migrated_db):
     run_step(
         migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK | {"Event": "Ｃ１０７"})]
     )
@@ -375,7 +375,7 @@ def test_fullwidth_event_links_holding(migrated_db):
 
 
 @pytest.mark.docker
-def test_comitia_event_links_holding(migrated_db):
+def test_comitia_event_links_iteration(migrated_db):
     run_step(
         migrated_db,
         [rec("C1", **PANDA)],

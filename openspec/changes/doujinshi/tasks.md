@@ -11,8 +11,8 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
       `210_doujinshi.test.sql` and `000_harness.test.sql`
 - [x] 1.2 Add circle links, stand-in circles and their triggers (plan Task 2);
       verify: `mise run db:test` passes `211_doujinshi_circles.test.sql`
-- [x] 1.3 Add 即売会, holdings and the 同人誌 event link (plan Task 3); verify:
-      `mise run db:test` passes `212_doujinshi_events.test.sql`
+- [x] 1.3 Add 即売会, iterations and the 同人誌 event link (plan Task 3);
+      verify: `mise run db:test` passes `212_doujinshi_events.test.sql`
 - [x] 1.4 Add the access-point function (plan Task 4); verify:
       `mise run db:test` passes `213_doujinshi_access_point.test.sql`
 - [x] 1.5 Add the unchecked-designation mark and its trigger (plan Task 5);
@@ -54,7 +54,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 
 ## 5. Cut line A (only if the core passes Gate 4 by about 2026-12-17)
 
-- [x] 5.1 A1: add circle placements at an event holding (plan Task 15); verify:
-      `mise run db:test` passes `290_circle_placements.test.sql`
+- [x] 5.1 A1: add circle placements at an event iteration (plan Task 15);
+      verify: `mise run db:test` passes `290_circle_placements.test.sql`
 - [x] 5.2 A2: load Series links as fanwork links (plan Task 16); verify: the
       Series tests in `tests/load/test_doujinshi.py` pass

@@ -22,14 +22,14 @@ SELECT 92301, id, 107 FROM 即売会 WHERE 優先名称 = 'コミックマーケ
 SELECT is(
     同人誌_典拠形アクセス・ポイント('夏の本', 92301, 92301),
     'ぱんだ亭. 夏の本 (コミックマーケット 107)',
-    'the base names the circle, the title and the holding'
+    'the base names the circle, the title and the iteration'
 );
 
 -- Scenario: A 同人誌 with no event has no qualifier.
 SELECT is(
     同人誌_典拠形アクセス・ポイント('夏の本', 92301, NULL),
     'ぱんだ亭. 夏の本',
-    'with no holding, the base has no event qualifier'
+    'with no iteration, the base has no event qualifier'
 );
 
 SELECT is(

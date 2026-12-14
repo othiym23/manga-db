@@ -24,7 +24,7 @@ stored access point is neither its base nor its base with a numeric qualifier.
 #### Scenario: The base names the first circle, the title and the event
 
 - **WHEN** a 同人誌 titled 「夏の本」 links the サークル whose access point is
-  「ぱんだ亭」 and the holding コミックマーケット 107
+  「ぱんだ亭」 and the iteration コミックマーケット 107
 - **THEN** the function returns `ぱんだ亭. 夏の本 (コミックマーケット 107)` for
   it
 
@@ -134,34 +134,35 @@ point in one transaction SHALL succeed.
 - **THEN** the transaction commits, and the drift check does not list the
   同人誌
 
-### Requirement: A 同人誌 links at most one event holding
+### Requirement: A 同人誌 links at most one event iteration
 
 The schema SHALL record each 即売会 under a unique, non-blank 優先名称, with
 コミックマーケット and コミティア present after the migrations. It SHALL record
-each numbered holding of a 即売会 at most once, with a 回次 greater than zero. A
-holding MAY have one schedule, giving its 開催地 and its first and last days,
-with the last day no earlier than the first. Its 開催年 SHALL be the year of the
-first day. A 同人誌 SHALL link at most one holding. A 同人誌 not sold at an
-event SHALL have no event link, with no column standing for the missing link.
+each numbered iteration of a 即売会 at most once, with a 回次 greater than zero.
+A iteration MAY have one schedule, giving its 開催地 and its first and last
+days, with the last day no earlier than the first. Its 開催年 SHALL be the year
+of the first day. A 同人誌 SHALL link at most one iteration. A 同人誌 not sold
+at an event SHALL have no event link, with no column standing for the missing
+link.
 
 #### Scenario: The seeded events exist
 
 - **WHEN** the migrations have been applied to an empty database
 - **THEN** 即売会 rows named コミックマーケット and コミティア exist
 
-#### Scenario: A holding is recorded once
+#### Scenario: An iteration is recorded once
 
-- **WHEN** a second holding of コミックマーケット with 回次 107 is inserted
+- **WHEN** a second iteration of コミックマーケット with 回次 107 is inserted
 - **THEN** the insert fails with a unique violation
 
 #### Scenario: A zero 回次 is refused
 
-- **WHEN** a holding with 回次 0 is inserted
+- **WHEN** an iteration with 回次 0 is inserted
 - **THEN** the insert fails with a check violation
 
 #### Scenario: 開催年 comes from the first day
 
-- **WHEN** a holding's schedule runs from 2026-12-30 to 2026-12-31
+- **WHEN** an iteration's schedule runs from 2026-12-30 to 2026-12-31
 - **THEN** its 開催年 is 2026
 
 #### Scenario: A schedule ending before it starts is refused
@@ -172,7 +173,7 @@ event SHALL have no event link, with no column standing for the missing link.
 
 #### Scenario: A second event for one 同人誌 is refused
 
-- **WHEN** a 同人誌 already linked to a holding is linked to another
+- **WHEN** a 同人誌 already linked to an iteration is linked to another
 - **THEN** the insert fails with a unique violation
 
 ### Requirement: Every 同人誌 has an adult designation
@@ -320,14 +321,15 @@ SHALL NOT list 同人誌 copies.
 
 Cut line A1 (proposal item 5): taken only if the core passes Gate 4 by about
 2026-12-17; otherwise this requirement is removed before archive. The schema
-SHALL record where a サークル has its table at a holding: its 参加日 (a date)
-and its non-blank 配置場所, at most once per circle, holding and 参加日.
+SHALL record where a サークル has its table at an iteration: its 参加日 (a date)
+and its non-blank 配置場所, at most once per circle, iteration and 参加日.
 
 #### Scenario: A placement is recorded
 
 - **WHEN** サークル 「ぱんだ亭」 is placed at コミックマーケット 109 on
   2026-12-30 at `め-01a`
-- **THEN** the placement exists, and listing the holding's placements ordered by
+- **THEN** the placement exists, and listing the iteration's placements ordered
+  by
   参加日 and 配置場所 returns it
 
 #### Scenario: A blank 配置場所 is refused
@@ -337,5 +339,5 @@ and its non-blank 配置場所, at most once per circle, holding and 参加日.
 
 #### Scenario: A duplicate placement is refused
 
-- **WHEN** the same circle is placed twice at one holding on the same 参加日
+- **WHEN** the same circle is placed twice at one iteration on the same 参加日
 - **THEN** the insert fails with a unique violation

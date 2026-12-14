@@ -1,4 +1,4 @@
--- Circle placements at an event holding (change doujinshi, design D18, cut
+-- Circle placements at an event iteration (change doujinshi, design D18, cut
 -- line A1).
 
 CREATE TABLE サークル_即売会_回次 (
@@ -16,7 +16,7 @@ CREATE INDEX サークル_即売会_回次_即売会_回次_id_idx ON サーク�
 
 COMMENT ON TABLE サークル_即売会_回次 IS
 'Where a circle has its table (配置場所, such as め-01a) on one day (参加日) of
-a holding, entered by hand (catalog/doujinshi: Circle placements at an event;
+an iteration, entered by hand (catalog/doujinshi: Circle placements at an event;
 ADR-006 §3).
 FD: サークル_id, 即売会_回次_id, 参加日 -> 配置場所, notes';
 

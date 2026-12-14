@@ -7,7 +7,7 @@
 A session running as `authenticated` at `aal2` SHALL be able to read the
 doujinshi list, the wanted list, the event tables, the 成人指定 vocabulary and
 the stand-in markings, call the doujinshi lookup, and insert, update and delete
-同人誌, their circle and event links, holdings, their copies and the marks on
+同人誌, their circle and event links, iterations, their copies and the marks on
 unchecked designations. It SHALL NOT be able to insert, update or
 delete 成人指定 entries or stand-in markings. `discovery_worker` SHALL have no
 privilege on any of these, and SHALL NOT be able to call the lookup.

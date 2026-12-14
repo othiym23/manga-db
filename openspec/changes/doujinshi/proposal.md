@@ -30,11 +30,11 @@ The owner answered two rounds of Gate 1 questions on 2026-12-13 (comments on
      **unlisted**, cover books whose circle isn't known or isn't printed (see
      "Stand-in circles" below). `circle_name` is dropped.
    - **Event relation (#65):** a 即売会 (COMIKET, COMITIA, …) and its numbered
-     holdings: 回次, with 開催地 and 開催年 as NCR2018 §8 records them, and the
-     days as dates. A 同人誌 links at most one holding, in a side table: a book
-     sold only online or through shops has no row there, never a NULL (ADR-006
-     §3). They replace today's `events` table and `同人誌.event_name`. The table
-     names come from the new glossary rows and are settled at design.
+     iterations: 回次, with 開催地 and 開催年 as NCR2018 §8 records them, and
+     the days as dates. A 同人誌 links at most one iteration, in a side table: a
+     book sold only online or through shops has no row there, never a NULL
+     (ADR-006 §3). They replace today's `events` table and `同人誌.event_name`.
+     The table names come from the new glossary rows and are settled at design.
    - **Adult designation:** a 成人指定 vocabulary replaces the free-text
      `content_rating`. Each value carries its JPRO B0610 code and an informal
      name (see "Content rating" below). The owner filters doujinshi covers by
@@ -77,12 +77,12 @@ it has to be implemented by about 2026-12-17.
 ### Cut line A: take only if the core passes Gate 4 by about 2026-12-17, in this order
 
 5. **Circle placements at an event** _(S, 2–3 hours)_. Each circle at a 即売会
-   holding gets a 参加日 and a 配置場所 (`め-01a`), Comiket's own terms, so the
-   PWA can sort the circles to visit. This comes first because it is the only
-   extra that helps at C109 itself. It stays out of the core for two reasons:
-   the owner calls it nice to have (Q5), and no Airtable field holds it. The
-   owner would enter it by hand, and already has Comiket's web catalogue for
-   placements.
+   iteration gets a 参加日 and a 配置場所 (`め-01a`), Comiket's own terms, so
+   the PWA can sort the circles to visit. This comes first because it is the
+   only extra that helps at C109 itself. It stays out of the core for two
+   reasons: the owner calls it nice to have (Q5), and no Airtable field holds
+   it. The owner would enter it by hand, and already has Comiket's web catalogue
+   for placements.
 6. **The Series link** _(S, about 2 hours)_. Airtable `Series` (→ 作品) fills
    `同人誌.著作_id` from the 作品 → 著作 ledger. Records with more than one
    Series are reported. Shopping doesn't need it.
@@ -211,7 +211,7 @@ Japanese identifiers the core would use:
   - the access-point key;
   - サークル links, 合同誌 included, with at least one per 同人誌;
   - the unknown and unlisted stand-in circles;
-  - the 即売会 and holding relations, and the event link;
+  - the 即売会 and iteration relations, and the event link;
   - the 成人指定 vocabulary, with JPRO codes and informal names;
   - the 同人誌 ↔ 個別資料 rule;
   - the read surface, with its separate wanted list.
@@ -239,7 +239,7 @@ are written, which follows Gate 1.
   - reshape `同人誌` (key, 成人指定; `circle_name`, `event_name` and
     `content_rating` dropped);
   - add the 成人指定 lookup table and the two stand-in サークル rows;
-  - add the サークル join table, the 即売会 and holding tables and the event
+  - add the サークル join table, the 即売会 and iteration tables and the event
     link, replacing `events`;
   - add the read surface and its grants.
 

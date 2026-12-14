@@ -3,9 +3,9 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
 SELECT plan(7);
 
--- 即売会, their numbered holdings and the 同人誌 event link (migration
+-- 即売会, their numbered iterations and the 同人誌 event link (migration
 -- 20261214000100; change doujinshi, design D6; spec catalog/doujinshi, A 同人誌
--- links at most one event holding).
+-- links at most one event iteration).
 
 -- A 同人誌 with one circle link at position 1 (成人指定 指定なし), as in 211.
 CREATE FUNCTION pg_temp.doujinshi(title text, ap text, circle integer)
@@ -31,7 +31,7 @@ SELECT results_eq(
     'コミックマーケット, コミティア, こみっくトレジャー and 関西コミティア are seeded'
 );
 
--- Scenario: A holding is recorded once.
+-- Scenario: An iteration is recorded once.
 INSERT INTO 即売会_回次 (id, 即売会_id, 回次)
 SELECT 92201, id, 107 FROM 即売会 WHERE 優先名称 = 'コミックマーケット';
 INSERT INTO 即売会_回次 (id, 即売会_id, 回次)
@@ -74,14 +74,14 @@ SELECT is(
         WHERE d.title = '夏の本'
     ),
     107,
-    'a 同人誌 links one holding'
+    'a 同人誌 links one iteration'
 );
 SELECT throws_ok(
     $$INSERT INTO 同人誌_即売会_回次 (同人誌_id, 即売会_回次_id)
       SELECT id, 92202 FROM 同人誌 WHERE title = '夏の本'$$,
     '23505',
     NULL,
-    'a second holding for one 同人誌 is refused'
+    'a second iteration for one 同人誌 is refused'
 );
 
 SELECT hasnt_column('同人誌', 'event_name', 'no 同人誌 column stands for a missing event link');

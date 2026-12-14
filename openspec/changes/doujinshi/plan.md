@@ -96,7 +96,7 @@ test in the task named.
 | `supabase/tests/000_harness.test.sql`                      | 1            | drop the 同人誌 key exemption                         |
 | `supabase/tests/210_doujinshi.test.sql`                    | 1, 5         | entity, 成人指定, fanwork links, unchecked mark       |
 | `supabase/tests/211_doujinshi_circles.test.sql`            | 2            | circle links, stand-ins                               |
-| `supabase/tests/212_doujinshi_events.test.sql`             | 3            | 即売会, holdings, event link                          |
+| `supabase/tests/212_doujinshi_events.test.sql`             | 3            | 即売会, iterations, event link                        |
 | `supabase/tests/213_doujinshi_access_point.test.sql`       | 4            | the access-point function, swap                       |
 | `supabase/tests/214_event_schedule.test.sql`               | 12           | 即売会_回次_開催, 開催年 (first to drop)              |
 | `supabase/tests/215_access_point_drift.test.sql`           | 13           | `access_point_drift` (first to drop)                  |
@@ -291,7 +291,7 @@ runs long (design, Sizing), saving about 1.25 hours.
     (both seeded rows exist).
   - A second コミックマーケット 107: `'23505'`. 回次 0: `'23514'`. A blank
     優先名称: `'23514'`.
-  - A 同人誌 linked to one holding, then to another: `'23505'`.
+  - A 同人誌 linked to one iteration, then to another: `'23505'`.
   - `hasnt_column('同人誌', 'event_name')` (no column stands for the missing
     link).
 - [ ] **Step 2: Run `mise run db:test`.** Expected: FAIL (no relation `即売会`).
@@ -301,7 +301,7 @@ runs long (design, Sizing), saving about 1.25 hours.
 - [ ] **Step 4: Run `mise run db:test`.** Expected: PASS. Then run `db:dump` and
       `check:sql`.
 - [ ] **Step 5: Commit**
-      `feat(schema): 即売会, holdings and the 同人誌 event link (#66)`.
+      `feat(schema): 即売会, iterations and the 同人誌 event link (#66)`.
 
 ### Task 4: The access-point function (1 h)
 
@@ -320,10 +320,10 @@ runs long (design, Sizing), saving about 1.25 hours.
   column names win in SQL functions. The loader (Task 10) and the PWA call it.
 
 - [ ] **Step 1: Write the failing pgTAP file.** Tests:
-  - With circle 「ぱんだ亭」 and holding コミックマーケット 107,
+  - With circle 「ぱんだ亭」 and iteration コミックマーケット 107,
     `is(同人誌_典拠形アクセス・ポイント('夏の本', c, h), 'ぱんだ亭. 夏の本 (コミックマーケット 107)')`.
-  - With `NULL` for the holding: `'ぱんだ亭. 夏の本'`.
-  - With the unknown stand-in and no holding: `'[サークル不明]. 夏の本'`.
+  - With `NULL` for the iteration: `'ぱんだ亭. 夏の本'`.
+  - With the unknown stand-in and no iteration: `'[サークル不明]. 夏の本'`.
   - With a non-existent circle id: `IS NULL`.
   - 合同誌 (A at 1, B at 2): the base built from the first circle by
     `display_order` begins with A's access point. Compute it with
@@ -336,7 +336,7 @@ runs long (design, Sizing), saving about 1.25 hours.
       exist).
 - [ ] **Step 3: Write the function:**
       `s.典拠形アクセス・ポイント || '. ' || title || coalesce(' (' || e.優先名称 || ' ' || r.回次 || ')', '')`,
-      with a LEFT JOIN for the holding. Grant EXECUTE to `authenticated` only,
+      with a LEFT JOIN for the iteration. Grant EXECUTE to `authenticated` only,
       revoking from `PUBLIC`, `anon`, `discovery_worker` and `service_role` as
       `dismiss_discovered` does (`20261213000400_triage_dismissal.sql:133-135`).
       Add a COMMENT citing `catalog/doujinshi`.
@@ -668,9 +668,9 @@ aliases on your own. If a rating outside the three appears, stop and ask.
   - `test_record_loads_as_one_owned_copy`: 「夏の本」, 「ぱんだ亭」, `C107`,
     `All ages` give access point `ぱんだ亭. 夏の本 (コミックマーケット 107)`,
     指定なし, and one `shelved`, `unread` copy numbered 1.
-  - `test_comiket_event_creates_and_links_holding`.
-  - `test_fullwidth_event_links_holding`: `Ｃ１０７`.
-  - `test_comitia_event_links_holding`: `コミティア150` gives コミティア 150.
+  - `test_comiket_event_creates_and_links_iteration`.
+  - `test_fullwidth_event_links_iteration`: `Ｃ１０７`.
+  - `test_comitia_event_links_iteration`: `コミティア150` gives コミティア 150.
   - `test_unparsed_event_loads_and_fails`: `C107 2日目` loads the 同人誌 and its
     copy with no event row. The report has `event-unparsed` with the text, and
     `exit_status(False) == 1`.
@@ -720,12 +720,12 @@ aliases on your own. If a rating outside the three appears, stop and ask.
   1. Read circle ids (`ledger.target_keys(conn, "サークル", "サークル")`,
      filtered to rows that exist). Read the stand-in ids from `stand_in_circle`.
   2. Run `plan` and `resolve_circles`.
-  3. Holdings: look up each 即売会 by 優先名称. A missing one raises
+  3. Iterations: look up each 即売会 by 優先名称. A missing one raises
      `RuntimeError("即売会 <name> is not in the database: add it or fix config.EVENT_ALIASES")`.
      Then `INSERT … ON CONFLICT (即売会_id, 回次) DO NOTHING RETURNING`/`SELECT`
      the ids.
   4. Compute each base with `SELECT 同人誌_典拠形アクセス・ポイント(%s, %s, %s)`
-     (first circle, holding or None).
+     (first circle, iteration or None).
   5. Read `existing` (record → stored access point, through the ledger) and
      `taken` (all 同人誌 access points). Call `assign_access_points`, and add
      `ACCESS_POINT_QUALIFIED` for each new qualified record ("circle is a
@@ -845,7 +845,7 @@ needs the owner's approval, so ask before dropping.
 - [ ] **Step 4: Run `db:test`.** Expected: PASS. Then run `db:dump` and
       `check:sql`.
 - [ ] **Step 5: Commit**
-      `feat(schema): optional schedule for an event holding (#66)`.
+      `feat(schema): optional schedule for an event iteration (#66)`.
 
 ### Task 13: The drift view (drop first) (0.5 h)
 
@@ -869,7 +869,7 @@ needs the owner's approval, so ask before dropping.
 - [ ] **Step 2: Run `db:test`.** Expected: FAIL.
 - [ ] **Step 3: Write the view.**
   - The base is the function over the first circle (min `display_order`) and the
-    linked holding.
+    linked iteration.
   - It lists a row when
     `NOT (stored = base OR (left(stored, length(base) + 2) = base || ' (' AND substr(stored, length(base) + 3) ~ '^[0-9]+\)$'))`.
 - [ ] **Step 4: Run `db:test`.** Expected: PASS. Then run `db:dump` and
@@ -952,10 +952,10 @@ its spec requirement before archive.
 
 - [ ] **Step 1: Write failing tests.**
   - Place 「ぱんだ亭」 at コミックマーケット 109 on 2026-12-30 at `め-01a`.
-    `results_eq` on the holding's placements `ORDER BY 参加日, 配置場所` returns
-    it.
+    `results_eq` on the iteration's placements `ORDER BY 参加日, 配置場所`
+    returns it.
   - 配置場所 `''`: `'23514'`.
-  - The same circle, holding and day twice: `'23505'`.
+  - The same circle, iteration and day twice: `'23505'`.
   - `authenticated` at aal2 can insert. `discovery_worker` gets `'42501'`.
 - [ ] **Step 2: Run `db:test`.** Expected: FAIL.
 - [ ] **Step 3: Write the migration.** Add the FD line
@@ -963,7 +963,7 @@ its spec requirement before archive.
 - [ ] **Step 4: Run `db:test`.** Expected: PASS. Then run `db:dump`,
       `check:sql`, and the glossary format and lint.
 - [ ] **Step 5: Commit**
-      `feat(schema): circle placements at an event holding (#66)`.
+      `feat(schema): circle placements at an event iteration (#66)`.
 
 ### Task 16: A2 the Series link (1.5 h)
 
@@ -1003,7 +1003,7 @@ pgTAP tests are named by their description string; pytest tests by function.
 | Scenario                                                 | Test                                                                | Task |
 | -------------------------------------------------------- | ------------------------------------------------------------------- | ---- |
 | The base names the first circle, the title and the event | 213: function returns `ぱんだ亭. 夏の本 (コミックマーケット 107)`   | 4    |
-| A 同人誌 with no event has no qualifier                  | 213: function with NULL holding                                     | 4    |
+| A 同人誌 with no event has no qualifier                  | 213: function with NULL iteration                                   | 4    |
 | A duplicate access point is refused                      | 210: duplicate access point `23505`                                 | 1    |
 | A blank title is refused                                 | 210: title `'  '` `23514`                                           | 1    |
 | A swapped circle without a rebuilt key is listed         | 215: swapped circle listed                                          | 13   |
@@ -1019,11 +1019,11 @@ pgTAP tests are named by their description string; pytest tests by function.
 | A stand-in cannot be deleted                             | 211: delete `23503`                                                 | 2    |
 | Swapping unknown for the real circle succeeds            | 213: swap lives, stored = function; 215: swap not listed            | 4,13 |
 | The seeded events exist                                  | 212: results_eq 即売会                                              | 3    |
-| A holding is recorded once                               | 212: second コミックマーケット 107 `23505`                          | 3    |
+| An iteration is recorded once                            | 212: second コミックマーケット 107 `23505`                          | 3    |
 | A zero 回次 is refused                                   | 212: 回次 0 `23514`                                                 | 3    |
 | 開催年 comes from the first day                          | 214: `開催年 = 2026`                                                | 12   |
 | A schedule ending before it starts is refused            | 214: `23514`                                                        | 12   |
-| A second event for one 同人誌 is refused                 | 212: second holding `23505`                                         | 3    |
+| A second event for one 同人誌 is refused                 | 212: second iteration `23505`                                       | 3    |
 | The four designations are seeded                         | 210: 成人指定 results_eq                                            | 1    |
 | All ages and R-15 share a code but stay distinct         | 210: code 00 twice, filter R-15                                     | 1    |
 | A value outside the vocabulary is refused                | 210: `R-18` `23503`                                                 | 1    |
@@ -1048,46 +1048,46 @@ pgTAP tests are named by their description string; pytest tests by function.
 
 ### ingestion/airtable-loaders
 
-| Scenario                                                        | Test                                                                             | Task  |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----- |
-| A Comiket shorthand links the holding                           | `test_parse_event_accepts[C107]`, `test_comiket_event_creates_and_links_holding` | 7, 10 |
-| Full-width text is read as half-width                           | `test_parse_event_accepts[Ｃ１０７]`, `test_fullwidth_event_links_holding`       | 7, 10 |
-| A COMITIA number links the holding                              | `test_parse_event_accepts[コミティア150]`, `test_comitia_event_links_holding`    | 7, 10 |
-| Unparseable text is reported and fails the run                  | `test_parse_event_rejects`, `test_unparsed_event_loads_and_fails`                | 7, 10 |
-| An empty Event means no event                                   | `test_parse_event_empty_is_none`, `test_empty_event_no_link_no_report`           | 7, 10 |
-| R-18 loads as 成人向け（性）                                    | `test_rating_maps`, `test_r18_loads_unmarked`                                    | 7, 10 |
-| R-15 loads as the local value                                   | `test_r15_loads_local_value`                                                     | 10    |
-| An empty rating hides the cover and is marked                   | `test_empty_rating_marked_and_reported`                                          | 10    |
-| A rating added in Airtable later is reported, not applied       | `test_rating_added_later_is_reported_not_applied`                                | 10    |
-| A cleared mark stays cleared                                    | `test_cleared_mark_stays_cleared`                                                | 10    |
-| An unknown rating is skipped                                    | `test_unknown_rating_is_skipped_with_value`, `test_unknown_rating_skipped`       | 9, 10 |
-| A record with no circle loads as unknown                        | `test_no_circle_loads_as_unknown`                                                | 10    |
-| A record whose only circle was skipped loads as unknown         | `test_skipped_only_circle_loads_as_unknown`                                      | 10    |
-| Same title, circle and event are two books                      | `test_same_base_two_books`                                                       | 10    |
-| Qualifiers survive a re-run                                     | `test_qualifiers_survive_rerun`                                                  | 10    |
-| A circle added in Airtable replaces unknown                     | `test_circle_added_in_airtable_replaces_unknown`                                 | 10    |
-| A cleared Event removes the event link                          | `test_cleared_event_removes_link`                                                | 10    |
-| The owner's circle swap survives a re-run                       | `test_owner_swap_survives_rerun`                                                 | 10    |
-| The dry run changes nothing                                     | `test_dry_run_changes_nothing`                                                   | 11    |
-| Applying it removes the old rows and their ledger entries       | `test_apply_removes_rows_and_ledger_entries`                                     | 11    |
-| A 著作 whose 作品 remains is kept                               | `test_work_still_in_airtable_is_kept`                                            | 11    |
-| A record still in Airtable stops the removal                    | `test_record_still_in_airtable_refuses`                                          | 11    |
-| An unexpected reference stops the removal                       | `test_unexpected_reference_refuses`                                              | 11    |
-| A Series link becomes a fanwork link (A2)                       | `test_series_link_becomes_fanwork_link`                                          | 16    |
-| Two Series links load two fanwork links (A2)                    | `test_two_series_links_load_two_and_report_nothing`                              | 16    |
-| A doujinshi record loads as one owned copy                      | `test_record_loads_as_one_owned_copy`                                            | 10    |
-| A doujinshi's link to a skipped circle is reported              | `test_link_to_skipped_circle_reported`                                           | 10    |
-| A Japanese volume loads into all five levels (existing)         | `test_load_volumes.py::test_japanese_volume_all_five_levels`                     | —     |
-| An English volume loads under the English 表現形 (existing)     | `test_load_volumes.py::test_english_volume_under_english_expression`             | —     |
-| A `duplicate` with a twin is a second copy (existing)           | `test_volume_plan.py::test_duplicate_with_twin_is_copy_two`                      | —     |
-| A `duplicate` without a twin is a superseded edition (existing) | `test_volume_plan.py::test_duplicate_without_twin_is_superseded`                 | —     |
-| A light novel's creators load with their roles (existing)       | `test_load_volumes.py::test_light_novel_credits_have_roles`                      | —     |
-| A novelization is its own 著作 (existing)                       | `test_volume_plan.py::test_novelization_is_own_work`                             | —     |
-| Two records for the same 体現形 are two copies (existing)       | `test_load_volumes.py::test_same_isbn_is_two_copies`                             | —     |
-| A volume with no レーベル is skipped and reported (existing)    | `test_volume_plan.py::test_no_label_is_skipped`                                  | —     |
-| A one-sided 別名 link loads once (existing)                     | `test_people.py::test_one_sided_link_loads_once_and_rerun_adds_nothing`          | —     |
-| A circle without members loads (existing)                       | `test_circles.py::test_circle_without_members_loads_alone`                       | —     |
-| A member circle without a reading is skipped (existing)         | `test_circles.py::test_skipped_circle_loads_no_membership`                       | —     |
+| Scenario                                                        | Test                                                                               | Task  |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
+| A Comiket shorthand links the iteration                         | `test_parse_event_accepts[C107]`, `test_comiket_event_creates_and_links_iteration` | 7, 10 |
+| Full-width text is read as half-width                           | `test_parse_event_accepts[Ｃ１０７]`, `test_fullwidth_event_links_iteration`       | 7, 10 |
+| A COMITIA number links the iteration                            | `test_parse_event_accepts[コミティア150]`, `test_comitia_event_links_iteration`    | 7, 10 |
+| Unparseable text is reported and fails the run                  | `test_parse_event_rejects`, `test_unparsed_event_loads_and_fails`                  | 7, 10 |
+| An empty Event means no event                                   | `test_parse_event_empty_is_none`, `test_empty_event_no_link_no_report`             | 7, 10 |
+| R-18 loads as 成人向け（性）                                    | `test_rating_maps`, `test_r18_loads_unmarked`                                      | 7, 10 |
+| R-15 loads as the local value                                   | `test_r15_loads_local_value`                                                       | 10    |
+| An empty rating hides the cover and is marked                   | `test_empty_rating_marked_and_reported`                                            | 10    |
+| A rating added in Airtable later is reported, not applied       | `test_rating_added_later_is_reported_not_applied`                                  | 10    |
+| A cleared mark stays cleared                                    | `test_cleared_mark_stays_cleared`                                                  | 10    |
+| An unknown rating is skipped                                    | `test_unknown_rating_is_skipped_with_value`, `test_unknown_rating_skipped`         | 9, 10 |
+| A record with no circle loads as unknown                        | `test_no_circle_loads_as_unknown`                                                  | 10    |
+| A record whose only circle was skipped loads as unknown         | `test_skipped_only_circle_loads_as_unknown`                                        | 10    |
+| Same title, circle and event are two books                      | `test_same_base_two_books`                                                         | 10    |
+| Qualifiers survive a re-run                                     | `test_qualifiers_survive_rerun`                                                    | 10    |
+| A circle added in Airtable replaces unknown                     | `test_circle_added_in_airtable_replaces_unknown`                                   | 10    |
+| A cleared Event removes the event link                          | `test_cleared_event_removes_link`                                                  | 10    |
+| The owner's circle swap survives a re-run                       | `test_owner_swap_survives_rerun`                                                   | 10    |
+| The dry run changes nothing                                     | `test_dry_run_changes_nothing`                                                     | 11    |
+| Applying it removes the old rows and their ledger entries       | `test_apply_removes_rows_and_ledger_entries`                                       | 11    |
+| A 著作 whose 作品 remains is kept                               | `test_work_still_in_airtable_is_kept`                                              | 11    |
+| A record still in Airtable stops the removal                    | `test_record_still_in_airtable_refuses`                                            | 11    |
+| An unexpected reference stops the removal                       | `test_unexpected_reference_refuses`                                                | 11    |
+| A Series link becomes a fanwork link (A2)                       | `test_series_link_becomes_fanwork_link`                                            | 16    |
+| Two Series links load two fanwork links (A2)                    | `test_two_series_links_load_two_and_report_nothing`                                | 16    |
+| A doujinshi record loads as one owned copy                      | `test_record_loads_as_one_owned_copy`                                              | 10    |
+| A doujinshi's link to a skipped circle is reported              | `test_link_to_skipped_circle_reported`                                             | 10    |
+| A Japanese volume loads into all five levels (existing)         | `test_load_volumes.py::test_japanese_volume_all_five_levels`                       | —     |
+| An English volume loads under the English 表現形 (existing)     | `test_load_volumes.py::test_english_volume_under_english_expression`               | —     |
+| A `duplicate` with a twin is a second copy (existing)           | `test_volume_plan.py::test_duplicate_with_twin_is_copy_two`                        | —     |
+| A `duplicate` without a twin is a superseded edition (existing) | `test_volume_plan.py::test_duplicate_without_twin_is_superseded`                   | —     |
+| A light novel's creators load with their roles (existing)       | `test_load_volumes.py::test_light_novel_credits_have_roles`                        | —     |
+| A novelization is its own 著作 (existing)                       | `test_volume_plan.py::test_novelization_is_own_work`                               | —     |
+| Two records for the same 体現形 are two copies (existing)       | `test_load_volumes.py::test_same_isbn_is_two_copies`                               | —     |
+| A volume with no レーベル is skipped and reported (existing)    | `test_volume_plan.py::test_no_label_is_skipped`                                    | —     |
+| A one-sided 別名 link loads once (existing)                     | `test_people.py::test_one_sided_link_loads_once_and_rerun_adds_nothing`            | —     |
+| A circle without members loads (existing)                       | `test_circles.py::test_circle_without_members_loads_alone`                         | —     |
+| A member circle without a reading is skipped (existing)         | `test_circles.py::test_skipped_circle_loads_no_membership`                         | —     |
 
 ### platform/api-access
 

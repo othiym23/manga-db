@@ -241,12 +241,12 @@ def copy_row(record: str, doujinshi_id: int) -> Desired:
     )
 
 
-def _holdings(
+def _iterations(
     conn: psycopg.Connection, events: set[tuple[str, int]]
 ) -> dict[tuple[str, int], int]:
-    """(即売会 優先名称, 回次) -> 即売会_回次 id, creating missing holdings.
+    """(即売会 優先名称, 回次) -> 即売会_回次 id, creating missing iterations.
 
-    Holdings belong to no single record, so they stay outside the ledger: the
+    Iterations belong to no single record, so they stay outside the ledger: the
     loader never updates or deletes one (design D11)."""
     ids = {}
     for name, number in sorted(events):
@@ -296,12 +296,12 @@ def step(
         "SELECT \"サークル_id\" FROM stand_in_circle WHERE kind = 'unknown'"
     ).fetchone()
 
-    # 2. Plan, circles and holdings.
+    # 2. Plan, circles and iterations.
     planned = plan(records, report)
     links = {
         p.record: resolve_circles(p, circle_ids, unknown_id, report) for p in planned
     }
-    holdings = _holdings(conn, {p.event for p in planned if p.event})
+    iterations = _iterations(conn, {p.event for p in planned if p.event})
 
     # 3. Access points: the base from the database function, then stable
     # qualifiers (design D3, D15).
@@ -311,7 +311,7 @@ def step(
             (
                 p.values["title"],
                 links[p.record][0][1],
-                holdings.get(p.event) if p.event else None,
+                iterations.get(p.event) if p.event else None,
             ),
         ).fetchone()[0]
         for p in planned
@@ -394,7 +394,7 @@ def step(
             "同人誌_即売会_回次",
             "",
             {"同人誌_id": ids[p.record]},
-            {"同人誌_id": ids[p.record], "即売会_回次_id": holdings[p.event]},
+            {"同人誌_id": ids[p.record], "即売会_回次_id": iterations[p.event]},
         )
         for p in planned
         if p.record in ids and p.event

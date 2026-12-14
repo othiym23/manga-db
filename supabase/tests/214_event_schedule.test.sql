@@ -3,9 +3,9 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
 SELECT plan(4);
 
--- 即売会_回次_開催 and 開催年: an optional schedule for an event holding
+-- 即売会_回次_開催 and 開催年: an optional schedule for an event iteration
 -- (migration 20261214000100; change doujinshi, design D6; spec
--- catalog/doujinshi, A 同人誌 links at most one event holding).
+-- catalog/doujinshi, A 同人誌 links at most one event iteration).
 
 INSERT INTO 即売会_回次 (id, 即売会_id, 回次)
 SELECT 92501, id, 109 FROM 即売会 WHERE 優先名称 = 'コミックマーケット';
@@ -43,7 +43,7 @@ SELECT throws_ok(
       VALUES (92501, '幕張メッセ', '2026-12-30', '2026-12-31')$$,
     '23505',
     NULL,
-    'a holding has at most one schedule'
+    'an iteration has at most one schedule'
 );
 
 SELECT * FROM finish(true);
