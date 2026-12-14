@@ -431,7 +431,7 @@ def test_records_are_classified(db):
 
 def rec(title="冷たくて 柔らか 8", isbns=(ISBN,), **kw):
     return Record(title, kw.get("volume"), "講談社", frozenset(isbns),
-                  kw.get("edition"), kw.get("issued", "2027-01-10"))  # fmt: skip
+                  kw.get("edition"), issued=kw.get("issued", "2027-01-10"))  # fmt: skip
 
 
 @pytest.fixture
@@ -466,6 +466,10 @@ def test_handle_creates_and_reports(env):
     assert ISBN in known and ISBN in seen
     assert q(db, 'SELECT count(*) FROM "個別資料" WHERE status = %s', "pending") == [
         (1,)
+    ]
+    # harvest hands the record's dcterms:issued on to the new 体現形
+    assert q(db, 'SELECT release_date::text FROM "体現形" WHERE isbn = %s', ISBN) == [
+        ("2027-01-10",)
     ]
     # the same record again in this run creates nothing more
     again = handle(conn, run, rec(), known, seen, report, tally)

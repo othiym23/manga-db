@@ -22,6 +22,7 @@ import argparse
 import os
 import sys
 import time as time_mod
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import datetime, time
 from pathlib import Path
@@ -212,7 +213,6 @@ def run_capture(
         return 2
     if client is None:
         client = ndl.Client(requests.Session(), budget=len(args.isbn))
-    args.out.mkdir(parents=True, exist_ok=True)
     missed = 0
     try:
         lock_conn = connect(dsn)
@@ -231,11 +231,21 @@ def run_capture(
                 return 1
         print("capture-isbn: took the NDL lock", flush=True)
         try:
+            args.out.mkdir(parents=True, exist_ok=True)
             client.space_from_now()
             for isbn in args.isbn:
                 body = client.get(ndl.ENDPOINT, {"isbn": isbn, "cnt": ndl.PAGE})
                 if body is None:
                     print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
+                    missed += 1
+                    continue
+                try:
+                    ndl.total_results(body)  # an OpenSearch reply, empty or not
+                except ET.ParseError, ValueError:
+                    print(
+                        f"capture-isbn: reply for {isbn} is not OpenSearch; not saved",
+                        file=sys.stderr,
+                    )
                     missed += 1
                     continue
                 target = args.out / f"ndl-isbn-{isbn}.xml"

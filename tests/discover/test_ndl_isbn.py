@@ -106,14 +106,75 @@ def test_capture_requires_load_dsn(tmp_path, monkeypatch, capsys):
 
 def test_capture_writes_raw_bodies_under_one_lock(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
-    session, conn = FakeSession(), FakeLockConn()
+    events, conn = [], FakeLockConn()
+
+    class Session(FakeSession):
+        def get(self, endpoint, params, headers, timeout):
+            events.append(("get", params["isbn"]))
+            return super().get(endpoint, params, headers, timeout)
+
+    session = Session()
+    paced = ndl.Client(
+        session,
+        min_interval=30,
+        sleep=lambda s: events.append(("sleep", s)),
+        clock=lambda: 0.0,
+    )
     args = discover_main.parse(["capture-isbn", "--out", str(tmp_path), *GOOD[:2]])
-    assert discover_main.run_capture(args, client(session), lambda dsn: conn) == 0
+    assert discover_main.run_capture(args, paced, lambda dsn: conn) == 0
     for isbn in GOOD[:2]:
         assert (tmp_path / f"ndl-isbn-{isbn}.xml").read_bytes() == EMPTY
-    assert [p["isbn"] for _, p in session.calls] == list(GOOD[:2])
+    # the lock was taken first: spacing starts at the take, before request one
+    assert events[0] == ("sleep", 30.0)
+    assert [e[1] for e in events if e[0] == "get"] == list(GOOD[:2])
     out = capsys.readouterr().out
     assert out.count("took the NDL lock") == 1
     assert out.count("released the NDL lock") == 1
     taken = [p for sql, p in conn.statements if "pg_try_advisory_lock" in sql]
     assert taken == [("ndl",)]  # one take, and never the loaders' lock
+
+
+def test_capture_lock_held_sends_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
+    waits = []
+    monkeypatch.setattr(discover_main.locks, "try_lock", lambda conn, name: False)
+    monkeypatch.setattr(
+        discover_main.locks,
+        "lock",
+        lambda conn, name, timeout=None: waits.append((name, timeout)) or False,
+    )
+    session, out_dir = FakeSession(), tmp_path / "new"
+    args = discover_main.parse(["capture-isbn", "--out", str(out_dir), GOOD[0]])
+    assert (
+        discover_main.run_capture(args, client(session), lambda dsn: FakeLockConn())
+        == 1
+    )
+    assert waits == [("ndl", discover_main.WAIT)]
+    assert session.calls == []
+    assert not out_dir.exists()
+    assert "took the NDL lock" not in capsys.readouterr().out
+
+
+def test_capture_releases_when_a_request_raises(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
+
+    class Boom(FakeSession):
+        def get(self, *a, **kw):
+            raise RuntimeError("boom")
+
+    args = discover_main.parse(["capture-isbn", "--out", str(tmp_path), GOOD[0]])
+    with pytest.raises(RuntimeError):
+        discover_main.run_capture(args, client(Boom()), lambda dsn: FakeLockConn())
+    out = capsys.readouterr().out
+    assert out.index("took the NDL lock") < out.index("released the NDL lock")
+
+
+def test_capture_saves_only_a_readable_reply(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
+    args = discover_main.parse(["capture-isbn", "--out", str(tmp_path), GOOD[0]])
+    rc = discover_main.run_capture(
+        args, client(FakeSession(b"<html>")), lambda dsn: FakeLockConn()
+    )
+    assert rc == 1
+    assert list(tmp_path.iterdir()) == []
+    assert GOOD[0] in capsys.readouterr().err
