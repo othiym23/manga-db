@@ -71,7 +71,7 @@ The migrations come before the ledger tasks: the ledger split tests need the
 
 - [ ] 8.1 Plan Task 15: OWNER: merge, then `deploy:migrate` (verify: the PR
       reads `MERGED`; three files applied)
-- [ ] 8.1a Plan Task 16, before its run: OWNER OK: re-export
+- [x] 8.1a Plan Task 16, before its run: OWNER OK: re-export
       `airtable_schema.json` and confirm the 作品 fields `アンソロジー`,
       `関連作品` and `関連の種類` exist with those exact names before the
       euterpe load (Task 16); if a name differs, the load treats every 作品 as
