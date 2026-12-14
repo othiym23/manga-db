@@ -9,6 +9,8 @@ from report import Kind, Report
 
 COMIKET = "コミックマーケット"
 COMITIA = "コミティア"
+KANSAI = "関西コミティア"
+TREASURE = "こみっくトレジャー"
 
 
 @pytest.mark.parametrize(
@@ -30,6 +32,8 @@ COMITIA = "コミティア"
         ("COMITIA 150", (COMITIA, 150)),
         ("comitia150", (COMITIA, 150)),
         ("ティア150", (COMITIA, 150)),
+        ("関西コミティア63", (KANSAI, 63)),
+        ("こみっくトレジャー42", (TREASURE, 42)),
     ],
 )
 def test_parse_event_accepts(text, expected):
@@ -51,7 +55,6 @@ def test_parse_event_empty_is_none(text):
         "C1000",
         "ComiketX 1",
         "C 07x",
-        "関西コミティア63",
     ],
 )
 def test_parse_event_rejects(text):

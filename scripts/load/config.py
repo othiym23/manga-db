@@ -108,6 +108,10 @@ READ_STATUS = {
 EVENT_ALIASES: dict[str, str] = {
     r"(?:C|Comiket|コミケット|コミケ|コミックマーケット)\s*([0-9]{1,3})": "コミックマーケット",
     r"(?:COMITIA|コミティア|ティア)\s*([0-9]{1,3})": "コミティア",
+    # fullmatch, so the コミティア alias above can't read 関西コミティア63 and
+    # the order of these entries doesn't matter.
+    r"関西コミティア\s*([0-9]{1,3})": "関西コミティア",
+    r"こみっくトレジャー\s*([0-9]{1,3})": "こみっくトレジャー",
 }
 
 # 同人誌 Content rating -> 成人指定 (design D13). An empty rating loads as

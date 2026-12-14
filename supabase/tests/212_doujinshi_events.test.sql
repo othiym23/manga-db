@@ -26,9 +26,9 @@ $$;
 
 -- Scenario: The seeded events exist.
 SELECT results_eq(
-    'SELECT 優先名称 FROM 即売会 ORDER BY 1',
-    ARRAY['コミックマーケット', 'コミティア'],
-    'コミックマーケット and コミティア are seeded'
+    'SELECT 優先名称 FROM 即売会 ORDER BY 優先名称 COLLATE "C"',
+    ARRAY['こみっくトレジャー', 'コミックマーケット', 'コミティア', '関西コミティア'],
+    'コミックマーケット, コミティア, こみっくトレジャー and 関西コミティア are seeded'
 );
 
 -- Scenario: A holding is recorded once.
