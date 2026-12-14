@@ -34,8 +34,10 @@ The migrations come before the ledger tasks: the ledger split tests need the
 
 ## 4. Loader credit and access-point rules
 
-- [ ] 4.1 Plan Task 6: 巻次 0 is skipped and fails the run; pytest first
-      (verify: `test_volume_zero_fails_the_run`)
+- [ ] 4.1 Plan Task 6: a 巻次 that is not a whole number from 1 is skipped and
+      fails the run; pytest first (verify:
+      `test_volume_not_whole_from_one_is_skipped`,
+      `test_volume_zero_fails_the_run`)
 - [ ] 4.2 Plan Task 7: anthology flag, title-only access point, whole-number
       first creator; pytest first (verify: the six access-point scenarios in
       `test_works.py`; an anthology with only a 巻次 0 volume is UNRESOLVED)

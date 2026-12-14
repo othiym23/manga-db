@@ -38,8 +38,7 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   creator: the lowest number (none counts as 1), then the record id (design
   D6). Volumes without creators and volumes whose 巻次 / 巻数 is 0 or a decimal
   (not_whole_from_one; the volume step skips them, #200) are passed over; the
-  same ranking picks
-  the 書籍 whose インプリント gives a books-only 著作's edition. A first creator
+  same ranking picks the 書籍 whose インプリント gives a books-only 著作's edition. A first creator
   whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a wrong
   access point is never made sticky; an anthology needs no creator. A new
   著作 (or novel part) whose creator-linking volumes all fail

@@ -264,9 +264,8 @@ So the lowest volume wins. The same rule picks the imprint edition's first
   - First designed to load decimals (NANA 7.8 and 深夜食堂 8.5 are printed); the
     owner ruled them out after the rehearsal.
   - A genuine printed 0 is cut line B.
-- _Rejected:_ skipping every 巻次 below 1 (analysis T6). It would drop real
-  decimals such as 0.5 bonus volumes left under a parent. The whole-number
-  preference covers ふたりエスケープ 4.1 without that.
+- _Superseded:_ the whole-number preference over decimals (analysis T6).
+  Decimals no longer load at all (owner, 2026-12-13).
 
 ### D7. Access points for anthologies
 
@@ -433,8 +432,8 @@ rebuild.
    migrations.
 2. **`mise run load -- --no-images`.** The report should hold:
    - UNKNOWN_CREDIT for each 体現形 guest;
-   - SKIPPED only for remaining 巻次 0 records or links without a category, if
-     any.
+   - SKIPPED only for remaining records whose 巻次 is not a whole number from 1,
+     or links without a category, if any.
 
    It should hold no MOVED and no TWIN_DISAGREES on `関連`.
 

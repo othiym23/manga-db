@@ -140,10 +140,7 @@ three new 作品 fields. _(owner about 1 hour; Claude about 1.5 hours)_
      whole-number 巻次 that has any creator.** 0 and decimal volumes never give
      it. Ties are still broken by record id. With the companions moved out, no
      companion or anthology volume is left under a parent 作品, and 巻次 0 never
-     loads. The whole-number preference also covers a decimal volume left under
-     a parent, such as
-     ふたりエスケープ 4.1 was. Today the rule takes the lowest 巻次 of all,
-     treating "none" as 1.
+     loads. Today the rule takes the lowest 巻次 of all, treating "none" as 1.
 4. **Relation load** (decisions 4, 11 and 12) _(about 1.5 hours)_. A new step
    after 作品 loads each 作品's `関連作品` and `関連の種類` as one relation row.
    The derived 作品 is the row's ledger source, so a changed category is updated
