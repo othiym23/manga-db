@@ -11,9 +11,10 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   one 出版社 or whose 出版社 country has no language ("no language for
   country fr"). A 作品 the 作品 step did not plan is UNRESOLVED.
 - Language: the label's 出版社 country through config.LANGUAGE_FOR_COUNTRY.
-- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1". A 巻次
-  of 0 (works.is_volume_zero) is SKIPPED, checked before the 作品: the volume
-  needs its own 作品 or a printed number (#200).
+- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1". One
+  that is not a whole number from 1 (works.not_whole_from_one: 0, 0.5, 8.5)
+  is SKIPPED with its value, checked before the 作品: the book needs its own
+  作品 (owner decision: no decimal 巻次, #200).
 - Edition type (volume_edition): a parenthesized edition in the 作品 title,
   else for 書籍 the インプリント's (config.IMPRINT_EDITION), else for
   紙単行本 one in the volume title (before or after its volume number), else an
@@ -304,8 +305,13 @@ def resolve(
     def skip(detail: str) -> None:
         report.add(Kind.SKIPPED, source_table, record_id, VOLUME, detail)
 
-    if works.is_volume_zero(fields.get(_NUMBER_FIELD[source_table])):
-        return skip("巻次 0: give the book its own 作品, or a printed number (#200)")
+    number_field = _NUMBER_FIELD[source_table]
+    if works.not_whole_from_one(fields.get(number_field)):
+        value = format_巻次(fields[number_field])
+        return skip(
+            f"{number_field} {value} is not a whole number from 1: "
+            "give the book its own 作品 (#200)"
+        )
     linked = fields.get("作品", [])
     if len(linked) != 1:
         return skip(f"links {len(linked)} 作品")

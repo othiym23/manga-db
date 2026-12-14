@@ -220,7 +220,7 @@ def test_loaded_work_keeps_access_point_even_if_creator_unresolved():
 
 
 ANTHOLOGY = "やがて君になる 公式コミックアンソロジー"
-ZERO_DETAIL = "only 巻次 0 volumes credit a creator"
+ZERO_DETAIL = "only volumes whose 巻次 is not a whole number from 1 credit a creator"
 
 
 def test_anthology_access_point_is_title():
@@ -255,26 +255,31 @@ def test_anthology_needs_no_loaded_creator():
     assert report.items == []
 
 
-def test_first_creator_prefers_whole_number_volume():
-    # The first creator comes from a whole-number volume
+def test_first_creator_comes_from_lowest_volume():
+    # The first creator comes from the lowest-numbered volume; a decimal
+    # volume (skipped by the volume step) is passed over
     w = work("1", "A")
     vols = [
         manga("V1", w["id"], 0.5, creators=(YAMADA,)),
-        manga("V2", w["id"], 1, creators=(SATO,)),
+        manga("V2", w["id"], 3, creators=(YAMADA,)),
+        manga("V3", w["id"], 2, creators=(SATO,)),
     ]
     p, _ = plan([w], vols)
     assert p.著作[0].values[AP] == "佐藤花子. A"
 
 
-def test_first_creator_falls_back_to_decimal():
-    # A decimal volume gives the first creator only as a fallback
+def test_decimal_creator_is_unresolved():
+    # A decimal volume's creator never names a new work (no decimal 巻次)
     w = work("1", "A")
     vols = [
         manga("V1", w["id"], 3, creators=()),
         manga("V2", w["id"], 4.1, creators=(YAMADA,)),
     ]
-    p, _ = plan([w], vols)
-    assert p.著作[0].values[AP] == "山田太郎. A"
+    p, report = plan([w], vols)
+    assert p.著作 == []
+    assert [(i.kind, i.source_record, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, w["id"], ZERO_DETAIL)
+    ]
 
 
 def test_volume_zero_creator_is_unresolved():

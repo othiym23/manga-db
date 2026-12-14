@@ -402,6 +402,11 @@ Focus 4).
 
 ### Task 6: 巻次 0 is skipped (D6)
 
+_Widened in fix round 2 (owner decision, 2026-12-13): any 巻次 / 巻数 that is
+not a whole number from 1 is skipped, and `works.is_volume_zero` became
+`works.not_whole_from_one`. The test names below are the original ones; the
+scenario → test map has the current ones._
+
 **Files:**
 
 - Modify: `scripts/load/volumes.py` (`resolve`), `scripts/load/works.py` (the
@@ -434,6 +439,10 @@ Focus 4).
 - [ ] **Step 5: Commit.** `jj commit -m "feat(load): reject 巻次 0 (#200)"`
 
 ### Task 7: Works: anthology flag, title-only access point, first creator (D4, D6, D7)
+
+_Fix round 2: 0 and decimal volumes never give the first creator; the two
+first-creator tests below are now `test_first_creator_comes_from_lowest_volume`
+and `test_decimal_creator_is_unresolved` (see the scenario → test map)._
 
 **Files:**
 
@@ -1046,11 +1055,12 @@ Take only if Gate 4 is passed by about 2026-12-18.
 | ingestion/airtable-loaders | Role-less creators load as unknown credits                    | `test_load_volumes::test_credit_unknown_once` (existing)                                                                            |
 | ingestion/airtable-loaders | An anthology's access point is its title                      | `test_works::test_anthology_access_point_is_title`                                                                                  |
 | ingestion/airtable-loaders | Two anthologies with the same title get qualifiers            | `test_works::test_anthology_title_collision_gets_qualifier`                                                                         |
-| ingestion/airtable-loaders | The first creator comes from a whole-number volume            | `test_works::test_first_creator_prefers_whole_number_volume`                                                                        |
-| ingestion/airtable-loaders | A decimal volume gives the first creator only as a fallback   | `test_works::test_first_creator_falls_back_to_decimal`                                                                              |
+| ingestion/airtable-loaders | The first creator comes from the lowest-numbered volume       | `test_works::test_first_creator_comes_from_lowest_volume` (fix round 2)                                                             |
 | ingestion/airtable-loaders | A volume-0 creator never names a new work                     | `test_works::test_volume_zero_creator_is_unresolved`, `test_works::test_anthology_with_only_volume_zero`                            |
-| ingestion/airtable-loaders | A volume 0 is skipped                                         | `test_volume_plan::test_volume_zero_is_skipped`, `test_load_end_to_end::test_volume_zero_fails_the_run`                             |
-| ingestion/airtable-loaders | A printed decimal volume loads                                | `test_volume_plan::test_printed_decimal_loads`                                                                                      |
+| ingestion/airtable-loaders | A decimal volume's creator never names a new work             | `test_works::test_decimal_creator_is_unresolved` (fix round 2)                                                                      |
+| ingestion/airtable-loaders | A volume 0 is skipped                                         | `test_volume_plan::test_volume_not_whole_from_one_is_skipped`, `test_load_end_to_end::test_volume_zero_fails_the_run`               |
+| ingestion/airtable-loaders | A decimal volume is skipped and reported                      | `test_volume_plan::test_volume_not_whole_from_one_is_skipped` (fix round 2)                                                         |
+| ingestion/airtable-loaders | A whole-number volume loads                                   | `test_volume_plan::test_volume_not_whole_from_one_is_skipped` (fix round 2)                                                         |
 | ingestion/airtable-loaders | A spin-off links to its original                              | `test_relations::test_spin_off_links_to_original`, `test_relations::test_relation_loads_and_reruns_unchanged`                       |
 | ingestion/airtable-loaders | A link without a category is skipped                          | `test_relations::test_link_without_category_is_skipped`, `test_load_end_to_end::test_link_without_category_fails_the_run`           |
 | ingestion/airtable-loaders | A category without a link is skipped                          | `test_relations::test_category_without_link_is_skipped`                                                                             |

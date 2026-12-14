@@ -58,7 +58,9 @@ Gate 1 answers, 2026-12-13:
 9. **Every light-novel illustrator is credited per volume,** on the 体現形.
 10. **Decimal 巻次 stay.** Some are printed and ordered as published (NANA 7.8,
     深夜食堂 8.5). Only **巻次 0 is rejected**, and the run fails until it is
-    fixed.
+    fixed. _Superseded 2026-12-13 (fix round 2, after the Task 14 rehearsal): no
+    decimal 巻次. An Airtable 紙単行本 or 書籍 whose 巻次 / 巻数 is not a whole
+    number from 1 is skipped, and the run fails until it is fixed._
 11. **A `関連作品` link with no category** loads as `unknown` and goes to a
     review list. _Superseded 2026-12-13 (Gate 3): a link without a type fails
     the run._
@@ -129,15 +131,17 @@ three new 作品 fields. _(owner about 1 hour; Claude about 1.5 hours)_
      works by different creators, checked 2026-12-13;
    - a companion keeps the combined form with its own first creator (#22.1.3, a
      new work by a different creator);
-   - **a 紙単行本 or 書籍 with 巻次 0 is skipped and reported,** so the run
-     fails until the record is fixed (or runs with `--allow-skips`). Decimal
-     巻次 load as today;
+   - **a 紙単行本 or 書籍 whose 巻次 is not a whole number from 1 (0, 0.5, 8.5)
+     is skipped and reported,** so the run fails until the record is fixed (or
+     runs with `--allow-skips`). As first proposed only 巻次 0 was rejected;
+     decimals were added by the owner after the rehearsal (decision 10,
+     superseded);
    - **the first creator is now taken from the lowest-numbered volume with a
-     whole-number 巻次 that has any creator.** Only when no such volume exists
-     does the rule fall back to the lowest decimal. Ties are still broken by
-     record id. With the companions moved out, no companion or anthology volume
-     is left under a parent 作品, and 巻次 0 never loads. The whole-number
-     preference also covers a decimal volume left under a parent, such as
+     whole-number 巻次 that has any creator.** 0 and decimal volumes never give
+     it. Ties are still broken by record id. With the companions moved out, no
+     companion or anthology volume is left under a parent 作品, and 巻次 0 never
+     loads. The whole-number preference also covers a decimal volume left under
+     a parent, such as
      ふたりエスケープ 4.1 was. Today the rule takes the lowest 巻次 of all,
      treating "none" as 1.
 4. **Relation load** (decisions 4, 11 and 12) _(about 1.5 hours)_. A new step
@@ -324,10 +328,10 @@ change has none yet. The deltas, ADR-011 and the design follow Gate 1, as
 - **Triage page and discovery:** neither reads credits (checked in `app/triage/`
   and `scripts/discover/`). The parent series lose their 0 and 0.x companion
   巻, which discovery's numbered runs and gap counts should never have seen.
-  Printed decimals such as NANA 7.8 stay, as today. A new anthology 著作 gets
-  discovery only if the owner gives it a series page. Design confirms that an
-  anthology title does not match its parent under the "title followed only by a
-  number" rule.
+  Decimal volumes such as NANA 7.8 no longer load (decision 10, superseded). A
+  new anthology 著作 gets discovery only if the owner gives it a series page.
+  Design confirms that an anthology title does not match its parent under the
+  "title followed only by a number" rule.
 - **PWA (#83, not built):** per-volume credits come from `体現形_関連` as
   before. A series page can list related works, with English labels, through the
   new view, so the anthologies and side stories stay visible while shopping for
@@ -361,7 +365,6 @@ change has none yet. The deltas, ADR-011 and the design follow Gate 1, as
 - 私の百合はお仕事です！'s access point (fixed by hand on 2026-12-13).
 - The Airtable moves and the relation links themselves. They are the owner's
   work.
-- Retiring decimal 巻次 (decision 10).
 - 内容細目 contributions, 電子単行本, and placeholder originals for
   edition-in-name 作品 (decision 14).
 - Making every credit volume-level (analysis §3, B-general: it would strip the

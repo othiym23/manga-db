@@ -237,26 +237,32 @@ In `volumes`: `Credit` gains a 体現形 target (the edition's records), and
 
 ### D6. The first-creator rule and 巻次 0
 
+_Fix round 2 (owner decision, 2026-12-13, after the rehearsal): no decimal
+巻次. Everything below that applies to 巻次 0 applies to any 巻次 that is not a
+whole number from 1; the helper is `works.not_whole_from_one`._
+
 **First creator** (`works.plan`). Candidates are the volumes with any creator,
-other than those with 巻次 `0`. They are ranked by:
+other than those whose 巻次 is not a whole number from 1. They are ranked by:
 
-1. whether the 巻次 is a whole number (whole first);
-2. then the number (none counts as 1);
-3. then the record id.
+1. the number (none counts as 1);
+2. then the record id.
 
-So the lowest whole-number volume wins, and decimals count only when no whole
-number has a creator. The same rule picks the imprint edition's first 書籍.
+So the lowest volume wins. The same rule picks the imprint edition's first
+書籍.
 
-- **Only 巻次-0 volumes carry a creator:** a new 作品 is UNRESOLVED ("only
-  巻次 0 volumes credit a creator"), so a guest never becomes a sticky access
-  point. An existing 作品 keeps its access point, as today. The rule has no
-  anthology exemption (spec as approved), so an anthology whose only volume is
+- **Only 0 or decimal volumes carry a creator:** a new 作品 is UNRESOLVED ("only
+  volumes whose 巻次 is not a whole number from 1 credit a creator"), so a guest
+  never becomes a sticky access point. An existing 作品 keeps its access point,
+  as today. The rule has no anthology exemption (spec as approved), so an
+  anthology whose only volume is
   巻次 0 is UNRESOLVED too, until the record is fixed.
-- **巻次 0 is rejected.** `volumes.resolve` SKIPs a 紙単行本 or 書籍 whose
-  巻次/巻数 formats to `0`, with the detail "巻次 0: give the book its own 作品,
-  or a printed number (#200)". SKIPPED fails the run unless `--allow-skips` is
-  given.
-  - Decimals load as today: NANA 7.8 and 深夜食堂 8.5 are printed.
+- **巻次 0 and decimals are rejected.** `volumes.resolve` SKIPs a 紙単行本 or
+  書籍 whose 巻次/巻数 does not format to a whole number from 1, with a detail
+  such as "巻次 8.5 is not a whole number from 1: give the book its own 作品
+  (#200)" (巻数 for a 書籍). SKIPPED fails the run unless `--allow-skips` is
+  given. A missing value still loads as 1.
+  - First designed to load decimals (NANA 7.8 and 深夜食堂 8.5 are printed); the
+    owner ruled them out after the rehearsal.
   - A genuine printed 0 is cut line B.
 - _Rejected:_ skipping every 巻次 below 1 (analysis T6). It would drop real
   decimals such as 0.5 bonus volumes left under a parent. The whole-number

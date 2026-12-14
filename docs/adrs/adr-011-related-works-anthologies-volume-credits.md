@@ -95,12 +95,12 @@ A book that isn't a volume of the series' story becomes its own 著作, related 
 the series, rather than a volume numbered 0 or 0.x. That covers anthologies,
 spin-offs, side stories, novelizations, guides, art books and fan books.
 
-- **巻次 0 is rejected** on load, until a printed volume 0 is supported (#200,
-  cut line B).
-- **Printed decimal 巻次 stay** (NANA 7.8).
+- **An Airtable book's 巻次 is a whole number from 1.** A 紙単行本 or 書籍
+  numbered 0 or with a decimal (NANA 7.8) is rejected on load (#200; owner
+  decision, 2026-12-13, after the rehearsal, which replaced "printed decimals
+  stay"). A printed volume 0 waits for cut line B.
 - **The first creator** for a combined access point comes from the
-  lowest-numbered volume with a whole-number 巻次. Decimals count only when no
-  whole-number volume has a creator.
+  lowest-numbered volume; 0 and decimal volumes never give it.
 
 ## Alternatives considered
 

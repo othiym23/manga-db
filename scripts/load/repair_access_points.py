@@ -16,7 +16,8 @@ would today, with nothing taken and nothing kept, then:
 - group C: any other 著作 that differs (mostly a 個人 renamed since): listed
   only;
 - group "-": a loaded 著作 the fresh plan can't resolve (its creator is no
-  longer loaded, or an anthology with only 巻次 0 volumes): left alone, listed.
+  longer loaded, or an anthology with only 巻次 0 or decimal volumes): left
+  alone, listed.
 
 works.plan already qualifies collisions inside its batch (`T (2)`), so its
 points are never fed back to access_points.assign (that would give
@@ -132,7 +133,8 @@ def plan_repairs(
 
     found = []
     # loaded 著作 the fresh plan can't resolve (a creator no longer loaded, an
-    # anthology with only 巻次 0 volumes): left as they are, but listed
+    # anthology with only 巻次 0 or decimal volumes): left as they are, but
+    # listed
     for i in sorted(set(current) - set(group)):
         found.append(Repair(i, "-", current[i], "", ()))
     for i in sorted(group):

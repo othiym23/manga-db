@@ -107,50 +107,48 @@ def test_format_kanji_decimal_without_float_noise():
     assert format_巻次(25.25) == "25.25"
 
 
-def test_book_with_decimal_volume_number():
-    w = work("W1", "安達としまむら")
-    whole, omake = (
-        book("B1", w, "安達としまむら", 1),
-        book("B2", w, "安達としまむら SS", 1.5),
+def test_volume_not_whole_from_one_is_skipped():
+    # Owner decision (#200): an Airtable book's 巻次 / 巻数 is a whole number
+    # from 1; 0 and decimals are SKIPPED with the value, a whole number loads
+    def detail(field, value):
+        return (
+            f"{field} {value} is not a whole number from 1: "
+            "give the book its own 作品 (#200)"
+        )
+
+    w, novels = work("W1", "X"), work("W2", "安達としまむら")
+    zero, half, whole = (
+        manga("M1", w, 0, "X 0"),
+        manga("M2", w, 8.5, "X 8.5"),
+        manga("M3", w, 8.0, "X 8"),
     )
-    _, report, by_id = run([w], [], [whole, omake])
-    assert (by_id[whole["id"]].巻次, by_id[omake["id"]].巻次) == ("1", "1.5")
-    assert not kinds(report, Kind.MERGED)
-
-
-def test_printed_decimal_loads():
-    w = work("W1", "X")
-    m = manga("M1", w, 7.8, "X 7.8")
-    _, report, by_id = run([w], [m])
-    assert by_id[m["id"]].巻次 == "7.8"
-    assert {i.kind for i in report.items} <= {Kind.UNKNOWN_CREDIT}
-
-
-def test_volume_zero_is_skipped():
-    detail = "巻次 0: give the book its own 作品, or a printed number (#200)"
-    w = work("W1", "X")
-    m = manga("M1", w, 0, "X 0")
-    b = book("B1", w, "X SS", 0.0)
-    p, report, _ = run([w], [m], [b])
-    assert p.editions == []
+    b_zero, b_half = (
+        book("B1", novels, "安達としまむら 0", 0.0),
+        book("B2", novels, "安達としまむら SS", 1.5),
+    )
+    p, report, by_id = run([w, novels], [zero, half, whole], [b_zero, b_half])
+    assert [v.record_id for e in p.editions for v in e.volumes] == [whole["id"]]
+    assert by_id[whole["id"]].巻次 == "8"
     assert sorted((i.source_record, i.detail) for i in kinds(report, Kind.SKIPPED)) == [
-        (b["id"], detail),
-        (m["id"], detail),
+        (b_zero["id"], detail("巻数", "0")),
+        (b_half["id"], detail("巻数", "1.5")),
+        (zero["id"], detail("巻次", "0")),
+        (half["id"], detail("巻次", "8.5")),
     ]
-    assert len(report.items) == 2
+    assert {i.kind for i in report.items} <= {Kind.SKIPPED, Kind.UNKNOWN_CREDIT}
     # the 巻次 check comes before the 作品 check: unplanned 作品 is still SKIPPED
     ctx = Lookups.build(
         {
             "出版社": PUBLISHERS,
             "レーベル": LABELS,
             "作品": [w],
-            "紙単行本": [m],
+            "紙単行本": [zero],
             "書籍": [],
         },
         {},
     )
     r = Report()
-    assert volumes.resolve(m, "紙単行本", ctx, r) is None
+    assert volumes.resolve(zero, "紙単行本", ctx, r) is None
     assert [i.kind for i in r.items] == [Kind.SKIPPED]
 
 

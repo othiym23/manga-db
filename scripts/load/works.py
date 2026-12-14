@@ -35,14 +35,16 @@ Rules (spec ingestion/airtable-loaders; design.md §3, §6):
   point (people.py's existing/taken split), so the anthology rule applies only
   to rows written from now on (design D7). The first creator is the first
   linked 著者 (紙単行本) or 作家 (書籍) of the best-ranked volume that has any
-  creator: whole-number 巻次 / 巻数 before decimals, then the lowest number
-  (none counts as 1), then the record id (design D6). Volumes without creators
-  and 巻次 0 volumes (is_volume_zero) are passed over; the same ranking picks
+  creator: the lowest number (none counts as 1), then the record id (design
+  D6). Volumes without creators and volumes whose 巻次 / 巻数 is 0 or a decimal
+  (not_whole_from_one; the volume step skips them, #200) are passed over; the
+  same ranking picks
   the 書籍 whose インプリント gives a books-only 著作's edition. A first creator
   whose 個人 was not loaded makes the 作品 UNRESOLVED (not written), so a wrong
   access point is never made sticky; an anthology needs no creator. A new
-  著作 (or novel part) whose creator-linking volumes are all 巻次 0 is
-  UNRESOLVED ("only 巻次 0 volumes credit a creator"), anthologies included.
+  著作 (or novel part) whose creator-linking volumes all fail
+  not_whole_from_one is UNRESOLVED ("only volumes whose 巻次 is not a whole
+  number from 1 credit a creator"), anthologies included.
 
 Ledger parts: 著作 "" (or "novel:<title>"); 表現形 the language, "ja" or "en"
 (or "novel:<title>"); discovery_source "". An edition_run's part names the
@@ -234,27 +236,33 @@ def work_key(record: str, part: str) -> str:
 巻次_PLACES = 4
 
 
-def is_volume_zero(n: float | int | None) -> bool:
-    """True when a 巻次 is 0 once rounded to format_巻次's places (#200).
+def not_whole_from_one(n: float | int | None) -> bool:
+    """True when an Airtable 巻次 / 巻数, rounded to format_巻次's places, is
+    not a whole number from 1: 0, 0.5, 8.5 (owner decision: no decimal 巻次,
+    #200).
 
-    The one test of "this volume is numbered 0", shared by volumes.resolve and
-    _first; None (a single-volume work) is not zero."""
-    return n is not None and round(float(n), 巻次_PLACES) == 0
+    The one test of "this book cannot load as a volume", shared by
+    volumes.resolve and _first; None (a single-volume work, loaded as 1)
+    passes."""
+    if n is None:
+        return False
+    value = round(float(n), 巻次_PLACES)
+    return not value.is_integer() or value < 1
 
 
 def _number(value: Any) -> float:
     return 1.0 if value is None else float(value)
 
 
-def _rank(record: dict[str, Any], number: str) -> tuple[bool, float, str]:
-    """Whole numbers first, then the number (none counts as 1), then record id."""
-    n = _number(record["fields"].get(number))
-    return (not round(n, 巻次_PLACES).is_integer(), n, record["id"])
+def _rank(record: dict[str, Any], number: str) -> tuple[float, str]:
+    """The number (none counts as 1), then the record id."""
+    return (_number(record["fields"].get(number)), record["id"])
 
 
 def _first(records: list[dict[str, Any]], number: str) -> dict[str, Any] | None:
-    """The best-ranked record that is not 巻次 0 (design D6), or None."""
-    candidates = [r for r in records if not is_volume_zero(r["fields"].get(number))]
+    """The best-ranked record whose number is a whole number from 1 (design
+    D6), or None."""
+    candidates = [r for r in records if not not_whole_from_one(r["fields"].get(number))]
     return min(candidates, key=lambda r: _rank(r, number), default=None)
 
 
@@ -342,15 +350,16 @@ def plan(
         first = _first(credited, number)
         return None if first is None else first["fields"][link][0]
 
-    def only_volume_zero(
+    def only_unloadable(
         record: str, part: str, vols: list[dict[str, Any]], link: str, number: str
     ) -> bool:
-        """Report a new 著作 whose creator-linking volumes are all 巻次 0."""
+        """Report a new 著作 whose creator-linking volumes all fail
+        not_whole_from_one."""
         credited = [v for v in vols if v["fields"].get(link)]
         if (
             not credited
             or (record, part) in existing
-            or not all(is_volume_zero(v["fields"].get(number)) for v in credited)
+            or not all(not_whole_from_one(v["fields"].get(number)) for v in credited)
         ):
             return False
         report.add(
@@ -358,7 +367,7 @@ def plan(
             SOURCE,
             record,
             WORK,
-            "only 巻次 0 volumes credit a creator",
+            "only volumes whose 巻次 is not a whole number from 1 credit a creator",
         )
         return True
 
@@ -402,7 +411,7 @@ def plan(
         first = _first(main, number)
         anthology = bool(fields.get("アンソロジー"))
         creator = None if anthology else first_creator(main, link, number)
-        if only_volume_zero(record_id, "", main, link, number) or not resolvable(
+        if only_unloadable(record_id, "", main, link, number) or not resolvable(
             record_id, "", creator
         ):
             continue
@@ -473,7 +482,7 @@ def plan(
                 key = work_key(record_id, part)
                 first_book = _first(groups[name], "巻数")
                 creator = first_creator(groups[name], "作家", "巻数")
-                if only_volume_zero(
+                if only_unloadable(
                     record_id, part, groups[name], "作家", "巻数"
                 ) or not resolvable(record_id, part, creator):
                     continue

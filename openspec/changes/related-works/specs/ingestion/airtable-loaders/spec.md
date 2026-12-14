@@ -122,11 +122,10 @@ fill it by these rules:
   collision adds a numeric qualifier (`(2)`, `(3)`, …) in load order, and the
   same record keeps the same access point on every re-run;
 - a 著作's first creator is the first linked 著者 (紙単行本) or 作家 (書籍) of
-  its lowest-numbered volume with a whole-number 巻次 that links any creator, a
-  volume without 巻次 counting as 1; only when no such volume exists is the
-  lowest decimal 巻次 used; ties go to the lowest record id. A new 作品
-  whose only creator-linking volumes have 巻次 0 is not loaded, and the report
-  lists it;
+  its lowest-numbered volume with a whole-number 巻次 from 1 that links any
+  creator, a volume without 巻次 counting as 1; ties go to the lowest record id.
+  A new 作品 whose only creator-linking volumes have a 巻次 that is 0 or not a
+  whole number is not loaded, and the report lists it;
 - 体現形.版表示 is 通常版 unless the volume's title states one in parentheses,
   as （特装版） does;
 - a 巻's edition type is 単行本 unless the 作品's or the volume's title carries
@@ -206,30 +205,30 @@ fill it by these rules:
 - **WHEN** two 作品 marked アンソロジー have the same title
 - **THEN** their 著作 have distinct access points, the second ending in `(2)`
 
-#### Scenario: The first creator comes from a whole-number volume
+#### Scenario: The first creator comes from the lowest-numbered volume
 
-- **WHEN** a 作品's 紙単行本 with 巻次 0.5 links 著者 A first, and its
-  紙単行本 with 巻次 1 links 著者 B first
+- **WHEN** a 作品's 紙単行本 with 巻次 3 links 著者 A first, and its
+  紙単行本 with 巻次 2 links 著者 B first
 - **THEN** its 著作's access point begins with B's access point
-
-#### Scenario: A decimal volume gives the first creator only as a fallback
-
-- **WHEN** a 作品's only creator-linking 紙単行本 has 巻次 4.1 and links 著者
-  A first
-- **THEN** its 著作's access point begins with A's access point
 
 #### Scenario: A volume-0 creator never names a new work
 
 - **WHEN** a new 作品's only creator-linking 紙単行本 has 巻次 0
 - **THEN** no 著作 is created for it, and the report lists it as unresolved
 
+#### Scenario: A decimal volume's creator never names a new work
+
+- **WHEN** a new 作品's only creator-linking 紙単行本 has 巻次 4.1
+- **THEN** no 著作 is created for it, and the report lists it as unresolved
+
 ## ADDED Requirements
 
-### Requirement: Volume 0 is rejected
+### Requirement: Only whole-number volumes load
 
-A 紙単行本 or 書籍 record whose 巻次 or 巻数 is 0 SHALL NOT be loaded. The
-report SHALL list it as skipped, so the run fails unless given `--allow-skips`.
-A decimal 巻次 SHALL load as recorded.
+A 紙単行本 or 書籍 record whose 巻次 or 巻数 is not a whole number from 1 (0,
+0.5, 7.8) SHALL NOT be loaded. The report SHALL list it as skipped, with the
+value, so the run fails unless given `--allow-skips`. A record without a 巻次
+SHALL load as 巻 `1`, and a whole number SHALL load as recorded.
 
 #### Scenario: A volume 0 is skipped
 
@@ -237,10 +236,16 @@ A decimal 巻次 SHALL load as recorded.
 - **THEN** no 巻, 体現形 or 個別資料 is created for it, the report lists it as
   skipped, and the run exits non-zero
 
-#### Scenario: A printed decimal volume loads
+#### Scenario: A decimal volume is skipped and reported
 
-- **WHEN** a 紙単行本 record has 巻次 7.8
-- **THEN** a 巻 with 巻次 `7.8` is created, and the report does not list it
+- **WHEN** a 紙単行本 record has 巻次 8.5, and a 書籍 record has 巻数 1.5
+- **THEN** no 巻 is created for either, and the report lists each as skipped
+  with its value, 8.5 and 1.5
+
+#### Scenario: A whole-number volume loads
+
+- **WHEN** a 紙単行本 record has 巻次 8
+- **THEN** a 巻 with 巻次 `8` is created
 
 ### Requirement: Work relations load from 作品
 
