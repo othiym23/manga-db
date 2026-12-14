@@ -604,3 +604,42 @@ REVOKE ALL ON
 即売会, 即売会_回次, 同人誌_即売会_回次, 同人誌_著作, 同人誌_一覧,
 doujinshi_purchase_list
 FROM discovery_worker;
+
+--
+-- An optional schedule for a holding (design D6).
+--
+
+CREATE TABLE 即売会_回次_開催 (
+    即売会_回次_id integer PRIMARY KEY REFERENCES 即売会_回次 (id) ON DELETE RESTRICT,
+    開催地 text NOT NULL CONSTRAINT 即売会_回次_開催_開催地_check CHECK (btrim(開催地) <> ''),
+    first_day date NOT NULL,
+    last_day date NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT 即売会_回次_開催_days_check CHECK (last_day >= first_day)
+);
+
+COMMENT ON TABLE 即売会_回次_開催 IS
+'Where and on which days a holding is held, entered by hand; a holding with no
+schedule has no row. The last day is no earlier than the first. 開催年 is derived
+by the function 開催年 (catalog/doujinshi: A 同人誌 links at most one event
+holding; ADR-006 §3, §6).
+FD: 即売会_回次_id -> 開催地, first_day, last_day';
+
+CREATE TRIGGER set_即売会_回次_開催_modified_at BEFORE UPDATE ON 即売会_回次_開催
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+CREATE FUNCTION 開催年(即売会_回次_開催)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT extract(YEAR FROM $1.first_day)::integer;
+$$;
+
+COMMENT ON FUNCTION 開催年(即売会_回次_開催) IS
+'The year a holding is held: the year of its first day. Computed, not stored
+(catalog/doujinshi; ADR-006 §6)';
+
+REVOKE EXECUTE ON FUNCTION 開催年(即売会_回次_開催) FROM PUBLIC, anon, discovery_worker;
+REVOKE ALL ON 即売会_回次_開催 FROM discovery_worker;

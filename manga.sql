@@ -2114,6 +2114,52 @@ $$;
 
 
 --
+-- Name: 即売会_回次_開催; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."即売会_回次_開催" (
+    "即売会_回次_id" integer NOT NULL,
+    "開催地" text NOT NULL,
+    first_day date NOT NULL,
+    last_day date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "即売会_回次_開催_days_check" CHECK ((last_day >= first_day)),
+    CONSTRAINT "即売会_回次_開催_開催地_check" CHECK ((btrim("開催地") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "即売会_回次_開催"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."即売会_回次_開催" IS 'Where and on which days a holding is held, entered by hand; a holding with no
+schedule has no row. The last day is no earlier than the first. 開催年 is derived
+by the function 開催年 (catalog/doujinshi: A 同人誌 links at most one event
+holding; ADR-006 §3, §6).
+FD: 即売会_回次_id -> 開催地, first_day, last_day';
+
+
+--
+-- Name: 開催年(public."即売会_回次_開催"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public."開催年"(public."即売会_回次_開催") RETURNS integer
+    LANGUAGE sql IMMUTABLE
+    AS $_$
+    SELECT extract(YEAR FROM $1.first_day)::integer;
+$_$;
+
+
+--
+-- Name: FUNCTION "開催年"(public."即売会_回次_開催"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public."開催年"(public."即売会_回次_開催") IS 'The year a holding is held: the year of its first day. Computed, not stored
+(catalog/doujinshi; ADR-006 §6)';
+
+
+--
 -- Name: load_source; Type: TABLE; Schema: ingest; Owner: -
 --
 
@@ -5839,6 +5885,14 @@ ALTER TABLE ONLY public."即売会_回次"
 
 
 --
+-- Name: 即売会_回次_開催 即売会_回次_開催_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."即売会_回次_開催"
+    ADD CONSTRAINT "即売会_回次_開催_pkey" PRIMARY KEY ("即売会_回次_id");
+
+
+--
 -- Name: 同人誌 同人誌_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6923,6 +6977,13 @@ CREATE TRIGGER "set_即売会_回次_modified_at" BEFORE UPDATE ON public."即�
 
 
 --
+-- Name: 即売会_回次_開催 set_即売会_回次_開催_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_即売会_回次_開催_modified_at" BEFORE UPDATE ON public."即売会_回次_開催" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 同人誌 set_同人誌_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7574,6 +7635,14 @@ ALTER TABLE ONLY public."内容細目"
 
 ALTER TABLE ONLY public."即売会_回次"
     ADD CONSTRAINT "即売会_回次_即売会_id_fkey" FOREIGN KEY ("即売会_id") REFERENCES public."即売会"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: 即売会_回次_開催 即売会_回次_開催_即売会_回次_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."即売会_回次_開催"
+    ADD CONSTRAINT "即売会_回次_開催_即売会_回次_id_fkey" FOREIGN KEY ("即売会_回次_id") REFERENCES public."即売会_回次"(id) ON DELETE RESTRICT;
 
 
 --
