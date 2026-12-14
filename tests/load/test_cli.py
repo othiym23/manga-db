@@ -350,3 +350,30 @@ def test_isbn_limit_must_be_positive(cli, value, capsys):
 def test_remove_moved_defaults_to_dry_run(cli):
     assert cli.build_parser().parse_args(["remove-moved"]).apply is False
     assert cli.build_parser().parse_args(["remove-moved", "--apply"]).apply is True
+
+
+def test_isbn_lock_connection_failure_exits_1(cli, monkeypatch, capsys):
+    """#216: the NDL lock connection fails to open (say the tunnel dropped
+    between the two connects): exit 1, the data connection closed, no request."""
+    import requests
+
+    closed = []
+
+    class Conn(_FakeConn):
+        def close(self):
+            closed.append(True)
+
+    def refuse(dsn):
+        raise psycopg.OperationalError("connection refused")
+
+    class NoSession:
+        def get(self, *a, **k):
+            pytest.fail("an NDL request was sent")
+
+    monkeypatch.setenv("LOAD_DSN", "postgresql://u@127.0.0.1:15432/postgres")
+    monkeypatch.setattr(cli.db, "connect", lambda dsn: Conn())
+    monkeypatch.setattr(cli.locks, "connect", refuse)
+    monkeypatch.setattr(requests, "Session", NoSession)
+    assert cli.main(["isbn"]) == 1
+    assert closed == [True]
+    assert "cannot connect to the database at" in capsys.readouterr().err

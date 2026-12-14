@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
+STAMP_FORMAT = "%Y%m%dT%H%M%S%fZ"  # UTC, in the review file names
 HEADER = [
     "kind",
     "source_table",
@@ -48,6 +49,8 @@ class Kind(StrEnum):
     ADOPTED_DISCOVERED = "adopted-discovered"
     SOURCE_CHECKED = "source-checked"  # a discovery search that returned a list
     ISBN_SET = "isbn-set"  # an ISBN written by the NDL lookup
+    NDL_LOCK_HELD = "ndl-lock-held"  # a discovery run skipped: NDL lock held
+    RELATION_KEPT = "relation-kept"  # a relation lost to another for one pair
     EVENT_UNPARSED = "event-unparsed"  # a 同人誌 Event the parser cannot read
     RATING_DEFAULTED = "rating-defaulted"  # empty Content rating, marked unchecked
     RATING_DIFFERS = "rating-differs"  # Airtable rating differs from the stored one
@@ -102,7 +105,7 @@ class Report:
         source record or one no longer in Airtable."""
         titles = titles or {}
         directory.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp = datetime.now(UTC).strftime(STAMP_FORMAT)
         path = directory / f"{prefix}-{stamp}.csv"
         with path.open("x", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)

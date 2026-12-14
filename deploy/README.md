@@ -317,7 +317,13 @@ time: it sends no more requests, rolls back the person in progress, still writes
 the review report with every line so far, prints
 `interrupted; the remaining people are left for the next run` and exits 130.
 People already decided stay decided. For a long run on the Mac, prefix the
-command with `caffeinate -i`, and keep it clear of the worker's 03:30 JST run.
+command with `caffeinate -i`. The run may cross the worker's 03:30 JST run: it
+takes its turn at the NDL lock for each 個人 (all of that person's ISBNs) and
+yields to the worker between people, so the two never talk to NDL at once. While
+it waits it prints a line when it takes the NDL lock and one when it releases
+it, and the progress lines say since when it has been waiting. A `load:isbn` run
+beside it takes turns with it, one unit each. This needs a worker image that
+includes the NDL lock (step 12).
 
 With the tunnel from step 5 still up:
 
@@ -358,7 +364,13 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 ```
 
 Its review list (several candidates, an ISBN already in use) lands in
-`data/review/` too. NDL trouble never changes the exit status.
+`data/review/` too. NDL trouble never changes the exit status. It prints the
+same progress line as `load:authority`, counting volumes instead of people. Like
+`load:authority`, it takes its turn at the NDL lock for each NDL search (all of
+the search's pages), so it never sends a request while the discovery worker or
+the other loader is talking to NDL. While it waits it prints a line when it
+takes the NDL lock and one when it releases it, and the progress lines say since
+when it has been waiting.
 
 ### 12. The discovery worker
 

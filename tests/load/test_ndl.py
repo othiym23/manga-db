@@ -1153,3 +1153,98 @@ def test_decide_fills_isbn_of_a_subtitled_record():
 def test_decide_does_not_fill_from_a_spinoff_subtitle():
     c = Candidate(f"{BOKUYABA} : 外伝", "1", "秋田書店", frozenset({"9784253264464"}))
     assert ndl.decide([c], BOKUYABA, "1", "秋田書店", set(), ndl.PLAIN) == (None, [])
+
+
+@pytest.mark.docker
+def test_isbn_takes_turns_per_search(migrated_db):
+    """#216: load:isbn holds the NDL lock for one search with all its pages,
+    spaces its first request from its first take and from a take after the
+    worker, and prints a progress line in volumes."""
+    import io
+    import threading
+
+    import locks
+    import progress
+    from tests.load.test_locks import holder_pid, wait_for_waiters
+
+    a, b = work("W1", "A"), work("W2", "B")
+    load(
+        migrated_db, records([a, b], [manga("V1", a, 1, "A1"), manga("V2", b, 1, "B1")])
+    )
+    two_pages = fixture("dandadan-shueisha.xml").replace(
+        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>320<"
+    )
+    one_page = fixture("dandadan-shueisha.xml")
+    events: list = []
+    worker = worker_dsn(migrated_db)
+
+    class Line(Timeline):
+        def sleep(self, seconds):
+            events.append(("sleep", seconds))
+            super().sleep(seconds)
+
+    line = Line()
+
+    def worker_run():
+        with (
+            locks.connect(worker) as w,
+            psycopg.connect(migrated_db, autocommit=True) as watch,
+        ):
+            locks.lock(w, locks.NDL)
+            events.append("worker-granted")
+            wait_for_waiters(watch, 1)  # load:isbn now waits for its next turn
+            line.now += 1000  # a long worker run
+            events.append("worker-released")
+            locks.unlock(w, locks.NDL)
+
+    with (
+        psycopg.connect(migrated_db, autocommit=True) as obs,
+        locks.connect(migrated_db) as lock_conn,
+    ):
+        threads = []
+
+        class Session:
+            def get(self, url, params=None, headers=None, timeout=None):
+                assert holder_pid(obs, locks.NDL) == lock_conn.info.backend_pid
+                events.append(("get", params["title"], params["idx"]))
+                if params["title"] == "B":
+                    return Reply(200, one_page)
+                if params["idx"] == 1:
+                    threads.append(threading.Thread(target=worker_run, daemon=True))
+                    threads[0].start()
+                    wait_for_waiters(obs, 1)
+                return Reply(200, two_pages)
+
+        c = ndl.Client(Session(), min_interval=30, sleep=line.sleep, clock=line)
+        report = Report()
+        with (
+            psycopg.connect(migrated_db) as conn,
+            progress.Progress(
+                "load:isbn", c, "volumes", interval=3600, out=io.StringIO()
+            ) as prog,
+        ):
+            ndl.run(
+                conn,
+                c,
+                report,
+                None,
+                turns=locks.Turns(lock_conn, c, prog),
+                progress=prog,
+            )
+        threads[0].join(5)
+    assert events == [
+        ("sleep", 30.0),
+        ("get", "A", 1),  # the first take is spaced
+        ("sleep", 30.0),
+        ("get", "A", 1 + ndl.PAGE),  # page 2 before the worker
+        "worker-granted",
+        "worker-released",
+        ("sleep", 30.0),
+        ("get", "B", 1),  # 30 s after the take, not after A
+    ]
+    lines = prog.out.getvalue().splitlines()
+    assert "2/2 volumes" in lines[-1]
+    took = sum("INFO load:isbn: took the NDL lock" in s for s in lines)
+    assert took >= 2
+    assert took == sum("INFO load:isbn: released the NDL lock" in s for s in lines)
+    assert not any("INFO load:isbn: waiting" in s for s in lines)

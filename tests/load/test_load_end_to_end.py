@@ -211,6 +211,19 @@ def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(8,)]
 
 
+def test_volume_zero_fails_the_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    zero = manga("V0", all_records["作品"][0], 0, "宝石の国０")
+    all_records["紙単行本"].append(zero)
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 1
+    skipped = [r for r in report_rows(tmp_path) if r["kind"] == "skipped"]
+    assert [r["source_record"] for r in skipped] == [zero["id"]]
+    # nothing of it loaded: the counts are the sample's
+    assert rows(migrated_db, COUNTS) == [(2, 1, 3, 2, 3, 4, 6, 6, 7, 7, 8, 4)]
+    assert cli.main(["load", "--no-images", "--allow-skips"]) == 0
+
+
 def test_only_book_table_runs_the_volume_step_once(
     cli, monkeypatch, tmp_path, migrated_db
 ):
@@ -309,3 +322,33 @@ def test_membership_of_circle_deleted_in_postgres_is_unresolved(
         (2,)
     ]  # the stand-ins
     assert rows(migrated_db, 'SELECT count(*) FROM "個人_サークル"') == [(0,)]
+
+
+def test_relation_loads_in_the_full_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    hoseki = all_records["作品"][0]
+    spin = rec(
+        "W8",
+        原題="宝石の国外伝",
+        関連作品=[hoseki["id"]],
+        関連の種類="スピンオフ",
+    )
+    all_records["作品"].append(spin)
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 0
+    assert rows(
+        migrated_db,
+        'SELECT a.title, b.title, r."関連指示子" FROM "著作間の関連" r '
+        'JOIN "著作" a ON a.id = r."記述対象_著作_id" '
+        'JOIN "著作" b ON b.id = r."関連先_著作_id"',
+    ) == [("宝石の国", "宝石の国外伝", "スピンオフ")]
+
+
+def test_link_without_category_fails_the_run(cli, monkeypatch, tmp_path, migrated_db):
+    all_records = sample()
+    hoseki = all_records["作品"][0]
+    all_records["作品"].append(rec("W8", 原題="宝石の国外伝", 関連作品=[hoseki["id"]]))
+    use(monkeypatch, all_records)
+    assert cli.main(["load", "--no-images"]) == 1
+    assert rows(migrated_db, 'SELECT count(*) FROM "著作間の関連"') == [(0,)]
+    assert cli.main(["load", "--no-images", "--allow-skips"]) == 0

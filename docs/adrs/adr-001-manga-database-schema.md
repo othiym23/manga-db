@@ -61,6 +61,10 @@ separate run. "What do I own of this 著作" now joins five tables; views
 `edition_run_holdings`, with the column 所蔵; 紙単行本 lists only 単行本, and
 体現形_冊子 lists every paper release (ADR-008).
 
+**Amended 2026-12-13 (`related-works`, Proposed in ADR-011):** an anthology is
+a 著作, not an edition format of 巻; its volumes are 巻 of the anthology
+著作 (ADR-011 §2).
+
 ---
 
 ## 2. Volumes as containers for stories
@@ -97,6 +101,11 @@ position order. Overlap between editions is derived from these entries; contents
 remain optional, and run counts are the fallback where none are entered. The
 `stories` table remains, unlinked from 巻, for chapter-level detail after the
 trip.
+
+**Amended 2026-12-13 (`related-works`, Proposed in ADR-011):** anthologies leave
+the edition types of 巻 (the `edition_type` value アンソロジー stays, unused).
+An anthology 巻's contributions are 内容細目 of an anthology 著作, and the
+anthology relates to its parent through `著作間の関連` (ADR-011 §1, §2).
 
 ---
 
@@ -214,6 +223,11 @@ Credits are 関連 rows (NCR2018 ch. 44) between a 個人 and exactly one 著作
 are derived (`巻_関連`) from its 著作, the 著作 in its contents, its 表現形 and
 its 体現形. `story_creator` remains, with its role a 著作-level 関連指示子 in
 place of the dropped `roles` table.
+
+**Amended 2026-12-13 (`related-works`, Proposed in ADR-011):** 挿絵者 is also
+valid on a 体現形, for a light novel's per-volume illustrator, and an
+anthology's contributors are `unknown` credits on the 体現形 that prints them
+(ADR-011 §3).
 
 ---
 

@@ -1582,6 +1582,15 @@
           }
         },
         {
+          "id": "fldee2iqL8ivt1jTE",
+          "name": "アンソロジー",
+          "type": "checkbox",
+          "options": {
+            "icon": "dot",
+            "color": "tealBright"
+          }
+        },
+        {
           "id": "fldmQHqpX5w3Kimqy",
           "name": "完結",
           "type": "checkbox",
@@ -1638,6 +1647,81 @@
           "id": "fldNMjYkLDOPngFYd",
           "name": "Baka Updates",
           "type": "url"
+        },
+        {
+          "id": "fldh8uGJkSfURFzLy",
+          "name": "関連作品",
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": true,
+            "inverseLinkFieldId": "fldpDI1u6D4ixjNR0"
+          }
+        },
+        {
+          "id": "fldz1HVUDSCkrDZnJ",
+          "name": "関連の種類",
+          "type": "singleSelect",
+          "options": {
+            "choices": [
+              {
+                "id": "selmQU3hW2KKcLmD6",
+                "name": "アンソロジー",
+                "color": "blueLight2"
+              },
+              {
+                "id": "sel19JW2KAqvFb2Lf",
+                "name": "外伝",
+                "color": "blueLight1"
+              },
+              {
+                "id": "selqtDwkuoQFyYPeo",
+                "name": "スピンオフ",
+                "color": "cyanLight2"
+              },
+              {
+                "id": "selmRnBhGOZMAzlr6",
+                "name": "小説化",
+                "color": "tealLight2"
+              },
+              {
+                "id": "selFc1ex8raZ0BoHu",
+                "name": "漫画化",
+                "color": "greenLight2"
+              },
+              {
+                "id": "seloGmnhL7wePKn1r",
+                "name": "ガイド",
+                "color": "yellowLight2"
+              },
+              {
+                "id": "self8Q0EWZV8Nd772",
+                "name": "図版",
+                "color": "orangeLight2"
+              },
+              {
+                "id": "selvYTcyHbQLZId6N",
+                "name": "付属",
+                "color": "redLight2"
+              },
+              {
+                "id": "selmqBw0uIO74LKxu",
+                "name": "続編",
+                "color": "pinkLight2"
+              },
+              {
+                "id": "selK5NI0EDnbPHMb8",
+                "name": "過去編",
+                "color": "purpleLight2"
+              },
+              {
+                "id": "selUeEt8FNmOsqZJ1",
+                "name": "増補",
+                "color": "grayLight2"
+              }
+            ]
+          }
         },
         {
           "id": "flduN2EfZLH7kErYZ",
@@ -1825,6 +1909,17 @@
                 "timeZone": "client"
               }
             }
+          }
+        },
+        {
+          "id": "fldpDI1u6D4ixjNR0",
+          "name": "From field: 関連作品",
+          "type": "multipleRecordLinks",
+          "options": {
+            "linkedTableId": "tblXcd6NK8KeiblbU",
+            "isReversed": false,
+            "prefersSingleRecordLink": false,
+            "inverseLinkFieldId": "fldh8uGJkSfURFzLy"
           }
         }
       ]

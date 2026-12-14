@@ -6,12 +6,13 @@ import psycopg
 import pytest
 
 import labels
+import ledger
 import people
 import publishers
 import volumes
 import works
 from tests.load.conftest import rec
-from report import Kind, Report
+from report import FAILING, Kind, Report
 
 pytestmark = pytest.mark.docker
 
@@ -136,11 +137,28 @@ JOIN "巻" k ON k.id = t."巻_id" ORDER BY 1, 2, 3
 """
 CREDIT_QUERY = """
 SELECT p."優先名称", c."関連指示子", c.level::text,
-       coalesce(w.title, ew.title), e.language::text
+       coalesce(w.title, ew.title, mw.title),
+       coalesce(e.language, me.language)::text
 FROM "関連" c JOIN "個人" p ON p.id = c."個人_id"
 LEFT JOIN "著作" w ON w.id = c."著作_id"
 LEFT JOIN "表現形" e ON e.id = c."表現形_id"
-LEFT JOIN "著作" ew ON ew.id = e."著作_id" ORDER BY 1, 2
+LEFT JOIN "著作" ew ON ew.id = e."著作_id"
+LEFT JOIN "体現形" t ON t.id = c."体現形_id"
+LEFT JOIN "巻" k ON k.id = t."巻_id"
+LEFT JOIN "表現形" me ON me.id = k."表現形_id"
+LEFT JOIN "著作" mw ON mw.id = me."著作_id" ORDER BY 1, 2, 3, k."巻次"
+"""
+# 体現形-level credits: (巻次, 個人, 関連指示子)
+VOLUME_CREDIT_QUERY = """
+SELECT k."巻次", p."優先名称", c."関連指示子"
+FROM "関連" c JOIN "個人" p ON p.id = c."個人_id"
+JOIN "体現形" t ON t.id = c."体現形_id" JOIN "巻" k ON k.id = t."巻_id"
+ORDER BY 1, 2, 3
+"""
+# every credit a 巻次's 体現形 shows, its own and its 著作's
+SHOWN_CREDITS = """
+SELECT r."著者名" FROM "体現形_関連" r JOIN "巻" k ON k.id = r."巻_id"
+WHERE k."巻次" = %s ORDER BY 1
 """
 
 
@@ -328,20 +346,233 @@ def test_light_novel_credits_have_roles(migrated_db):
     assert not kinds(report, Kind.UNKNOWN_CREDIT)
     assert rows(migrated_db, CREDIT_QUERY) == [
         ("佐藤花子", "著者", "著作", "B", None),
-        ("鈴木一郎", "挿絵者", "表現形", "B", "ja"),
+        ("鈴木一郎", "挿絵者", "体現形", "B", "ja"),
     ]
+    assert rows(migrated_db, VOLUME_CREDIT_QUERY) == [("1", "鈴木一郎", "挿絵者")]
     assert [r[2] for r in rows(migrated_db, VOLUME_QUERY)] == ["文庫版"]
     assert [r[4] for r in rows(migrated_db, ITEM_QUERY)] == ["unread"]
 
 
 def test_author_illustrator_gets_both_credits(migrated_db):
+    # A light novel's creators load with their roles: the 挿絵者 credit on
+    # the 体現形, the 著者 credit on the 著作
     w = work("W1", "B")
     b = book("B1", w, "B", 1, 挿絵画家=[SATO["id"]])
     run(migrated_db, records([w], [], [b]))
     assert rows(migrated_db, CREDIT_QUERY) == [
-        ("佐藤花子", "挿絵者", "表現形", "B", "ja"),
+        ("佐藤花子", "挿絵者", "体現形", "B", "ja"),
         ("佐藤花子", "著者", "著作", "B", None),
     ]
+
+
+def test_illustrators_stay_on_their_volumes(migrated_db):
+    w = work("W1", "B")
+    b1 = book("B1", w, "B 1", 1, 挿絵画家=[SUZUKI["id"]])
+    b2 = book("B2", w, "B 2", 2, 挿絵画家=[YAMADA["id"]])
+    run(migrated_db, records([w], [], [b1, b2]))
+    assert rows(migrated_db, VOLUME_CREDIT_QUERY) == [
+        ("1", "鈴木一郎", "挿絵者"),
+        ("2", "山田太郎", "挿絵者"),
+    ]
+    assert rows(migrated_db, SHOWN_CREDITS, ("2",)) == [("佐藤花子",), ("山田太郎",)]
+
+
+def test_anthology_credits_on_each_manifestation(migrated_db):
+    # An anthology's contributors are credited on each 体現形
+    w = work("W1", "A", アンソロジー=True)
+    v1 = manga("V1", w, 1, "A1", 著者=[YAMADA["id"], SATO["id"]])
+    v2 = manga("V2", w, 2, "A2", 著者=[SATO["id"], SUZUKI["id"]])
+    report = run(migrated_db, records([w], [v1, v2]))
+    assert rows(migrated_db, VOLUME_CREDIT_QUERY) == [
+        ("1", "佐藤花子", "unknown"),
+        ("1", "山田太郎", "unknown"),
+        ("2", "佐藤花子", "unknown"),
+        ("2", "鈴木一郎", "unknown"),
+    ]
+    assert count_where(migrated_db, '"著作_id" IS NOT NULL') == 0
+    assert rows(migrated_db, SHOWN_CREDITS, ("2",)) == [("佐藤花子",), ("鈴木一郎",)]
+    assert len(kinds(report, Kind.UNKNOWN_CREDIT)) == 4
+
+
+def test_series_credit_reaches_volume_without_record(migrated_db):
+    # A 巻 with no record (discovered) still shows its series' credits
+    w = work("W1", "A")
+    run(migrated_db, records([w], [manga("V1", w, 1, "A1")]))
+    execute(
+        migrated_db,
+        'WITH k AS (INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+        'SELECT "表現形_id", edition_type, \'2\' FROM "巻" RETURNING id) '
+        'INSERT INTO "体現形" ("巻_id", "キャリア種別", "出版社_id", "版表示") '
+        "SELECT k.id, '冊子', t.\"出版社_id\", '通常版' FROM k, \"体現形\" t",
+    )
+    assert rows(migrated_db, SHOWN_CREDITS, ("2",)) == [("山田太郎",)]
+
+
+def credit_targets(dsn):
+    return rows(
+        dsn,
+        'SELECT id, "著作_id", "表現形_id", "体現形_id" FROM "関連" ORDER BY id',
+    )
+
+
+def manifestation_of(dsn, record):
+    return rows(
+        dsn,
+        "SELECT (target_key ->> 'id')::int FROM ingest.load_source "
+        "WHERE source_record = %s AND target_table = '体現形'",
+        (record["id"],),
+    )[0][0]
+
+
+def test_ticking_anthology_moves_credit_in_place(migrated_db):
+    w = work("W1", "A")
+    v = manga("V1", w, 1, "A1")
+    run(migrated_db, records([w], [v]))
+    [(credit, work_id, _, _)] = credit_targets(migrated_db)
+    ticked = work("W1", "A", アンソロジー=True)
+    report = run(migrated_db, records([ticked], [v]))
+    assert credit_targets(migrated_db) == [
+        (credit, None, None, manifestation_of(migrated_db, v))
+    ]
+    assert work_id is not None
+    assert not kinds(report, Kind.MOVED) and not kinds(report, Kind.GONE)
+
+
+def test_ticking_anthology_moves_book_writer_in_place(migrated_db):
+    # A 書籍's 作家 stays 著者 when its 作品 becomes an anthology: the same
+    # row moves from the 著作 to the record's 体現形, and no 著作-level 著者
+    # is left behind as GONE (Task 14 rehearsal, はじめての百合スタディーズ)
+    w = work("W1", "B")
+    b = book("B1", w, "B", 1, 作家=[SATO["id"], YAMADA["id"]])
+    run(migrated_db, records([w], [], [b]))
+    before = credit_targets(migrated_db)
+    assert [r[1] is not None for r in before] == [True, True]
+    ticked = work("W1", "B", アンソロジー=True)
+    report = run(migrated_db, records([ticked], [], [b]))
+    m = manifestation_of(migrated_db, b)
+    assert credit_targets(migrated_db) == [(r[0], None, None, m) for r in before]
+    assert rows(migrated_db, 'SELECT DISTINCT "関連指示子" FROM "関連"') == [("著者",)]
+    assert not kinds(report, Kind.UNKNOWN_CREDIT)
+    assert not kinds(report, Kind.MOVED) and not kinds(report, Kind.GONE)
+
+
+def test_unticking_anthology_moves_credits_back(migrated_db):
+    # Review Focus 3: the first volume's credit moves back to the 著作 in
+    # place; the second reports MOVED, does not fail, and stays for the owner
+    w = work("W1", "A", アンソロジー=True)
+    v1, v2 = manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")
+    run(migrated_db, records([w], [v1, v2]))
+    m1, m2 = manifestation_of(migrated_db, v1), manifestation_of(migrated_db, v2)
+    before = credit_targets(migrated_db)
+    assert [r[3] for r in before] == [m1, m2]
+    unticked = work("W1", "A")
+    report = run(migrated_db, records([unticked], [v1, v2]))
+    (work_id,) = rows(migrated_db, 'SELECT id FROM "著作"')[0]
+    assert credit_targets(migrated_db) == [
+        (before[0][0], work_id, None, None),
+        (before[1][0], None, None, m2),
+    ]
+    assert [(i.source_record, i.detail) for i in kinds(report, Kind.MOVED)] == [
+        (v2["id"], "natural key now names another row")
+    ]
+    assert not {i.kind for i in report.items} & FAILING
+
+
+def test_expression_illustrator_splits_per_volume(migrated_db):
+    # euterpe's shape: one 表現形 挿絵者 row for every 書籍 of the series
+    w = work("W1", "B")
+    plain = [book(f"B{n}", w, f"B {n}", n) for n in (1, 2, 3)]
+    run(migrated_db, records([w], [], plain))
+    [(person,)] = rows(
+        migrated_db, 'SELECT id FROM "個人" WHERE "優先名称" = %s', ("鈴木一郎",)
+    )
+    [(expression,)] = rows(migrated_db, 'SELECT id FROM "表現形"')
+    natural = {
+        "個人_id": person,
+        "関連指示子": "挿絵者",
+        "著作_id": None,
+        "表現形_id": expression,
+        "体現形_id": None,
+    }
+    part = f"{SUZUKI['id']}:挿絵者"
+    with psycopg.connect(migrated_db) as conn:
+        ledger.apply(
+            conn,
+            [
+                ledger.Desired("書籍", b["id"], "関連", part, natural, natural)
+                for b in plain
+            ],
+            Report(),
+        )
+        conn.commit()
+    illustrated = [
+        book(f"B{n}", w, f"B {n}", n, 挿絵画家=[SUZUKI["id"]]) for n in (1, 2, 3)
+    ]
+    run(migrated_db, records([w], [], illustrated))
+    after = credit_targets(migrated_db)
+    assert rows(migrated_db, VOLUME_CREDIT_QUERY) == [
+        (str(n), "鈴木一郎", "挿絵者") for n in (1, 2, 3)
+    ]
+    assert count_where(migrated_db, '"表現形_id" IS NOT NULL') == 0
+    report = run(migrated_db, records([w], [], illustrated))
+    assert report.items == []
+    assert credit_targets(migrated_db) == after
+
+
+def _moved_volume(dsn):
+    """作品 X's 巻 2 record relinked to 作品 Y: (V2, rows before, report)."""
+    x, y = work("W1", "X"), work("W2", "Y")
+    v1, v2 = manga("V1", x, 1, "X1"), manga("V2", x, 2, "X2")
+    run(dsn, records([x, y], [v1, v2]))
+    query = (
+        "SELECT target_table, target_key FROM ingest.load_source "
+        "WHERE source_record = %s AND target_table <> '関連' ORDER BY 1"
+    )
+    before = rows(dsn, query, (v2["id"],))
+    credits = credit_targets(dsn)
+    report = run(dsn, records([x, y], [v1, manga("V2", y, 2, "X2")]))
+    return v2, before, credits, rows(dsn, query, (v2["id"],)), report
+
+
+def test_volume_moved_to_another_work_keeps_its_rows(migrated_db):
+    v2, before, _, after, _ = _moved_volume(migrated_db)
+    assert after == before
+    assert rows(
+        migrated_db,
+        'SELECT w.title FROM "巻" k JOIN "表現形" e ON e.id = k."表現形_id" '
+        'JOIN "著作" w ON w.id = e."著作_id" WHERE k."巻次" = %s',
+        ("2",),
+    ) == [("Y",)]
+
+
+def test_shared_credit_stays_with_the_series(migrated_db):
+    v2, _, credits, _, report = _moved_volume(migrated_db)
+    [(series, x_id, _, _)] = credits
+    after = credit_targets(migrated_db)
+    assert after[0] == (series, x_id, None, None)
+    assert len(after) == 2 and after[1][0] != series and after[1][1] != x_id
+    assert not kinds(report, Kind.MOVED)
+
+
+def test_unwritten_manifestation_gets_no_credit(migrated_db):
+    # A 体現形 that isn't written (its label deleted in Postgres) gets no
+    # credit, and its old credit is not reported GONE
+    w = work("W1", "B")
+    b1 = book("B1", w, "B 1", 1, 挿絵画家=[SUZUKI["id"]])
+    run(migrated_db, records([w], [], [b1]))
+    execute(migrated_db, 'DELETE FROM "体現形_シリーズ"')
+    execute(migrated_db, 'DELETE FROM "シリーズ"')
+    b2 = book("B2", w, "B 2", 2, 挿絵画家=[YAMADA["id"]])
+    report = run(migrated_db, records([w], [], [b1, b2]))
+    assert not kinds(report, Kind.GONE)
+    assert sorted(
+        (i.source_record, i.target, i.detail) for i in kinds(report, Kind.UNRESOLVED)
+    ) == [
+        (b["id"], "体現形", f"not loaded: シリーズ of label {HERO['id']}")
+        for b in (b1, b2)
+    ]
+    # b1's credit from the first run stays; b2 gets none
+    assert rows(migrated_db, VOLUME_CREDIT_QUERY) == [("1", "鈴木一郎", "挿絵者")]
 
 
 def test_light_novel_publish_date_is_release_date(migrated_db):
@@ -546,6 +777,10 @@ WHERE s.target_table = '個別資料' ORDER BY 1
 
 def count(dsn, table):
     return rows(dsn, f'SELECT count(*) FROM "{table}"')[0][0]
+
+
+def count_where(dsn, condition):
+    return rows(dsn, f'SELECT count(*) FROM "関連" WHERE {condition}')[0][0]
 
 
 @pytest.mark.parametrize("leaving", ["V7", "V5"])  # a copy, or the primary

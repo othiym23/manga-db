@@ -11,7 +11,10 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   one 出版社 or whose 出版社 country has no language ("no language for
   country fr"). A 作品 the 作品 step did not plan is UNRESOLVED.
 - Language: the label's 出版社 country through config.LANGUAGE_FOR_COUNTRY.
-- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1".
+- 巻次: 紙単行本 巻次 / 書籍 巻数 without a trailing ".0"; none is "1". One
+  that is not a whole number from 1 (works.not_whole_from_one: 0, 0.5, 8.5)
+  is SKIPPED with its value, checked before the 作品: the book needs its own
+  作品 (owner decision: no decimal 巻次, #200).
 - Edition type (volume_edition): a parenthesized edition in the 作品 title,
   else for 書籍 the インプリント's (config.IMPRINT_EDITION), else for
   紙単行本 one in the volume title (before or after its volume number), else an
@@ -40,9 +43,13 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   Otherwise the cluster is one 体現形. Copies are ordered non-duplicate first,
   then by record id, with COPY_PAIRING for each copy after the first (the only
   source of pairing items).
-- Credits: 紙単行本 著者 -> `unknown` on the 著作, reported UNKNOWN_CREDIT once
-  per 著作 and 個人; 書籍 作家 -> 著者 on the 著作, 挿絵画家 -> 挿絵者 on the
-  volume's 表現形.
+- Credits (design D5): 紙単行本 著者 -> `unknown` on the 著作, reported
+  UNKNOWN_CREDIT once per 著作 and 個人; 書籍 作家 -> 著者 on the 著作. In an
+  anthology (WorkPlan.anthologies) both go on the record's 体現形 instead,
+  keeping their role: the 紙単行本 著者 `unknown` (reported once per 体現形 and
+  個人), the 書籍 作家 著者 (a 書籍's 作家 is its writer). Every 書籍 挿絵画家 -> 挿絵者 on
+  the record's 体現形. A 体現形 credit has every record of the edition as a
+  source; one whose 体現形 was not written gets no row and no report line.
 
 Volume.work_id is a key of WorkPlan.work_key (controller ruling R9): the 作品
 id, or the novel key. Editions and credits group by the resolved 著作,
@@ -80,8 +87,13 @@ COVER = "書影"
 CREDIT = "関連"
 TSUJOBAN = "通常版"
 UNKNOWN_ROLE = "unknown"
-BOOK_ROLES = (("作家", "著者"), ("挿絵画家", "挿絵者"))
-EXPRESSION_ROLES = frozenset({"挿絵者"})
+ILLUSTRATOR = "挿絵者"
+BOOK_ROLES = (("作家", "著者"), ("挿絵画家", ILLUSTRATOR))
+# Roles an anthology credits on each 体現形 rather than the 著作 (design D5).
+ANTHOLOGY_ROLES = frozenset({UNKNOWN_ROLE, "著者"})
+# Every credit row may move between targets (a 体現形 credit that was on the
+# 表現形 or the 著作): a None from the plan clears these (D9.1).
+CREDIT_TARGETS = frozenset({"著作_id", "表現形_id", "体現形_id"})
 
 _LABEL_FIELD = {MANGA: "レーベル", BOOK: "インプリント"}
 _NUMBER_FIELD = {MANGA: "巻次", BOOK: "巻数"}
@@ -151,17 +163,20 @@ class Edition:
 
 @dataclass(frozen=True)
 class Credit:
-    """One 関連 row: on the 著作 (language None) or a 表現形."""
+    """One 関連 row: on the 著作 (edition None) or an edition's 体現形."""
 
     work: str  # resolved 著作 work key (a value of WorkPlan.work_key)
-    language: str | None
     creator: str  # Airtable 著者 id
     role: str  # 関連指示子
     source_table: str  # the first volume giving it
     record_id: str
     # every (source table, record id) giving it, first included: each is a
-    # ledger source, so losing the first volume moves nothing
+    # ledger source, so losing the first volume moves nothing. For a 体現形
+    # credit, every record of the edition.
     sources: tuple[tuple[str, str], ...] = ()
+    # (source table, record id) of the edition's primary volume, for a
+    # credit on its 体現形
+    edition: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -185,15 +200,18 @@ class Lookups:
     work_key: Mapping[str, str]  # WorkPlan.work_key
     twins: Mapping[tuple[str, str, str, str], tuple[str, ...]]
     # (source table, 作品 id, 巻次, label id) -> record ids, sorted
+    anthologies: frozenset[str] = frozenset()  # WorkPlan.anthologies
 
     @classmethod
     def build(
         cls,
         all_records: Mapping[str, list[dict[str, Any]]],
         work_key: Mapping[str, str],
+        anthologies: frozenset[str] = frozenset(),
     ) -> "Lookups":
         """From the Airtable records (出版社, レーベル, 作品, 紙単行本, 書籍) and
-        the 作品 step's plan (works.current_plan(...).work_key)."""
+        the 作品 step's plan (works.current_plan(...): work_key and
+        anthologies)."""
         country = {
             p["id"]: p["fields"].get("Country") or None for p in all_records["出版社"]
         }
@@ -229,12 +247,8 @@ class Lookups:
             frozenset(w for w, v in by_work.items() if v.manga),
             dict(work_key),
             {k: tuple(v) for k, v in twins.items()},
+            frozenset(anthologies),
         )
-
-
-# Decimal places kept in a 巻次 from a number field (書籍 巻数 is decimal):
-# enough for 25.25, few enough to drop float noise (1.5000001).
-_巻次_PLACES = 4
 
 
 def format_巻次(n: float | int | None) -> str:
@@ -242,10 +256,10 @@ def format_巻次(n: float | int | None) -> str:
     work) -> "1"."""
     if n is None:
         return "1"
-    value = round(float(n), _巻次_PLACES)
+    value = round(float(n), works.巻次_PLACES)
     if value.is_integer():
         return str(int(value))
-    return f"{value:.{_巻次_PLACES}f}".rstrip("0")
+    return f"{value:.{works.巻次_PLACES}f}".rstrip("0")
 
 
 def _listed_english_edition(title: str, work_title: str) -> str | None:
@@ -291,6 +305,13 @@ def resolve(
     def skip(detail: str) -> None:
         report.add(Kind.SKIPPED, source_table, record_id, VOLUME, detail)
 
+    number_field = _NUMBER_FIELD[source_table]
+    if works.not_whole_from_one(fields.get(number_field)):
+        value = format_巻次(fields[number_field])
+        return skip(
+            f"{number_field} {value} is not a whole number from 1: "
+            "give the book its own 作品 (#200)"
+        )
     linked = fields.get("作品", [])
     if len(linked) != 1:
         return skip(f"links {len(linked)} 作品")
@@ -538,33 +559,59 @@ def group_editions(
 
 
 def plan_credits(
-    editions: Sequence[Edition], work_key: Mapping[str, str], report: Report
+    editions: Sequence[Edition],
+    work_key: Mapping[str, str],
+    anthologies: frozenset[str],
+    report: Report,
 ) -> list[Credit]:
-    """One Credit per (著作, 表現形 language or None, 個人, role), from the
-    volumes that load; UNKNOWN_CREDIT once per 著作 and 個人."""
-    credits: dict[tuple[str, str | None, str, str], Credit] = {}
-    sources: dict[tuple[str, str | None, str, str], list[tuple[str, str]]] = {}
-    vols = sorted((v for e in editions for v in e.volumes), key=lambda v: v.record_id)
-    for v in vols:
+    """The credits of the volumes that load (design D5).
+
+    One Credit per (著作, 個人, role) on the 著作, and one per (著作, 個人,
+    role, edition) on an edition's 体現形: every 挿絵者, and in an anthology
+    (anthologies: resolved work keys) every 著者 or unknown creator, with its
+    role. UNKNOWN_CREDIT once per 著作 and 個人, or per 体現形 and 個人."""
+    type Key = tuple[str, str, str, tuple[str, str] | None]
+    credits: dict[Key, Credit] = {}
+    sources: dict[Key, list[tuple[str, str]]] = {}
+    vols = sorted(
+        ((v, e) for e in editions for v in e.volumes), key=lambda ve: ve[0].record_id
+    )
+    for v, e in vols:
+        primary = e.volumes[0]
         work = work_key[v.work_id]
+        anthology = work in anthologies
         for creator, role in v.creators:
-            language = v.language if role in EXPRESSION_ROLES else None
-            key = (work, language, creator, role)
-            sources.setdefault(key, []).append((v.source_table, v.record_id))
+            guest = anthology and role in ANTHOLOGY_ROLES
+            on_edition = guest or role == ILLUSTRATOR
+            edition = (primary.source_table, primary.record_id) if on_edition else None
+            key = (work, creator, role, edition)
+            if edition is None:
+                sources.setdefault(key, []).append((v.source_table, v.record_id))
             if key in credits:
                 continue
+            if edition is not None:
+                sources[key] = [
+                    (x.source_table, x.record_id)
+                    for x in sorted(e.volumes, key=lambda x: x.record_id)
+                ]
             credits[key] = Credit(
-                work, language, creator, role, v.source_table, v.record_id
+                work, creator, role, v.source_table, v.record_id, edition=edition
             )
-            if role == UNKNOWN_ROLE:
-                report.add(
-                    Kind.UNKNOWN_CREDIT,
-                    v.source_table,
-                    v.record_id,
-                    CREDIT,
-                    f"著者 {creator} on 著作 {work}: no role in Airtable, "
-                    "loaded as unknown",
-                )
+            if role != UNKNOWN_ROLE:
+                continue
+            where = (
+                f"体現形 of {primary.record_id} (巻次 {primary.巻次}) "
+                f"of anthology 著作 {work}"
+                if edition is not None
+                else f"著作 {work}: no role in Airtable, loaded as unknown"
+            )
+            report.add(
+                Kind.UNKNOWN_CREDIT,
+                v.source_table,
+                v.record_id,
+                CREDIT,
+                f"著者 {creator} on {where}",
+            )
     return [replace(c, sources=tuple(sources[k])) for k, c in credits.items()]
 
 
@@ -579,7 +626,9 @@ def plan(
             if (v := resolve(record, table, ctx, report)) is not None:
                 resolved.append(v)
     editions = group_editions(resolved, report, ctx.work_key)
-    return VolumePlan(editions, plan_credits(editions, ctx.work_key, report))
+    return VolumePlan(
+        editions, plan_credits(editions, ctx.work_key, ctx.anthologies, report)
+    )
 
 
 # --- writing ------------------------------------------------------------------
@@ -660,7 +709,7 @@ class Ids:
 _SERIES_CHECKS = '"体現形_出版社_検査", "体現形_シリーズ_検査"'
 
 # The edition's tables from the top: what an unplaced edition does not write.
-_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM, COVER)
+_BELOW_PLACE = (RUN, VOLUME, MANIFESTATION, SERIES_MEMBER, ITEM, COVER, CREDIT)
 
 
 class Produced(NamedTuple):
@@ -1287,18 +1336,29 @@ def _manifestation_rows(
     return result
 
 
-def _credit_rows(credits: Sequence[Credit], ids: Ids, report: Report) -> list[Desired]:
+def _credit_rows(
+    credits: Sequence[Credit],
+    ids: Ids,
+    manifestations: Mapping[tuple[str, str], int],
+    report: Report,
+) -> list[Desired]:
+    """関連 rows, each source with part "<著者 id>:<role>".
+
+    manifestations: (source table, record id) of an edition's primary ->
+    体現形.id, for the editions whose 体現形 was written. A 体現形 credit of
+    any other edition gets no row and no report line: the block above it was
+    reported, and CREDIT is in _BELOW_PLACE, so it is not reported GONE."""
     rows = []
     for c in credits:
+        manifestation = None
+        if c.edition is not None:
+            manifestation = manifestations.get(c.edition)
+            if manifestation is None:
+                continue
         person = ids.people.get(c.creator)
         work = ids.works.get(c.work)
-        expression = (
-            ids.expressions.get((c.work, c.language))
-            if c.language is not None
-            else None
-        )
-        if person is None or work is None or (c.language and expression is None):
-            missing = "個人" if person is None else "著作 or 表現形"
+        if person is None or work is None:
+            missing = "個人" if person is None else "著作"
             report.add(
                 Kind.UNRESOLVED,
                 c.source_table,
@@ -1310,12 +1370,20 @@ def _credit_rows(credits: Sequence[Credit], ids: Ids, report: Report) -> list[De
         natural = {
             "個人_id": person,
             "関連指示子": c.role,
-            "著作_id": None if c.language else work,
-            "表現形_id": expression,
-            "体現形_id": None,
+            "著作_id": work if manifestation is None else None,
+            "表現形_id": None,
+            "体現形_id": manifestation,
         }
         rows += [
-            Desired(table, record, CREDIT, f"{c.creator}:{c.role}", natural, natural)
+            Desired(
+                table,
+                record,
+                CREDIT,
+                f"{c.creator}:{c.role}",
+                natural,
+                natural,
+                clearable=CREDIT_TARGETS,
+            )
             for table, record in c.sources or ((c.source_table, c.record_id),)
         ]
     return _by_record(rows)
@@ -1332,7 +1400,7 @@ def load(
 ) -> "Produced":
     """Write the planned editions and credits, in stages through ledger.apply:
     edition_run (gaps only) -> 巻 -> 体現形 -> 体現形_シリーズ -> 個別資料 ->
-    関連. Every copy of an edition is a source of its run, 巻, 体現形 and
+    関連 (on the 著作, or on a 体現形 written above). Every copy of an edition is a source of its run, 巻, 体現形 and
     membership (identical values), so a change of primary moves nothing. A
     row the ledger does not return (deleted in Postgres, reported
     KEPT_DELETED) stops the rows below it.
@@ -1463,7 +1531,11 @@ def load(
                     },
                 )
             )
-    credit_rows = _credit_rows(credits, ids, report)
+    manifestations = {
+        (x.primary.source_table, x.primary.record_id): manifestation_id
+        for x, manifestation_id in with_manifestation
+    }
+    credit_rows = _credit_rows(credits, ids, manifestations, report)
     stages = [runs_wanted, volume_rows, manifestation_rows, members, items]
     ledger.apply(conn, _by_record(members), report)
     conn.execute(f"SET CONSTRAINTS {_SERIES_CHECKS} IMMEDIATE")
@@ -1496,7 +1568,8 @@ def step(
     then report records gone from either."""
     # works.plan's own items were reported by the 作品 step.
     wp = works.current_plan(conn, all_records)
-    vp = plan(all_records, Lookups.build(all_records, wp.work_key), report)
+    ctx = Lookups.build(all_records, wp.work_key, frozenset(wp.anthologies))
+    vp = plan(all_records, ctx, report)
     attachments = {
         (table, r["id"]): r["fields"].get(_ATTACHMENT_FIELD[table]) or []
         for table in (MANGA, BOOK)

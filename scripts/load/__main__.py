@@ -3,14 +3,16 @@
     uv run --locked python scripts/load load [--only TABLE ...] [--allow-skips] [--no-images]
     uv run --locked python scripts/load isbn [--limit N]
     uv run --locked python scripts/load authority [--limit N] [--all]
+    uv run --locked python scripts/load access-points [--apply]   (one-off, D11)
     uv run --locked python scripts/load remove-moved [--apply]
 
 Environment: LOAD_DSN (database), STORAGE_URL and STORAGE_SERVICE_KEY
 (Storage; not needed with --no-images, which skips covers and label
 marks). Airtable credentials (AIRTABLE_PAT, BASE_ID) come from .env,
 loaded in main() and never at import. `isbn` and `authority` need only
-LOAD_DSN. `remove-moved` needs LOAD_DSN and the Airtable credentials, and is
-a dry run unless given --apply. No credential is ever printed.
+LOAD_DSN. `access-points` needs LOAD_DSN and the Airtable credentials.
+`remove-moved` needs LOAD_DSN and the Airtable credentials, and is a dry run
+unless given --apply. No credential is ever printed.
 """
 
 import argparse
@@ -38,6 +40,7 @@ import ndl
 import people
 import publishers
 import remove_moved
+import repair_access_points
 import report as report_mod
 import source
 import storage
@@ -210,7 +213,8 @@ def run_remove_moved(args: argparse.Namespace) -> int:
 
 def run_isbn(args: argparse.Namespace) -> int:
     """NDL ISBN lookup: needs only LOAD_DSN. NDL trouble never changes the
-    exit status; the review list goes to the same CSV directory as load's."""
+    exit status; the review list goes to the same CSV directory as load's.
+    Each search takes its turn at the NDL lock (#216)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -220,11 +224,28 @@ def run_isbn(args: argparse.Namespace) -> int:
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
+    try:
+        lock_conn = locks.connect(dsn)  # the NDL lock's own connection (#216)
+    except psycopg.OperationalError:
+        conn.close()
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
     rep = report_mod.Report()
-    with conn:
+    client = ndl.Client(requests.Session())
+    with (
+        conn,
+        lock_conn,
+        progress.Progress("load:isbn", client, "volumes") as prog,
+    ):
         try:
             ndl.run(
-                conn, ndl.Client(requests.Session()), rep, args.limit, skip_recent=False
+                conn,
+                client,
+                rep,
+                args.limit,
+                skip_recent=False,
+                turns=locks.Turns(lock_conn, client, prog),
+                progress=prog,
             )
         except psycopg.Error as err:
             conn.rollback()
@@ -241,7 +262,8 @@ def run_authority(args: argparse.Namespace) -> int:
     """NDL 典拠ID lookup: needs only LOAD_DSN. NDL trouble never changes the
     exit status; the review list goes to the same CSV directory as load's.
     Exits 3, before asking NDL anything, when another run holds the
-    load:authority advisory lock (#193)."""
+    load:authority advisory lock (#193). Each 個人 takes its turn at the NDL
+    lock (#216)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -255,6 +277,12 @@ def run_authority(args: argparse.Namespace) -> int:
         conn.close()
         print("another load:authority run is in progress; exiting", file=sys.stderr)
         return 3
+    try:
+        lock_conn = locks.connect(dsn)  # the NDL lock's own connection (#216)
+    except psycopg.OperationalError:
+        conn.close()
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
     rep = report_mod.Report()
     client = ndl.Client(requests.Session())
     interrupted = False
@@ -266,7 +294,10 @@ def run_authority(args: argparse.Namespace) -> int:
     try:
         with (
             conn,
-            progress.Progress("load:authority", client, total=args.limit) as prog,
+            lock_conn,
+            progress.Progress(
+                "load:authority", client, "people", total=args.limit
+            ) as prog,
         ):
             try:
                 authority.run(
@@ -276,6 +307,7 @@ def run_authority(args: argparse.Namespace) -> int:
                     args.limit,
                     all_people=args.all,
                     progress=prog,
+                    turns=locks.Turns(lock_conn, client, prog),
                 )
             except KeyboardInterrupt:
                 # The person in progress is rolled back; those already decided
@@ -331,6 +363,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="look up everyone without a 典拠ID, ignoring earlier lookups",
     )
+    repair = sub.add_parser(
+        "access-points", help="one-off: rewrite anthology and parent access points"
+    )
+    repair.add_argument(
+        "--apply", action="store_true", help="write (the default is a dry run)"
+    )
     moved = sub.add_parser(
         "remove-moved",
         help="delete the 紙単行本 records moved to 同人誌 (dry run unless --apply)",
@@ -346,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "authority":
         return run_authority(args)  # LOAD_DSN only, as isbn
     dotenv.load_dotenv()
+    if args.command == "access-points":
+        return repair_access_points.run(args)
     if args.command == "remove-moved":
         return run_remove_moved(args)
     return run_load(args)
