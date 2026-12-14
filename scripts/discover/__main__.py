@@ -1,11 +1,14 @@
 """Daily discovery of new volumes of followed series.
 
     uv run --locked python scripts/discover run [--budget N] [--report-dir DIR]
+    uv run --locked python scripts/discover adds [--limit N] [--report-dir DIR]
     uv run --locked python scripts/discover schedule
     uv run --locked python scripts/discover capture-isbn --out DIR ISBN [ISBN [ISBN]]
 
+`adds` settles the shop adds queued from the shopping PWA, one pass now (#83).
 `schedule` runs `run` daily at WORKER_AT (HH:MM, default 03:30) in the time
-zone of TZ (default: the machine's), and never returns (the worker container).
+zone of TZ (default: the machine's), and runs `adds` every minute between those
+runs; it never returns (the worker container).
 
 `capture-isbn` saves NDL's raw reply to an isbn= query, one request per ISBN
 (at most 3), as DIR/ndl-isbn-<ISBN>.xml, for the test fixtures (#83). It needs
@@ -40,6 +43,7 @@ for _dir in (HERE, HERE.parent / "load"):
 import psycopg  # noqa: E402
 import requests  # noqa: E402
 
+import adds  # noqa: E402
 import db  # noqa: E402
 import isbn as isbn_mod  # noqa: E402
 import locks  # noqa: E402
@@ -78,6 +82,10 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     go.add_argument("--budget", type=positive_int, default=BUDGET,
                     help=f"most NDL requests this run (default {BUDGET})")  # fmt: skip
     go.add_argument("--report-dir", type=Path, help="where the CSV goes")
+    add = sub.add_parser("adds", help="settle the queued shop adds (NDL, one pass)")
+    add.add_argument("--limit", type=positive_int, default=adds.LIMIT,
+                     help=f"most adds this pass (default {adds.LIMIT})")  # fmt: skip
+    add.add_argument("--report-dir", type=Path, help="where the CSV goes")
     sub.add_parser("schedule", help="run daily at WORKER_AT, forever")
     cap = sub.add_parser("capture-isbn", help="save NDL's reply to isbn= queries")
     cap.add_argument("--out", type=Path, required=True, help="directory for the files")
@@ -186,6 +194,54 @@ def run_discover(args: argparse.Namespace) -> int:
     return status
 
 
+def adds_client(budget: int) -> ndl.Client:
+    return ndl.Client(requests.Session(), budget=budget)
+
+
+def run_adds(
+    args: argparse.Namespace,
+    connect: Callable[[str], Any] = db.connect,
+    lock_connect: Callable[[str], Any] = locks.connect,
+    make_client: Callable[[int], Any] = adds_client,
+) -> int:
+    """One pass over the add queue (the worker's 60 s tick). Opens only the
+    data connection to ask whether anything is due; the lock connection and
+    the NDL client exist only for a pass with work. Writes adds-<time>.csv
+    only when the pass settled an add."""
+    dsn = os.environ.get("DISCOVER_DSN")
+    if not dsn:
+        print("DISCOVER_DSN is required", file=sys.stderr)
+        return 2
+    rep = report_mod.Report()
+    settled: dict[str, int] = {}
+    try:
+        conn = connect(dsn)
+        try:
+            if not adds.has_work(conn):
+                return 0
+            lock_conn = lock_connect(dsn)
+            try:
+                settled = adds.process(
+                    conn, lock_conn, make_client(adds.BUDGET), rep, args.limit
+                )
+            finally:
+                lock_conn.close()
+        finally:
+            conn.close()
+    except psycopg.Error as err:
+        print(f"adds: failed ({type(err).__name__})", file=sys.stderr)
+        return 1
+    if sum(n for kind, n in settled.items() if kind != adds.STOPPED) == 0:
+        return 0
+    try:
+        path = rep.write_csv(report_dir(args), prefix="adds")
+    except OSError as err:
+        print(f"cannot write the report: {type(err).__name__}", file=sys.stderr)
+        return 1
+    print(f"report: {path}")
+    return 0
+
+
 def capture_isbn_problem(isbns: list[str]) -> str | None:
     """Why the ISBNs cannot be captured, or None: each must be 13 digits, start
     978/979 and have a correct check digit (they name files, too)."""
@@ -283,7 +339,13 @@ def run_scheduled() -> NoReturn:
         status = run_discover(parse(["run"]))
         print(f"schedule: run finished with status {status}", flush=True)
 
-    schedule.loop(run_once, at, time_mod.sleep, lambda: datetime.now(tz).astimezone(tz))
+    schedule.loop(
+        run_once,
+        at,
+        time_mod.sleep,
+        lambda: datetime.now(tz).astimezone(tz),
+        tick=lambda: run_adds(parse(["adds"])),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
         run_scheduled()
     if args.command == "capture-isbn":
         return run_capture(args)
+    if args.command == "adds":
+        return run_adds(args)
     return run_discover(args)
 
 
