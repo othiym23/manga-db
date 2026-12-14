@@ -19,7 +19,8 @@ import series
 from harvest import Tally
 from oai import Record
 from report import Kind, Report
-from tests.discover.test_create import ISBN, OTHER, seed, worker_dsn
+from tests.discover.conftest import worker_dsn
+from tests.discover.test_create import ISBN, OTHER, seed
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAGE = (FIXTURES / "oai-jpro-book-page.xml").read_text()  # 3 records, a token

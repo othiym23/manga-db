@@ -14,7 +14,8 @@ import ndl
 import oai
 import runner
 from report import Kind, Report
-from tests.discover.test_create import q, seed, worker_dsn
+from tests.discover.conftest import worker_dsn
+from tests.discover.test_create import q, seed
 from tests.discover.test_harvest import LAST, page
 
 REPO = Path(__file__).resolve().parents[2]

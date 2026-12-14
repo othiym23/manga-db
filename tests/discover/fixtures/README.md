@@ -41,7 +41,12 @@ calls NDL. Full captures are under `data/captures/` (gitignored).
   processor: `seriesTitle` is the label YKコミックス, not a シリーズ; and
   `dcterms:issued` is the partial date "2025.11" (year and month only), which
   must be stored as NULL (ruling F5).
-
-Pending, until a later owner-approved capture provides them: the one-shot
-fixture (a single volume with no series) and the unknown-ISBN fixture
-(`totalResults` 0). Their tests are not written yet.
+- `ndl-isbn-oneshot.xml`: query `isbn=9784088448398&cnt=200`, captured
+  2026-12-14 by the owner. One record: 環と周, a single volume with no
+  `dcndl:volume`, publisher 集英社. Traps: `dc:creator` carries the creator's
+  dates ("よしなが, ふみ, 1971-"), which the processor strips to
+  "よしなが, ふみ"; `seriesTitle` is the label マーガレットコミックス;
+  `dcterms:issued` is "2023.10".
+- `ndl-isbn-notfound.xml`: query `isbn=9791000000008&cnt=200`, captured
+  2026-12-14 by the owner. A valid ISBN NDL does not hold: `totalResults` 0 and
+  no items.

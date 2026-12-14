@@ -56,6 +56,8 @@ class Kind(StrEnum):
     RATING_DIFFERS = "rating-differs"  # Airtable rating differs from the stored one
     STAND_IN_CIRCLE = "stand-in-circle"  # a 同人誌 with no サークル link
     ACCESS_POINT_QUALIFIED = "access-point-qualified"  # given (2), (3), ...
+    ADD_ADDED = "add-added"  # a shop add that became a copy (#83)
+    ADD_KEPT = "add-kept"  # a shop add kept for the owner, with its reason
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

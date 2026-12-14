@@ -1,7 +1,6 @@
 """Creating a discovered volume (design D3), connected as discovery_worker so
 the grants and the pending-only policy are exercised. Needs Docker."""
 
-import secrets
 from datetime import date
 
 import psycopg
@@ -9,20 +8,10 @@ import pytest
 
 import create
 from series import Run
+from tests.discover.conftest import worker_dsn
 
 ISBN = "9784088820798"
 OTHER = "9784088854083"
-
-
-def worker_dsn(migrated_db):
-    """Give discovery_worker a login and a random password (never printed);
-    return the database's DSN for that role."""
-    password = secrets.token_urlsafe(16)
-    with psycopg.connect(migrated_db, autocommit=True) as admin:
-        admin.execute(f"ALTER ROLE discovery_worker LOGIN PASSWORD '{password}'")
-    base = psycopg.conninfo.conninfo_to_dict(migrated_db)
-    base.update(user="discovery_worker", password=password)
-    return psycopg.conninfo.make_conninfo(**base)
 
 
 def seed(migrated_db, series_count=1):
