@@ -28,6 +28,23 @@ def test_sync_never_sends_secrets_or_state():
     assert "--delete" not in args
 
 
+def test_sync_removes_deleted_files_from_worker_app_only():
+    # Issue #121: a module deleted from scripts/ must not stay in the image's
+    # build context. The prune is scoped to worker/app/: never a blanket
+    # --delete over the whole stack directory.
+    assert "deploy:sync-prune" in TASKS["deploy:sync"]["depends_post"]
+    args = argv("deploy:sync-prune")
+    assert args[0] == "rsync"
+    assert "--delete" in args
+    assert "--rsync-path=/usr/local/bin/rsync" in args
+    assert "--iconv=utf-8-mac,utf-8" in args
+    assert args[-2:] == [
+        "deploy/worker/app/",
+        "ogd@euterpe:/volume1/docker/manga-megami/worker/app/",
+    ]
+    assert "--delete" not in argv("deploy:sync")
+
+
 def test_sync_sources_and_target():
     args = argv("deploy:sync")
     assert args[-6:] == [
