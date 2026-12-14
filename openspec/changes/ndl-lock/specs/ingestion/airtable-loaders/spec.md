@@ -13,9 +13,12 @@ between units, and SHALL NOT send an NDL request without it.
 A loader SHALL NOT start a unit while another session holds the NDL lock or
 while a discovery run is waiting for it. It SHALL then wait with no time limit,
 print one INFO line when the wait begins, and show the wait on its progress line
-until it takes the lock. A loader that had to wait SHALL start its first request
-at least 30 seconds after it took the lock. Both loaders SHALL print a progress
-line.
+until it takes the lock. A loader SHALL start its first request at least 30
+seconds after a take that followed a wait, and after its first take in a run.
+Both loaders SHALL print a progress line.
+
+Loaders waiting for the lock SHALL take it in turn: a loader that has just
+finished a unit SHALL NOT start another while a second loader is waiting.
 
 A second `load:authority` run SHALL still exit at once while one is in progress;
 that refusal is separate from the NDL lock.
@@ -46,10 +49,17 @@ that refusal is separate from the NDL lock.
 - **THEN** `load:isbn` takes the lock and starts its next search at least 30
   seconds later
 
+#### Scenario: A loader's first request is spaced from its first take
+
+- **WHEN** `load:isbn` starts and finds the NDL lock free
+- **THEN** it takes the lock and starts its first search at least 30 seconds
+  later
+
 #### Scenario: Two loaders take turns
 
 - **WHEN** `load:isbn` and `load:authority` run at the same time
-- **THEN** no NDL request of one is sent while the other holds the NDL lock
+- **THEN** no NDL request of one is sent while the other holds the NDL lock, and
+  they alternate units
 
 #### Scenario: A second authority run still exits
 

@@ -16,8 +16,9 @@ obtained the lock after one hour, the run SHALL send no requests, SHALL add a
 report line saying the NDL lock was held and nothing was requested, and its exit
 status SHALL be unaffected.
 
-A run that had to wait for the lock SHALL start its first request at least 30
-seconds after it took the lock.
+A run SHALL start its first request at least 30 seconds after it took the lock,
+whether or not it had to wait: the lock may have been freed moments earlier by a
+client that has since exited.
 
 #### Scenario: A loader cannot start while the worker holds the lock
 
@@ -35,7 +36,7 @@ seconds after it took the lock.
 
 #### Scenario: Spacing holds across the hand-off
 
-- **WHEN** a discovery run waited for the NDL lock and takes it
+- **WHEN** a discovery run takes the NDL lock, after a wait or at once
 - **THEN** its first NDL request starts at least 30 seconds after it took the
   lock
 
