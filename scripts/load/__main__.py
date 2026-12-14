@@ -185,7 +185,8 @@ def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], st
 
 def run_isbn(args: argparse.Namespace) -> int:
     """NDL ISBN lookup: needs only LOAD_DSN. NDL trouble never changes the
-    exit status; the review list goes to the same CSV directory as load's."""
+    exit status; the review list goes to the same CSV directory as load's.
+    Each search takes its turn at the NDL lock (#216)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -195,11 +196,28 @@ def run_isbn(args: argparse.Namespace) -> int:
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
+    try:
+        lock_conn = locks.connect(dsn)  # the NDL lock's own connection (#216)
+    except psycopg.OperationalError:
+        conn.close()
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
     rep = report_mod.Report()
-    with conn:
+    client = ndl.Client(requests.Session())
+    with (
+        conn,
+        lock_conn,
+        progress.Progress("load:isbn", client, "volumes") as prog,
+    ):
         try:
             ndl.run(
-                conn, ndl.Client(requests.Session()), rep, args.limit, skip_recent=False
+                conn,
+                client,
+                rep,
+                args.limit,
+                skip_recent=False,
+                turns=locks.Turns(lock_conn, client, prog),
+                progress=prog,
             )
         except psycopg.Error as err:
             conn.rollback()
@@ -216,7 +234,8 @@ def run_authority(args: argparse.Namespace) -> int:
     """NDL 典拠ID lookup: needs only LOAD_DSN. NDL trouble never changes the
     exit status; the review list goes to the same CSV directory as load's.
     Exits 3, before asking NDL anything, when another run holds the
-    load:authority advisory lock (#193)."""
+    load:authority advisory lock (#193). Each 個人 takes its turn at the NDL
+    lock (#216)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -230,6 +249,12 @@ def run_authority(args: argparse.Namespace) -> int:
         conn.close()
         print("another load:authority run is in progress; exiting", file=sys.stderr)
         return 3
+    try:
+        lock_conn = locks.connect(dsn)  # the NDL lock's own connection (#216)
+    except psycopg.OperationalError:
+        conn.close()
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
     rep = report_mod.Report()
     client = ndl.Client(requests.Session())
     interrupted = False
@@ -241,7 +266,10 @@ def run_authority(args: argparse.Namespace) -> int:
     try:
         with (
             conn,
-            progress.Progress("load:authority", client, total=args.limit) as prog,
+            lock_conn,
+            progress.Progress(
+                "load:authority", client, "people", total=args.limit
+            ) as prog,
         ):
             try:
                 authority.run(
@@ -251,6 +279,7 @@ def run_authority(args: argparse.Namespace) -> int:
                     args.limit,
                     all_people=args.all,
                     progress=prog,
+                    turns=locks.Turns(lock_conn, client, prog),
                 )
             except KeyboardInterrupt:
                 # The person in progress is rolled back; those already decided

@@ -313,3 +313,82 @@ def test_runs_directly_as_a_script(tmp_path):
         env=env, capture_output=True, text=True, cwd=tmp_path,
     )  # fmt: skip
     assert done.returncode == 2 and "DISCOVER_DSN" in done.stderr
+
+
+@pytest.mark.docker
+def test_lock_held_skips_the_run(migrated_db, tmp_path, monkeypatch, capsys):
+    """#216: another session holds the NDL lock past the wait: no request, an
+    ndl-lock-held report line, exit 0."""
+    import locks
+
+    seed(migrated_db)
+    cli = load_cli()
+    assert cli.WAIT == 3600.0
+    monkeypatch.setattr(cli, "WAIT", 1.0)
+    session = FakeSession()
+    monkeypatch.setenv("DISCOVER_DSN", worker_dsn(migrated_db))
+    monkeypatch.setattr(cli.requests, "Session", lambda: session)
+    monkeypatch.setattr(
+        cli.ndl, "Client",
+        lambda session, budget=None: client(session, budget),
+    )  # fmt: skip
+    with psycopg.connect(migrated_db, autocommit=True) as other:
+        assert locks.try_lock(other, locks.NDL)
+        assert cli.main(["run", "--report-dir", str(tmp_path)]) == 0
+    [path] = tmp_path.glob("discover-*.csv")
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    assert [r["kind"] for r in rows] == ["ndl-lock-held"]
+    assert rows[0]["source_table"] == "discover"
+    assert "waited " in rows[0]["detail"]
+    assert "nothing was requested" in rows[0]["detail"]
+    assert session.urls == []
+    out = capsys.readouterr().out
+    assert "discover: waiting for the NDL lock (up to " in out
+    assert "ndl-lock-held: 1" in out
+
+
+@pytest.mark.docker
+def test_run_holds_the_lock_and_spaces_its_first_request(
+    migrated_db, tmp_path, monkeypatch, capsys
+):
+    """#216: the run holds the NDL lock, as discovery_worker, for every
+    request; its first request comes 30 s after the take; the hold ends with
+    the run."""
+    import locks
+    from tests.load.test_locks import holder_pid
+
+    seed(migrated_db)
+    cli = load_cli()
+    events: list = []
+    holders: list = []
+
+    with psycopg.connect(migrated_db, autocommit=True) as obs:
+
+        class Session(FakeSession):
+            def get(self, url, params=None, headers=None, timeout=None):
+                pid = holder_pid(obs, locks.NDL)
+                role = obs.execute(
+                    "SELECT usename FROM pg_stat_activity WHERE pid = %s", (pid,)
+                ).fetchone()
+                holders.append(role[0] if role else None)
+                events.append(("get", url))
+                return super().get(url, params, headers, timeout)
+
+        monkeypatch.setenv("DISCOVER_DSN", worker_dsn(migrated_db))
+        monkeypatch.setattr(cli.requests, "Session", lambda: Session())
+        monkeypatch.setattr(
+            cli.ndl, "Client",
+            lambda session, budget=None: REAL_CLIENT(
+                session, min_interval=30, backoff=(0, 0, 0), budget=budget,
+                sleep=lambda s: events.append(("sleep", s)), clock=lambda: 0.0,
+            ),
+        )  # fmt: skip
+        assert cli.main(["run", "--report-dir", str(tmp_path)]) == 0
+        assert events[0] == ("sleep", 30.0)
+        assert events[1][0] == "get"
+        assert holders and set(holders) == {"discovery_worker"}
+        out = capsys.readouterr().out
+        assert out.index("discover: took the NDL lock") < out.index(
+            "discover: released the NDL lock"
+        )
+        assert locks.try_lock(obs, locks.NDL)  # the hold ended with the run
