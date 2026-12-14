@@ -27,8 +27,8 @@ $$;
 -- Scenario: The seeded events exist.
 SELECT results_eq(
     'SELECT 優先名称 FROM 即売会 ORDER BY 優先名称 COLLATE "C"',
-    ARRAY['こみっくトレジャー', 'コミックマーケット', 'コミティア', '関西コミティア'],
-    'コミックマーケット, コミティア, こみっくトレジャー and 関西コミティア are seeded'
+    ARRAY['こみっくトレジャー', 'コミックマーケット', 'コミティア', '秋葉原超同人祭＋', '関西コミティア'],
+    'コミックマーケット, コミティア, こみっくトレジャー, 関西コミティア and 秋葉原超同人祭＋ are seeded'
 );
 
 -- Scenario: An iteration is recorded once.

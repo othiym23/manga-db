@@ -112,6 +112,8 @@ EVENT_ALIASES: dict[str, str] = {
     # the order of these entries doesn't matter.
     r"関西コミティア\s*([0-9]{1,3})": "関西コミティア",
     r"こみっくトレジャー\s*([0-9]{1,3})": "こみっくトレジャー",
+    # Official name 秋葉原超同人祭＋ (full-width ＋); NFKC turns it into "+".
+    r"秋葉原「?超」?同人祭\+\s*([0-9]{1,3})": "秋葉原超同人祭＋",
 }
 
 # 同人誌 Content rating -> 成人指定 (design D13). An empty rating loads as

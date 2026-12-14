@@ -11,6 +11,7 @@ COMIKET = "コミックマーケット"
 COMITIA = "コミティア"
 KANSAI = "関西コミティア"
 TREASURE = "こみっくトレジャー"
+AKIBA = "秋葉原超同人祭＋"
 
 
 @pytest.mark.parametrize(
@@ -34,6 +35,8 @@ TREASURE = "こみっくトレジャー"
         ("ティア150", (COMITIA, 150)),
         ("関西コミティア63", (KANSAI, 63)),
         ("こみっくトレジャー42", (TREASURE, 42)),
+        ("秋葉原超同人祭＋３", (AKIBA, 3)),
+        ("秋葉原「超」同人祭+3", (AKIBA, 3)),
     ],
 )
 def test_parse_event_accepts(text, expected):
