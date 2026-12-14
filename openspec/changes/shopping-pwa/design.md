@@ -97,10 +97,11 @@
 - **The op-id record:**
   `purchase_op (op_id uuid PRIMARY KEY, 購入_id integer NOT NULL UNIQUE REFERENCES 購入)`.
 - **Signature:**
-  `record_purchase(op_id uuid, 小売店_id integer, purchased_at timestamptz, lines jsonb, total_jpy numeric DEFAULT NULL, tax_jpy numeric DEFAULT NULL) RETURNS integer`.
-  It returns the 購入 id. It is `SECURITY INVOKER` plpgsql, granted to
-  `authenticated` only and revoked from `PUBLIC`, `anon`, `service_role` and
-  `discovery_worker`. `require_second_factor` already refuses `aal1`.
+  `record_purchase(op_id uuid, 小売店_id integer, purchased_at timestamptz, lines jsonb, total_jpy numeric DEFAULT NULL, tax_jpy numeric DEFAULT NULL, new_store_title text DEFAULT NULL, new_store_location text DEFAULT NULL) RETURNS integer`
+  (the last two from D16). It returns the 購入 id. It is `SECURITY INVOKER`
+  plpgsql, granted to `authenticated` only and revoked from `PUBLIC`, `anon`,
+  `service_role` and `discovery_worker`. `require_second_factor` already refuses
+  `aal1`.
 - **Lines:** each is `{"個別資料_id": n, "price_jpy": n|null}` or
   `{"isbn": s, "price_jpy": n|null}`. JSON rather than a composite array,
   because supabase-js `rpc()` sends JSON as it is.
@@ -515,6 +516,48 @@ The client filters these offline:
   6. Check `persisted()`, and storage use after the image cache fills.
   7. One real checkout and one add, end to end.
 
+### D16. Stores added at checkout (owner decision, 2026-12-14)
+
+The owner shops at stores the database doesn't have yet, and has to record the
+purchase there and then, often offline. A catch-all "Other" store was offered
+and rejected by the owner: it would lose where the book was bought. The decision
+is on #83 (comment of 2026-12-14).
+
+- **App:** the 会計 board's store menu ends with 「新しい店…」 ("New store…"),
+  which opens two fields: a name (required, trimmed, not blank) and a branch or
+  location (optional; blank is none). 「追加」 keeps the store on the device, in
+  `prefs` `newStores` as `{id: "new:<uuid>", title, store_location}`, and
+  chooses it on the board. A name and branch the menu already lists (a snapshot
+  row, or a store added before) chooses that one instead. The store is in the
+  board's menu and the store filter at once, online or offline. It has no
+  `小売店_売場` rows, so the filter offers its free filter, as for any store
+  without a layout.
+- **Purchase payload:** `小売店_id: null` with `new_store_title` and
+  `new_store_location`. The outbox, replay and op-id idempotency are unchanged.
+- **`record_purchase`:** exactly one of `小売店_id` and `new_store_title`, else
+  `22023` naming the problem (neither, both, or a location without a title); a
+  blank title is `22023`. For a new store it uses the 小売店 with that title and
+  `store_location` (`IS NOT DISTINCT FROM`, so no location matches only no
+  location), else inserts it, in the purchase's transaction. So purchases queued
+  offline at one new store need no ordering: the first creates it and the rest
+  find it. A replay returns at step 1 and creates nothing. Two devices creating
+  one store at once conflict on `小売店_natural_key` (`23505`, or `40001` under
+  SERIALIZABLE); the retry finds the row.
+- **Access:** owner only, at `aal2`, through `record_purchase`
+  (`SECURITY INVOKER`; `authenticated` already holds INSERT on 小売店). No new
+  function, no new grant.
+- **Afterwards:** once the purchase is recorded and the snapshot refreshed, the
+  row matches the device's store by name and branch; the menus list the row
+  (`lists.js` `mergeStores`), a filter or board set to the device's store moves
+  to the row's id, and the device's entry is dropped. A purchase refused and put
+  back on the board (「ボードに戻す」) lists its new store again.
+- **Not in the app:** renaming or deleting a store, in the database or on the
+  device; that stays in Studio. A store added on the device and never bought at
+  stays there.
+- **Rejected:** an "Other" store (the owner); a separate store-creation call,
+  which would need its own queue entry ordered before the purchases, and a grant
+  on 小売店 for the app.
+
 ## Scenario → test plan
 
 Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
@@ -546,6 +589,7 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Recording with blank prices                                                     | `wk: test_checkout_blank_prices`                                                            |
 | Totals compared                                                                 | `wk: test_checkout_totals`                                                                  |
 | Checkout offline                                                                | `wk: test_checkout_offline_once`                                                            |
+| New store at checkout, offline                                                  | `wk: test_checkout_offline_once` (D16)                                                      |
 | Queue survives a relaunch                                                       | `wk: test_queue_survives_relaunch`                                                          |
 | Partial failure keeps the rest                                                  | `wk: test_partial_replay`                                                                   |
 | Serialization failure retried                                                   | `wk: test_40001_retried`                                                                    |
@@ -566,6 +610,8 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Purchase with no amounts; Negative tax rejected                                 | `pg: purchase amounts optional`; `pg: negative tax rejected`                                |
 | Two copies bought; A copy already bought                                        | `pg: record_purchase two copies`; `pg: record_purchase refuses bought copy`                 |
 | Replayed after a lost response                                                  | `pg: record_purchase idempotent`                                                            |
+| New store created with the purchase; Same new store twice reuses the row        | `pg: New store created with the purchase …`, `Same new store twice reuses the row …` (D16)  |
+| Store given twice or not at all                                                 | `pg: new store: neither …`, `… both …` (D16)                                                |
 | ISBN of a wanted volume / known volume / Unknown ISBN / Price barcode in a line | `pg: isbn line wanted`, `… new copy`, `… queues add`, `… 192 refused`                       |
 | **catalog/volume-drafts**                                                       |                                                                                             |
 | ISBN-only add; Empty add rejected; Price barcode rejected; Replayed add         | `pg: shop_add isbn only`, `… empty rejected`, `… 192 rejected`, `… op_id ignore-duplicates` |

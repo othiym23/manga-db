@@ -238,6 +238,25 @@
                 <input name="purchased_at" type="datetime-local" step="1" />
               </label>
             </div>
+            <!-- 「新しい店…」 (design D16): a store kept on this device until
+                 a purchase there creates its 小売店. -->
+            <fieldset id="new-store" hidden>
+              <legend data-i18n="newStoreLegend">新しい店</legend>
+              <label>
+                <span data-i18n="storeName">店名</span>
+                <input name="new_store_title" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="storeLocation">支店・場所（任意）</span>
+                <input name="new_store_location" autocomplete="off" />
+              </label>
+              <button type="button" id="add-store" data-i18n="addStore">
+                追加
+              </button>
+              <button type="button" id="cancel-store" data-i18n="cancel">
+                キャンセル
+              </button>
+            </fieldset>
             <ul id="board-lines"></ul>
             <p id="board-empty" data-i18n="boardEmpty" hidden>カゴは空です</p>
             <p id="board-notice" role="status" hidden></p>

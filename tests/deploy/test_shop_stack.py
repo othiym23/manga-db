@@ -459,6 +459,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
+    t.objectStore("prefs").delete("newStores");
     for (const name of stores.slice(1)) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     t.onerror = () => reject(t.error);
@@ -1284,16 +1285,16 @@ def _cart_of_two(stack, world, page) -> tuple[int, int]:
     return first, second
 
 
-def _purchases(stack) -> list[tuple]:
-    """The 購入 at the test store: (id, total_jpy, tax_jpy, op rows, items),
-    items as {個別資料_id: price_jpy}."""
+def _purchases(stack, store: str = STORE) -> list[tuple]:
+    """The 購入 at the test store (or the 小売店 titled `store`): (id,
+    total_jpy, tax_jpy, op rows, items), items as {個別資料_id: price_jpy}."""
     with psycopg.connect(stack["dsn"]) as conn:
         rows = conn.execute(
             "SELECT b.id, b.total_jpy, b.tax_jpy, "
             "(SELECT count(*) FROM purchase_op AS o WHERE o.購入_id = b.id) "
             "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
             "WHERE s.title = %s ORDER BY b.id",
-            (STORE,),
+            (store,),
         ).fetchall()
         out = []
         for purchase_id, total, tax, ops in rows:
@@ -1352,27 +1353,61 @@ def test_checkout_totals(stack, world, shop_signed_in):
     assert items == {first: 660, second: 770}
 
 
+NEW_STORE = f"{TITLE} 新店"
+
+
 def test_checkout_offline_once(stack, world, shop_signed_in):
+    # Offline, at a store added on the board (「新しい店…」, design D16):
+    # listed at once, and two purchases there make one 小売店 once sent.
     page = shop_signed_in
     context = page.context
     first, second = _cart_of_two(stack, world, page)
+    wanted = world["e"]
+    isbn = _isbn_of(stack, wanted)
+    label = f"{NEW_STORE} 神保町"
     _open_board(page)
-    page.select_option("#board-store", label=STORE)
     context.set_offline(True)
     try:
+        page.select_option("#board-store", label="新しい店…")
+        page.fill("#new-store input[name=new_store_title]", f" {NEW_STORE} ")
+        page.fill("#new-store input[name=new_store_location]", "神保町")
+        page.click("#add-store")
+        expect(page.locator("#new-store")).to_be_hidden()
+        expect(page.locator("#board-store option:checked")).to_have_text(label)
+        expect(page.locator("#store option", has_text=label)).to_have_count(1)
         page.click("#board button[type=submit]")
         expect(_pending(page)).to_have_text("1")
         expect(page.locator("#board-lines li")).to_have_count(0)
-        assert _purchases(stack) == []
+        # A second purchase there, the store chosen again from the menu.
+        _scan_to_board(page, isbn)
+        page.select_option("#board-store", label=label)
+        page.fill("#board input[name=purchased_at]", "2026-12-20T10:00:00")
+        page.click("#board button[type=submit]")
+        expect(_pending(page)).to_have_text("2")
+        assert _purchases(stack, NEW_STORE) == []
     finally:
         context.set_offline(False)
     page.click("#send")
     _await_status(page, stack, first, "purchased")
+    _await_status(page, stack, wanted, "purchased")
     page.click("#send")  # a second sync sends nothing again
     expect(_pending(page)).to_have_text("0")
-    ((_, _total, _tax, ops, items),) = _purchases(stack)
-    assert ops == 1
-    assert set(items) == {first, second}
+    with psycopg.connect(stack["dsn"]) as conn:
+        stores = conn.execute(
+            "SELECT store_location FROM 小売店 WHERE title = %s", (NEW_STORE,)
+        ).fetchall()
+    assert stores == [("神保町",)]
+    bought = _purchases(stack, NEW_STORE)
+    assert [ops for (_, _total, _tax, ops, _items) in bought] == [1, 1]
+    assert {frozenset(items) for (*_, items) in bought} == {
+        frozenset({first, second}),
+        frozenset({wanted}),
+    }
+    # The snapshot's row has replaced the device's store: listed once, by id.
+    for menu in ("#board-store", "#store"):
+        option = page.locator(f"{menu} option", has_text=label)
+        expect(option).to_have_count(1)
+        expect(option).to_have_attribute("value", re.compile(r"^[0-9]+$"))
 
 
 def test_checkout_remove_line(stack, world, shop_signed_in):

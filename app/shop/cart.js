@@ -12,9 +12,14 @@
 // added_at}, and recorded with the purchase (record_purchase takes a copy of a
 // known ISBN, makes one, or queues an add). One ISBN may be on several lines:
 // two copies on one receipt.
+// 「新しい店…」 (design D16) adds a store kept on the device, in prefs
+// `newStores` as [{id: "new:<uuid>", title, store_location}]; a purchase
+// there carries its name and branch, and record_purchase creates the 小売店
+// (or finds it). Once the snapshot has the row, the menus show the row instead
+// (lists.js mergeStores) and the device's entry is dropped.
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
-import { compareRows, sortStores, storeLabel } from "./lists.js";
+import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
 export const IN_CART = "in cart";
@@ -53,6 +58,55 @@ export async function toggleCart(row) {
   } finally {
     busy.delete(id);
   }
+}
+
+// Stores added at checkout (design D16) -------------------------------------
+
+// The board's store menu's last entry, which opens the new-store fields.
+export const NEW_STORE = "new";
+const NEW_STORES = "newStores";
+
+export async function localStores() {
+  return (await get("prefs", NEW_STORES)) ?? [];
+}
+
+// Adds a store kept on the device, unless one is listed under that name and
+// branch already: a 小売店 row (`rows`, from the snapshot) or an earlier
+// added store. Resolves with the store's id, or null for a blank name.
+export async function addLocalStore(title, location, rows = []) {
+  const key = storeKey(title, location);
+  if (key.title === "") return null;
+  const row = rows.find((r) => sameStore(r, key));
+  if (row) return row.id;
+  let id = null;
+  await tx(["prefs"], "readwrite", (t) => {
+    const prefs = t.objectStore("prefs");
+    const request = prefs.get(NEW_STORES);
+    request.onsuccess = () => {
+      const local = request.result ?? [];
+      const found = local.find((store) => sameStore(store, key));
+      if (found) {
+        id = found.id;
+        return;
+      }
+      id = `new:${crypto.randomUUID()}`;
+      prefs.put([...local, { id, ...key }], NEW_STORES);
+    };
+  });
+  return id;
+}
+
+// Drops the device's stores whose 小売店 row has arrived (`ids`, a Set).
+export function dropLocalStores(ids) {
+  return tx(["prefs"], "readwrite", (t) => {
+    const prefs = t.objectStore("prefs");
+    const request = prefs.get(NEW_STORES);
+    request.onsuccess = () => {
+      const local = request.result ?? [];
+      const left = local.filter((store) => !ids.has(store.id));
+      if (left.length !== local.length) prefs.put(left, NEW_STORES);
+    };
+  });
 }
 
 // The 会計 board -------------------------------------------------------------
@@ -175,13 +229,25 @@ export function resetBoard(filter) {
 // A refused purchase put back on the board (「ボードに戻す」): its store,
 // time and totals are set as the owner's own, and its prices (line key →
 // yen) fill their lines' blank price fields when the board is next drawn.
+// restoredStore is a store id, or a new store's {title, store_location},
+// found among the menu's stores when the board is next drawn.
 let restoredStore = null;
 const restoredPrices = new Map();
 
-export function restoreBoard({ 小売店_id, purchased_at, total_jpy, tax_jpy }, prices) {
+// The board's store, set as the owner's own choice: a store just added.
+export function chooseBoardStore(id) {
+  restoredStore = String(id);
+  boardForm().store.dataset.touched = "1";
+}
+
+export function restoreBoard(
+  { 小売店_id, new_store_title, new_store_location, purchased_at, total_jpy, tax_jpy },
+  prices,
+) {
   const form = boardForm();
   const yen = (value) => (value == null ? "" : formatYen(value));
-  restoredStore = String(小売店_id);
+  restoredStore =
+    小売店_id != null ? String(小売店_id) : storeKey(new_store_title, new_store_location);
   form.store.dataset.touched = "1";
   const when = new Date(purchased_at);
   if (!Number.isNaN(when.getTime())) {
@@ -200,7 +266,17 @@ export function restoreBoard({ 小売店_id, purchased_at, total_jpy, tax_jpy },
 // market order), then the ISBN-only lines (`isbnLines`, from boardIsbns) in
 // the order added. Prices typed so far are kept across a redraw, and the same
 // lines are left in place, so a sync finishing mid-entry keeps the focus.
-export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = []) {
+// `stores` are the menu's stores (lists.js mergeStores); `replaced` maps a
+// device's store that gave way to its 小売店 row, so a board set to it keeps
+// the store.
+export function renderBoard(
+  copies,
+  stores,
+  filter,
+  isbnLines = [],
+  doujinshi = [],
+  replaced = new Map(),
+) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
   const shown = [...list.children];
@@ -255,9 +331,14 @@ export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = 
   document.getElementById("board-empty").hidden = lines.length > 0;
 
   const select = form.store;
-  const chosen =
+  let chosen =
     restoredStore ?? (select.dataset.touched ? select.value : String(filter.store ?? ""));
   restoredStore = null;
+  if (typeof chosen === "object") {
+    const match = stores.find((store) => sameStore(store, chosen));
+    chosen = match ? String(match.id) : "";
+  }
+  chosen = String(replaced.get(storeValue(chosen)) ?? chosen);
   const sorted = sortStores(stores);
   const option = (value, text) => {
     const el = document.createElement("option");
@@ -265,19 +346,30 @@ export function renderBoard(copies, stores, filter, isbnLines = [], doujinshi = 
     el.textContent = text;
     return el;
   };
+  const storeOption = (store) => {
+    const el = option(store.id, storeLabel(store));
+    if (typeof store.id === "string") {
+      el.dataset.newTitle = store.title;
+      el.dataset.newLocation = store.store_location ?? "";
+    }
+    return el;
+  };
   select.replaceChildren(
     option("", t("chooseStore")),
-    ...sorted.map((store) => option(store.id, storeLabel(store))),
+    ...sorted.map(storeOption),
+    option(NEW_STORE, t("newStore")),
   );
-  select.value = sorted.some((store) => String(store.id) === chosen)
-    ? chosen
-    : "";
+  select.value =
+    chosen === NEW_STORE || sorted.some((store) => String(store.id) === chosen)
+      ? chosen
+      : "";
   refreshBoard();
 }
 
 // Reads the board: the record_purchase arguments but op_id (the outbox adds
 // it), or null while it lacks a store, a time or a line, or holds a money
-// field that is not a whole number of yen.
+// field that is not a whole number of yen. A store added on this device goes
+// as new_store_title and new_store_location, with 小売店_id null (D16).
 export function readBoard() {
   const form = boardForm();
   const lines = [...form.querySelectorAll("#board-lines li")].map((li) => {
@@ -292,14 +384,24 @@ export function readBoard() {
   const money = [...lines.map((line) => line.price_jpy), total, tax];
   if (
     form.store.value === "" ||
+    form.store.value === NEW_STORE ||
     lines.length === 0 ||
     Number.isNaN(when.getTime()) ||
     money.some(Number.isNaN)
   ) {
     return null;
   }
+  const added = form.store.selectedOptions[0]?.dataset;
+  const store =
+    added?.newTitle !== undefined
+      ? {
+          小売店_id: null,
+          new_store_title: added.newTitle,
+          new_store_location: added.newLocation || null,
+        }
+      : { 小売店_id: Number(form.store.value) };
   return {
-    小売店_id: Number(form.store.value),
+    ...store,
     purchased_at: when.toISOString(),
     lines,
     total_jpy: total,

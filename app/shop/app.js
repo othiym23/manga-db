@@ -19,9 +19,14 @@ import {
 } from "./cache.js";
 import {
   addBoardIsbn,
+  addLocalStore,
   boardIsbns,
   boardLineKeys,
+  chooseBoardStore,
+  dropLocalStores,
   IN_CART,
+  localStores,
+  NEW_STORE,
   formatYen,
   labelOf,
   localTime,
@@ -44,6 +49,7 @@ import {
   compareDoujinshi,
   doujinshiRowsFor,
   emptyFilter,
+  mergeStores,
   PRESETS,
   renderFilter,
   renderList as listNodes,
@@ -51,6 +57,7 @@ import {
   rowsFor,
   sectionOf,
   storeLabel,
+  storeValue,
 } from "./lists.js";
 import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
@@ -152,7 +159,7 @@ let preset = "want";
 let filter = emptyFilter();
 
 async function renderList() {
-  const [copies, stores, sections, terms, publishers, series, doujinshi, circles] =
+  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles] =
     await Promise.all(
       [
         "shop_copy",
@@ -165,6 +172,16 @@ async function renderList() {
         "サークル",
       ].map(snapshot),
     );
+  // The 小売店 rows and the stores added on this device (D16). One whose row
+  // has arrived gives way to it, here and in a saved filter.
+  const { stores, replaced } = mergeStores(storeRows, await localStores());
+  if (replaced.size > 0) {
+    await dropLocalStores(new Set(replaced.keys()));
+    if (replaced.has(filter.store)) {
+      filter = { ...filter, store: replaced.get(filter.store) };
+      await put("prefs", filter, "filter");
+    }
+  }
   filter = resolveFilter(filter, stores, sections);
   const inPreset = rowsFor(preset, copies, emptyFilter());
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
@@ -173,7 +190,7 @@ async function renderList() {
   $("#list").replaceChildren(listNodes(preset, rows, books));
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
-  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder);
+  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced);
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
@@ -206,7 +223,7 @@ $("#presets").addEventListener("click", async (event) => {
 });
 
 $("#store").addEventListener("change", (event) => {
-  const store = event.target.value === "" ? null : Number(event.target.value);
+  const store = storeValue(event.target.value);
   setFilter({ ...filter, store, section: null });
 });
 
@@ -265,6 +282,49 @@ $("#board").addEventListener("change", (event) => {
   if (event.target.matches("select, input[type=datetime-local]")) {
     event.target.dataset.touched = "1";
   }
+  refreshBoard();
+});
+
+// 「新しい店…」 (design D16): choosing it opens the name and branch fields;
+// 「追加」 keeps the store on this device and chooses it on the board, and
+// 「キャンセル」 puts back the store chosen before.
+let boardStoreBefore = "";
+$("#board-store").addEventListener("focus", (event) => {
+  if (event.target.value !== NEW_STORE) boardStoreBefore = event.target.value;
+});
+$("#board-store").addEventListener("change", (event) => {
+  const adding = event.target.value === NEW_STORE;
+  $("#new-store").hidden = !adding;
+  if (adding) $("#new-store input[name=new_store_title]").focus();
+  else boardStoreBefore = event.target.value;
+});
+
+async function addStoreFromBoard() {
+  const title = $("#new-store input[name=new_store_title]");
+  const branch = $("#new-store input[name=new_store_location]");
+  const id = await addLocalStore(title.value, branch.value, await snapshot("小売店"));
+  title.setAttribute("aria-invalid", String(id === null));
+  if (id === null) {
+    title.focus();
+    return;
+  }
+  title.value = "";
+  branch.value = "";
+  $("#new-store").hidden = true;
+  boardStoreBefore = String(id);
+  chooseBoardStore(id);
+  await renderList();
+}
+
+$("#add-store").addEventListener("click", addStoreFromBoard);
+$("#new-store").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault(); // not the board's submit
+  addStoreFromBoard();
+});
+$("#cancel-store").addEventListener("click", () => {
+  $("#new-store").hidden = true;
+  $("#board-store").value = boardStoreBefore;
   refreshBoard();
 });
 
@@ -718,6 +778,15 @@ async function backToBoard(opId) {
     prices.push([`copy:${id}`, line.price_jpy]);
   }
   await restoreLocalCart(unmark);
+  // A purchase at a store added on the device: the store is listed again,
+  // unless its 小売店 row has arrived (D16).
+  if (payload.小売店_id == null && payload.new_store_title != null) {
+    await addLocalStore(
+      payload.new_store_title,
+      payload.new_store_location,
+      await snapshot("小売店"),
+    );
+  }
   restoreBoard(payload, prices);
   if (skipped.length === 0) await dismissAttention(opId);
   await renderList();

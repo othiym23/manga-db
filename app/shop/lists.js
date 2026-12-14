@@ -85,9 +85,50 @@ export function storeLabel(store) {
     .join(" ");
 }
 
-// 小売店 rows in menu order: by label, then id.
+// 小売店 rows in menu order: by label, then id (a store kept on the device,
+// whose id is a string, after the rows).
 export function sortStores(stores) {
-  return [...stores].sort((a, b) => byText(storeLabel(a), storeLabel(b)) || a.id - b.id);
+  const byId = (a, b) => {
+    if (typeof a.id !== typeof b.id) return typeof a.id === "string" ? 1 : -1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+  return [...stores].sort((a, b) => byText(storeLabel(a), storeLabel(b)) || byId(a, b));
+}
+
+// A store menu's value as a filter or board store: a 小売店 id, or the id of
+// a store kept on the device ("new:<uuid>", design D16), or null.
+export function storeValue(text) {
+  if (text === "" || text == null) return null;
+  return /^[0-9]+$/.test(text) ? Number(text) : text;
+}
+
+// A store's name and branch as record_purchase matches them (design D16):
+// trimmed, and a blank branch is none.
+export function storeKey(title, location) {
+  const branch = String(location ?? "").trim();
+  return { title: String(title ?? "").trim(), store_location: branch === "" ? null : branch };
+}
+
+export function sameStore(a, b) {
+  const x = storeKey(a.title, a.store_location);
+  const y = storeKey(b.title, b.store_location);
+  return x.title === y.title && x.store_location === y.store_location;
+}
+
+// The 小売店 rows and the stores kept on the device (design D16), as the
+// menus list them: a kept store that a row now matches (its purchase was
+// recorded, and the snapshot refreshed) gives way to that row. Returns
+// {stores, kept, replaced}: `kept` are the device's stores still needed, and
+// `replaced` maps each given-way store's id to its row's id.
+export function mergeStores(rows, local) {
+  const kept = [];
+  const replaced = new Map();
+  for (const store of local) {
+    const row = rows.find((r) => sameStore(r, store));
+    if (row) replaced.set(store.id, row.id);
+    else kept.push(store);
+  }
+  return { stores: [...rows, ...kept], kept, replaced };
 }
 
 const publisherKey = (row) => row["出版社"];

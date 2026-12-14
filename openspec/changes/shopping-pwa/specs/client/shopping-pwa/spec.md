@@ -186,6 +186,16 @@ purchase (spec catalog/purchases), and work offline through the write queue. A
 line SHALL be removable from the board with 「カゴから外す」, which returns the
 copy to its earlier status.
 
+The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
+takes a name (required) and a branch or location (optional). The new store SHALL
+be kept on the device and SHALL appear at once in the board's store menu and in
+the store filter, online or offline, with no floor sections (so the filter
+offers its free filter, as for any store without a layout). The purchase SHALL
+carry the new store, and the 小売店 SHALL be created when the purchase is
+recorded (spec catalog/purchases). Once the purchase is recorded and the cached
+data is refreshed, the device's store SHALL give way to the recorded 小売店, so
+the store is listed once. The app SHALL NOT rename or delete stores.
+
 #### Scenario: Recording with blank prices
 
 - **WHEN** two copies are in the cart, the owner enters a price for one, leaves
@@ -205,6 +215,14 @@ copy to its earlier status.
 - **WHEN** the owner taps 「購入を記録」 with no network, and the network
   returns later
 - **THEN** the purchase is recorded once, after the network returns
+
+#### Scenario: New store at checkout, offline
+
+- **WHEN** the owner, with no network, adds 「新しい店…」 まんが新店 on the 会計
+  board, records two purchases there, and the network returns later
+- **THEN** the new store is in the store menu at once; after the network
+  returns, one 小売店 まんが新店 exists with both purchases at it, and the store
+  menu lists it once
 
 ### Requirement: Offline write queue
 

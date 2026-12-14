@@ -28,6 +28,8 @@ implemented and its tests pass.
 - [x] 3.7 Rebase onto `main` after #66 merges; confirm its objects (plan
       Task 13)
 - [x] 3.8 Circles and the market's 同人誌 (plan Task 14)
+- [x] 3.9 Stores added at checkout: 「新しい店…」 and `record_purchase`'s new
+      store (design D16; owner decision 2026-12-14, no plan task)
 
 ## 4. Seed data
 
