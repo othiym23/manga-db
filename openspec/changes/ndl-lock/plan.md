@@ -203,8 +203,9 @@ spec deltas are the authority.
   `; waiting for the NDL lock since {start:%H:%M}Z ({minutes} min)`, minutes
   being whole minutes from the start to `now()`.
 
-- [ ] **Step 1: Write the failing test** `test_wait_is_announced_once_and_shown`
-      (no Docker), with a `now` that the test advances:
+- [ ] **Step 1: Write the failing test**
+      `test_wait_is_shown_and_lock_changes_are_logged` (no Docker), with a `now`
+      that the test advances:
 
   ```python
   p = progress.Progress("load:isbn", FakeClient(), "volumes", total=3, out=out, now=clock)
@@ -481,20 +482,20 @@ No migration. The new code reaches the worker only through a rebuilt image.
 
 ## Scenario → test map
 
-| Spec delta                 | Scenario                                                  | Test                                                                                                                                       |
-| -------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| ingestion/discovery        | A loader cannot start while the worker holds the lock     | `tests/load/test_locks.py::test_ndl_lock_queue` (phases A–C)                                                                               |
-| ingestion/discovery        | The worker waits for the unit in flight, then goes first  | `tests/load/test_locks.py::test_ndl_lock_queue` (phase B); `tests/load/test_authority.py::test_authority_yields_between_people`            |
-| ingestion/discovery        | Spacing holds across the hand-off                         | `tests/discover/test_runner.py::test_run_holds_the_lock_and_spaces_its_first_request`                                                      |
-| ingestion/discovery        | A lock held too long skips the day's run                  | `tests/discover/test_runner.py::test_lock_held_skips_the_run`                                                                              |
-| ingestion/discovery        | A crashed holder frees the lock                           | `tests/load/test_locks.py::test_ndl_lock_queue` (phase D)                                                                                  |
-| ingestion/airtable-loaders | A loader waits between people, not within one             | `tests/load/test_authority.py::test_authority_yields_between_people`                                                                       |
-| ingestion/airtable-loaders | A search's pages are not split                            | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                 |
-| ingestion/airtable-loaders | The wait is announced once and shown on the progress line | `tests/load/test_authority.py::test_authority_yields_between_people`; `tests/load/test_progress.py::test_wait_is_announced_once_and_shown` |
-| ingestion/airtable-loaders | A loader resumes after the worker                         | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                 |
-| ingestion/airtable-loaders | A loader's first request is spaced from its first take    | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                 |
-| ingestion/airtable-loaders | Two loaders take turns                                    | `tests/load/test_locks.py::test_loaders_alternate`; `tests/load/test_ndl.py::test_isbn_takes_turns_per_search` (each request holds `ndl`)  |
-| ingestion/airtable-loaders | A second authority run still exits                        | `tests/load/test_authority.py::test_second_run_exits_while_one_is_in_progress` (existing, unchanged)                                       |
+| Spec delta                 | Scenario                                                 | Test                                                                                                                                                |
+| -------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ingestion/discovery        | A loader cannot start while the worker holds the lock    | `tests/load/test_locks.py::test_ndl_lock_queue` (phases A–C)                                                                                        |
+| ingestion/discovery        | The worker waits for the unit in flight, then goes first | `tests/load/test_locks.py::test_ndl_lock_queue` (phase B); `tests/load/test_authority.py::test_authority_yields_between_people`                     |
+| ingestion/discovery        | Spacing holds across the hand-off                        | `tests/discover/test_runner.py::test_run_holds_the_lock_and_spaces_its_first_request`                                                               |
+| ingestion/discovery        | A lock held too long skips the day's run                 | `tests/discover/test_runner.py::test_lock_held_skips_the_run`                                                                                       |
+| ingestion/discovery        | A crashed holder frees the lock                          | `tests/load/test_locks.py::test_ndl_lock_queue` (phase D)                                                                                           |
+| ingestion/airtable-loaders | A loader waits between people, not within one            | `tests/load/test_authority.py::test_authority_yields_between_people`                                                                                |
+| ingestion/airtable-loaders | A search's pages are not split                           | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                          |
+| ingestion/airtable-loaders | The wait is shown and each take and release is logged    | `tests/load/test_authority.py::test_authority_yields_between_people`; `tests/load/test_progress.py::test_wait_is_shown_and_lock_changes_are_logged` |
+| ingestion/airtable-loaders | A loader resumes after the worker                        | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                          |
+| ingestion/airtable-loaders | A loader's first request is spaced from its first take   | `tests/load/test_ndl.py::test_isbn_takes_turns_per_search`                                                                                          |
+| ingestion/airtable-loaders | Two loaders take turns                                   | `tests/load/test_locks.py::test_loaders_alternate`; `tests/load/test_ndl.py::test_isbn_takes_turns_per_search` (each request holds `ndl`)           |
+| ingestion/airtable-loaders | A second authority run still exits                       | `tests/load/test_authority.py::test_second_run_exits_while_one_is_in_progress` (existing, unchanged)                                                |
 
 ## Merge order and conflicts
 

@@ -130,9 +130,9 @@ def test_context_hooks_the_client_and_unhooks_it():
     assert c.on_refusal is None
 
 
-def test_wait_is_announced_once_and_shown():
-    """#216: the unit noun, one INFO line when an NDL lock wait begins, and the
-    wait on every progress line until it ends."""
+def test_wait_is_shown_and_lock_changes_are_logged():
+    """#216: the unit noun, the wait on every progress line until it ends, and
+    one INFO line each when the lock is taken and released."""
     clock = [datetime(2026, 12, 13, 9, 0, 0, tzinfo=UTC)]
     out = io.StringIO()
     p = progress.Progress(
@@ -140,11 +140,14 @@ def test_wait_is_announced_once_and_shown():
     )
     assert "0/3 volumes" in p.line()
     p.begin_wait()
-    assert out.getvalue() == (
-        "2026-12-13T09:00:00Z INFO load:isbn: waiting for the NDL lock "
-        "(another NDL client holds it or is waiting for it)\n"
-    )
+    assert out.getvalue() == ""  # a wait is shown on the progress line only
     clock[0] = datetime(2026, 12, 13, 9, 5, 30, tzinfo=UTC)
     assert p.line().endswith("; waiting for the NDL lock since 09:00Z (5 min)")
     p.end_wait()
     assert "waiting" not in p.line()
+    p.lock_taken()
+    p.lock_released()
+    assert out.getvalue() == (
+        "2026-12-13T09:05:30Z INFO load:isbn: took the NDL lock\n"
+        "2026-12-13T09:05:30Z INFO load:isbn: released the NDL lock\n"
+    )

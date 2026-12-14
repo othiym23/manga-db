@@ -1244,4 +1244,7 @@ def test_isbn_takes_turns_per_search(migrated_db):
     ]
     lines = prog.out.getvalue().splitlines()
     assert "2/2 volumes" in lines[-1]
-    assert sum("INFO load:isbn: waiting for the NDL lock" in s for s in lines) == 1
+    took = sum("INFO load:isbn: took the NDL lock" in s for s in lines)
+    assert took >= 2
+    assert took == sum("INFO load:isbn: released the NDL lock" in s for s in lines)
+    assert not any("INFO load:isbn: waiting" in s for s in lines)

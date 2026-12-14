@@ -1169,8 +1169,8 @@ def test_lock_is_released_when_the_run_ends(migrated_db, monkeypatch, tmp_path):
 @pytest.mark.docker
 def test_authority_yields_between_people(migrated_db):
     """#216: a worker that queues during a 個人's lookup waits for all of that
-    person's ISBNs, then goes before the next 個人; the wait is announced once
-    and shown on the progress lines; a 個人 whose ISBNs were all fetched
+    person's ISBNs, then goes before the next 個人; each take and release is
+    logged and the wait shown on the progress lines; a 個人 whose ISBNs were all fetched
     earlier in the run takes no turn."""
     import io
     import threading
@@ -1242,8 +1242,10 @@ def test_authority_yields_between_people(migrated_db):
     assert events[3:] == ["worker-granted", "worker-released", isbn13(4)]
     assert len(entries) == 2  # 吉田's only ISBN was fetched for 山田
     lines = out.getvalue().splitlines()
-    wait = "waiting for the NDL lock (another NDL client holds it or is waiting for it)"
-    assert sum(wait in line for line in lines) == 1
+    took = sum("took the NDL lock" in line for line in lines)
+    assert took >= 2
+    assert took == sum("released the NDL lock" in line for line in lines)
+    assert not any("INFO load:authority: waiting" in line for line in lines)
     waiting = [
         line
         for line in lines

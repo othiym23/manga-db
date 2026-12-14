@@ -8,7 +8,7 @@ hooks the client's on_refusal and prints a WARN line at once for each refusal
 that is not a 429 (#195): a timeout, a 5xx or a 4xx each mean something
 different, and a 403 may be NDL blocking heavy access. 429s are expected and
 are only counted. While a loader waits for the NDL lock (#216), begin_wait
-prints one INFO line at once, and every progress line says how long the wait
+starts the wait, and every progress line says how long the wait
 has lasted until end_wait. Nothing secret is ever printed: counts, statuses, the
 endpoint's path and Retry-After values only.
 """
@@ -75,15 +75,18 @@ class Progress:
         return text
 
     def begin_wait(self) -> None:
-        """A wait for the NDL lock begins: one INFO line now, and the wait on
-        every progress line until end_wait."""
+        """A wait for the NDL lock begins: every progress line shows it until
+        end_wait."""
         self._waiting_since = self._now()
-        print(
-            f"{self._stamp()} INFO {self.name}: waiting for the NDL lock "
-            "(another NDL client holds it or is waiting for it)",
-            file=self.out,
-            flush=True,
-        )
+
+    def lock_taken(self) -> None:
+        self._info("took the NDL lock")
+
+    def lock_released(self) -> None:
+        self._info("released the NDL lock")
+
+    def _info(self, text: str) -> None:
+        print(f"{self._stamp()} INFO {self.name}: {text}", file=self.out, flush=True)
 
     def end_wait(self) -> None:
         self._waiting_since = None

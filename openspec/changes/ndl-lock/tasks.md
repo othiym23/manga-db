@@ -11,7 +11,7 @@ One checkbox per task in `plan.md`.
 ## 2. Progress
 
 - [x] 2.1 Give `Progress` a unit noun, `begin_wait` and `end_wait`; verify
-      `tests/load/test_progress.py::test_wait_is_announced_once_and_shown`
+      `tests/load/test_progress.py::test_wait_is_shown_and_lock_changes_are_logged`
       passes (plan Task 2)
 
 ## 3. Loaders

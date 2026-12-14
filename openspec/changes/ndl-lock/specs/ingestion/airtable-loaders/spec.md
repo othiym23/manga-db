@@ -11,11 +11,11 @@ for `load:isbn` one NDL search with all of its pages. They SHALL release it
 between units, and SHALL NOT send an NDL request without it.
 
 A loader SHALL NOT start a unit while another session holds the NDL lock or
-while a discovery run is waiting for it. It SHALL then wait with no time limit,
-print one INFO line when the wait begins, and show the wait on its progress line
-until it takes the lock. A loader SHALL start its first request at least 30
-seconds after a take that followed a wait, and after its first take in a run.
-Both loaders SHALL print a progress line.
+while a discovery run is waiting for it. It SHALL then wait with no time limit
+and show the wait on its progress line until it takes the lock. It SHALL print
+one INFO line when it takes the lock and one when it releases it. A loader SHALL
+start its first request at least 30 seconds after a take that followed a wait,
+and after its first take in a run. Both loaders SHALL print a progress line.
 
 Loaders waiting for the lock SHALL take it in turn: a loader that has just
 finished a unit SHALL NOT start another while a second loader is waiting.
@@ -36,11 +36,13 @@ that refusal is separate from the NDL lock.
   discovery run starts waiting for the NDL lock after the first page
 - **THEN** the second page is fetched before the run takes the lock
 
-#### Scenario: The wait is announced once and shown on the progress line
+#### Scenario: The wait is shown and each take and release is logged
 
 - **WHEN** `load:authority` waits for the NDL lock across two progress intervals
-- **THEN** it prints exactly one INFO line about the wait, and both progress
-  lines show that it is waiting for the NDL lock
+  and then runs units
+- **THEN** both progress lines show that it is waiting for the NDL lock, it
+  prints no other line about the wait, and it prints one INFO line for each take
+  and each release of the lock
 
 #### Scenario: A loader resumes after the worker
 

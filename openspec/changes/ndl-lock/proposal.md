@@ -15,8 +15,8 @@ has the same problem.
 The owner decided (2026-12-13, #216) to coordinate through the database: every
 NDL user takes one shared Postgres advisory lock while it talks to NDL. The
 worker holds it for as long as it sends NDL requests. The loaders wait for it
-between people or books, never in the middle of one, print one INFO line while
-waiting, and show the wait on the progress line. The lock is released when its
+between people or books, never in the middle of one, show the wait on the
+progress line, and log each take and release. The lock is released when its
 connection closes, as with #193's lock. Request spacing stays at 30 seconds.
 
 ## What Changes
@@ -33,8 +33,8 @@ connection closes, as with #193's lock. Request spacing stays at 30 seconds.
   it looks up one 個人 (all of that person's ISBNs). `load:isbn` holds it while
   it makes one NDL search (all of its pages). Between units they release it. If
   the lock is held, or the worker is waiting for it, a loader does not start the
-  next unit. It prints one INFO line, shows the wait on its progress line, and
-  waits with no time limit.
+  next unit. It shows the wait on its progress line, waits with no time limit,
+  and logs each take and release.
 - **Spacing survives the hand-off.** A client that had to wait for the lock
   starts its first request at least 30 seconds after it took the lock. The
   previous holder's last request has ended by then, so the 30-second spacing

@@ -108,7 +108,7 @@ def take_ndl_lock(lock_conn: psycopg.Connection, rep: report_mod.Report) -> bool
         runner.SOURCE,
         "",
         detail=(
-            f"the NDL lock was held for {minutes} min by another NDL client; "
+            f"waited {minutes} min for the NDL lock held by another NDL client; "
             "nothing was requested"
         ),
     )
@@ -149,8 +149,12 @@ def run_discover(args: argparse.Namespace) -> int:
         if conn is not None:
             with conn, lock_conn:
                 if take_ndl_lock(lock_conn, rep):
-                    client.space_from_now()
-                    runner.run(conn, client, rep)
+                    print("discover: took the NDL lock", flush=True)
+                    try:
+                        client.space_from_now()
+                        runner.run(conn, client, rep)
+                    finally:
+                        print("discover: released the NDL lock", flush=True)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1

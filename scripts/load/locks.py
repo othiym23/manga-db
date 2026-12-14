@@ -85,18 +85,21 @@ class Turns:
     """A loader's gate around one unit of NDL work: `with turns(): ...`.
 
     Entry takes NDL_LOADERS, then NDL, on the lock connection conn. If either
-    is held (or queued for), it announces the wait once on progress
-    (begin_wait/end_wait) and waits with no time limit. After a wait, and on
-    the first entry, it calls client.space_from_now(), so the first request
-    starts the client's spacing after the take: the lock may have been freed
-    moments ago by another client's request (design D5). Exit releases NDL,
-    then NDL_LOADERS."""
+    is held (or queued for), it shows the wait on the progress line
+    (begin_wait/end_wait) and waits with no time limit. It logs one line when
+    it holds NDL and one when it lets go (lock_taken/lock_released). Every entry calls
+    client.space_from_now(), so the first request starts the client's spacing
+    after the take: another client may have taken the lock, sent its last
+    request and freed it while this one was outside (design D5). The cost is
+    small, because the client's last-request time is set when a request ends:
+    the extra wait is about the time spent outside the lock. Exit releases NDL,
+    then NDL_LOADERS; an unlock error does not replace an exception already
+    propagating (closing the connection frees the locks)."""
 
     def __init__(self, conn: psycopg.Connection, client: Any, progress: Any = None):
         self.conn = conn
         self.client = client
         self.progress = progress
-        self._first = True
 
     @contextlib.contextmanager
     def __call__(self) -> Iterator[None]:
@@ -112,10 +115,30 @@ class Turns:
                 held.append(key)
             if waited and self.progress is not None:
                 self.progress.end_wait()
-            if waited or self._first:
-                self.client.space_from_now()
-            self._first = False
+            if self.progress is not None:
+                self.progress.lock_taken()
+            self.client.space_from_now()
             yield
-        finally:
-            for key in reversed(held):
-                unlock(self.conn, key)
+        except BaseException:
+            _unlock_all(self.conn, held, quiet=True)
+            self._released(held)
+            raise
+        else:
+            _unlock_all(self.conn, held, quiet=False)
+            self._released(held)
+
+    def _released(self, held: list[str]) -> None:
+        if self.progress is not None and NDL in held:
+            self.progress.lock_released()
+
+
+def _unlock_all(conn: psycopg.Connection, held: list[str], *, quiet: bool) -> None:
+    """Release held in reverse order. When quiet (an exception is already
+    propagating), a database error is dropped so it cannot replace it, e.g. a
+    KeyboardInterrupt; the connection's close frees the locks anyway."""
+    for key in reversed(held):
+        try:
+            unlock(conn, key)
+        except psycopg.Error:
+            if not quiet:
+                raise

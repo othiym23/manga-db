@@ -153,9 +153,12 @@ through `deploy:worker-context` unchanged (Context). The module gains:
   - **On entry:** try `ndl:loaders`, then `ndl`, with `try_lock`. If either try
     fails, it calls `progress.begin_wait()` (D7), once per wait, and takes that
     key with `lock`, no timeout. Once both are held, it calls
-    `progress.end_wait()`. If it waited, or this is its first take in the run,
-    it calls `client.space_from_now()` (D5).
-  - **On exit:** `unlock(ndl)`, then `unlock(ndl:loaders)`, in a `finally`.
+    `progress.end_wait()`. It then calls `progress.lock_taken()` and
+    `client.space_from_now()` on every take (D5). On exit it calls
+    `progress.lock_released()`.
+  - **On exit:** `unlock(ndl)`, then `unlock(ndl:loaders)`, even when the unit
+    raised. An unlock error is dropped if an exception is already propagating,
+    so a Ctrl-C is not replaced (the connection's close frees the locks).
 
 `ndl.Client` gains `space_from_now()`, which sets `_last` to the client's clock
 now. The next `get` then waits `min_interval` (30 s) through the client's own
@@ -187,13 +190,15 @@ hold with no error.
 
 - **by the worker,** after it takes `ndl`, always. A run takes the lock once, so
   this is its first take.
-- **by a loader,** after a take that waited, and after its first take in the
-  run.
+- **by a loader,** after every take.
 
-A loader that frees and retakes `ndl` with no wait needs nothing more. No other
-session held the lock in between: the other loader is queued on `ndl:loaders`,
-and a worker would have been granted the lock, making the take wait. The
-loader's own `_last` still spaces its next request.
+A take that did not wait still needs it. Another client may have taken `ndl`,
+sent its last request and freed it while this loader was between units, so the
+loader's own `_last` can be long past. Every client's last request ended before
+it freed the lock, which is before this take, so spacing from the take spaces
+the next request from theirs. The cost is small: `_last` is set when a request
+ends, so the extra wait is only about the time spent outside the lock (well
+under a second between back-to-back units).
 
 **Spec change.** The proposal spaced only "a client that had to wait". That
 misses a lock that is free at the take but was freed seconds earlier by a client
@@ -218,7 +223,7 @@ opens and before `runner.run`:
    is a module constant that tests patch.
 3. **Timed out:** add one report line of the new kind `Kind.NDL_LOCK_HELD`
    (`ndl-lock-held`), source `discover`, with the detail
-   `the NDL lock was held for 60 min by another NDL client; nothing was requested`.
+   `waited 60 min for the NDL lock held by another NDL client; nothing was requested`.
    `runner.run` is not called. No request is sent, and the database-only phases
    are skipped too; the next run does them. The CSV is written, the counts print
    `ndl-lock-held: 1`, and the status stays 0.
@@ -239,12 +244,18 @@ in the container log name it.
 `Progress(name, client, unit, total=None, …)`, with `unit` required (`"people"`,
 `"volumes"`), replaces the hard-coded "people" in `line()`.
 
-- `begin_wait()` prints one line at once and records the start time:
-  `<stamp> INFO <name>: waiting for the NDL lock (another NDL client holds it or is waiting for it)`.
+- `begin_wait()` records the start time and prints nothing.
+- `lock_taken()` and `lock_released()` each print one line,
+  `<stamp> INFO <name>: took the NDL lock` and
+  `<stamp> INFO <name>: released the NDL lock`. The owner chose this over a
+  per-wait announcement, which would print a line every unit while two loaders
+  alternate. The worker prints `discover: took the NDL lock` and
+  `discover: released the NDL lock` to stdout around its run.
 - While the wait lasts, `line()` ends with
   `; waiting for the NDL lock since <HH:MM>Z (<n> min)`. `end_wait()` clears it.
 
-So each wait prints one INFO line, and the progress lines show it until it ends.
+So the log shows every take and release, and the progress lines show a wait
+until it ends.
 
 `load:isbn` gets a progress line: `run_isbn` wraps `ndl.run` in
 `Progress("load:isbn", client, "volumes")`. `ndl.run` gains `progress=None`. It
@@ -315,10 +326,10 @@ thread queues for `ndl` after the first ISBN is requested.
 - L, "A loader waits between people, not within one": all three ISBNs are
   requested before the worker is granted the lock. The second person's first
   request comes after the worker releases it.
-- L, "The wait is announced once and shown on the progress line": the progress
-  interval is 0.05 s. stderr has exactly one `waiting for the NDL lock` INFO
-  line, and at least two progress lines during the wait end with the waiting
-  text.
+- L, "The wait is shown and each take and release is logged": the progress
+  interval is 0.05 s. stderr has as many `released the NDL lock` INFO lines as
+  `took the NDL lock` lines, no `waiting` INFO line, and at least two progress
+  lines during the wait end with the waiting text.
 
 **New `tests/load/test_isbn.py::test_isbn_takes_turns_per_search`** (docker).
 Series A's search spans two pages, then series B is searched. A worker thread
@@ -338,8 +349,8 @@ queues after A's first page.
 `test_authority.py::test_second_run_exits_while_one_is_in_progress`.
 
 **New `tests/load/test_progress.py` test** (no Docker): the unit noun,
-`begin_wait` printing one INFO line, the waiting suffix, and `end_wait` clearing
-it.
+`begin_wait` printing nothing, the waiting suffix, `end_wait` clearing it, and
+the take and release lines.
 
 In all: six new docker tests and one plain one. Existing tests that build
 `Progress` need the new `unit` argument; the other new parameters default. Probe

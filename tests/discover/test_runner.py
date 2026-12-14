@@ -339,7 +339,7 @@ def test_lock_held_skips_the_run(migrated_db, tmp_path, monkeypatch, capsys):
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     assert [r["kind"] for r in rows] == ["ndl-lock-held"]
     assert rows[0]["source_table"] == "discover"
-    assert "NDL lock was held" in rows[0]["detail"]
+    assert "waited " in rows[0]["detail"]
     assert "nothing was requested" in rows[0]["detail"]
     assert session.urls == []
     out = capsys.readouterr().out
@@ -349,7 +349,7 @@ def test_lock_held_skips_the_run(migrated_db, tmp_path, monkeypatch, capsys):
 
 @pytest.mark.docker
 def test_run_holds_the_lock_and_spaces_its_first_request(
-    migrated_db, tmp_path, monkeypatch
+    migrated_db, tmp_path, monkeypatch, capsys
 ):
     """#216: the run holds the NDL lock, as discovery_worker, for every
     request; its first request comes 30 s after the take; the hold ends with
@@ -387,4 +387,8 @@ def test_run_holds_the_lock_and_spaces_its_first_request(
         assert events[0] == ("sleep", 30.0)
         assert events[1][0] == "get"
         assert holders and set(holders) == {"discovery_worker"}
+        out = capsys.readouterr().out
+        assert out.index("discover: took the NDL lock") < out.index(
+            "discover: released the NDL lock"
+        )
         assert locks.try_lock(obs, locks.NDL)  # the hold ended with the run

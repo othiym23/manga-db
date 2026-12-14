@@ -106,8 +106,10 @@ def test_ndl_lock_queue(migrated_db):
         spacer = Spacer()
         ran = threading.Event()
 
+        turns = locks.Turns(t, spacer)
+
         def unit():
-            with locks.Turns(t, spacer)():
+            with turns():
                 ran.set()
 
         loader = Background(unit)
@@ -128,6 +130,11 @@ def test_ndl_lock_queue(migrated_db):
         assert ran.wait(1.0)
         assert loader.join(1.0)
         assert spacer.spaced == 1
+        # An uncontended take is spaced too (another client may have used and
+        # freed the lock while this one was outside it; design D5).
+        with turns():
+            pass
+        assert spacer.spaced == 2
         assert holder_pid(obs, locks.NDL) is None
         assert holder_pid(obs, locks.NDL_LOADERS) is None
 
@@ -184,3 +191,21 @@ def test_loaders_alternate(migrated_db):
     # Every unit after the very first followed the other loader's unit, so
     # each entry is spaced (design D5).
     assert spacers["A"].spaced == spacers["B"].spaced == 3
+
+
+def test_unlock_error_does_not_replace_keyboard_interrupt(monkeypatch):
+    """An unlock that fails (a dead lock connection) must not mask a Ctrl-C
+    already propagating: run_authority needs the KeyboardInterrupt to write
+    its report (#215)."""
+    monkeypatch.setattr(locks, "try_lock", lambda conn, name: True)
+
+    def broken(conn, name):
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(locks, "unlock", broken)
+    with pytest.raises(KeyboardInterrupt):
+        with locks.Turns(None, Spacer())():
+            raise KeyboardInterrupt
+    with pytest.raises(psycopg.OperationalError):
+        with locks.Turns(None, Spacer())():
+            pass
