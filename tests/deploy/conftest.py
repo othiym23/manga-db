@@ -1,19 +1,27 @@
 """Fixtures for the deploy scripts: throwaway supabase/postgres containers."""
 
+import os
 import secrets
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import psycopg
+import pyotp
 import pytest
+import requests
 
 REPO = Path(__file__).resolve().parents[2]
 IMAGE = "supabase/postgres:17.12.0.006"
 
 # The deploy scripts are plain files, not a package.
 sys.path.insert(0, str(REPO / "scripts" / "deploy"))
+import gen_keys  # noqa: E402
+import migrate  # noqa: E402
+import owner_mfa  # noqa: E402
 
 
 def docker_available() -> bool:
@@ -165,6 +173,156 @@ def storage_db():
         subprocess.run(
             ["docker", "network", "rm", net], capture_output=True, check=False
         )
+
+
+# ---- the whole stack (tests/deploy/test_stack.py, test_shop_stack.py): one
+# session-scoped stack and owner, shared by both files (marker `stack`).
+
+API = "http://127.0.0.1:18000"
+DB_PORT = 25432  # not 15432: deploy:tunnel holds that one
+EMAIL = "owner@example.invalid"
+PASSWORD = "stack-test-" + secrets.token_hex(8)
+
+
+def compose(workdir: Path, project: str, *args: str, check: bool = True):
+    return subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-p",
+            project,
+            "-f",
+            "compose.yaml",
+            "-f",
+            "compose.local.yaml",
+            "-f",
+            "compose.test.yaml",
+            *args,
+        ],
+        cwd=workdir,
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+@pytest.fixture(scope="session")
+def stack(tmp_path_factory):
+    workdir = tmp_path_factory.mktemp("stack") / "deploy"
+    shutil.copytree(
+        REPO / "deploy",
+        workdir,
+        ignore=shutil.ignore_patterns(".env", "volumes", "app"),
+    )
+    # The worker's build context, as `mise run deploy:worker-context` makes it.
+    app = workdir / "worker" / "app"
+    (app / "scripts").mkdir(parents=True)
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy(REPO / name, app / name)
+    for sub in ("load", "discover"):
+        shutil.copytree(
+            REPO / "scripts" / sub,
+            app / "scripts" / sub,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    keys = gen_keys.generate()
+    env = {
+        **keys,
+        "TS_AUTHKEY": "unused",
+        "SUPABASE_PUBLIC_URL": API,
+        "WEBAUTHN_RP_ID": "localhost",
+        "DASHBOARD_USERNAME": "supabase",
+        "JWT_EXPIRY": "3600",
+        "DISCOVERY_WORKER_PASSWORD": secrets.token_hex(16),
+    }
+    (workdir / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+    # The db port moves off 5432, which a local Postgres may hold.
+    (workdir / "compose.test.yaml").write_text(
+        f"services:\n  db:\n    ports: !override\n      - 127.0.0.1:{DB_PORT}:5432\n"
+    )
+    project = f"manga-megami-test-{secrets.token_hex(3)}"
+    try:
+        up = compose(
+            workdir, project, "up", "-d", "--wait", "--wait-timeout", "240", check=False
+        )
+        assert up.returncode == 0, (
+            up.stderr
+            + compose(workdir, project, "logs", "--tail", "30", check=False).stdout
+        )
+        yield {
+            "keys": keys,
+            "project": project,
+            "workdir": workdir,
+            "dsn": f"postgresql://postgres:{keys['POSTGRES_PASSWORD']}@127.0.0.1:{DB_PORT}/postgres",
+            # The worker's DISCOVER_DSN password; the role has none until a
+            # test sets it (test_worker_settles_title_only_add).
+            "worker_password": env["DISCOVERY_WORKER_PASSWORD"],
+        }
+        stats = os.environ.get("STACK_STATS_FILE")
+        if stats:
+            out = subprocess.run(
+                [
+                    "docker",
+                    "stats",
+                    "--no-stream",
+                    "--format",
+                    "{{.Name}}\t{{.MemUsage}}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            Path(stats).write_text(
+                "\n".join(row for row in out.splitlines() if project in row) + "\n"
+            )
+    finally:
+        compose(workdir, project, "down", "-v", check=False)
+
+
+@pytest.fixture(scope="session")
+def owner(stack):
+    service = stack["keys"]["SERVICE_ROLE_KEY"]
+    assert (
+        migrate.main(
+            [
+                "--dsn",
+                stack["dsn"],
+                "--dir",
+                str(REPO / "supabase" / "migrations"),
+                "--storage",
+                str(REPO / "supabase" / "storage" / "setup.sql"),
+            ]
+        )
+        == 0
+    )
+    r = requests.post(
+        f"{API}/auth/v1/admin/users",
+        headers={"apikey": service, "Authorization": f"Bearer {service}"},
+        json={"email": EMAIL, "password": PASSWORD, "email_confirm": True},
+        timeout=20,
+    )
+    assert r.ok, r.text
+    anon = stack["keys"]["ANON_KEY"]
+    factor_id, uri = owner_mfa.enroll(API, anon, EMAIL, PASSWORD)
+    # Locally the issuer is 127.0.0.1:18000, whose colon pyotp.parse_uri
+    # misreads as the issuer:account separator; on the tailnet it has no port.
+    totp = pyotp.TOTP(parse_qs(urlparse(uri).query)["secret"][0])
+    token = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
+    owner_mfa.verify(API, anon, token, factor_id, totp.now())
+    return totp
+
+
+def fresh_code(totp: pyotp.TOTP) -> str:
+    """A code from a new 30 s window, so no code is used twice."""
+    time.sleep(totp.interval - time.time() % totp.interval + 1)
+    return totp.now()
+
+
+@pytest.fixture(scope="session")
+def webkit(playwright):
+    browser = playwright.webkit.launch()
+    yield browser
+    browser.close()
 
 
 def pytest_collection_modifyitems(config, items):

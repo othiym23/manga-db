@@ -1,0 +1,946 @@
+// The shopping app's boot, views and language toggle (spec client/shopping-pwa;
+// design D8, D9, D12). Cached data renders before auth resolves (D12); the
+// views are switched by toggling `hidden`, with no hash or pushState (D8).
+import { AddError, knownAdds, renderAdds, saveAdd } from "./adds.js";
+import {
+  assuranceView,
+  db,
+  signIn,
+  signOut,
+  storedSession,
+  verifyCode,
+} from "./auth.js";
+import {
+  cacheImages,
+  imageKey,
+  imagesOf,
+  pruneImages,
+  snapshot,
+} from "./cache.js";
+import {
+  addBoardIsbn,
+  addLocalStore,
+  boardIsbns,
+  boardLineKeys,
+  chooseBoardStore,
+  dropLocalStores,
+  IN_CART,
+  localStores,
+  NEW_STORE,
+  formatYen,
+  labelOf,
+  localTime,
+  prefillBoard,
+  readBoard,
+  recordPurchase,
+  refreshBoard,
+  removeBoardIsbn,
+  restoreLocalCart,
+  renderBoard,
+  resetBoard,
+  restoreBoard,
+  showBoardNotice,
+  tidyMoney,
+  toggleCart,
+} from "./cart.js";
+import { applyLabels, currentLang, setLang, t } from "./i18n.js";
+import { all, get, put } from "./idb.js";
+import {
+  compareDoujinshi,
+  doujinshiRowsFor,
+  emptyFilter,
+  mergeStores,
+  PRESETS,
+  renderFilter,
+  renderList as listNodes,
+  resolveFilter,
+  rowsFor,
+  sectionOf,
+  storeLabel,
+  storeValue,
+} from "./lists.js";
+import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
+import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
+import {
+  attentionList,
+  COPY_SOURCES,
+  dismissAttention,
+  pendingCount,
+  syncNow,
+} from "./sync.js";
+
+const $ = (selector) => document.querySelector(selector);
+
+// What #message shows: a label key (re-rendered on a language toggle), {text}
+// for text that comes from elsewhere, or null.
+let shownMessage = null;
+// Once a view has rendered, ignore browser noise (Safari's "ResizeObserver
+// loop ..." and events with no error object), as triage does.
+let rendered = false;
+
+function showFailure(reason) {
+  setMessage({ text: String(reason?.message ?? reason) });
+}
+window.addEventListener("error", (event) => {
+  if (rendered) {
+    if (!event.error) return;
+    if (String(event.message).startsWith("ResizeObserver loop")) return;
+  }
+  showFailure(event.error ?? event.message);
+});
+window.addEventListener("unhandledrejection", (event) => showFailure(event.reason));
+
+// `message` is a label key, {text}, or empty.
+function setMessage(message) {
+  shownMessage = !message
+    ? null
+    : typeof message === "string"
+      ? { key: message }
+      : message;
+  renderMessage();
+}
+
+function renderMessage() {
+  const el = $("#message");
+  el.textContent = shownMessage?.key ? t(shownMessage.key) : (shownMessage?.text ?? "");
+  el.hidden = !shownMessage;
+}
+
+function relabel() {
+  applyLabels();
+  renderMessage();
+}
+
+// Views ------------------------------------------------------------------
+
+// The top level: "signin", "otp", "otp-missing" (no factor) or "app".
+function showView(view, message = "") {
+  rendered = true;
+  const app = view === "app";
+  if (!app) $("#list").replaceChildren(); // no titles behind a form
+  $("#signin").hidden = view !== "signin";
+  $("#otp").hidden = view !== "otp";
+  $("#app").hidden = !app;
+  $("#bar").hidden = !app;
+  $("#signout").hidden = view === "signin";
+  if (!app) $("#offline").hidden = true;
+  setMessage(message);
+}
+
+// Inside the app: the list, or one of the bottom bar's views. Tapping the
+// shown view's button again goes back to the list. The 会計 board takes the
+// store filter's 小売店 and the time as it opens; the scan view starts the
+// camera, and leaving it stops every track (the owner's decision, 2026-12-14).
+function showPanel(name) {
+  if (name === "checkout") prefillBoard(filter);
+  if (name !== "scan") stopCamera();
+  for (const panel of document.querySelectorAll("[data-view-panel]")) {
+    panel.hidden = panel.dataset.viewPanel !== name;
+  }
+  for (const button of document.querySelectorAll("#bar button[data-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === name));
+  }
+  // Once the panel is shown: scan.js drops a stream that arrives off it.
+  if (name === "scan") startCamera();
+  if (name === "search") renderSearch();
+}
+
+$("#bar").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-view]");
+  if (!button) return;
+  const pressed = button.getAttribute("aria-pressed") === "true";
+  scanInto(null); // the bar's スキャン looks volumes up
+  showPanel(pressed ? "list" : button.dataset.view);
+});
+
+// The list: the chosen preset over the snapshot, under the store filter
+// (lists.js). Both are kept in prefs on this device and never sent.
+let preset = "want";
+let filter = emptyFilter();
+
+async function renderList() {
+  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles] =
+    await Promise.all(
+      [
+        "shop_copy",
+        "小売店",
+        "小売店_売場",
+        "統制語",
+        "出版社",
+        "シリーズ",
+        "doujinshi_purchase_list",
+        "サークル",
+      ].map(snapshot),
+    );
+  // The 小売店 rows and the stores added on this device (D16). One whose row
+  // has arrived gives way to it, here and in a saved filter.
+  const { stores, replaced } = mergeStores(storeRows, await localStores());
+  if (replaced.size > 0) {
+    await dropLocalStores(new Set(replaced.keys()));
+    if (replaced.has(filter.store)) {
+      filter = { ...filter, store: replaced.get(filter.store) };
+      await put("prefs", filter, "filter");
+    }
+  }
+  filter = resolveFilter(filter, stores, sections);
+  const inPreset = rowsFor(preset, copies, emptyFilter());
+  renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
+  const rows = rowsFor(preset, copies, filter);
+  const books = doujinshiRowsFor(preset, doujinshi, circles);
+  $("#list").replaceChildren(listNodes(preset, rows, books));
+  $("#empty").hidden = rows.length + books.length > 0;
+  const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
+  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced);
+  // Set with the list, so aria-pressed means the preset's list is shown.
+  for (const button of document.querySelectorAll("#presets button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
+  }
+  return rows.length + books.length;
+}
+
+// A copy by 個別資料_id from the snapshot sources that hold copies (a book in
+// shop_copy, or a wanted 同人誌), or undefined.
+async function findCopy(id) {
+  for (const name of COPY_SOURCES) {
+    const row = (await snapshot(name)).find((r) => r["個別資料_id"] === id);
+    if (row) return row;
+  }
+  return undefined;
+}
+
+async function setFilter(next) {
+  filter = next;
+  await put("prefs", filter, "filter");
+  await renderList();
+}
+
+$("#presets").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-preset]");
+  if (!button) return;
+  preset = button.dataset.preset;
+  await put("prefs", preset, "preset");
+  await renderList();
+});
+
+$("#store").addEventListener("change", (event) => {
+  const store = storeValue(event.target.value);
+  setFilter({ ...filter, store, section: null });
+});
+
+$("#section").addEventListener("change", async (event) => {
+  const id = Number(event.target.value);
+  const row = (await snapshot("小売店_売場")).find((section) => section.id === id);
+  setFilter({ ...filter, section: row ? sectionOf(row) : null });
+});
+
+$("#free").addEventListener("click", (event) => {
+  const chip = event.target.closest("button.chip");
+  if (!chip) return;
+  const { kind } = chip.closest("[data-kind]").dataset;
+  const id = Number(chip.dataset.id);
+  const chosen = filter.free[kind];
+  const free = {
+    ...filter.free,
+    [kind]: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id],
+  };
+  setFilter({ ...filter, free });
+});
+
+$("#clear-filter").addEventListener("click", () => setFilter(emptyFilter()));
+
+// 「カゴに入れる」 or 「カゴの中 ✓」: queued from the status the card shows
+// (cart.js), drawn at once from the local change, then sent.
+$("#list").addEventListener("click", async (event) => {
+  const button = event.target.closest("article.card button.cart");
+  if (!button) return;
+  const card = button.closest("article.card");
+  const row = await findCopy(Number(card.dataset.copyId));
+  if (!row) return;
+  button.disabled = true;
+  let queued;
+  try {
+    queued = await toggleCart({ ...row, status: card.dataset.status });
+  } catch (error) {
+    button.disabled = false; // not queued (a quota error, say): tap again
+    throw error;
+  }
+  if (queued === null) return;
+  await renderList();
+  await sync();
+});
+
+// The 会計 board. The store and time, once set by the owner, are kept until
+// the purchase is recorded; a money field is tidied as ¥1,430 when left.
+$("#board").addEventListener("input", (event) => {
+  if (event.target.matches("select, input[type=datetime-local]")) {
+    event.target.dataset.touched = "1";
+  }
+  refreshBoard();
+});
+$("#board").addEventListener("change", (event) => {
+  if (event.target.matches("input.money")) tidyMoney(event.target);
+  if (event.target.matches("select, input[type=datetime-local]")) {
+    event.target.dataset.touched = "1";
+  }
+  refreshBoard();
+});
+
+// 「新しい店…」 (design D16): choosing it opens the name and branch fields;
+// 「追加」 keeps the store on this device and chooses it on the board, and
+// 「キャンセル」 puts back the store chosen before.
+let boardStoreBefore = "";
+$("#board-store").addEventListener("focus", (event) => {
+  if (event.target.value !== NEW_STORE) boardStoreBefore = event.target.value;
+});
+$("#board-store").addEventListener("change", (event) => {
+  const adding = event.target.value === NEW_STORE;
+  $("#new-store").hidden = !adding;
+  if (adding) $("#new-store input[name=new_store_title]").focus();
+  else boardStoreBefore = event.target.value;
+});
+
+async function addStoreFromBoard() {
+  const title = $("#new-store input[name=new_store_title]");
+  const branch = $("#new-store input[name=new_store_location]");
+  const id = await addLocalStore(title.value, branch.value, await snapshot("小売店"));
+  title.setAttribute("aria-invalid", String(id === null));
+  if (id === null) {
+    title.focus();
+    return;
+  }
+  title.value = "";
+  branch.value = "";
+  $("#new-store").hidden = true;
+  boardStoreBefore = String(id);
+  chooseBoardStore(id);
+  await renderList();
+}
+
+$("#add-store").addEventListener("click", addStoreFromBoard);
+$("#new-store").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault(); // not the board's submit
+  addStoreFromBoard();
+});
+$("#cancel-store").addEventListener("click", () => {
+  $("#new-store").hidden = true;
+  $("#board-store").value = boardStoreBefore;
+  refreshBoard();
+});
+
+// 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
+// ISBN-only line, its price blank, and the board is shown again. A second
+// copy of an ISBN is allowed (two on one receipt), but the board says so, as
+// it does when a copy of that ISBN is already in the cart: either may be a
+// mistake, and 「カゴから外す」 takes the line off.
+$("#scan-to-board").addEventListener("click", () => {
+  scanInto(async (isbn) => {
+    const plain = (code) => String(code ?? "").replace(/-/g, "");
+    const inCart = (await snapshot("shop_copy")).filter(
+      (row) => row.status === IN_CART && plain(row.isbn) === isbn,
+    ).length;
+    const onBoard = (await boardIsbns()).filter((line) => line.isbn === isbn).length;
+    await addBoardIsbn(isbn);
+    await renderList();
+    showPanel("checkout");
+    showBoardNotice(
+      onBoard > 0 ? "sameIsbnOnBoard" : inCart > 0 ? "sameIsbnInCart" : null,
+      inCart + onBoard + 1,
+    );
+  });
+  $("#isbn-input").value = "";
+  showPanel("scan");
+});
+
+// A typed ISBN, in any form isbn_normalize takes (scan.js).
+$("#isbn-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitTyped(event.currentTarget.isbn.value);
+});
+
+// 「カゴから外す」: the copy goes back to the status it had (cart.js); an
+// ISBN-only line just leaves the board.
+$("#board-lines").addEventListener("click", async (event) => {
+  const button = event.target.closest("button.remove");
+  if (!button) return;
+  const { lineKey } = button.closest("li").dataset;
+  if (lineKey) {
+    await removeBoardIsbn(lineKey);
+    showBoardNotice(null);
+    await renderList();
+    return;
+  }
+  const row = await findCopy(Number(button.closest("li").dataset.copyId));
+  if (!row) return;
+  button.disabled = true;
+  let queued;
+  try {
+    queued = await toggleCart({ ...row, status: IN_CART });
+  } catch (error) {
+    button.disabled = false;
+    throw error;
+  }
+  if (queued === null) return;
+  await renderList();
+  await sync();
+});
+
+// 「購入を記録」: queued even when online (a failed request never loses the
+// receipt), drawn at once from the local change, then sent. The button is
+// disabled before the first await, so a double tap records once.
+let recording = false;
+$("#board").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const board = readBoard();
+  const lineKeys = boardLineKeys();
+  if (!board || recording) return;
+  recording = true;
+  event.currentTarget.querySelector("button[type=submit]").disabled = true;
+  try {
+    await recordPurchase(board, lineKeys);
+    await renderList(); // the recorded lines leave the board
+    resetBoard(filter);
+  } finally {
+    // Not queued (a quota error, say): the board is as it was.
+    recording = false;
+    refreshBoard();
+  }
+  await sync();
+});
+
+// A cover or mark, tapped: shown full size until the next tap.
+$("#list").addEventListener("click", (event) => {
+  const img = event.target.closest("article.card img");
+  if (!img) return;
+  $("#full img").src = img.src;
+  $("#full img").alt = img.alt;
+  $("#full").showModal();
+});
+$("#full").addEventListener("click", () => $("#full").close());
+
+// Caches the covers and marks of every listed copy (the presets together
+// cover all of shop_copy), drops the ones no longer listed, and redraws the
+// list when any were added.
+async function refreshImages() {
+  const images = imagesOf(await snapshot("shop_copy"));
+  const added = await cacheImages(images);
+  await pruneImages(images.map(imageKey));
+  if (added > 0) await renderList();
+}
+
+// Title search and adds ---------------------------------------------------
+
+// The search for which the add form's title was last filled in: a redraw
+// for the same search keeps what the owner typed there.
+let prefilledFor = null;
+let searchRuns = 0;
+
+// circle_or_title_lookup, online: at most one call per folded query, sent
+// LOOKUP_DELAY_MS after the last keystroke (never mid-IME composition), for
+// a query of LOOKUP_MIN characters or more. `lookedUp` keeps the last answer,
+// so redraws for the same query (renderQueue's, say) reuse it.
+const LOOKUP_DELAY_MS = 400;
+const LOOKUP_MIN = 2;
+let lookedUp = null; // {needle, rows}
+let lookupTimer = null;
+let lookingUp = null; // the needle of the call in flight
+
+const searchNeedle = () => fold($("#search-input").value).trim();
+
+function scheduleLookup(needle) {
+  clearTimeout(lookupTimer);
+  lookupTimer = setTimeout(async () => {
+    if (needle !== searchNeedle() || lookingUp === needle) return;
+    lookingUp = needle;
+    const rows = await lookupDoujinshi(needle);
+    lookingUp = null;
+    if (!rows) return; // offline or refused: the cached rows stand
+    lookedUp = { needle, rows };
+    if (needle === searchNeedle()) renderSearch({ lookup: false });
+  }, LOOKUP_DELAY_MS);
+}
+
+// The matches for the search box (search.js): titles, then circles with
+// their placements and 同人誌; with neither, the add form with the searched
+// title; then the adds and their outcomes (adds.js). Circles are drawn from
+// the cache; once circle_or_title_lookup has answered for this query, each
+// circle its rows cover is drawn with the server's 同人誌 instead.
+// `lookup: false` (a keystroke mid-composition) never schedules a call.
+async function renderSearch({ lookup = true } = {}) {
+  const run = ++searchRuns;
+  const query = $("#search-input").value;
+  const [copies, holdings, books, wanted, circles, placements, standIns, adds] =
+    await Promise.all([
+      snapshot("shop_copy"),
+      snapshot("isbn_holding"),
+      snapshot("同人誌_一覧"),
+      snapshot("doujinshi_purchase_list"),
+      snapshot("サークル"),
+      snapshot("サークル_即売会_回次"),
+      snapshot("stand_in_circle"),
+      knownAdds(),
+    ]);
+  if (run !== searchRuns) return; // a later search is drawing
+  const matches = searchTitles(query, { copies, holdings, books, wanted, adds });
+  $("#search-results").replaceChildren(...renderResults(matches));
+  const found = searchCircles(query, circles, standIns);
+  const needle = fold(query).trim();
+  const fresh = lookedUp?.needle === needle ? lookedUp.rows : null;
+  $("#circle-results").replaceChildren(
+    ...renderCircles(found, { books, fresh, wanted, placements }),
+  );
+  if (
+    lookup &&
+    !fresh &&
+    found.length > 0 &&
+    [...needle].length >= LOOKUP_MIN &&
+    $("#offline").hidden
+  ) {
+    scheduleLookup(needle);
+  }
+  const form = $("#add-form");
+  const offer = query.trim() !== "" && matches.length === 0 && found.length === 0;
+  if (offer && prefilledFor !== query) {
+    form.elements.title.value = query.trim();
+    prefilledFor = query;
+  }
+  if (!offer) prefilledFor = null;
+  form.hidden = !offer;
+  $("#adds ul").replaceChildren(...renderAdds(adds));
+  $("#adds").hidden = adds.length === 0;
+}
+
+// circle_or_title_lookup's rows for the folded query (the client's own
+// NFKC, lower case and trim, which the server's btrim would not match for a
+// full-width space), or null when it can't be read (offline, or refused).
+async function lookupDoujinshi(needle) {
+  try {
+    const { data, error } = await db
+      .rpc("circle_or_title_lookup", { query: needle })
+      .retry(false)
+      .abortSignal(AbortSignal.timeout(5000));
+    return error ? null : data;
+  } catch {
+    return null;
+  }
+}
+
+$("#search-form").addEventListener("input", (event) =>
+  renderSearch({ lookup: !event.isComposing }),
+);
+// WebKit may send the composition's last input before compositionend.
+$("#search-form").addEventListener("compositionend", () => renderSearch());
+$("#search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  renderSearch();
+});
+
+// 「追加」 on the add form: saved on the device, then sent at once.
+$("#add-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  whileBusy(form, async () => {
+    formError(form, "");
+    const { isbn, title, note } = form.elements;
+    try {
+      await saveAdd({ isbn: isbn.value, title: title.value, note: note.value }, sync);
+    } catch (error) {
+      if (!(error instanceof AddError)) throw error;
+      formError(form, { key: error.key });
+      return;
+    }
+    form.reset();
+    prefilledFor = null;
+    await renderSearch();
+  });
+});
+
+// 「追加」 on an untracked scan result (scan.js): saved and sent, then the
+// ISBN is looked up again, so the result shows it waiting to be added.
+document.addEventListener("shop:add", async (event) => {
+  const { isbn } = event.detail;
+  const button = $("#scan-result button.add");
+  if (button) button.disabled = true; // before the first await: one add a tap
+  try {
+    await saveAdd({ isbn }, sync);
+  } catch (error) {
+    if (button) button.disabled = false;
+    throw error;
+  }
+  submitTyped(isbn);
+});
+
+// Routing ----------------------------------------------------------------
+
+async function route() {
+  const view = await assuranceView();
+  if (view === "nofactor") {
+    showView("otp-missing", "noFactor");
+  } else if (view === "app") {
+    showView("app");
+    await renderList();
+    await renderQueue();
+    await sync();
+  } else if (view === "offline") {
+    // No network, and the stored session was at aal2: the cache, as it is.
+    // The queue waits for `online` (or 同期) to be sent.
+    showView("app");
+    await renderList();
+    await renderQueue();
+    $("#offline").hidden = false;
+  } else {
+    showView(view);
+    if (view === "otp") $("#otp input[name=code]").focus();
+  }
+}
+
+// Sends the queue, then refreshes the snapshot (sync.js). No answer means
+// offline: the cached list stays, and #offline says so. A pass refused at
+// aal2 shows its reason; one that left aal2 is routed by `shop:auth`.
+async function sync() {
+  let result;
+  try {
+    result = await syncNow();
+  } catch (error) {
+    setMessage({ text: String(error?.message ?? error) });
+    return;
+  }
+  await renderQueue();
+  if (result.state === "busy" || result.state === "auth") return;
+  if (result.state === "refused") {
+    setMessage({ text: String(result.error?.message ?? result.error) });
+    return;
+  }
+  $("#offline").hidden = result.state !== "offline";
+  await renderList();
+  if (result.state === "ok") await refreshImages();
+}
+
+// A status as the glossary names it (status.*), or — when unknown.
+const statusLabel = (status) => (status == null ? "—" : t(`status.${status}`));
+
+// How the attention list names a write and says why it was refused.
+function attentionText(item) {
+  const { payload } = item;
+  const name =
+    payload?.label ??
+    (item.kind === "purchase"
+      ? t("purchase")
+      : item.kind === "add"
+        ? (payload?.title ?? payload?.isbn)
+        : item.kind);
+  const { reason } = item;
+  if (reason?.to !== undefined) {
+    const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
+    return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
+  }
+  return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
+}
+
+// One line of a refused purchase as 「title ¥price」: the copy's name from the
+// entry's meta, else the snapshot, else its id; an ISBN-only line's ISBN.
+async function lineText(item, line) {
+  const id = line["個別資料_id"];
+  let name = line.isbn;
+  if (id != null) {
+    const row = await findCopy(id);
+    name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
+  }
+  const price = line.price_jpy == null ? t("unpriced") : formatYen(line.price_jpy);
+  return `${name} ${price}`;
+}
+
+// A refused purchase's receipt, so it can be read and re-entered: the store
+// and time, then each line's title (or ISBN) and price. Names come from the
+// entry's meta (as the board showed them), else the snapshot, else the id.
+async function receiptNodes(item) {
+  const { payload, meta } = item;
+  const p = (text) => {
+    const el = document.createElement("p");
+    el.textContent = text;
+    return el;
+  };
+  const storeId = payload?.["小売店_id"];
+  const store = (await snapshot("小売店")).find((row) => row.id === storeId);
+  const where = meta?.store || (store ? storeLabel(store) : `#${storeId}`);
+  const when = new Date(payload?.purchased_at);
+  const time = Number.isNaN(when.getTime())
+    ? ""
+    : localTime(when).slice(0, 16).replace("T", " ");
+  const lines = document.createElement("ul");
+  for (const line of payload?.lines ?? []) {
+    const li = document.createElement("li");
+    li.className = "receipt-line";
+    li.textContent = await lineText(item, line);
+    lines.append(li);
+  }
+  const box = document.createElement("div");
+  box.className = "receipt";
+  box.append(p(`${where} ${time}`), lines);
+  if (payload?.total_jpy != null) {
+    box.append(p(`${t("receiptTotal")} ${formatYen(payload.total_jpy)}`));
+  }
+  return box;
+}
+
+// #pending: the writes waiting to be sent; #unsent-adds: the adds; and
+// #attention: the refused ones, each with a button to dismiss it, and a
+// refused purchase with its receipt and 「ボードに戻す」. The search view,
+// when shown, is redrawn too: it lists the adds' states.
+async function renderQueue() {
+  const [{ writes, adds }, refused] = await Promise.all([pendingCount(), attentionList()]);
+  $("#pending .count").textContent = String(writes);
+  $("#unsent-adds").textContent = String(adds);
+  const button = (className, key) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = className;
+    el.dataset.i18n = key;
+    return el;
+  };
+  const items = [];
+  for (const item of refused) {
+    const li = document.createElement("li");
+    li.dataset.opId = item.op_id;
+    li.dataset.kind = item.kind;
+    const text = document.createElement("span");
+    text.textContent = attentionText(item);
+    li.append(text, " ");
+    if (item.kind === "purchase") {
+      li.append(await receiptNodes(item), button("back", "backToBoard"));
+    }
+    li.append(button("dismiss", "dismiss"));
+    items.push(li);
+  }
+  $("#attention ul").replaceChildren(...items);
+  applyLabels($("#attention ul"));
+  $("#attention").hidden = refused.length === 0;
+  if (!$("#view-search").hidden) await renderSearch();
+}
+document.addEventListener("shop:queue", () => renderQueue());
+
+// 「ボードに戻す」: a refused purchase's lines go back on the 会計 board with
+// its prices, store, time and totals. Never loses a line:
+// - a copy still listed goes back in the cart (a status write, when it left
+//   it); one shown `purchased` only because of this refused receipt (its
+//   refusal came, but the snapshot refresh after it didn't) goes back to `in
+//   cart` locally, as the server still has it;
+// - an ISBN-only line becomes an ISBN-only line keyed by this receipt and its
+//   place, so a second tap adds nothing twice;
+// - a copy no longer listed, or bought by another queued purchase, or with a
+//   toggle already running, can't: the item stays, and the board names each
+//   such line. The item goes only when every line went back.
+// A receipt being typed on the board (store or time set by the owner, or a
+// total or tax) is replaced only after a confirm.
+async function backToBoard(opId) {
+  const item = (await attentionList()).find((entry) => entry.op_id === opId);
+  if (item?.kind !== "purchase") return;
+  const form = $("#board");
+  const typing =
+    form.store.dataset.touched ||
+    form.purchased_at.dataset.touched ||
+    form.total.value !== "" ||
+    form.tax.value !== "";
+  if (typing && !window.confirm(t("confirmReplaceBoard"))) return;
+  const { payload } = item;
+  const otherPurchases = new Set(
+    (await all("outbox"))
+      .filter((entry) => entry.kind === "purchase")
+      .flatMap((entry) => entry.payload.lines ?? [])
+      .map((line) => line["個別資料_id"])
+      .filter((id) => id != null),
+  );
+  const prices = [];
+  const skipped = [];
+  const unmark = [];
+  let queued = false;
+  for (const [index, line] of (payload.lines ?? []).entries()) {
+    const id = line["個別資料_id"];
+    if (id == null) {
+      const key = await addBoardIsbn(line.isbn, `isbn:${line.isbn}:${opId}:${index}`);
+      prices.push([key, line.price_jpy]);
+      continue;
+    }
+    const row = await findCopy(id);
+    if (!row || (row.status === "purchased" && otherPurchases.has(id))) {
+      skipped.push(line);
+      continue;
+    }
+    if (row.status === "purchased") {
+      unmark.push(id); // set by this refused receipt alone
+    } else if (row.status !== IN_CART) {
+      if ((await toggleCart(row)) === null) {
+        skipped.push(line);
+        continue;
+      }
+      queued = true;
+    }
+    prices.push([`copy:${id}`, line.price_jpy]);
+  }
+  await restoreLocalCart(unmark);
+  // A purchase at a store added on the device: the store is listed again,
+  // unless its 小売店 row has arrived (D16).
+  if (payload.小売店_id == null && payload.new_store_title != null) {
+    await addLocalStore(
+      payload.new_store_title,
+      payload.new_store_location,
+      await snapshot("小売店"),
+    );
+  }
+  restoreBoard(payload, prices);
+  if (skipped.length === 0) await dismissAttention(opId);
+  await renderList();
+  showPanel("checkout");
+  if (skipped.length > 0) {
+    const names = await Promise.all(skipped.map((line) => lineText(item, line)));
+    showBoardNotice("notReturned", names.join("、"));
+  } else {
+    showBoardNotice(null);
+  }
+  if (queued) await sync();
+}
+
+// Dismissing a refused purchase asks first: its receipt is held only there.
+$("#attention").addEventListener("click", async (event) => {
+  const back = event.target.closest("button.back");
+  if (back) {
+    back.disabled = true;
+    try {
+      await backToBoard(back.closest("li").dataset.opId);
+    } finally {
+      back.disabled = false; // the item stays when a line could not go back
+    }
+    return;
+  }
+  const button = event.target.closest("button.dismiss");
+  if (!button) return;
+  const { opId, kind } = button.closest("li").dataset;
+  if (kind === "purchase" && !window.confirm(t("confirmDismissPurchase"))) return;
+  await dismissAttention(opId);
+});
+
+// Sync triggers besides launch and the cart (design D9): back to the
+// foreground, the network back, and 同期. Only while the app view is up.
+const appShown = () => !$("#app").hidden && storedSession();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && appShown()) sync();
+});
+window.addEventListener("online", () => {
+  if (appShown()) sync();
+});
+$("#send").addEventListener("click", () => sync());
+
+// auth.js's leftAfterAuthError: the session dropped below aal2.
+document.addEventListener("shop:auth", () => route());
+
+// Forms and controls -----------------------------------------------------
+
+// An error line: a label key ({key}, re-rendered on a language toggle) or raw
+// text from the server.
+function formError(form, message) {
+  const el = form.querySelector(".error");
+  if (message?.key) {
+    el.dataset.errorKey = message.key;
+    el.textContent = t(message.key);
+  } else {
+    delete el.dataset.errorKey;
+    el.textContent = message?.message ?? message ?? "";
+  }
+}
+
+// Runs a form's request with its submit button disabled, so a double tap sends
+// it once. The button is disabled before the first await.
+async function whileBusy(form, run) {
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    await run();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#signin").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  whileBusy(form, async () => {
+    formError(form, "");
+    const { error } = await signIn(form.email.value, form.password.value);
+    if (error) {
+      formError(form, error);
+      return;
+    }
+    form.reset();
+    await route();
+  });
+});
+
+$("#otp").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  whileBusy(form, async () => {
+    formError(form, "");
+    const { error } = await verifyCode(form.code.value);
+    if (error?.key === "noFactor") {
+      showView("otp-missing", "noFactor");
+      return;
+    }
+    if (error) {
+      formError(form, error);
+      return;
+    }
+    form.reset();
+    await route();
+  });
+});
+
+// Signing out never clears the outbox (it may hold unsent purchases): it
+// waits on the device for the next sign-in. With anything queued, ask first.
+$("#signout").addEventListener("click", async () => {
+  const { writes, adds } = await pendingCount();
+  const queued = writes + adds;
+  if (queued > 0 && !window.confirm(t("confirmSignOut").replace("{n}", queued))) return;
+  await signOut();
+  await route();
+});
+
+$("#lang").addEventListener("click", async () => {
+  setLang(currentLang() === "ja" ? "en" : "ja");
+  relabel();
+  await put("prefs", currentLang(), "lang");
+  // The filter's option labels ("any store") are written by renderFilter.
+  if (!$("#app").hidden) {
+    await renderList();
+    await renderQueue();
+  }
+});
+
+// Boot -------------------------------------------------------------------
+
+function registerServiceWorker() {
+  // Blocked or unsupported (a private window, a test context): the app still
+  // works online, and the precache is only an offline convenience.
+  navigator.serviceWorker?.register("./sw.js").catch(() => {});
+}
+
+async function boot() {
+  setLang(await get("prefs", "lang"));
+  const savedPreset = await get("prefs", "preset");
+  if (Object.hasOwn(PRESETS, savedPreset ?? "")) preset = savedPreset;
+  filter = (await get("prefs", "filter")) ?? emptyFilter();
+  relabel();
+  setMessage("loading");
+  registerServiceWorker();
+  navigator.storage?.persist?.().catch(() => {});
+  // D12: what is cached shows at once; route() then follows the session.
+  // With no stored session (signed out) nothing shows before sign-in; the
+  // stores themselves are kept, since the outbox may hold unsent writes.
+  if (storedSession() && (await renderList()) > 0) {
+    $("#app").hidden = false;
+    showPanel("list");
+  }
+  await route();
+}
+
+showPanel("list");
+boot();

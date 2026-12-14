@@ -24,16 +24,31 @@ def loop(
     at: time,
     sleep: Callable[[float], None],
     now: Callable[[], datetime],
+    tick: Callable[[], None] | None = None,
+    every: float = 60.0,
 ) -> NoReturn:
+    """Run `run_once` daily at `at`. With a `tick`, call it on every other
+    iteration and sleep at most `every` seconds, so work that arrives between
+    daily runs (the add queue) waits a minute, not a day."""
+    due = next_run(now(), at)
+    print(f"schedule: next run {due.isoformat()}", flush=True)
     while True:
-        due = next_run(now(), at)
-        print(f"schedule: next run {due.isoformat()}", flush=True)
-        sleep(max((due - now()).total_seconds(), 0))
-        try:
-            run_once()
-        except Exception as err:
-            print(
-                f"schedule: run failed ({type(err).__name__})",
-                file=sys.stderr,
-                flush=True,
-            )
+        if now() >= due:
+            _guarded(run_once, "run")
+            due = next_run(now(), at)
+            print(f"schedule: next run {due.isoformat()}", flush=True)
+        elif tick is not None:
+            _guarded(tick, "tick")
+        wait = max((due - now()).total_seconds(), 0)
+        sleep(wait if tick is None else min(every, wait))
+
+
+def _guarded(work: Callable[[], None], name: str) -> None:
+    try:
+        work()
+    except Exception as err:
+        print(
+            f"schedule: {name} failed ({type(err).__name__})",
+            file=sys.stderr,
+            flush=True,
+        )

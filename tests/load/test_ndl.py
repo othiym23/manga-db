@@ -888,6 +888,25 @@ def test_match_title_marker_reported():
     )
 
 
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        ("X 新装版 3", ("volume", "3", "新装版")),
+        ("X 新装版 : sub", ("unreadable", None, "新装版")),
+        # a marker inside a longer word is no marker (#234)
+        ("X 最新版 3", ("other", None, None)),
+    ],
+)
+def test_match_title_marker_before_volume_or_subtitle(title, expected):
+    m = _match(title, "X")
+    assert (m.kind, m.volume, m.edition_marker) == expected
+
+
+def test_strip_marker_mid_title_any_width():
+    # the add processor reads titles without NFKC (#234)
+    assert ndl._strip_marker("X\u3000新装版\u3000３") == ("X\u3000３", "新装版")
+
+
 def test_match_title_volume_field_wins():
     m = _match("X", "X", "8")
     assert (m.kind, m.volume) == ("volume", "8")

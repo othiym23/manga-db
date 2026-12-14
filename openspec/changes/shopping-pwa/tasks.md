@@ -1,0 +1,41 @@
+# Tasks
+
+One item per `plan.md` task. Check an item only when its behaviour is
+implemented and its tests pass.
+
+## 1. Schema
+
+- [x] 1.1 Purchases and the add queue: `tax_jpy`, `shop_add` tables and view,
+      `purchase_op`, `record_purchase`, grants (plan Task 1)
+- [x] 1.2 Processing an add: `apply_add`, `keep_add`, worker grants (plan
+      Task 2)
+- [x] 1.3 The app's read views: `shop_copy`, `isbn_holding` (plan Task 3)
+
+## 2. Add processor
+
+- [x] 2.1 NDL `isbn=` lookup and the owner-approved live fixtures (plan Task 4)
+- [x] 2.2 The add processor, `scripts/discover/adds.py` (plan Task 5)
+- [x] 2.3 The 60 s tick in the worker (plan Task 6)
+
+## 3. App
+
+- [x] 3.1 Shell, sign-in, snapshot and the file checks (plan Task 7)
+- [x] 3.2 Presets, store filter, cards and images (plan Task 8)
+- [x] 3.3 The outbox and the cart (plan Task 9)
+- [x] 3.4 The 会計 board (plan Task 10)
+- [x] 3.5 Scan (plan Task 11)
+- [x] 3.6 Title search, adds and sync (plan Task 12)
+- [x] 3.7 Rebase onto `main` after #66 merges; confirm its objects (plan
+      Task 13)
+- [x] 3.8 Circles and the market's 同人誌 (plan Task 14)
+- [x] 3.9 Stores added at checkout: 「新しい店…」 and `record_purchase`'s new
+      store (design D16; owner decision 2026-12-14, no plan task)
+
+## 4. Seed data
+
+- [x] 4.1 Seed task and the reviewed TOML files (plan Task 15)
+
+## 5. Deploy, verify
+
+- [x] 5.1 Deploy wiring and the stack check (plan Task 16)
+- [ ] 5.2 Verify, PR and the on-device checklist (plan Task 17)

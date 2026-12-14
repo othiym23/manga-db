@@ -226,6 +226,9 @@ services:
       # The triage page (app/triage, copied by deploy:sync), served by the
       # "/triage/" handler in serve.json. config.js is written on euterpe.
       - ./triage:/srv/triage:ro
+      # The shopping app (app/shop, copied by deploy:sync), served by the
+      # "/shop/" handler in serve.json. config.js is written on euterpe.
+      - ./shop:/srv/shop:ro
     depends_on:
       - api-gw
 

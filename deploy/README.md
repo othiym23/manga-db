@@ -116,8 +116,7 @@ DSM update; if the tunnel fails again, check that the block is still there.
 In one terminal: `mise run deploy:tunnel` (leave it running). In another:
 
 ```sh
-env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:migrate -- --storage supabase/storage/setup.sql
+env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --storage supabase/storage/setup.sql
 ```
 
 Expected: `applied <file>.sql` for each migration, then
@@ -147,9 +146,7 @@ Expected: one line, `{"id":"…","email":"…","role":"authenticated"}`.
 Then, on the Mac, enroll TOTP:
 
 ```sh
-uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net \
-  --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
-  --email "$(op item get manga-megami --fields label=username)"
+uv run python scripts/deploy/owner_mfa.py --url https://manga-megami.<tailnet>.ts.net --anon-key "$(op item get manga-megami --fields label=ANON_KEY --reveal)" --email "$(op item get manga-megami --fields label=username)"
 ```
 
 It asks for the password, prints an `otpauth://` URI, and waits. Paste the URI
@@ -162,17 +159,14 @@ Expected: `TOTP factor verified.`
 With the tunnel still up:
 
 ```sh
-env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" \
-  SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" \
-  SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net \
-  --email "$(op item get manga-megami --fields label=username)"
+env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
 ```
 
-Expected: ten `PASS` lines and exit status 0. The checks use two TOTP codes, so
-the run may wait for a fresh 30-second window between them. The last check,
-`triage page served`, fails until step 13 is done: on a first deploy, pass
-`--skip "triage page served"`.
+Expected: thirteen `PASS` lines and exit status 0. The checks use two TOTP
+codes, so the run may wait for a fresh 30-second window between them. The last
+two checks, `triage page served` and `shop app served`, fail until steps 13 and
+15 are done: on a first deploy, pass `--skip "triage page served"` and
+`--skip "shop app served"`.
 
 ### 8. OWNER: nightly backups
 
@@ -205,8 +199,7 @@ limits to match idle use. Then `mise run deploy:sync` and
 ### 10. Mac: Storage check
 
 ```sh
-env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run deploy:storage-check
+env STORAGE_CHECK_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:storage-check
 ```
 
 Expected: `storage: consistent`.
@@ -222,9 +215,7 @@ reading and romaji carry 「, 」 alike). Read-only, with the tunnel from step 5
 up; the password stays in the environment:
 
 ```sh
-env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" \
-  PGOPTIONS='-c default_transaction_read_only=on' \
-  psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" <<'SQL'
 SELECT id, "優先名称", "優先名称の読み", "優先名称_ローマ字読み形"
 FROM "個人"
 WHERE NOT (
@@ -328,10 +319,7 @@ includes the NDL lock (step 12).
 With the tunnel from step 5 still up:
 
 ```sh
-env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 \
-  STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" \
-  mise run load
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" mise run load
 ```
 
 `mise run load -- --only 作品 紙単行本` runs chosen source tables only,
@@ -359,8 +347,7 @@ Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
 so it is slow):
 
 ```sh
-env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" \
-  mise run load:isbn -- --limit 100
+env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:isbn -- --limit 100
 ```
 
 Its review list (several candidates, an ISBN already in use) lands in
@@ -392,8 +379,7 @@ run.
    the vault `Private`):
 
    ```sh
-   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" \
-     | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
+   op read "op://Private/manga-megami/DISCOVERY_WORKER_PASSWORD" | ssh ogd@euterpe 'umask 077; cat > /volume1/docker/manga-megami/.worker-password'
    ssh -t ogd@euterpe 'cd /volume1/docker/manga-megami && sudo sh -c "printf \"\nDISCOVERY_WORKER_PASSWORD=%s\n\" \"\$(cat .worker-password)\" >> .env" && sudo rm .worker-password'
    ```
 
@@ -449,9 +435,7 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    empty one:
 
    ```sh
-   cd /volume1/docker/manga-megami
-   sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' &&
-   sudo /usr/local/bin/docker compose up -d --force-recreate ts
+   cd /volume1/docker/manga-megami && sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' && sudo /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
 4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
@@ -513,6 +497,89 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
 4. OWNER: enter C109 by hand (Studio or the app): its `即売会_回次` row (回次
    109), its `即売会_回次_開催` schedule, and any placements.
 
+### 15. The shopping app
+
+The shopping app (`app/shop/`, #83) is served by the `ts` sidecar at
+`https://manga-megami.<tailnet>.ts.net/shop/`, as step 13 serves triage: the
+sidecar's `/shop/` handler reads `/srv/shop`, which is `shop/` here, mounted
+read-only, and `/shop` redirects to `/shop/`. The worker settles the adds sent
+from the app on a 60-second tick between its daily runs. Every command below is
+one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
+03:30 JST window.
+
+1. Mac: apply the shop migrations, dry run first.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+2. Mac: `mise run deploy:sync`. It copies `app/shop/` to
+   `/volume1/docker/manga-megami/shop/` (never `config.js`) and rebuilds the
+   worker's build context.
+3. OWNER, on euterpe: make sure the folder exists (DSM's Docker refuses a
+   missing bind-mount source), write `shop/config.js` from `.env` with step
+   13.3's command, then recreate `ts` so it mounts the folder:
+
+   ```sh
+   sudo mkdir -p /volume1/docker/manga-megami/shop
+   ```
+
+   ```sh
+   cd /volume1/docker/manga-megami && sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > shop/config.js'
+   ```
+
+   ```sh
+   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose up -d --force-recreate ts
+   ```
+
+   The service worker caches `config.js` with the app's files, outside the
+   `VERSION` hash that refreshes them. After rotating the anon key, rewrite
+   `config.js` as above, then on each iPhone and iPad send anything unsent,
+   delete the Home Screen app (which deletes its data) and install it again
+   (item 7). A later deploy that changes any app file also refreshes it.
+
+4. OWNER, on euterpe: rebuild and restart the worker, so it runs the add tick.
+
+   ```sh
+   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose build worker
+   ```
+
+   ```sh
+   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose up -d worker
+   ```
+
+   Expected, in `sudo /usr/local/bin/docker compose logs worker`:
+   `schedule: next run <date>T03:30:00+09:00`. A tick with nothing queued logs
+   nothing; within a minute of an add, a line such as `adds: 1 title_only` and a
+   `report: /reports/adds-<timestamp>.csv`. `adds: failed (OperationalError)`
+   every minute means the role's password and `.env` differ (step 12.3).
+
+5. Mac: the smoke test (step 7) passes `shop app served`:
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+6. Mac, once the owner has approved `seed/classification.toml` and
+   `seed/store-layouts.toml`: the seed, dry run first (it rolls back).
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run seed -- --dry-run
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run seed
+   ```
+
+7. On the iPhone and the iPad, over the tailnet: open `/shop/` in Safari, Add to
+   Home Screen (Share menu), and open it from the Home Screen. Sign in there
+   once, with the password and the TOTP code: a Home Screen app keeps its own
+   sign-in, apart from Safari's.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
@@ -532,8 +599,7 @@ euterpe's loopback (the host can't reach its own sidecar over the tailnet):
 
 ```sh
 cd /volume1/docker/manga-megami
-sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" \
-  -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
+sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
 ```
 
 Note the owner's `id`. With the same two headers, `GET`

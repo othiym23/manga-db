@@ -1,0 +1,211 @@
+// The snapshot (design D9, D10): the rows the app filters offline, fetched
+// whole and kept in IndexedDB's `snapshot` store as name → {rows, fetched_at}.
+import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
+import { del, get, keys, put, tx } from "./idb.js";
+
+// PostgREST answers at most PGRST_DB_MAX_ROWS (1000, deploy/compose.yaml) rows
+// a request, so each source is read in pages on a stable order.
+const PAGE = 1000;
+
+// What the app syncs. `order` (a column, or columns in turn) makes the paging
+// stable; `filter`, where given, narrows the query.
+export const SNAPSHOT_SOURCES = [
+  { name: "shop_copy", select: "*", order: "個別資料_id" },
+  { name: "isbn_holding", select: "*", order: "体現形_id" },
+  {
+    name: "統制語",
+    select: "*",
+    order: "id",
+    filter: (query) => query.in("role", ["対象利用者", "著作の形式"]),
+  },
+  { name: "出版社", select: "*", order: "id" },
+  { name: "シリーズ", select: "*", order: "id" },
+  { name: "小売店", select: "*", order: "id" },
+  {
+    name: "小売店_売場",
+    select: "*, 売場_統制語(統制語_id), 売場_シリーズ(シリーズ_id)",
+    order: "id",
+  },
+  { name: "shop_add_state", select: "*", order: "shop_add_id" },
+  // 同人誌 (#66): the wanted copies, every 同人誌 with its circles and
+  // copies' statuses, the circles' names, their placements at events, and
+  // the stand-in circles, which a circle search never matches.
+  { name: "doujinshi_purchase_list", select: "*", order: "個別資料_id" },
+  { name: "同人誌_一覧", select: "*", order: "同人誌_id" },
+  {
+    name: "サークル",
+    select: "id, 優先名称, 優先名称の読み, 優先名称_ローマ字読み形",
+    order: "id",
+  },
+  {
+    name: "サークル_即売会_回次",
+    select: "*, 即売会_回次(回次, 即売会(優先名称))",
+    order: ["サークル_id", "即売会_回次_id", "参加日"],
+  },
+  { name: "stand_in_circle", select: "サークル_id", order: "サークル_id" },
+];
+
+// A failed read: status 0 is a network failure (postgrest-js reports a fetch
+// that never got a response that way); 401/403 is the session.
+export class SnapshotError extends Error {
+  constructor(source, error, status) {
+    super(`${source}: ${error.message}`);
+    this.name = "SnapshotError";
+    this.status = status;
+    this.code = error.code;
+  }
+}
+
+async function fetchSource({ name, select, order, filter }) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = db.from(name).select(select);
+    if (filter) query = filter(query);
+    for (const column of [order].flat()) query = query.order(column);
+    // retry(false): postgrest-js would otherwise retry a failed GET three
+    // times over 7 s before reporting it, and offline must show at once.
+    // timed(): a page that never answers ends as no answer (status 0), so the
+    // pass ends offline and lets go of the sync lock.
+    const page = query.range(from, from + PAGE - 1).retry(false);
+    const { data, error, status } = await timed(
+      (signal) => page.abortSignal(signal),
+      REQUEST_TIMEOUT_MS,
+    );
+    if (error) throw new SnapshotError(name, error, status);
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+}
+
+// Reads every source, then replaces the stored snapshot in one transaction:
+// any failure leaves the previous snapshot whole. `overlay`, when given, is
+// {stores, apply(t, rows)}: apply runs in the same transaction (which also
+// spans `stores`) after the puts, with rows as name → fetched rows (sync.js
+// re-applies the queued writes there).
+export async function refreshSnapshot(overlay = null) {
+  const fetched = await Promise.all(SNAPSHOT_SOURCES.map(fetchSource));
+  const fetchedAt = new Date().toISOString();
+  const rows = Object.fromEntries(SNAPSHOT_SOURCES.map(({ name }, i) => [name, fetched[i]]));
+  await tx(["snapshot", ...(overlay?.stores ?? [])], "readwrite", (t) => {
+    const store = t.objectStore("snapshot");
+    SNAPSHOT_SOURCES.forEach(({ name }, i) => {
+      store.put({ rows: fetched[i], fetched_at: fetchedAt }, name);
+    });
+    overlay?.apply(t, rows);
+  });
+}
+
+export async function snapshot(name) {
+  return (await get("snapshot", name))?.rows ?? [];
+}
+
+// When the snapshot was last refreshed (all sources are written together).
+export async function fetchedAt() {
+  const entry = await get("snapshot", SNAPSHOT_SOURCES[0].name);
+  return entry ? new Date(entry.fetched_at) : null;
+}
+
+// Images (design D9) -------------------------------------------------------
+//
+// Covers and marks are kept in IndexedDB's `images` store as {type, bytes}
+// (an ArrayBuffer: WebKit refuses Blobs in IndexedDB in an ephemeral
+// session), keyed by their Storage path, "<bucket>/<path>". Storage needs
+// aal2, so a plain <img src> can't load them, and signed URLs would expire
+// offline.
+
+const COVER_BUCKET = "cover_image";
+const MARK_BUCKET = "composite_mark";
+// imgproxy's 600 px serves as both the thumbnail and the full-size view.
+const WIDTH = 600;
+// Downloads in flight at once.
+const LANES = 4;
+
+export const imageKey = ({ bucket, path }) => `${bucket}/${path}`;
+
+// A shop_copy row's cover and mark as {bucket, path, mime}, or null.
+export function coverOf(row) {
+  return row.cover_path ? { bucket: COVER_BUCKET, path: row.cover_path, mime: null } : null;
+}
+
+export function markOf(row) {
+  return row.mark_path
+    ? { bucket: MARK_BUCKET, path: row.mark_path, mime: row.mark_mime }
+    : null;
+}
+
+// Every cover and mark of the rows, once each, sorted by key.
+export function imagesOf(rows) {
+  const byKey = new Map();
+  for (const row of rows) {
+    for (const image of [coverOf(row), markOf(row)]) {
+      if (image) byKey.set(imageKey(image), image);
+    }
+  }
+  return [...byKey.keys()].sort().map((key) => byKey.get(key));
+}
+
+// The 600 px rendition, or the original for an SVG (imgproxy rasterizes
+// it) or when the rendition fails. null when neither can be read.
+async function download({ bucket, path, mime }) {
+  const store = db.storage.from(bucket);
+  if (mime !== "image/svg+xml") {
+    const { data, error } = await store.download(path, { transform: { width: WIDTH } });
+    if (!error) return data;
+  }
+  const { data, error } = await store.download(path);
+  return error ? null : data;
+}
+
+const isQuotaError = (error) => error?.name === "QuotaExceededError";
+
+// Downloads the images not yet cached, in key order. Within local-storage
+// limits: once a write is refused for quota, the rest are left uncached (the
+// cards show no image for them). Returns how many were added.
+export async function cacheImages(paths) {
+  const have = new Set(await keys("images"));
+  const todo = paths.filter((image) => !have.has(imageKey(image)));
+  let added = 0;
+  let full = false;
+  let next = 0;
+  async function lane() {
+    while (!full && next < todo.length) {
+      const image = todo[next++];
+      const blob = await download(image);
+      if (!blob || full) continue;
+      const entry = { type: blob.type, bytes: await blob.arrayBuffer() };
+      try {
+        await put("images", entry, imageKey(image));
+        added += 1;
+      } catch (error) {
+        if (!isQuotaError(error)) throw error;
+        full = true;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: LANES }, lane));
+  return added;
+}
+
+// key → object URL, made once per page and revoked when the image is pruned.
+const urls = new Map();
+
+// An object URL for a cached image, or null when it isn't cached.
+export async function imageUrl(key) {
+  if (urls.has(key)) return urls.get(key);
+  const entry = await get("images", key);
+  if (!entry) return null;
+  const blob = new Blob([entry.bytes], { type: entry.type });
+  if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob));
+  return urls.get(key);
+}
+
+// Deletes the cached images whose keys are not in `keep`.
+export async function pruneImages(keep) {
+  const wanted = new Set(keep);
+  for (const key of await keys("images")) {
+    if (wanted.has(key)) continue;
+    await del("images", key);
+    if (urls.has(key)) URL.revokeObjectURL(urls.get(key));
+    urls.delete(key);
+  }
+}

@@ -1,0 +1,400 @@
+// Presets, the store filter layer, shelf order and cards (spec
+// client/shopping-pwa; design D10). Everything here reads the snapshot's rows
+// on the device; the filter is never sent to the server. Cards are built with
+// textContent only.
+import { coverOf, imageKey, imageUrl, markOf } from "./cache.js";
+import { applyLabels, t } from "./i18n.js";
+
+// The statuses each preset lists. `in cart` copies stay in every preset
+// (owner decision); `proxy request` and `ordered` are in none (shop_copy
+// leaves them out as well).
+export const PRESETS = {
+  want: ["want", "in cart"],
+  used: ["want", "queued", "research", "in cart"],
+  market: ["want", "out of print", "in cart"],
+};
+
+// Filter = {store, section, free}. `store` is the chosen 小売店 id (a section
+// implies its 小売店); `section` is a Section or null; `free` holds the
+// ad-hoc chips by kind. Kept in prefs (`filter`) on this device only.
+export function emptyFilter() {
+  return { store: null, section: null, free: { terms: [], publishers: [], series: [] } };
+}
+
+export const FREE_KINDS = ["terms", "publishers", "series"];
+
+// A 小売店_売場 snapshot row as a Section: its id, 小売店 and the 統制語 and
+// シリーズ ids it lists.
+export function sectionOf(row) {
+  return {
+    id: row.id,
+    store: row["小売店_id"],
+    terms: (row["売場_統制語"] ?? []).map((link) => link["統制語_id"]),
+    series: (row["売場_シリーズ"] ?? []).map((link) => link["シリーズ_id"]),
+  };
+}
+
+// A saved filter checked against the current snapshot: the section is read
+// afresh (its ids may have changed), or dropped with its 小売店 kept when it
+// no longer exists; a 小売店 that no longer exists is dropped too.
+export function resolveFilter(filter, stores, sections) {
+  const out = { ...emptyFilter(), ...filter };
+  out.free = { ...emptyFilter().free, ...filter?.free };
+  if (out.store != null && !stores.some((store) => store.id === out.store)) {
+    out.store = null;
+  }
+  const row = out.section && sections.find((section) => section.id === out.section.id);
+  out.section = row ? sectionOf(row) : null;
+  if (out.section) out.store = out.section.store;
+  return out;
+}
+
+const meets = (ids, wanted) => wanted.some((id) => ids.includes(id));
+
+// section_purchase_list's rule: the copy's effective terms meet the
+// section's terms, or its シリーズ ids meet the section's シリーズ.
+export function matchesSection(row, section) {
+  return meets(row.term_ids ?? [], section.terms) || meets(row.series_ids ?? [], section.series);
+}
+
+// OR within a kind, AND across kinds; an empty kind keeps every row.
+export function matchesFree(row, free) {
+  return (
+    (free.terms.length === 0 || meets(row.term_ids ?? [], free.terms)) &&
+    (free.publishers.length === 0 || free.publishers.includes(row["出版社_id"])) &&
+    (free.series.length === 0 || meets(row.series_ids ?? [], free.series))
+  );
+}
+
+const collator = new Intl.Collator("ja", { numeric: true });
+
+// Compares two sort keys with the collator; a missing key sorts last.
+function byText(a, b) {
+  if (a == null || b == null) return (a == null) - (b == null);
+  return collator.compare(String(a), String(b));
+}
+
+const byNumber = (a, b) => (a ?? Infinity) - (b ?? Infinity);
+
+// A 小売店 as the menus show it: its title, then its store_location when set,
+// so a branch is told from a row of the same chain (アニメイト 池袋本店 beside
+// アニメイト).
+export function storeLabel(store) {
+  return [store.title, store.store_location]
+    .filter((part) => part != null && part !== "")
+    .join(" ");
+}
+
+// 小売店 rows in menu order: by label, then id (a store kept on the device,
+// whose id is a string, after the rows).
+export function sortStores(stores) {
+  const byId = (a, b) => {
+    if (typeof a.id !== typeof b.id) return typeof a.id === "string" ? 1 : -1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+  return [...stores].sort((a, b) => byText(storeLabel(a), storeLabel(b)) || byId(a, b));
+}
+
+// A store menu's value as a filter or board store: a 小売店 id, or the id of
+// a store kept on the device ("new:<uuid>", design D16), or null.
+export function storeValue(text) {
+  if (text === "" || text == null) return null;
+  return /^[0-9]+$/.test(text) ? Number(text) : text;
+}
+
+// A store's name and branch as record_purchase matches them (design D16):
+// trimmed, and a blank branch is none.
+export function storeKey(title, location) {
+  const branch = String(location ?? "").trim();
+  return { title: String(title ?? "").trim(), store_location: branch === "" ? null : branch };
+}
+
+export function sameStore(a, b) {
+  const x = storeKey(a.title, a.store_location);
+  const y = storeKey(b.title, b.store_location);
+  return x.title === y.title && x.store_location === y.store_location;
+}
+
+// The 小売店 rows and the stores kept on the device (design D16), as the
+// menus list them: a kept store that a row now matches (its purchase was
+// recorded, and the snapshot refreshed) gives way to that row. Returns
+// {stores, kept, replaced}: `kept` are the device's stores still needed, and
+// `replaced` maps each given-way store's id to its row's id.
+export function mergeStores(rows, local) {
+  const kept = [];
+  const replaced = new Map();
+  for (const store of local) {
+    const row = rows.find((r) => sameStore(r, store));
+    if (row) replaced.set(store.id, row.id);
+    else kept.push(store);
+  }
+  return { stores: [...rows, ...kept], kept, replaced };
+}
+
+const publisherKey = (row) => row["出版社"];
+const seriesKey = (row) => row.series_reading ?? row["シリーズ"];
+const workKey = (row) => row.work_reading ?? row["著作の優先タイトル"];
+
+// Shelf order. want: 出版社, シリーズ (none last), 著作 (reading else title),
+// 巻次, 版表示; used and market: 出版社, 著作, 巻次. Ids break ties between
+// equal names, and the copy id makes the order total.
+export function compareRows(preset) {
+  const keys = [
+    (a, b) => byText(publisherKey(a), publisherKey(b)),
+    (a, b) => byNumber(a["出版社_id"], b["出版社_id"]),
+  ];
+  if (preset === "want") {
+    keys.push(
+      (a, b) => byText(seriesKey(a), seriesKey(b)),
+      (a, b) => byNumber(a["シリーズ_id"], b["シリーズ_id"]),
+    );
+  }
+  keys.push(
+    (a, b) => byText(workKey(a), workKey(b)),
+    (a, b) => byNumber(a["著作_id"], b["著作_id"]),
+    (a, b) => byText(a["巻次"], b["巻次"]),
+  );
+  if (preset === "want") keys.push((a, b) => byText(a["版表示"], b["版表示"]));
+  keys.push((a, b) => byNumber(a["個別資料_id"], b["個別資料_id"]));
+  return (a, b) => {
+    for (const key of keys) {
+      const order = key(a, b);
+      if (order) return order;
+    }
+    return 0;
+  };
+}
+
+// 同人誌 (doujinshi_purchase_list rows) -------------------------------------
+
+// The 同人誌 statuses the market preset lists, after its books (design D10).
+export const DOUJINSHI_STATUSES = ["want", "in cart"];
+
+// Market order: by first サークル (its reading, from the cached サークル,
+// else its name; then its id), then title, then copy id.
+export function compareDoujinshi(circles = []) {
+  const reading = new Map(circles.map((circle) => [circle.id, circle["優先名称の読み"]]));
+  const firstId = (row) => row["サークル_id"]?.[0] ?? null;
+  const circleKey = (row) => reading.get(firstId(row)) ?? row["サークル"]?.[0];
+  const keys = [
+    (a, b) => byText(circleKey(a), circleKey(b)),
+    (a, b) => byNumber(firstId(a), firstId(b)),
+    (a, b) => byText(a.title, b.title),
+    (a, b) => byNumber(a["個別資料_id"], b["個別資料_id"]),
+  ];
+  return (a, b) => {
+    for (const key of keys) {
+      const order = key(a, b);
+      if (order) return order;
+    }
+    return 0;
+  };
+}
+
+// The wanted 同人誌 a preset lists: only the market lists them. The store
+// filter layer is not applied: it narrows book copies by a 小売店's sections
+// or by terms, 出版社 and シリーズ (spec: Store filter layer), none of which a
+// 同人誌 has, and a filter saved at a bookstore must not empty the 同人誌 at
+// a 即売会.
+export function doujinshiRowsFor(preset, rows, circles = []) {
+  if (preset !== "market") return [];
+  return rows
+    .filter((row) => DOUJINSHI_STATUSES.includes(row.status))
+    .sort(compareDoujinshi(circles));
+}
+
+// The copies a preset lists under the filter, in shelf order.
+export function rowsFor(preset, copies, filter) {
+  const statuses = PRESETS[preset] ?? PRESETS.want;
+  return copies
+    .filter(
+      (row) =>
+        statuses.includes(row.status) &&
+        (!filter.section || matchesSection(row, filter.section)) &&
+        matchesFree(row, filter.free),
+    )
+    .sort(compareRows(preset));
+}
+
+// Rendering ---------------------------------------------------------------
+
+function heading(tag, className, text, labelKey) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text == null) el.dataset.i18n = labelKey;
+  else el.textContent = text;
+  return el;
+}
+
+// The list's nodes: an h2.group-publisher at each 出版社 and, for the want
+// list, an h3.group-series at each シリーズ (or "no レーベル"), then the cards;
+// then the 同人誌 (doujinshiRowsFor), an h2.group-circle at each first
+// サークル.
+export function renderList(preset, rows, doujinshi = []) {
+  const fragment = document.createDocumentFragment();
+  let publisher;
+  let series;
+  for (const row of rows) {
+    if (row["出版社_id"] !== publisher) {
+      publisher = row["出版社_id"];
+      series = undefined;
+      fragment.append(heading("h2", "group-publisher", row["出版社"], "noPublisher"));
+    }
+    if (preset === "want" && row["シリーズ_id"] !== series) {
+      series = row["シリーズ_id"];
+      fragment.append(heading("h3", "group-series", row["シリーズ"], "noSeries"));
+    }
+    fragment.append(renderCard(row));
+  }
+  let circle;
+  for (const row of doujinshi) {
+    const first = row["サークル_id"]?.[0] ?? null;
+    if (first !== circle) {
+      circle = first;
+      fragment.append(heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
+    }
+    fragment.append(renderDoujinshiCard(row));
+  }
+  applyLabels(fragment);
+  return fragment;
+}
+
+// Sets the cart button as the status shows: 「カゴに入れる」, or 「カゴの中
+// ✓」 pressed (cart.js toggles it).
+function setCartButton(card, status) {
+  const inCart = status === "in cart";
+  const cart = card.querySelector("button.cart");
+  cart.dataset.i18n = inCart ? "inCart" : "addToCart";
+  cart.setAttribute("aria-pressed", String(inCart));
+}
+
+// A wanted 同人誌 copy's card: its title, サークル, 即売会 and 回次, and
+// status, every value in full; the cart button as on a book's card.
+export function renderDoujinshiCard(row) {
+  const card = document
+    .getElementById("doujinshi-card")
+    .content.firstElementChild.cloneNode(true);
+  card.dataset.copyId = row["個別資料_id"];
+  card.dataset.status = row.status;
+  const event = [row["即売会"], row["回次"]].filter((part) => part != null).join(" ");
+  const values = { title: row.title, circles: (row["サークル"] ?? []).join("、"), event };
+  for (const el of card.querySelectorAll("[data-field]")) {
+    const value = values[el.dataset.field];
+    if (value == null || value === "") el.remove();
+    else el.textContent = value;
+  }
+  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
+  setCartButton(card, row.status);
+  applyLabels(card);
+  return card;
+}
+
+// Adds a cached image to the card once it is read: the cover first, the mark
+// last. A missing image adds nothing, so its place stays empty.
+async function addImage(card, image, className) {
+  if (!image) return;
+  const url = await imageUrl(imageKey(image));
+  if (!url) return;
+  const img = document.createElement("img");
+  img.className = className;
+  img.src = url;
+  img.alt = t(className === "cover" ? "cover" : "mark");
+  img.tabIndex = 0;
+  if (className === "cover") card.prepend(img);
+  else card.append(img);
+}
+
+// One copy's card: every value in full (the CSS wraps, never elides).
+export function renderCard(row) {
+  const card = document.getElementById("card").content.firstElementChild.cloneNode(true);
+  card.dataset.copyId = row["個別資料_id"];
+  card.dataset.status = row.status;
+  const values = { ...row, isbn: row.isbn?.replace(/-/g, "") };
+  for (const el of card.querySelectorAll("[data-field]")) {
+    const value = values[el.dataset.field];
+    if (value == null || value === "") el.remove();
+    else el.textContent = value;
+  }
+  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
+  setCartButton(card, row.status);
+  applyLabels(card);
+  addImage(card, coverOf(row), "cover");
+  addImage(card, markOf(row), "mark");
+  return card;
+}
+
+function option(value, text, selected) {
+  const el = document.createElement("option");
+  el.value = value;
+  el.textContent = text;
+  el.selected = selected;
+  return el;
+}
+
+// The filter's controls, from the snapshot: the 小売店 and its sections (in
+// display_order), and the chips for each kind. A kind's chips are those found
+// on the preset's copies, plus any chosen ones.
+export function renderFilter(filter, { rows, stores, sections, terms, publishers, series }) {
+  const storeSelect = document.getElementById("store");
+  storeSelect.replaceChildren(
+    option("", t("anyStore"), filter.store == null),
+    ...sortStores(stores).map((store) =>
+      option(store.id, storeLabel(store), store.id === filter.store),
+    ),
+  );
+
+  const sectionSelect = document.getElementById("section");
+  const ofStore = sections
+    .filter((section) => section["小売店_id"] === filter.store)
+    .sort((a, b) => a.display_order - b.display_order || a.id - b.id);
+  sectionSelect.replaceChildren(
+    option("", t("anySection"), !filter.section),
+    ...ofStore.map((section) =>
+      option(
+        section.id,
+        `${section.floor_label} ${section.name}`,
+        section.id === filter.section?.id,
+      ),
+    ),
+  );
+  sectionSelect.closest("label").hidden = ofStore.length === 0;
+
+  const present = { terms: new Set(), publishers: new Set(), series: new Set() };
+  for (const row of rows) {
+    for (const id of row.term_ids ?? []) present.terms.add(id);
+    present.publishers.add(row["出版社_id"]);
+    for (const id of row.series_ids ?? []) present.series.add(id);
+  }
+  const choices = {
+    terms: terms.map((term) => ({
+      id: term.id,
+      role: term.role,
+      label: term.label,
+      key: term.label,
+    })),
+    publishers: publishers.map((p) => ({ id: p.id, label: p.native_name, key: p.native_name })),
+    series: series.map((s) => ({ id: s.id, label: s.name, key: s["読み"] ?? s.name })),
+  };
+  // A group per kind, and per role for the terms (data-role in index.html).
+  for (const group of document.querySelectorAll("#free [data-kind]")) {
+    const { kind, role } = group.dataset;
+    const chosen = filter.free[kind];
+    const chips = choices[kind]
+      .filter((choice) => !role || choice.role === role)
+      .filter((choice) => present[kind].has(choice.id) || chosen.includes(choice.id))
+      .sort((a, b) => byText(a.key, b.key) || a.id - b.id)
+      .map((choice) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.dataset.id = choice.id;
+        chip.textContent = choice.label;
+        chip.setAttribute("aria-pressed", String(chosen.includes(choice.id)));
+        return chip;
+      });
+    group.querySelector(".chips").replaceChildren(...chips);
+    group.hidden = chips.length === 0;
+  }
+  const active = filter.section || FREE_KINDS.some((kind) => filter.free[kind].length);
+  document.getElementById("clear-filter").hidden = !active && filter.store == null;
+}

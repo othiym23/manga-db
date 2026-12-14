@@ -1,0 +1,1981 @@
+"""The shopping app (spec client/shopping-pwa; design D8, D9, D12, D15) in
+WebKit, against the local stack, as test_stack.py drives the triage page.
+Runs only with `pytest -m stack` (minutes; shares the session's stack).
+
+The page's origin is the API's, as on euterpe: /shop/** is served from
+app/shop/ (with a config.js holding the stack's anon key), and everything else
+reaches Kong. Service workers are blocked, since Playwright routes no
+service-worker request in WebKit: the routed files stand in for the precache.
+Offline is `context.set_offline(True)`, which still lets the routed /shop/**
+requests be fulfilled (checked in WebKit, 2026-12-14) while /rest, /auth and
+/storage fail.
+
+Test rows are titled 買物試験…; assertions look only at those rows.
+"""
+
+import base64
+import json
+import re
+import struct
+import time
+import zlib
+from urllib.parse import parse_qs, unquote, urlparse
+
+import psycopg
+import pytest
+import requests
+import smoke
+from playwright.sync_api import expect
+
+from tests.deploy.conftest import (
+    API,
+    EMAIL,
+    PASSWORD,
+    REPO,
+    docker_available,
+    fresh_code,
+)
+from tests.deploy.make_barcode_fixture import FIXTURE as FIXTURE_PNG
+from tests.deploy.make_barcode_fixture import ISBN as FIXTURE_ISBN
+from tests.deploy.make_barcode_fixture import PRICE_CODE
+
+pytestmark = [
+    pytest.mark.stack,
+    pytest.mark.skipif(not docker_available(), reason="Docker is not available"),
+]
+
+APP = (REPO / "app" / "shop").resolve()
+SHOP = f"{API}/shop/"
+TITLE = "買物試験"
+PUBLISHER = "買物試験社"
+MIME = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".wasm": "application/wasm",
+}
+
+
+def _isbn13(stem: str) -> str:
+    """A valid ISBN-13 from its first 12 digits."""
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(stem))
+    return stem + str(-total % 10)
+
+
+def _png(width: int = 8, height: int = 12) -> bytes:
+    """A valid RGB PNG, built with zlib (imgproxy must be able to read it)."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data)
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    rows = b"".join(b"\x00" + b"\xc0\x40\x40" * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+    b'<rect width="20" height="20" fill="#e8c46a"/></svg>'
+)
+
+
+def _upload(stack, bucket: str, path: str, body: bytes, mime: str) -> None:
+    """Puts an object into Storage with the service key (overwriting)."""
+    service = stack["keys"]["SERVICE_ROLE_KEY"]
+    r = requests.post(
+        f"{API}/storage/v1/object/{bucket}/{path}",
+        headers={
+            "apikey": service,
+            "Authorization": f"Bearer {service}",
+            "Content-Type": mime,
+            "x-upsert": "true",
+        },
+        data=body,
+        timeout=20,
+    )
+    assert r.ok, r.text
+
+
+def _clear_world(stack) -> None:
+    """Delete every row the shop tests made: 著作 titled 買物試験…, their
+    volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
+    the 買物試験 小売店, its sections and the purchases made there; the
+    買物試験 vocabularies; the adds the tests sent, by title or by ISBN
+    (an ISBN-only add has no title; every test ISBN is in 97840099…); and
+    the 同人誌 titled 買物試験… with their links and copies, the サークル
+    試験サークル with its placements, and the 即売会_回次 the tests made
+    (notes 買物試験)."""
+    adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
+    works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
+    expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
+    volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
+    manifestations = f"SELECT id FROM 体現形 WHERE 巻_id IN ({volumes})"
+    series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s"
+    stores = "SELECT id FROM 小売店 WHERE title LIKE %(like)s"
+    sections = f"SELECT id FROM 小売店_売場 WHERE 小売店_id IN ({stores})"
+    vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
+    terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
+    purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
+    doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
+    circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
+    statements = [
+        f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
+        f"OR 購入_id IN ({purchases})",
+        f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add WHERE id IN ({adds})",
+        f"DELETE FROM purchase_item WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM 購入 WHERE id IN ({purchases})",
+        f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 書影 WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 体現形_シリーズ WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM 体現形 WHERE id IN ({manifestations})",
+        f"DELETE FROM 巻 WHERE id IN ({volumes})",
+        f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})",
+        f"DELETE FROM 表現形 WHERE id IN ({expressions})",
+        f"DELETE FROM 付与 WHERE 著作_id IN ({works})",
+        "DELETE FROM 著作 WHERE title LIKE %(like)s",
+        f"DELETE FROM 結合商標 WHERE シリーズ_id IN ({series})",
+        "DELETE FROM シリーズ WHERE name LIKE %(like)s",
+        f"DELETE FROM 売場_統制語 WHERE 売場_id IN ({sections})",
+        f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
+        f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
+        "DELETE FROM 小売店 WHERE title LIKE %(like)s",
+        f"DELETE FROM 統制語 WHERE id IN ({terms})",
+        "DELETE FROM vocabulary WHERE name LIKE %(like)s",
+        f"DELETE FROM 個別資料 WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_サークル WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id IN ({doujinshi})",
+        f"DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id IN ({doujinshi})",
+        "DELETE FROM 同人誌 WHERE title LIKE %(like)s",
+        f"DELETE FROM サークル_即売会_回次 WHERE サークル_id IN ({circles})",
+        f"DELETE FROM サークル WHERE id IN ({circles})",
+        "DELETE FROM 即売会_回次 WHERE notes LIKE %(like)s",
+    ]
+    params = {"like": f"{TITLE}%", "isbns": "97840099%", "circle": CIRCLE}
+    with psycopg.connect(stack["dsn"]) as conn:
+        for statement in statements:
+            conn.execute(statement, params)
+
+
+def _publisher(conn, native: str, english: str) -> int:
+    row = (
+        conn.execute(
+            "INSERT INTO 出版社 (native_name, english_name) VALUES (%s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING id",
+            (native, english),
+        ).fetchone()
+        or conn.execute(
+            "SELECT id FROM 出版社 WHERE native_name = %s", (native,)
+        ).fetchone()
+    )
+    return row[0]
+
+
+class _Builder:
+    """Inserts test 著作, volumes and copies; numbers the ISBNs."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.isbns = 0
+
+    def work(self, title: str, terms: tuple[int, ...] = ()) -> int:
+        conn = self.conn
+        (work_id,) = conn.execute(
+            "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
+            "RETURNING id",
+            (title, title),
+        ).fetchone()
+        (expression,) = conn.execute(
+            "INSERT INTO 表現形 (著作_id, language, is_original, "
+            "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
+            (work_id, f"{title}. ja"),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
+            (expression,),
+        )
+        for term in terms:
+            conn.execute(
+                "INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES (%s, %s, '所有者')",
+                (term, work_id),
+            )
+        return expression
+
+    def copy(
+        self, expression: int, volume: str, publisher: int, status: str, series=None
+    ) -> tuple[int, int]:
+        """One 巻, 体現形 and copy; returns (個別資料 id, 体現形 id)."""
+        conn = self.conn
+        (volume_id,) = conn.execute(
+            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) "
+            "VALUES (%s, '単行本', %s) RETURNING id",
+            (expression, volume),
+        ).fetchone()
+        self.isbns += 1
+        (manifestation,) = conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
+            (volume_id, _isbn13(f"97840099{self.isbns:04d}"), publisher),
+        ).fetchone()
+        if series is not None:
+            conn.execute(
+                "INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (%s, %s)",
+                (manifestation, series),
+            )
+        (copy_id,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, %s) RETURNING id",
+            (manifestation, status),
+        ).fetchone()
+        return copy_id, manifestation
+
+
+CIRCLE = "試験サークル"
+CIRCLE_ROMAJI = "Shiken Circle"
+DOUJINSHI_OWNED = f"{TITLE}同人誌・所蔵"
+DOUJINSHI_WANT = f"{TITLE}同人誌・欲しい"
+MARKET = "コミックマーケット"
+SERIES_1 = f"{TITLE}レーベル一"
+SERIES_2 = f"{TITLE}レーベル二"
+PUBLISHER_B = f"{PUBLISHER}B"
+STORE = f"{TITLE} 書泉ブックタワー"
+LONG_TITLE = f"{TITLE}F" + "とても長いタイトルの例、" * 8
+
+
+def _world(stack) -> dict:
+    """A fresh world (shopping-pwa plan Tasks 7 and 8):
+
+    - 出版社 A (買物試験社): 著作 A (青年) vols 1 and 2 in シリーズ 一 (a PNG
+      mark; vol 1 has a PNG cover), 著作 B vols 25.10 and 25.2 in シリーズ 二
+      (an SVG mark); all `want`.
+    - 出版社 B (買物試験社B), no シリーズ: 著作 C (青年) with a copy in every
+      status; 著作 D (百合), E (少年) and F (a long title), one `want` each.
+    - 小売店 買物試験 書泉ブックタワー: sections 8F 百合 and 3F 少年.
+
+    Returns copy ids by name; "want" is 著作 A's two copies."""
+    _clear_world(stack)
+    with psycopg.connect(stack["dsn"]) as conn:
+        a = _publisher(conn, PUBLISHER, "Kaimono")
+        b = _publisher(conn, PUBLISHER_B, "Kaimono B")
+        (s1,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノイチ') RETURNING id",
+            (a, SERIES_1),
+        ).fetchone()
+        (s2,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノニ') RETURNING id",
+            (a, SERIES_2),
+        ).fetchone()
+        terms = {}
+        for role, labels in (
+            ("著作の形式", ("百合",)),
+            ("対象利用者", ("少年", "青年")),
+        ):
+            (vocabulary,) = conn.execute(
+                "INSERT INTO vocabulary (name, maintainer, authority_level, role) "
+                "VALUES (%s, 'owner', 'personal', %s) RETURNING id",
+                (f"{TITLE} {role}", role),
+            ).fetchone()
+            for label in labels:
+                (terms[label],) = conn.execute(
+                    "INSERT INTO 統制語 (vocabulary_id, role, label) "
+                    "VALUES (%s, %s, %s) RETURNING id",
+                    (vocabulary, role, label),
+                ).fetchone()
+        (store,) = conn.execute(
+            "INSERT INTO 小売店 (title) VALUES (%s) RETURNING id", (STORE,)
+        ).fetchone()
+        for order, (floor, label, role) in enumerate(
+            (("8F", "百合", "著作の形式"), ("3F", "少年", "対象利用者"))
+        ):
+            (section,) = conn.execute(
+                "INSERT INTO 小売店_売場 (小売店_id, floor_label, name, display_order) "
+                "VALUES (%s, %s, %s, %s) RETURNING id",
+                (store, floor, label, order),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES (%s, %s, %s)",
+                (section, terms[label], role),
+            )
+
+        build = _Builder(conn)
+        work_a = build.work(f"{TITLE}A", (terms["青年"],))
+        a1, a1_manifestation = build.copy(work_a, "1", a, "want", s1)
+        a2, _ = build.copy(work_a, "2", a, "want", s1)
+        work_b = build.work(f"{TITLE}B")
+        b10, _ = build.copy(work_b, "25.10", a, "want", s2)
+        b2, _ = build.copy(work_b, "25.2", a, "want", s2)
+        work_c = build.work(f"{TITLE}C", (terms["青年"],))
+        c = {}
+        statuses = (
+            "want",
+            "proxy request",
+            "ordered",
+            "queued",
+            "research",
+            "out of print",
+            "in cart",
+        )
+        for number, status in enumerate(statuses, 1):
+            c[status], _ = build.copy(work_c, str(number), b, status)
+        d, _ = build.copy(build.work(f"{TITLE}D", (terms["百合"],)), "1", b, "want")
+        e, _ = build.copy(build.work(f"{TITLE}E", (terms["少年"],)), "1", b, "want")
+        f, _ = build.copy(build.work(LONG_TITLE), "1", b, "want")
+
+        cover = f"shop-test/{a1_manifestation}.png"
+        _upload(stack, "cover_image", cover, _png(), "image/png")
+        conn.execute(
+            "INSERT INTO 書影 (体現形_id, image_path, image_mime, is_main) "
+            "VALUES (%s, %s, 'image/png', true)",
+            (a1_manifestation, cover),
+        )
+        for series, path, body, mime in (
+            (s1, f"shop-test/{s1}.png", _png(16, 16), "image/png"),
+            (s2, f"shop-test/{s2}.svg", SVG, "image/svg+xml"),
+        ):
+            _upload(stack, "composite_mark", path, body, mime)
+            conn.execute(
+                "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+                "VALUES (%s, %s, %s)",
+                (series, path, mime),
+            )
+    return {
+        "want": [a1, a2],
+        "a1": a1,
+        "a2": a2,
+        "b2": b2,
+        "b10": b10,
+        "c": c,
+        "d": d,
+        "e": e,
+        "f": f,
+    }
+
+
+def _shop_context(webkit, stack):
+    """A browser context that serves app/shop/ at /shop/, with config.js
+    holding the stack's anon key, and no service worker."""
+    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
+
+    def serve(route):
+        name = urlparse(route.request.url).path.removeprefix("/shop/")
+        name = name or "index.html"
+        if name == "config.js":
+            route.fulfill(body=config, content_type=MIME[".js"])
+            return
+        path = (APP / name).resolve()
+        if not path.is_file() or not path.is_relative_to(APP):
+            route.fulfill(status=404, body="not found")
+            return
+        route.fulfill(
+            body=path.read_bytes(),
+            content_type=MIME.get(path.suffix, "application/octet-stream"),
+        )
+
+    context = webkit.new_context(service_workers="block")
+    context.route(f"{API}/shop/**", serve)
+    return context
+
+
+def _password(page) -> None:
+    page.fill("#signin input[name=email]", EMAIL)
+    page.fill("#signin input[name=password]", PASSWORD)
+    page.click("#signin button[type=submit]")
+    expect(page.locator("#otp")).to_be_visible()
+
+
+def _cards(page):
+    return page.locator("article.card")
+
+
+def _card(page, copy_id: int):
+    return page.locator(f'article.card[data-copy-id="{copy_id}"]')
+
+
+def _app_shown(page) -> None:
+    """Wait until the app view is up (the bottom bar shows only there)."""
+    expect(page.locator("#bar")).to_be_visible()
+
+
+@pytest.fixture
+def shop_page(stack, owner, webkit):
+    """The app in a fresh, signed-out context."""
+    context = _shop_context(webkit, stack)
+    page = context.new_page()
+    page.goto(SHOP)
+    expect(page.locator("#signin")).to_be_visible()
+    yield page
+    context.close()
+
+
+@pytest.fixture(scope="module")
+def shop_aal2_context(stack, owner, webkit):
+    """One context signed in with the password and a TOTP code, shared by the
+    tests that need aal2, so each does not wait for a new 30 s window."""
+    context = _shop_context(webkit, stack)
+    page = context.new_page()
+    page.goto(SHOP)
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    _app_shown(page)
+    page.close()
+    yield context
+    context.close()
+
+
+@pytest.fixture
+def shop_signed_in(stack, shop_aal2_context):
+    """A new page in the aal2 context, at the app view."""
+    page = shop_aal2_context.new_page()
+    page.goto(SHOP)
+    _app_shown(page)
+    yield page
+    # The preset, filter, queue and cart are kept on the device; the next
+    # test starts from the want list with no filter and nothing queued. A
+    # test that closed its page is reset from a new one.
+    if page.is_closed():
+        page = shop_aal2_context.new_page()
+        page.goto(SHOP)
+    page.evaluate(RESET_DEVICE)
+    page.close()
+
+
+RESET_DEVICE = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const stores = ["prefs", "outbox", "attention", "cart", "adds"];
+    const t = open.result.transaction(stores, "readwrite");
+    t.objectStore("prefs").delete("preset");
+    t.objectStore("prefs").delete("filter");
+    t.objectStore("prefs").delete("newStores");
+    for (const name of stores.slice(1)) t.objectStore(name).clear();
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+@pytest.fixture
+def world(stack):
+    yield _world(stack)
+    _clear_world(stack)
+
+
+def test_password_alone_shows_nothing(stack, world, shop_page):
+    _password(shop_page)
+    expect(shop_page.locator("#message")).to_be_hidden()
+    shop_page.wait_for_load_state("networkidle")
+    expect(_cards(shop_page)).to_have_count(0)
+    expect(shop_page.locator("#bar")).to_be_hidden()
+
+
+# The stored supabase-js session (auth.storageKey "manga-megami-shop"):
+# EXPIRE_SESSION backdates expires_at and returns the original for
+# RESTORE_SESSION, since the aal2 context is shared across the module.
+EXPIRE_SESSION = """() => {
+  const saved = localStorage.getItem("manga-megami-shop");
+  const session = JSON.parse(saved);
+  session.expires_at = Math.floor(Date.now() / 1000) - 60;
+  localStorage.setItem("manga-megami-shop", JSON.stringify(session));
+  return saved;
+}"""
+RESTORE_SESSION = """(saved) => localStorage.setItem("manga-megami-shop", saved)"""
+
+
+def test_launch_offline_shows_cache(stack, world, shop_signed_in):
+    page = shop_signed_in
+    page.reload()  # the world was made after the fixture's first load
+    for copy_id in world["want"]:
+        expect(_card(page, copy_id)).to_be_visible()
+    expect(page.locator("#offline")).to_be_hidden()
+    page.context.set_offline(True)
+    saved = None
+    try:
+        page.reload()
+        for copy_id in world["want"]:
+            expect(_card(page, copy_id)).to_be_visible()
+        expect(page.locator("#offline")).to_be_visible()
+        # An hour after the last online use the access token has expired:
+        # still the cache and #offline, never the sign-in form (review C1).
+        saved = page.evaluate(EXPIRE_SESSION)
+        page.reload()
+        for copy_id in world["want"]:
+            expect(_card(page, copy_id)).to_be_visible()
+        expect(page.locator("#offline")).to_be_visible()
+        expect(page.locator("#signin")).to_be_hidden()
+    finally:
+        page.context.set_offline(False)
+        if saved is not None:
+            page.evaluate(RESTORE_SESSION, saved)
+
+
+def test_language_toggle(shop_signed_in):
+    page = shop_signed_in
+    bar = page.locator("#bar button[data-view]")
+    expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    page.click("#lang")
+    expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    page.click("#lang")
+    expect(bar).to_have_text(["スキャン", "検索", "会計"])
+
+
+def test_shop_credit_line(shop_page):
+    expect(shop_page.locator("#credit")).to_have_text(smoke.CREDIT)
+
+
+# Presets, the store filter, cards and images (plan Task 8) ----------------
+
+
+def _fresh(page) -> None:
+    """Reload after the world was made (the fixture's first load predates
+    it), and wait until the refreshed list shows it."""
+    page.reload()
+    _app_shown(page)
+
+
+def _preset(page, name: str) -> None:
+    """Choose a preset; aria-pressed is set when its list has rendered."""
+    button = page.locator(f'#presets button[data-preset="{name}"]')
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+
+
+def _shows(page, shown, hidden=()) -> None:
+    """The cards in `shown` are listed and those in `hidden` are not. The
+    shown ones are awaited first, so a stale list can't pass for hidden."""
+    for copy_id in shown:
+        expect(_card(page, copy_id)).to_be_visible()
+    for copy_id in hidden:
+        expect(_card(page, copy_id)).to_have_count(0)
+
+
+def _chip(page, kind: str, label: str):
+    return page.locator(f'#free [data-kind="{kind}"]').get_by_role(
+        "button", name=label, exact=True
+    )
+
+
+def test_presets_hide_committed(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    c = world["c"]
+    for preset in ("want", "used", "market"):
+        _preset(page, preset)
+        _shows(page, [c["want"]], [c["proxy request"], c["ordered"]])
+
+
+def test_want_list_order(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _shows(page, [world["a1"]])
+    ids = {str(world[k]) for k in ("a1", "a2", "b2", "b10")}
+    sequence = page.evaluate(
+        """() => [...document.querySelectorAll("#list > *")].map((el) =>
+          el.matches("article.card") ? el.dataset.copyId
+          : el.tagName.toLowerCase() + ":" + el.textContent.trim())"""
+    )
+    items = [
+        item
+        for item in sequence
+        if item in ids or (":" in item and item.split(":", 1)[1].startswith(TITLE))
+    ]
+    assert items[:8] == [
+        f"h2:{PUBLISHER}",
+        f"h3:{SERIES_1}",
+        str(world["a1"]),
+        str(world["a2"]),
+        f"h3:{SERIES_2}",
+        str(world["b2"]),
+        str(world["b10"]),
+        f"h2:{PUBLISHER_B}",
+    ]
+    assert page.locator("#list h2.group-publisher", has_text=PUBLISHER_B).count() == 1
+
+
+def test_out_of_print_market_only(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    out_of_print = world["c"]["out of print"]
+    _shows(page, [world["c"]["want"]], [out_of_print])
+    _preset(page, "market")
+    _shows(page, [out_of_print])
+    _preset(page, "used")
+    _shows(page, [world["c"]["want"]], [out_of_print])
+
+
+def test_queued_used_bookstore_only(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    queued = world["c"]["queued"]
+    _shows(page, [world["c"]["want"]], [queued])
+    _preset(page, "used")
+    _shows(page, [queued, world["c"]["research"]])
+    _preset(page, "market")
+    _shows(page, [world["c"]["want"]], [queued])
+
+
+def test_store_section_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    others = [world["a1"], world["b2"], world["c"]["want"], world["e"], world["f"]]
+    _shows(page, [world["d"], *others])
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="8F 百合")
+    _shows(page, [world["d"]], others)
+
+
+def test_free_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    c = world["c"]
+    both = [c["want"], c["queued"], c["research"], c["in cart"]]
+    others = [world["a1"], world["a2"], world["d"], world["e"], world["f"]]
+    _shows(page, [*both, *others])
+    page.click("#free summary")
+    _chip(page, "terms", "青年").click()
+    _chip(page, "publishers", PUBLISHER_B).click()
+    expect(_chip(page, "publishers", PUBLISHER_B)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    _shows(page, both, others)
+
+
+def test_clear_filter(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    c = world["c"]
+    used = [world["a1"], world["a2"], world["b2"], world["b10"], world["d"]]
+    used += [world["e"], world["f"], c["want"], c["queued"], c["research"]]
+    used += [c["in cart"]]
+    _shows(page, used)
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="3F 少年")
+    _shows(page, [world["e"]], [world["d"]])
+    page.click("#clear-filter")
+    _shows(page, used)
+    expect(page.locator("#store")).to_have_value("")
+
+
+def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
+    page = shop_signed_in
+    page.set_viewport_size({"width": 320, "height": 640})
+    _fresh(page)
+    card = _card(page, world["f"])
+    expect(card).to_be_visible()
+    expect(card).to_contain_text(LONG_TITLE)
+    with psycopg.connect(stack["dsn"]) as conn:
+        (isbn,) = conn.execute(
+            "SELECT isbn FROM shop_copy WHERE 個別資料_id = %s", (world["f"],)
+        ).fetchone()
+    assert (card.text_content() or "").replace("-", "").count(isbn) == 1
+    problems = card.evaluate(
+        """(card) => [card, ...card.querySelectorAll("*")]
+          .filter((el) => el.scrollWidth > el.clientWidth
+            || getComputedStyle(el).textOverflow === "ellipsis")
+          .map((el) => el.outerHTML.slice(0, 80))"""
+    )
+    assert problems == []
+    width = page.evaluate("document.documentElement.scrollWidth")
+    assert width <= 320
+
+
+def test_cover_and_mark(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    card = _card(page, world["a1"])
+    expect(card.locator("img.cover")).to_have_count(1)
+    expect(card.locator("img.mark")).to_have_count(1)
+    assert card.evaluate("(c) => c.firstElementChild.matches('img.cover')")
+    assert card.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+    card.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    expect(page.locator("#full img")).to_have_attribute("src", re.compile("^blob:"))
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+
+
+def test_no_cover_no_placeholder(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    card = _card(page, world["a2"])
+    # Its シリーズ mark shows once the images are cached; by then a cover
+    # would have shown too.
+    expect(card.locator("img.mark")).to_have_count(1)
+    expect(card.locator("img.cover")).to_have_count(0)
+    assert card.evaluate("(c) => c.firstElementChild.matches('.body')")
+
+
+def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    mark = _card(page, world["b2"]).locator("img.mark")
+    expect(mark).to_have_attribute("src", re.compile("^blob:"))
+    page.wait_for_function(
+        "(img) => img.complete && img.naturalWidth > 0", arg=mark.element_handle()
+    )
+
+
+# The outbox and the cart (plan Task 9) -----------------------------------
+
+
+def _status(stack, copy_id: int) -> str:
+    with psycopg.connect(stack["dsn"]) as conn:
+        row = conn.execute(
+            "SELECT status::text FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+    return row[0]
+
+
+def _await_status(page, stack, copy_id: int, status: str, timeout: float = 15) -> None:
+    """Polls the database until the copy has `status`. Waits through the page,
+    never time.sleep, which would stall the test's route handlers."""
+    deadline = time.monotonic() + timeout
+    while (got := _status(stack, copy_id)) != status:
+        assert time.monotonic() < deadline, (copy_id, got, status)
+        page.wait_for_timeout(200)
+
+
+def _cart_button(page, copy_id: int):
+    return _card(page, copy_id).locator("button.cart")
+
+
+def _pending(page):
+    return page.locator("#pending .count")
+
+
+# The queued status writes' copy ids, in replay order (created_at, op id).
+READ_OUTBOX = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("outbox").objectStore("outbox").getAll();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      open.result.close();
+      const key = (e) => [e.created_at, e.op_id];
+      resolve(request.result
+        .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+        .map((entry) => entry.payload.id));
+    };
+  };
+})"""
+
+
+def _is_copy_patch(request) -> bool:
+    path = unquote(urlparse(request.url).path)
+    return request.method == "PATCH" and path.endswith("/rest/v1/個別資料")
+
+
+def _patched_id(request) -> int:
+    (eq,) = parse_qs(urlparse(request.url).query)["id"]
+    return int(eq.removeprefix("eq."))
+
+
+COPY_ROUTE = re.compile(r".*/rest/v1/.*")
+
+
+def test_cart_add(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    button = _cart_button(page, world["a1"])
+    expect(button).to_have_text("カゴに入れる")
+    expect(button).to_have_attribute("aria-pressed", "false")
+    button.click()
+    _await_status(page, stack, world["a1"], "in cart")
+    button = _cart_button(page, world["a1"])
+    expect(button).to_have_text("カゴの中 ✓")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    expect(_card(page, world["a1"]).locator(".status")).to_have_text("カート")
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_cart_undo_restores_status(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    queued = world["c"]["queued"]
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "true")
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "queued")
+    expect(_cart_button(page, queued)).to_have_attribute("aria-pressed", "false")
+
+
+def test_cart_undo_unknown_earlier_status_returns_want(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    in_cart = world["c"]["in cart"]  # put in the cart elsewhere; none saved here
+    expect(_cart_button(page, in_cart)).to_have_attribute("aria-pressed", "true")
+    _cart_button(page, in_cart).click()
+    _await_status(page, stack, in_cart, "want")
+
+
+def test_cart_conflict_needs_attention(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    expect(_card(page, a1)).to_have_attribute("data-status", "want")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
+    _cart_button(page, a1).click()
+    item = page.locator("#attention li", has_text=f"{TITLE}A")
+    expect(item).to_contain_text("欲しい → カート")
+    expect(item).to_contain_text("購入済み")
+    assert _status(stack, a1) == "purchased"
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_queue_survives_relaunch(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    copies = [world["a1"], world["a2"]]
+    expect(_card(page, copies[0])).to_be_visible()  # this world, before offline
+    context.set_offline(True)
+    try:
+        for copy_id in copies:
+            _cart_button(page, copy_id).click()
+            expect(_cart_button(page, copy_id)).to_have_attribute(
+                "aria-pressed", "true"
+            )
+        expect(_pending(page)).to_have_text("2")
+        page.close()
+    finally:
+        context.set_offline(False)
+    assert [_status(stack, c) for c in copies] == ["want", "want"]
+    relaunched = context.new_page()
+    try:
+        relaunched.goto(SHOP)
+        _app_shown(relaunched)
+        for copy_id in copies:
+            _await_status(relaunched, stack, copy_id, "in cart")
+        expect(_pending(relaunched)).to_have_text("0")
+    finally:
+        relaunched.close()
+
+
+def test_partial_replay(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    first, second, third = world["a1"], world["a2"], world["b2"]
+    patches: dict[int, int] = {}
+    blocked = {"on": True}
+
+    def handle(route):
+        request = route.request
+        if not _is_copy_patch(request):
+            route.continue_()
+            return
+        copy_id = _patched_id(request)
+        if copy_id == second and blocked["on"]:
+            route.abort()  # the network fails after the first is sent
+            return
+        patches[copy_id] = patches.get(copy_id, 0) + 1
+        route.continue_()
+
+    expect(_card(page, first)).to_be_visible()  # this world, before offline
+    context.set_offline(True)
+    try:
+        for copy_id in (first, second, third):
+            _cart_button(page, copy_id).click()
+        expect(_pending(page)).to_have_text("3")
+        # Routed before the network returns: `online` starts a sync.
+        page.route(COPY_ROUTE, handle)
+    finally:
+        context.set_offline(False)
+    try:
+        page.click("#send")
+        _await_status(page, stack, first, "in cart")
+        expect(_pending(page)).to_have_text("2")
+        assert page.evaluate(READ_OUTBOX) == [second, third]
+        assert _status(stack, second) == "want"
+        assert _status(stack, third) == "want"
+        blocked["on"] = False
+        page.click("#send")
+        _await_status(page, stack, second, "in cart")
+        _await_status(page, stack, third, "in cart")
+        expect(_pending(page)).to_have_text("0")
+        assert patches[first] == 1
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_40001_retried(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    patches = {"faked": 0, "sent": 0}
+
+    def handle(route):
+        if not _is_copy_patch(route.request):
+            route.continue_()
+            return
+        if patches["faked"] == 0:
+            patches["faked"] += 1
+            route.fulfill(
+                status=400,
+                json={"code": "40001", "message": "could not serialize access"},
+            )
+            return
+        patches["sent"] += 1
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _cart_button(page, a1).click()
+        _await_status(page, stack, a1, "in cart")
+        expect(_pending(page)).to_have_text("0")
+        assert patches == {"faked": 1, "sent": 1}
+        expect(page.locator("#attention li")).to_have_count(0)
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_hung_snapshot_ends_offline(stack, world, shop_signed_in):
+    """A snapshot page that never answers ends the pass offline at the 15 s
+    request bound and lets go of the sync, so the next pass runs (review I3)."""
+    page = shop_signed_in
+    _fresh(page)
+    held = []
+
+    def handle(route):
+        path = unquote(urlparse(route.request.url).path)
+        if route.request.method == "GET" and path.endswith("/rest/v1/小売店"):
+            held.append(route)  # never answered
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        page.click("#send")
+        expect(page.locator("#offline")).to_be_visible(timeout=25_000)
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+        for route in held:
+            try:
+                route.abort()
+            except Exception:
+                pass  # the page gave up on it already
+    page.click("#send")
+    expect(page.locator("#offline")).to_be_hidden()
+
+
+def test_refused_write_attention(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    message = "invalid input value for enum item_status"
+
+    def handle(route):
+        if not _is_copy_patch(route.request):
+            route.continue_()
+            return
+        route.fulfill(status=400, json={"code": "22P02", "message": message})
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _cart_button(page, a1).click()
+        item = page.locator("#attention li", has_text=f"{TITLE}A")
+        expect(item).to_contain_text(message)
+        expect(_pending(page)).to_have_text("0")
+        assert page.evaluate(READ_OUTBOX) == []
+        assert _status(stack, a1) == "want"
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    a1 = world["a1"]
+    expect(_card(page, a1)).to_be_visible()  # this world, before offline
+    dialogs = []
+
+    def accept(dialog):
+        dialogs.append(dialog.type)
+        dialog.accept()
+
+    context.set_offline(True)
+    try:
+        _cart_button(page, a1).click()
+        expect(_pending(page)).to_have_text("1")
+        page.once("dialog", accept)
+        page.click("#signout")
+        expect(page.locator("#signin")).to_be_visible()
+    finally:
+        context.set_offline(False)
+    assert dialogs == ["confirm"]
+    assert _status(stack, a1) == "want"
+    # Signing in again leaves the shared context at aal2 for later tests.
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    _app_shown(page)
+    _await_status(page, stack, a1, "in cart")
+    expect(_pending(page)).to_have_text("0")
+
+
+# A live reply: POST /rest/v1/rpc/no_such_function against the local test
+# stack (PostgREST in deploy/compose.yaml), captured 2026-12-14 — the shape a
+# client ahead of `deploy:migrate`, or a stale schema cache, gets.
+FUNCTION_NOT_FOUND = {
+    "code": "PGRST202",
+    "details": "Searched for the function public.no_such_function without "
+    "parameters or with a single unnamed json/jsonb parameter, but no matches "
+    "were found in the schema cache.",
+    "hint": None,
+    "message": "Could not find the function public.no_such_function without "
+    "parameters in the schema cache",
+}
+
+
+def test_error_classes(shop_signed_in):
+    classes = shop_signed_in.evaluate(
+        """async (notFound) => {
+          const { classifyError } = await import(new URL("sync.js", location.href));
+          const unique = (name) => ({
+            code: "23505",
+            message: `duplicate key value violates unique constraint "${name}"`,
+          });
+          return [
+            classifyError({ code: "40001", message: "could not serialize" }, 400),
+            classifyError(unique("purchase_op_pkey"), 409),
+            classifyError(unique("購入_natural_key"), 409),
+            classifyError({ code: "PGRST301", message: "JWT expired" }, 401),
+            classifyError(new TypeError("Load failed")),
+            classifyError({ code: "", message: "Service Unavailable" }, 503),
+            classifyError(notFound, 404),
+            classifyError({ code: "55000", message: "not buyable" }, 400),
+          ];
+        }""",
+        FUNCTION_NOT_FOUND,
+    )
+    assert classes == [
+        "retry",
+        "replayed",
+        "attention",
+        "auth",
+        "stop",
+        "stop",
+        "stop",
+        "attention",
+    ]
+
+
+# Writes needing attention, put straight into the device's `attention` store.
+INJECT_ATTENTION = """(items) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("attention", "readwrite");
+    for (const item of items) t.objectStore("attention").put(item);
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+# Sets a copy's status in the device's shop_copy snapshot only, as a recorded
+# purchase does before it is sent.
+MARK_PURCHASED_LOCALLY = """(id) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("snapshot", "readwrite");
+    const store = t.objectStore("snapshot");
+    const request = store.get("shop_copy");
+    request.onsuccess = () => {
+      const entry = request.result;
+      for (const row of entry.rows) {
+        if (row["個別資料_id"] === id) row.status = "purchased";
+      }
+      store.put(entry, "shop_copy");
+    };
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
+def _refused(op_id: str, kind: str, payload: dict) -> dict:
+    return {
+        "op_id": op_id,
+        "kind": kind,
+        "payload": payload,
+        "created_at": f"2026-12-14T00:00:0{op_id[-1]}.000Z",
+        "attempts": 0,
+        "last_error": None,
+        "reason": {"code": "22P02", "message": "refused"},
+        "refused_at": "2026-12-14T00:00:10.000Z",
+    }
+
+
+def _attention_item(page, op_id: str):
+    return page.locator(f'#attention li[data-op-id="{op_id}"]')
+
+
+def test_attention_auto_clears(stack, world, shop_signed_in):
+    """A refused status write that took effect another way leaves the list
+    after the next refresh; one that didn't stays."""
+    page = shop_signed_in
+    _fresh(page)
+    done, still = (
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+    )
+    page.evaluate(
+        INJECT_ATTENTION,
+        [
+            _refused(
+                done,
+                "status",
+                {"id": world["a1"], "from": "want", "to": "in cart", "label": "a1"},
+            ),
+            _refused(
+                still,
+                "status",
+                {"id": world["a2"], "from": "want", "to": "in cart", "label": "a2"},
+            ),
+        ],
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
+        )
+    page.click("#send")
+    expect(_attention_item(page, still)).to_have_count(1)
+    expect(_attention_item(page, done)).to_have_count(0)
+
+
+def test_attention_dismiss(stack, world, shop_signed_in):
+    """Each item can be dismissed; a purchase only after a confirm. A refused
+    purchase shows its receipt, and 「ボードに戻す」 puts it on the board, even
+    a copy still shown `purchased` (the refresh after the refusal failed). A
+    line that can't go back keeps the item, and the board names it."""
+    page = shop_signed_in
+    _fresh(page)
+    status, purchase, receipt, gone = (
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE title = %s", (STORE,)
+        ).fetchone()
+    in_cart, want = world["c"]["in cart"], world["a2"]
+    page.evaluate(
+        INJECT_ATTENTION,
+        [
+            _refused(
+                status,
+                "status",
+                {"id": -1, "from": "want", "to": "in cart", "label": "x"},
+            ),
+            _refused(purchase, "purchase", {"lines": []}),
+            _refused(
+                receipt,
+                "purchase",
+                {
+                    "小売店_id": store,
+                    "purchased_at": "2026-12-14T03:04:00.000Z",
+                    "lines": [
+                        {"個別資料_id": in_cart, "price_jpy": 660},
+                        {"個別資料_id": want, "price_jpy": None},
+                        {"isbn": UNTRACKED, "price_jpy": 770},
+                    ],
+                    "total_jpy": 1430,
+                    "tax_jpy": None,
+                },
+            ),
+            {
+                **_refused(
+                    gone,
+                    "purchase",
+                    {
+                        "小売店_id": store,
+                        "purchased_at": "2026-12-14T03:05:00.000Z",
+                        "lines": [{"個別資料_id": 2_000_000_000, "price_jpy": 500}],
+                    },
+                ),
+                "meta": {"store": STORE, "titles": {"2000000000": "消えた本"}},
+            },
+        ],
+    )
+    page.click("#send")  # a pass redraws the list
+    lines = _attention_item(page, receipt).locator(".receipt-line")
+    expect(_attention_item(page, receipt).locator(".receipt")).to_contain_text(STORE)
+    expect(lines).to_have_text(
+        [f"{TITLE}C 7 ¥660", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+    )
+    _attention_item(page, status).locator("button.dismiss").click()
+    expect(_attention_item(page, status)).to_have_count(0)
+    dialogs = []
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.dismiss()))
+    _attention_item(page, purchase).locator("button.dismiss").click()
+    page.wait_for_timeout(300)
+    expect(_attention_item(page, purchase)).to_have_count(1)
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    _attention_item(page, purchase).locator("button.dismiss").click()
+    expect(_attention_item(page, purchase)).to_have_count(0)
+    assert dialogs == ["confirm", "confirm"]
+
+    page.evaluate(MARK_PURCHASED_LOCALLY, in_cart)  # refusal, then no refresh
+    _attention_item(page, receipt).locator("button.back").click()
+    expect(_attention_item(page, receipt)).to_have_count(0)
+    expect(page.locator("#board")).to_be_visible()
+    expect(_price(page, in_cart)).to_have_value("¥660")
+    expect(_price(page, want)).to_have_value("")
+    isbn_line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
+    expect(isbn_line.locator("input.price")).to_have_value("¥770")
+    expect(page.locator("#receipt")).to_have_value("¥1,430")
+    expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+    _await_status(page, stack, want, "in cart")
+
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    _attention_item(page, gone).locator("button.back").click()  # the board is set
+    expect(page.locator("#board-notice")).to_contain_text("消えた本 ¥500")
+    expect(_attention_item(page, gone)).to_have_count(1)
+    assert dialogs == ["confirm", "confirm", "confirm"]
+
+
+# The 会計 board (plan Task 10) -------------------------------------------
+
+
+def _open_board(page) -> None:
+    page.click('#bar button[data-view="checkout"]')
+    expect(page.locator("#board")).to_be_visible()
+
+
+def _board_line(page, copy_id: int):
+    return page.locator(f'#board-lines li[data-copy-id="{copy_id}"]')
+
+
+def _price(page, copy_id: int):
+    return _board_line(page, copy_id).locator("input.price")
+
+
+def _cart_of_two(stack, world, page) -> tuple[int, int]:
+    """著作 A vol 1 put in the cart elsewhere, beside 著作 C's `in cart`
+    copy; returns once the page shows this world, not the cached last one
+    (whose 小売店 has another id)."""
+    first, second = world["a1"], world["c"]["in cart"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (first,))
+    _fresh(page)
+    expect(_card(page, first)).to_have_attribute("data-status", "in cart")
+    return first, second
+
+
+def _purchases(stack, store: str = STORE) -> list[tuple]:
+    """The 購入 at the test store (or the 小売店 titled `store`): (id,
+    total_jpy, tax_jpy, op rows, items), items as {個別資料_id: price_jpy}."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        rows = conn.execute(
+            "SELECT b.id, b.total_jpy, b.tax_jpy, "
+            "(SELECT count(*) FROM purchase_op AS o WHERE o.購入_id = b.id) "
+            "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
+            "WHERE s.title = %s ORDER BY b.id",
+            (store,),
+        ).fetchall()
+        out = []
+        for purchase_id, total, tax, ops in rows:
+            items = conn.execute(
+                "SELECT 個別資料_id, price_jpy FROM purchase_item WHERE 購入_id = %s",
+                (purchase_id,),
+            ).fetchall()
+            out.append((purchase_id, total, tax, ops, dict(items)))
+    return out
+
+
+def test_checkout_blank_prices(stack, world, shop_signed_in):
+    page = shop_signed_in
+    first, second = _cart_of_two(stack, world, page)
+    _open_board(page)
+    expect(page.locator("#board-lines li")).to_have_count(2)
+    record = page.locator("#board button[type=submit]")
+    expect(record).to_have_text("購入を記録")
+    expect(record).to_be_disabled()  # no store yet
+    _price(page, first).fill("660")
+    page.select_option("#board-store", label=STORE)
+    expect(record).to_be_enabled()
+    record.click()
+    _await_status(page, stack, first, "purchased")
+    _await_status(page, stack, second, "purchased")
+    ((_, total, tax, ops, items),) = _purchases(stack)
+    assert (total, tax, ops) == (None, None, 1)
+    assert items == {first: 660, second: None}
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_checkout_totals(stack, world, shop_signed_in):
+    page = shop_signed_in
+    first, second = _cart_of_two(stack, world, page)
+    page.select_option("#store", label=STORE)  # the board prefills from it
+    _open_board(page)
+    _price(page, first).fill("660")
+    _price(page, second).fill("７７０")
+    receipt = page.locator("#receipt")
+    receipt.fill("¥1,430")
+    expect(page.locator("#lines-sum")).to_have_text("¥1,430")
+    expect(receipt).to_have_value("¥1,430")
+    expect(page.locator("#board-totals")).to_contain_text("明細の合計")
+    expect(page.locator("#board-totals")).to_contain_text("レシートの合計")
+    expect(page.locator("#board-totals")).to_contain_text("うち消費税")
+    _price(page, second).blur()
+    expect(_price(page, second)).to_have_value("¥770")
+    page.locator("#tax").fill("12345678901")  # past numeric(10,0)
+    expect(page.locator("#tax")).to_have_attribute("aria-invalid", "true")
+    page.locator("#tax").fill("１３０")
+    page.click("#board button[type=submit]")  # the store came from the filter
+    _await_status(page, stack, first, "purchased")
+    ((_, total, tax, _ops, items),) = _purchases(stack)
+    assert (total, tax) == (1430, 130)
+    assert items == {first: 660, second: 770}
+
+
+NEW_STORE = f"{TITLE} 新店"
+
+
+def test_checkout_offline_once(stack, world, shop_signed_in):
+    # Offline, at a store added on the board (「新しい店…」, design D16):
+    # listed at once, and two purchases there make one 小売店 once sent.
+    page = shop_signed_in
+    context = page.context
+    first, second = _cart_of_two(stack, world, page)
+    wanted = world["e"]
+    isbn = _isbn_of(stack, wanted)
+    label = f"{NEW_STORE} 神保町"
+    _open_board(page)
+    context.set_offline(True)
+    try:
+        page.select_option("#board-store", label="新しい店…")
+        page.fill("#new-store input[name=new_store_title]", f" {NEW_STORE} ")
+        page.fill("#new-store input[name=new_store_location]", "神保町")
+        page.click("#add-store")
+        expect(page.locator("#new-store")).to_be_hidden()
+        expect(page.locator("#board-store option:checked")).to_have_text(label)
+        expect(page.locator("#store option", has_text=label)).to_have_count(1)
+        page.click("#board button[type=submit]")
+        expect(_pending(page)).to_have_text("1")
+        expect(page.locator("#board-lines li")).to_have_count(0)
+        # A second purchase there, the store chosen again from the menu.
+        _scan_to_board(page, isbn)
+        page.select_option("#board-store", label=label)
+        page.fill("#board input[name=purchased_at]", "2026-12-20T10:00:00")
+        page.click("#board button[type=submit]")
+        expect(_pending(page)).to_have_text("2")
+        assert _purchases(stack, NEW_STORE) == []
+    finally:
+        context.set_offline(False)
+    page.click("#send")
+    _await_status(page, stack, first, "purchased")
+    _await_status(page, stack, wanted, "purchased")
+    page.click("#send")  # a second sync sends nothing again
+    expect(_pending(page)).to_have_text("0")
+    with psycopg.connect(stack["dsn"]) as conn:
+        stores = conn.execute(
+            "SELECT store_location FROM 小売店 WHERE title = %s", (NEW_STORE,)
+        ).fetchall()
+    assert stores == [("神保町",)]
+    bought = _purchases(stack, NEW_STORE)
+    assert [ops for (_, _total, _tax, ops, _items) in bought] == [1, 1]
+    assert {frozenset(items) for (*_, items) in bought} == {
+        frozenset({first, second}),
+        frozenset({wanted}),
+    }
+    # The snapshot's row has replaced the device's store: listed once, by id.
+    for menu in ("#board-store", "#store"):
+        option = page.locator(f"{menu} option", has_text=label)
+        expect(option).to_have_count(1)
+        expect(option).to_have_attribute("value", re.compile(r"^[0-9]+$"))
+
+
+def test_checkout_remove_line(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "used")
+    queued = world["c"]["queued"]
+    _cart_button(page, queued).click()
+    _await_status(page, stack, queued, "in cart")
+    _open_board(page)
+    line = _board_line(page, queued)
+    expect(line).to_have_count(1)
+    expect(line.locator("button.remove")).to_have_text("カゴから外す")
+    line.locator("button.remove").click()
+    expect(line).to_have_count(0)
+    expect(_board_line(page, world["c"]["in cart"])).to_have_count(1)
+    _await_status(page, stack, queued, "queued")
+
+
+# Scan (plan Task 11) ------------------------------------------------------
+
+# The fixture PNG (make_barcode_fixture.py) holds FIXTURE_ISBN's EAN-13 above
+# a 192 price code; the tests put FIXTURE_ISBN on a world 体現形.
+UNTRACKED = _isbn13("978400998888")  # no 体現形 or add has it
+
+SCAN = """async ([name, args]) => (await import("/shop/scan.js"))[name](...args)"""
+DETECT_FIXTURE = """async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  return (await import("/shop/scan.js")).detectFrame(bitmap);
+}"""
+
+
+def _scan(page, name: str, *args):
+    return page.evaluate(SCAN, [name, list(args)])
+
+
+def _open_scan(page) -> None:
+    page.click('#bar button[data-view="scan"]')
+    expect(page.locator("#isbn-input")).to_be_visible()
+
+
+def _set_isbn(stack, copy_id: int, isbn: str) -> str:
+    """Gives the copy's 体現形 `isbn`; returns it."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 体現形 SET isbn = %s "
+            "WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (isbn, copy_id),
+        )
+    return isbn
+
+
+def _type_isbn(page, text: str) -> None:
+    page.fill("#isbn-input", text)
+    page.press("#isbn-input", "Enter")
+
+
+def test_scan_wanted_online(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _set_isbn(stack, world["a1"], FIXTURE_ISBN)
+    _open_scan(page)
+    png = base64.b64encode(FIXTURE_PNG.read_bytes()).decode()
+    # Both codes are in the frame; only the 978 one comes back.
+    assert PRICE_CODE.startswith("192")
+    # WebKit has no native BarcodeDetector: the ponyfill reads the vendored
+    # wasm, never jsDelivr's.
+    with page.expect_request(f"{SHOP}vendor/zxing_reader.wasm"):
+        assert page.evaluate(DETECT_FIXTURE, png) == [FIXTURE_ISBN]
+    with page.expect_request(re.compile(r"/rest/v1/rpc/isbn_lookup")):
+        _scan(page, "handleCodes", [FIXTURE_ISBN])
+        _scan(page, "handleCodes", [FIXTURE_ISBN])
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "listed")
+    expect(result).to_have_attribute("data-status", "want")
+    expect(page.locator("#message")).to_be_hidden()  # no camera is no error
+
+
+def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
+    page = shop_signed_in
+    shelved = world["d"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (shelved,))
+        (isbn,) = conn.execute(
+            "SELECT t.isbn FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id "
+            "WHERE c.id = %s",
+            (shelved,),
+        ).fetchone()
+    _fresh(page)
+    _shows(page, [world["e"]], [shelved])  # the snapshot holds this world
+    # Full-width digits, hyphenated as printed: ９７８-４-００９９-…
+    wide = "".join(chr(ord(d) + 0xFEE0) for d in isbn)
+    typed = f"{wide[:3]}-{wide[3]}-{wide[4:8]}-{wide[8:12]}-{wide[12]}"
+    page.context.set_offline(True)
+    try:
+        _open_scan(page)
+        _type_isbn(page, typed)
+        expect(page.locator("#scan-result")).to_have_attribute("data-kind", "owned")
+    finally:
+        page.context.set_offline(False)
+
+
+def test_price_barcode_hint(shop_signed_in):
+    page = shop_signed_in
+    _open_scan(page)
+    _scan(page, "handleCodes", ["1920979006001"])
+    _scan(page, "handleCodes", ["1920979006001"])
+    expect(page.locator("#scan-hint")).to_have_text(
+        "上段のバーコードをスキャンしてください"
+    )
+    expect(page.locator("#scan-result")).to_have_count(0)
+
+
+def test_untracked_offers_add(shop_signed_in):
+    page = shop_signed_in
+    _open_scan(page)
+    _type_isbn(page, UNTRACKED)
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "untracked")
+    expect(result.get_by_role("button", name="追加", exact=True)).to_be_visible()
+
+
+def test_checkout_scan_adds_line(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _shows(page, [world["c"]["in cart"]])  # the snapshot holds this world
+    _open_board(page)
+    _scan_to_board(page, UNTRACKED)
+    line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
+    expect(line).to_have_count(1)
+    expect(line.locator(".isbn")).to_have_text(UNTRACKED)
+    expect(line.locator("input.price")).to_have_value("")
+    # The line goes to record_purchase as an ISBN-only line.
+    page.select_option("#board-store", label=STORE)
+    board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
+    assert {"isbn": UNTRACKED, "price_jpy": None} in board["lines"]
+    expect(page.locator("#board-notice")).to_be_hidden()
+    # A copy of this ISBN is already in the cart: added, with a notice.
+    in_cart = _isbn_of(stack, world["c"]["in cart"])
+    _scan_to_board(page, in_cart)
+    expect(page.locator(f'#board-lines li[data-isbn="{in_cart}"]')).to_have_count(1)
+    expect(page.locator("#board-notice")).to_have_text(
+        "このISBNの資料はもうカゴにあります（2冊目）"
+    )
+
+
+def _isbn_of(stack, copy_id: int) -> str:
+    with psycopg.connect(stack["dsn"]) as conn:
+        (isbn,) = conn.execute(
+            "SELECT t.isbn FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id "
+            "WHERE c.id = %s",
+            (copy_id,),
+        ).fetchone()
+    return isbn
+
+
+def _scan_to_board(page, isbn: str) -> None:
+    page.get_by_role("button", name="＋ スキャンして追加").click()
+    _type_isbn(page, isbn)
+    expect(page.locator("#board")).to_be_visible()
+
+
+def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
+    # Two copies of one ISBN on one receipt: both lines are kept and sent,
+    # and the second is pointed out in case it is a mistake.
+    page = shop_signed_in
+    wanted = world["e"]
+    isbn = _isbn_of(stack, wanted)
+    _fresh(page)
+    _shows(page, [wanted])
+    _open_board(page)
+    _scan_to_board(page, isbn)
+    expect(page.locator("#board-notice")).to_be_hidden()
+    _scan_to_board(page, isbn)
+    expect(page.locator(f'#board-lines li[data-isbn="{isbn}"]')).to_have_count(2)
+    expect(page.locator("#board-notice")).to_have_text(
+        "同じISBNがもう明細にあります（2冊目）"
+    )
+    page.select_option("#board-store", label=STORE)
+    page.click("#board button[type=submit]")
+    _await_status(page, stack, wanted, "purchased")
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(page.locator("#board-notice")).to_be_hidden()
+    # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
+    # new copy made for the second.
+    ((_, _total, _tax, ops, items),) = _purchases(stack)
+    assert ops == 1
+    assert len(items) == 3
+    assert {wanted, world["c"]["in cart"]} <= set(items)
+
+
+# A camera for WebKit: getUserMedia refuses the first (ideal) constraints as
+# OverconstrainedError, as a camera short of 1920 px might, then gives a
+# canvas stream. Every track made is kept in window.__tracks.
+FAKE_CAMERA = """(() => {
+  window.__tracks = [];
+  window.__asked = [];
+  // On the prototype: WebKit can hand the page a MediaDevices object other
+  // than the one an init script sees.
+  MediaDevices.prototype.getUserMedia = async (constraints) => {
+    window.__asked.push(constraints);
+    if (window.__asked.length === 1) {
+      throw Object.assign(new Error("overconstrained"), { name: "OverconstrainedError" });
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    canvas.getContext("2d").fillRect(0, 0, 320, 240);
+    const stream = canvas.captureStream(5);
+    window.__tracks.push(...stream.getTracks());
+    return stream;
+  };
+})()"""
+
+
+def test_leaving_scan_stops_camera(shop_signed_in):
+    page = shop_signed_in
+    page.add_init_script(FAKE_CAMERA)
+    page.reload()
+    _app_shown(page)
+    _open_scan(page)
+    page.wait_for_function(
+        "() => window.__tracks.length > 0 && window.__tracks.every((t) => t.readyState === 'live')"
+    )
+    expect(page.locator("#camera-note")).to_be_hidden()
+    # The fallback asked for the rear camera alone, with no width.
+    asked = page.evaluate("() => window.__asked")
+    assert asked[1] == {"audio": False, "video": {"facingMode": "environment"}}
+    assert "min" not in json.dumps(asked)
+    page.click('#bar button[data-view="checkout"]')
+    page.wait_for_function(
+        "() => window.__tracks.every((t) => t.readyState === 'ended')"
+    )
+
+
+# Title search and adds (plan Task 12) -------------------------------------
+
+
+def _open_search(page) -> None:
+    page.click('#bar button[data-view="search"]')
+    expect(page.locator("#search-input")).to_be_visible()
+
+
+def _unsent_adds(page):
+    return page.locator("#unsent-adds")
+
+
+def _server_adds(stack, isbn: str) -> list[tuple]:
+    """The adds of `isbn` on the server, as (id, state)."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT shop_add_id, state FROM shop_add_state WHERE isbn = %s "
+            "ORDER BY shop_add_id",
+            (isbn,),
+        ).fetchall()
+
+
+def _await_server_adds(page, stack, isbn: str, timeout: float = 15) -> list[tuple]:
+    """Polls until the server has an add of `isbn`; returns them all."""
+    deadline = time.monotonic() + timeout
+    while not (adds := _server_adds(stack, isbn)):
+        assert time.monotonic() < deadline, isbn
+        page.wait_for_timeout(200)
+    return adds
+
+
+def _add_scanned(page, isbn: str) -> None:
+    """Types an untracked ISBN on the scan view and taps 「追加」."""
+    _open_scan(page)
+    _type_isbn(page, isbn)
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "untracked")
+    result.get_by_role("button", name="追加", exact=True).click()
+
+
+def test_title_search_found(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _shows(page, [world["c"]["want"]])  # the snapshot holds this world
+    _open_search(page)
+    page.fill("#search-input", "試験Ｃ")  # full-width, upper case: NFKC, folded
+    queued = page.locator(f'#search-results li[data-copy-id="{world["c"]["queued"]}"]')
+    expect(queued).to_have_attribute("data-status", "queued")
+    expect(queued).to_contain_text("購入予定")
+    expect(page.locator("#add-form")).to_be_hidden()
+
+
+def test_title_search_offers_add(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_search(page)
+    title = f"{TITLE}どこにもない本"
+    page.fill("#search-input", title)
+    expect(page.locator("#search-results li")).to_have_count(0)
+    form = page.locator("#add-form")
+    expect(form.locator("input[name=title]")).to_have_value(title)
+    form.get_by_role("button", name="追加", exact=True).click()
+    # A title-only add: the server has it, queued.
+    deadline = time.monotonic() + 15
+    while True:
+        with psycopg.connect(stack["dsn"]) as conn:
+            rows = conn.execute(
+                "SELECT isbn, state FROM shop_add_state WHERE title = %s", (title,)
+            ).fetchall()
+        if rows:
+            break
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(200)
+    assert rows == [(None, "queued")]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_add_offline_sent_online(stack, world, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    context.set_offline(True)
+    try:
+        _add_scanned(page, UNTRACKED)
+        expect(_unsent_adds(page)).to_have_text("1")
+        expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
+    finally:
+        context.set_offline(False)
+    assert _server_adds(stack, UNTRACKED) == []
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    adds = _await_server_adds(page, stack, UNTRACKED)
+    assert [state for _, state in adds] == ["queued"]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_add_online_sent(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _add_scanned(page, UNTRACKED)
+    adds = _await_server_adds(page, stack, UNTRACKED)
+    assert [state for _, state in adds] == ["queued"]
+    expect(_unsent_adds(page)).to_have_text("0")
+
+
+def test_manual_sync(stack, world, shop_signed_in):
+    page = shop_signed_in
+    posts = {"n": 0}
+
+    def handle(route):
+        request = route.request
+        path = unquote(urlparse(request.url).path)
+        if request.method == "POST" and path.endswith("/rest/v1/shop_add"):
+            posts["n"] += 1
+            if posts["n"] == 1:
+                route.abort()  # the first send fails
+                return
+        route.continue_()
+
+    page.route(COPY_ROUTE, handle)
+    try:
+        _add_scanned(page, UNTRACKED)
+        deadline = time.monotonic() + 15
+        while posts["n"] < 1:
+            assert time.monotonic() < deadline
+            page.wait_for_timeout(100)
+        expect(_unsent_adds(page)).to_have_text("1")
+        expect(page.locator("#offline")).to_be_visible()
+        assert _server_adds(stack, UNTRACKED) == []
+        page.click("#send")
+        adds = _await_server_adds(page, stack, UNTRACKED)
+        assert [state for _, state in adds] == ["queued"]
+        expect(_unsent_adds(page)).to_have_text("0")
+        assert posts["n"] == 2
+    finally:
+        page.unroute(COPY_ROUTE, handle)
+
+
+def test_add_outcome_shown(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _add_scanned(page, UNTRACKED)
+    ((add_id, _),) = _await_server_adds(page, stack, UNTRACKED)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
+    page.click("#send")  # a refresh mirrors the outcome
+    _open_search(page)
+    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    expect(item).to_have_attribute("data-state", "kept")
+    expect(item).to_have_attribute("data-reason", "not_found")
+    expect(item).to_contain_text("保留")
+    expect(item).to_contain_text("該当なし")
+    expect(item.locator("button")).to_have_count(0)  # no 取り下げる
+
+
+# Circles and the market's 同人誌 (plan Task 14) -----------------------------
+
+
+def _doujinshi(stack) -> dict:
+    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`
+    and one `want` 同人誌, the wanted one at コミックマーケット 109, and a
+    placement there on 2026-12-30 at め-01a. Returns the copy ids ("owned",
+    "want"), the 同人誌 ids ("owned_book", "want_book") and the circle id."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (circle,) = conn.execute(
+            "INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, "
+            "優先名称_ローマ字読み形) VALUES (%s, 'シケンサークル', %s, %s) RETURNING id",
+            (CIRCLE, CIRCLE, CIRCLE_ROMAJI),
+        ).fetchone()
+        (event,) = conn.execute(
+            "SELECT id FROM 即売会 WHERE 優先名称 = %s", (MARKET,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO 即売会_回次 (即売会_id, 回次, notes) VALUES (%s, 109, %s) "
+            "ON CONFLICT DO NOTHING",
+            (event, TITLE),
+        )
+        (iteration,) = conn.execute(
+            "SELECT id FROM 即売会_回次 WHERE 即売会_id = %s AND 回次 = 109", (event,)
+        ).fetchone()
+        out = {"circle": circle}
+        for key, title, status in (
+            ("owned", DOUJINSHI_OWNED, "shelved"),
+            ("want", DOUJINSHI_WANT, "want"),
+        ):
+            (book,) = conn.execute(
+                "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
+                "VALUES (%s, %s, '指定なし') RETURNING id",
+                (title, f"{CIRCLE}. {title}"),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order) "
+                "VALUES (%s, %s, 1)",
+                (book, circle),
+            )
+            (out[key],) = conn.execute(
+                "INSERT INTO 個別資料 (同人誌_id, status) VALUES (%s, %s) RETURNING id",
+                (book, status),
+            ).fetchone()
+            out[f"{key}_book"] = book
+        conn.execute(
+            "INSERT INTO 同人誌_即売会_回次 (同人誌_id, 即売会_回次_id) VALUES (%s, %s)",
+            (out["want_book"], iteration),
+        )
+        conn.execute(
+            "INSERT INTO サークル_即売会_回次 (サークル_id, 即売会_回次_id, 参加日, 配置場所) "
+            "VALUES (%s, %s, '2026-12-30', 'め-01a')",
+            (circle, iteration),
+        )
+    return out
+
+
+@pytest.fixture
+def doujinshi(stack, world):
+    """The 同人誌 world, beside the books; `world`'s teardown clears both."""
+    return _doujinshi(stack)
+
+
+def _circle(page, circle_id: int):
+    return page.locator(f'#circle-results [data-circle-id="{circle_id}"]')
+
+
+def _circle_book(page, circle_id: int, book_id: int):
+    return _circle(page, circle_id).locator(f'li[data-doujinshi-id="{book_id}"]')
+
+
+def _group_of(page, copy_id: int):
+    """The h2 a card is grouped under (the nearest one before it)."""
+    return page.locator(
+        f'xpath=//article[@data-copy-id="{copy_id}"]/preceding-sibling::h2[1]'
+    )
+
+
+def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    want = doujinshi["want"]
+    _shows(page, [world["a1"]], [want, doujinshi["owned"]])  # not on the want list
+    _preset(page, "market")
+    card = _card(page, want)
+    expect(card).to_contain_text(DOUJINSHI_WANT)
+    expect(card).to_contain_text(CIRCLE)
+    expect(card).to_contain_text(f"{MARKET} 109")
+    group = _group_of(page, want)
+    expect(group).to_have_class("group-circle")
+    expect(group).to_have_text(CIRCLE)
+    _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
+    # A store filter saved at a bookstore narrows the books only.
+    page.select_option("#store", label=STORE)
+    page.select_option("#section", label="8F 百合")
+    _shows(page, [world["d"], want], [world["c"]["out of print"]])
+    # Into the cart from the market list, onto the 会計 board, and bought.
+    _cart_button(page, want).click()
+    _await_status(page, stack, want, "in cart")
+    expect(_cart_button(page, want)).to_have_attribute("aria-pressed", "true")
+    _open_board(page)
+    expect(_board_line(page, want)).to_contain_text(DOUJINSHI_WANT)
+    page.click("#board button[type=submit]")  # the store came from the filter
+    _await_status(page, stack, want, "purchased")
+    ((_, _total, _tax, _ops, items),) = _purchases(stack)
+    assert want in items
+    with psycopg.connect(stack["dsn"]) as conn:
+        (lines,) = conn.execute(
+            "SELECT count(*) FROM purchase_item WHERE 個別資料_id = %s", (want,)
+        ).fetchone()
+    assert lines == 1
+
+
+def test_circle_books(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "market")
+    _shows(page, [doujinshi["want"]])  # the snapshot holds this world
+    _open_search(page)
+    # Online, the circles' 同人誌 come from circle_or_title_lookup: one call
+    # for a typed query (debounced), reused by a sync's redraw.
+    lookup = "/rest/v1/rpc/circle_or_title_lookup"
+    calls = []
+    page.on(
+        "request",
+        lambda r: calls.append(r) if unquote(r.url).endswith(lookup) else None,
+    )
+    with page.expect_response(lambda r: unquote(r.url).endswith(lookup)) as answer:
+        page.locator("#search-input").press_sequentially("shiken", delay=60)
+    assert answer.value.ok, answer.value.text()
+    page.click("#send")
+    expect(_pending(page)).to_have_text("0")
+    page.wait_for_timeout(1000)
+    assert len(calls) == 1
+    circle = doujinshi["circle"]
+    expect(_circle(page, circle)).to_contain_text(CIRCLE)
+    owned = _circle_book(page, circle, doujinshi["owned_book"])
+    expect(owned).to_have_attribute("data-state", "owned")
+    expect(owned).to_contain_text("所蔵")
+    wanted = _circle_book(page, circle, doujinshi["want_book"])
+    expect(wanted).to_have_attribute("data-state", "wanted")
+    expect(wanted).to_contain_text("欲しい")
+    # Title search finds 同人誌 too.
+    page.fill("#search-input", DOUJINSHI_WANT)
+    result = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["want_book"]}"]'
+    )
+    expect(result).to_have_attribute("data-status", "want")
+
+
+def test_circle_placement(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_search(page)
+    page.fill("#search-input", CIRCLE_ROMAJI)
+    placement = _circle(page, doujinshi["circle"]).locator(".placement")
+    expect(placement).to_contain_text("12月30日")
+    expect(placement).to_contain_text("め-01a")
+    expect(placement).to_contain_text(f"{MARKET} 109")
+
+
+def test_circles_offline(stack, world, doujinshi, shop_signed_in):
+    page = shop_signed_in
+    context = page.context
+    _fresh(page)
+    _preset(page, "market")
+    _shows(page, [doujinshi["want"]])  # the snapshot holds this world
+    with psycopg.connect(stack["dsn"]) as conn:
+        stand_ins = [
+            r[0] for r in conn.execute("SELECT サークル_id FROM stand_in_circle")
+        ]
+    context.set_offline(True)
+    try:
+        _open_search(page)
+        page.fill("#search-input", "シケン")  # the reading
+        circle = doujinshi["circle"]
+        expect(_circle_book(page, circle, doujinshi["owned_book"])).to_be_visible()
+        expect(_circle_book(page, circle, doujinshi["want_book"])).to_be_visible()
+        # The stand-ins' names ([サークル不明], [サークル名なし]) never match.
+        page.fill("#search-input", "サークル")
+        expect(_circle(page, circle)).to_be_visible()
+        for stand_in in stand_ins:
+            expect(_circle(page, stand_in)).to_have_count(0)
+    finally:
+        context.set_offline(False)

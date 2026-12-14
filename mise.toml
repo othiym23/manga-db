@@ -66,6 +66,10 @@ run = 'scripts/db/test.sh ${usage_reverse:+--reverse} --migrations "$usage_migra
 description = "Regenerate manga.sql from the migrations"
 run = "scripts/db/dump.sh"
 
+[tasks."shop:version"]
+description = "Write the content hash of app/shop/'s precached files into sw.js's VERSION (design D9)"
+run = "uv run --locked python scripts/app/shop_files.py --write-version"
+
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
@@ -75,10 +79,10 @@ description = "Copy pyproject.toml, uv.lock and the loader and discovery scripts
 run = "rm -rf deploy/worker/app && mkdir -p deploy/worker/app/scripts && cp pyproject.toml uv.lock deploy/worker/app/ && rsync -a --exclude=__pycache__ scripts/load scripts/discover deploy/worker/app/scripts/"
 
 [tasks."deploy:sync"]
-description = "Copy deploy/, the triage page (not its config.js) and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
+description = "Copy deploy/, the triage page and the shop app (not their config.js) and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
 depends = ["deploy:worker-context"]
 depends_post = ["deploy:sync-prune"]
-run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ --exclude=config.js deploy/ app/triage scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
+run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ --exclude=config.js deploy/ app/triage app/shop scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
 
 [tasks."deploy:sync-prune"]
 description = "Delete files from euterpe's worker/app/ that deploy/worker/app/ no longer has (run by deploy:sync; scoped so nothing else is ever deleted)"
@@ -115,3 +119,7 @@ run = "uv run --locked python scripts/load isbn"
 [tasks."load:authority"]
 description = "Link NDL 典拠ID for loaded people (LOAD_DSN)"
 run = "uv run --locked python scripts/load authority"
+
+[tasks.seed]
+description = "Apply seed/classification.toml and seed/store-layouts.toml (LOAD_DSN; --dry-run after -- rolls back)"
+run = "uv run --locked python scripts/seed"

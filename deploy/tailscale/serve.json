@@ -4,6 +4,7 @@
     "${TS_CERT_DOMAIN}:443": {
       "Handlers": {
         "/triage/": { "Path": "/srv/triage" },
+        "/shop/": { "Path": "/srv/shop" },
         "/": { "Proxy": "http://api-gw:8000" }
       }
     }

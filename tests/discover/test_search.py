@@ -13,7 +13,8 @@ import series
 from harvest import Tally
 from ndl import Candidate
 from report import Kind, Report
-from tests.discover.test_create import ISBN, q, seed, worker_dsn
+from tests.discover.conftest import worker_dsn
+from tests.discover.test_create import ISBN, q, seed
 from tests.discover.test_harvest import kinds
 
 LOCATOR = "title=冷たくて 柔らか&publisher=講談社"

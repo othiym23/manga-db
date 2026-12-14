@@ -93,6 +93,12 @@ ignores that history.
   application is needed. Sites and apps that use the API must say so, and give
   providers' credits where a provider requires it. The README carries the credit
   line.
+- **API application sent (2026-12-14).** The owner sent the API application
+  (NDLサーチAPI利用申請フォーム) on 2026-12-14: individual, non-commercial, free
+  use, for the APIs SRU, OpenSearch and OAI-PMH, and the databases
+  国立国会図書館蔵書 (`iss-ndl-opac`) and JPRO 近刊情報 (`jpro-book`). NDL
+  acknowledged it the same day and will reply by email. The reply is pending
+  (#72).
 
 ### Publisher sites (as of 2026-12-12)
 

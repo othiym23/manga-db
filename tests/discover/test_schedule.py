@@ -85,3 +85,66 @@ def test_loop_survives_exception(capsys):
     # The type is logged, never the message (it could hold a DSN).
     assert "RuntimeError" in captured.err
     assert "hunter2" not in captured.out + captured.err
+
+
+def run_ticking(start, ticks_limit=4, every=60.0):
+    """Drive loop() with a tick; returns (events, state) where events lists
+    ('tick'|'run', time) in order."""
+    state, sleep, now = make_clock(start)
+    state["limit"] = ticks_limit
+    events = []
+    with pytest.raises(Stop):
+        schedule.loop(
+            lambda: events.append(("run", state["now"])),
+            AT,
+            sleep,
+            now,
+            tick=lambda: events.append(("tick", state["now"])),
+            every=every,
+        )
+    return events, state
+
+
+def at(h, m):
+    return datetime(2026, 12, 14, h, m, tzinfo=JST)
+
+
+def test_tick_runs_between_daily_runs():
+    events, state = run_ticking(at(3, 28), ticks_limit=3)
+    assert events == [
+        ("tick", at(3, 28)),
+        ("tick", at(3, 29)),
+        ("run", at(3, 30)),
+        ("tick", at(3, 31)),
+    ]
+    assert state["slept"][:3] == [60, 60, 60]
+
+
+def test_due_run_wins_over_tick():
+    events, _ = run_ticking(at(3, 30) - timedelta(seconds=30), ticks_limit=2)
+    # The first sleep is cut to the 30 s left; the due iteration runs, not ticks.
+    assert events[0] == ("tick", at(3, 30) - timedelta(seconds=30))
+    assert events[1] == ("run", at(3, 30))
+    assert ("tick", at(3, 30)) not in events
+
+
+def test_failing_tick_logged_and_loop_continues(capsys):
+    state, sleep, now = make_clock(at(3, 0))
+    calls = []
+
+    def tick():
+        calls.append(state["now"])
+        raise ValueError("password=hunter2")
+
+    with pytest.raises(Stop):
+        schedule.loop(lambda: None, AT, sleep, now, tick=tick, every=60)
+    assert len(calls) == 4
+    err = capsys.readouterr()
+    assert "schedule: tick failed (ValueError)" in err.err
+    assert "hunter2" not in err.out + err.err
+
+
+def test_next_run_line_printed_only_when_due_changes(capsys):
+    run_ticking(at(3, 28), ticks_limit=4)
+    out = capsys.readouterr().out
+    assert out.count("schedule: next run") == 2  # today's 03:30, then tomorrow's

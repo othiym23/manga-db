@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#111113" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="漫画女神" />
+    <title>漫画女神</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="shop.css" />
+    <!-- Design D8, as triage's D2: the UMD bundle defines window.supabase;
+         config.js (not in git) exports the anon key; app.js is the app.
+         D11: the barcode-detector IIFE defines window.BarcodeDetectionAPI. -->
+    <script src="vendor/supabase.js"></script>
+    <script src="vendor/barcode-detector.iife.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1 data-i18n="appName">漫画女神</h1>
+      <p id="offline" data-i18n="offline" role="status" hidden>オフライン</p>
+      <nav>
+        <button type="button" id="lang">EN</button>
+        <button type="button" id="signout" data-i18n="signout" hidden>
+          サインアウト
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <p id="message" role="status">読み込み中…</p>
+
+      <form id="signin" hidden>
+        <h2 data-i18n="signin">サインイン</h2>
+        <label>
+          <span data-i18n="email">メールアドレス</span>
+          <input
+            name="email"
+            type="email"
+            autocomplete="username"
+            autocapitalize="off"
+            required
+          />
+        </label>
+        <label>
+          <span data-i18n="password">パスワード</span>
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="signin">サインイン</button>
+      </form>
+
+      <form id="otp" hidden>
+        <h2 data-i18n="code">確認コード</h2>
+        <label>
+          <span data-i18n="code">確認コード</span>
+          <input
+            name="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="16"
+            required
+          />
+        </label>
+        <p class="error" role="alert"></p>
+        <button type="submit" data-i18n="verify">確認</button>
+      </form>
+
+      <!-- The app's views; app.js shows one at a time by toggling `hidden`
+           (no hash or pushState: design D8). -->
+      <div id="app" hidden>
+        <!-- The outbox (sync.js): writes and adds waiting to be sent, the
+             同期 button, and the writes refused for a reason (needing
+             attention). -->
+        <div id="queue">
+          <p id="pending" role="status">
+            <span data-i18n="pending">送信待ち</span>
+            <span class="count">0</span>
+          </p>
+          <p id="unsent" role="status">
+            <span data-i18n="unsentAdds">未送信の追加</span>
+            <span id="unsent-adds">0</span>
+          </p>
+          <button type="button" id="send" data-i18n="send">同期</button>
+        </div>
+        <section id="attention" hidden>
+          <h2 data-i18n="attention">要確認</h2>
+          <ul></ul>
+        </section>
+        <section id="view-list" data-view-panel="list">
+          <nav id="presets">
+            <button type="button" data-preset="want" data-i18n="presetWant">
+              欲しい物
+            </button>
+            <button type="button" data-preset="used" data-i18n="presetUsed">
+              古本屋
+            </button>
+            <button type="button" data-preset="market" data-i18n="presetMarket">
+              即売会
+            </button>
+          </nav>
+          <!-- The store filter layer (design D10): a 小売店 section, or chips
+               for a store with no recorded layout. Saved on this device only. -->
+          <div id="filter">
+            <label>
+              <span data-i18n="store">小売店</span>
+              <select id="store"></select>
+            </label>
+            <label hidden>
+              <span data-i18n="section">売場</span>
+              <select id="section"></select>
+            </label>
+            <details id="free">
+              <summary data-i18n="refine">絞り込み</summary>
+              <div data-kind="terms" data-role="対象利用者">
+                <h3 data-i18n="audience">対象利用者</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="terms" data-role="著作の形式">
+                <h3 data-i18n="form">著作の形式</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="publishers">
+                <h3 data-i18n="publisher">出版社</h3>
+                <div class="chips"></div>
+              </div>
+              <div data-kind="series">
+                <h3 data-i18n="series">レーベル</h3>
+                <div class="chips"></div>
+              </div>
+            </details>
+            <button type="button" id="clear-filter" data-i18n="clearFilter" hidden>
+              絞り込みを解除
+            </button>
+          </div>
+          <div id="list"></div>
+          <p id="empty" data-i18n="empty" hidden>該当する資料はありません</p>
+        </section>
+
+        <!-- Scan (scan.js): the camera, or a typed ISBN, then what the
+             collection holds of it. With 「＋ スキャンして追加」 the ISBN
+             goes onto the 会計 board instead. -->
+        <section id="view-scan" data-view-panel="scan" hidden>
+          <h2 data-i18n="scan">スキャン</h2>
+          <p id="scan-target" data-i18n="scanIntoBoard" hidden>
+            会計に追加します
+          </p>
+          <video id="camera" playsinline muted></video>
+          <p id="camera-note" data-i18n="cameraUnavailable" hidden>
+            カメラを使えません。ISBNを入力してください
+          </p>
+          <p id="scan-hint" role="alert" hidden></p>
+          <form id="isbn-form" novalidate>
+            <label>
+              <span data-i18n="isbn">ISBN</span>
+              <input
+                id="isbn-input"
+                name="isbn"
+                inputmode="numeric"
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+            </label>
+            <button type="submit" data-i18n="lookUp">照会</button>
+          </form>
+          <div id="scan-output" role="status"></div>
+        </section>
+
+        <!-- Title search (search.js) over the device's copies, owned volumes,
+             同人誌 and adds, and circle search; with no match, the add form,
+             the title filled in. The adds and their outcomes (adds.js)
+             follow. -->
+        <section id="view-search" data-view-panel="search" hidden>
+          <h2 data-i18n="search">検索</h2>
+          <form id="search-form" role="search" novalidate>
+            <label>
+              <span data-i18n="searchTitle">書名</span>
+              <input
+                id="search-input"
+                name="q"
+                type="search"
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+            </label>
+          </form>
+          <ul id="search-results"></ul>
+          <!-- サークル whose name, reading or romanized name matches
+               (search.js), each with its placements and 同人誌. -->
+          <div id="circle-results"></div>
+          <form id="add-form" novalidate hidden>
+            <p data-i18n="noMatch">該当する資料はありません。追加しますか？</p>
+            <label>
+              <span data-i18n="isbn">ISBN</span>
+              <input name="isbn" inputmode="numeric" autocomplete="off" />
+            </label>
+            <label>
+              <span data-i18n="searchTitle">書名</span>
+              <input name="title" autocomplete="off" />
+            </label>
+            <label>
+              <span data-i18n="note">メモ</span>
+              <input name="note" autocomplete="off" />
+            </label>
+            <p class="error" role="alert"></p>
+            <button type="submit" data-i18n="add">追加</button>
+          </form>
+          <section id="adds" hidden>
+            <h3 data-i18n="addsHeading">追加した資料</h3>
+            <ul></ul>
+          </section>
+        </section>
+
+        <!-- The 会計 board (cart.js): the copies in the cart, the store and
+             time, a price per line, the receipt total and its tax. Every
+             money field may stay blank. -->
+        <section id="view-checkout" data-view-panel="checkout" hidden>
+          <form id="board" novalidate>
+            <h2 data-i18n="checkout">会計</h2>
+            <div class="board-head">
+              <label>
+                <span data-i18n="store">小売店</span>
+                <select id="board-store" name="store"></select>
+              </label>
+              <label>
+                <span data-i18n="purchasedAt">日時</span>
+                <input name="purchased_at" type="datetime-local" step="1" />
+              </label>
+            </div>
+            <!-- 「新しい店…」 (design D16): a store kept on this device until
+                 a purchase there creates its 小売店. -->
+            <fieldset id="new-store" hidden>
+              <legend data-i18n="newStoreLegend">新しい店</legend>
+              <label>
+                <span data-i18n="storeName">店名</span>
+                <input name="new_store_title" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="storeLocation">支店・場所（任意）</span>
+                <input name="new_store_location" autocomplete="off" />
+              </label>
+              <button type="button" id="add-store" data-i18n="addStore">
+                追加
+              </button>
+              <button type="button" id="cancel-store" data-i18n="cancel">
+                キャンセル
+              </button>
+            </fieldset>
+            <ul id="board-lines"></ul>
+            <p id="board-empty" data-i18n="boardEmpty" hidden>カゴは空です</p>
+            <p id="board-notice" role="status" hidden></p>
+            <button type="button" id="scan-to-board" data-i18n="scanToAdd">
+              ＋ スキャンして追加
+            </button>
+            <div id="board-totals">
+              <span data-i18n="linesSum">明細の合計</span>
+              <output id="lines-sum">¥0</output>
+              <label for="receipt" data-i18n="receiptTotal">レシートの合計</label>
+              <input
+                id="receipt"
+                name="total"
+                class="money"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="¥"
+              />
+              <label for="tax" data-i18n="taxIncluded">うち消費税</label>
+              <input
+                id="tax"
+                name="tax"
+                class="money"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder="¥"
+              />
+            </div>
+            <button type="submit" data-i18n="recordPurchase" disabled>
+              購入を記録
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <footer id="credit">
+      Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from
+      出版情報登録センター (JPRO).
+    </footer>
+
+    <nav id="bar" hidden>
+      <button type="button" data-view="scan" data-i18n="scan">スキャン</button>
+      <button type="button" data-view="search" data-i18n="search">検索</button>
+      <button type="button" data-view="checkout" data-i18n="checkout">
+        会計
+      </button>
+    </nav>
+
+    <!-- A card (lists.js): the cover is prepended and the mark appended
+         once read from the image cache; a missing one leaves no element. -->
+    <template id="card">
+      <article class="card">
+        <div class="body">
+          <p class="title">
+            <span data-field="著作の優先タイトル"></span>
+            <span class="volume" data-field="巻次"></span>
+          </p>
+          <p class="edition" data-field="版表示"></p>
+          <p class="imprint">
+            <span data-field="出版社"></span>
+            <span data-field="シリーズ"></span>
+          </p>
+          <p class="isbn" data-field="isbn"></p>
+          <p class="status"></p>
+          <button type="button" class="cart" data-i18n="addToCart">
+            カゴに入れる
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- A wanted 同人誌 copy's card (lists.js), in the market preset. -->
+    <template id="doujinshi-card">
+      <article class="card doujinshi">
+        <div class="body">
+          <p class="title" data-field="title"></p>
+          <p class="imprint" data-field="circles"></p>
+          <p class="edition" data-field="event"></p>
+          <p class="status"></p>
+          <button type="button" class="cart" data-i18n="addToCart">
+            カゴに入れる
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- A line on the 会計 board (cart.js). -->
+    <template id="board-line">
+      <li class="line">
+        <div class="body">
+          <p class="title"></p>
+          <p class="isbn"></p>
+        </div>
+        <input
+          class="price money"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="¥"
+          data-i18n-label="price"
+        />
+        <button type="button" class="remove" data-i18n="removeFromCart">
+          カゴから外す
+        </button>
+      </li>
+    </template>
+
+    <!-- A cover or mark full size (the 600 px rendition); a tap closes it. -->
+    <dialog id="full">
+      <img alt="" />
+    </dialog>
+
+    <!-- A dynamic import rejects when app.js or any dependency (config.js,
+         vendor/supabase.js) fails to load, and otherwise waits as long as the
+         network needs, so a slow link never shows a false failure (#171). -->
+    <script>
+      import("./app.js").catch(function (e) {
+        var message = document.getElementById("message");
+        message.textContent =
+          "読み込めませんでした / Failed to load (config.js?) " + e.message;
+        message.hidden = false;
+      });
+    </script>
+  </body>
+</html>

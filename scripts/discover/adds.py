@@ -1,0 +1,552 @@
+"""The add processor: settle each queued shop add (#83; design D7; spec
+catalog/volume-drafts).
+
+An add with an ISBN is looked up with one NDL isbn= request and, on a sure
+match, written by apply_add as a 著作/巻/体現形 and a want (or purchased) copy;
+anything unsure is kept with keep_add, with a reason the owner reviews. Both
+are SECURITY DEFINER functions granted only to discovery_worker (D6), so this
+module reads the catalogue and decides, and never writes a table itself.
+
+Reply traps (live fixtures, 2026-12-14): dc:creator is in 個人 優先名称 form and
+may carry dates ("よしなが, ふみ, 1971-"); seriesTitle is usually the レーベル
+(マーガレットコミックス), so it rarely names a シリーズ; dcterms:issued may be a
+partial date ("2023.10"), which gives no release date (ruling F5).
+
+Logs hold counts and reasons only, never a DSN.
+"""
+
+import dataclasses
+import re
+import sys
+import time
+import unicodedata
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+import access_points
+import db
+import locks
+from create import _release_date
+from ndl import (
+    Candidate,
+    Unreadable,
+    _norm,
+    _retry_after_seconds,
+    _publisher_matches,
+    _spinoff_subtitle,
+    _strip_marker,
+    bare_volume,
+    volume_of,
+)
+from report import Kind, Report
+
+LIMIT = 20  # adds settled per pass
+BUDGET = 20  # NDL requests per pass, for the caller's ndl.Client(budget=...)
+RETRY_NOT_FOUND = timedelta(days=7)
+LOCK_TIMEOUT = 60  # seconds to wait for the NDL lock before skipping the pass
+SOURCE = "shop_add"
+STOPPED = "stopped"
+ADDED = "added"
+LANGUAGE = "日本語"  # the ja 表現形's access point suffix, as works.py writes it
+# Seconds the add tick sends no NDL request after a tick whose requests all
+# failed: the first, second, and third and later such ticks in a row.
+COOLDOWN = (15 * 60, 60 * 60, 6 * 60 * 60)
+
+# A trailing ", 1971-" or ", 1928-1989" on a 個人 優先名称.
+_DATES = re.compile(r",\s*\d{4}-(?:\d{4})?$")
+# katakana_text's CHECK (ADR-001 §10): U+30A0 to U+30FF and white space.
+_KATAKANA = re.compile("[" + chr(0x30A0) + "-" + chr(0x30FF) + r"\s]+")
+
+
+@dataclass(frozen=True)
+class Add:
+    id: int
+    isbn: str | None
+    title: str | None
+
+
+# Queued adds, and not_found adds whose last miss is older than the retry
+# interval (D7 step 10). No other kept reason is retried.
+_DUE = """
+FROM shop_add_state AS s
+LEFT JOIN shop_add_kept AS k ON k.shop_add_id = s.shop_add_id
+WHERE s.state = 'queued'
+OR (k.reason = 'not_found' AND k.modified_at < now() - %(retry)s::interval)
+"""
+
+
+def has_work(conn: psycopg.Connection) -> bool:
+    found = conn.execute(
+        f"SELECT EXISTS (SELECT 1 {_DUE})", {"retry": RETRY_NOT_FOUND}
+    ).fetchone()[0]
+    conn.commit()
+    return bool(found)
+
+
+def due_adds(conn: psycopg.Connection, limit: int = LIMIT) -> list[Add]:
+    rows = conn.execute(
+        f"SELECT s.shop_add_id, s.isbn, s.title {_DUE} "
+        "ORDER BY s.created_at, s.shop_add_id LIMIT %(limit)s",
+        {"retry": RETRY_NOT_FOUND, "limit": limit},
+    ).fetchall()
+    conn.commit()
+    return [Add(*row) for row in rows]
+
+
+def creator_name(creator: str) -> str:
+    """A dc:creator without its trailing dates: "よしなが, ふみ, 1971-" ->
+    "よしなが, ふみ"."""
+    return _DATES.sub("", creator.strip()).strip()
+
+
+# Edition markers that name an edition_type of their own: apply_add writes
+# 単行本 only, so such a record is the owner's to file.
+_EDITION_TYPES = {"新装版", "文庫版", "完全版", "愛蔵版"}
+# The published title is read without NFKC, so the ISBD separator and the
+# volume token are matched in either width (\s covers the ideographic space).
+_SEPARATOR = re.compile(r"\s[:=：＝]\s")
+# A trailing volume number, decimals allowed (works.py's _TRAILING_NUMBER):
+# "X 2.5" splits at the space, never at the dot. lead is what stands before
+# the number: white space, 第 or a bracket; empty when it is glued ("No.6").
+_TRAILING_VOLUME = re.compile(
+    r"(?P<title>.*?\D)(?P<lead>\s*第|\s*[(\[（［]|\s+|)"
+    r"(?P<number>\d+(?:\.\d+)?)[)\]）］]?巻?"
+)
+
+
+@dataclass(frozen=True)
+class _Title:
+    """A record's dc:title, as published, read into its parts."""
+
+    unmarked: str  # without an edition marker; subtitle and volume kept
+    full: str  # the title proper: no marker, no subtitle
+    proper: str  # the title proper without a trailing volume token
+    volume: str | None  # that trailing volume number
+    glued: bool  # nothing stands between the number and the title
+    subtitle: str | None
+    marker: str | None
+
+
+def _read_title(title: str) -> _Title:
+    unmarked, marker = _strip_marker(title.strip())
+    full, subtitle = unmarked, None
+    if found := _SEPARATOR.search(unmarked):
+        full = unmarked[: found.start()].strip()
+        subtitle = unmarked[found.end() :].strip()
+    if numbered := _TRAILING_VOLUME.fullmatch(full):
+        return _Title(
+            unmarked,
+            full,
+            numbered["title"].strip(),
+            numbered["number"],
+            not numbered["lead"],
+            subtitle,
+            marker,
+        )
+    return _Title(unmarked, full, full, None, False, subtitle, marker)
+
+
+def _split(c: Candidate, t: _Title) -> tuple[str, str | None, bool]:
+    """(title, volume, unclear) for the record. The trailing number is split
+    off the title only when dcndl:volume is absent or the same number; when
+    dcndl:volume differs, the number belongs to the title ("NO.6" volume 1).
+    unclear: a glued number ("No.6") with no dcndl:volume to settle it."""
+    field = bare_volume(c.volume) if c.volume is not None and _norm(c.volume) else None
+    if t.volume is None:
+        return t.full, field, False
+    token = bare_volume(t.volume)
+    if field is None:
+        return (t.full, None, True) if t.glued else (t.proper, token, False)
+    return (t.proper if field == token else t.full), field, False
+
+
+def _record_key(c: Candidate) -> tuple[str, ...]:
+    """Records of one book agree on this: the title without its volume, the
+    volume read from either place, subtitle, marker and 出版社."""
+    t = _read_title(c.title)
+    title, volume, _ = _split(c, t)
+    return (
+        _norm(title),
+        volume or "",
+        _norm(t.subtitle or ""),
+        t.marker or "",
+        _norm(c.publisher),
+    )
+
+
+def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
+    """The records holding isbn, those agreeing on title, volume and 出版社
+    after _norm merged into one (the NDL and JPRO records of one book, D7 step
+    4). A merged record keeps the first record's fields and fills each empty one
+    from a later record."""
+    merged: dict[tuple[str, ...], Candidate] = {}
+    for c in cands:
+        if isbn not in c.isbns:
+            continue
+        key = _record_key(c)
+        if key not in merged:
+            merged[key] = c
+            continue
+        first = merged[key]
+        merged[key] = dataclasses.replace(
+            first,
+            isbns=first.isbns | c.isbns,
+            edition=first.edition or c.edition,
+            creators=first.creators or c.creators,
+            title_reading=first.title_reading or c.title_reading,
+            series_title=first.series_title or c.series_title,
+            issued=first.issued or c.issued,
+        )
+    return list(merged.values())
+
+
+class _Keep(Exception):
+    """A decision to keep the add: reason and detail for keep_add."""
+
+    def __init__(self, reason: str, detail: str | None = None):
+        super().__init__(reason)
+        self.reason, self.detail = reason, detail
+
+
+def _one_publisher(conn: psycopg.Connection, c: Candidate) -> int:
+    """D7 step 5: the one 出版社 the record names. Never creates one."""
+    ids = [
+        pid
+        for pid, name in conn.execute('SELECT id, native_name FROM "出版社"')
+        if _publisher_matches(c.publisher, name)
+    ]
+    if not ids:
+        raise _Keep("unknown_publisher", c.publisher)
+    if len(ids) > 1:
+        raise _Keep("ambiguous", f"{len(ids)} publishers")
+    return ids[0]
+
+
+def _one_work(
+    conn: psycopg.Connection, c: Candidate, t: _Title
+) -> tuple[int, str | None] | None:
+    """D7 steps 6-7: the 著作 the record belongs to and its volume, or None for
+    a new 著作. A 著作 matches when volume_of reads the record as one of its
+    volumes (its title alone or followed by a number), or its title is the
+    record's title proper. Of several, the one whose title is exactly the
+    title proper (with or without the number) wins; otherwise ambiguous."""
+    unmarked = dataclasses.replace(c, title=t.unmarked)
+    exact = {_norm(t.proper), _norm(t.full)}
+    found: dict[int, tuple[str, str | None]] = {}
+    for wid, title in conn.execute('SELECT id, title FROM "著作"'):
+        read = volume_of(unmarked, title)
+        if read is not None or _norm(title) in exact:
+            found[wid] = (title, read)
+    if len(found) > 1:
+        found = {w: m for w, m in found.items() if _norm(m[0]) in exact}
+        if len(found) != 1:
+            raise _Keep("ambiguous", "several works")
+    if not found:
+        return None
+    ((wid, (title, read)),) = found.items()
+    if read is not None:
+        return wid, bare_volume(read)
+    # volume_of reads only digits after the title; a "第3巻" form is read
+    # when the 著作 title is the title proper without it.
+    return wid, _split(c, t)[1] if _norm(title) == _norm(t.proper) else None
+
+
+def _existing_volume(
+    conn: psycopg.Connection, work_id: int, number: str, edition: str
+) -> str:
+    """The 巻次 to write under the 著作's ja 表現形 (apply_add's choice): an
+    existing 巻's when its number matches, else number. D7 step 7: a matching
+    巻 whose 体現形 of the same 版表示 has no ISBN is the owner's to link."""
+    rows = conn.execute(
+        'SELECT k."巻次", t."版表示", t.isbn FROM "巻" AS k '
+        'LEFT JOIN "体現形" AS t ON t."巻_id" = k.id '
+        "WHERE k.edition_type = '単行本' AND k.\"表現形_id\" = ("
+        '  SELECT h.id FROM "表現形" AS h '
+        "  WHERE h.\"著作_id\" = %s AND h.language = 'ja' "
+        "  ORDER BY h.is_original DESC, h.id LIMIT 1)",
+        (work_id,),
+    ).fetchall()
+    same = [r for r in rows if bare_volume(r[0]) == number]
+    if any(r[1] is not None and r[1] == edition and r[2] is None for r in same):
+        raise _Keep("ambiguous", "volume exists without ISBN")
+    return same[0][0] if same else number
+
+
+def _series(conn: psycopg.Connection, publisher_id: int, c: Candidate) -> int | None:
+    """D7 step 8: the one シリーズ of the 出版社 named by seriesTitle."""
+    if not c.series_title:
+        return None
+    want = _norm(c.series_title)
+    ids = [
+        sid
+        for sid, name in conn.execute(
+            'SELECT id, name FROM "シリーズ" WHERE "出版社_id" = %s', (publisher_id,)
+        )
+        if _norm(name) == want
+    ]
+    return ids[0] if len(ids) == 1 else None
+
+
+def _taken(conn: psycopg.Connection, table: str) -> set[str]:
+    return {
+        r[0] for r in conn.execute(f'SELECT "典拠形アクセス・ポイント" FROM "{table}"')
+    }
+
+
+def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
+    """apply_add's volume argument for the record (D7 steps 5-8), or _Keep.
+    Reads only; runs inside the caller's transaction."""
+    publisher_id = _one_publisher(conn, c)
+    t = _read_title(c.title)
+    if t.marker in _EDITION_TYPES:
+        raise _Keep("ambiguous", f"edition {t.marker}")
+    subtitle = unicodedata.normalize("NFKC", t.subtitle or "")
+    if _spinoff_subtitle(subtitle):
+        raise _Keep("ambiguous", f"spin-off: {t.subtitle}")
+    matched = _one_work(conn, c, t)
+    edition = c.edition or "通常版"
+    volume: dict[str, Any] = {
+        "版表示": edition,
+        "出版社_id": publisher_id,
+        "出版者": c.publisher or None,
+        "release_date": _release_date(c.issued),
+        "シリーズ_id": _series(conn, publisher_id, c),
+    }
+    if matched is not None:
+        work_id, number = matched
+        if number is None:
+            raise _Keep("ambiguous", "no volume")
+        volume["著作_id"] = work_id
+        volume["巻次"] = _existing_volume(conn, work_id, number, edition)
+        return volume
+    # A new 著作, titled as published, its volume split off only by _split.
+    title, number, unclear = _split(c, t)
+    if unclear:
+        raise _Keep("ambiguous", "volume unclear")
+    # A new 著作: works.access_point_base's form, `<first creator>. <title>`,
+    # or the title alone without a creator; qualified on collision.
+    creator = creator_name(c.creators[0]) if c.creators else ""
+    base = f"{creator}. {title}" if creator else title
+    work_ap = access_points.assign({"": base}, _taken(conn, "著作"))[""]
+    expression_ap = access_points.assign(
+        {"": f"{work_ap}. {LANGUAGE}"}, _taken(conn, "表現形")
+    )[""]
+    reading = c.title_reading
+    volume |= {
+        "title": title,
+        "読み": reading if reading and _KATAKANA.fullmatch(reading) else None,
+        "著作_ap": work_ap,
+        "表現形_ap": expression_ap,
+        # No readable volume: a one-shot (Gate 2, owner decision 2).
+        "巻次": number or "1",
+    }
+    return volume
+
+
+def _keep(conn: psycopg.Connection, add: Add, reason: str, detail: str | None) -> None:
+    conn.execute(
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s)", (add.id, reason, detail)
+    )
+
+
+def _outcome(conn: psycopg.Connection, add: Add, copy: int | None) -> str:
+    """ "added", or the reason apply_add kept the add for."""
+    if copy is not None:
+        return ADDED
+    row = conn.execute(
+        "SELECT reason::text FROM shop_add_state WHERE shop_add_id = %s", (add.id,)
+    ).fetchone()
+    return row[0] if row and row[0] else ADDED
+
+
+def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | None]:
+    """Run decide (returning a volume for apply_add, None for none, or raising
+    _Keep) and its write in one transaction, committed; retried on 40001.
+    (outcome, detail)."""
+
+    def work() -> tuple[str, str | None]:
+        try:
+            volume = decide()
+        except _Keep as keep:
+            _keep(conn, add, keep.reason, keep.detail)
+            conn.commit()
+            return keep.reason, keep.detail
+        copy = conn.execute(
+            "SELECT apply_add(%s, %s)",
+            (add.id, None if volume is None else Jsonb(volume)),
+        ).fetchone()[0]
+        outcome = _outcome(conn, add, copy)
+        conn.commit()
+        return outcome, None
+
+    try:
+        return db.retry_serializable(work, on_retry=conn.rollback)
+    except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as err:
+        # A refused write (a constraint, a race on an access point, a value
+        # the column refuses) keeps the add for the owner rather than failing
+        # it again on every pass; stderr names the constraint, so a bug in
+        # describe shows in the log as well as in the review list. A unique
+        # violation from a concurrent insert is kept too, not retried: safe
+        # while one processor holds the NDL lock. Any other error propagates.
+        conn.rollback()
+        constraint = err.diag.constraint_name
+        named = f"{err.sqlstate} {constraint}" if constraint else str(err.sqlstate)
+        print(
+            f"adds: add {add.id} refused by the database ({named})",
+            file=sys.stderr,
+            flush=True,
+        )
+        detail = f"database refused ({named})"
+        db.retry_serializable(
+            lambda: (_keep(conn, add, "ambiguous", detail), conn.commit()),
+            on_retry=conn.rollback,
+        )
+        return "ambiguous", detail
+
+
+def _tracked(conn: psycopg.Connection, isbn: str) -> bool:
+    found = conn.execute(
+        'SELECT EXISTS (SELECT 1 FROM "体現形" WHERE isbn = %s)', (isbn,)
+    ).fetchone()[0]
+    conn.commit()  # no snapshot is held across the NDL request
+    return bool(found)
+
+
+def settle(conn: psycopg.Connection, client: Any, add: Add, report: Report) -> str:
+    """Settle one add (D7 steps 1-9): "added", the reason it was kept, or
+    "stopped" when NDL gave no reply (the add stays queued; the pass ends)."""
+    if add.isbn is None:
+        outcome, detail = _write(conn, add, _raise(_Keep("title_only")))
+    elif _tracked(conn, add.isbn):
+        # D6 step 2: apply_add decides want or already_tracked; no request.
+        outcome, detail = _write(conn, add, lambda: None)
+    else:
+        try:
+            cands = client.isbn_search(add.isbn)
+        except Unreadable:
+            decide = _raise(_Keep("not_found", "unreadable reply"))
+        else:
+            if cands is None:
+                return STOPPED
+            decide = _decision(conn, add.isbn, cands)
+        outcome, detail = _write(conn, add, decide)
+    kind = Kind.ADD_ADDED if outcome == ADDED else Kind.ADD_KEPT
+    report.add(
+        kind,
+        SOURCE,
+        str(add.id),
+        target=add.isbn or "",
+        detail=outcome if detail is None else f"{outcome}: {detail}",
+    )
+    return outcome
+
+
+def _raise(keep: _Keep) -> Any:
+    def decide() -> None:
+        raise keep
+
+    return decide
+
+
+def _decision(conn: psycopg.Connection, isbn: str, cands: list[Candidate]) -> Any:
+    """D7 step 4: one distinct record is described for apply_add; none or
+    several keep the add."""
+    records = distinct_records(cands, isbn)
+    if not records:
+        return _raise(_Keep("not_found"))
+    if len(records) > 1:
+        return _raise(_Keep("ambiguous", f"{len(records)} records"))
+    return lambda: describe(conn, records[0])
+
+
+class NdlCooldown:
+    """The add tick's "not before" for NDL requests, kept across ticks by the
+    worker process (review I4). Each tick builds a new ndl.Client, so without
+    this an NDL outage would be met with a fresh round of requests every
+    minute, and a Retry-After past the client's max_retry_after (which the
+    client gives up on rather than waits out) would be ignored.
+
+    After each tick, record(client) sets not_before to the longest Retry-After
+    any refusal named and, when every request of the tick failed, at least the
+    next COOLDOWN step; a tick with a reply resets the steps. While not ready,
+    the tick runs with a budget of 0: adds that need no request still settle."""
+
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._clock = clock
+        self._now = now
+        self.not_before: float | None = None
+        self.failed_ticks = 0
+
+    def ready(self) -> bool:
+        return self.not_before is None or self._clock() >= self.not_before
+
+    def record(self, client: Any) -> None:
+        sent = client.requests_made
+        if sent == 0:
+            return
+        refusals = client.refusals
+        wait = max(
+            (_retry_after_seconds(r.retry_after, self._now) or 0.0 for r in refusals),
+            default=0.0,
+        )
+        if len(refusals) >= sent:  # no reply at all
+            step = COOLDOWN[min(self.failed_ticks, len(COOLDOWN) - 1)]
+            self.failed_ticks += 1
+            wait = max(wait, step)
+        else:
+            self.failed_ticks = 0
+        self.not_before = self._clock() + wait if wait > 0 else None
+        if wait > 0:
+            print(f"adds: no NDL request for {round(wait)} s", flush=True)
+
+
+# The worker process's one cooldown (the tick runs run_adds every minute).
+NDL_COOLDOWN = NdlCooldown()
+
+
+def process(
+    conn: psycopg.Connection,
+    lock_conn: psycopg.Connection,
+    client: Any,
+    report: Report,
+    limit: int = LIMIT,
+) -> dict[str, int]:
+    """One pass under the NDL lock: settle the due adds, oldest first, and
+    return how many ended each way. {} with a report line when the lock stayed
+    held for LOCK_TIMEOUT. A pass stops at the first add NDL gave no reply
+    for."""
+    if not locks.lock(lock_conn, locks.NDL, timeout=LOCK_TIMEOUT):
+        report.add(
+            Kind.NDL_LOCK_HELD,
+            SOURCE,
+            "",
+            detail=(
+                f"waited {LOCK_TIMEOUT} s for the NDL lock held by another NDL "
+                "client; no add was processed"
+            ),
+        )
+        print("adds: NDL lock held; pass skipped", flush=True)
+        return {}
+    try:
+        client.space_from_now()
+        outcomes: Counter[str] = Counter()
+        for add in due_adds(conn, limit):
+            outcome = settle(conn, client, add, report)
+            outcomes[outcome] += 1
+            if outcome == STOPPED:
+                break
+    finally:
+        locks.unlock(lock_conn, locks.NDL)
+    summary = ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())) or "none due"
+    print(f"adds: {summary}", flush=True)
+    return dict(outcomes)

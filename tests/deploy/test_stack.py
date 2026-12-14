@@ -16,166 +16,34 @@ import importlib.util
 import json
 import os
 import re
-import secrets
-import shutil
 import subprocess
 import sys
 import time
-from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from datetime import datetime, timedelta
+from urllib.parse import unquote, urlparse
 
-import gen_keys
-import migrate
 import owner_mfa
 import psycopg
-import pyotp
 import pytest
 import requests
 import smoke
 from playwright.sync_api import expect
+from psycopg import sql
 
-from tests.deploy.conftest import REPO, docker_available
+from tests.deploy.conftest import (
+    API,
+    EMAIL,
+    PASSWORD,
+    REPO,
+    compose,
+    docker_available,
+    fresh_code,
+)
 
 pytestmark = [
     pytest.mark.stack,
     pytest.mark.skipif(not docker_available(), reason="Docker is not available"),
 ]
-
-API = "http://127.0.0.1:18000"
-DB_PORT = 25432  # not 15432: deploy:tunnel holds that one
-EMAIL = "owner@example.invalid"
-PASSWORD = "stack-test-" + secrets.token_hex(8)
-
-
-def compose(workdir: Path, project: str, *args: str, check: bool = True):
-    return subprocess.run(
-        [
-            "docker",
-            "compose",
-            "-p",
-            project,
-            "-f",
-            "compose.yaml",
-            "-f",
-            "compose.local.yaml",
-            "-f",
-            "compose.test.yaml",
-            *args,
-        ],
-        cwd=workdir,
-        capture_output=True,
-        text=True,
-        check=check,
-    )
-
-
-@pytest.fixture(scope="module")
-def stack(tmp_path_factory):
-    workdir = tmp_path_factory.mktemp("stack") / "deploy"
-    shutil.copytree(
-        REPO / "deploy",
-        workdir,
-        ignore=shutil.ignore_patterns(".env", "volumes", "app"),
-    )
-    # The worker's build context, as `mise run deploy:worker-context` makes it.
-    app = workdir / "worker" / "app"
-    (app / "scripts").mkdir(parents=True)
-    for name in ("pyproject.toml", "uv.lock"):
-        shutil.copy(REPO / name, app / name)
-    for sub in ("load", "discover"):
-        shutil.copytree(
-            REPO / "scripts" / sub,
-            app / "scripts" / sub,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-    keys = gen_keys.generate()
-    env = {
-        **keys,
-        "TS_AUTHKEY": "unused",
-        "SUPABASE_PUBLIC_URL": API,
-        "WEBAUTHN_RP_ID": "localhost",
-        "DASHBOARD_USERNAME": "supabase",
-        "JWT_EXPIRY": "3600",
-        "DISCOVERY_WORKER_PASSWORD": secrets.token_hex(16),
-    }
-    (workdir / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
-    # The db port moves off 5432, which a local Postgres may hold.
-    (workdir / "compose.test.yaml").write_text(
-        f"services:\n  db:\n    ports: !override\n      - 127.0.0.1:{DB_PORT}:5432\n"
-    )
-    project = f"manga-megami-test-{secrets.token_hex(3)}"
-    try:
-        up = compose(
-            workdir, project, "up", "-d", "--wait", "--wait-timeout", "240", check=False
-        )
-        assert up.returncode == 0, (
-            up.stderr
-            + compose(workdir, project, "logs", "--tail", "30", check=False).stdout
-        )
-        yield {
-            "keys": keys,
-            "project": project,
-            "workdir": workdir,
-            "dsn": f"postgresql://postgres:{keys['POSTGRES_PASSWORD']}@127.0.0.1:{DB_PORT}/postgres",
-        }
-        stats = os.environ.get("STACK_STATS_FILE")
-        if stats:
-            out = subprocess.run(
-                [
-                    "docker",
-                    "stats",
-                    "--no-stream",
-                    "--format",
-                    "{{.Name}}\t{{.MemUsage}}",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            ).stdout
-            Path(stats).write_text(
-                "\n".join(row for row in out.splitlines() if project in row) + "\n"
-            )
-    finally:
-        compose(workdir, project, "down", "-v", check=False)
-
-
-@pytest.fixture(scope="module")
-def owner(stack):
-    service = stack["keys"]["SERVICE_ROLE_KEY"]
-    assert (
-        migrate.main(
-            [
-                "--dsn",
-                stack["dsn"],
-                "--dir",
-                str(REPO / "supabase" / "migrations"),
-                "--storage",
-                str(REPO / "supabase" / "storage" / "setup.sql"),
-            ]
-        )
-        == 0
-    )
-    r = requests.post(
-        f"{API}/auth/v1/admin/users",
-        headers={"apikey": service, "Authorization": f"Bearer {service}"},
-        json={"email": EMAIL, "password": PASSWORD, "email_confirm": True},
-        timeout=20,
-    )
-    assert r.ok, r.text
-    anon = stack["keys"]["ANON_KEY"]
-    factor_id, uri = owner_mfa.enroll(API, anon, EMAIL, PASSWORD)
-    # Locally the issuer is 127.0.0.1:18000, whose colon pyotp.parse_uri
-    # misreads as the issuer:account separator; on the tailnet it has no port.
-    totp = pyotp.TOTP(parse_qs(urlparse(uri).query)["secret"][0])
-    token = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
-    owner_mfa.verify(API, anon, token, factor_id, totp.now())
-    return totp
-
-
-def fresh_code(totp: pyotp.TOTP) -> str:
-    """A code from a new 30 s window, so no code is used twice."""
-    time.sleep(totp.interval - time.time() % totp.interval + 1)
-    return totp.now()
 
 
 def test_smoke_passes(stack, owner, capsys):
@@ -187,9 +55,9 @@ def test_smoke_passes(stack, owner, capsys):
         otp=lambda: fresh_code(owner),
         sql=smoke.sql_runner(stack["dsn"]),
     )
-    # The local stack has no Tailscale sidecar to serve the page, and the page
-    # tests cover it; deploy:smoke checks the served path on euterpe.
-    skip = frozenset({"triage page served"})
+    # The local stack has no Tailscale sidecar to serve the pages, and the page
+    # tests cover them; deploy:smoke checks the served paths on euterpe.
+    skip = frozenset({"triage page served", "shop app served"})
     result = smoke.run(ctx, skip=skip)
     out = capsys.readouterr().out
     print(out)
@@ -246,6 +114,108 @@ def test_worker_starts(stack):
         logs = compose(workdir, project, "logs", "worker", check=False).stdout
         time.sleep(1)
     assert re.search(r"schedule: next run \d{4}-\d\d-\d\dT03:30:00\+09:00", logs), logs
+
+
+# Adds the worker would send to NDL: queued with an ISBN, or kept not_found
+# and due for a retry (scripts/discover/adds.py _DUE, any age).
+ISBN_ADDS_DUE = """
+SELECT count(*) FROM shop_add_state
+WHERE isbn IS NOT NULL AND (state = 'queued' OR reason = 'not_found')
+"""
+
+
+def _daily_run_too_close(logs: str, now: datetime) -> str | None:
+    """Why the role must not get its password now, or None. Reads the worker's
+    own timer, the last `schedule: next run <iso>` it logged (schedule.loop
+    logs it at start and after each run): a missing timer, a past one (a run
+    missed while the VM slept fires on wake) or one under 10 minutes away."""
+    found = re.findall(r"schedule: next run (\S+)", logs)
+    if not found:
+        return "the worker has not logged its next run"
+    due = datetime.fromisoformat(found[-1])
+    if due - now < timedelta(minutes=10):
+        return f"the worker's daily run is due at {due.isoformat()}"
+    return None
+
+
+def test_worker_settles_title_only_add(stack, owner):
+    """The real worker, its role and its 60 s tick keep a title-only add as
+    title_only, with no NDL request (design D7 step 1). The role gets the
+    .env's password only for this test: elsewhere the worker cannot log in, so
+    no tick and no daily run can reach NDL."""
+    now = datetime.now().astimezone()
+    # The guard reads the last timer line; a past one is too close.
+    tomorrow = f"schedule: next run {(now + timedelta(days=1)).isoformat()}"
+    missed = f"schedule: next run {(now - timedelta(minutes=1)).isoformat()}"
+    assert _daily_run_too_close(f"{tomorrow}\n", now) is None
+    assert _daily_run_too_close(f"{tomorrow}\n{missed}\n", now) is not None
+    # The daily run would query NDL once the role can log in.
+    deadline = time.monotonic() + 30
+    while True:
+        logs = compose(
+            stack["workdir"], stack["project"], "logs", "worker", check=False
+        ).stdout
+        if "schedule: next run" in logs or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    too_close = _daily_run_too_close(logs, datetime.now().astimezone())
+    if too_close:
+        pytest.skip(too_close)
+    title = "試験ワーカー題名のみ"
+    with psycopg.connect(stack["dsn"]) as conn:
+        # The shop tests clear their adds; settle any left (a failed teardown)
+        # so the worker has nothing to look up.
+        conn.execute(
+            "SELECT keep_add(shop_add_id, 'ambiguous', 'stack test: settled before "
+            "the worker test') FROM shop_add_state "
+            "WHERE isbn IS NOT NULL AND state = 'queued'"
+        )
+        assert conn.execute(ISBN_ADDS_DUE).fetchone() == (0,)
+        (add_id,) = conn.execute(
+            "INSERT INTO shop_add (op_id, title) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id",
+            (title,),
+        ).fetchone()
+    try:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute(
+                sql.SQL("ALTER ROLE discovery_worker PASSWORD {}").format(
+                    sql.Literal(stack["worker_password"])
+                )
+            )
+        deadline = time.monotonic() + 90
+        while True:
+            with psycopg.connect(stack["dsn"]) as conn:
+                row = conn.execute(
+                    "SELECT state, reason::text FROM shop_add_state "
+                    "WHERE shop_add_id = %s",
+                    (add_id,),
+                ).fetchone()
+            if row[0] != "queued" or time.monotonic() > deadline:
+                break
+            time.sleep(2)
+        assert row == ("kept", "title_only")
+        logs = compose(
+            stack["workdir"], stack["project"], "logs", "worker", check=False
+        ).stdout
+        # Each pass's summary (adds.process) counts title-only adds and nothing
+        # else: no add was looked up. Ticks before the password was set log
+        # "adds: failed (OperationalError)", which is not a summary.
+        summaries = re.findall(r"adds: (\d+ \w+(?:, \d+ \w+)*)$", logs, re.M)
+        assert summaries, logs
+        assert all(re.fullmatch(r"\d+ title_only", s) for s in summaries), summaries
+    finally:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute("ALTER ROLE discovery_worker PASSWORD NULL")
+            # Whatever the outcome, so a failed assertion above is the one shown.
+            for child in ("shop_add_kept", "shop_add_added", "shop_add_purchase"):
+                conn.execute(
+                    sql.SQL("DELETE FROM {} WHERE shop_add_id = %s").format(
+                        sql.Identifier(child)
+                    ),
+                    (add_id,),
+                )
+            conn.execute("DELETE FROM shop_add WHERE id = %s", (add_id,))
 
 
 def test_db_reachable_only_on_loopback(stack):
@@ -705,13 +675,6 @@ def _copy_status(stack, copy_id: int) -> str | None:
             "SELECT status::text FROM 個別資料 WHERE id = %s", (copy_id,)
         ).fetchone()
     return row[0] if row else None
-
-
-@pytest.fixture(scope="module")
-def webkit(playwright):
-    browser = playwright.webkit.launch()
-    yield browser
-    browser.close()
 
 
 def _triage_context(webkit, stack):

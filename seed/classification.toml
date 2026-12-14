@@ -1,0 +1,409 @@
+# Classification seed: vocabularies, シリーズ default terms, per-著作 overrides.
+# Applied by `mise run seed` (design D13); the owner reviews this file first.
+#
+# Drafted by Claude on 2026-12-14. Every vocabulary and every シリーズ cites its
+# source in a comment. A term is named by its label alone, so a label may appear
+# in only one vocabulary below (the seed refuses the file otherwise).
+#
+# シリーズ names are matched exactly (出版社.native_name + シリーズ.name) against
+# the database: names that match nothing are reported as `unresolved` and
+# skipped. The names below are taken from euterpe's シリーズ table (see the
+# series_terms header).
+
+# ---------------------------------------------------------------------------
+# 対象利用者 (NCR2018 §4.21). Personal level: the only standard audience code
+# is 販売対象 5 女性 (glossary row 女性; 手引き2025 p.24, 「主として女性の読者を
+# 対象とするもの」); there is no 少年/青年/少女 code. The other three labels
+# follow the stores' floor guides, which shelve comics by them:
+#   書泉ブックタワー 「コミック（少年・少女向け）」「コミック（青年・成年向け）」
+#     https://www.shosen.co.jp/tower/ (retrieved 2026-12-14)
+#   アニメイト池袋本店 「少年・青年マンガ」「少女・女性マンガ」
+#     https://www.animate.co.jp/shop/ikebukuro/floor/ (retrieved 2026-12-14)
+# source_url is the standard behind 女性; retrieved_on is the drafting date
+# (the PDF is cited through the glossary, not re-read for this draft).
+[[vocabulary]]
+name = "対象利用者"
+maintainer = "owner"
+authority_level = "personal"
+role = "対象利用者"
+source_url = "https://isbn.jpo.or.jp/doc/ISBN_jp2025.pdf"
+retrieved_on = 2026-12-14
+terms = [
+  { label = "少年", definition = "Boys' comics (少年マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "青年", definition = "Adult men's comics (青年マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "少女", definition = "Girls' comics (少女マンガ), as stores shelve them; no 販売対象 code" },
+  { label = "女性", definition = "販売対象 5: 主として女性の読者を対象とするもの (手引き2025 p.24)" },
+]
+
+# ---------------------------------------------------------------------------
+# 著作の形式 (NCR2018 §4.3): the owner's genre and form terms. Personal level,
+# no single source: each term cites the usage it follows.
+#   百合: the catalog/classification spec's own examples; 一迅社 「百合姫
+#     コミックス」 https://www.ichijinsha.co.jp/yurihime/ (retrieved 2026-12-14)
+#   4コマ: spec catalog/classification (まんがタイムKRコミックス defaults to 4コマ);
+#     芳文社 label list https://houbunsha.co.jp/search/label.php (2026-12-14)
+#   BL: アニメイト池袋本店 3F 「少女・女性マンガ、BLを中心に展開。」
+#     https://www.animate.co.jp/shop/ikebukuro/floor/ (retrieved 2026-12-14)
+#   ライトノベル: アニメイト池袋本店 2F 「…ライトノベルを中心に展開。」 (same page);
+#     書泉ブックタワー 8F prints it 「ラノベ」 https://www.shosen.co.jp/tower/
+[[vocabulary]]
+name = "著作の形式"
+maintainer = "owner"
+authority_level = "personal"
+role = "著作の形式"
+retrieved_on = 2026-12-14
+terms = [
+  { label = "百合", definition = "Stories centred on love or close bonds between women" },
+  { label = "4コマ", definition = "Four-panel comic strips" },
+  { label = "BL", definition = "Boys' love: stories centred on love between men" },
+  { label = "ライトノベル", definition = "Light novels" },
+]
+
+# ---------------------------------------------------------------------------
+# シリーズ (レーベル) defaults. The (publisher, series) pairs are copied exactly
+# from euterpe's シリーズ table (出版社.native_name, シリーズ.name), exported
+# read-only on 2026-12-14. They are Airtable spellings, often the spine logo's
+# text, under the 出版社 name of the imprint's era (ENTERBRAIN, Media Factory,
+# ASCII Media Works). Covered: every Japanese manga label with 10 or more
+# 体現形, plus smaller ones that are 百合, 女性 or BL. Terms come from my
+# knowledge of each label; `# UNSURE` marks a doubtful one.
+#
+# Not tagged, though they have 10 or more 体現形: the US publishers' labels;
+# catch-all names with no one audience (角川書店/KADOKAWA, 角川書店/角川書店,
+# ASCII Media Works/ASCII MEDIA WORKS, 小学館/小学館, 講談社/講談社, 講談社/ＫＣＤＸ,
+# Micro Magazine/MICRO MAGAZINE).
+
+# 一迅社.
+[[series_terms]]
+publisher = "一迅社"
+series = "YH Yurihime Comics" # 百合姫コミックス
+terms = ["女性", "百合"]
+
+# 芳文社.
+[[series_terms]]
+publisher = "芳文社"
+series = "KR Manga Time Kirara" # まんがタイムKRコミックス; as in spec catalog/classification's example
+terms = ["青年", "4コマ"]
+
+[[series_terms]]
+publisher = "芳文社"
+series = "FUZ Comics" # UNSURE: audience; COMIC FUZ originals
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "芳文社"
+series = "MANGA TIME KR COMICS tsubomi series" # つぼみシリーズ, the 百合 anthology's label
+terms = ["百合"]
+
+# KADOKAWA and its former imprints (ASCII Media Works, ENTERBRAIN, Media Factory).
+[[series_terms]]
+publisher = "ASCII Media Works"
+series = "DC NEXT" # 電撃コミックスNEXT
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "ASCII Media Works"
+series = "DC" # UNSURE: 電撃コミックス, mixed audiences
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "ASCII Media Works"
+series = "it Comics" # UNSURE: label and audience
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "ENTERBRAIN"
+series = "HARTA COMIX" # ハルタコミックス
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "ENTERBRAIN"
+series = "BEAM COMIX" # ビームコミックス
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "Media Factory"
+series = "MFC" # UNSURE: MFコミックス without a series name
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "Media Factory"
+series = "MFコミックス F フラッパーシリーズ"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "Media Factory"
+series = "MFコミックス alive SERIES" # UNSURE: audience (月刊コミックアライブ)
+terms = ["青年"]
+
+# 講談社.
+[[series_terms]]
+publisher = "講談社"
+series = "MORNING KC"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "モーニングKC" # same label, another spelling
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "AFTERNOON KC"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "Young Magazine KC"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "ヤンマガ KC" # same label, another spelling
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "KC Kiss"
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "KC MAGAZINE" # 講談社コミックス (週刊少年マガジン)
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "KC MAGAZINE Deluxe" # UNSURE: マガジン-line KCデラックス
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "講談社"
+series = "SKC" # UNSURE: シリウスKC (月刊少年シリウス)
+terms = ["少年"]
+
+# 小学館.
+[[series_terms]]
+publisher = "小学館"
+series = "BIG SPIRITS COMICS"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "BIG SPIRITS COMICS SPECIAL"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "BIG SPIRITS COMICS WIDE EDITION"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "BIG COMICS IKKI"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "BIG COMICS SPECIAL"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "オリギナル BIG COMICS SPECIAL" # ビッグコミックオリジナル
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "SHONEN SUNDAY COMICS SPECIAL"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "ゲッサンSSCS"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "裏サンCOMICS" # UNSURE: 裏サンデー carries 青年-leaning titles too
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "小学館"
+series = "安野モヨコ選集" # UNSURE: one author's selection
+terms = ["女性"]
+
+# 集英社.
+[[series_terms]]
+publisher = "集英社"
+series = "Jc" # ジャンプコミックス
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "YJ ヤンジャン YJC" # ヤングジャンプコミックス
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "Jc+ JUMP PLUS YJC" # UNSURE: ジャンプ+ titles issued as YJC
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "GJ グランド YJC" # グランドジャンプ
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "RIBON MASCOT COMICS Cookie" # UNSURE: Cookie reads older than りぼん; maybe 女性
+terms = ["少女"]
+
+[[series_terms]]
+publisher = "集英社"
+series = "ココハナ MARGARET COMICS"
+terms = ["女性"]
+
+# 祥伝社.
+[[series_terms]]
+publisher = "祥伝社"
+series = "FC swing" # フィールコミックス swing
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "祥伝社"
+series = "FC" # フィールコミックス
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "祥伝社"
+series = "FC Gold" # UNSURE: フィールコミックス GOLD
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "祥伝社"
+series = "FC Jam" # UNSURE: フィールコミックス Jam
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "祥伝社"
+series = "B onBLUE Comics" # on BLUE comics
+terms = ["女性", "BL"]
+
+# 秋田書店.
+[[series_terms]]
+publisher = "秋田書店"
+series = "SHONEN CHAMPION COMICS WEEKLY"
+terms = ["少年"]
+
+[[series_terms]]
+publisher = "秋田書店"
+series = "YC Comics" # ヤングチャンピオン
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "秋田書店"
+series = "A.L.C. DX" # 秋田レディースコミックスDX
+terms = ["女性"]
+
+# 白泉社, 双葉社, 新潮社 and others.
+[[series_terms]]
+publisher = "白泉社"
+series = "ヤングアニマル YA Comics"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "双葉社"
+series = "ACTION COMICS"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "双葉社"
+series = "Web Action"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "双葉社"
+series = "JOUR COMICS" # ジュールコミックス
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "宙出版"
+series = "MISSY COMICS" # UNSURE: audience
+terms = ["女性"]
+
+[[series_terms]]
+publisher = "株式会社徳間書店"
+series = "Z ZENON COMICS"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "COMICリュウ"
+series = "RYU Comics"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "幻冬舎"
+series = "BIRZ Comics" # UNSURE: audience (コミックバーズ)
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "株式会社アース・スター エンターテイメント"
+series = "COMIC EARTH STAR"
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "Leed Publishing Co., Ltd."
+series = "TORCH Comics" # トーチコミックス
+terms = ["青年"]
+
+[[series_terms]]
+publisher = "竹書房"
+series = "BC Bamboo Comics" # UNSURE: バンブーコミックス, mixed lines
+terms = ["青年"]
+
+# 百合 labels outside the big houses.
+[[series_terms]]
+publisher = "ガレットワークス"
+series = "GW" # ガレットコミックス
+terms = ["百合"]
+
+[[series_terms]]
+publisher = "新書館"
+series = "ひ hirari comics" # ひらり、
+terms = ["百合"]
+
+[[series_terms]]
+publisher = "大洋図書"
+series = "LILY LOVE" # UNSURE: genre
+terms = ["百合"]
+
+[[series_terms]]
+publisher = "Comic Rouelle"
+series = "Ruelle rouge" # UNSURE: genre
+terms = ["百合"]
+
+[[series_terms]]
+publisher = "Comic Rouelle"
+series = "<blank; Comic Rouelle>" # UNSURE: genre; same label as Ruelle rouge
+terms = ["百合"]
+
+[[series_terms]]
+publisher = "実業之日本社"
+series = "ルエッルコミックス" # UNSURE: genre
+terms = ["百合"]
+
+# Light novels.
+[[series_terms]]
+publisher = "主婦の友社"
+series = "hヒーロー文庫" # ヒーロー文庫
+terms = ["ライトノベル"]
+
+# ---------------------------------------------------------------------------
+# Per-著作 overrides (付与, source 所有者), keyed by 典拠形アクセス・ポイント.
+# None drafted: the owner adds them, for example
+#
+# [[work_overrides]]
+# access_point = "<the 著作's 典拠形アクセス・ポイント>"
+# term = "青年"
+# excluded = false

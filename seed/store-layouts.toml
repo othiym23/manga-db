@@ -1,0 +1,158 @@
+# Store layouts: three reference 小売店 and the sections where the owner shops,
+# and the 即売会 the owner buys at (no sections), so a purchase there can be
+# recorded.
+# Applied by `mise run seed` (design D13); the owner reviews this file first.
+#
+# Drafted by Claude on 2026-12-14 from each store's public floor guide (cited
+# per store). Floor labels and section names are copied as the guide prints
+# them. The terms on each section are inferred from the guide's wording, and
+# say so. No guide names where 百合 is shelved; 書泉's 百合 section is the
+# owner's report.
+# Only floors that carry comics or light novels are included. display_order
+# runs up the building; reorder to the owner's walking route.
+#
+# Most sections list terms only: each シリーズ's default terms
+# (classification.toml) already bring its volumes to the matching section.
+# `series = [[出版社, シリーズ], …]` names labels shelved in a section of their
+# own; the pairs are euterpe's spellings (see classification.toml).
+#
+# To rename a section or move it to another floor, edit its floor_label and
+# name and add `renamed_from = ["<old floor_label>", "<old name>"]`: the seed
+# updates that row in place, keeping its links, and the line can stay (once
+# applied, it does nothing). Without it, the edited section is a new row and the
+# old one stays. A section the file doesn't name keeps its display_order; the
+# seed stops and names it if the file wants that position.
+
+# ---------------------------------------------------------------------------
+# 書泉ブックタワー (秋葉原). Floor guide: https://www.shosen.co.jp/tower/
+# (retrieved 2026-12-14): 8F 「ラノベ・ゲーム・ガンダム」, 7F 「コミック（少年・
+# 少女向け）」, 6F 「コミック（青年・成年向け）・アメコミ・MANGA (English
+# translation)」. The floor-map image linked there is a placeholder.
+# UNVERIFIED — owner to check in store: the 女性向け section's floor and sign
+# wording, and the 一迅社 section's sign wording (see those sections).
+[[store]]
+# The row euterpe already has (loaded from Airtable, no store_location), so
+# the layout attaches to the store purchases already reference.
+title = "Shosen Book Tower (書泉ブックタワー)"
+homepage_url = "https://www.shosen.co.jp/tower/"
+
+[[store.section]]
+floor_label = "6F"
+name = "コミック（青年・成年向け）・アメコミ・MANGA (English translation)"
+display_order = 1
+terms = ["青年"]
+
+# owner, 2026-12-14: some 百合姫 volumes are shelved in an 一迅社 section on
+# the 青年 floor (6F). UNVERIFIED — owner to check the sign wording in store.
+# No terms: the section holds one publisher's labels, every 一迅社 シリーズ in
+# euterpe's table.
+[[store.section]]
+floor_label = "6F"
+name = "一迅社"
+display_order = 2
+series = [
+  ["一迅社", "HOWL Comics"],
+  ["一迅社", "YH Yurihime Comics"],
+]
+
+[[store.section]]
+floor_label = "7F"
+name = "コミック（少年・少女向け）"
+display_order = 3
+terms = ["少年", "少女"]
+
+# owner, 2026-12-14: josei and BL in a 女性向け section next to 少女, 6F or 7F;
+# official guide https://www.shosen.co.jp/tower/ (retrieved 2026-12-14) lists
+# 7F コミック（少年・少女向け） and 6F 青年・成年向け, so 7F;
+# UNVERIFIED — owner to check floor and sign wording in store.
+# シリーズ: the labels classification.toml tags 女性 or BL, except the
+# UNSURE-tagged ones. YH Yurihime Comics isn't listed, as it has 8F 百合 and
+# 6F 一迅社, but it is tagged 女性, so its volumes still show here through the
+# 女性 term (fine, owner 2026-12-14).
+[[store.section]]
+floor_label = "7F"
+name = "女性向け"
+display_order = 4
+terms = ["女性", "BL"]
+series = [
+  ["講談社", "KC Kiss"],
+  ["集英社", "ココハナ MARGARET COMICS"],
+  ["祥伝社", "FC swing"],
+  ["祥伝社", "FC"],
+  ["祥伝社", "B onBLUE Comics"],
+  ["秋田書店", "A.L.C. DX"],
+  ["双葉社", "JOUR COMICS"],
+]
+
+[[store.section]]
+floor_label = "8F"
+name = "ラノベ・ゲーム・ガンダム"
+display_order = 5
+terms = ["ライトノベル"]
+
+# Source: owner, 2026-12-14: 百合 has its own section on 8F, which the floor
+# guide does not name. Section name is a placeholder for the shelf sign.
+# シリーズ: the labels classification.toml tags 百合, except the UNSURE ones.
+[[store.section]]
+floor_label = "8F"
+name = "百合"
+display_order = 6
+terms = ["百合"]
+series = [
+  ["一迅社", "YH Yurihime Comics"],
+  ["芳文社", "MANGA TIME KR COMICS tsubomi series"],
+  ["ガレットワークス", "GW"],
+  ["新書館", "ひ hirari comics"],
+]
+
+# ---------------------------------------------------------------------------
+# アニメイト池袋本店. Floor guide: https://www.animate.co.jp/shop/ikebukuro/floor/
+# (retrieved 2026-12-14; reachable, unlike animate-onlineshop.jp):
+#   2F 「マンガ」: 「少年・青年マンガ、ライトノベルを中心に展開。」
+#   3F 「マンガ・画材」: 「少女・女性マンガ、BLを中心に展開。」
+# UNVERIFIED — owner to check in store: where 百合 is shelved.
+[[store]]
+# The row euterpe already has (loaded from Airtable, no store_location).
+title = "animate Ikebukuro (アニメイト 池袋本店)"
+homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
+
+[[store.section]]
+floor_label = "2F"
+name = "マンガ"
+display_order = 1
+terms = ["少年", "青年", "ライトノベル"]
+
+[[store.section]]
+floor_label = "3F"
+name = "マンガ・画材"
+display_order = 2
+terms = ["少女", "女性", "BL"]
+
+# ---------------------------------------------------------------------------
+# 紀伊國屋書店 新宿本店. Floor guide:
+# https://store.kinokuniya.co.jp/floorguide/shinjuku-main-store/ (retrieved
+# 2026-12-14): 8F 「コミック」 and 「DVD」; no other floor names comics or light
+# novels (2F is 「文学／文庫・新書／BOOK SALON」).
+# The guide gives no split within 8F, so the section takes every audience.
+# UNVERIFIED — owner to check in store: how 8F is divided, and where light
+# novels and 百合 are shelved.
+[[store]]
+# The row euterpe already has (loaded from Airtable, no store_location).
+title = "Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)"
+homepage_url = "https://store.kinokuniya.co.jp/store/shinjuku-main-store/"
+
+[[store.section]]
+floor_label = "8F"
+name = "コミック"
+display_order = 1
+terms = ["少年", "青年", "少女", "女性"]
+
+# ---------------------------------------------------------------------------
+# 即売会: stores with no sections, for the 会計 board's store choice.
+[[store]]
+# owner, 2026-12-14
+title = "Comiket (コミケット)"
+
+[[store]]
+# owner, 2026-12-14
+title = "COMITIA (コミティア)"

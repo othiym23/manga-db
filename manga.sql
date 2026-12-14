@@ -204,6 +204,26 @@ CREATE TYPE public.read_status AS ENUM (
 
 
 --
+-- Name: shop_add_kept_reason; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.shop_add_kept_reason AS ENUM (
+    'not_found',
+    'ambiguous',
+    'unknown_publisher',
+    'title_only',
+    'already_tracked'
+);
+
+
+--
+-- Name: TYPE shop_add_kept_reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.shop_add_kept_reason IS 'Why a queued add stayed in the owner''s hands instead of becoming a copy (spec catalog/volume-drafts)';
+
+
+--
 -- Name: story_type; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -359,6 +379,206 @@ $$;
 COMMENT ON FUNCTION ingest.source_of(target_table text, id integer) IS 'The Airtable table and record a row (by id) was loaded from, for report
 labels; no row when the ledger has no source for it (spec ingestion/discovery;
 design D5)';
+
+
+--
+-- Name: apply_add(integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.apply_add(shop_add_id integer, volume jsonb DEFAULT NULL::jsonb) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_isbn text;
+    v_kept shop_add_kept_reason;
+    v_purchase_id integer;
+    v_price numeric;
+    v_purchased_at timestamptz;
+    v_manifestation_id integer;
+    v_work_id integer;
+    v_expression_id integer;
+    v_volume_id integer;
+    v_copy_id integer;
+    v_series_id integer;
+BEGIN
+    -- 1. Lock the add. A settled add is left alone, so a repeat is a no-op;
+    -- a not_found add is being retried, so its kept row goes.
+    SELECT a.isbn INTO v_isbn FROM shop_add AS a WHERE a.id = apply_add.shop_add_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'shop_add % not found', apply_add.shop_add_id USING ERRCODE = 'P0002';
+    END IF;
+    IF EXISTS (SELECT 1 FROM shop_add_added AS d WHERE d.shop_add_id = apply_add.shop_add_id) THEN
+        RETURN NULL;
+    END IF;
+    SELECT k.reason INTO v_kept FROM shop_add_kept AS k WHERE k.shop_add_id = apply_add.shop_add_id;
+    IF FOUND THEN
+        IF v_kept <> 'not_found' THEN
+            RETURN NULL;
+        END IF;
+        DELETE FROM shop_add_kept AS k WHERE k.shop_add_id = apply_add.shop_add_id;
+    END IF;
+    IF v_isbn IS NULL THEN
+        RAISE EXCEPTION 'shop_add % has no ISBN to apply', apply_add.shop_add_id
+            USING ERRCODE = '22023';
+    END IF;
+
+    SELECT p.購入_id, p.price_jpy, b.purchased_at
+    INTO v_purchase_id, v_price, v_purchased_at
+    FROM shop_add_purchase AS p
+    INNER JOIN 購入 AS b ON p.購入_id = b.id
+    WHERE p.shop_add_id = apply_add.shop_add_id;
+
+    SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_isbn;
+
+    IF v_manifestation_id IS NOT NULL THEN
+        -- 2. The ISBN is on a 体現形 already.
+        IF v_purchase_id IS NOT NULL THEN
+            -- A bought add is never kept: its line goes to the lowest-numbered
+            -- copy record_purchase's ISBN line would take (is_buyable), else to
+            -- a new copy (below).
+            SELECT c.id INTO v_copy_id
+            FROM 個別資料 AS c
+            WHERE
+                c.体現形_id = v_manifestation_id
+                AND is_buyable(c.status)
+            ORDER BY c.copy_number
+            LIMIT 1
+            FOR UPDATE;
+        ELSIF EXISTS (
+            SELECT 1
+            FROM 個別資料 AS c
+            WHERE
+                c.体現形_id = v_manifestation_id
+                AND (
+                    is_owned(c.status)
+                    OR c.status IN (
+                        'pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered',
+                        'out of print'
+                    )
+                )
+        ) THEN
+            PERFORM keep_add(apply_add.shop_add_id, 'already_tracked');
+            RETURN NULL;
+        END IF;
+    ELSE
+        -- 3. A new 体現形, from what the processor found.
+        IF apply_add.volume IS NULL THEN
+            RAISE EXCEPTION 'no 体現形 has ISBN %, and no volume was given', v_isbn
+                USING ERRCODE = '22023';
+        END IF;
+
+        IF apply_add.volume ->> '著作_id' IS NOT NULL THEN
+            SELECT h.id INTO v_expression_id
+            FROM 表現形 AS h
+            WHERE h.著作_id = (apply_add.volume ->> '著作_id')::integer AND h.language = 'ja'
+            ORDER BY h.is_original DESC, h.id
+            LIMIT 1;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION '著作 % has no ja 表現形', apply_add.volume ->> '著作_id'
+                    USING ERRCODE = '22023';
+            END IF;
+        ELSE
+            INSERT INTO 著作 (title, 読み, 典拠形アクセス・ポイント)
+            VALUES (
+                apply_add.volume ->> 'title',
+                apply_add.volume ->> '読み',
+                apply_add.volume ->> '著作_ap'
+            )
+            RETURNING id INTO v_work_id;
+            INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
+            VALUES (v_work_id, 'ja', true, apply_add.volume ->> '表現形_ap')
+            RETURNING id INTO v_expression_id;
+        END IF;
+
+        INSERT INTO edition_run (表現形_id, edition_type)
+        VALUES (v_expression_id, '単行本')
+        ON CONFLICT ON CONSTRAINT edition_run_pkey DO NOTHING;
+
+        SELECT k.id INTO v_volume_id
+        FROM 巻 AS k
+        WHERE
+            k.表現形_id = v_expression_id
+            AND k.edition_type = '単行本'
+            AND k.巻次 = apply_add.volume ->> '巻次';
+        IF NOT FOUND THEN
+            INSERT INTO 巻 (表現形_id, edition_type, 巻次)
+            VALUES (v_expression_id, '単行本', apply_add.volume ->> '巻次')
+            RETURNING id INTO v_volume_id;
+        END IF;
+
+        INSERT INTO 体現形 (
+            巻_id, キャリア種別, isbn, 版表示, 出版社_id, 出版者, release_date
+        )
+        VALUES (
+            v_volume_id,
+            '冊子',
+            v_isbn,
+            coalesce(apply_add.volume ->> '版表示', '通常版'),
+            (apply_add.volume ->> '出版社_id')::integer,
+            apply_add.volume ->> '出版者',
+            (apply_add.volume ->> 'release_date')::date
+        )
+        RETURNING id INTO v_manifestation_id;
+
+        v_series_id := (apply_add.volume ->> 'シリーズ_id')::integer;
+        IF v_series_id IS NOT NULL THEN
+            INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id)
+            VALUES (v_manifestation_id, v_series_id);
+        ELSE
+            INSERT INTO 体現形_シリーズ_未確認 (体現形_id) VALUES (v_manifestation_id);
+        END IF;
+    END IF;
+
+    -- 4. The copy: want, or purchased with its line when the add was bought.
+    IF v_purchase_id IS NULL THEN
+        INSERT INTO 個別資料 (体現形_id, status)
+        VALUES (v_manifestation_id, 'want')
+        RETURNING id INTO v_copy_id;
+    ELSE
+        IF v_copy_id IS NULL THEN
+            INSERT INTO 個別資料 (体現形_id, status, purchase_date)
+            VALUES (v_manifestation_id, 'purchased', v_purchased_at)
+            RETURNING id INTO v_copy_id;
+        ELSE
+            UPDATE 個別資料
+            SET status = 'purchased', purchase_date = v_purchased_at
+            WHERE id = v_copy_id;
+        END IF;
+        INSERT INTO purchase_item (購入_id, 個別資料_id, price_jpy)
+        VALUES (v_purchase_id, v_copy_id, v_price);
+    END IF;
+
+    -- 5. The ISBN is seen, and the add is added.
+    INSERT INTO seen_identifier (source_kind, identifier)
+    VALUES ('ndl_search', v_isbn)
+    ON CONFLICT ON CONSTRAINT seen_identifier_pkey DO NOTHING;
+    INSERT INTO shop_add_added (shop_add_id, 個別資料_id)
+    VALUES (apply_add.shop_add_id, v_copy_id);
+
+    RETURN v_copy_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION apply_add(shop_add_id integer, volume jsonb); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.apply_add(shop_add_id integer, volume jsonb) IS 'Settles a queued add with an ISBN as a copy, in one transaction, and returns the copy''s id, or
+NULL when the add is kept or already settled (a repeat is a no-op; a not_found add is retried).
+When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered copy that
+record_purchase''s ISBN line would take (is_buyable), or a new copy, as purchased with a
+purchase_item at the add''s price; any other add gets a want copy only if no copy has a want-list
+status, out of print or an owned status, else it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title", "読み"|null,
+"著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id", "出版者"|null,
+"release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or null) it makes the 著作 and its
+original ja 表現形; it makes the 単行本 edition_run and 巻 unless they exist, the 冊子 体現形, and
+its 体現形_シリーズ or, with no シリーズ, a 体現形_シリーズ_未確認 row. The copy is want, or
+purchased with its line when bought. Records seen_identifier (ndl_search). Errors: P0002 (no such
+add), 22023 (no ISBN on the add; no 体現形 has the ISBN and volume is NULL; 著作_id has no ja
+表現形); a malformed volume fails as its write does (22P02, 22007/22008, 23502, 23503, 23505,
+23514). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts; design D6)';
 
 
 SET default_tablespace = '';
@@ -1314,7 +1534,10 @@ CREATE TABLE public."購入" (
     total_jpy numeric(10,0),
     total_usd numeric(10,2),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    tax_jpy numeric(10,0),
+    CONSTRAINT "購入_tax_jpy_check" CHECK ((tax_jpy >= (0)::numeric)),
+    CONSTRAINT "購入_total_jpy_check" CHECK ((total_jpy >= (0)::numeric))
 );
 
 
@@ -1347,6 +1570,27 @@ COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the sto
 
 
 --
+-- Name: COLUMN "購入".tax_jpy; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".tax_jpy IS 'The consumption tax paid, in yen, as printed on the receipt; NULL when unknown (spec catalog/purchases)';
+
+
+--
+-- Name: CONSTRAINT "購入_tax_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_tax_jpy_check" ON public."購入" IS 'The tax is never negative (spec catalog/purchases: Negative tax rejected)';
+
+
+--
+-- Name: CONSTRAINT "購入_total_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_total_jpy_check" ON public."購入" IS 'The total is never negative (spec catalog/purchases)';
+
+
+--
 -- Name: effective_rate(public."購入"); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1365,6 +1609,26 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen, total_usd / total_jpy, to 4 places; NULL unless both totals are positive. Computed, not stored (ADR-006 §6)';
+
+
+--
+-- Name: is_buyable(public.item_status); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_buyable(status public.item_status) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT status::text IN ('pending', 'research', 'queued', 'want', 'in cart', 'out of print')
+$$;
+
+
+--
+-- Name: FUNCTION is_buyable(status public.item_status); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_buyable(status public.item_status) IS 'The statuses a copy can be bought from: pending, research, queued, want, in cart, out of print.
+proxy request and ordered are already on their way. One set for record_purchase and for a bought
+add''s apply_add (spec catalog/purchases, catalog/volume-drafts)';
 
 
 --
@@ -1583,6 +1847,242 @@ COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits
 
 
 --
+-- Name: keep_add(integer, public.shop_add_kept_reason, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text DEFAULT NULL::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM 1 FROM shop_add AS a WHERE a.id = keep_add.shop_add_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'shop_add % not found', keep_add.shop_add_id USING ERRCODE = 'P0002';
+    END IF;
+    IF EXISTS (SELECT 1 FROM shop_add_added AS d WHERE d.shop_add_id = keep_add.shop_add_id) THEN
+        RAISE EXCEPTION 'shop_add % is already added', keep_add.shop_add_id
+            USING ERRCODE = '55000';
+    END IF;
+
+    INSERT INTO shop_add_kept (shop_add_id, reason, detail)
+    VALUES (keep_add.shop_add_id, keep_add.reason, keep_add.detail)
+    ON CONFLICT ON CONSTRAINT shop_add_kept_pkey DO UPDATE
+        SET reason = excluded.reason, detail = excluded.detail;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text) IS 'Keeps an add for the owner, with its reason and detail. A repeat replaces both and advances
+modified_at, which dates the weekly retry of a not_found add. Errors: P0002 (no such add), 55000
+(the add is added). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts;
+design D6)';
+
+
+--
+-- Name: record_purchase(uuid, integer, timestamp with time zone, jsonb, numeric, numeric, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric DEFAULT NULL::numeric, tax_jpy numeric DEFAULT NULL::numeric, new_store_title text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_purchase_id integer;
+    v_line jsonb;
+    v_copy_id integer;
+    v_status item_status;
+    v_code text;
+    v_manifestation_id integer;
+    v_price numeric;
+    v_add_id integer;
+    v_store_id integer := record_purchase.小売店_id;
+    v_store_title text := btrim(record_purchase.new_store_title);
+    v_store_location text := nullif(btrim(record_purchase.new_store_location), '');
+BEGIN
+    -- 1. A replay returns the 購入 the first call made.
+    SELECT o.購入_id INTO v_purchase_id
+    FROM purchase_op AS o
+    WHERE o.op_id = record_purchase.op_id;
+    IF FOUND THEN
+        RETURN v_purchase_id;
+    END IF;
+
+    IF record_purchase.purchased_at IS NULL THEN
+        RAISE EXCEPTION 'a purchase needs the time it was made' USING ERRCODE = '22023';
+    END IF;
+
+    IF jsonb_typeof(record_purchase.lines) IS DISTINCT FROM 'array'
+        OR jsonb_array_length(record_purchase.lines) = 0
+    THEN
+        RAISE EXCEPTION 'a purchase needs at least one line' USING ERRCODE = '22023';
+    END IF;
+
+    -- The store: an existing 小売店_id, or a new store's title (and location),
+    -- found by its natural key or created here (design D16). Several offline
+    -- purchases at one new store need no ordering: the first creates it, later
+    -- ones find it.
+    IF v_store_id IS NULL AND record_purchase.new_store_title IS NULL THEN
+        IF v_store_location IS NOT NULL THEN
+            RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
+                USING ERRCODE = '22023';
+        END IF;
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not neither'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NOT NULL AND record_purchase.new_store_title IS NOT NULL THEN
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not both'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NOT NULL AND record_purchase.new_store_location IS NOT NULL THEN
+        RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_store_id IS NULL THEN
+        IF v_store_title = '' THEN
+            RAISE EXCEPTION 'a new store needs a name' USING ERRCODE = '22023';
+        END IF;
+        SELECT s.id INTO v_store_id
+        FROM 小売店 AS s
+        WHERE s.title = v_store_title AND s.store_location IS NOT DISTINCT FROM v_store_location;
+        IF NOT FOUND THEN
+            INSERT INTO 小売店 (title, store_location)
+            VALUES (v_store_title, v_store_location)
+            RETURNING id INTO v_store_id;
+        END IF;
+    END IF;
+
+    -- 2. The 購入 and its operation id. An unknown 小売店 is 23503, a negative
+    -- amount 23514, and the same store and time under another op_id 23505 on
+    -- 購入_natural_key.
+    INSERT INTO 購入 (小売店_id, purchased_at, status, total_jpy, tax_jpy)
+    VALUES (
+        v_store_id,
+        record_purchase.purchased_at,
+        'in luggage',
+        record_purchase.total_jpy,
+        record_purchase.tax_jpy
+    )
+    RETURNING id INTO v_purchase_id;
+
+    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+
+    -- 3. Each line in array order. A copy is marked purchased as its line is
+    -- recorded, so a later line cannot take it again.
+    FOR v_line IN SELECT e.value FROM jsonb_array_elements(record_purchase.lines) AS e LOOP
+        IF jsonb_typeof(v_line) IS DISTINCT FROM 'object'
+            OR (v_line ? '個別資料_id') = (v_line ? 'isbn')
+        THEN
+            RAISE EXCEPTION 'a line names a 個別資料_id or an isbn: %', v_line
+                USING ERRCODE = '22023';
+        END IF;
+        v_price := (v_line ->> 'price_jpy')::numeric;
+        IF v_price < 0 OR v_price <> trunc(v_price) THEN
+            RAISE EXCEPTION 'a line price is a whole number of yen, not negative: %', v_line
+                USING ERRCODE = '22023';
+        END IF;
+        v_copy_id := NULL;
+
+        IF v_line ? '個別資料_id' THEN
+            v_copy_id := (v_line ->> '個別資料_id')::integer;
+            IF v_copy_id IS NULL THEN
+                RAISE EXCEPTION 'a line needs its 個別資料_id: %', v_line USING ERRCODE = '22023';
+            END IF;
+            SELECT c.status INTO v_status
+            FROM 個別資料 AS c
+            WHERE c.id = v_copy_id
+            FOR UPDATE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'copy % not found', v_copy_id
+                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            END IF;
+            IF NOT is_buyable(v_status) THEN
+                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
+                    USING
+                        ERRCODE = '55000',
+                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
+            END IF;
+        ELSE
+            v_code := isbn_normalize(v_line ->> 'isbn');
+            IF v_code IS NULL THEN
+                RAISE EXCEPTION 'a line needs its isbn: %', v_line USING ERRCODE = '22023';
+            END IF;
+            IF v_code LIKE '192%' THEN
+                RAISE EXCEPTION 'price barcode, not an ISBN: %', v_code
+                    USING
+                        ERRCODE = '22023',
+                        DETAIL = 'price_barcode',
+                        HINT = '上段のバーコードをスキャンしてください';
+            END IF;
+            IF NOT isbn13_is_valid(v_code) OR v_code !~ '^97[89]' THEN
+                RAISE EXCEPTION 'not a valid ISBN: %', v_line ->> 'isbn' USING ERRCODE = '22023';
+            END IF;
+
+            SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_code;
+            IF NOT FOUND THEN
+                -- No 体現形 has it: queue an add, bought in this 購入.
+                INSERT INTO shop_add (op_id, isbn)
+                VALUES (gen_random_uuid(), v_code)
+                RETURNING id INTO v_add_id;
+                INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy)
+                VALUES (v_add_id, v_purchase_id, v_price);
+                CONTINUE;
+            END IF;
+
+            -- The lowest-numbered copy that can still be bought, else a new one.
+            SELECT c.id INTO v_copy_id
+            FROM 個別資料 AS c
+            WHERE
+                c.体現形_id = v_manifestation_id
+                AND is_buyable(c.status)
+            ORDER BY c.copy_number
+            LIMIT 1
+            FOR UPDATE;
+            IF NOT FOUND THEN
+                INSERT INTO 個別資料 (体現形_id, status, purchase_date)
+                VALUES (v_manifestation_id, 'purchased', record_purchase.purchased_at)
+                RETURNING id INTO v_copy_id;
+            END IF;
+        END IF;
+
+        -- 4. The line, and the copy bought at the purchase's time.
+        INSERT INTO purchase_item (購入_id, 個別資料_id, price_jpy)
+        VALUES (v_purchase_id, v_copy_id, v_price);
+        UPDATE 個別資料
+        SET status = 'purchased', purchase_date = record_purchase.purchased_at
+        WHERE id = v_copy_id;
+    END LOOP;
+
+    RETURN v_purchase_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric, new_store_title text, new_store_location text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric, new_store_title text, new_store_location text) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+購入). lines is a JSON array of {"個別資料_id": n, "price_jpy": n|null} or {"isbn": s, "price_jpy":
+n|null}; the 購入 is `in luggage`. A copy line takes a copy that is pending, research, queued, want,
+in cart or out of print, else 55000 with DETAIL 個別資料_id=N status=S. An ISBN line takes the
+体現形''s lowest-numbered such copy, else makes a purchased copy, else (no 体現形) queues a shop_add
+linked to the 購入. Errors: 22023 (bad ISBN, price barcode 192…, empty lines, a malformed line),
+23503 (unknown 小売店 or copy), 23514 (negative amount), 23505 (same store and time under another
+op_id: 購入_natural_key). Also 22023 for a NULL purchased_at and a negative or fractional line price.
+A concurrent replay of one op_id surfaces as 23505 or 40001, which the client retries; the retry
+returns the first call''s id. The store is 小売店_id, or, with 小売店_id NULL, a new store:
+new_store_title (required, trimmed) and new_store_location (optional; blank is none). A new store is
+the 小売店 with that title and location (NULL-safe), else one created in this transaction, so
+purchases queued offline at one new store share one row in any order. Exactly one of 小売店_id and
+new_store_title, else 22023 naming the problem; also 22023 for a blank title, or a location without
+a title. Runs as the caller (spec catalog/purchases; ADR-006, ADR-007; design D16)';
+
+
+--
 -- Name: require_second_factor(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1732,6 +2232,68 @@ $$;
 COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
 name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
 display form; ADR-009 §3)';
+
+
+--
+-- Name: shop_add_isbn_normalize(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.shop_add_isbn_normalize() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    code text;
+BEGIN
+    IF NEW.isbn IS NOT NULL THEN
+        code := isbn_normalize(NEW.isbn);
+        IF code LIKE '192%' THEN
+            RAISE EXCEPTION 'price barcode, not an ISBN: %', code
+                USING
+                    ERRCODE = '22023',
+                    DETAIL = 'price_barcode',
+                    HINT = '上段のバーコードをスキャンしてください';
+        END IF;
+        NEW.isbn := code;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION shop_add_isbn_normalize(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.shop_add_isbn_normalize() IS 'Writes shop_add.isbn as its 13 digits (isbn_normalize) and refuses a price barcode (192…)
+with 22023, DETAIL price_barcode, as isbn_lookup does (ADR-006; spec catalog/volume-drafts)';
+
+
+--
+-- Name: shop_add_outcome_exclusive(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.shop_add_outcome_exclusive() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM shop_add_added AS a WHERE a.shop_add_id = NEW.shop_add_id)
+        AND EXISTS (SELECT 1 FROM shop_add_kept AS k WHERE k.shop_add_id = NEW.shop_add_id)
+    THEN
+        RAISE EXCEPTION 'shop_add %: added and kept are exclusive', NEW.shop_add_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION shop_add_outcome_exclusive(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.shop_add_outcome_exclusive() IS 'Deferred check that an add is not in both shop_add_added and shop_add_kept; fails with 23514
+(spec catalog/volume-drafts)';
 
 
 --
@@ -3012,6 +3574,141 @@ COMMENT ON VIEW public.edition_run_holdings IS 'Per run: 既刊 (stored) and 所
 
 
 --
+-- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."シリーズ" (
+    id integer NOT NULL,
+    "出版社_id" integer NOT NULL,
+    name text NOT NULL,
+    "読み" public.katakana_text,
+    homepage_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
+
+
+--
+-- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
+
+
+--
+-- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_シリーズ" (
+    "体現形_id" integer NOT NULL,
+    "シリーズ_id" integer NOT NULL,
+    "シリーズ内番号" text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
+3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
+
+
+--
+-- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
+
+
+--
+-- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
+ SELECT t.id AS "体現形_id",
+    t."巻_id",
+    k."巻次",
+    k.edition_type,
+    k."表現形_id",
+    h.language,
+    h."著作_id",
+    w.title AS "著作の優先タイトル",
+    t."キャリア種別",
+    t."版表示",
+    t.isbn,
+    m."シリーズ_id",
+    s.name AS "シリーズ",
+    m."シリーズ内番号",
+    t."出版社_id",
+    p.native_name AS "出版社",
+    t."出版者",
+    t."頒布者",
+    t."成年コミック"
+   FROM ((((((public."体現形" t
+     JOIN public."巻" k ON ((t."巻_id" = k.id)))
+     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+     JOIN public."著作" w ON ((h."著作_id" = w.id)))
+     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
+     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
+     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
+
+
+--
+-- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
+
+
+--
+-- Name: isbn_holding; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
+ SELECT isbn,
+    "体現形_id",
+    "著作の優先タイトル",
+    "巻次",
+    "版表示",
+    "出版社",
+    ARRAY( SELECT c.status
+           FROM public."個別資料" c
+          WHERE (c."体現形_id" = s."体現形_id")
+          ORDER BY c.status) AS item_statuses
+   FROM public."体現形_一覧" s
+  WHERE ((isbn IS NOT NULL) OR (EXISTS ( SELECT 1
+           FROM public."個別資料" c
+          WHERE (c."体現形_id" = s."体現形_id"))));
+
+
+--
+-- Name: VIEW isbn_holding; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.isbn_holding IS 'One row per 体現形 that has an ISBN or any copy, with the status of each copy (empty: none
+owned or wanted). The offline answer to a scan; a 体現形 with copies but no ISBN is here for
+title search, with isbn NULL. Runs with the caller''s rights (change shopping-pwa D10)';
+
+
+--
+-- Name: COLUMN isbn_holding.item_statuses; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding.item_statuses IS 'Status of each 個別資料 of the 体現形, in enum order; empty when none';
+
+
+--
 -- Name: isbn_lookup_attempt; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3159,104 +3856,6 @@ CREATE TABLE public.purchase_item (
 --
 
 COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
-
-
---
--- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."シリーズ" (
-    id integer NOT NULL,
-    "出版社_id" integer NOT NULL,
-    name text NOT NULL,
-    "読み" public.katakana_text,
-    homepage_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
-
-
---
--- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
-
-
---
--- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_シリーズ" (
-    "体現形_id" integer NOT NULL,
-    "シリーズ_id" integer NOT NULL,
-    "シリーズ内番号" text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
-3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
-
-
---
--- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
-
-
---
--- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
- SELECT t.id AS "体現形_id",
-    t."巻_id",
-    k."巻次",
-    k.edition_type,
-    k."表現形_id",
-    h.language,
-    h."著作_id",
-    w.title AS "著作の優先タイトル",
-    t."キャリア種別",
-    t."版表示",
-    t.isbn,
-    m."シリーズ_id",
-    s.name AS "シリーズ",
-    m."シリーズ内番号",
-    t."出版社_id",
-    p.native_name AS "出版社",
-    t."出版者",
-    t."頒布者",
-    t."成年コミック"
-   FROM ((((((public."体現形" t
-     JOIN public."巻" k ON ((t."巻_id" = k.id)))
-     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-     JOIN public."著作" w ON ((h."著作_id" = w.id)))
-     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
-     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
-     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
-
-
---
--- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
 
 
 --
@@ -3514,6 +4113,27 @@ COMMENT ON VIEW public.purchase_list_terms IS 'purchase_list × the effective te
 
 
 --
+-- Name: purchase_op; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_op (
+    op_id uuid NOT NULL,
+    "購入_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_op; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_op IS 'The client operation id of the call that made a 購入, so a replayed record_purchase returns
+that 購入 and writes nothing (spec catalog/purchases: Repeating a purchase is harmless)
+FD: op_id -> 購入_id';
+
+
+--
 -- Name: 売場_シリーズ; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3767,6 +4387,404 @@ CREATE TABLE public.shipping_methods (
 --
 
 COMMENT ON TABLE public.shipping_methods IS 'How a 購入 reached the owner';
+
+
+--
+-- Name: shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add (
+    id integer NOT NULL,
+    op_id uuid NOT NULL,
+    isbn text,
+    title text,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shop_add_isbn_check CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
+    CONSTRAINT shop_add_target_check CHECK ((num_nonnulls(isbn, title) >= 1)),
+    CONSTRAINT shop_add_title_check CHECK ((btrim(title) <> ''::text))
+);
+
+
+--
+-- Name: TABLE shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add IS 'A volume the owner asked to add while shopping, by ISBN, title or both. It waits here until
+the discovery worker or the owner settles it: shop_add_added, shop_add_kept, or neither
+(queued). op_id is the client''s operation id, so a replayed insert (PostgREST
+resolution=ignore-duplicates) writes once (spec catalog/volume-drafts)
+FD: op_id -> isbn, title, note';
+
+
+--
+-- Name: COLUMN shop_add.op_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add.op_id IS 'Client operation id; the natural key (ADR-006 §2)';
+
+
+--
+-- Name: COLUMN shop_add.isbn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add.isbn IS 'The 13-digit ISBN, normalized on write by shop_add_isbn_normalize; NULL for a title-only add';
+
+
+--
+-- Name: CONSTRAINT shop_add_isbn_check ON shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT shop_add_isbn_check ON public.shop_add IS 'A valid ISBN-13 with a 978 or 979 prefix: a price barcode (192…) is refused by the trigger first';
+
+
+--
+-- Name: CONSTRAINT shop_add_target_check ON shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT shop_add_target_check ON public.shop_add IS 'An add names an ISBN or a title';
+
+
+--
+-- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_added (
+    shop_add_id integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
+FD: shop_add_id -> 個別資料_id';
+
+
+--
+-- Name: shop_add_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.shop_add_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: shop_add_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.shop_add_id_seq OWNED BY public.shop_add.id;
+
+
+--
+-- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_kept (
+    shop_add_id integer NOT NULL,
+    reason public.shop_add_kept_reason NOT NULL,
+    detail text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
+FD: shop_add_id -> reason, detail';
+
+
+--
+-- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_purchase (
+    shop_add_id integer NOT NULL,
+    "購入_id" integer NOT NULL,
+    price_jpy numeric(10,0),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shop_add_purchase_price_jpy_check CHECK ((price_jpy >= (0)::numeric))
+);
+
+
+--
+-- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_purchase IS 'The purchase an add was bought in, at its receipt price: an ISBN line of record_purchase that no
+体現形 has queues an add and links it here (spec catalog/purchases: Unknown ISBN)
+FD: shop_add_id -> 購入_id, price_jpy';
+
+
+--
+-- Name: shop_add_state; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
+ SELECT a.id AS shop_add_id,
+    a.op_id,
+    a.isbn,
+    a.title,
+    a.note,
+    a.created_at,
+        CASE
+            WHEN (d.shop_add_id IS NOT NULL) THEN 'added'::text
+            WHEN (k.shop_add_id IS NOT NULL) THEN 'kept'::text
+            ELSE 'queued'::text
+        END AS state,
+    k.reason,
+    k.detail,
+    d."個別資料_id",
+    p."購入_id"
+   FROM (((public.shop_add a
+     LEFT JOIN public.shop_add_added d ON ((a.id = d.shop_add_id)))
+     LEFT JOIN public.shop_add_kept k ON ((a.id = k.shop_add_id)))
+     LEFT JOIN public.shop_add_purchase p ON ((a.id = p.shop_add_id)));
+
+
+--
+-- Name: VIEW shop_add_state; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_add_state IS 'Each add with its state: added (a copy), kept (with a reason), or queued (neither); and the
+purchase it was bought in, if any. Runs with the caller''s rights (spec catalog/volume-drafts)';
+
+
+--
+-- Name: 体現形_結合商標; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_結合商標" (
+    "体現形_id" integer NOT NULL,
+    "結合商標_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.シリーズ_id = 体現形_シリーズ.シリーズ_id
+3NF: 体現形_結合商標.結合商標_id -> 結合商標.出版社_id = 体現形.出版社_id (体現形 with no シリーズ)';
+
+
+--
+-- Name: 結合商標; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."結合商標" (
+    id integer NOT NULL,
+    "シリーズ_id" integer,
+    "出版社_id" integer,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    description text,
+    display_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "結合商標_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/svg+xml'::text, 'image/webp'::text]))),
+    CONSTRAINT "結合商標_owner_check" CHECK ((num_nonnulls("シリーズ_id", "出版社_id") = 1))
+);
+
+
+--
+-- Name: TABLE "結合商標"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."結合商標" IS 'A mark: logo combined with the name, as printed (商標法 §2). Belongs to exactly one シリーズ or one 出版社 (ADR-001 §4 exclusive FK). The image is a Storage path, not bytea';
+
+
+--
+-- Name: COLUMN "結合商標".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."結合商標".display_order IS 'Lowest first: a 体現形 with no recorded mark shows its owner''s first mark';
+
+
+--
+-- Name: 体現形_実効_結合商標; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true') AS
+ SELECT "体現形_id",
+    "結合商標_id"
+   FROM ( SELECT t.id AS "体現形_id",
+            COALESCE(r."結合商標_id",
+                CASE
+                    WHEN (m."体現形_id" IS NOT NULL) THEN ( SELECT k.id
+                       FROM public."結合商標" k
+                      WHERE (k."シリーズ_id" = m."シリーズ_id")
+                      ORDER BY k.display_order, k.id
+                     LIMIT 1)
+                    ELSE ( SELECT k.id
+                       FROM public."結合商標" k
+                      WHERE (k."出版社_id" = t."出版社_id")
+                      ORDER BY k.display_order, k.id
+                     LIMIT 1)
+                END) AS "結合商標_id"
+           FROM ((public."体現形" t
+             LEFT JOIN public."体現形_結合商標" r ON ((t.id = r."体現形_id")))
+             LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))) e
+  WHERE ("結合商標_id" IS NOT NULL);
+
+
+--
+-- Name: 書影; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."書影" (
+    id integer NOT NULL,
+    "体現形_id" integer NOT NULL,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    is_main boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
+);
+
+
+--
+-- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
+
+
+--
+-- Name: shop_copy; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    c.status,
+    c.notes,
+    s."体現形_id",
+    s.isbn,
+    s."巻次",
+    s."版表示",
+    s.edition_type,
+    s.language,
+    s."著作_id",
+    s."著作の優先タイトル",
+    s."シリーズ_id",
+    s."シリーズ",
+    s."シリーズ内番号",
+    s."出版社_id",
+    s."出版社",
+    s."出版者",
+    s."キャリア種別",
+    s."成年コミック",
+    w."読み" AS work_reading,
+    sr."読み" AS series_reading,
+    cv.image_path AS cover_path,
+    COALESCE(mk.image_path, pm.image_path) AS mark_path,
+    COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
+    COALESCE(tm.term_ids, '{}'::integer[]) AS term_ids,
+    ARRAY( SELECT DISTINCT ts."シリーズ_id"
+           FROM (public."体現形" b
+             JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
+          WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
+          ORDER BY ts."シリーズ_id") AS series_ids
+   FROM ((((((((public."個別資料" c
+     JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."著作" w ON ((s."著作_id" = w.id)))
+     LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
+     LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
+     LEFT JOIN ( SELECT e."巻_id",
+            array_agg(DISTINCT e."統制語_id" ORDER BY e."統制語_id") AS term_ids
+           FROM public."巻_実効_統制語" e
+          GROUP BY e."巻_id") tm ON ((s."巻_id" = tm."巻_id")))
+     LEFT JOIN public."体現形_実効_結合商標" em ON ((s."体現形_id" = em."体現形_id")))
+     LEFT JOIN public."結合商標" mk ON ((em."結合商標_id" = mk.id)))
+     LEFT JOIN LATERAL ( SELECT k.image_path,
+            k.image_mime
+           FROM public."結合商標" k
+          WHERE (k."出版社_id" = s."出版社_id")
+          ORDER BY k.display_order, k.id
+         LIMIT 1) pm ON (true))
+  WHERE (c.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status]));
+
+
+--
+-- Name: VIEW shop_copy; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_copy IS 'Copies the shopper can still act on in a shop (status research, queued, want, in cart or out
+of print), with purchase_list''s columns, the 著作 and シリーズ readings for sorting, the main
+書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標, else the 出版社 mark; bucket
+composite_mark), term_ids (the effective terms of the 巻) and series_ids (the シリーズ of
+every 体現形 of the same 巻 and 版表示): section_purchase_list''s rule as arrays, so a section
+keeps a copy when term_ids or series_ids meets its ids. Runs with the caller''s rights
+(change shopping-pwa D10)';
+
+
+--
+-- Name: COLUMN shop_copy.work_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.work_reading IS '著作.読み, for sorting; NULL when unrecorded';
+
+
+--
+-- Name: COLUMN shop_copy.series_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.series_reading IS 'シリーズ.読み, for sorting; NULL when unrecorded or no シリーズ';
+
+
+--
+-- Name: COLUMN shop_copy.cover_path; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.cover_path IS 'image_path of the 体現形''s main 書影 in bucket cover_image; NULL when none';
+
+
+--
+-- Name: COLUMN shop_copy.mark_path; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.mark_path IS 'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark
+(also when the シリーズ has none); NULL when neither exists';
+
+
+--
+-- Name: COLUMN shop_copy.mark_mime; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.mark_mime IS 'image_mime of mark_path';
+
+
+--
+-- Name: COLUMN shop_copy.term_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.term_ids IS '統制語 ids effective on the copy''s 巻 (巻_実効_統制語); empty when none';
+
+
+--
+-- Name: COLUMN shop_copy.series_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy.series_ids IS 'シリーズ ids of every 体現形 of the same 巻 and 版表示 (section_purchase_list''s rule); empty when none';
 
 
 --
@@ -4228,87 +5246,6 @@ CREATE VIEW public."体現形_冊子" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."体現形_冊子" IS 'Every 体現形 whose キャリア種別 is 冊子, of any edition type';
-
-
---
--- Name: 体現形_結合商標; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_結合商標" (
-    "体現形_id" integer NOT NULL,
-    "結合商標_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_結合商標"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_結合商標" IS 'The mark this 体現形 bears, when recorded: one of its シリーズ''s, or with no シリーズ one of its 出版社''s (ADR-006)
-3NF: 体現形_結合商標.結合商標_id -> 結合商標.シリーズ_id = 体現形_シリーズ.シリーズ_id
-3NF: 体現形_結合商標.結合商標_id -> 結合商標.出版社_id = 体現形.出版社_id (体現形 with no シリーズ)';
-
-
---
--- Name: 結合商標; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."結合商標" (
-    id integer NOT NULL,
-    "シリーズ_id" integer,
-    "出版社_id" integer,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    description text,
-    display_order integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "結合商標_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/svg+xml'::text, 'image/webp'::text]))),
-    CONSTRAINT "結合商標_owner_check" CHECK ((num_nonnulls("シリーズ_id", "出版社_id") = 1))
-);
-
-
---
--- Name: TABLE "結合商標"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."結合商標" IS 'A mark: logo combined with the name, as printed (商標法 §2). Belongs to exactly one シリーズ or one 出版社 (ADR-001 §4 exclusive FK). The image is a Storage path, not bytea';
-
-
---
--- Name: COLUMN "結合商標".display_order; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."結合商標".display_order IS 'Lowest first: a 体現形 with no recorded mark shows its owner''s first mark';
-
-
---
--- Name: 体現形_実効_結合商標; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true') AS
- SELECT "体現形_id",
-    "結合商標_id"
-   FROM ( SELECT t.id AS "体現形_id",
-            COALESCE(r."結合商標_id",
-                CASE
-                    WHEN (m."体現形_id" IS NOT NULL) THEN ( SELECT k.id
-                       FROM public."結合商標" k
-                      WHERE (k."シリーズ_id" = m."シリーズ_id")
-                      ORDER BY k.display_order, k.id
-                     LIMIT 1)
-                    ELSE ( SELECT k.id
-                       FROM public."結合商標" k
-                      WHERE (k."出版社_id" = t."出版社_id")
-                      ORDER BY k.display_order, k.id
-                     LIMIT 1)
-                END) AS "結合商標_id"
-           FROM ((public."体現形" t
-             LEFT JOIN public."体現形_結合商標" r ON ((t.id = r."体現形_id")))
-             LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))) e
-  WHERE ("結合商標_id" IS NOT NULL);
 
 
 --
@@ -4979,30 +5916,6 @@ the 著作 credited (the contribution, for a contents entry) or, for 表現形 a
 
 
 --
--- Name: 書影; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."書影" (
-    id integer NOT NULL,
-    "体現形_id" integer NOT NULL,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    is_main boolean DEFAULT false NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
-);
-
-
---
--- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
-
-
---
 -- Name: 書影_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -5421,6 +6334,13 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: shop_add id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add ALTER COLUMN id SET DEFAULT nextval('public.shop_add_id_seq'::regclass);
+
+
+--
 -- Name: stories id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5710,6 +6630,22 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
+-- Name: purchase_op purchase_op_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT purchase_op_pkey PRIMARY KEY (op_id);
+
+
+--
+-- Name: purchase_op purchase_op_購入_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT "purchase_op_購入_id_key" UNIQUE ("購入_id");
+
+
+--
 -- Name: seen_identifier seen_identifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5739,6 +6675,54 @@ ALTER TABLE ONLY public.series_titles
 
 ALTER TABLE ONLY public.shipping_methods
     ADD CONSTRAINT shipping_methods_pkey PRIMARY KEY (method_name);
+
+
+--
+-- Name: shop_add_added shop_add_added_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT shop_add_added_pkey PRIMARY KEY (shop_add_id);
+
+
+--
+-- Name: shop_add_added shop_add_added_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT "shop_add_added_個別資料_id_key" UNIQUE ("個別資料_id");
+
+
+--
+-- Name: shop_add_kept shop_add_kept_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_kept
+    ADD CONSTRAINT shop_add_kept_pkey PRIMARY KEY (shop_add_id);
+
+
+--
+-- Name: shop_add shop_add_op_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add
+    ADD CONSTRAINT shop_add_op_id_key UNIQUE (op_id);
+
+
+--
+-- Name: shop_add shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add
+    ADD CONSTRAINT shop_add_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_pkey PRIMARY KEY (shop_add_id);
 
 
 --
@@ -6577,6 +7561,13 @@ CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btr
 
 
 --
+-- Name: shop_add_purchase_購入_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "shop_add_purchase_購入_id_idx" ON public.shop_add_purchase USING btree ("購入_id");
+
+
+--
 -- Name: stories_著作_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7062,6 +8053,13 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 
 
 --
+-- Name: purchase_op set_purchase_op_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_op_modified_at BEFORE UPDATE ON public.purchase_op FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: seen_identifier set_seen_identifier_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7087,6 +8085,34 @@ CREATE TRIGGER set_series_titles_modified_at BEFORE UPDATE ON public.series_titl
 --
 
 CREATE TRIGGER set_shipping_methods_modified_at BEFORE UPDATE ON public.shipping_methods FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_added set_shop_add_added_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_added_modified_at BEFORE UPDATE ON public.shop_add_added FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_kept set_shop_add_kept_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_kept_modified_at BEFORE UPDATE ON public.shop_add_kept FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add set_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_modified_at BEFORE UPDATE ON public.shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: shop_add_purchase set_shop_add_purchase_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_purchase_modified_at BEFORE UPDATE ON public.shop_add_purchase FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -7440,6 +8466,27 @@ CREATE TRIGGER "set_関連指示子_modified_at" BEFORE UPDATE ON public."関連
 
 
 --
+-- Name: shop_add shop_add_isbn_normalize; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER shop_add_isbn_normalize BEFORE INSERT OR UPDATE ON public.shop_add FOR EACH ROW EXECUTE FUNCTION public.shop_add_isbn_normalize();
+
+
+--
+-- Name: shop_add_added shop_add_outcome_exclusive; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_added DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
+
+
+--
+-- Name: shop_add_kept shop_add_outcome_exclusive; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_kept DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
+
+
+--
 -- Name: 個人_サークル stand_in_member_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7659,6 +8706,14 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
+-- Name: purchase_op purchase_op_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_op
+    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: series_scanlations series_scanlations_title_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7672,6 +8727,46 @@ ALTER TABLE ONLY public.series_scanlations
 
 ALTER TABLE ONLY public.series_titles
     ADD CONSTRAINT "series_titles_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_added shop_add_added_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT shop_add_added_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_added shop_add_added_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_added
+    ADD CONSTRAINT "shop_add_added_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_kept shop_add_kept_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_kept
+    ADD CONSTRAINT shop_add_kept_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT "shop_add_purchase_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
 
 
 --
