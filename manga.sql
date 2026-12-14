@@ -4654,8 +4654,8 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
     w."読み" AS work_reading,
     sr."読み" AS series_reading,
     cv.image_path AS cover_path,
-    mk.image_path AS mark_path,
-    mk.image_mime AS mark_mime,
+    COALESCE(mk.image_path, pm.image_path) AS mark_path,
+    COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
     ARRAY( SELECT DISTINCT e."統制語_id"
            FROM public."巻_実効_統制語" e
           WHERE (e."巻_id" = s."巻_id")
@@ -4665,13 +4665,19 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
           ORDER BY ts."シリーズ_id") AS series_ids
-   FROM ((((((public."個別資料" c
+   FROM (((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
      LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
      LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
      LEFT JOIN public."体現形_実効_結合商標" em ON ((s."体現形_id" = em."体現形_id")))
      LEFT JOIN public."結合商標" mk ON ((em."結合商標_id" = mk.id)))
+     LEFT JOIN LATERAL ( SELECT k.image_path,
+            k.image_mime
+           FROM public."結合商標" k
+          WHERE (k."出版社_id" = s."出版社_id")
+          ORDER BY k.display_order, k.id
+         LIMIT 1) pm ON (true))
   WHERE (c.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status]));
 
 
@@ -4681,7 +4687,7 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
 
 COMMENT ON VIEW public.shop_copy IS 'Copies the shopper can still act on in a shop (status research, queued, want, in cart or out
 of print), with purchase_list''s columns, the 著作 and シリーズ readings for sorting, the main
-書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標; bucket
+書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標, else the 出版社 mark; bucket
 composite_mark), term_ids (the effective terms of the 巻) and series_ids (the シリーズ of
 every 体現形 of the same 巻 and 版表示): section_purchase_list''s rule as arrays, so a section
 keeps a copy when term_ids or series_ids meets its ids. Runs with the caller''s rights
@@ -4713,7 +4719,8 @@ COMMENT ON COLUMN public.shop_copy.cover_path IS 'image_path of the 体現形''s
 -- Name: COLUMN shop_copy.mark_path; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.shop_copy.mark_path IS 'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark';
+COMMENT ON COLUMN public.shop_copy.mark_path IS 'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark
+(also when the シリーズ has none); NULL when neither exists';
 
 
 --

@@ -41,7 +41,8 @@ $$;
 
 INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (1900, '一迅社', 'Ichijinsha'),
-(1901, '集英社', 'Shueisha');
+(1901, '集英社', 'Shueisha'),
+(1902, '無印社', 'No Mark');
 
 INSERT INTO シリーズ (id, 出版社_id, name, 読み) VALUES
 (1910, 1900, '百合姫コミックス', 'ユリヒメコミックス'),
@@ -54,7 +55,8 @@ INSERT INTO 統制語 (id, vocabulary_id, role, label) VALUES (1930, 1920, '著�
 INSERT INTO 著作 (id, title, 読み, 典拠形アクセス・ポイント) VALUES
 (1940, '百合 テスト', 'ユリ テスト', '百合 テスト'),
 (1941, 'ジャンプ テスト', NULL, 'ジャンプ テスト'),
-(1942, '百合なし', NULL, '百合なし');
+(1942, '百合なし', NULL, '百合なし'),
+(1943, '印なし', NULL, '印なし');
 INSERT INTO 付与 (統制語_id, 著作_id, source) VALUES (1930, 1940, '所有者');
 
 -- 1940 vol 1: the same 版表示 in two copies' statuses; vols 2-5 differ in status.
@@ -69,6 +71,9 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (4007, pg_temp.book(1941, '2', 1901, NULL), 'research'),
 (4008, pg_temp.book(1942, '1', 1901, NULL), 'want'),
 (4009, pg_temp.book(1942, '2', 1901, NULL, '9784088820118'), 'shelved');
+
+-- A copy whose 出版社 and シリーズ have no mark.
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (4011, pg_temp.book(1943, '1', 1902), 'want');
 
 -- A 体現形 with no ISBN and one shelved copy, and one with an ISBN and no copy.
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (4010, pg_temp.book(1942, '3', 1901), 'shelved');
@@ -122,12 +127,13 @@ SELECT is(
 );
 
 SELECT results_eq(
-    $$ SELECT 個別資料_id, mark_path, mark_mime FROM shop_copy WHERE 個別資料_id IN (4000, 4006, 4008) ORDER BY 1 $$,
+    $$ SELECT 個別資料_id, mark_path, mark_mime FROM shop_copy WHERE 個別資料_id IN (4000, 4006, 4008, 4011) ORDER BY 1 $$,
     $$ VALUES
         (4000, 'mark/yurihime.png', 'image/png'),
-        (4006, NULL, NULL),
-        (4008, 'mark/shueisha.svg', 'image/svg+xml') $$,
-    'shop_copy mark: the シリーズ mark; the 出版社 mark when in no シリーズ; none for a シリーズ without a mark (体現形_実効_結合商標)'
+        (4006, 'mark/shueisha.svg', 'image/svg+xml'),
+        (4008, 'mark/shueisha.svg', 'image/svg+xml'),
+        (4011, NULL, NULL) $$,
+    'shop_copy mark: the シリーズ mark, else the 出版社 mark (also for a シリーズ with none or no シリーズ), NULL only when neither exists'
 );
 
 SELECT is(

@@ -33,8 +33,8 @@ SELECT
     w.読み AS work_reading,
     sr.読み AS series_reading,
     cv.image_path AS cover_path,
-    mk.image_path AS mark_path,
-    mk.image_mime AS mark_mime,
+    coalesce(mk.image_path, pm.image_path) AS mark_path,
+    coalesce(mk.image_mime, pm.image_mime) AS mark_mime,
     array(
         SELECT DISTINCT e.統制語_id
         FROM 巻_実効_統制語 AS e
@@ -55,12 +55,21 @@ LEFT JOIN シリーズ AS sr ON s.シリーズ_id = sr.id
 LEFT JOIN 書影 AS cv ON s.体現形_id = cv.体現形_id AND cv.is_main
 LEFT JOIN 体現形_実効_結合商標 AS em ON s.体現形_id = em.体現形_id
 LEFT JOIN 結合商標 AS mk ON em.結合商標_id = mk.id
+LEFT JOIN LATERAL (
+    SELECT
+        k.image_path,
+        k.image_mime
+    FROM 結合商標 AS k
+    WHERE k.出版社_id = s.出版社_id
+    ORDER BY k.display_order, k.id
+    LIMIT 1
+) AS pm ON true
 WHERE c.status IN ('research', 'queued', 'want', 'in cart', 'out of print');
 
 COMMENT ON VIEW shop_copy IS
 'Copies the shopper can still act on in a shop (status research, queued, want, in cart or out
 of print), with purchase_list''s columns, the 著作 and シリーズ readings for sorting, the main
-書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標; bucket
+書影 path (bucket cover_image), the effective mark (体現形_実効_結合商標, else the 出版社 mark; bucket
 composite_mark), term_ids (the effective terms of the 巻) and series_ids (the シリーズ of
 every 体現形 of the same 巻 and 版表示): section_purchase_list''s rule as arrays, so a section
 keeps a copy when term_ids or series_ids meets its ids. Runs with the caller''s rights
@@ -69,7 +78,8 @@ COMMENT ON COLUMN shop_copy.work_reading IS '著作.読み, for sorting; NULL wh
 COMMENT ON COLUMN shop_copy.series_reading IS 'シリーズ.読み, for sorting; NULL when unrecorded or no シリーズ';
 COMMENT ON COLUMN shop_copy.cover_path IS 'image_path of the 体現形''s main 書影 in bucket cover_image; NULL when none';
 COMMENT ON COLUMN shop_copy.mark_path IS
-'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark';
+'image_path of the effective 結合商標 in bucket composite_mark: the シリーズ mark, else the 出版社 mark
+(also when the シリーズ has none); NULL when neither exists';
 COMMENT ON COLUMN shop_copy.mark_mime IS 'image_mime of mark_path';
 COMMENT ON COLUMN shop_copy.term_ids IS '統制語 ids effective on the copy''s 巻 (巻_実効_統制語); empty when none';
 COMMENT ON COLUMN shop_copy.series_ids IS
