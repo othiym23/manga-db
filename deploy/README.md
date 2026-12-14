@@ -358,7 +358,12 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 ```
 
 Its review list (several candidates, an ISBN already in use) lands in
-`data/review/` too. NDL trouble never changes the exit status.
+`data/review/` too. NDL trouble never changes the exit status. It prints the
+same progress line as `load:authority`, counting volumes instead of people. Like
+`load:authority`, it takes its turn at the NDL lock for each NDL search (all of
+the search's pages), so it never sends a request while the discovery worker or
+the other loader is talking to NDL. While it waits it prints one
+`waiting for the NDL lock` line, and the progress lines say since when.
 
 ### 12. The discovery worker
 

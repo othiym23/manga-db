@@ -16,7 +16,7 @@ One checkbox per task in `plan.md`.
 
 ## 3. Loaders
 
-- [ ] 3.1 `load:isbn` takes a turn per search and prints a progress line, with
+- [x] 3.1 `load:isbn` takes a turn per search and prints a progress line, with
       the `deploy/README.md` step 11 wording; verify
       `tests/load/test_ndl.py::test_isbn_takes_turns_per_search` and
       `tests/load/test_cli.py::test_isbn_lock_connection_failure_exits_1` pass

@@ -12,12 +12,14 @@ Matching and pacing follow design.md, "NDL lookup". run never commits outside
 its own per-decision transactions and never fails the caller on NDL trouble.
 """
 
+import contextlib
 import re
 import sys
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -366,6 +368,12 @@ class Client:
     def budget_spent(self) -> bool:
         return self.budget is not None and self.requests_made >= self.budget
 
+    def space_from_now(self) -> None:
+        """Space the next request min_interval from now, as if a request had
+        just ended: after taking the NDL lock, another client's request may
+        have ended moments ago (#216, design D5)."""
+        self._last = self._clock()
+
     def succeeded(self) -> None:
         """The caller read the body of a 200: the failure streak ends."""
         self.failures = 0
@@ -539,27 +547,39 @@ def run(
     report: Report,
     limit: int | None,
     skip_recent: bool = False,
+    turns: Callable[[], AbstractContextManager[object]] = contextlib.nullcontext,
+    progress: Any = None,
 ) -> None:
     """Look up every 体現形 without an ISBN (want and queued first), noting each
     attempt in isbn_lookup_attempt. skip_recent leaves out those tried under
     RETRY_AFTER ago, unless that attempt failed. Once the client gave up or
     spent its budget no new search is made; volumes of series already searched
-    are still decided."""
+    are still decided.
+
+    Each search, with all its pages, runs inside `with turns():` (load:isbn
+    passes its locks.Turns; the worker, which holds the NDL lock for its whole
+    run, passes nothing: #216, design D3). progress, when given, has its total
+    and done set in volumes."""
     query = _SELECT.format(recent=_NOT_RECENT if skip_recent else "")
     rows = conn.execute(query, {"retry_after": RETRY_AFTER}).fetchall()
     conn.commit()
     if limit is not None:
         rows = rows[:limit]
+    if progress is not None:
+        progress.total = len(rows)
     set_count = 0
     searched: dict[tuple[str, str], list[Candidate]] = {}  # one search a series
-    for row in rows:
+    for done, row in enumerate(rows):
+        if progress is not None:
+            progress.done = done
         row_id, title, volume, publisher, edition = row
         if (title, publisher) not in searched:
             # Only a new search needs the client; a volume of a series already
             # searched is still decided from the cached reply.
             if client.gave_up or client.budget_spent:
                 continue
-            found = client.search(title, publisher)
+            with turns():
+                found = client.search(title, publisher)
             if found is not None:
                 searched[(title, publisher)] = found
         candidates = searched.get((title, publisher))
@@ -607,5 +627,7 @@ def run(
             + ("candidates" if review else "no NDL match"),
             candidates="; ".join(_describe(c) for c in review),
         )
+    if progress is not None:
+        progress.done = len(rows)
     review_count = sum(1 for i in report.items if i.kind == Kind.ISBN_REVIEW)
     print(f"isbn: {set_count} set, {review_count} for review")
