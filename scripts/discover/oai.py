@@ -46,7 +46,7 @@ class OaiError(Exception):
 
 @dataclass(frozen=True)
 class Record(Candidate):
-    issued: str | None = None  # dcterms:issued, W3CDTF ("2027-01-10")
+    """A Candidate from OAI-PMH; issued is dcterms:issued, W3CDTF ("2027-01-10")."""
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ def _record(rec: ET.Element) -> Record | None:
         " / ".join(names),
         frozenset(isbns),
         _text(res.find("dcndl:edition", _NS)),
-        _text(res.find("dcterms:issued", _NS)),
+        issued=_text(res.find("dcterms:issued", _NS)),
     )
 
 

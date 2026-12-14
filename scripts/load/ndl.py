@@ -41,11 +41,16 @@ RETRY_AFTER = timedelta(days=30)  # a scheduled run skips a volume tried this re
 _NS = {
     "dc": "http://purl.org/dc/elements/1.1/",
     "dcndl": "http://ndl.go.jp/dcndl/terms/",
+    "dcterms": "http://purl.org/dc/terms/",
     "os": "http://a9.com/-/spec/opensearchrss/1.0/",
     "xsi": "http://www.w3.org/2001/XMLSchema-instance",
 }
 _XSI_TYPE = "{" + _NS["xsi"] + "}type"
 _ISBN_TYPES = {"dcndl:ISBN", "dcndl:ISBN13"}
+
+
+class Unreadable(Exception):
+    """A 200 reply that is not an OpenSearch reply."""
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,10 @@ class Candidate:
     publisher: str
     isbns: frozenset[str]
     edition: str | None = None  # dcndl:edition ("限定版"), absent for a plain one
+    creators: tuple[str, ...] = ()  # dc:creator, in reply order
+    title_reading: str | None = None  # dcndl:titleTranscription
+    series_title: str | None = None  # dcndl:seriesTitle
+    issued: str | None = None  # dcterms:issued
 
 
 def _text(item: ET.Element, tag: str) -> str | None:
@@ -83,6 +92,12 @@ def parse(xml: bytes) -> list[Candidate]:
                 " / ".join(publishers),
                 frozenset(isbns),
                 _text(item, "dcndl:edition"),
+                tuple(
+                    c.text.strip() for c in item.findall("dc:creator", _NS) if c.text
+                ),
+                _text(item, "dcndl:titleTranscription"),
+                _text(item, "dcndl:seriesTitle"),
+                _text(item, "dcterms:issued"),
             )
         )
     return out
@@ -453,6 +468,22 @@ class Client:
             index += PAGE
             if index > total:
                 return found
+
+    def isbn_search(self, isbn: str) -> list[Candidate] | None:
+        """The records NDL holds for one ISBN (one request); None when no
+        reply, as get. A 200 that cannot be read counts as a failure and
+        raises Unreadable."""
+        body = self.get(ENDPOINT, {"isbn": isbn, "cnt": PAGE})
+        if body is None:
+            return None
+        try:
+            found = parse(body)
+            total_results(body)
+        except ET.ParseError, ValueError:
+            self.failed()
+            raise Unreadable(f"NDL's reply for {isbn} is not OpenSearch") from None
+        self.succeeded()
+        return found
 
 
 _SELECT = """

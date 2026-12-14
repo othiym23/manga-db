@@ -2,9 +2,14 @@
 
     uv run --locked python scripts/discover run [--budget N] [--report-dir DIR]
     uv run --locked python scripts/discover schedule
+    uv run --locked python scripts/discover capture-isbn --out DIR ISBN [ISBN [ISBN]]
 
 `schedule` runs `run` daily at WORKER_AT (HH:MM, default 03:30) in the time
 zone of TZ (default: the machine's), and never returns (the worker container).
+
+`capture-isbn` saves NDL's raw reply to an isbn= query, one request per ISBN
+(at most 3), as DIR/ndl-isbn-<ISBN>.xml, for the test fixtures (#83). It needs
+the owner's OK for every NDL request, and LOAD_DSN (a lock connection only).
 
 Environment: DISCOVER_DSN (the discovery_worker role; required),
 DISCOVER_REPORT_DIR (default data/review under the repo). NDL trouble never
@@ -17,9 +22,10 @@ import argparse
 import os
 import sys
 import time as time_mod
+from collections.abc import Callable
 from datetime import datetime, time
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +40,7 @@ import psycopg  # noqa: E402
 import requests  # noqa: E402
 
 import db  # noqa: E402
+import isbn as isbn_mod  # noqa: E402
 import locks  # noqa: E402
 import ndl  # noqa: E402
 import report as report_mod  # noqa: E402
@@ -71,7 +78,13 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
                     help=f"most NDL requests this run (default {BUDGET})")  # fmt: skip
     go.add_argument("--report-dir", type=Path, help="where the CSV goes")
     sub.add_parser("schedule", help="run daily at WORKER_AT, forever")
-    return parser.parse_args(argv)
+    cap = sub.add_parser("capture-isbn", help="save NDL's reply to isbn= queries")
+    cap.add_argument("--out", type=Path, required=True, help="directory for the files")
+    cap.add_argument("isbn", nargs="+", metavar="ISBN", help="13 digits")
+    args = parser.parse_args(argv)
+    if args.command == "capture-isbn" and len(args.isbn) > 3:
+        parser.error("capture-isbn takes at most 3 ISBNs")
+    return args
 
 
 def report_dir(args: argparse.Namespace) -> Path:
@@ -172,6 +185,67 @@ def run_discover(args: argparse.Namespace) -> int:
     return status
 
 
+def capture_isbn_problem(isbns: list[str]) -> str | None:
+    """Why the ISBNs cannot be captured, or None: each must be 13 digits, start
+    978/979 and have a correct check digit (they name files, too)."""
+    for isbn in isbns:
+        if not (isbn_mod.is_valid13(isbn) and isbn.startswith(("978", "979"))):
+            return f"{isbn!r} is not a valid ISBN-13 (13 digits, 978/979, check digit)"
+    return None
+
+
+def run_capture(
+    args: argparse.Namespace,
+    client: ndl.Client | None = None,
+    connect: Callable[[str], Any] = locks.connect,
+) -> int:
+    """Save NDL's raw reply to an isbn= query for each ISBN, under one turn at
+    the NDL lock (waits at most WAIT; never the loaders' lock, like the worker).
+    Sends nothing unless the caller has the owner's OK (see the module doc)."""
+    problem = capture_isbn_problem(args.isbn)
+    if problem is not None:
+        print(problem, file=sys.stderr)
+        return 2
+    dsn = os.environ.get("LOAD_DSN")
+    if not dsn:
+        print("LOAD_DSN is required", file=sys.stderr)
+        return 2
+    if client is None:
+        client = ndl.Client(requests.Session(), budget=len(args.isbn))
+    args.out.mkdir(parents=True, exist_ok=True)
+    missed = 0
+    try:
+        lock_conn = connect(dsn)
+    except psycopg.Error:
+        print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
+        return 1
+    with lock_conn:
+        if not locks.try_lock(lock_conn, locks.NDL):
+            minutes = round(WAIT / 60)
+            print(f"capture-isbn: waiting for the NDL lock (up to {minutes} min)")
+            if not locks.lock(lock_conn, locks.NDL, timeout=WAIT):
+                print(
+                    "capture-isbn: the NDL lock stayed held; nothing sent",
+                    file=sys.stderr,
+                )
+                return 1
+        print("capture-isbn: took the NDL lock", flush=True)
+        try:
+            client.space_from_now()
+            for isbn in args.isbn:
+                body = client.get(ndl.ENDPOINT, {"isbn": isbn, "cnt": ndl.PAGE})
+                if body is None:
+                    print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
+                    missed += 1
+                    continue
+                target = args.out / f"ndl-isbn-{isbn}.xml"
+                target.write_bytes(body)
+                print(f"capture-isbn: {isbn} -> {target}")
+        finally:
+            print("capture-isbn: released the NDL lock", flush=True)
+    return 1 if missed else 0
+
+
 def run_scheduled() -> NoReturn:
     try:
         at = time.fromisoformat(os.environ.get("WORKER_AT", "03:30"))
@@ -192,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     if args.command == "schedule":
         run_scheduled()
+    if args.command == "capture-isbn":
+        return run_capture(args)
     return run_discover(args)
 
 
