@@ -174,6 +174,17 @@ Before claiming completion (superpowers `verification-before-completion`):
 
 **Gate 4:** owner reviews the result.
 
+- **Glossary rows the change adds or edits.** Before Gate 4, Claude appends a
+  "Glossary verification (Gate 4)" section to the change issue's body: one task
+  checkbox per `unverified` row the branch adds or changes (compared with
+  `main`), each followed by a small table of the row's definition, source and
+  kind, and the schema identifiers that use it. A checkbox can't go inside a
+  table, because GitHub won't tick it there. The owner ticks each term once
+  verified, and comments on any to change. Claude then flips exactly the ticked
+  rows to `verified` on the branch. If a row's wording changes after its tick,
+  Claude keeps the tick and tells the owner. The change merges only once every
+  listed row is ticked or left `unverified` with a note in the PR.
+
 ### 6. Archive — `/opsx:archive`
 
 - Merge the deltas into `openspec/specs/`.

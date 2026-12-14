@@ -1,6 +1,6 @@
 # Domain knowledge: Japanese publishing and bookselling
 
-Last verified: 2026-09-30
+Last verified: 2026-12-13
 
 This directory explains how the Japanese publishing industry works, independent
 of this system. It serves three purposes:
@@ -69,8 +69,10 @@ Research needs no OpenSpec change. Each topic goes through these steps:
    corrections and source locations. Patch isolated errors you have verified
    directly.
 4. **Merge the glossary.** New terms go into `glossary.md` as `unverified`.
-5. **Owner review.** The owner changes the file to `Status: reviewed` and flips
-   the glossary rows to `verified`.
+5. **Owner review.** The owner changes the file to `Status: reviewed`. Glossary
+   rows are verified through the change issue's checklist (`docs/workflow.md`,
+   Gate 4); outside a change, the owner flips them to `verified` or names them
+   for Claude to flip.
 
 **Why:** in the first research round (2026-09-30), drafts written from search
 snippets contained confident errors:
