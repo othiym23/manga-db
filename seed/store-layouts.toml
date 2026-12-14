@@ -29,8 +29,9 @@
 # UNVERIFIED — owner to check in store: the 女性向け section's floor and sign
 # wording, and the 一迅社 section's sign wording (see those sections).
 [[store]]
-title = "書泉ブックタワー"
-store_location = "秋葉原"
+# The row euterpe already has (loaded from Airtable, no store_location), so
+# the layout attaches to the store purchases already reference.
+title = "Shosen Book Tower (書泉ブックタワー)"
 homepage_url = "https://www.shosen.co.jp/tower/"
 
 [[store.section]]
@@ -109,8 +110,8 @@ series = [
 #   3F 「マンガ・画材」: 「少女・女性マンガ、BLを中心に展開。」
 # UNVERIFIED — owner to check in store: where 百合 is shelved.
 [[store]]
-title = "アニメイト"
-store_location = "池袋本店"
+# The row euterpe already has (loaded from Airtable, no store_location).
+title = "animate Ikebukuro (アニメイト 池袋本店)"
 homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
 
 [[store.section]]
@@ -134,8 +135,8 @@ terms = ["少女", "女性", "BL"]
 # UNVERIFIED — owner to check in store: how 8F is divided, and where light
 # novels and 百合 are shelved.
 [[store]]
-title = "紀伊國屋書店"
-store_location = "新宿本店"
+# The row euterpe already has (loaded from Airtable, no store_location).
+title = "Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)"
 homepage_url = "https://store.kinokuniya.co.jp/store/shinjuku-main-store/"
 
 [[store.section]]
