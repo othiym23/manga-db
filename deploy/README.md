@@ -312,8 +312,12 @@ NDL requests, and refusals by kind), plus a `WARN` line the moment NDL refuses
 with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean NDL is
 blocking heavy access, so stop and check). Only one run at a time: a second one
 exits with status 3 and the message `another load:authority run is in progress`.
-For a long run on the Mac, prefix the command with `caffeinate -i`, and keep it
-clear of the worker's 03:30 JST run.
+A run may be left going for days and stopped with Ctrl-C (or SIGTERM) at any
+time: it sends no more requests, rolls back the person in progress, still writes
+the review report with every line so far, prints
+`interrupted; the remaining people are left for the next run` and exits 130.
+People already decided stay decided. For a long run on the Mac, prefix the
+command with `caffeinate -i`, and keep it clear of the worker's 03:30 JST run.
 
 With the tunnel from step 5 still up:
 

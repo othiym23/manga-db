@@ -12,6 +12,7 @@ LOAD_DSN. No credential is ever printed.
 """
 
 import argparse
+import signal
 import os
 import sys
 from collections.abc import Callable
@@ -231,24 +232,47 @@ def run_authority(args: argparse.Namespace) -> int:
         return 3
     rep = report_mod.Report()
     client = ndl.Client(requests.Session())
-    with conn, progress.Progress("load:authority", client, total=args.limit) as prog:
-        try:
-            authority.run(
-                conn,
-                client,
-                rep,
-                args.limit,
-                all_people=args.all,
-                progress=prog,
-            )
-        except psycopg.Error as err:
-            conn.rollback()
-            print(f"authority: failed ({type(err).__name__})", file=sys.stderr)
-            return 1
+    interrupted = False
+
+    def stop(signum: int, frame: Any) -> None:
+        raise KeyboardInterrupt  # SIGTERM takes the Ctrl-C path (#215)
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        with (
+            conn,
+            progress.Progress("load:authority", client, total=args.limit) as prog,
+        ):
+            try:
+                authority.run(
+                    conn,
+                    client,
+                    rep,
+                    args.limit,
+                    all_people=args.all,
+                    progress=prog,
+                )
+            except KeyboardInterrupt:
+                # The person in progress is rolled back; those already decided
+                # were committed one by one, and their review lines are in rep.
+                conn.rollback()
+                interrupted = True
+            except psycopg.Error as err:
+                conn.rollback()
+                print(f"authority: failed ({type(err).__name__})", file=sys.stderr)
+                return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous)
     path = rep.write_csv(REVIEW_DIR)
     for kind, count in sorted(rep.counts().items()):
         print(f"{kind.value}: {count}")
     print(f"report: {path}")
+    if interrupted:
+        print(
+            "interrupted; the remaining people are left for the next run",
+            file=sys.stderr,
+        )
+        return 130
     return 0
 
 

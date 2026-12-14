@@ -464,6 +464,41 @@ def test_ndl_down_stops_early(migrated_db, capsys):
 
 
 @pytest.mark.docker
+def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_interrupt", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    # 山田 has no book, so goes to review without a request; 深沢's lookup is
+    # interrupted (Ctrl-C, or SIGTERM, which takes the same path).
+    w = work("W1", "A")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA],
+            [w],
+            [volume("V1", w, 1, [P_FUKAZAWA], isbn13(2))],
+        ),
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+
+    def interrupt(self, endpoint, params):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ndl.Client, "get", interrupt)
+    assert cli.main(["authority"]) == 130
+    captured = capsys.readouterr()
+    assert "interrupted; the remaining people are left for the next run" in captured.err
+    (csv,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    assert "rec000000000000A1" in csv.read_text(encoding="utf-8")  # 山田 only
+    assert attempts(migrated_db) == {"山田, J太": ("no-isbn", [])}  # 深沢 untouched
+
+
+@pytest.mark.docker
 def test_ndl_down_exits_zero(migrated_db, monkeypatch, tmp_path, capsys):
     import importlib.util
 
