@@ -15,8 +15,10 @@
     <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="stylesheet" href="shop.css" />
     <!-- Design D8, as triage's D2: the UMD bundle defines window.supabase;
-         config.js (not in git) exports the anon key; app.js is the app. -->
+         config.js (not in git) exports the anon key; app.js is the app.
+         D11: the barcode-detector IIFE defines window.BarcodeDetectionAPI. -->
     <script src="vendor/supabase.js"></script>
+    <script src="vendor/barcode-detector.iife.js"></script>
   </head>
   <body>
     <header>
@@ -141,9 +143,33 @@
           <p id="empty" data-i18n="empty" hidden>該当する資料はありません</p>
         </section>
 
+        <!-- Scan (scan.js): the camera, or a typed ISBN, then what the
+             collection holds of it. With 「＋ スキャンして追加」 the ISBN
+             goes onto the 会計 board instead. -->
         <section id="view-scan" data-view-panel="scan" hidden>
           <h2 data-i18n="scan">スキャン</h2>
+          <p id="scan-target" data-i18n="scanIntoBoard" hidden>
+            会計に追加します
+          </p>
           <video id="camera" playsinline muted></video>
+          <p id="camera-note" data-i18n="cameraUnavailable" hidden>
+            カメラを使えません。ISBNを入力してください
+          </p>
+          <p id="scan-hint" role="alert" hidden></p>
+          <form id="isbn-form" novalidate>
+            <label>
+              <span data-i18n="isbn">ISBN</span>
+              <input
+                id="isbn-input"
+                name="isbn"
+                inputmode="numeric"
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+            </label>
+            <button type="submit" data-i18n="lookUp">照会</button>
+          </form>
+          <div id="scan-output" role="status"></div>
         </section>
 
         <section id="view-search" data-view-panel="search" hidden>
@@ -168,6 +194,9 @@
             </div>
             <ul id="board-lines"></ul>
             <p id="board-empty" data-i18n="boardEmpty" hidden>カゴは空です</p>
+            <button type="button" id="scan-to-board" data-i18n="scanToAdd">
+              ＋ スキャンして追加
+            </button>
             <div id="board-totals">
               <span data-i18n="linesSum">明細の合計</span>
               <output id="lines-sum">¥0</output>

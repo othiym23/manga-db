@@ -7,8 +7,11 @@
 // work offline, and a recorded purchase is never lost to a failed request.
 // A row is any snapshot row with 個別資料_id and status: a book copy from
 // shop_copy now, a 同人誌 copy later (plan Task 14).
+// 「＋ スキャンして追加」 puts an ISBN-only line on the board: kept in the
+// `cart` store under "isbn:<ISBN>" as {isbn, added_at}, and recorded with the
+// purchase (record_purchase settles a known ISBN or queues an add).
 import { applyLabels, t } from "./i18n.js";
-import { get } from "./idb.js";
+import { all, del, get, tx } from "./idb.js";
 import { compareRows } from "./lists.js";
 import { enqueue, setLocalStatus } from "./sync.js";
 
@@ -51,6 +54,33 @@ export async function toggleCart(row) {
 }
 
 // The 会計 board -------------------------------------------------------------
+
+const isbnKey = (isbn) => `isbn:${isbn}`;
+
+// The board's ISBN-only lines, in the order added.
+export async function boardIsbns() {
+  return (await all("cart"))
+    .filter((entry) => typeof entry?.isbn === "string")
+    .sort((a, b) => (a.added_at < b.added_at ? -1 : a.added_at > b.added_at ? 1 : 0));
+}
+
+// Adds an ISBN-only line; an ISBN already on the board is not added twice.
+export function addBoardIsbn(isbn) {
+  return tx(["cart"], "readwrite", (tr) => {
+    const cart = tr.objectStore("cart");
+    const request = cart.get(isbnKey(isbn));
+    request.onsuccess = () => {
+      if (!request.result) cart.put({ isbn, added_at: new Date().toISOString() }, isbnKey(isbn));
+    };
+  });
+}
+
+export function removeBoardIsbn(isbn) {
+  return del("cart", isbnKey(isbn));
+}
+
+// A board line's key: its copy, or its ISBN.
+const lineKey = (li) => (li.dataset.isbn ? isbnKey(li.dataset.isbn) : `copy:${li.dataset.copyId}`);
 
 // Money as typed: blank is null; full-width digits, ￥/¥ and commas are
 // folded by NFKC and dropped. Anything but a whole number of yen is NaN.
@@ -103,38 +133,48 @@ export function resetBoard(filter) {
 }
 
 // The board's lines are the copies `in cart`, in the used-bookstore preset's
-// shelf order. Prices typed so far are kept across a redraw, and the same
+// shelf order, then the ISBN-only lines (`isbnLines`, from boardIsbns) in the
+// order added. Prices typed so far are kept across a redraw, and the same
 // lines are left in place, so a sync finishing mid-entry keeps the focus.
-export function renderBoard(copies, stores, filter) {
+export function renderBoard(copies, stores, filter, isbnLines = []) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
   const shown = [...list.children];
   const typed = new Map(
-    shown.map((li) => [
-      li.dataset.copyId,
-      li.querySelector("input.price").value,
-    ]),
+    shown.map((li) => [lineKey(li), li.querySelector("input.price").value]),
   );
   const template =
     document.getElementById("board-line").content.firstElementChild;
   const rows = copies
     .filter((row) => row.status === IN_CART)
     .sort(compareRows("used"));
-  const ids = rows.map((row) => String(row["個別資料_id"]));
+  const keys = [
+    ...rows.map((row) => `copy:${row["個別資料_id"]}`),
+    ...isbnLines.map((line) => isbnKey(line.isbn)),
+  ];
   const same =
-    ids.length === shown.length &&
-    ids.every((id, i) => id === shown[i].dataset.copyId);
+    keys.length === shown.length &&
+    keys.every((key, i) => key === lineKey(shown[i]));
+  const copyLine = (row) => {
+    const li = template.cloneNode(true);
+    li.dataset.copyId = row["個別資料_id"];
+    li.querySelector(".title").textContent = labelOf(row);
+    const isbn = li.querySelector(".isbn");
+    if (row.isbn) isbn.textContent = row.isbn.replace(/-/g, "");
+    else isbn.remove();
+    return li;
+  };
+  const isbnLine = ({ isbn }) => {
+    const li = template.cloneNode(true);
+    li.dataset.isbn = isbn;
+    li.querySelector(".title").remove();
+    li.querySelector(".isbn").textContent = isbn;
+    return li;
+  };
   const lines = same
     ? shown
-    : rows.map((row) => {
-        const li = template.cloneNode(true);
-        li.dataset.copyId = row["個別資料_id"];
-        li.querySelector(".title").textContent = labelOf(row);
-        const isbn = li.querySelector(".isbn");
-        if (row.isbn) isbn.textContent = row.isbn.replace(/-/g, "");
-        else isbn.remove();
-        li.querySelector("input.price").value =
-          typed.get(String(row["個別資料_id"])) ?? "";
+    : [...rows.map(copyLine), ...isbnLines.map(isbnLine)].map((li) => {
+        li.querySelector("input.price").value = typed.get(lineKey(li)) ?? "";
         return li;
       });
   if (!same) list.replaceChildren(...lines);
@@ -169,10 +209,12 @@ export function renderBoard(copies, stores, filter) {
 // field that is not a whole number of yen.
 export function readBoard() {
   const form = boardForm();
-  const lines = [...form.querySelectorAll("#board-lines li")].map((li) => ({
-    個別資料_id: Number(li.dataset.copyId),
-    price_jpy: parseYen(li.querySelector("input.price").value),
-  }));
+  const lines = [...form.querySelectorAll("#board-lines li")].map((li) => {
+    const price_jpy = parseYen(li.querySelector("input.price").value);
+    return li.dataset.isbn
+      ? { isbn: li.dataset.isbn, price_jpy }
+      : { 個別資料_id: Number(li.dataset.copyId), price_jpy };
+  });
   const total = parseYen(form.total.value);
   const tax = parseYen(form.tax.value);
   const when = new Date(form.purchased_at.value);
@@ -224,17 +266,19 @@ export function tidyMoney(input) {
 }
 
 // Queues the purchase and applies it locally, in one transaction: its copies
-// are `purchased` and leave the cart. Resolves with the op id, which is
-// record_purchase's op_id.
+// are `purchased` and leave the cart, and its ISBN-only lines leave the
+// board. Resolves with the op id, which is record_purchase's op_id.
 export function recordPurchase(board) {
   const ids = board.lines
     .map((line) => line["個別資料_id"])
     .filter((id) => id != null);
+  const isbns = board.lines.map((line) => line.isbn).filter((isbn) => isbn != null);
   return enqueue("purchase", board, (tr) => {
     const cart = tr.objectStore("cart");
     for (const id of ids) {
       setLocalStatus(tr, id, "purchased");
       cart.delete(id);
     }
+    for (const isbn of isbns) cart.delete(isbnKey(isbn));
   });
 }

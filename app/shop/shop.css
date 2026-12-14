@@ -472,3 +472,64 @@ select {
   color: var(--bg);
   font-weight: 700;
 }
+
+/* Scan (scan.js): the camera's picture, the typed ISBN, then the answer. */
+#camera {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #000;
+}
+
+#camera-note,
+#scan-target {
+  color: var(--muted);
+}
+
+#scan-hint {
+  color: var(--error);
+  font-weight: 700;
+}
+
+#isbn-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+  margin: 0.75rem 0;
+}
+
+#isbn-input {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+#scan-result {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+#scan-result p {
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+#scan-result .isbn {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-weight: 600;
+}
+
+#scan-result .kind {
+  font-weight: 700;
+}
+
+#scan-result[data-kind="owned"] .kind {
+  color: var(--accent);
+}
+
+#scan-to-board {
+  margin: 0.6rem 0;
+}

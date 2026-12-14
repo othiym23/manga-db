@@ -4,6 +4,7 @@ Covers the vendored files' pins, the service worker's precache list and its
 content-hash VERSION, and the loader's place in the page.
 """
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -36,6 +37,8 @@ def test_precache_matches(tmp_path):
 
 def test_vendor_pins(tmp_path):
     assert vendor_problems(SHOP) == []
+    names = {path.name for path in (SHOP / "vendor").iterdir()}
+    assert {"supabase.js", "barcode-detector.iife.js", "zxing_reader.wasm"} <= names
     root = _copy(tmp_path)
     vendored = root / "vendor" / "supabase.js"
     data = bytearray(vendored.read_bytes())
@@ -44,6 +47,18 @@ def test_vendor_pins(tmp_path):
     problems = vendor_problems(root)
     assert len(problems) == 1
     assert "vendor/supabase.js" in problems[0]
+
+
+def test_wasm_matches_zxing_sha256():
+    # The wasm is the one the vendored loader was built against: its sha256 is
+    # zxing-wasm's ZXING_WASM_SHA256, which the IIFE carries (design D11).
+    readme = (SHOP / "vendor" / "README.md").read_text()
+    pinned = re.search(r"`ZXING_WASM_SHA256` +\| `([0-9a-f]{64})`", readme)
+    assert pinned, "vendor/README.md records no ZXING_WASM_SHA256"
+    wasm = (SHOP / "vendor" / "zxing_reader.wasm").read_bytes()
+    assert hashlib.sha256(wasm).hexdigest() == pinned.group(1)
+    loader = (SHOP / "vendor" / "barcode-detector.iife.js").read_text()
+    assert f"`{pinned.group(1)}`" in loader
 
 
 def test_version_is_content_hash():

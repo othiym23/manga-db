@@ -16,11 +16,14 @@ import {
   snapshot,
 } from "./cache.js";
 import {
+  addBoardIsbn,
+  boardIsbns,
   IN_CART,
   prefillBoard,
   readBoard,
   recordPurchase,
   refreshBoard,
+  removeBoardIsbn,
   renderBoard,
   resetBoard,
   tidyMoney,
@@ -37,6 +40,7 @@ import {
   rowsFor,
   sectionOf,
 } from "./lists.js";
+import { scanInto, startCamera, submitTyped } from "./scan.js";
 import { attentionList, dismissAttention, pendingCount, syncNow } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -99,9 +103,11 @@ function showView(view, message = "") {
 
 // Inside the app: the list, or one of the bottom bar's views. Tapping the
 // shown view's button again goes back to the list. The 会計 board takes the
-// store filter's 小売店 and the time as it opens.
+// store filter's 小売店 and the time as it opens; the scan view starts the
+// camera (scan.js keeps its one stream while other views are shown).
 function showPanel(name) {
   if (name === "checkout") prefillBoard(filter);
+  if (name === "scan") startCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
@@ -114,6 +120,7 @@ $("#bar").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-view]");
   if (!button) return;
   const pressed = button.getAttribute("aria-pressed") === "true";
+  scanInto(null); // the bar's スキャン looks volumes up
   showPanel(pressed ? "list" : button.dataset.view);
 });
 
@@ -132,7 +139,7 @@ async function renderList() {
   const rows = rowsFor(preset, copies, filter);
   $("#list").replaceChildren(listNodes(preset, rows));
   $("#empty").hidden = rows.length > 0;
-  renderBoard(copies, stores, filter);
+  renderBoard(copies, stores, filter, await boardIsbns());
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
@@ -218,10 +225,36 @@ $("#board").addEventListener("change", (event) => {
   refreshBoard();
 });
 
-// 「カゴから外す」: the copy goes back to the status it had (cart.js).
+// 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
+// ISBN-only line, its price blank, and the board is shown again.
+$("#scan-to-board").addEventListener("click", () => {
+  scanInto(async (isbn) => {
+    scanInto(null);
+    await addBoardIsbn(isbn);
+    await renderList();
+    showPanel("checkout");
+  });
+  $("#isbn-input").value = "";
+  showPanel("scan");
+});
+
+// A typed ISBN, in any form isbn_normalize takes (scan.js).
+$("#isbn-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitTyped(event.currentTarget.isbn.value);
+});
+
+// 「カゴから外す」: the copy goes back to the status it had (cart.js); an
+// ISBN-only line just leaves the board.
 $("#board-lines").addEventListener("click", async (event) => {
   const button = event.target.closest("button.remove");
   if (!button) return;
+  const { isbn } = button.closest("li").dataset;
+  if (isbn) {
+    await removeBoardIsbn(isbn);
+    await renderList();
+    return;
+  }
   const id = Number(button.closest("li").dataset.copyId);
   const row = (await snapshot("shop_copy")).find((r) => r["個別資料_id"] === id);
   if (!row) return;

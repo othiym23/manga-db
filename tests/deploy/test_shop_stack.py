@@ -13,6 +13,7 @@ requests be fulfilled (checked in WebKit, 2026-12-14) while /rest, /auth and
 Test rows are titled 買物試験…; assertions look only at those rows.
 """
 
+import base64
 import re
 import struct
 import time
@@ -33,6 +34,9 @@ from tests.deploy.conftest import (
     docker_available,
     fresh_code,
 )
+from tests.deploy.make_barcode_fixture import FIXTURE as FIXTURE_PNG
+from tests.deploy.make_barcode_fixture import ISBN as FIXTURE_ISBN
+from tests.deploy.make_barcode_fixture import PRICE_CODE
 
 pytestmark = [
     pytest.mark.stack,
@@ -1244,3 +1248,123 @@ def test_checkout_remove_line(stack, world, shop_signed_in):
     expect(line).to_have_count(0)
     expect(_board_line(page, world["c"]["in cart"])).to_have_count(1)
     _await_status(page, stack, queued, "queued")
+
+
+# Scan (plan Task 11) ------------------------------------------------------
+
+# The fixture PNG (make_barcode_fixture.py) holds FIXTURE_ISBN's EAN-13 above
+# a 192 price code; the tests put FIXTURE_ISBN on a world 体現形.
+UNTRACKED = _isbn13("978400998888")  # no 体現形 or add has it
+
+SCAN = """async ([name, args]) => (await import("/shop/scan.js"))[name](...args)"""
+DETECT_FIXTURE = """async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  return (await import("/shop/scan.js")).detectFrame(bitmap);
+}"""
+
+
+def _scan(page, name: str, *args):
+    return page.evaluate(SCAN, [name, list(args)])
+
+
+def _open_scan(page) -> None:
+    page.click('#bar button[data-view="scan"]')
+    expect(page.locator("#isbn-input")).to_be_visible()
+
+
+def _set_isbn(stack, copy_id: int, isbn: str) -> str:
+    """Gives the copy's 体現形 `isbn`; returns it."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 体現形 SET isbn = %s "
+            "WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (isbn, copy_id),
+        )
+    return isbn
+
+
+def _type_isbn(page, text: str) -> None:
+    page.fill("#isbn-input", text)
+    page.press("#isbn-input", "Enter")
+
+
+def test_scan_wanted_online(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _set_isbn(stack, world["a1"], FIXTURE_ISBN)
+    _open_scan(page)
+    png = base64.b64encode(FIXTURE_PNG.read_bytes()).decode()
+    # Both codes are in the frame; only the 978 one comes back.
+    assert PRICE_CODE.startswith("192")
+    # WebKit has no native BarcodeDetector: the ponyfill reads the vendored
+    # wasm, never jsDelivr's.
+    with page.expect_request(f"{SHOP}vendor/zxing_reader.wasm"):
+        assert page.evaluate(DETECT_FIXTURE, png) == [FIXTURE_ISBN]
+    with page.expect_request(re.compile(r"/rest/v1/rpc/isbn_lookup")):
+        _scan(page, "handleCodes", [FIXTURE_ISBN])
+        _scan(page, "handleCodes", [FIXTURE_ISBN])
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "listed")
+    expect(result).to_have_attribute("data-status", "want")
+    expect(page.locator("#message")).to_be_hidden()  # no camera is no error
+
+
+def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
+    page = shop_signed_in
+    shelved = world["d"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (shelved,))
+        (isbn,) = conn.execute(
+            "SELECT t.isbn FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id "
+            "WHERE c.id = %s",
+            (shelved,),
+        ).fetchone()
+    _fresh(page)
+    _shows(page, [world["e"]], [shelved])  # the snapshot holds this world
+    # Full-width digits, hyphenated as printed: ９７８-４-００９９-…
+    wide = "".join(chr(ord(d) + 0xFEE0) for d in isbn)
+    typed = f"{wide[:3]}-{wide[3]}-{wide[4:8]}-{wide[8:12]}-{wide[12]}"
+    page.context.set_offline(True)
+    try:
+        _open_scan(page)
+        _type_isbn(page, typed)
+        expect(page.locator("#scan-result")).to_have_attribute("data-kind", "owned")
+    finally:
+        page.context.set_offline(False)
+
+
+def test_price_barcode_hint(shop_signed_in):
+    page = shop_signed_in
+    _open_scan(page)
+    _scan(page, "handleCodes", ["1920979006001"])
+    _scan(page, "handleCodes", ["1920979006001"])
+    expect(page.locator("#scan-hint")).to_have_text(
+        "上段のバーコードをスキャンしてください"
+    )
+    expect(page.locator("#scan-result")).to_have_count(0)
+
+
+def test_untracked_offers_add(shop_signed_in):
+    page = shop_signed_in
+    _open_scan(page)
+    _type_isbn(page, UNTRACKED)
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-kind", "untracked")
+    expect(result.get_by_role("button", name="追加", exact=True)).to_be_visible()
+
+
+def test_checkout_scan_adds_line(stack, world, shop_signed_in):
+    page = shop_signed_in
+    _fresh(page)
+    _open_board(page)
+    page.get_by_role("button", name="＋ スキャンして追加").click()
+    _type_isbn(page, UNTRACKED)
+    expect(page.locator("#board")).to_be_visible()
+    line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
+    expect(line).to_have_count(1)
+    expect(line.locator(".isbn")).to_have_text(UNTRACKED)
+    expect(line.locator("input.price")).to_have_value("")
+    # The line goes to record_purchase as an ISBN-only line.
+    page.select_option("#board-store", label=STORE)
+    board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
+    assert {"isbn": UNTRACKED, "price_jpy": None} in board["lines"]
