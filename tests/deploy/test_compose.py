@@ -151,12 +151,12 @@ def test_ts_sidecar(config):
     assert e["TS_SERVE_CONFIG"] == "/config/serve.json"
 
 
-def test_serve_config_only_api_and_triage():
+def test_serve_config_only_api_and_apps():
     serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
     assert serve["TCP"] == {"443": {"HTTPS": True}}
     handlers = [h for web in serve["Web"].values() for h in web["Handlers"].values()]
     assert {"Proxy": "http://api-gw:8000"} in handlers
-    assert len(handlers) == 2  # the proxy and the triage page, nothing else
+    assert len(handlers) == 3  # the proxy, the triage page and the shop app
 
 
 def test_triage_served_by_ts(config):
@@ -173,6 +173,17 @@ def test_triage_served_by_ts(config):
     mounts = {v["target"]: v for v in config["services"]["ts"]["volumes"]}
     assert mounts["/srv/triage"]["read_only"] is True
     assert mounts["/srv/triage"]["source"].endswith("/triage")
+
+
+def test_shop_served_by_ts(config):
+    serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
+    (web,) = serve["Web"].values()
+    # "/shop/", not "/shop", for the reason test_triage_served_by_ts gives.
+    assert "/shop" not in web["Handlers"]
+    assert web["Handlers"]["/shop/"] == {"Path": "/srv/shop"}
+    mounts = {v["target"]: v for v in config["services"]["ts"]["volumes"]}
+    assert mounts["/srv/shop"]["read_only"] is True
+    assert mounts["/srv/shop"]["source"].endswith("/shop")
 
 
 def test_local_override_publishes_api_and_drops_ts(tmp_path):

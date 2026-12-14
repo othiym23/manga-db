@@ -4,8 +4,9 @@ test"; spec platform/api-access).
 Signed in at aal2 it checks the owner's reads, isbn_lookup,
 circle_or_title_lookup and isolation; it also checks that anon, sign-up,
 password-only (aal1) sessions, the doujinshi lookup at aal1, Studio on the
-tailnet and SMS factors are all refused. natural_sort is checked over the
-database tunnel. Prints PASS/FAIL per check; exits 1 if any fails.
+tailnet and SMS factors are all refused, and that the triage page and the
+shop app are served. natural_sort is checked over the database tunnel. Prints
+PASS/FAIL per check; exits 1 if any fails.
 
 Usage: smoke.py --url URL --anon-key KEY --email EMAIL --dsn DSN
        [--otp-command 'op item get manga-megami --otp'] [--skip NAME ...]
@@ -218,6 +219,40 @@ def triage_page_served(ctx: Context) -> None:
         raise CheckFailed("/triage/config.js does not contain the anon key")
 
 
+def shop_app_served(ctx: Context) -> None:
+    # The shopping app (app/shop), served like the triage page: the page, its
+    # service worker, the barcode decoder and config.js. Public files; the
+    # data they show is not.
+    with requests.Session() as s:
+        bare = s.get(f"{ctx.base_url}/shop", timeout=TIMEOUT, allow_redirects=False)
+        where = bare.headers.get("Location")
+        if bare.status_code != 302 or where != "/shop/":
+            raise CheckFailed(
+                f"/shop returned {bare.status_code} (location {where!r}), "
+                "expected 302 to /shop/"
+            )
+        for path in ("/shop/", "/shop/sw.js"):
+            r = s.get(f"{ctx.base_url}{path}", timeout=TIMEOUT)
+            if r.status_code != 200:
+                raise CheckFailed(f"{path} returned {r.status_code}, expected 200")
+        wasm = s.get(f"{ctx.base_url}/shop/vendor/zxing_reader.wasm", timeout=TIMEOUT)
+        config = s.get(f"{ctx.base_url}/shop/config.js", timeout=TIMEOUT)
+    # WebAssembly.instantiateStreaming refuses any other Content-Type.
+    kind = wasm.headers.get("Content-Type", "")
+    if wasm.status_code != 200 or not kind.startswith("application/wasm"):
+        raise CheckFailed(
+            f"/shop/vendor/zxing_reader.wasm returned {wasm.status_code} "
+            f"as {kind!r}, expected 200 as application/wasm"
+        )
+    # As for triage: compare with the anon key we hold, and never print either.
+    if config.status_code != 200:
+        raise CheckFailed(
+            f"/shop/config.js returned {config.status_code}, expected 200"
+        )
+    if ctx.anon_key not in config.text:
+        raise CheckFailed("/shop/config.js does not contain the anon key")
+
+
 Check = tuple[str, Callable[[Context], None]]
 CHECKS: list[Check] = [
     ("anon cannot read 体現形", anon_cannot_read),
@@ -232,6 +267,7 @@ CHECKS: list[Check] = [
     ("studio not served on tailnet", studio_not_on_tailnet),
     ("sms factor refused", sms_factor_refused),
     ("triage page served", triage_page_served),
+    ("shop app served", shop_app_served),
 ]
 
 

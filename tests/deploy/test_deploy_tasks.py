@@ -47,9 +47,10 @@ def test_sync_removes_deleted_files_from_worker_app_only():
 
 def test_sync_sources_and_target():
     args = argv("deploy:sync")
-    assert args[-6:] == [
+    assert args[-7:] == [
         "deploy/",
         "app/triage",
+        "app/shop",
         "scripts/deploy/backup.sh",
         "scripts/deploy/create_owner.sh",
         "scripts/deploy/restore.sh",
@@ -57,9 +58,9 @@ def test_sync_sources_and_target():
     ]
 
 
-def test_sync_copies_triage_not_config():
+def test_sync_copies_apps_not_config():
     args = argv("deploy:sync")
-    assert "app/triage" in args
+    assert "app/triage" in args and "app/shop" in args
     assert "--exclude=config.js" in args  # the anon key stays off the repo's copy
 
 

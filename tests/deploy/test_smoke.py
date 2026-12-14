@@ -89,6 +89,22 @@ class FakeAPI:
                 f'export const anonKey = "{ANON}";\n',
                 "text/javascript; charset=utf-8",
             )
+        if path == "/shop":
+            r = page(302, "", "text/html")
+            r.headers["Location"] = "/shop/"
+            return r
+        if path == "/shop/":
+            return page(200, "<title>漫画女神</title>", "text/html")
+        if path == "/shop/sw.js":
+            return page(200, "self;", "text/javascript; charset=utf-8")
+        if path == "/shop/vendor/zxing_reader.wasm":
+            return page(200, "\0asm", "application/wasm")
+        if path == "/shop/config.js":
+            return page(
+                200,
+                f'export const anonKey = "{ANON}";\n',
+                "text/javascript; charset=utf-8",
+            )
         if path == "/project/default":
             return response(404, {})
         raise AssertionError(f"unexpected request {method} {path}")
@@ -248,6 +264,50 @@ def test_triage_config_without_key_fails(api, ctx, capsys):
     assert ANON not in out
 
 
+def test_shop_app_served(api, ctx, capsys):
+    assert smoke.run(ctx) == 0
+    assert "PASS shop app served" in capsys.readouterr().out
+
+
+def test_shop_wasm_type(api, ctx, capsys):
+    # The decoder is fetched with instantiateStreaming, which refuses any
+    # type but application/wasm.
+    api.overrides[("GET", "/shop/vendor/zxing_reader.wasm", "")] = page(
+        200, "\0asm", "application/octet-stream"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL shop app served" in out
+    assert "/shop/vendor/zxing_reader.wasm" in out
+
+
+def test_shop_missing_fails(api, ctx, capsys):
+    api.overrides[("GET", "/shop/", "")] = page(404, "404 page not found", "text/plain")
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL shop app served" in out
+    assert "/shop/" in out
+
+
+def test_shop_without_slash_must_redirect(api, ctx, capsys):
+    api.overrides[("GET", "/shop", "")] = page(200, "<p>hi</p>", "text/html")
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL shop app served" in out
+    assert "/shop " in out
+
+
+def test_shop_config_without_key_fails(api, ctx, capsys):
+    api.overrides[("GET", "/shop/config.js", "")] = page(
+        200, 'export const anonKey = "";\n', "text/javascript"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL shop app served" in out
+    assert "/shop/config.js" in out
+    assert ANON not in out
+
+
 def test_check_names():
     assert [name for name, _ in smoke.CHECKS] == [
         "anon cannot read 体現形",
@@ -262,6 +322,7 @@ def test_check_names():
         "studio not served on tailnet",
         "sms factor refused",
         "triage page served",
+        "shop app served",
     ]
 
 

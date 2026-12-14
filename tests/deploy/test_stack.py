@@ -19,7 +19,9 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from urllib.parse import unquote, urlparse
+from zoneinfo import ZoneInfo
 
 import owner_mfa
 import psycopg
@@ -27,6 +29,7 @@ import pytest
 import requests
 import smoke
 from playwright.sync_api import expect
+from psycopg import sql
 
 from tests.deploy.conftest import (
     API,
@@ -53,9 +56,9 @@ def test_smoke_passes(stack, owner, capsys):
         otp=lambda: fresh_code(owner),
         sql=smoke.sql_runner(stack["dsn"]),
     )
-    # The local stack has no Tailscale sidecar to serve the page, and the page
-    # tests cover it; deploy:smoke checks the served path on euterpe.
-    skip = frozenset({"triage page served"})
+    # The local stack has no Tailscale sidecar to serve the pages, and the page
+    # tests cover them; deploy:smoke checks the served paths on euterpe.
+    skip = frozenset({"triage page served", "shop app served"})
     result = smoke.run(ctx, skip=skip)
     out = capsys.readouterr().out
     print(out)
@@ -112,6 +115,81 @@ def test_worker_starts(stack):
         logs = compose(workdir, project, "logs", "worker", check=False).stdout
         time.sleep(1)
     assert re.search(r"schedule: next run \d{4}-\d\d-\d\dT03:30:00\+09:00", logs), logs
+
+
+# Adds the worker would send to NDL: queued with an ISBN, or kept not_found
+# and due for a retry (scripts/discover/adds.py _DUE, any age).
+ISBN_ADDS_DUE = """
+SELECT count(*) FROM shop_add_state
+WHERE isbn IS NOT NULL AND (state = 'queued' OR reason = 'not_found')
+"""
+
+
+def _minutes_to_daily_run(now: datetime) -> float:
+    """Minutes from now to the worker's next 03:30 JST (compose WORKER_AT)."""
+    jst = now.astimezone(ZoneInfo("Asia/Tokyo"))
+    due = jst.replace(hour=3, minute=30, second=0, microsecond=0)
+    if due <= jst:
+        due += timedelta(days=1)
+    return (due - jst).total_seconds() / 60
+
+
+def test_worker_settles_title_only_add(stack, owner):
+    """The real worker, its role and its 60 s tick keep a title-only add as
+    title_only, with no NDL request (design D7 step 1). The role gets the
+    .env's password only for this test: elsewhere the worker cannot log in, so
+    no tick and no daily run can reach NDL."""
+    # The daily run (03:30 JST) would query NDL once the role can log in.
+    if _minutes_to_daily_run(datetime.now().astimezone()) < 10:
+        pytest.skip("within 10 minutes of the worker's 03:30 JST daily run")
+    title = "試験ワーカー題名のみ"
+    with psycopg.connect(stack["dsn"]) as conn:
+        # The shop tests clear their adds; settle any left (a failed teardown)
+        # so the worker has nothing to look up.
+        conn.execute(
+            "SELECT keep_add(shop_add_id, 'ambiguous', 'stack test: settled before "
+            "the worker test') FROM shop_add_state "
+            "WHERE isbn IS NOT NULL AND state = 'queued'"
+        )
+        assert conn.execute(ISBN_ADDS_DUE).fetchone() == (0,)
+        (add_id,) = conn.execute(
+            "INSERT INTO shop_add (op_id, title) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id",
+            (title,),
+        ).fetchone()
+    try:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute(
+                sql.SQL("ALTER ROLE discovery_worker PASSWORD {}").format(
+                    sql.Literal(stack["worker_password"])
+                )
+            )
+        deadline = time.monotonic() + 90
+        while True:
+            with psycopg.connect(stack["dsn"]) as conn:
+                row = conn.execute(
+                    "SELECT state, reason::text FROM shop_add_state "
+                    "WHERE shop_add_id = %s",
+                    (add_id,),
+                ).fetchone()
+            if row[0] != "queued" or time.monotonic() > deadline:
+                break
+            time.sleep(2)
+        assert row == ("kept", "title_only")
+        logs = compose(
+            stack["workdir"], stack["project"], "logs", "worker", check=False
+        ).stdout
+        # Each pass's summary (adds.process) counts title-only adds and nothing
+        # else: no add was looked up. Ticks before the password was set log
+        # "adds: failed (OperationalError)", which is not a summary.
+        summaries = re.findall(r"adds: (\d+ \w+(?:, \d+ \w+)*)$", logs, re.M)
+        assert summaries, logs
+        assert all(re.fullmatch(r"\d+ title_only", s) for s in summaries), summaries
+    finally:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute("ALTER ROLE discovery_worker PASSWORD NULL")
+            conn.execute("DELETE FROM shop_add_kept WHERE shop_add_id = %s", (add_id,))
+            conn.execute("DELETE FROM shop_add WHERE id = %s", (add_id,))
 
 
 def test_db_reachable_only_on_loopback(stack):

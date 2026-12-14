@@ -254,6 +254,9 @@ def stack(tmp_path_factory):
             "project": project,
             "workdir": workdir,
             "dsn": f"postgresql://postgres:{keys['POSTGRES_PASSWORD']}@127.0.0.1:{DB_PORT}/postgres",
+            # The worker's DISCOVER_DSN password; the role has none until a
+            # test sets it (test_worker_settles_title_only_add).
+            "worker_password": env["DISCOVERY_WORKER_PASSWORD"],
         }
         stats = os.environ.get("STACK_STATS_FILE")
         if stats:
