@@ -132,6 +132,17 @@ def test_anon_read_leak_fails(api, ctx, capsys):
     )
 
 
+@pytest.mark.parametrize("status", [500, 502, 503])
+def test_server_error_is_not_a_refusal(api, ctx, capsys, status):
+    # Issue #109: a broken service must not pass the "refused" checks.
+    api.overrides[("GET", "/rest/v1/体現形", ANON)] = response(status, {})
+    api.overrides[("POST", "/auth/v1/signup", ANON)] = response(status, {})
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL anon cannot read 体現形" in out
+    assert "FAIL sign-up refused" in out
+
+
 def test_aal1_read_leak_fails(api, ctx, capsys):
     api.overrides[("GET", "/rest/v1/体現形", AAL1)] = response(200, [])
     assert smoke.run(ctx) == 1
