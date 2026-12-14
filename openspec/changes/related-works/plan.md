@@ -523,9 +523,10 @@ Focus 4).
   - `CREDIT_TARGETS = frozenset({"著作_id", "表現形_id", "体現形_id"})`, the
     `clearable` of every credit row.
 - Rules (design D5 table):
-  - in an anthology, 紙単行本 著者 and 書籍 作家 become `unknown` on the
-    record's 体現形, keyed (work, creator, role, edition), with all of the
-    edition's records as sources;
+  - in an anthology, 紙単行本 著者 becomes `unknown` and 書籍 作家 becomes
+    著者 on the record's 体現形 (著者 since fix round 2, owner decision after
+    the Task 14 rehearsal), keyed (work, creator, role, edition), with all of
+    the edition's records as sources;
   - every 書籍 挿絵画家 becomes 挿絵者 on its 体現形;
   - everything else stays as today;
   - `EXPRESSION_ROLES` goes, and with it `_credit_rows`' 表現形 branch (F17);
@@ -1011,6 +1012,7 @@ Take only if Gate 4 is passed by about 2026-12-18.
 | catalog/credits            | Translator on a work rejected                                 | pgTAP `040_credits` (existing)                                                                                                      |
 | catalog/credits            | Solo mangaka                                                  | pgTAP `040_credits` (existing)                                                                                                      |
 | catalog/credits            | An illustrator credited on one volume                         | pgTAP `230_manifestation_credits`                                                                                                   |
+| catalog/credits            | A writer credited on one anthology volume                     | pgTAP `230_manifestation_credits` (fix round 2)                                                                                     |
 | catalog/credits            | An illustrator on a work rejected                             | pgTAP `230_manifestation_credits`                                                                                                   |
 | catalog/credits            | Review queue                                                  | pgTAP `040_credits` (existing)                                                                                                      |
 | catalog/credits            | An anthology contributor in the review queue                  | pgTAP `230_manifestation_credits`                                                                                                   |
@@ -1032,6 +1034,7 @@ Take only if Gate 4 is passed by about 2026-12-18.
 | ingestion/airtable-loaders | A volume with no レーベル is skipped and reported             | `test_volume_plan::test_no_label_is_skipped` (existing)                                                                             |
 | ingestion/airtable-loaders | Illustrators who change between volumes stay on their volumes | `test_load_volumes::test_illustrators_stay_on_their_volumes`                                                                        |
 | ingestion/airtable-loaders | An anthology volume's creators load on its 体現形             | `test_load_volumes::test_anthology_credits_on_each_manifestation`                                                                   |
+| ingestion/airtable-loaders | An anthology 書籍's writers load as 著者 on its 体現形        | `test_volume_plan::test_anthology_credits_are_per_edition` (fix round 2)                                                            |
 | ingestion/airtable-loaders | A series volume's creators still load on the 著作             | `test_load_volumes::test_series_credit_reaches_volume_without_record`                                                               |
 | ingestion/airtable-loaders | The anthology flag loads from the 作品                        | `test_works::test_anthology_flag_follows_airtable`                                                                                  |
 | ingestion/airtable-loaders | An edition in the volume title sets the edition type          | `test_volume_plan::test_edition_marker_with_circled_number` (existing)                                                              |
@@ -1060,6 +1063,7 @@ Take only if Gate 4 is passed by about 2026-12-18.
 | ingestion/airtable-loaders | A volume moved to another 作品 keeps its copies               | `test_load_volumes::test_volume_moved_to_another_work_keeps_its_rows`                                                               |
 | ingestion/airtable-loaders | A shared credit stays with the series                         | `test_load_volumes::test_shared_credit_stays_with_the_series`                                                                       |
 | ingestion/airtable-loaders | A credit moves from the 著作 to a 体現形 in place             | `test_ledger::test_clearable_column_moves_credit_in_place`, `test_load_volumes::test_ticking_anthology_moves_credit_in_place`       |
+| ingestion/airtable-loaders | A book's 著者 credit moves to its 体現形 in place             | `test_load_volumes::test_ticking_anthology_moves_book_writer_in_place` (fix round 2)                                                |
 | ingestion/airtable-loaders | A credit given by several volumes splits per volume           | `test_ledger::test_row_splits_when_sources_want_different_keys`, `test_load_volumes::test_expression_illustrator_splits_per_volume` |
 
 The scenario "Review list of unknown relations" is removed by Task 1, along with

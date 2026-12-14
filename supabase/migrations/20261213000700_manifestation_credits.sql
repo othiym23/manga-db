@@ -1,5 +1,5 @@
--- related-works, migration 3: 挿絵者 on a 体現形, and a review queue that
--- reaches credits on a 体現形 (specs: catalog/credits; ADR-011 §3).
+-- related-works, migration 3: 挿絵者 and 著者 on a 体現形, and a review queue
+-- that reaches credits on a 体現形 (specs: catalog/credits; ADR-011 §3).
 
 -- NCR2018 places 挿絵者 at 表現形 (#C.2.2A); a volume's illustrator (a light
 -- novel's 挿絵画家) can differ from one volume to the next, so the owner also
@@ -13,13 +13,26 @@ SELECT
 FROM 関連指示子
 WHERE name = '挿絵者' AND level = '表現形';
 
+-- NCR2018 places 著者 at 著作 (付録C.2); a 書籍 anthology's writers are
+-- credited on the volume that prints them, so the owner also records 著者 at
+-- 体現形 (owner decision, 2026-12-13, after the Task 14 rehearsal).
+INSERT INTO 関連指示子 (name, level, source, jpo_onix_code)
+SELECT
+    '著者',
+    '体現形',
+    'owner (ADR-011 §3); NCR2018 places 著者 at 著作 (付録C.2)',
+    jpo_onix_code
+FROM 関連指示子
+WHERE name = '著者' AND level = '著作';
+
 COMMENT ON TABLE 関連指示子 IS
 'A relationship designator (NCR2018 §44.0.5, 付録C.2) and the level it applies to. unknown
-exists at every level, so the same name may appear once per level. 挿絵者 is at 表現形 in
-NCR2018, and the owner adds a 体現形 挿絵者 row for a volume''s own illustrator (ADR-011 §3)';
+exists at every level, so the same name may appear once per level. 挿絵者 is at 表現形 and
+著者 at 著作 in NCR2018; the owner adds a 体現形 挿絵者 row for a volume''s own illustrator
+and a 体現形 著者 row for the writer of one anthology volume (ADR-011 §3)';
 COMMENT ON COLUMN 関連指示子.source IS
 'Where the designator comes from: NCR2018 付録C.2 for the seeded ones, owner for unknown
-and for the 体現形 挿絵者 (ADR-011 §3)';
+and for the 体現形 挿絵者 and 体現形 著者 (ADR-011 §3)';
 
 -- 著作_id and title come from the credit's 著作, else through its 表現形,
 -- else through its 体現形 → 巻 → 表現形; 巻次 is that 体現形's 巻.

@@ -196,7 +196,7 @@ In `volumes`: `Credit` gains a 体現形 target (the edition's records), and
 | Record                              | Credit                            |
 | ----------------------------------- | --------------------------------- |
 | 紙単行本 著者, 著作 is an anthology | `unknown` on the record's 体現形  |
-| 書籍 作家, 著作 is an anthology     | `unknown` on the record's 体現形  |
+| 書籍 作家, 著作 is an anthology     | 著者 on the record's 体現形       |
 | 書籍 挿絵画家 (always)              | 挿絵者 on the record's 体現形     |
 | 紙単行本 著者, otherwise            | `unknown` on the 著作 (unchanged) |
 | 書籍 作家, otherwise                | 著者 on the 著作 (unchanged)      |
@@ -217,6 +217,15 @@ In `volumes`: `Credit` gains a 体現形 target (the edition's records), and
   - The 表現形-level 挿絵者 row stays for hand entry.
   - _Rejected:_ keeping 挿絵者 on the 表現形. It shows 安達としまむら's three
     illustrators on all 17 volumes.
+- **Seed `('著者', '体現形', …)` too** (owner decision, 2026-12-13, after the
+  Task 14 rehearsal). A 書籍's 作家 is its writer, so in an anthology it is 著者
+  on the 体現形, not `unknown`. Its source is
+  `owner (ADR-011 §3); NCR2018 places 著者 at 著作 (付録C.2)`. The ledger part
+  stays `<著者 id>:著者`, so an existing 著作-level 著者 row re-points to the
+  体現形 in place (D9) rather than being left GONE,
+  as はじめての百合スタディーズ's three were in the rehearsal.
+  A 紙単行本 著者 in an anthology stays `unknown`: Airtable doesn't say whether
+  they wrote or drew.
 - **`関連_不明` shows the 体現形's 巻 and 著作.**
   - `CREATE OR REPLACE VIEW` keeps the column list. `著作_id` and `title` now
     come from whichever target the credit has: direct, through 表現形, or

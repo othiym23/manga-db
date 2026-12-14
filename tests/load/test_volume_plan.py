@@ -529,7 +529,8 @@ def test_anthology_credits_are_per_edition():
             (w["id"], SATO, "unknown", e1, both),
             (w["id"], SATO, "unknown", e2, (e2,)),
             (w["id"], SUZUKI, "unknown", e2, (e2,)),
-            (novel["id"], SATO, "unknown", eb, (eb,)),
+            # a 書籍's 作家 is its writer: 著者 on the 体現形, not unknown
+            (novel["id"], SATO, "著者", eb, (eb,)),
         ]
     )
 
@@ -547,7 +548,6 @@ def test_anthology_credits_are_per_edition():
             (m1["id"], line(SATO, m1, 1, w)),
             (m2["id"], line(SATO, m2, 2, w)),
             (m2["id"], line(SUZUKI, m2, 2, w)),
-            (b1["id"], line(SATO, b1, 1, novel)),
         ]
     )
 

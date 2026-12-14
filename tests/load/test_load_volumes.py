@@ -438,6 +438,24 @@ def test_ticking_anthology_moves_credit_in_place(migrated_db):
     assert not kinds(report, Kind.MOVED) and not kinds(report, Kind.GONE)
 
 
+def test_ticking_anthology_moves_book_writer_in_place(migrated_db):
+    # A 書籍's 作家 stays 著者 when its 作品 becomes an anthology: the same
+    # row moves from the 著作 to the record's 体現形, and no 著作-level 著者
+    # is left behind as GONE (Task 14 rehearsal, はじめての百合スタディーズ)
+    w = work("W1", "B")
+    b = book("B1", w, "B", 1, 作家=[SATO["id"], YAMADA["id"]])
+    run(migrated_db, records([w], [], [b]))
+    before = credit_targets(migrated_db)
+    assert [r[1] is not None for r in before] == [True, True]
+    ticked = work("W1", "B", アンソロジー=True)
+    report = run(migrated_db, records([ticked], [], [b]))
+    m = manifestation_of(migrated_db, b)
+    assert credit_targets(migrated_db) == [(r[0], None, None, m) for r in before]
+    assert rows(migrated_db, 'SELECT DISTINCT "関連指示子" FROM "関連"') == [("著者",)]
+    assert not kinds(report, Kind.UNKNOWN_CREDIT)
+    assert not kinds(report, Kind.MOVED) and not kinds(report, Kind.GONE)
+
+
 def test_unticking_anthology_moves_credits_back(migrated_db):
     # Review Focus 3: the first volume's credit moves back to the 著作 in
     # place; the second reports MOVED, does not fail, and stays for the owner

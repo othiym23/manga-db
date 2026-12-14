@@ -11,8 +11,8 @@ SHALL be:
 
 - **著作:** 著者, 美術制作者, 編纂者.
 - **表現形:** 訳者, 編者, 挿絵者, レタラー.
-- **体現形:** 装丁者, 挿絵者 (an illustrator of one volume only; owner-sourced,
-  ADR-011 §3).
+- **体現形:** 装丁者, 挿絵者 (an illustrator of one volume only) and 著者 (the
+  writer of one volume of an anthology); both owner-sourced, ADR-011 §3.
 - **any level:** `unknown`.
 
 #### Scenario: Translator on a work rejected
@@ -32,6 +32,12 @@ SHALL be:
 - **THEN** the credit is accepted, and it is among 巻 9's derived credits and
   not among 巻 10's
 
+#### Scenario: A writer credited on one anthology volume
+
+- **WHEN** a credit with role 著者 targets the 体現形 of 巻 2 of an anthology
+  著作
+- **THEN** the credit is accepted
+
 #### Scenario: An illustrator on a work rejected
 
 - **WHEN** a credit with role 挿絵者 targets a 著作
@@ -40,10 +46,10 @@ SHALL be:
 ### Requirement: Unknown roles are reviewable
 
 Credits loaded without a role SHALL use the `unknown` role: on the 著作 for a
-series' creators, and on the 体現形 for an anthology volume's contributors. They
-SHALL be listable for review, each with its 個人 and the 著作 it belongs to. A
-credit on a 体現形 SHALL be listed with that 体現形's 著作, reached through
-its 巻 and 表現形, and with its 巻次.
+series' creators, and on the 体現形 for an anthology manga volume's
+contributors. They SHALL be listable for review, each with its 個人 and
+the 著作 it belongs to. A credit on a 体現形 SHALL be listed with
+that 体現形's 著作, reached through its 巻 and 表現形, and with its 巻次.
 
 #### Scenario: Review queue
 

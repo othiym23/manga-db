@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(8);
+SELECT plan(11);
 
 -- 体現形-level credits and the review queue (spec catalog/credits;
 -- ADR-011 §3).
@@ -91,6 +91,15 @@ SELECT throws_ok(
     'An illustrator on a work is rejected'
 );
 
+-- 著者 on a 体現形: a 書籍 anthology's writer (owner decision, ADR-011 §3)
+SELECT lives_ok(
+    format(
+        $$ INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id) VALUES (402, '著者', %s) $$,
+        pg_temp.mf(pg_temp.vol(2302, 'ja', '単行本', '2'))
+    ),
+    'A writer credited as 著者 on one anthology volume is accepted'
+);
+
 --
 -- The review queue
 --
@@ -124,6 +133,17 @@ SELECT matches(
     col_description('関連指示子'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = '関連指示子'::regclass AND attname = 'source')),
     '体現形 挿絵者',
     '関連指示子.source''s comment names the 体現形 挿絵者'
+);
+
+SELECT matches(
+    obj_description('関連指示子'::regclass, 'pg_class'),
+    '体現形 著者',
+    '関連指示子''s comment names the 体現形 著者'
+);
+SELECT matches(
+    col_description('関連指示子'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = '関連指示子'::regclass AND attname = 'source')),
+    '体現形 著者',
+    '関連指示子.source''s comment names the 体現形 著者'
 );
 
 SELECT * FROM finish();

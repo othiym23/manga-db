@@ -44,8 +44,9 @@ Rules (spec ingestion/airtable-loaders; design.md §3):
   source of pairing items).
 - Credits (design D5): 紙単行本 著者 -> `unknown` on the 著作, reported
   UNKNOWN_CREDIT once per 著作 and 個人; 書籍 作家 -> 著者 on the 著作. In an
-  anthology (WorkPlan.anthologies) both are `unknown` on the record's 体現形
-  instead, reported once per 体現形 and 個人. Every 書籍 挿絵画家 -> 挿絵者 on
+  anthology (WorkPlan.anthologies) both go on the record's 体現形 instead,
+  keeping their role: the 紙単行本 著者 `unknown` (reported once per 体現形 and
+  個人), the 書籍 作家 著者 (a 書籍's 作家 is its writer). Every 書籍 挿絵画家 -> 挿絵者 on
   the record's 体現形. A 体現形 credit has every record of the edition as a
   source; one whose 体現形 was not written gets no row and no report line.
 
@@ -87,7 +88,7 @@ TSUJOBAN = "通常版"
 UNKNOWN_ROLE = "unknown"
 ILLUSTRATOR = "挿絵者"
 BOOK_ROLES = (("作家", "著者"), ("挿絵画家", ILLUSTRATOR))
-# Roles an anthology credits on each 体現形, as unknown (design D5).
+# Roles an anthology credits on each 体現形 rather than the 著作 (design D5).
 ANTHOLOGY_ROLES = frozenset({UNKNOWN_ROLE, "著者"})
 # Every credit row may move between targets (a 体現形 credit that was on the
 # 表現形 or the 著作): a None from the plan clears these (D9.1).
@@ -561,8 +562,8 @@ def plan_credits(
 
     One Credit per (著作, 個人, role) on the 著作, and one per (著作, 個人,
     role, edition) on an edition's 体現形: every 挿絵者, and in an anthology
-    (anthologies: resolved work keys) every 著者 or unknown creator, as
-    unknown. UNKNOWN_CREDIT once per 著作 and 個人, or per 体現形 and 個人."""
+    (anthologies: resolved work keys) every 著者 or unknown creator, with its
+    role. UNKNOWN_CREDIT once per 著作 and 個人, or per 体現形 and 個人."""
     type Key = tuple[str, str, str, tuple[str, str] | None]
     credits: dict[Key, Credit] = {}
     sources: dict[Key, list[tuple[str, str]]] = {}
@@ -573,10 +574,9 @@ def plan_credits(
         primary = e.volumes[0]
         work = work_key[v.work_id]
         anthology = work in anthologies
-        for creator, given in v.creators:
-            guest = anthology and given in ANTHOLOGY_ROLES
-            role = UNKNOWN_ROLE if guest else given
-            on_edition = guest or given == ILLUSTRATOR
+        for creator, role in v.creators:
+            guest = anthology and role in ANTHOLOGY_ROLES
+            on_edition = guest or role == ILLUSTRATOR
             edition = (primary.source_table, primary.record_id) if on_edition else None
             key = (work, creator, role, edition)
             if edition is None:

@@ -108,8 +108,10 @@ three new 作品 fields. _(owner about 1 hour; Claude about 1.5 hours)_
 2. **Volume-level credits in the loader** (decisions 3 and 9) _(about 2.5
    hours)_. The rule is fixed, with no thresholds (analysis §3 rejected B-hybrid
    because a threshold flips credits between levels as volumes arrive):
-   - in a 作品 with `アンソロジー` ticked, each 紙単行本 著者 link and each
-     書籍 作家 link becomes an `unknown` credit on that record's 体現形;
+   - in a 作品 with `アンソロジー` ticked, each 紙単行本 著者 link becomes an
+     `unknown` credit on that record's 体現形, and each 書籍 作家 link a 著者
+     credit on it (a 書籍's 作家 is its writer; owner decision after the Task 14
+     rehearsal, 2026-12-13);
    - every 書籍 挿絵画家 link becomes a 挿絵者 credit on its 体現形;
    - everything else stays on the 著作 as today. Discovered 巻, which have no
      Airtable record, still inherit 著作 credits, which is correct for the 27

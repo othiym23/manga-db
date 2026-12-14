@@ -73,15 +73,18 @@ An anthology, or an anthology series of any number of volumes, is its own
 A credit stays on the 著作 when it describes the series. It goes on the
 体現形 when it describes one volume only:
 
-- **An anthology's contributors** are `unknown` on the 体現形 that prints them.
-  Those rows are the worklist for 内容細目 contribution 著作, the NCR2018 end
-  state.
+- **An anthology's contributors** are credited on the 体現形 that prints them: a
+  manga volume's as `unknown` (Airtable doesn't say who wrote and who drew), a
+  book's as 著者 (a 書籍's 作家 is its writer). The `unknown` rows are the
+  worklist for 内容細目 contribution 著作, the NCR2018 end state.
 - **A light novel's illustrator** is 挿絵者 on the 体現形.
   - NCR2018 places 挿絵者 at the 表現形 (付録C.2 #C.2.2A).
   - Here a series changes illustrator between volumes, and one 表現形 numbers
     every volume, so the 表現形 level would credit each illustrator on all of
     them.
-  - The 体現形-level 挿絵者 is an owner-sourced row in `関連指示子`.
+- **Both 挿絵者 and 著者 are seeded at the 体現形 level** in `関連指示子`, as
+  owner-sourced rows (owner decision, 2026-12-13, after the rehearsal). NCR2018
+  places 挿絵者 at the 表現形 and 著者 at the 著作 (付録C.2); those rows stay.
 
 Credits otherwise stay where ADR-001 §6 put them. Discovered volumes, which have
 no source record, still inherit the 著作's credits.
@@ -132,7 +135,8 @@ spin-offs, side stories, novelizations, guides, art books and fan books.
 - **ADR-001 §2:** anthologies leave the `edition_type` list of 巻 (the value
   stays, unused). An anthology 巻's contributions are 内容細目 of an anthology
   著作.
-- **ADR-001 §6:** 挿絵者 gains a 体現形 level. `unknown` credits may sit on a
+- **ADR-001 §6:** 挿絵者 and 著者 gain a 体現形 level. `unknown` credits may sit
+  on a
   体現形, and `関連_不明` lists them with their 著作.
 - **The loader's ledger** may now write a null over a credit's former target,
   and splits a row whose sources disagree on its natural key

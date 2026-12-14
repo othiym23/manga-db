@@ -23,8 +23,8 @@ Airtable record ID of every row they create:
   on the record's 体現形 when the 著作 is an anthology.
 - a 書籍 record as one 個別資料 of a 冊子 体現形 of the 巻 numbered by its 巻数,
   on its 作品's Japanese 表現形, with its インプリント as the 体現形's シリーズ.
-  Its 作家 links become 著者 credits on the 著作, or `unknown` credits on the
-  record's 体現形 when the 著作 is an anthology. Its 挿絵画家 links become
+  Its 作家 links become 著者 credits on the 著作, or on the record's 体現形
+  when the 著作 is an anthology. Its 挿絵画家 links become
   挿絵者 credits on the record's 体現形. When the 作品 also
   has 紙単行本 (the 書籍 is a novelization of a manga), the 書籍 instead becomes
   a separate 著作 titled from the 書籍, without its volume number.
@@ -92,6 +92,12 @@ Airtable record ID of every row they create:
   著者 A and B while its 紙単行本 for 巻 2 links 著者 B and C
 - **THEN** A and B are `unknown` credits on 巻 1's 体現形, B and C on 巻 2's,
   the anthology 著作 has no credit, and A is not among 巻 2's derived credits
+
+#### Scenario: An anthology 書籍's writers load as 著者 on its 体現形
+
+- **WHEN** a 作品 has アンソロジー ticked, and its 書籍 links 作家 A
+- **THEN** A is a 著者 credit on that 書籍's 体現形, not `unknown`, and the
+  anthology 著作 has no credit
 
 #### Scenario: A series volume's creators still load on the 著作
 
@@ -349,6 +355,13 @@ deleted.
   作品 is ticked アンソロジー
 - **THEN** the same credit row now targets that record's 体現形, and the run
   reports no error
+
+#### Scenario: A book's 著者 credit moves to its 体現形 in place
+
+- **WHEN** a 著者 credit on a 著作 is given by one 書籍's 作家 link, and its
+  作品 is ticked アンソロジー
+- **THEN** the same credit row, still 著者, now targets that 書籍's 体現形, and
+  the report lists no 著作-level 著者 credit as gone
 
 #### Scenario: A credit given by several volumes splits per volume
 

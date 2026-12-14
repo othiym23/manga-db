@@ -4698,8 +4698,9 @@ CREATE TABLE public."関連指示子" (
 --
 
 COMMENT ON TABLE public."関連指示子" IS 'A relationship designator (NCR2018 §44.0.5, 付録C.2) and the level it applies to. unknown
-exists at every level, so the same name may appear once per level. 挿絵者 is at 表現形 in
-NCR2018, and the owner adds a 体現形 挿絵者 row for a volume''s own illustrator (ADR-011 §3)';
+exists at every level, so the same name may appear once per level. 挿絵者 is at 表現形 and
+著者 at 著作 in NCR2018; the owner adds a 体現形 挿絵者 row for a volume''s own illustrator
+and a 体現形 著者 row for the writer of one anthology volume (ADR-011 §3)';
 
 
 --
@@ -4707,7 +4708,7 @@ NCR2018, and the owner adds a 体現形 挿絵者 row for a volume''s own illust
 --
 
 COMMENT ON COLUMN public."関連指示子".source IS 'Where the designator comes from: NCR2018 付録C.2 for the seeded ones, owner for unknown
-and for the 体現形 挿絵者 (ADR-011 §3)';
+and for the 体現形 挿絵者 and 体現形 著者 (ADR-011 §3)';
 
 
 --
