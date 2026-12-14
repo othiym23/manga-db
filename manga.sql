@@ -2213,6 +2213,41 @@ FD: target_table, target_key -> from_source, written, written_at';
 
 
 --
+-- Name: access_point_drift; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.access_point_drift WITH (security_invoker='true') AS
+ WITH first_circle AS (
+         SELECT DISTINCT ON (l."同人誌_id") l."同人誌_id",
+            l."サークル_id"
+           FROM public."同人誌_サークル" l
+          ORDER BY l."同人誌_id", l.display_order
+        ), expected AS (
+         SELECT d.id AS "同人誌_id",
+            d."典拠形アクセス・ポイント",
+            public."同人誌_典拠形アクセス・ポイント"(d.title, f."サークル_id", h."即売会_回次_id") AS expected_access_point
+           FROM ((public."同人誌" d
+             JOIN first_circle f ON ((d.id = f."同人誌_id")))
+             LEFT JOIN public."同人誌_即売会_回次" h ON ((d.id = h."同人誌_id")))
+        )
+ SELECT "同人誌_id",
+    "典拠形アクセス・ポイント",
+    expected_access_point
+   FROM expected
+  WHERE (NOT (("典拠形アクセス・ポイント" = expected_access_point) OR (("left"("典拠形アクセス・ポイント", (length(expected_access_point) + 2)) = (expected_access_point || ' ('::text)) AND (substr("典拠形アクセス・ポイント", (length(expected_access_point) + 3)) ~ '^[0-9]+\)$'::text))));
+
+
+--
+-- Name: VIEW access_point_drift; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.access_point_drift IS 'Each 同人誌 whose stored 典拠形アクセス・ポイント is neither the base its links
+give now (同人誌_典拠形アクセス・ポイント over the first circle and the holding)
+nor that base plus a numeric qualifier: a circle renamed or swapped without a
+rebuild (catalog/doujinshi: A 同人誌 is identified by its access point)';
+
+
+--
 -- Name: authority_lookup_attempt; Type: TABLE; Schema: public; Owner: -
 --
 

@@ -39,7 +39,7 @@ implemented and its tests pass. Before 1.1, rebase the workspace onto main
 
 - [x] 3.1 Add the optional event schedule `即売会_回次_開催` and `開催年` (plan
       Task 12); verify: `mise run db:test` passes `214_event_schedule.test.sql`
-- [ ] 3.2 Add the `access_point_drift` view (plan Task 13); verify:
+- [x] 3.2 Add the `access_point_drift` view (plan Task 13); verify:
       `mise run db:test` passes `215_access_point_drift.test.sql`
 
 ## 4. Core close-out

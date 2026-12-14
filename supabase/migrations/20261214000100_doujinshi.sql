@@ -643,3 +643,49 @@ COMMENT ON FUNCTION 開催年(即売会_回次_開催) IS
 
 REVOKE EXECUTE ON FUNCTION 開催年(即売会_回次_開催) FROM PUBLIC, anon, discovery_worker;
 REVOKE ALL ON 即売会_回次_開催 FROM discovery_worker;
+
+--
+-- Drift: stored access points the links no longer give (design D3).
+--
+
+CREATE VIEW access_point_drift WITH (security_invoker = true) AS
+WITH first_circle AS (
+    SELECT DISTINCT ON (l.同人誌_id)
+        l.同人誌_id,
+        l.サークル_id
+    FROM 同人誌_サークル AS l
+    ORDER BY l.同人誌_id ASC, l.display_order ASC
+),
+
+expected AS (
+    SELECT
+        d.id AS 同人誌_id,
+        d.典拠形アクセス・ポイント,
+        同人誌_典拠形アクセス・ポイント(d.title, f.サークル_id, h.即売会_回次_id) AS expected_access_point
+    FROM 同人誌 AS d
+    INNER JOIN first_circle AS f ON d.id = f.同人誌_id
+    LEFT JOIN 同人誌_即売会_回次 AS h ON d.id = h.同人誌_id
+)
+
+SELECT
+    同人誌_id,
+    典拠形アクセス・ポイント,
+    expected_access_point
+FROM expected
+WHERE
+    -- Compared as strings: the base may hold ( [ . and is never a pattern.
+    NOT (
+        典拠形アクセス・ポイント = expected_access_point
+        OR (
+            left(典拠形アクセス・ポイント, length(expected_access_point) + 2) = expected_access_point || ' ('
+            AND substr(典拠形アクセス・ポイント, length(expected_access_point) + 3) ~ '^[0-9]+\)$'
+        )
+    );
+
+COMMENT ON VIEW access_point_drift IS
+'Each 同人誌 whose stored 典拠形アクセス・ポイント is neither the base its links
+give now (同人誌_典拠形アクセス・ポイント over the first circle and the holding)
+nor that base plus a numeric qualifier: a circle renamed or swapped without a
+rebuild (catalog/doujinshi: A 同人誌 is identified by its access point)';
+
+REVOKE ALL ON access_point_drift FROM discovery_worker;
