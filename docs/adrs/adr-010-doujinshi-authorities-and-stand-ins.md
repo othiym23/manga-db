@@ -1,7 +1,7 @@
 # ADR-010: Doujinshi term authorities, stand-in records and loanwords
 
-**Status:** Proposed **Date:** 2026-12-13 **Change:** `doujinshi` **Applies:**
-ADR-008 §1–§3 **Amends:** ADR-006 §3, ADR-008 §5
+**Status:** Accepted **Date:** 2026-12-13, accepted 2026-12-14 **Change:**
+`doujinshi` **Applies:** ADR-008 §1–§3 **Amends:** ADR-006 §3, ADR-008 §5
 
 ## Context
 

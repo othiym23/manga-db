@@ -124,9 +124,3 @@ RATINGS = {
     "R-18": "成人向け（性）",
 }
 DEFAULT_RATING = "成人向け（性）"
-
-# The 著作 titles of the 紙単行本 the owner moved to 同人誌; `load
-# remove-moved` deletes their old rows (design D17).
-MOVED_TO_DOUJINSHI = frozenset(
-    {"彼女のくちづけ 感染するリビドー", "あのこがわたしを女にする"}
-)

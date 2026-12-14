@@ -494,27 +494,11 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-2. Airtable, then Mac: first delete the four 紙単行本 records moved to 同人誌
-   from Airtable, because the removal refuses (dry run included) while any of
-   them is still there. Then list what the removal would delete. It is a dry run
-   unless given `--apply`, and writes `data/review/remove-moved-<stamp>.csv`,
-   which lists every row it would delete, dependent rows included; read it
-   before step 3.
+2. The one-off `load:remove-moved` (deleting the old rows of the four 紙単行本
+   records moved to 同人誌) ran on 2026-12-14 and refused: euterpe never had
+   those copies. It was deleted when the change was archived (#66).
 
-   ```sh
-   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:remove-moved
-   ```
-
-3. Mac: apply the removal. It changes nothing and exits 1 unless it finds
-   exactly the four records, gone from Airtable, and nothing else refers to
-   their rows. The covers it lists under `storage` stay in Storage: remove them
-   in Studio once `mise run deploy:storage-check` reports them as orphans.
-
-   ```sh
-   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:remove-moved -- --apply
-   ```
-
-4. Mac: load the circles and the 同人誌 (one `--only` with both names; a second
+3. Mac: load the circles and the 同人誌 (one `--only` with both names; a second
    `--only` would replace the first).
 
    ```sh
@@ -526,7 +510,7 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
    are loaded as 成人向け（性） and marked unchecked; `access-point-qualified`
    items are separate books that share a title, first circle and event.
 
-5. OWNER: enter C109 by hand (Studio or the app): its `即売会_回次` row (回次
+4. OWNER: enter C109 by hand (Studio or the app): its `即売会_回次` row (回次
    109), its `即売会_回次_開催` schedule, and any placements.
 
 ## Studio

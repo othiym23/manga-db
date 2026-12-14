@@ -347,11 +347,6 @@ def test_isbn_limit_must_be_positive(cli, value, capsys):
     assert "positive integer" in capsys.readouterr().err
 
 
-def test_remove_moved_defaults_to_dry_run(cli):
-    assert cli.build_parser().parse_args(["remove-moved"]).apply is False
-    assert cli.build_parser().parse_args(["remove-moved", "--apply"]).apply is True
-
-
 def test_isbn_lock_connection_failure_exits_1(cli, monkeypatch, capsys):
     """#216: the NDL lock connection fails to open (say the tunnel dropped
     between the two connects): exit 1, the data connection closed, no request."""
