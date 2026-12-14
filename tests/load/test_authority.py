@@ -111,6 +111,22 @@ def test_decide_conflicting_ids():
     assert "00960195" in text and "00000002" in text
 
 
+def test_decide_pairs_each_id_with_its_isbn():
+    # Issue #165: a review line says which book each 典拠ID came from.
+    other = Agent("00000002", "山田, J太", "ヤマダ, Jタ")
+    found, lines = authority.decide(
+        "山田, J太",
+        [[[YAMADA_NDL]], [[other]], [[YAMADA_NDL]]],
+        set(),
+        isbns=["9784000000001", "9784000000002", "9784000000003"],
+    )
+    assert found is None
+    (line,) = lines
+    assert "00960195" in line and "00000002" in line
+    assert "ISBN 9784000000001, 9784000000003" in line
+    assert "ISBN 9784000000002" in line
+
+
 def test_decide_reading_difference():
     found, lines = authority.decide(
         "山田, J太", [[[YAMADA_NDL]]], set(), "ヤマダ, ジェイタ"
@@ -601,9 +617,9 @@ def test_unique_violation_on_set_goes_to_review(migrated_db, monkeypatch, capsys
     real = authority.decide
     calls = []
 
-    def stale_first(name, books, in_use, reading=None):
+    def stale_first(name, books, in_use, reading=None, isbns=None):
         calls.append(set(in_use))
-        return real(name, books, set() if len(calls) == 1 else in_use, reading)
+        return real(name, books, set() if len(calls) == 1 else in_use, reading, isbns)
 
     monkeypatch.setattr(authority, "decide", stale_first)
     report = lookup(migrated_db, client(SruSession({FIXTURE_ISBN: reply()})))

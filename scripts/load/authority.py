@@ -24,6 +24,7 @@ import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -105,8 +106,22 @@ def _matching(person_name: str, books: list[list[list[Agent]]]) -> list[Agent]:
     )
 
 
-def _describe(agent: Agent) -> str:
-    return f"{agent.id} {agent.name} ({agent.reading or 'no reading'})"
+def _books_of(
+    agent: Agent, books: list[list[list[Agent]]], isbns: Sequence[str] | None
+) -> list[str]:
+    """The ISBNs of the books whose records carry this creator."""
+    if isbns is None or len(isbns) != len(books):
+        return []
+    return [
+        isbn
+        for isbn, book in zip(isbns, books, strict=True)
+        if any(agent in record for record in book)
+    ]
+
+
+def _describe(agent: Agent, isbns: Sequence[str] = ()) -> str:
+    text = f"{agent.id} {agent.name} ({agent.reading or 'no reading'})"
+    return f"{text} [ISBN {', '.join(isbns)}]" if isbns else text
 
 
 def _differences(agent: Agent, person_name: str, reading: str | None) -> list[str]:
@@ -129,6 +144,7 @@ def decide(
     books: list[list[list[Agent]]],
     ids_in_use: set[str],
     reading: str | None = None,
+    isbns: Sequence[str] | None = None,
 ) -> tuple[str | None, list[str]]:
     """(典拠ID to set, review lines) from the replies of a person's books.
 
@@ -136,7 +152,9 @@ def decide(
     person_name under _key. The ID is set only when every matching creator in
     every book carries the same ID, it fits the column, and no other 個人
     holds it (ids_in_use). With an ID, the lines list name and reading
-    differences (never applied); without one, they say what was found."""
+    differences (never applied); without one, they say what was found. isbns,
+    one per book, pairs each 典拠ID in a review line with the ISBNs whose
+    records carried it (issue #165)."""
     matches = _matching(person_name, books)
     if not matches:
         records = sum(len(book) for book in books)
@@ -144,7 +162,9 @@ def decide(
             return None, ["no NDL record for the ISBNs looked up"]
         return None, [f"no creator named {person_name} in {records} NDL record(s)"]
     found = sorted({agent.id for agent in matches})
-    seen = "; ".join(_describe(agent) for agent in matches)
+    seen = "; ".join(
+        _describe(agent, _books_of(agent, books, isbns)) for agent in matches
+    )
     if len(found) > 1:
         return None, [f"different 典拠ID for {person_name}: {seen}"]
     (only,) = found
@@ -279,7 +299,7 @@ def _decide_one(
             'SELECT "典拠ID" FROM "個人" WHERE "典拠ID" = ANY(%s)', (wanted,)
         )
     }
-    found, lines = decide(name, books, in_use, reading)
+    found, lines = decide(name, books, in_use, reading, isbns)
     if found is not None:
         try:
             # A savepoint: another writer may take the ID after in_use was read
@@ -291,7 +311,7 @@ def _decide_one(
                     (found, row_id),
                 )
         except psycopg.errors.UniqueViolation:
-            found, lines = decide(name, books, in_use | {found}, reading)
+            found, lines = decide(name, books, in_use | {found}, reading, isbns)
     record_attempt(conn, row_id, "set" if found is not None else "review", isbns)
     return found, lines
 
