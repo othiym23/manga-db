@@ -16,17 +16,102 @@ blocking take, bounded by a timeout) and holds it for its whole run. The
 loaders take it one unit at a time through Turns, and queue on NDL_LOADERS
 first so that they take turns among themselves; the worker never takes
 NDL_LOADERS, so it is served ahead of any loader's next unit.
+
+Every ndl.Client asks a gate before each request (#237, design D3); LocalGate
+is the in-memory one it has by default, with no lock and no records.
 """
 
 import contextlib
 from collections.abc import Iterator
-from typing import Any
+from contextlib import AbstractContextManager
+from datetime import datetime, timedelta
+from typing import Any, Literal
 
 import psycopg
 
 AUTHORITY = "load:authority"
 NDL = "ndl"
 NDL_LOADERS = "ndl:loaders"
+
+TURN = 3  # successful requests per turn at the NDL lock (#237, design D2)
+# The shared wait after a refusal, indexed by the shared streak of refusals;
+# the last step repeats (design D5).
+PAUSE_STEPS = (60.0, 120.0, 240.0)
+
+# What one request came to, as Client.get reports it to its gate: a readable
+# 200, a 429, another status, no reply at all, or a 200 that cannot be read.
+Outcome = Literal["ok", "429", "status", "no-reply", "unreadable"]
+
+
+class LockWaitExpired(Exception):
+    """The NDL lock stayed held past the client's bound on a wait (design D6)."""
+
+    def __init__(self, waited: float) -> None:
+        super().__init__(f"waited {waited:.0f} s for the NDL lock")
+        self.waited = waited
+
+
+class NdlWaitTooLong(Exception):
+    """NDL's shared wait ends further off than the client waits (design D5)."""
+
+    def __init__(self, until: datetime, seconds: float) -> None:
+        super().__init__(f"NDL asked to wait {seconds:.0f} s, until {until}")
+        self.until = until
+        self.seconds = seconds
+
+
+class LocalGate:
+    """The gate an ndl.Client has when no other is given: no lock and no
+    records, only the shared wait, kept in memory for this one client (#237).
+
+    The wait and the streak of refusals are read on the client's own clock, and
+    the steps are the client's backoff: a refusal sets not_before to
+    max(not_before, now + max(step, Retry-After)), the last step repeating and
+    no steps meaning no wait beyond Retry-After; any `ok` ends the streak; a
+    200 that cannot be read sets no wait. before_request sleeps the rest of the
+    wait through the client's own sleep, so a fake sleep in a test applies, or
+    raises NdlWaitTooLong when it is longer than client.max_retry_after."""
+
+    def __init__(self) -> None:
+        self.not_before: float | None = None
+        self.streak = 0
+
+    def _left(self, client: Any) -> float:
+        if self.not_before is None:
+            return 0.0
+        return max(0.0, self.not_before - client._clock())
+
+    def before_request(self, client: Any) -> None:
+        left = self._left(client)
+        if left <= 0:
+            return
+        bound = client.max_retry_after
+        if bound is not None and left > bound:
+            raise NdlWaitTooLong(client._now() + timedelta(seconds=left), left)
+        client._sleep(left)
+
+    def after_request(
+        self, client: Any, outcome: Outcome, retry_after: float | None = None
+    ) -> float:
+        if outcome == "ok":
+            self.streak = 0
+            return 0.0
+        if outcome == "unreadable":
+            return 0.0
+        steps = client.backoff
+        step = steps[min(self.streak, len(steps) - 1)] if steps else 0.0
+        self.streak += 1
+        until = client._clock() + max(step, retry_after or 0.0)
+        if self.not_before is None or until > self.not_before:
+            self.not_before = until
+        return self._left(client)
+
+    def whole(self) -> AbstractContextManager[None]:
+        """No turns to keep whole without a lock."""
+        return contextlib.nullcontext()
+
+    def close(self, ended_by: str = "done") -> None:
+        """Nothing is held or recorded, so nothing to end."""
 
 
 def connect(dsn: str) -> psycopg.Connection:

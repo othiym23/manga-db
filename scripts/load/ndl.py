@@ -30,6 +30,7 @@ import requests
 
 import db
 import isbn as isbn_mod
+import locks
 from report import Kind, Report
 
 ENDPOINT = "https://ndlsearch.ndl.go.jp/api/opensearch"
@@ -348,17 +349,30 @@ def _retry_after_seconds(
 
 
 class Client:
-    """One request at a time, min_interval after the previous one ended; backs
-    off on 429, timeouts and errors, and stops asking when NDL stays unwell.
+    """One request at a time, min_interval after the previous one ended, each
+    asked of a gate first; stops asking when NDL stays unwell or its wait is
+    too long.
 
-    get returns the body of a 200, else None. failures counts consecutive
-    failed requests: get counts one that used up its retries or named a
-    Retry-After beyond max_retry_after; a 200 is judged by the caller, which
-    calls succeeded() once the body is read and failed() when it cannot be (a
-    200 that cannot be read still failed: spec ingestion/discovery). gave_up
-    turns True after give_up_after of them. budget caps the HTTP requests sent
-    (each retry counts); refusals keeps every non-200 reply, and on_refusal,
-    when set, hears each one as it happens."""
+    The gate (#237, design D3) decides when a request may go: before each try
+    get calls gate.before_request(self), which may wait for the NDL lock and
+    for NDL's shared wait, and after each refusal gate.after_request, which
+    returns the shared wait now in force. Without a gate the client has a
+    locks.LocalGate: the same back-off, in memory, with backoff as its steps.
+    get itself never sleeps a back-off, only the spacing from the previous
+    request.
+
+    get returns the body of a 200, else None. A 200 is judged by the caller,
+    which calls succeeded() once the body is read and failed() when it cannot
+    be (a 200 that cannot be read still failed: spec ingestion/discovery);
+    that judgement reaches the gate as `ok` or `unreadable`, and a 200 left
+    unjudged is reported `ok` at the next get, or when the gate asks
+    (report_unjudged). failures counts consecutive failed requests: get counts
+    one that used up its tries or was stopped. stopped is the LockWaitExpired
+    or NdlWaitTooLong that stopped this client (a wait past max_retry_after,
+    None for no bound); gave_up turns True once stopped or after give_up_after
+    failures. budget caps the HTTP requests sent (each retry counts); refusals
+    keeps every non-200 reply, and on_refusal, when set, hears each one as it
+    happens."""
 
     def __init__(
         self,
@@ -367,11 +381,12 @@ class Client:
         backoff: tuple[float, ...] = (60, 120, 240),
         give_up_after: int = 5,
         timeout: float = 60.0,
-        max_retry_after: float = 3600.0,
+        max_retry_after: float | None = 3600.0,
         budget: int | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        gate: Any = None,
     ) -> None:
         self.session = session
         self.min_interval = min_interval
@@ -383,21 +398,28 @@ class Client:
         self._sleep = sleep
         self._clock = clock
         self._now = now
+        self.gate: Any = gate if gate is not None else locks.LocalGate()
         self._last: float | None = None  # when the previous request ended
+        self._unjudged = False  # a 200 returned and not yet reported to the gate
         self.failures = 0
         self.requests_made = 0
         self.refusals: list[Refusal] = []
-        # Called with each refusal and the seconds get will wait before
-        # retrying (None: no retry). Progress sets it to print warnings (#195).
+        self.stopped: Exception | None = None
+        # Called with each refusal and the seconds of shared wait before the
+        # retry (None: no retry). Progress sets it to print warnings (#195).
         self.on_refusal: Callable[[Refusal, float | None], None] | None = None
 
     @property
     def gave_up(self) -> bool:
-        return self.failures >= self.give_up_after
+        return self.stopped is not None or self.failures >= self.give_up_after
 
     @property
     def budget_spent(self) -> bool:
         return self.budget is not None and self.requests_made >= self.budget
+
+    def whole(self) -> AbstractContextManager[None]:
+        """Keep the requests made inside in one turn (an OAI-PMH list)."""
+        return self.gate.whole()
 
     def space_from_now(self) -> None:
         """Space the next request min_interval from now, as if a request had
@@ -405,17 +427,31 @@ class Client:
         have ended moments ago (#216, design D5)."""
         self._last = self._clock()
 
+    def _judged(self, outcome: locks.Outcome) -> None:
+        if self._unjudged:
+            self._unjudged = False
+            self.gate.after_request(self, outcome)
+
+    def report_unjudged(self) -> None:
+        """Report a 200 the caller has not judged as `ok`: get does this before
+        its next request, and a gate before it ends a turn (#237)."""
+        self._judged("ok")
+
     def succeeded(self) -> None:
         """The caller read the body of a 200: the failure streak ends."""
         self.failures = 0
+        self._judged("ok")
 
     def failed(self) -> None:
         """The caller could not read the body of a 200: one more failure."""
         self.failures += 1
+        self._judged("unreadable")
 
-    def _send(self, endpoint: str, params: dict[str, Any]) -> bytes | float | None:
-        """One HTTP request: the body of a 200, else the Retry-After seconds
-        the refusal named (0.0 when none)."""
+    def _send(
+        self, endpoint: str, params: dict[str, Any]
+    ) -> bytes | tuple[locks.Outcome, float | None]:
+        """One HTTP request: the body of a 200, else the refusal's kind and
+        the Retry-After seconds it named (None when none could be read)."""
         self.requests_made += 1
         try:
             reply = self.session.get(
@@ -427,40 +463,51 @@ class Client:
         except requests.RequestException:
             self._last = self._clock()
             self.refusals.append(Refusal(None, endpoint, None))
-            return 0.0
+            return "no-reply", None
         self._last = self._clock()
         if reply.status_code == 200:
             return reply.content
         header = reply.headers.get("Retry-After")
         self.refusals.append(Refusal(reply.status_code, endpoint, header))
-        return _retry_after_seconds(header, self._now) or 0.0
+        kind: locks.Outcome = "429" if reply.status_code == 429 else "status"
+        return kind, _retry_after_seconds(header, self._now)
 
-    def get(self, endpoint: str, params: dict[str, Any]) -> bytes | None:
-        """One paced GET with back-off; the body of a 200 reply, else None."""
-        if self.gave_up or self.budget_spent:
-            return None
+    def _space(self) -> None:
         if self._last is not None:
             wait = self.min_interval - (self._clock() - self._last)
             if wait > 0:
                 self._sleep(wait)
-        for delay in (*self.backoff, None):
+
+    def get(self, endpoint: str, params: dict[str, Any]) -> bytes | None:
+        """One paced GET, asked of the gate before each try; the body of a 200
+        reply, else None."""
+        self.report_unjudged()
+        if self.gave_up or self.budget_spent:
+            return None
+        tries = len(self.backoff) + 1
+        for tried in range(1, tries + 1):
+            try:
+                self.gate.before_request(self)
+            except (locks.LockWaitExpired, locks.NdlWaitTooLong) as stop:
+                self.stopped = stop
+                return None
+            self._space()
             result = self._send(endpoint, params)
             if isinstance(result, bytes):
+                self._unjudged = True
                 return result  # the caller judges the body: succeeded/failed
-            wait: float | None = None
-            # Past max_retry_after: never sooner than named, and not this run.
-            if (
-                result <= self.max_retry_after
-                and delay is not None
-                and not self.budget_spent
-            ):
-                # The retry delay replaces the spacing; a longer Retry-After wins.
-                wait = max(delay, result)
+            kind, retry_after = result
+            wait = self.gate.after_request(self, kind, retry_after)
+            too_long = self.max_retry_after is not None and wait > self.max_retry_after
+            if too_long:
+                # Never sooner than named, and not this run.
+                until = self._now() + timedelta(seconds=wait)
+                self.stopped = locks.NdlWaitTooLong(until, wait)
+            retry = tried < tries and not too_long and not self.budget_spent
             if self.on_refusal is not None:
-                self.on_refusal(self.refusals[-1], wait)
-            if wait is None:
+                self.on_refusal(self.refusals[-1], wait if retry else None)
+            if not retry:
                 break
-            self._sleep(wait)
         self.failures += 1
         return None
 

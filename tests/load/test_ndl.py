@@ -12,6 +12,7 @@ import pytest
 import requests
 
 import isbn as isbn_mod
+import locks
 import ndl
 from tests.load.conftest import REPO
 from ndl import Candidate
@@ -281,15 +282,15 @@ URL = "https://example.test/sru"
 
 def test_client_backs_off_on_429():
     ok = fixture("shoujo-shumatsu-volume-field.xml")
-    session = FakeSession(
+    c, session, line = timed(
         Reply(429, fixture("too-many-requests-429.xml")),
         Reply(429, fixture("too-many-requests-429.xml")),
         Reply(200, ok),
+        min_interval=0,
     )
-    c, sleeps = client(session, min_interval=0)
     found = c.search("少女終末旅行", "新潮社")
     assert [x.volume for x in found] == ["1", "2", "3", "4", "5", "6"]
-    assert sleeps == [60, 120]
+    assert line.sleeps == [60, 120]
     _, params, _ = session.calls[0]
     assert params == {
         "title": "少女終末旅行",
@@ -384,6 +385,17 @@ def test_a_200_alone_does_not_reset_consecutive_failures():
     assert c.failures == 1
 
 
+def test_an_unjudged_200_is_reported_ok_at_the_next_get():
+    """#237 (F19): a 200 the caller never judged still ends the shared streak,
+    so the next refusal waits the first step again."""
+    c, _, line = timed(
+        Reply(500), Reply(200, b"<x/>"), Reply(500), Reply(200, b"<y/>"), min_interval=0
+    )
+    assert c.get(URL, {}) == b"<x/>"
+    assert c.get(URL, {}) == b"<y/>"
+    assert line.sleeps == [60, 60]
+
+
 def test_five_unreadable_200s_through_search_give_up():
     c, session, _ = timed(*[Reply(200, b"<html>busy") for _ in range(6)])
     for _ in range(5):
@@ -404,18 +416,23 @@ def test_readable_search_resets_consecutive_failures():
     assert c.failures == 0
 
 
-def test_retry_after_beyond_the_cap_is_not_waited_for():
+def test_named_wait_past_the_limit_stops_the_client():
     c, session, line = timed(
-        Reply(429, headers={"Retry-After": "999999999"}), Reply(200, b"<x/>")
+        Reply(429, headers={"Retry-After": "7200"}), Reply(200, b"<x/>")
     )
     assert c.get(URL, {}) is None
-    assert all(s < c.max_retry_after for s in line.sleeps)
-    assert len(session.calls) == 1  # never retried sooner than named
-    assert c.refusals == [ndl.Refusal(429, URL, "999999999")]
+    assert isinstance(c.stopped, locks.NdlWaitTooLong)
+    assert c.stopped.seconds == 7200
+    assert c.gave_up
+    assert line.sleeps == []  # never retried sooner than named
+    assert len(session.calls) == 1
+    assert c.refusals == [ndl.Refusal(429, URL, "7200")]
     assert c.failures == 1
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 1  # a stopped client sends nothing
 
 
-def test_retry_after_http_date_beyond_the_cap_is_not_waited_for():
+def test_named_http_date_wait_past_the_limit_stops_the_client():
     now = datetime(2026, 12, 13, 3, 30, tzinfo=UTC)
     when = "Mon, 14 Dec 2026 03:30:00 GMT"  # a day on
     line = Timeline()
@@ -424,10 +441,26 @@ def test_retry_after_http_date_beyond_the_cap_is_not_waited_for():
     )
     c = ndl.Client(session, sleep=line.sleep, clock=line, now=lambda: now)
     assert c.get(URL, {}) is None
+    assert isinstance(c.stopped, locks.NdlWaitTooLong)
+    assert c.stopped.until == datetime(2026, 12, 14, 3, 30, tzinfo=UTC)
+    assert c.gave_up
     assert line.sleeps == []
     assert len(session.calls) == 1
     assert c.refusals == [ndl.Refusal(503, URL, when)]
     assert c.failures == 1
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 1
+
+
+def test_unbounded_client_waits_out_a_long_named_wait():
+    c, _, line = timed(
+        Reply(429, headers={"Retry-After": "7200"}),
+        Reply(200, b"<x/>"),
+        max_retry_after=None,
+    )
+    assert c.get(URL, {}) == b"<x/>"
+    assert 7200 in line.sleeps
+    assert c.stopped is None
 
 
 def test_budget_spent_makes_no_request():
@@ -492,16 +525,16 @@ def test_user_agent_names_the_repository():
 
 
 def test_client_retries_a_timeout_then_gives_up_with_none():
-    session = FakeSession(*[requests.Timeout() for _ in range(4)])
-    c, sleeps = client(session, min_interval=0)
+    c, _, line = timed(*[requests.Timeout() for _ in range(4)], min_interval=0)
     assert c.search("A", "B") is None
-    assert sleeps == [60, 120, 240]
+    assert line.sleeps == [60, 120, 240]
     assert c.failures == 1
 
 
 def test_client_gives_up_after_consecutive_failures():
-    session = FakeSession(*[Reply(429) for _ in range(8)])
-    c, _ = client(session, min_interval=0, backoff=(1,), give_up_after=2)
+    c, _, _ = timed(
+        *[Reply(429) for _ in range(8)], min_interval=0, backoff=(1,), give_up_after=2
+    )
     assert c.search("A", "B") is None
     assert not c.gave_up
     assert c.search("A", "B") is None
