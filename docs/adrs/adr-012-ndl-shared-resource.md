@@ -34,8 +34,11 @@ promises neither.
 
 Every program that sends a request to NDL sends it through `ndl.Client` with a
 `locks.Gate`, which holds the advisory lock `ndl` on a connection of its own. No
-other code path sends to NDL. A new NDL client (a new loader, a new worker task)
-uses the gate too, and adds its name to the clients the records allow.
+other code path sends to NDL, with one exception: `discover capture-isbn`, the
+owner's tool for capturing test fixtures, keeps a single take of at most three
+requests, each run approved by the owner, and writes no run records (Gate 3,
+2026-12-14). A new NDL client (a new loader, a new worker task) uses the gate
+too, and adds its name to the clients the records allow.
 
 ### 2. Turns of at most three successful requests
 
@@ -69,6 +72,7 @@ are 60, 120 and 240 s for the first, second, and third or later refusal in a
 row, counted across clients; any successful reply ends the streak. Every client
 honours the time before every request, reading it from the database's clock. A
 client spends the wait holding the lock, so it keeps its place.
+`discover capture-isbn` (§1's exception) does not read the shared wait.
 
 A client with a bound on the wait stops sending when the time is further off
 than its bound: the worker's daily run at one hour, the add tick at its lock

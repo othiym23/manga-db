@@ -22,6 +22,9 @@ that it could not read.
 - A failed request, or an interrupted run, SHALL NOT discard the replies already
   kept, in this run or an earlier one. The next lookup of that 個人 SHALL
   request only the ISBNs without a kept reply under 30 days old.
+- Where another requirement says a lookup asks about an ISBN (for example, when
+  a new book brings a 個人 back), a kept reply under 30 days old for that ISBN
+  counts as asking: the lookup decides from it without a new request.
 - The decision for a 個人 SHALL be made only once every one of their ISBNs has a
   kept reply under 30 days old, and SHALL be the decision the same replies would
   give if they had all arrived in one run.
