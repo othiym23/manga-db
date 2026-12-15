@@ -8,10 +8,10 @@ hooks the client's on_refusal and prints a WARN line at once for each refusal
 that is not a 429 (#195): a timeout, a 5xx or a 4xx each mean something
 different, and a 403 may be NDL blocking heavy access. 429s are expected and
 are only counted. While a loader waits for the NDL lock (#216), begin_wait
-starts the wait, and every progress line says how long the wait
-has lasted until end_wait; took logs a take after a wait, and pausing puts
-NDL's shared wait on the line while it is slept (#237). Nothing secret is ever printed: counts, statuses, the
-endpoint's path and Retry-After values only.
+starts the wait, and every progress line says how long the wait has lasted
+until end_wait; took logs a take after a wait, and pausing puts NDL's shared
+wait on the line while it is slept (#237). Nothing secret is ever printed:
+counts, statuses, the endpoint's path and Retry-After values only.
 """
 
 import sys

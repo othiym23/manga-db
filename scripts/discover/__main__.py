@@ -261,7 +261,10 @@ def run_capture(
 ) -> int:
     """Save NDL's raw reply to an isbn= query for each ISBN, under one turn at
     the NDL lock (waits at most WAIT; never the loaders' lock, like the worker).
-    Sends nothing unless the caller has the owner's OK (see the module doc)."""
+    Between ISBNs it honours a wait NDL names, as the client's own (not the
+    shared one): past an hour the client stops, and the ISBNs left are not
+    sent. Sends nothing unless the caller has the owner's OK (see the module
+    doc)."""
     problem = capture_isbn_problem(args.isbn)
     if problem is not None:
         print(problem, file=sys.stderr)
@@ -307,9 +310,16 @@ def run_capture(
             client.space_from_now()
             for isbn in args.isbn:
                 current = isbn
+                sent = client.requests_made
                 body = client.get(ndl.ENDPOINT, {"isbn": isbn, "cnt": ndl.PAGE})
                 if body is None:
-                    print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
+                    if client.requests_made == sent:
+                        why = f": {client.stopped}" if client.stopped else ""
+                        print(
+                            f"capture-isbn: not sent for {isbn}{why}", file=sys.stderr
+                        )
+                    else:
+                        print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
                     missed += 1
                     continue
                 try:

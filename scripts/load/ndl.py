@@ -368,11 +368,11 @@ class Client:
     unjudged is reported `ok` at the next get, or when the gate asks
     (report_unjudged). failures counts consecutive failed requests: get counts
     one that used up its tries or was stopped. stopped is the LockWaitExpired
-    or NdlWaitTooLong that stopped this client (a wait past max_retry_after,
-    None for no bound); gave_up turns True once stopped or after give_up_after
-    failures. budget caps the HTTP requests sent (each retry counts); refusals
-    keeps every non-200 reply, and on_refusal, when set, hears each one as it
-    happens."""
+    or NdlWaitTooLong that stopped this client: NdlWaitTooLong when NDL's wait
+    is longer than max_retry_after (None: no bound). gave_up turns True once
+    stopped or after give_up_after failures. budget caps the HTTP requests sent
+    (each retry counts); refusals keeps every non-200 reply, and on_refusal,
+    when set, hears each one as it happens."""
 
     def __init__(
         self,

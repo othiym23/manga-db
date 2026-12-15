@@ -525,10 +525,15 @@ def test_user_agent_names_the_repository():
 
 
 def test_client_retries_a_timeout_then_gives_up_with_none():
-    c, _, line = timed(*[requests.Timeout() for _ in range(4)], min_interval=0)
+    c, _, line = timed(*[requests.Timeout() for _ in range(8)], min_interval=0)
     assert c.search("A", "B") is None
     assert line.sleeps == [60, 120, 240]
     assert c.failures == 1
+    # The streak carries into the next search: it first waits out the last
+    # step, and each refusal waits the last step again (#237, design D5).
+    assert c.search("A", "B") is None
+    assert line.sleeps == [60, 120, 240, 240, 240, 240, 240]
+    assert c.failures == 2
 
 
 def test_client_gives_up_after_consecutive_failures():
