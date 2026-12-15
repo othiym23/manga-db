@@ -110,7 +110,7 @@ series = [
 # (retrieved 2026-12-14; reachable, unlike animate-onlineshop.jp):
 #   2F 「マンガ」: 「少年・青年マンガ、ライトノベルを中心に展開。」
 #   3F 「マンガ・画材」: 「少女・女性マンガ、BLを中心に展開。」
-# UNVERIFIED — owner to check in store: where 百合 is shelved.
+# 百合 is shelved on 2F (owner, 2026-12-15).
 [[store]]
 # The row euterpe already has (loaded from Airtable, no store_location).
 title = "animate Ikebukuro (アニメイト 池袋本店)"
@@ -120,7 +120,7 @@ homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
 floor_label = "2F"
 name = "マンガ"
 display_order = 1
-terms = ["少年", "青年", "ライトノベル"]
+terms = ["百合", "少年", "青年", "ライトノベル"]
 
 [[store.section]]
 floor_label = "3F"
