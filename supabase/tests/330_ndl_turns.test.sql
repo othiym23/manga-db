@@ -237,11 +237,16 @@ SELECT results_eq(
 
 DO $$ BEGIN PERFORM pg_advisory_unlock(hashtextextended('ndl:run:' || 33000, 0)); END $$;
 
-SELECT throws_ok(
-    $$DELETE FROM ndl_run WHERE id = 33000$$,
-    '23503',
-    NULL,
-    'A run with turns cannot be deleted (RESTRICT)'
+-- Run 33000 is referenced by its turns, its end and ndl_holder, so a DELETE
+-- would fail on any one of them: each FK's own action is checked instead.
+SELECT results_eq(
+    $$SELECT conrelid::regclass::text, confdeltype::text
+      FROM pg_constraint
+      WHERE contype = 'f' AND confrelid = 'ndl_run'::regclass
+        AND conrelid IN ('ndl_turn'::regclass, 'ndl_run_end'::regclass, 'ndl_holder'::regclass)
+      ORDER BY 1$$,
+    $$VALUES ('ndl_holder', 'r'), ('ndl_run_end', 'r'), ('ndl_turn', 'r')$$,
+    'A run''s turns, end and holder row each restrict its deletion (RESTRICT)'
 );
 
 --

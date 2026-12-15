@@ -162,7 +162,8 @@ CREATE TABLE ndl_holder (
 COMMENT ON TABLE ndl_holder IS
 'The last take of the NDL lock, upserted by the taker: pg_locks shows who holds
 it but not since when. Current only while the same run still holds ndl, which
-ndl_lock_queue checks (ADR-012 §6; design D9)
+ndl_lock_queue checks (ADR-012 §6; plan.md, Adjustments to the design; spec
+ingestion/discovery, The holder and the waiters can be read)
 FD: service -> run_id, wait_began_at, taken_at';
 
 CREATE INDEX ndl_holder_run_id_idx ON ndl_holder (run_id);
@@ -305,7 +306,9 @@ COMMENT ON VIEW ndl_lock_queue IS
 'Who holds the NDL lock and who waits: one row per session on ndl, with the run
 whose key the same session holds (a client''s run key and its takes share the
 lock connection). since is the holder''s take, from ndl_holder, or when a waiter
-began to wait (ADR-012 §3, §6; design D9)';
+began to wait. It is NULL for a holder with no matching ndl_holder row: a
+session holding ndl without a run key (such as discover capture-isbn), or a
+take not yet recorded (ADR-012 §3, §6; design D9)';
 
 --
 -- Grants. Default privileges gave authenticated SELECT, INSERT, UPDATE and
