@@ -48,7 +48,8 @@ CREATE TABLE authority_reply_creator (
     CONSTRAINT authority_reply_creator_record_no_check CHECK (record_no >= 0),
     CONSTRAINT authority_reply_creator_position_check CHECK (position >= 0),
     CONSTRAINT authority_reply_creator_authority_id_check CHECK (authority_id ~ '^[0-9]+$'),
-    CONSTRAINT authority_reply_creator_name_check CHECK (name <> '')
+    CONSTRAINT authority_reply_creator_name_check CHECK (name <> ''),
+    CONSTRAINT authority_reply_creator_reading_check CHECK (reading <> '')
 );
 
 COMMENT ON TABLE authority_reply_creator IS

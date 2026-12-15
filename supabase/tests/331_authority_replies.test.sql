@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(35);
+SELECT plan(36);
 
 -- Kept NDL authority replies, the authority run and the progress view
 -- (migration 20261216000200; change take-ndl-turns-and-resume-lookups, design
@@ -27,7 +27,8 @@ END;
 $$;
 
 -- Fixtures: a load:authority run; a 著作 with five 巻, each with one 体現形
--- and an ISBN; two 個人 credited on it, one with a 典拠ID.
+-- and an ISBN; two 個人 credited on it, one with a 典拠ID, and the other also
+-- credited on one 体現形.
 INSERT INTO ndl_run (id, client, started_at, options)
 VALUES (33100, 'load:authority', '2026-12-16 09:00:00Z', '{"limit": null, "all": false}');
 
@@ -52,6 +53,10 @@ INSERT INTO 個人 (id, 優先名称, 優先名称の読み, 優先名称_ロー
 INSERT INTO 関連 (個人_id, 関連指示子, 著作_id) VALUES
 (33101, '著者', 33100),
 (33102, '著者', 33100);
+-- A second credit for 33101, on one 体現形: its ISBN reaches the person twice,
+-- and counts once.
+INSERT INTO 関連 (個人_id, 関連指示子, 体現形_id)
+SELECT 33101, '装丁者', id FROM 体現形 WHERE isbn = '9784253021012';
 
 --
 -- Shape
@@ -125,6 +130,14 @@ SELECT throws_ok(
     '23514',
     NULL,
     'A creator''s name is not empty'
+);
+
+SELECT throws_ok(
+    $$INSERT INTO authority_reply_creator (isbn, record_no, position, authority_id, name, reading)
+      VALUES ('9784253021012', 0, 2, '00123458', '試験四郎', '')$$,
+    '23514',
+    NULL,
+    'An absent reading is NULL, never empty'
 );
 
 SELECT throws_ok(
@@ -206,7 +219,7 @@ SELECT throws_ok(
 SELECT results_eq(
     $$SELECT isbns, answered FROM authority_person_progress WHERE 個人_id = 33101$$,
     $$VALUES (5::bigint, 2::bigint)$$,
-    'Five ISBNs, two with a reply under 30 days old: the one 31 days old does not count'
+    'Five distinct ISBNs (one credited twice), two with a reply under 30 days old: the one 31 days old does not count'
 );
 
 SELECT is_empty(
