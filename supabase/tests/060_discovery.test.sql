@@ -397,7 +397,13 @@ SELECT set_eq(
         'isbn_lookup_attempt:SELECT', 'isbn_lookup_attempt:INSERT', 'isbn_lookup_attempt:UPDATE',
         -- shopping-pwa (20261215000200) lets it read the add queue; 310 tests it.
         'shop_add:SELECT', 'shop_add_added:SELECT', 'shop_add_kept:SELECT',
-        'shop_add_purchase:SELECT', 'shop_add_state:SELECT'
+        'shop_add_purchase:SELECT', 'shop_add_state:SELECT',
+        -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its
+        -- NDL runs and turns and the shared wait; 330 tests it.
+        'ndl_pause:SELECT', 'ndl_pause:UPDATE',
+        'ndl_holder:SELECT', 'ndl_holder:INSERT', 'ndl_holder:UPDATE',
+        'ndl_run:SELECT', 'ndl_run:INSERT', 'ndl_run_id_seq:USAGE',
+        'ndl_turn:INSERT', 'ndl_run_end:INSERT'
     ],
     'discovery_worker holds exactly its table, view and sequence grants'
 );

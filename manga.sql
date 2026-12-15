@@ -3770,6 +3770,320 @@ COMMENT ON COLUMN public.magazine_details.schedule IS 'Publication schedule, fre
 
 
 --
+-- Name: ndl_holder; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_holder (
+    service text NOT NULL,
+    run_id integer NOT NULL,
+    wait_began_at timestamp with time zone NOT NULL,
+    taken_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_holder_service_check CHECK ((service = 'ndl'::text)),
+    CONSTRAINT ndl_holder_times_check CHECK ((wait_began_at <= taken_at))
+);
+
+
+--
+-- Name: TABLE ndl_holder; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_holder IS 'The last take of the NDL lock, upserted by the taker: pg_locks shows who holds
+it but not since when. Current only while the same run still holds ndl, which
+ndl_lock_queue checks (ADR-012 §6; design D9)
+FD: service -> run_id, wait_began_at, taken_at';
+
+
+--
+-- Name: ndl_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_run (
+    id integer NOT NULL,
+    client text NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    options jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_run_client_check CHECK ((client = ANY (ARRAY['discover'::text, 'adds'::text, 'load:isbn'::text, 'load:authority'::text]))),
+    CONSTRAINT ndl_run_options_check CHECK ((jsonb_typeof(options) = 'object'::text))
+);
+
+
+--
+-- Name: TABLE ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_run IS 'One run of an NDL client, written no later than its first take of the NDL
+lock. While it runs, its lock connection holds the advisory key
+hashtextextended(''ndl:run:'' || id, 0), which ndl_run_status reads (ADR-012
+§6; design D9)
+FD: id -> client, started_at, options';
+
+
+--
+-- Name: COLUMN ndl_run.client; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run.client IS 'discover: the worker''s daily run; adds: its add tick; load:isbn and
+load:authority: the loaders (design D9)';
+
+
+--
+-- Name: COLUMN ndl_run.options; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run.options IS 'What the run was asked to do, as the client names its options, such as
+{"limit": 50, "all": false}: a record, not joined on (design D9)';
+
+
+--
+-- Name: ndl_lock_queue; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ndl_lock_queue WITH (security_invoker='true') AS
+ WITH here AS (
+         SELECT d.oid AS db
+           FROM pg_database d
+          WHERE (d.datname = current_database())
+        ), ndl_key AS (
+         SELECT hashtextextended('ndl'::text, (0)::bigint) AS h
+        ), run_key AS (
+         SELECT r.id,
+            r.client,
+            hashtextextended(('ndl:run:'::text || r.id), (0)::bigint) AS h
+           FROM public.ndl_run r
+        ), ndl AS (
+         SELECT l.pid,
+            l.granted,
+            l.waitstart
+           FROM ((pg_locks l
+             CROSS JOIN here)
+             CROSS JOIN ndl_key k)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND (l.database = here.db) AND ((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))
+        ), run_holder AS (
+         SELECT l.pid,
+            k.id AS run_id,
+            k.client
+           FROM ((run_key k
+             JOIN pg_locks l ON ((((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))))
+             CROSS JOIN here)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND l.granted AND (l.database = here.db))
+        )
+ SELECT n.pid,
+    n.granted,
+    rh.run_id,
+    rh.client,
+        CASE
+            WHEN (n.granted AND (h.run_id = rh.run_id)) THEN h.taken_at
+            ELSE n.waitstart
+        END AS since
+   FROM ((ndl n
+     LEFT JOIN run_holder rh ON ((n.pid = rh.pid)))
+     LEFT JOIN public.ndl_holder h ON ((h.service = 'ndl'::text)));
+
+
+--
+-- Name: VIEW ndl_lock_queue; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.ndl_lock_queue IS 'Who holds the NDL lock and who waits: one row per session on ndl, with the run
+whose key the same session holds (a client''s run key and its takes share the
+lock connection). since is the holder''s take, from ndl_holder, or when a waiter
+began to wait (ADR-012 §3, §6; design D9)';
+
+
+--
+-- Name: ndl_pause; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_pause (
+    service text NOT NULL,
+    not_before timestamp with time zone NOT NULL,
+    refusals_in_a_row integer NOT NULL,
+    set_by text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_pause_refusals_in_a_row_check CHECK ((refusals_in_a_row >= 0)),
+    CONSTRAINT ndl_pause_service_check CHECK ((service = 'ndl'::text)),
+    CONSTRAINT ndl_pause_set_by_check CHECK ((set_by = ANY (ARRAY['discover'::text, 'adds'::text, 'load:isbn'::text, 'load:authority'::text, 'migration'::text])))
+);
+
+
+--
+-- Name: TABLE ndl_pause; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_pause IS 'One row: no NDL request before not_before, whoever sends it. A refusal (429,
+another status, no reply) moves it to the later of itself and now plus the
+longer of the back-off step (60, 120, 240 s by refusals_in_a_row) and
+Retry-After; any successful reply resets refusals_in_a_row. Written only by
+the lock holder (ADR-012 §4; design D5)
+FD: service -> not_before, refusals_in_a_row, set_by, reason';
+
+
+--
+-- Name: COLUMN ndl_pause.not_before; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.not_before IS 'No request to NDL before this time, read against the database clock (ADR-012
+§4; design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.refusals_in_a_row; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.refusals_in_a_row IS 'Refusals since the last successful reply, counted across clients; picks the
+back-off step (ADR-012 §4; design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.set_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.set_by IS 'The client whose refusal set the wait, or migration for the seed (design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.reason IS 'What set the wait, such as 429, Retry-After 120 (design D5)';
+
+
+--
+-- Name: ndl_run_end; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_run_end (
+    run_id integer NOT NULL,
+    ended_at timestamp with time zone NOT NULL,
+    how text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_run_end_how_check CHECK ((how = ANY (ARRAY['finished'::text, 'interrupted'::text, 'gave-up'::text, 'lock-wait-expired'::text, 'ndl-wait-too-long'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_run_end IS 'How and when a run ended. A run with no row here either still runs or died
+without saying so; ndl_run_status tells which (ADR-012 §6; design D9)
+FD: run_id -> ended_at, how';
+
+
+--
+-- Name: COLUMN ndl_run_end.how; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run_end.how IS 'finished; interrupted; gave-up: NDL was not answering; lock-wait-expired: it
+waited too long for the lock; ndl-wait-too-long: NDL''s named wait was past its
+bound; failed: a database error (design D9)';
+
+
+--
+-- Name: ndl_run_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ndl_run_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ndl_run_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ndl_run_id_seq OWNED BY public.ndl_run.id;
+
+
+--
+-- Name: ndl_run_status; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ndl_run_status AS
+SELECT
+    NULL::integer AS id,
+    NULL::text AS client,
+    NULL::timestamp with time zone AS started_at,
+    NULL::jsonb AS options,
+    NULL::bigint AS turns,
+    NULL::bigint AS requests,
+    NULL::bigint AS replies,
+    NULL::bigint AS refused_429,
+    NULL::bigint AS refused_status,
+    NULL::bigint AS no_reply,
+    NULL::bigint AS unreadable,
+    NULL::interval AS waited,
+    NULL::interval AS held,
+    NULL::timestamp with time zone AS ended_at,
+    NULL::text AS state;
+
+
+--
+-- Name: VIEW ndl_run_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.ndl_run_status IS 'Each NDL run with its turns summed: requests, replies read (requests less one
+for each turn a refusal ended), refusals by kind, time waited for and holding
+the lock. state is how it ended; else running while a live session holds the
+run''s key, else died (ADR-012 §6; design D9)';
+
+
+--
+-- Name: ndl_turn; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_turn (
+    run_id integer NOT NULL,
+    wait_began_at timestamp with time zone NOT NULL,
+    taken_at timestamp with time zone NOT NULL,
+    released_at timestamp with time zone NOT NULL,
+    requests integer NOT NULL,
+    ended_by text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_turn_ended_by_check CHECK ((ended_by = ANY (ARRAY['quota'::text, '429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text, 'done'::text, 'interrupted'::text, 'error'::text]))),
+    CONSTRAINT ndl_turn_requests_check CHECK ((requests >=
+CASE
+    WHEN (ended_by = ANY (ARRAY['429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text])) THEN 1
+    ELSE 0
+END)),
+    CONSTRAINT ndl_turn_times_check CHECK (((wait_began_at <= taken_at) AND (taken_at <= released_at)))
+);
+
+
+--
+-- Name: TABLE ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_turn IS 'One turn at the NDL lock, written when it ends: the wait, the take, the
+release, the requests sent and what ended it. Replies read are not stored:
+every request was read except the last of a turn ended by a refusal (429,
+status, no-reply, unreadable), so ndl_run_status derives them. RESTRICT:
+delete the turns before their run (ADR-012 §2, §6; design D9)
+FD: run_id, taken_at -> wait_began_at, released_at, requests, ended_by';
+
+
+--
+-- Name: COLUMN ndl_turn.ended_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_turn.ended_by IS 'quota: its third successful request; 429, status (another non-200), no-reply,
+unreadable (a 200 it could not read): a refusal or failure; done: nothing left
+to send; interrupted; error (ADR-012 §2; design D9)';
+
+
+--
 -- Name: physical_item_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6334,6 +6648,13 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: ndl_run id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run ALTER COLUMN id SET DEFAULT nextval('public.ndl_run_id_seq'::regclass);
+
+
+--
 -- Name: shop_add id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6595,6 +6916,54 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 ALTER TABLE ONLY public.magazine_details
     ADD CONSTRAINT magazine_details_pkey PRIMARY KEY ("著作_id");
+
+
+--
+-- Name: ndl_holder ndl_holder_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_holder
+    ADD CONSTRAINT ndl_holder_pkey PRIMARY KEY (service);
+
+
+--
+-- Name: ndl_pause ndl_pause_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_pause
+    ADD CONSTRAINT ndl_pause_pkey PRIMARY KEY (service);
+
+
+--
+-- Name: ndl_run ndl_run_client_started_at_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run
+    ADD CONSTRAINT ndl_run_client_started_at_key UNIQUE (client, started_at);
+
+
+--
+-- Name: ndl_run_end ndl_run_end_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run_end
+    ADD CONSTRAINT ndl_run_end_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: ndl_run ndl_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run
+    ADD CONSTRAINT ndl_run_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ndl_turn ndl_turn_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_turn
+    ADD CONSTRAINT ndl_turn_pkey PRIMARY KEY (run_id, taken_at);
 
 
 --
@@ -7533,6 +7902,13 @@ CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details
 
 
 --
+-- Name: ndl_holder_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ndl_holder_run_id_idx ON public.ndl_holder USING btree (run_id);
+
+
+--
 -- Name: physical_release_details_trim_size_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7892,6 +8268,52 @@ CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree (
 
 
 --
+-- Name: ndl_run_status _RETURN; Type: RULE; Schema: public; Owner: -
+--
+
+CREATE OR REPLACE VIEW public.ndl_run_status WITH (security_invoker='true') AS
+ WITH here AS (
+         SELECT d.oid AS db
+           FROM pg_database d
+          WHERE (d.datname = current_database())
+        ), run_key AS (
+         SELECT r_1.id,
+            hashtextextended(('ndl:run:'::text || r_1.id), (0)::bigint) AS h
+           FROM public.ndl_run r_1
+        ), live_run AS (
+         SELECT DISTINCT k.id
+           FROM ((run_key k
+             JOIN pg_locks l ON ((((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))))
+             CROSS JOIN here)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND l.granted AND (l.database = here.db))
+        )
+ SELECT r.id,
+    r.client,
+    r.started_at,
+    r.options,
+    count(t.run_id) AS turns,
+    COALESCE(sum(t.requests), (0)::bigint) AS requests,
+    COALESCE(sum((t.requests - ((t.ended_by = ANY (ARRAY['429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text])))::integer)), (0)::bigint) AS replies,
+    count(*) FILTER (WHERE (t.ended_by = '429'::text)) AS refused_429,
+    count(*) FILTER (WHERE (t.ended_by = 'status'::text)) AS refused_status,
+    count(*) FILTER (WHERE (t.ended_by = 'no-reply'::text)) AS no_reply,
+    count(*) FILTER (WHERE (t.ended_by = 'unreadable'::text)) AS unreadable,
+    COALESCE(sum((t.taken_at - t.wait_began_at)), '00:00:00'::interval) AS waited,
+    COALESCE(sum((t.released_at - t.taken_at)), '00:00:00'::interval) AS held,
+    e.ended_at,
+    COALESCE(e.how,
+        CASE
+            WHEN (lr.id IS NULL) THEN 'died'::text
+            ELSE 'running'::text
+        END) AS state
+   FROM (((public.ndl_run r
+     LEFT JOIN public.ndl_turn t ON ((r.id = t.run_id)))
+     LEFT JOIN public.ndl_run_end e ON ((r.id = e.run_id)))
+     LEFT JOIN live_run lr ON ((r.id = lr.id)))
+  GROUP BY r.id, e.run_id, lr.id;
+
+
+--
 -- Name: 同人誌 circle_link_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8022,6 +8444,41 @@ CREATE TRIGGER set_isbn_lookup_attempt_modified_at BEFORE UPDATE ON public.isbn_
 --
 
 CREATE TRIGGER set_magazine_details_modified_at BEFORE UPDATE ON public.magazine_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_holder set_ndl_holder_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_holder_modified_at BEFORE UPDATE ON public.ndl_holder FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_pause set_ndl_pause_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_pause_modified_at BEFORE UPDATE ON public.ndl_pause FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_run_end set_ndl_run_end_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_run_end_modified_at BEFORE UPDATE ON public.ndl_run_end FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_run set_ndl_run_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_run_modified_at BEFORE UPDATE ON public.ndl_run FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_turn set_ndl_turn_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_turn_modified_at BEFORE UPDATE ON public.ndl_turn FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -8647,6 +9104,30 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 ALTER TABLE ONLY public.magazine_details
     ADD CONSTRAINT "magazine_details_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_holder ndl_holder_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_holder
+    ADD CONSTRAINT ndl_holder_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_run_end ndl_run_end_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run_end
+    ADD CONSTRAINT ndl_run_end_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_turn ndl_turn_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_turn
+    ADD CONSTRAINT ndl_turn_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
 
 
 --
@@ -9402,6 +9883,24 @@ COMMENT ON POLICY discovery_updates_checked ON public.discovery_source IS 'Lets 
 
 
 --
+-- Name: ndl_run; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_run ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ndl_run_end; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_run_end ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ndl_turn; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_turn ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: discovery_source owner_full_access; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9428,6 +9927,110 @@ CREATE POLICY owner_full_access ON public."個別資料" TO authenticated USING 
 --
 
 COMMENT ON POLICY owner_full_access ON public."個別資料" IS 'Minimal: keeps authenticated sessions as they were before row-level security. The PWA runs as anon without user auth (ADR-003); anon''s policies and grants are the deployment change''s (design: Security)';
+
+
+--
+-- Name: ndl_run owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_run FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_run IS 'The owner reads every run (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run_end owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_run_end FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_run_end IS 'The owner reads every run end (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_turn owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_turn FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_turn IS 'The owner reads every turn (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run worker_adds_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_adds_own_runs ON public.ndl_run FOR INSERT TO discovery_worker WITH CHECK ((client = ANY (ARRAY['discover'::text, 'adds'::text])));
+
+
+--
+-- Name: POLICY worker_adds_own_runs ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_adds_own_runs ON public.ndl_run IS 'The worker adds discover and adds runs only, never a loader''s (spec
+ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_turn worker_adds_own_turns; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_adds_own_turns ON public.ndl_turn FOR INSERT TO discovery_worker WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.ndl_run r
+  WHERE ((r.id = ndl_turn.run_id) AND (r.client = ANY (ARRAY['discover'::text, 'adds'::text]))))));
+
+
+--
+-- Name: POLICY worker_adds_own_turns ON ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_adds_own_turns ON public.ndl_turn IS 'The worker adds turns to its own runs only (spec ingestion/discovery; design
+D9)';
+
+
+--
+-- Name: ndl_run_end worker_ends_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_ends_own_runs ON public.ndl_run_end FOR INSERT TO discovery_worker WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.ndl_run r
+  WHERE ((r.id = ndl_run_end.run_id) AND (r.client = ANY (ARRAY['discover'::text, 'adds'::text]))))));
+
+
+--
+-- Name: POLICY worker_ends_own_runs ON ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_ends_own_runs ON public.ndl_run_end IS 'The worker ends its own runs only (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run worker_reads_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_reads_own_runs ON public.ndl_run FOR SELECT TO discovery_worker USING ((client = ANY (ARRAY['discover'::text, 'adds'::text])));
+
+
+--
+-- Name: POLICY worker_reads_own_runs ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_reads_own_runs ON public.ndl_run IS 'The worker sees its own runs, so INSERT … RETURNING id works (design D9)';
 
 
 --
