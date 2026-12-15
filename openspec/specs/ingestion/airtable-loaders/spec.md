@@ -596,6 +596,17 @@ follows:
 - It SHALL NOT replace an existing 典拠ID.
 - When NDL cannot be reached, the run SHALL stop early with a message, and its
   exit status SHALL be unaffected.
+- It SHALL remember each 個人's last lookup: when it ran, its outcome (set,
+  review, no ISBN to look up, or failed) and the ISBNs it covered.
+- It SHALL skip a 個人 whose last lookup ran under 30 days ago and did not fail,
+  unless the 個人 is now credited on a 体現形 with an ISBN that lookup did not
+  cover. A failed lookup SHALL be retried on the next run. An option SHALL make
+  a run look up every 個人 without a 典拠ID, whatever their history.
+- A limit on the run SHALL count the 個人 looked up, not those skipped.
+- When the 典拠ID it would set is found on another 個人 at the moment of
+  writing, it SHALL set nothing for that 個人, list it for review, and go on
+  with the run.
+- Its summary SHALL count the 個人 skipped as recently looked up.
 
 #### Scenario: A disagreement in a later book prevents the match
 
@@ -641,6 +652,48 @@ follows:
 - **WHEN** NDL names the creator 「吉田, 桃子, 1982-」 with authority
   `00000001`, and the 個人's 優先名称 is 「吉田, 桃子」
 - **THEN** the 典拠ID becomes `00000001`, and no name difference is listed
+
+#### Scenario: A person looked up recently is skipped
+
+- **WHEN** a 個人's lookup 10 days ago went to review, and no ISBN has been
+  added to their books since
+- **THEN** the run makes no request for that 個人, and the summary counts one
+  skipped
+
+#### Scenario: A failed lookup is retried
+
+- **WHEN** a 個人's lookup yesterday failed because NDL did not answer
+- **THEN** the run looks that 個人 up again
+
+#### Scenario: A new book brings a person back
+
+- **WHEN** a 個人's lookup 10 days ago covered one ISBN, and they have since
+  been credited on a second 体現形 with an ISBN
+- **THEN** the run looks that 個人 up again, asking about both ISBNs
+
+#### Scenario: A person looked up long ago is looked up again
+
+- **WHEN** a 個人's lookup 31 days ago went to review
+- **THEN** the run looks that 個人 up again
+
+#### Scenario: The option ignores the history
+
+- **WHEN** the run is given the option to ignore the history, and a 個人's
+  lookup 10 days ago went to review
+- **THEN** the run looks that 個人 up again
+
+#### Scenario: The limit counts lookups
+
+- **WHEN** the run's limit is 2, and of the first three 個人 without a 典拠ID
+  the first was looked up 10 days ago
+- **THEN** the second and third are looked up, and the first is skipped
+
+#### Scenario: A 典拠ID taken meanwhile goes to review
+
+- **WHEN** another writer gives `00960195` to a different 個人 after the run has
+  checked that no 個人 holds it, and before the run writes it
+- **THEN** no 典拠ID is set for this 個人, the review list says `00960195` is
+  already on another 個人, the run goes on, and its exit status is unaffected
 
 ### Requirement: A レーベル loads under its spine text
 
