@@ -1,4 +1,4 @@
-# Store layouts: three reference 小売店 and the sections where the owner shops,
+# Store layouts: four reference 小売店 and the sections where the owner shops,
 # and the 即売会 the owner buys at (no sections), so a purchase there can be
 # recorded.
 # Applied by `mise run seed` (design D13); the owner reviews this file first.
@@ -110,7 +110,7 @@ series = [
 # (retrieved 2026-12-14; reachable, unlike animate-onlineshop.jp):
 #   2F 「マンガ」: 「少年・青年マンガ、ライトノベルを中心に展開。」
 #   3F 「マンガ・画材」: 「少女・女性マンガ、BLを中心に展開。」
-# UNVERIFIED — owner to check in store: where 百合 is shelved.
+# 百合 is shelved on 2F (owner, 2026-12-15).
 [[store]]
 # The row euterpe already has (loaded from Airtable, no store_location).
 title = "animate Ikebukuro (アニメイト 池袋本店)"
@@ -120,7 +120,7 @@ homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
 floor_label = "2F"
 name = "マンガ"
 display_order = 1
-terms = ["少年", "青年", "ライトノベル"]
+terms = ["百合", "少年", "青年", "ライトノベル"]
 
 [[store.section]]
 floor_label = "3F"
@@ -144,6 +144,24 @@ homepage_url = "https://store.kinokuniya.co.jp/store/shinjuku-main-store/"
 [[store.section]]
 floor_label = "8F"
 name = "コミック"
+display_order = 1
+terms = ["少年", "青年", "少女", "女性"]
+
+# ---------------------------------------------------------------------------
+# ジュンク堂書店 池袋本店. Added 2026-12-15 for the owner's Ikebukuro evening
+# during C109. Not in euterpe yet: the seed creates the row. Floor: B1F
+# 「コミック・ライトノベル」, from third-party store guides (e.g.
+# https://honto.jp/store/detail_1570019_14HB320.html, which links the
+# official floor map PDF; retrieved 2026-12-15). UNVERIFIED — owner to check
+# in store: the floor and the sign wording. Books from every floor are paid
+# for at the 1F central register (集中レジ).
+[[store]]
+title = "Junkudo Ikebukuro Main Store (ジュンク堂書店 池袋本店)"
+homepage_url = "https://honto.jp/store/detail_1570019_14HB320.html"
+
+[[store.section]]
+floor_label = "B1F"
+name = "コミック・ライトノベル"
 display_order = 1
 terms = ["少年", "青年", "少女", "女性"]
 

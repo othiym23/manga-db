@@ -221,4 +221,4 @@ def test_seed_files_load():
     data = seed.merge(*(seed.load(path) for path in seed.DEFAULT_FILES))
     seed.check(data)
     assert {p.parent for p in seed.DEFAULT_FILES} == {REPO / "seed"}
-    assert data["vocabulary"] and data["series_terms"] and len(data["store"]) == 5
+    assert data["vocabulary"] and data["series_terms"] and len(data["store"]) == 6
