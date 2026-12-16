@@ -156,9 +156,9 @@ print("ok", *wrote, own)
 
 def test_worker_writes_ndl_records(stack):
     """The worker's role can write what its runs record at the NDL lock: a run,
-    a turn, a run end and the pause row, and read its own run back (design D9). It needs the role's
-    password, so it runs only when the daily run is not near (as
-    test_worker_settles_title_only_add does)."""
+    a turn, a run end and the pause row, and read its own run back (design D9).
+    It needs the role's password, so it runs only when the daily run is not
+    near (as test_worker_settles_title_only_add does)."""
     workdir, project = stack["workdir"], stack["project"]
     logs = compose(workdir, project, "logs", "worker", check=False).stdout
     too_close = _daily_run_too_close(logs, datetime.now().astimezone())

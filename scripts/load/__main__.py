@@ -317,7 +317,14 @@ def run_authority(args: argparse.Namespace) -> int:
                 print(f"authority: failed ({type(err).__name__})", file=sys.stderr)
                 return 1
             if run_id is not None:  # read before conn closes (F13)
-                summary = authority.summary(conn, run_id)
+                try:
+                    summary = authority.summary(conn, run_id)
+                except psycopg.Error as err:
+                    # The run's own outcome stands; only the line is lost.
+                    print(
+                        f"authority: summary unavailable ({type(err).__name__})",
+                        file=sys.stderr,
+                    )
     finally:
         signal.signal(signal.SIGTERM, previous)
     path = rep.write_csv(REVIEW_DIR)

@@ -863,11 +863,12 @@ JST window.
       `load:authority` run that crosses the worker's next window, e.g.
       `caffeinate -i env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load:authority`.
       Expected, read-only, during or after the window:
-      `env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" psql -h 127.0.0.1 -p 15432 -U postgres postgres -c "SELECT client, taken_at, requests, replies, ended_by FROM ndl_turn JOIN ndl_run ON ndl_run.id = run_id WHERE taken_at > now() - interval '3 hours' ORDER BY taken_at"`
+      `env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT client, taken_at, requests, ended_by FROM ndl_turn JOIN ndl_run ON ndl_run.id = run_id WHERE taken_at > now() - interval '3 hours' ORDER BY taken_at"`
       shows `discover` and `load:authority` turns alternating, none with more
-      than three replies; a 個人 that failed before (e.g. 個人 195) has
-      `answered` rising in `authority_person_progress`; the worker's report for
-      that run has a `summary` line.
+      than four requests (three answered, and a refused one that ended it);
+      a 個人 that failed before (e.g. 個人 195) has `answered` rising in
+      `authority_person_progress`; the worker's report for that run has a
+      `summary` line.
 
 ## Scenario → test map
 

@@ -604,9 +604,11 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    logs `adds: took the NDL lock after <n> s` (or `<n> min` past 90 s). A turn
    that does not come logs
    `adds: NDL lock held; adds that need NDL stay queued`, and the report has an
-   `ndl-lock-held` line. While NDL is unavailable the tick still settles the
-   adds that need no lookup (title-only and already-tracked ones); the rest stay
-   queued for a later tick.
+   `ndl-lock-held` line. When NDL has asked every client for a wait of more than
+   those 5 minutes, the tick writes no line: adds that need NDL stay queued
+   until the wait ends, and the tick says only `adds: <n> stopped` each minute.
+   While NDL is unavailable the tick still settles the adds that need no lookup
+   (title-only and already-tracked ones); the rest stay queued for a later tick.
 
 5. Mac: the smoke test (step 7) passes `shop app served`:
 

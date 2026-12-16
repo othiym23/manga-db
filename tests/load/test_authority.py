@@ -1257,6 +1257,27 @@ def test_summary_counts(migrated_db, monkeypatch, tmp_path, capsys):
 
 
 @pytest.mark.docker
+def test_summary_failure_keeps_the_run_outcome(
+    migrated_db, monkeypatch, tmp_path, capsys
+):
+    """The summary is read after the run: a database error there loses the
+    line, not the report or the exit status."""
+    cli = _cli()
+    load(migrated_db, base([P_NOISBN], [], []))
+
+    def broken(conn, run_id):
+        raise psycopg.OperationalError("connection dropped")
+
+    monkeypatch.setattr(cli.authority, "summary", broken)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    assert cli.main(["authority"]) == 0
+    captured = capsys.readouterr()
+    assert "authority: summary unavailable (OperationalError)" in captured.err
+    assert any(line.startswith("report: ") for line in captured.out.splitlines())
+
+
+@pytest.mark.docker
 def test_run_record_while_running(migrated_db):
     """Spec "A run in progress can be read" and "Refusals are counted by kind":
     the first 個人 set, the next two to review, and the fourth's ISBN answered
