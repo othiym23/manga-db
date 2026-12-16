@@ -54,13 +54,20 @@ replaces it with the design.
      FK `(購入_id, currency)` → `購入 (id, currency)` (ADR-006 §7, amended in
      this change), so a line CHECK requires whole yen when it is `jpy`. Sums go
      through views that group by currency. No `money` type, no composite types.
-   - `購入.total_usd` stays as the settled dollar amount from the card
-     statement; `effective_rate` is settled dollars per receipt yen. No settled
-     dollars per line ("do not care at all").
-   - Replaces `購入.total_jpy` and `tax_jpy`, and `price_jpy`/`price_usd` on
-     `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
-     `purchase_item` rows yet (read-only, 2026-12-16): nothing migrates. The
-     purchases loader (#14) writes the new shape.
+   - **Settled amount (owner, 2026-12-16):** "as long as we can record both
+     price at point of sale and price as settled on a credit card statement,
+     with the relevant currencies of each configurable, I don't care how it's
+     recorded on the receipt record". `購入.total_usd` is replaced by a settled
+     amount, `numeric(10, 2)`, and a settled currency from the same enum: both
+     optional, a CHECK that both or neither are set, and a CHECK for whole yen
+     when the settled currency is `jpy`. `effective_rate` is settled units per
+     receipt unit, defined only when the two currencies differ and both amounts
+     are positive; NULL otherwise (a yen receipt paid in yen, a dollar receipt
+     settled in dollars). Nothing settled per line ("do not care at all").
+   - Replaces `購入.total_jpy`, `total_usd` and `tax_jpy`, and
+     `price_jpy`/`price_usd` on `purchase_item` and `shop_add_purchase`. euterpe
+     has no 購入 or `purchase_item` rows yet (read-only, 2026-12-16): nothing
+     migrates. The purchases loader (#14) writes the new shape.
    - `.claude/rules/schema.md`'s Currency rule is amended in this change.
 
 ## Open questions

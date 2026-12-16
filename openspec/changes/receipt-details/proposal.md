@@ -58,14 +58,21 @@ must be a copy, and a copy that is already `purchased` is refused.
   `(購入_id, currency)` → `購入 (id, currency)` (ADR-006 §7), so a CHECK can
   require whole yen when it is `jpy`. Sums go through views that group by
   currency. No `money` type, no composite types.
-  - `購入.total_usd` stays, as the amount settled in dollars on the card
-    statement, so each purchase shows what it cost at the point of sale and what
-    it cost in dollars; `effective_rate` becomes settled dollars per receipt
-    yen. The owner wants no settled dollars per line.
-  - This replaces `購入.total_jpy`, `shopping-pwa`'s `購入.tax_jpy`, and
-    `price_jpy`/`price_usd` on `purchase_item` and `shop_add_purchase`. euterpe
-    has no 購入 or `purchase_item` rows yet (read-only check, 2026-12-16), so no
-    data migrates; the Airtable purchases loader (#14) must write the new shape.
+  - **The settled amount** replaces `購入.total_usd`: an amount and its own
+    currency (from the same enum), optional and set together, with a CHECK for
+    whole yen. So each purchase shows what it cost at the point of sale and as
+    settled on the card statement, each currency configurable (owner: "as long
+    as we can record both price at point of sale and price as settled on a
+    credit card statement, with the relevant currencies of each configurable, I
+    don't care how it's recorded on the receipt record"). `effective_rate`
+    becomes settled units per receipt unit, defined only when the two currencies
+    differ (NULL otherwise, such as a yen receipt paid in cash). The owner wants
+    nothing settled per line.
+  - This replaces `購入.total_jpy`, `購入.total_usd`, `shopping-pwa`'s
+    `購入.tax_jpy`, and `price_jpy`/`price_usd` on `purchase_item` and
+    `shop_add_purchase`. euterpe has no 購入 or `purchase_item` rows yet
+    (read-only check, 2026-12-16), so no data migrates; the Airtable purchases
+    loader (#14) must write the new shape.
   - This change amends `.claude/rules/schema.md`'s currency rule and ADR-006
     §7's list of discriminator columns accordingly (owner approval 2026-12-16).
 - **Price and discounts per line.** Each line records its price as printed and

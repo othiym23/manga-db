@@ -96,10 +96,12 @@ tables and reopen approved design decisions.
      this section.
    - `currency` on each line of a 購入 (`purchase_item`, `shop_add_purchase`,
      and the per-rate tax, discount and uncatalogued-line tables that
-     `receipt-details` adds) repeats its 購入's `currency`, so that a composite
-     foreign key `(購入_id, currency)` to `購入 (id, currency)` keeps them equal
-     and a CHECK can require whole yen when it is `jpy`: owner decision
-     2026-12-16 (`receipt-details`). Its `FD:` line is `購入_id -> currency`.
+     `receipt-details` adds) repeats its 購入's receipt `currency`, so that a
+     composite foreign key `(購入_id, currency)` to `購入 (id, currency)` keeps
+     them equal and a CHECK can require whole yen when it is `jpy`: owner
+     decision 2026-12-16 (`receipt-details`). Its `FD:` line is
+     `購入_id -> currency`. The 購入's settled currency is its own column, not a
+     discriminator: nothing else is in it.
    - Decomposing these tables instead remains an option for the post-trip rework
      (rule 5).
 

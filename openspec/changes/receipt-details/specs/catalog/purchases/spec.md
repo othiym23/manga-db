@@ -9,16 +9,19 @@ prints (its total, its tax, each line's price and each discount) SHALL be
 recorded as one value in that currency, never as a pair of yen and dollar
 values; a line SHALL NOT be in a currency other than its 購入's, and a yen
 amount SHALL be a whole number of yen. Apart from the receipt, a 購入 SHALL be
-able to record the amount settled in dollars (the card statement's amount), and
-SHALL give its effective rate (dollars settled per yen) when its receipt is in
-yen and both amounts are positive. Sums across purchases SHALL be given per
-currency. The total, the tax and the settled amount SHALL be optional, and none
-SHALL be negative. Each line SHALL be able to record its price as printed on the
-receipt, or none, and zero or more discounts printed against it, each with its
-amount and its name as printed. A discount's amount SHALL be positive; the
-discounts on a line SHALL NOT exceed its price. A line's net price SHALL be
-derived as its price less its discounts, and SHALL NOT be stored. A line with no
-discount, such as a used copy's, SHALL have its price as its net price.
+able to record the amount as settled (on a card statement, or as paid) in its
+own currency, yen or dollars: the settled amount and the settled currency SHALL
+be set together or not at all, and a settled amount in yen SHALL be whole. A
+購入 SHALL give its effective rate, settled units per receipt unit, only when
+the two currencies differ and both amounts are positive, and none otherwise.
+Sums across purchases SHALL be given per currency. The total, the tax and the
+settled amount SHALL be optional, and none SHALL be negative. Each line SHALL be
+able to record its price as printed on the receipt, or none, and zero or more
+discounts printed against it, each with its amount and its name as printed. A
+discount's amount SHALL be positive; the discounts on a line SHALL NOT exceed
+its price. A line's net price SHALL be derived as its price less its discounts,
+and SHALL NOT be stored. A line with no discount, such as a used copy's, SHALL
+have its price as its net price.
 
 #### Scenario: Purchase with no amounts
 
@@ -39,8 +42,26 @@ discount, such as a used copy's, SHALL have its price as its net price.
 #### Scenario: Yen receipt settled in dollars
 
 - **WHEN** a 購入 in yen has a total of ¥7,557 and a settled amount of $48.37
-- **THEN** its receipt total is ¥7,557 and its effective rate is 0.0064 dollars
-  per yen
+- **THEN** its receipt total is ¥7,557, its settled amount $48.37, and its
+  effective rate 0.0064 dollars per yen
+
+#### Scenario: Dollar receipt settled in dollars
+
+- **WHEN** a 購入 in dollars has a total of $87.93 and a settled amount of
+  $87.93
+- **THEN** both amounts are recorded in dollars, and it has no effective rate
+
+#### Scenario: Yen receipt settled in yen
+
+- **WHEN** a 購入 in yen, paid in cash or with a Japanese card, has a total of
+  ¥6,017 and a settled amount of ¥6,017
+- **THEN** both amounts are recorded in yen, and it has no effective rate
+
+#### Scenario: Settled currency without an amount rejected
+
+- **WHEN** a 購入 is recorded with a settled currency of dollars and no settled
+  amount
+- **THEN** the write is rejected
 
 #### Scenario: Fractional yen rejected
 
