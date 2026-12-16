@@ -7,7 +7,8 @@ import secrets
 import signal
 import threading
 import time
-from datetime import timedelta
+import types
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -162,6 +163,24 @@ def turns(observer: psycopg.Connection) -> list[tuple]:
     ).fetchall()
 
 
+def releases_fully(dsn, name, gate, conn, errors):
+    """After each release, through end_turn or close, the releasing session
+    holds no count on ndl; else a message is appended to errors."""
+    pid = conn.info.backend_pid
+    end_turn = gate._end_turn
+
+    def checked(ended_by, *, quiet):
+        held = gate.held
+        end_turn(ended_by, quiet=quiet)
+        if held:
+            with psycopg.connect(dsn, autocommit=True) as o:
+                holders = [r[0] for r in o.execute(_HOLDER, (locks.NDL,))]
+            if pid in holders:
+                errors.append(f"{name} still holds ndl after its release")
+
+    gate._end_turn = checked
+
+
 @pytest.mark.docker
 def test_ndl_lock_queue(migrated_db, capsys):
     events: list = []
@@ -284,27 +303,11 @@ def test_turns_alternate_in_queue_order(migrated_db):
 
         return on_get
 
-    def releases_fully(name, gate, conn):
-        """After each release, the releasing session holds no count on ndl."""
-        pid = conn.info.backend_pid
-        end_turn = gate.end_turn
-
-        def checked(ended_by):
-            held = gate.held
-            end_turn(ended_by)
-            if held:
-                with psycopg.connect(migrated_db, autocommit=True) as o:
-                    holders = [r[0] for r in o.execute(_HOLDER, (locks.NDL,))]
-                if pid in holders:
-                    errors.append(f"{name} still holds ndl after its release")
-
-        gate.end_turn = checked
-
     try:
         for name, client in names.items():
             session = ScriptedSession(name, [OK] * 9, events, fence(name))
             clients[name] = gate_client(migrated_db, name, session, client=client)
-            releases_fully(name, *clients[name][1:])
+            releases_fully(migrated_db, name, *clients[name][1:], errors)
         runs = {"A": Background(requesting(*clients["A"][:2], 9))}
         assert a_in.wait(5)
         runs["B"] = Background(requesting(*clients["B"][:2], 9))
@@ -442,7 +445,12 @@ def test_turn_records_and_views(migrated_db):
             ("load:isbn", "running"),
             ("discover", "died"),
         ]
+        # close releases every count this session holds on ndl.
+        assert locks.try_lock(a_conn, locks.NDL)
+        errors: list = []
+        releases_fully(migrated_db, "A", a_gate, a_conn, errors)
         a_gate.close()
+        assert errors == [] and not a_gate.held
         a_gate.run.end("finished")
         a_gate.run.end("finished")  # once only
         assert obs.execute(state).fetchall() == [
@@ -476,3 +484,88 @@ def test_record_error_does_not_replace_keyboard_interrupt(monkeypatch):
             raise
     with pytest.raises(psycopg.OperationalError):
         held().close("done")
+
+
+def _stopped(stopped=None, failures=0):
+    return types.SimpleNamespace(stopped=stopped, failures=failures, give_up_after=5)
+
+
+@pytest.mark.parametrize(
+    ("client", "exc", "how"),
+    [
+        (_stopped(), KeyboardInterrupt(), "interrupted"),
+        (_stopped(), psycopg.OperationalError("lost"), "failed"),
+        (_stopped(), ValueError("a bug"), "failed"),
+        (_stopped(locks.LockWaitExpired(300)), None, "lock-wait-expired"),
+        (
+            _stopped(locks.NdlWaitTooLong(datetime.now(UTC), 7200)),
+            None,
+            "ndl-wait-too-long",
+        ),
+        (_stopped(failures=5), None, "gave-up"),
+        (_stopped(failures=4), None, "finished"),
+    ],
+)
+def test_how_ended(client, exc, how):
+    """Every branch of ndl_run_end.how; a run that crashed on any exception
+    but Ctrl-C is failed, never finished (Task 4 review)."""
+    assert locks.how_ended(client, exc) == how
+
+
+def test_interrupt_inside_a_release_leaves_the_turn_held(monkeypatch):
+    """A Ctrl-C between two unlocks keeps held True, so close("interrupted")
+    releases the rest (Task 4 review)."""
+    counts = [2]  # ndl taken twice by this session
+    calls = []
+
+    def unlock(conn, name):
+        calls.append(name)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        if counts[0] == 0:
+            return False
+        counts[0] -= 1
+        return True
+
+    monkeypatch.setattr(locks, "unlock", unlock)
+    monkeypatch.setattr(locks, "_record", lambda conn, work: None)
+    gate = locks.Gate(None, locks.NdlRun(None, "load:isbn", {}))
+    gate.held = True
+    with pytest.raises(KeyboardInterrupt):
+        gate.end_turn("quota")
+    assert gate.held
+    gate.close("interrupted")
+    assert (counts, gate.held) == ([0], False)
+
+
+def test_interrupt_right_after_the_take_still_releases(monkeypatch):
+    """A Ctrl-C after a queued take returns and before the turn starts (here
+    in progress.end_wait) leaves the gate held, so close("interrupted")
+    releases ndl (Task 4 review)."""
+    released = []
+    monkeypatch.setattr(locks, "try_lock", lambda conn, name: False)
+    monkeypatch.setattr(locks, "lock", lambda conn, name, timeout=None: True)
+    monkeypatch.setattr(
+        locks, "unlock", lambda conn, name: not released and not released.append(name)
+    )
+    monkeypatch.setattr(locks, "_record", lambda conn, work: None)
+
+    class Progress:
+        def begin_wait(self):
+            pass
+
+        def end_wait(self):
+            raise KeyboardInterrupt
+
+    now = types.SimpleNamespace(fetchone=lambda: (datetime.now(UTC),))
+    conn = types.SimpleNamespace(execute=lambda *a: now)
+    run = locks.NdlRun(conn, "load:isbn", {})
+    run.id = 1  # ensured
+    gate = locks.Gate(conn, run, progress=Progress())
+    with pytest.raises(KeyboardInterrupt):
+        gate.take(
+            types.SimpleNamespace(max_retry_after=None, report_unjudged=lambda: None)
+        )
+    assert gate.held
+    gate.close("interrupted")
+    assert released == [locks.NDL] and not gate.held

@@ -246,10 +246,11 @@ class NdlRun:
 
 def how_ended(client: Any, exc: BaseException | None) -> str:
     """ndl_run_end.how for a run that used client and ended with exc (None
-    when it ended normally)."""
+    when it ended normally). Any exception but a Ctrl-C (KeyboardInterrupt)
+    is failed, a bug included: a crashed run must not read as finished."""
     if isinstance(exc, KeyboardInterrupt):
         return "interrupted"
-    if isinstance(exc, psycopg.Error):
+    if exc is not None:
         return "failed"
     if isinstance(client.stopped, LockWaitExpired):
         return "lock-wait-expired"
@@ -386,21 +387,23 @@ class Gate:
                 raise NdlWaitTooLong(until, left)
         self.run.ensure()
         began: datetime | None = None
-        if not try_lock(self.conn, NDL):
+        self._new_turn()
+        # held is set the moment the lock is taken, so that an interrupt
+        # before the turn starts still leaves close() a lock to release.
+        self.held = try_lock(self.conn, NDL)
+        if not self.held:
             row = self.conn.execute("SELECT clock_timestamp()").fetchone()
             assert row is not None
             began = row[0]
             if self.progress is not None:
                 self.progress.begin_wait()
             try:
-                taken = lock(self.conn, NDL, timeout=self.wait)
+                self.held = lock(self.conn, NDL, timeout=self.wait)
             finally:
                 if self.progress is not None:
                     self.progress.end_wait()
-            if not taken:
+            if not self.held:
                 raise LockWaitExpired(self.wait or 0.0)
-        self.held = True
-        self._new_turn()
         run_id = self.run.id
 
         def holder() -> tuple[datetime, datetime, int]:
@@ -497,7 +500,6 @@ class Gate:
     def _end_turn(self, ended_by: str, *, quiet: bool) -> None:
         if not self.held:
             return
-        self.held = False
         row = (
             self.run.id,
             self._wait_began_at,
@@ -505,10 +507,13 @@ class Gate:
             self._requests,
             ended_by,
         )
-        self._new_turn()
         try:
             while unlock(self.conn, NDL):
                 pass
+            # Only now: an interrupt or error inside the release leaves the
+            # turn held, so close() releases the rest.
+            self.held = False
+            self._new_turn()
             _record(
                 self.conn,
                 lambda: self.conn.execute(
