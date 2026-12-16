@@ -198,33 +198,14 @@ def taking_turns(
     """A loader's NDL run (#237, design D3, D9): record the run before any
     data is read, then give the client a Gate on lock_conn, so that its
     requests go in turns at the NDL lock with every other NDL client, and
-    yield the run's Progress. On the way out, end the turn in progress (done;
-    interrupted or error while an exception propagates) and record how the
-    run ended. A database error from those records does not replace an
-    exception already propagating; closing lock_conn frees the lock anyway."""
+    yield the run's Progress. On the way out, locks.ending_run ends the turn
+    in progress and records how the run ended."""
     run = locks.NdlRun(lock_conn, name, options)
     run.ensure()
     with progress.Progress(name, client, unit, total=total) as prog:
         client.gate = locks.Gate(lock_conn, run, progress=prog)
-        exc: BaseException | None = None
-        try:
+        with locks.ending_run(client):
             yield prog
-        except BaseException as err:
-            exc = err
-            raise
-        finally:
-            if exc is None:
-                ended_by = "done"
-            elif isinstance(exc, KeyboardInterrupt):
-                ended_by = "interrupted"
-            else:
-                ended_by = "error"
-            client.gate.close(ended_by)
-            try:
-                run.end(locks.how_ended(client, exc))
-            except psycopg.Error:
-                if exc is None:
-                    raise
 
 
 def run_isbn(args: argparse.Namespace) -> int:

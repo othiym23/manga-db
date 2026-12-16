@@ -261,6 +261,41 @@ def how_ended(client: Any, exc: BaseException | None) -> str:
     return "finished"
 
 
+@contextlib.contextmanager
+def ending_run(client: Any) -> Iterator[None]:
+    """However the block ends, close client.gate's turn in progress (done;
+    interrupted or error while an exception propagates), then record how its
+    run ended, even when the close failed (as failed). A database error from
+    either record does not replace an exception already propagating; closing
+    the lock connection frees the lock anyway (#237, design D3, D9)."""
+    gate = client.gate
+    exc: BaseException | None = None
+    try:
+        yield
+    except BaseException as err:
+        exc = err
+        raise
+    finally:
+        if exc is None:
+            ended_by = "done"
+        elif isinstance(exc, KeyboardInterrupt):
+            ended_by = "interrupted"
+        else:
+            ended_by = "error"
+        failed: BaseException | None = exc
+        try:
+            gate.close(ended_by)
+        except BaseException as err:
+            failed = failed or err
+            raise
+        finally:
+            try:
+                gate.run.end(how_ended(client, failed))
+            except psycopg.Error:
+                if failed is None:
+                    raise
+
+
 class PrintWaits:
     """The gate's progress for the worker and the add tick: a take after a
     wait prints `<prefix>: took the NDL lock after <span>` on stdout (design
@@ -514,6 +549,10 @@ class Gate:
             # turn held, so close() releases the rest.
             self.held = False
             self._new_turn()
+            if row[2] is None:
+                # A take interrupted before it was recorded (taken_at unset):
+                # the lock is released, but no turn began, so none is written.
+                return
             _record(
                 self.conn,
                 lambda: self.conn.execute(

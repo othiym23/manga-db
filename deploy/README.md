@@ -320,12 +320,12 @@ turns in the order they began to wait, so no two talk to NDL at once.
 個人 is decided once all of them are answered), and `load:isbn` inside a search,
 between two of its pages. While a loader waits for the lock, its progress lines
 say since when; after a take that followed a wait it prints one INFO line,
-`took the NDL lock after <n> min`. A take without a wait, and a release, print
-nothing: the turns are recorded instead. A refusal (a 429, another status, or no
-reply) makes every client wait before its next request: 60, 120, then 240 s for
-refusals in a row, or longer when NDL names a longer wait. The loaders wait out
-any wait NDL names, and meanwhile the progress line says
-`NDL asked to wait until <HH:MM>Z`. An older worker image (before step 12's
+`took the NDL lock after <n> s` (or `<n> min` past 90 s). A take without a wait,
+and a release, print nothing: the turns are recorded instead. A refusal (a 429,
+another status, or no reply) makes every client wait before its next request:
+60, 120, then 240 s for refusals in a row, or longer when NDL names a longer
+wait. The loaders wait out any wait NDL names, and meanwhile the progress line
+says `NDL asked to wait until <HH:MM>Z`. An older worker image (before step 12's
 rebuild) holds the lock for its whole run, and the loaders queue behind it.
 
 To read the last runs (turns, requests, replies, refusals by kind, time waited

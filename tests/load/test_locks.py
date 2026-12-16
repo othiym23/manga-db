@@ -569,3 +569,57 @@ def test_interrupt_right_after_the_take_still_releases(monkeypatch):
     assert gate.held
     gate.close("interrupted")
     assert released == [locks.NDL] and not gate.held
+
+
+@pytest.mark.docker
+def test_interrupted_take_releases_and_writes_no_turn(migrated_db):
+    """A Ctrl-C after the lock is granted and before the take is recorded:
+    close releases ndl and writes no turn, as no turn began (Task 5 review)."""
+    with (
+        psycopg.connect(migrated_db, autocommit=True) as other,
+        locks.connect(migrated_db) as conn,
+    ):
+        assert locks.try_lock(other, locks.NDL)
+
+        class Progress:
+            def begin_wait(self):
+                locks.unlock(other, locks.NDL)  # the take is granted at once
+
+            def end_wait(self):
+                raise KeyboardInterrupt
+
+        run = locks.NdlRun(conn, "load:isbn", {})
+        gate = locks.Gate(conn, run, progress=Progress())
+        c = ndl.Client(None, max_retry_after=None)
+        with pytest.raises(KeyboardInterrupt):
+            gate.take(c)
+        assert gate.held
+        gate.close("done")  # not quiet: a failed turn insert would raise here
+        assert not gate.held
+        assert turns(other) == []
+        assert locks.try_lock(other, locks.NDL)
+
+
+class _Run:
+    def __init__(self):
+        self.how = []
+
+    def end(self, how):
+        self.how.append(how)
+
+
+def test_run_is_ended_when_the_close_fails():
+    """A close that fails on a normal end still records the run's end, as
+    failed, and its error propagates (Task 5 review)."""
+
+    class Gate:
+        run = _Run()
+
+        def close(self, ended_by):
+            assert ended_by == "done"
+            raise psycopg.OperationalError("connection dropped")
+
+    c = types.SimpleNamespace(gate=Gate(), stopped=None, failures=0, give_up_after=5)
+    with pytest.raises(psycopg.OperationalError), locks.ending_run(c):
+        pass
+    assert Gate.run.how == ["failed"]
