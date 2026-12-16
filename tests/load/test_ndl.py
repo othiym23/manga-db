@@ -566,6 +566,7 @@ class FakeClient:
     """search(title, publisher) -> a canned list, or None; records its calls."""
 
     budget_spent = False
+    stopped = None  # or the wait that stopped the client
 
     def __init__(self, answers=None, default=None, gave_up_after=None):
         self.answers = answers or {}
@@ -764,6 +765,12 @@ def test_ndl_down_does_not_fail(migrated_db, monkeypatch, capsys):
     assert report.items == []  # left for the next run, not for review
     assert len(fake.calls) == 1  # gave up: no further requests
     assert "not answering" in capsys.readouterr().err
+    # A client stopped by a wait (the worker's turn) is not NDL not answering.
+    stopped = FakeClient(default=None, gave_up_after=1)
+    stopped.stopped = locks.LockWaitExpired(3600)
+    lookup(migrated_db, stopped)
+    assert len(stopped.calls) == 1
+    assert "not answering" not in capsys.readouterr().err
 
 
 @pytest.mark.docker

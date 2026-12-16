@@ -676,7 +676,7 @@ def run(
         if candidates is None:
             _outcome(conn, row_id, "failed")
             conn.commit()
-            if client.gave_up:
+            if client.gave_up and client.stopped is None:
                 print(
                     "NDL Search is not answering; no further searches. The "
                     "remaining volumes are left for the next run.",

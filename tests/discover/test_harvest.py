@@ -64,10 +64,11 @@ class FakeClient:
         self.budget = budget
         self.requests_made = 0
         self.failures = 0
+        self.stopped = None  # the wait that stopped the client
 
     @property
     def gave_up(self):
-        return self.failures >= 5
+        return self.stopped is not None or self.failures >= 5
 
     @property
     def budget_spent(self):

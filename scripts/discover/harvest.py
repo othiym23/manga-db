@@ -14,7 +14,8 @@ before the stored harvested_through) is skipped without splitting, since an
 earlier run covered it. After each complete (or skipped) window,
 harvested_through becomes its until, or for the open window its first page's
 responseDate, never moving backwards, and is committed. A failed request, an OAI error or an unreadable reply ends the
-harvest for this run with progress unchanged; so does a spent budget.
+harvest for this run with progress unchanged; so does a spent budget, or a stop
+by a wait (a turn at the NDL lock, or NDL's shared wait, past its bound).
 """
 
 import contextlib
@@ -170,11 +171,10 @@ class _Walk:
     def fetch(self, params: dict[str, str], window: str) -> oai.OaiPage:
         if self.client.gave_up or self.client.budget_spent:
             raise _Stop  # nothing left to ask with; not a new failure
-        sent = self.client.requests_made
         body = self.client.get(oai.ENDPOINT, params)
         if body is None:
-            if self.client.requests_made == sent:
-                raise _Stop  # stopped by a wait before sending (runner reports it)
+            if self.client.stopped is not None:
+                raise _Stop  # stopped by a wait (runner reports it)
             self.fail(window, "request failed after its retries")
         try:
             page = oai.parse_oai(body)
@@ -222,14 +222,13 @@ class _Walk:
         with contextlib.ExitStack() as one_turn:
             one_turn.enter_context(self.client.whole())
             first = self.fetch(oai.list_params(start, until), label)
-            self._window(start, until, first, label, one_turn)
+            self._window(start, until, first, one_turn)
 
     def _window(
         self,
         start: datetime,
         until: datetime | None,
         first: oai.OaiPage,
-        label: str,
         one_turn: contextlib.ExitStack,
     ) -> None:
         end = until or first.response_date
