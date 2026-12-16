@@ -472,10 +472,10 @@ def run(
 
     A 個人 looked up recently is skipped unless all_people (design D2); limit
     counts the people looked up (with an outcome: set, review, no ISBN or
-    failed; the summary's "looked up" counts the same), not those skipped. A kept reply under
-    ndl.RETRY_AFTER (30 days) old answers an ISBN without a request, for
-    every 個人 credited on it, unless all_people, which requests every ISBN
-    again (#237). A 個人 is decided only once each ISBN has a reply, as
+    failed; the summary's "looked up" counts the same), not those skipped. A
+    kept reply under ndl.RETRY_AFTER (30 days) old answers an ISBN without a
+    request, for every 個人 credited on it, unless all_people, which requests
+    every ISBN again (#237). A 個人 is decided only once each ISBN has a reply, as
     ADR-009 §6 says; a failed lookup is listed for review with how many of
     the 個人's ISBNs have a kept reply, and resumes from them next run.
 

@@ -506,7 +506,7 @@ def test_ndl_down_stops_early(migrated_db, capsys):
     assert "not answering" in err
     assert "lookups failed for 1 people" in err
     done = summary(migrated_db, run_id)
-    assert " 1 failed" in done and done.endswith("; 1 review lines")
+    assert ", 1 failed; " in done and done.endswith("; 1 review lines")
 
 
 @pytest.mark.docker

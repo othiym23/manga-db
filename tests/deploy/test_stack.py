@@ -156,8 +156,7 @@ print("ok", *wrote, own)
 
 def test_worker_writes_ndl_records(stack):
     """The worker's role can write what its runs record at the NDL lock: a run,
-    a turn, a run end and the pause row, then read the run's status (spec
-    take-ndl-turns-and-resume-lookups; design D9). It needs the role's
+    a turn, a run end and the pause row, and read its own run back (design D9). It needs the role's
     password, so it runs only when the daily run is not near (as
     test_worker_settles_title_only_add does)."""
     workdir, project = stack["workdir"], stack["project"]
@@ -165,6 +164,15 @@ def test_worker_writes_ndl_records(stack):
     too_close = _daily_run_too_close(logs, datetime.now().astimezone())
     if too_close:
         pytest.skip(too_close)
+    with psycopg.connect(stack["dsn"]) as conn:
+        # With a password the worker's 60 s add tick can log in: settle any
+        # queued ISBN add (a failed teardown) so it has nothing to send to NDL.
+        conn.execute(
+            "SELECT keep_add(shop_add_id, 'ambiguous', 'stack test: settled before "
+            "the worker test') FROM shop_add_state "
+            "WHERE isbn IS NOT NULL AND state = 'queued'"
+        )
+        assert conn.execute(ISBN_ADDS_DUE).fetchone() == (0,)
     try:
         with psycopg.connect(stack["dsn"], autocommit=True) as conn:
             conn.execute(
@@ -172,27 +180,16 @@ def test_worker_writes_ndl_records(stack):
                     sql.Literal(stack["worker_password"])
                 )
             )
-        ran = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "-p",
-                project,
-                "-f",
-                "compose.yaml",
-                "-f",
-                "compose.local.yaml",
-                "-f",
-                "compose.test.yaml",
-                "exec",
-                "-T",
-                "worker",
-                *("uv", "run", "--no-sync", "python", "-"),
-            ],
-            cwd=workdir,
+        ran = compose(
+            workdir,
+            project,
+            "exec",
+            "-T",
+            "worker",
+            *("uv", "run", "--no-sync", "python", "-"),
+            check=False,
             input=WORKER_WRITES_NDL_RECORDS,
-            capture_output=True,
-            text=True,
+            timeout=120,
         )
     finally:
         with psycopg.connect(stack["dsn"], autocommit=True) as conn:
