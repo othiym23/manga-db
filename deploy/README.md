@@ -331,7 +331,7 @@ and a release, print nothing: the turns are recorded instead. A refusal (a 429,
 another status, or no reply) makes every client wait before its next request:
 60, 120, then 240 s for refusals in a row, or longer when NDL names a longer
 wait. The loaders wait out any wait NDL names, and meanwhile the progress line
-says `NDL asked to wait until <HH:MM>Z`. An older worker image (before step 12's
+says `backing off NDL until <HH:MM>Z`. An older worker image (before step 12's
 rebuild) holds the lock for its whole run, and the loaders queue behind it.
 
 To read the last runs (turns, requests, replies, refusals by kind, time waited

@@ -84,7 +84,7 @@ class Progress:
             )
         until = self._paused_until
         if until is not None:
-            text += f"; NDL asked to wait until {until.astimezone(UTC):%H:%M}Z"
+            text += f"; backing off NDL until {until.astimezone(UTC):%H:%M}Z"
         return text
 
     def begin_wait(self) -> None:
@@ -98,8 +98,9 @@ class Progress:
         self._info(f"took the NDL lock after {span(waited)}")
 
     def pausing(self, until: datetime | None) -> None:
-        """NDL's shared wait is being slept until until (None: it is over);
-        every progress line shows it meanwhile."""
+        """The shared NDL back-off (ndl_pause) is being slept until until (None:
+        it is over); every progress line shows it meanwhile. The time is our
+        back-off step, or NDL's Retry-After when that is longer (#257)."""
         self._paused_until = until
 
     def _info(self, text: str) -> None:
