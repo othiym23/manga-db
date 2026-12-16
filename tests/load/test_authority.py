@@ -489,7 +489,10 @@ def test_ndl_down_stops_early(migrated_db, capsys):
         ),
     )
     session = SruSession(default=503)
-    report = lookup(migrated_db, client(session, backoff=(), give_up_after=1))
+    run_id = recorded_run(migrated_db)
+    report = lookup(
+        migrated_db, client(session, backoff=(), give_up_after=1), run_id=run_id
+    )
     assert ids(migrated_db) == {"山田, J太": None, "深沢, 美潮": None}
     assert len(session.calls) == 1  # gave up: no further requests
     # The 個人 the client gave up on is listed and counted as failed (F10).
@@ -502,6 +505,8 @@ def test_ndl_down_stops_early(migrated_db, capsys):
     err = capsys.readouterr().err
     assert "not answering" in err
     assert "lookups failed for 1 people" in err
+    done = summary(migrated_db, run_id)
+    assert " 1 failed" in done and done.endswith("; 1 review lines")
 
 
 @pytest.mark.docker
