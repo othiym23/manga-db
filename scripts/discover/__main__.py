@@ -195,10 +195,13 @@ def run_adds(
 ) -> int:
     """One pass over the add queue (the worker's 60 s tick). Opens only the
     data connection to ask whether anything is due; the lock connection and
-    the NDL client exist only for a pass with work. While `cooldown` is not
-    ready (NDL refused earlier ticks), the client's budget is 0, so only adds
-    that need no request settle. Writes adds-<time>.csv only when the pass
-    settled an add."""
+    the NDL client exist only for a pass with work. The client takes turns at
+    the NDL lock with every other NDL client (#237, ADR-012), waiting at most
+    adds.LOCK_TIMEOUT for a turn or for NDL's shared wait; the pass is
+    recorded as an `adds` run only once it takes a turn. While `cooldown` is
+    not ready (earlier ticks' requests all failed), the client's budget is 0,
+    so only adds that need no request settle. Writes adds-<time>.csv only when
+    the pass settled an add."""
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
         print("DISCOVER_DSN is required", file=sys.stderr)
@@ -210,13 +213,26 @@ def run_adds(
         try:
             if not adds.has_work(conn):
                 return 0
-            lock_conn = lock_connect(dsn)
-            client = make_client(adds.BUDGET if cooldown.ready() else 0)
-            try:
-                settled = adds.process(conn, lock_conn, client, rep, args.limit)
-            finally:
-                cooldown.record(client)
-                lock_conn.close()
+            budget = adds.BUDGET if cooldown.ready() else 0
+            # The lock connection closes however the pass ends, a client that
+            # cannot be built included (#247); closing it frees the lock.
+            with lock_connect(dsn) as lock_conn:
+                run = locks.NdlRun(
+                    lock_conn, "adds", {"limit": args.limit, "budget": budget}
+                )
+                client = make_client(budget)
+                client.max_retry_after = adds.LOCK_TIMEOUT
+                client.gate = locks.Gate(
+                    lock_conn,
+                    run,
+                    wait=adds.LOCK_TIMEOUT,
+                    progress=locks.PrintWaits("adds"),
+                )
+                try:
+                    with locks.ending_run(client):
+                        settled = adds.process(conn, client, rep, args.limit)
+                finally:
+                    cooldown.record(client)
         finally:
             conn.close()
     except psycopg.Error as err:

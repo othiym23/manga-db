@@ -5,7 +5,10 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import adds
+import locks
 import ndl
 import report as report_mod
 
@@ -23,6 +26,12 @@ class Conn:
 
     def close(self):
         self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 class World:
@@ -46,9 +55,12 @@ class World:
         def make_client(budget):
             self.opened.append("client")
             self.budgets.append(budget)
-            return SimpleNamespace(requests_made=0, refusals=[])
+            return SimpleNamespace(
+                requests_made=0, refusals=[], stopped=None, failures=0,
+                give_up_after=5,
+            )  # fmt: skip
 
-        def process(conn, lock_conn, client, rep, limit=adds.LIMIT):
+        def process(conn, client, rep, limit=adds.LIMIT):
             self.limits.append(limit)
             if outcomes:
                 rep.add(report_mod.Kind.ADD_ADDED, adds.SOURCE, "1", detail="added")
@@ -111,18 +123,42 @@ def test_missing_dsn(monkeypatch, tmp_path, capsys):
     assert world.opened == []
 
 
-class Reply:
-    def __init__(self, status, retry_after=None):
-        self.status_code, self.content = status, b"<rss/>"
-        self.headers = {} if retry_after is None else {"Retry-After": retry_after}
-
-
-def test_ndl_refusals_are_remembered_across_ticks(monkeypatch, tmp_path):
-    """Review I4: after a tick whose requests all failed, later ticks send
-    nothing until max(Retry-After, a cooldown rising 15 min -> 1 h -> 6 h); a
-    Retry-After past the client's max_retry_after is honoured; a reply resets
-    it. A fake clock and session: no request leaves the test."""
+def test_client_failure_closes_the_lock_connection(monkeypatch, tmp_path):
+    """#247: a client that cannot be built still closes the lock connection."""
     monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
+    world = World(monkeypatch, work=True, outcomes={})
+
+    def broken(budget):
+        raise RuntimeError("no client")
+
+    world.seams["make_client"] = broken
+    with pytest.raises(RuntimeError):
+        run(world, tmp_path)
+    assert [c.name for c in world.conns] == ["data", "lock"]
+    assert all(c.closed for c in world.conns)
+
+
+class Reply:
+    def __init__(self, status):
+        self.status_code, self.content, self.headers = status, b"<rss/>", {}
+
+
+class LocalOnly(locks.LocalGate):
+    """The gate run_adds builds, without its database: the run is never
+    recorded, so closing it and ending the run do nothing."""
+
+    def __init__(self, lock_conn, run, **kw):
+        super().__init__()
+        self.run = run
+
+
+def test_failed_ticks_cool_down(monkeypatch, tmp_path):
+    """Review I4: after a tick whose requests all failed, later ticks send
+    nothing until a cooldown rising 15 min -> 1 h -> 6 h has passed; a reply
+    resets it (NDL's named waits are ndl_pause's, #237). A fake clock and
+    session: no request leaves the test."""
+    monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
+    monkeypatch.setattr(locks, "Gate", LocalOnly)
     world = World(monkeypatch, work=True, outcomes={})
     replies, sent, clock = [], [], [0.0]
     session = SimpleNamespace(get=lambda *a, **k: (sent.append(1), replies.pop(0))[1])
@@ -132,9 +168,7 @@ def test_ndl_refusals_are_remembered_across_ticks(monkeypatch, tmp_path):
     monkeypatch.setattr(
         adds,
         "process",
-        lambda conn, lock_conn, client, rep, limit: (client.get(ndl.ENDPOINT, {}), {})[
-            1
-        ],
+        lambda conn, client, rep, limit: (client.get(ndl.ENDPOINT, {}), {})[1],
     )
     cooldown = adds.NdlCooldown(clock=lambda: clock[0])
 
@@ -145,10 +179,10 @@ def test_ndl_refusals_are_remembered_across_ticks(monkeypatch, tmp_path):
         run(world, tmp_path, cooldown=cooldown)
         return len(sent) - before
 
-    assert tick_at(0, Reply(503, "7200")) == 1  # past max_retry_after (3600)
-    assert tick_at(3600, Reply(200)) == 0  # the Retry-After outlasts 15 min
-    assert tick_at(7200, Reply(503)) == 1  # second failed tick: 1 h
-    assert tick_at(7200 + 3599, Reply(200)) == 0
-    assert tick_at(7200 + 3600, Reply(200)) == 1  # a reply resets the cooldown
-    assert tick_at(7200 + 3660, Reply(503)) == 1
-    assert tick_at(7200 + 3660 + 899, Reply(200)) == 0  # back to 15 min
+    assert tick_at(0, Reply(503)) == 1  # first failed tick: 15 min
+    assert tick_at(899, Reply(200)) == 0
+    assert tick_at(900, Reply(503)) == 1  # second failed tick: 1 h
+    assert tick_at(900 + 3599, Reply(200)) == 0
+    assert tick_at(900 + 3600, Reply(200)) == 1  # a reply resets the cooldown
+    assert tick_at(900 + 3660, Reply(503)) == 1
+    assert tick_at(900 + 3660 + 899, Reply(200)) == 0  # back to 15 min

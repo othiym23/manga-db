@@ -583,6 +583,16 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    `report: /reports/adds-<timestamp>.csv`. `adds: failed (OperationalError)`
    every minute means the role's password and `.env` differ (step 12.3).
 
+   An add with an ISBN is looked up in a turn at the NDL lock, shared with the
+   daily run and the loaders (step 12). The tick waits up to 5 minutes for a
+   turn, or for a wait NDL asked of every client; after a wait for a turn it
+   logs `adds: took the NDL lock after <n> s` (or `<n> min` past 90 s). A turn
+   that does not come logs
+   `adds: NDL lock held; adds that need NDL stay queued`, and the report has an
+   `ndl-lock-held` line. While NDL is unavailable the tick still settles the
+   adds that need no lookup (title-only and already-tracked ones); the rest stay
+   queued for a later tick.
+
 5. Mac: the smoke test (step 7) passes `shop app served`:
 
    ```sh
