@@ -116,6 +116,91 @@ def test_worker_starts(stack):
     assert re.search(r"schedule: next run \d{4}-\d\d-\d\dT03:30:00\+09:00", logs), logs
 
 
+# Run by the worker container's Python, as discovery_worker (its own DISCOVER_DSN),
+# on stdin. Everything is rolled back.
+WORKER_WRITES_NDL_RECORDS = """
+import os
+import psycopg
+
+with psycopg.connect(os.environ["DISCOVER_DSN"]) as conn:
+    (run_id,) = conn.execute(
+        "INSERT INTO ndl_run (client, started_at, options) "
+        "VALUES ('discover', now(), '{}') RETURNING id"
+    ).fetchone()
+    wrote = [
+        conn.execute(
+            "INSERT INTO ndl_turn (run_id, wait_began_at, taken_at, released_at, "
+            "requests, ended_by) VALUES (%s, now(), now(), now(), 0, 'done')",
+            (run_id,),
+        ).rowcount
+    ]
+    wrote.append(
+        conn.execute(
+            "INSERT INTO ndl_run_end (run_id, ended_at, how) "
+            "VALUES (%s, now(), 'finished')",
+            (run_id,),
+        ).rowcount
+    )
+    wrote.append(
+        conn.execute(
+            "UPDATE ndl_pause SET refusals_in_a_row = 0 WHERE service = 'ndl'"
+        ).rowcount
+    )
+    (own,) = conn.execute(
+        "SELECT count(*) FROM ndl_run WHERE id = %s", (run_id,)
+    ).fetchone()
+    conn.rollback()
+print("ok", *wrote, own)
+"""
+
+
+def test_worker_writes_ndl_records(stack):
+    """The worker's role can write what its runs record at the NDL lock: a run,
+    a turn, a run end and the pause row, then read the run's status (spec
+    take-ndl-turns-and-resume-lookups; design D9). It needs the role's
+    password, so it runs only when the daily run is not near (as
+    test_worker_settles_title_only_add does)."""
+    workdir, project = stack["workdir"], stack["project"]
+    logs = compose(workdir, project, "logs", "worker", check=False).stdout
+    too_close = _daily_run_too_close(logs, datetime.now().astimezone())
+    if too_close:
+        pytest.skip(too_close)
+    try:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute(
+                sql.SQL("ALTER ROLE discovery_worker PASSWORD {}").format(
+                    sql.Literal(stack["worker_password"])
+                )
+            )
+        ran = subprocess.run(
+            [
+                "docker",
+                "compose",
+                "-p",
+                project,
+                "-f",
+                "compose.yaml",
+                "-f",
+                "compose.local.yaml",
+                "-f",
+                "compose.test.yaml",
+                "exec",
+                "-T",
+                "worker",
+                *("uv", "run", "--no-sync", "python", "-"),
+            ],
+            cwd=workdir,
+            input=WORKER_WRITES_NDL_RECORDS,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+            conn.execute("ALTER ROLE discovery_worker PASSWORD NULL")
+    # One row each: the turn, the run end, the pause update, then the run read back.
+    assert ran.stdout.strip() == "ok 1 1 1 1", ran.stderr
+
+
 # Adds the worker would send to NDL: queued with an ISBN, or kept not_found
 # and due for a retry (scripts/discover/adds.py _DUE, any age).
 ISBN_ADDS_DUE = """
