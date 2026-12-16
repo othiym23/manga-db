@@ -10,13 +10,16 @@ store (prefilled from the store filter, if one is chosen) and the date and time
 SHALL take the receipt's currency, yen (the default) or dollars, and every
 amount on it SHALL be in that currency. Each line SHALL take an optional price,
 as on the receipt, and an optional discount with its name as printed. The board
-SHALL take an optional receipt total and an optional tax amount. Beside the
-receipt total it SHALL show 明細の合計: in yen, the sum of the entered line
-prices less their discounts; in dollars, that sum plus the tax. 「購入を記録」
-SHALL be possible with any money field blank. It SHALL record one purchase (spec
-catalog/purchases), and work offline through the write queue. A line SHALL be
-removable from the board with 「カゴから外す」, which returns the copy to its
-earlier status.
+SHALL let the owner add an uncatalogued line (a bag, goods, a magazine) with a
+label, a quantity and a price (spec catalog/purchases). The board SHALL take an
+optional receipt total, an optional tax amount, whether the line prices include
+tax (yes by default in yen, no in dollars), and whether the sale was tax-free
+(免税). Beside the receipt total it SHALL show 明細の合計: the sum of the
+entered line prices less their discounts, plus the tax when the prices exclude
+it. 「購入を記録」 SHALL be possible with any money field blank. It SHALL record
+one purchase (spec catalog/purchases), and work offline through the write queue.
+A line SHALL be removable from the board with 「カゴから外す」, which returns
+the copy to its earlier status.
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes a name (required) and a branch or location (optional). The new store SHALL
@@ -47,6 +50,12 @@ the store is listed once. The app SHALL NOT rename or delete stores.
 - **WHEN** the owner chooses dollars, enters receipt A's five line prices and
   discounts ($89.95 less $9.00), a tax of $6.98 and a total of $87.93
 - **THEN** the board shows 明細の合計 $87.93 beside レシートの合計 $87.93
+
+#### Scenario: A bag on the board
+
+- **WHEN** the owner adds an uncatalogued line 「レジ袋（中）」 at ¥11 beside a
+  book line at ¥660, prices including tax
+- **THEN** the board shows 明細の合計 ¥671, and the purchase records both lines
 
 #### Scenario: A receipt entered later
 

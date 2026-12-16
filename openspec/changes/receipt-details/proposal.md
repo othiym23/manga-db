@@ -1,7 +1,7 @@
 # Proposal: receipt-details
 
 Change issue: to be filed (the owner files it). Requested by the owner on
-2026-12-16.
+2026-12-16; scope widened to past Japanese receipts the same day, before Gate 1.
 
 **Depends on `shopping-pwa` (#83).** Its schema and app are on main (#242), but
 its spec deltas are not archived yet: it waits for deploy and Gate 4. This
@@ -11,11 +11,15 @@ them (`catalog/purchases`, `catalog/volume-drafts`, `client/shopping-pwa`).
 will be rebased onto main after that archive. It is kept apart from the PWA's
 deploy and Gate 4 (owner, 2026-12-16).
 
+**Design input:** `receipt-examples.md` in this folder describes nine receipts
+(two from Kinokuniya San Francisco, seven from Japan) and what euterpe holds for
+their lines (read-only, 2026-12-16).
+
 ## Why
 
 The owner wants to smoke-test purchase entry with two receipts from Kinokuniya
-San Francisco, paid in dollars, and to learn three things from them that the
-schema cannot hold today:
+San Francisco, paid in dollars, and to learn from them what the schema cannot
+hold today:
 
 1. **What the member discount is worth.** Each receipt line prints the list
    price and then the discount as a negative amount ("PROM DISC. 10%"). The
@@ -29,10 +33,17 @@ schema cannot hold today:
    ISBN was already in the database at purchase time, and in what status.
 3. **Sales tax apart from the price.** US receipts add tax on top of the shelf
    price, and the Airtable base never recorded it for dollar receipts.
+4. **Past receipts.** "I have receipts from almost all my purchases made in
+   Japan, and I only added the line-item purchase tracking system at the
+   beginning of this year after I got back from that last trip." The copies from
+   that trip are in the database, mostly `purchased`, with no purchase line: on
+   euterpe there is no 購入 at all between 2025-12-24 and 2026-01-02, while all
+   47 ISBNs on the 書泉ブックタワー receipt have `purchased` copies.
 
 Today `record_purchase` takes yen only (`shopping-pwa` listed USD purchases as a
 non-goal), a line has a single price, `購入` has `tax_jpy` but no dollar tax,
-and nothing records what a line's copy was before it became `purchased`.
+nothing records what a line's copy was before it became `purchased`, every line
+must be a copy, and a copy that is already `purchased` is refused.
 
 ## What Changes
 
@@ -42,11 +53,27 @@ and nothing records what a line's copy was before it became `purchased`.
   a currency code (`.claude/rules/schema.md`). `購入.total_usd` and
   `purchase_item.price_usd` already exist; `record_purchase` and the add link
   (`shop_add_purchase`, yen only today) gain the dollar side.
-- **List price and discounts per line.** Each line records its price as printed
-  and any discount printed against it: the amount and its name as printed (for
-  example "PROM DISC. 10%"). The net price is derived, never stored (ADR-006
+- **Price and discounts per line.** Each line records its price as printed and
+  any discount printed against it: the amount and its name as printed (for
+  example "PROM DISC. 10%"). Both are optional, since a used copy (BOOK-OFF) has
+  a price and no list price. The net price is derived, never stored (ADR-006
   §6). Savings can then be summed per store or program and per year.
-- **Tax apart from the total:** `購入.tax_usd`, beside `tax_jpy`.
+- **Tax as the receipt prints it.**
+  - `購入.tax_usd`, beside `tax_jpy`.
+  - Per rate: the rate, the base the receipt prints (tax-inclusive, as at
+    書泉 and アニメイト, or tax-exclusive, as at 蔦屋 and 丸善ジュンク堂), and
+    the tax.
+  - Whether the line prices include tax: most Japanese receipts print 税込
+    prices, but 紀伊國屋書店 新宿本店 prints 本体価格 and adds the tax, as US
+    receipts do.
+  - Whether the tax was charged, or only shown: a tax-free (免税) sale prints
+    the tax and charges the tax-exclusive amount.
+  - A function derives the receipt's total and the amount paid from these, so
+    both can be checked against the receipt.
+- **Lines that are not catalogued:** bags, goods and 同人誌 with in-store codes,
+  magazines with 491 codes, and category-only lines. Each records its code,
+  label, quantity and price, and counts in the totals; none creates a copy.
+  Leaving them out would leave a gap on most receipts.
 - **What the owner knew at purchase time.** For each line, `record_purchase`
   records the copy's status just before the purchase (`want`, `queued`,
   `in cart`, `pending`, …), or that the ISBN named a known volume with no copy
@@ -61,12 +88,31 @@ and nothing records what a line's copy was before it became `purchased`.
     the discovery worker and not yet triaged;
   - **known volume, not on a list:** the ISBN's 体現形 existed with no copy on a
     list (a second copy, say);
+  - **recorded after the fact:** a past receipt attached the line to a copy
+    already owned, so nothing is known about the plan;
   - **unknown ISBN:** the line queued an add. Once the add is processed, it
     splits into **missed new volume of a followed series** and **impulse (not a
     followed series)**. An add that is kept stays **unknown ISBN**.
 - **The membership fee.** A discount program (such as the Kinokuniya member
   card) records the fee paid and the period it covers, so a year's discounts can
   be set against the year's fees in one view.
+- **Reconciling past receipts** (new capability):
+  - A purchase can be recorded as a **past receipt**. Its lines may then attach
+    to copies in an owned status (`purchased`, `shelved`, …) that have no
+    purchase line, leaving their status as it is.
+  - Lines are matched to copies by ISBN where one is printed, and otherwise by
+    title and volume number after NFKC normalization (BOOK-OFF prints
+    `ｳｨｷｯﾄﾞｽﾎﾟｯﾄ` and `!`) and reading notations such as `(1)`, `(VOLUME1)`,
+    `(だい4かん)`. The owner confirms title matches. A category-only line
+    (「大人コミック」) needs the owner to pick a copy, or stays unmatched.
+  - Before anything is written, the lines that disagree are listed: an ISBN not
+    in the database (it becomes a bought add, as the three 丸善ジュンク堂 ISBNs
+    and とんがり帽子のアトリエ 2 on the 蔦屋 receipt would); a copy whose status
+    says it was not bought (a `queued` copy on the 蔦屋 receipt); a copy already
+    on another receipt; a title with no match or several.
+  - Where this runs (the shop app, a desktop page, or a script over the
+    transcriptions) is open: receipts run to 52 lines, so a phone may be the
+    wrong tool (design.md, Q10).
 
 ### Where "following a series" lives today
 
@@ -89,57 +135,75 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
 - Entered now, the two `pending` copies count as "tracked series, not yet on the
   list", although on the receipts' dates their ISBNs were unknown. That is the
   late-entry rule above.
+- The seven Japanese receipts in `receipt-examples.md` are the reconciliation's
+  test cases.
 
 ## Capabilities
 
 ### New Capabilities
 
-None.
+- `ingestion/receipt-reconciliation`: matching a past receipt's lines to copies
+  already in the catalogue, listing the lines that disagree, and recording the
+  confirmed receipt once.
 
 ### Modified Capabilities
 
 - `catalog/purchases` (from `shopping-pwa`): amounts in dollars, per-line
-  discounts, `tax_usd`, the status recorded before the purchase, the view of why
-  each line was bought, and discount programs with their fees.
+  discounts, tax as the receipt prints it with derived totals, uncatalogued
+  lines, past receipts attaching to owned copies, the status recorded before the
+  purchase, the view of why each line was bought, and discount programs with
+  their fees.
 - `catalog/volume-drafts` (from `shopping-pwa`): a bought add keeps its line's
   amounts in either currency, with its discounts, and its line keeps "unknown
   ISBN" as its status before the purchase once processed.
 - `client/shopping-pwa` (from `shopping-pwa`): the 会計 board takes yen or
-  dollars, a discount per line, and an editable date and time for a receipt
-  entered later; its totals check adds the tax for dollar receipts.
+  dollars, a discount per line, uncatalogued lines, whether prices include tax
+  and whether the sale was 免税, and an editable date and time for a receipt
+  entered later.
 
 ## Impact
 
-- **Schema:** one migration: `購入.tax_usd`; per-line discounts; the
-  status-before-purchase fact for `purchase_item` lines and for bought adds; the
-  discount program and fee tables (shape at Gate 2); `record_purchase`'s new
-  arguments; the view; pgTAP tests and a regenerated `manga.sql`.
+- **Schema:** one migration: `購入.tax_usd`; the per-rate tax and the receipt's
+  basis; per-line discounts; uncatalogued lines; the status-before-purchase fact
+  for `purchase_item` lines and for bought adds; past receipts in
+  `record_purchase`; the discount program and fee tables; the derived totals and
+  the views (shapes at Gate 2); pgTAP tests and a regenerated `manga.sql`.
 - **The add processor** (`scripts/discover/`): writes the dollar amounts and
   discounts of a bought add's line, and keeps its status-before fact.
 - **App:** `app/shop/cart.js`, `app.js`, `i18n.js` (labels), and WebKit tests.
+- **Reconciliation:** new code wherever Q10 puts it, with tests built from the
+  seven Japanese receipts. The transcriptions in `data/receipts/` are
+  gitignored; test fixtures are cut down from them, without staff names or
+  payment references.
 - **Deploy:** `deploy:migrate`, `deploy:sync`, and a worker rebuild, after
   `shopping-pwa`'s own deploy.
-- **Owner:** enters the two receipts as the smoke test, and records the
-  membership fee in Studio.
+- **Owner:** enters the two dollar receipts as the smoke test, records the
+  membership fee in Studio, and confirms the past receipts' matches.
 
 ## Relies on / affects
 
-- **ADR-006:** the net price and the derived kinds are computed, not stored; a
-  missing relationship (a line with no discount, a discount with no program) is
-  a side table, never a NULL.
+- **ADR-006:** the net price, the derived totals and the kinds are computed, not
+  stored; a missing relationship (a line with no discount, a discount with no
+  program, a line with no copy) is a side table, never a NULL.
 - **ADR-007:** `record_purchase` stays SERIALIZABLE and idempotent by op id.
 - **ADR-008:** new names stay English unless a sourced glossary row backs a
-  Japanese one (design.md, Q3); related to #228 (`tax_jpy`'s Japanese name).
+  Japanese one (design.md, Q3); related to #228 (`tax_jpy`'s Japanese name), for
+  which the receipts give 消費税等, 内税, 課税対象額 and 免税 as input.
+- **ADR-001 §14:** magazines are 著作 with `edition_type = '雑誌'`; this change
+  records a magazine line without cataloguing it.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
-  followed-series definition).
+  followed-series definition); `catalog/collection-model` (the owned statuses).
 - **Issues:** #83, #220, #228.
 
 ## Non-goals
 
-- A report screen in the app. The view is read in Studio or SQL.
-- Per-line tax, or the receipt's taxable flag (`T`): tax is per purchase
-  (design.md, Q5).
+- A report screen in the app. The views are read in Studio or SQL.
+- Per-line tax, or the receipt's per-line taxable flag (`T`, `内`): tax is per
+  rate for the whole receipt (design.md, Q5).
 - Exchange rates, or converting a dollar receipt to yen.
+- Points (none used on any receipt so far; design.md, Q12).
+- Recording a 体現形's 本体価格 from the 192 bar (design.md, Q11).
+- Cataloguing magazines, goods or in-store-coded 同人誌.
 - Online orders and e-commerce (#229).
 - Reconstructing a late receipt's statuses as they stood on its date (beyond
   what design.md Q6 may derive).

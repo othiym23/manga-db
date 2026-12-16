@@ -28,6 +28,19 @@ replaces it with the design.
 5. **The membership card's fee, and its period,** are recorded, so a year's
    savings can be set against it.
 6. **This change is kept apart from `shopping-pwa`'s deploy and Gate 4.**
+7. **Scope widened to past Japanese receipts** (owner, before Gate 1: "That
+   would be super cool. I have receipts from almost all my purchases made in
+   Japan…"). Design input: `receipt-examples.md`. In scope:
+   - reconciliation: a past receipt attaches its lines to copies already owned
+     with no purchase line; matching by ISBN, or by title and volume with the
+     owner confirming; disagreeing lines listed before anything is written;
+   - the receipt's tax basis: line prices with or without tax, tax per rate on a
+     tax-inclusive or tax-exclusive base, and tax shown but not charged (免税),
+     enough to reproduce the receipt's totals;
+   - uncatalogued lines (bags, goods, in-store-coded 同人誌, 491 magazines);
+   - price and discount optional per line (used copies).
+   - The kind "recorded after the fact" in the view is Claude's addition, for a
+     past receipt's line on a copy already owned. Check at Gate 1.
 
 ## Open questions
 
@@ -51,9 +64,13 @@ discount.
 - (c) Rename `price_*` to `list_price_*`: clearer for dollar receipts, wrong for
   a 税込 Japanese line, which is not a list price in that sense.
 
-**Recommendation:** (a), with the column comments updated. Before Gate 2, check
-whether the Airtable-loaded `price_usd` values were list or net prices (the
-loaders' source fields), and say which in the comment.
+**Recommendation:** (a), with the column comments updated: the price is as
+printed, whatever its tax basis (税込 at most Japanese stores, 本体価格 at
+紀伊國屋書店 新宿本店 and in the US), and the 購入 says which (spec
+catalog/purchases, "A purchase records its tax as the receipt prints it"). A
+used copy has a price and no discount. Before Gate 2, check whether the
+Airtable-loaded `price_usd` values were list or net prices (the loaders' source
+fields), and say which in the comment.
 
 ### Q2. Discount programs: free text, or a table; how the fee is stored
 
@@ -76,7 +93,8 @@ app picks a program for the board's discount when the store has one. The spec's
 
 Candidates: 定価 (list price), 本体価格 (already in the glossary, but it means
 the pre-tax price, which a US list price is not), 割引 (discount), 会員
-(member), 値引. Each needs a sourced glossary row, or the name stays English.
+(member), 値引, and from the Japanese receipts 消費税等, 内税, 課税対象額,
+免税 and 領収書. Each needs a sourced glossary row, or the name stays English.
 
 - (a) English names now (`discount_usd`, `tax_usd`, `discount_program`),
   matching `tax_jpy`, and fold the Japanese names into #228's research.
@@ -85,26 +103,35 @@ the pre-tax price, which a US list price is not), 割引 (discount), 会員
 **Recommendation:** (a). A US receipt's terms don't map cleanly onto Japanese
 retail terms, and #228 already owns the receipt-vocabulary research.
 
-### Q4. The magazine line
+### Q4. Uncatalogued lines (revisited)
 
-Receipt B has one magazine (雑誌コード 4912186330177, $8.99 less $0.90). The app
-ignores 491 codes today, and `shopping-pwa` made magazines a non-goal.
+Gate 1's first draft recommended leaving the magazine line out. The Japanese
+receipts change that: most have a line that is not a catalogued book (a ¥10 or
+¥11 bag, goods with in-store codes at SHIBUYA TSUTAYA, a 同人誌 with an in-store
+code and magazines with 491 codes at 書泉), and leaving them out leaves a gap
+between the lines and the total on most receipts. The spec now takes (b): an
+amount-only line with its code, label, quantity and price, and no copy. Left
+open:
 
-- (a) Out of scope: leave it off; the board's 明細の合計 then falls short of the
-  receipt total by $8.09 plus its share of tax, and a note on the 購入 says why.
-- (b) A line with no copy: an amount-only line on the 購入, so totals and
-  savings are complete, without cataloguing the magazine.
-- (c) Catalogue magazines (ADR-001 §14): much larger, and a separate change.
+- (a) a small kind vocabulary on the line (`magazine`, `doujinshi`, `goods`,
+  `bag`, `unknown`), or (b) the label and code alone, the kind read from the
+  code's prefix (491 magazine; 25x in-store).
+- Whether a 同人誌 line with an in-store code may instead name a 同人誌 copy the
+  owner picks, as a category-only line may.
+- Whether the shop app's scan should accept a 491 code on the 会計 board as a
+  magazine line (it drops 491 today).
 
-**Recommendation:** (a) for this change, with an issue for (b). The smoke test
-loses $0.90 of savings; the board's totals check shows the gap honestly.
+**Recommendation:** (a) kinds, so savings and the "why bought" view can leave
+out bags and goods; yes to naming a 同人誌 copy; 491 on the board as an issue
+after the trip.
 
-### Q5. The per-line taxable flag ("T")
+### Q5. The per-line taxable flag ("T", 「内」)
 
-Every line on both receipts is marked T. **Recommendation:** out of scope. Tax
-is recorded per purchase, as printed; a per-line flag would only matter for
-allocating tax to lines, which nothing asks for, and an untaxed line can be
-noted on the 購入.
+Every line on the dollar receipts is marked T, and アニメイト marks each line
+「内」 (tax included). Every receipt prints its tax per rate for the whole
+receipt, never per line. **Recommendation:** out of scope. Tax is recorded per
+purchase and rate, as printed; a per-line flag would only matter for allocating
+tax to lines, which nothing asks for.
 
 ### Q6. Entering an old receipt
 
@@ -161,3 +188,53 @@ helper that applies a named percentage to every line, rounding half up (10% of
 $44.99 is $4.50 on receipt B), each line still editable. **Recommendation:**
 include it at Gate 2 if the app work stays small; the stored value is still the
 printed amount.
+
+### Q10. Where reconciliation happens
+
+Past receipts are many and long (書泉: 52 lines), and BOOK-OFF lines need title
+matching and the owner's confirmation line by line.
+
+- (a) The shop app's 会計 board, with a past-receipt switch: one entry path, but
+  a phone is a poor tool for 52 lines and for reviewing matches.
+- (b) A desktop page beside `/triage/` (`/receipts/`), using the same sign-in:
+  the owner types or pastes lines, reviews proposals and disagreements, and
+  confirms.
+- (c) A script (`mise run receipts:…`) over the transcriptions in
+  `data/receipts/` (one TSV per receipt), writing a review file the owner edits
+  to confirm, then recording each receipt through `record_purchase` over
+  `deploy:tunnel`, like the loaders.
+
+**Recommendation:** (c) first. The transcriptions already exist, the matching is
+pure Python that tests well, and the review-file pattern is the loaders'. Keep
+the matching rules in one module so (b) can reuse them later. The shop app keeps
+(a) only for in-shop purchases.
+
+### Q11. The 192 bar as a source of 本体価格
+
+書泉 and アニメイト print both barcodes, 丸善ジュンク堂 prints the Cコード and
+本体価格, and 紀伊國屋書店 新宿本店 prints `Y` + 本体価格: the second bar of the
+日本図書コード (glossary: 価格記号, 本体価格). The 本体価格 belongs to the
+体現形 (JPRO's 【本体】), not to the line. Options: (a) out of scope, an issue
+to record 本体価格 on 体現形 from JPRO, with the receipts as a second source;
+(b) record it on the line as printed. **Recommendation:** (a). With it, a line's
+税込 price can be checked against floor(本体価格 × 1.1), which held on all 47
+of 書泉's book lines.
+
+### Q12. Points
+
+No receipt so far used or earned points, though 紀伊國屋 has a point card.
+**Recommendation:** not in scope; if points appear, they are a discount program
+whose "discount" is a payment, which Q2's tables can take later.
+
+### Q13. Per-rate tax and `tax_jpy`/`tax_usd`
+
+With tax recorded per rate, the purchase's tax is their sum, and ADR-006 §6
+forbids storing both. Options: (a) per-rate rows (rate, base as printed, base
+includes tax, `tax_jpy` or `tax_usd`) and drop `購入.tax_jpy` in favour of a
+function, migrating existing values to one 10% row (the column is weeks old and
+the 会計 board is its only writer); (b) keep `tax_jpy`/`tax_usd` and store the
+rate rows only when a receipt prints more than one rate; (c) keep the single
+columns and add the base and basis to 購入, ignoring the 8% line (always ¥0 on
+books). **Recommendation:** (a), with the board writing one row at 10% (yen) or
+the store's rate (dollars). Decision 3 (`tax_usd`) then lands as the dollar
+column of the rate rows.
