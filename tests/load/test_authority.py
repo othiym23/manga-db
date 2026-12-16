@@ -354,6 +354,18 @@ def review(report):
     return kinds(report, Kind.AUTHORITY_REVIEW)
 
 
+def progress(dsn):
+    """authority_person_progress by name: (isbns, answered)."""
+    return {
+        name: (isbns, answered)
+        for name, isbns, answered in rows(
+            dsn,
+            'SELECT p."優先名称", v.isbns, v.answered '
+            'FROM authority_person_progress v JOIN "個人" p ON p.id = v.個人_id',
+        )
+    }
+
+
 def one_book(people_records, isbn=FIXTURE_ISBN):
     w = work("W1", "A")
     return base(people_records, [w], [volume("V1", w, 1, people_records, isbn)])
@@ -472,23 +484,36 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
     )
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
-    # 山田 has no book, so goes to review without a request; 深沢's lookup is
-    # interrupted (Ctrl-C, or SIGTERM, which takes the same path).
-    w = work("W1", "A")
+    # 山田 has no book, so goes to review without a request; 吉田's one ISBN
+    # is answered and his ID set; 深沢's lookup is interrupted at his third
+    # ISBN (Ctrl-C, or SIGTERM, which takes the same path).
+    w1, w2 = work("W1", "A"), work("W2", "B")
+    # 吉田 before 深沢 in id order.
+    yoshida = person("A2", "吉田, 桃子", "ヨシダ, モモコ", "Yoshida, Momoko")
+    fukazawa = person("A3", "深沢, 美潮", "フカザワ, ミシオ", "Fukazawa, Mishio")
+    yoshida_isbn = isbn13(9)
+    numbers = [isbn13(n) for n in range(1, 6)]  # 深沢's, in this order
     load(
         migrated_db,
         base(
-            [P_YAMADA, P_FUKAZAWA],
-            [w],
-            [volume("V1", w, 1, [P_FUKAZAWA], isbn13(2))],
+            [P_YAMADA, yoshida, fukazawa],
+            [w1, w2],
+            [volume("V9", w2, 1, [yoshida], yoshida_isbn)]
+            + [volume(f"V{n}", w1, n, [fukazawa], numbers[n - 1]) for n in range(1, 6)],
         ),
     )
+    for n, number in enumerate(numbers, start=1):
+        execute(
+            migrated_db,
+            'UPDATE "体現形" SET publication_date = %s WHERE isbn = %s',
+            (dt.date(2001, 1, n), number),
+        )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LOAD_DSN", migrated_db)
 
-    # 深沢's request is refused (429), and Ctrl-C comes while the run sleeps
-    # NDL's shared wait, holding the NDL lock. The fake sleep, as the client's
-    # own, is the one the gate sleeps the wait through (F2).
+    # 深沢's third request is refused (429), and Ctrl-C comes while the run
+    # sleeps NDL's shared wait, holding the NDL lock. The fake sleep, as the
+    # client's own, is the one the gate sleeps the wait through (F2).
     real = ndl.Client
 
     def interrupted_sleep(seconds):
@@ -496,7 +521,12 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
             raise KeyboardInterrupt
 
     def scripted(session, **kw):
-        refused = SruSession(default=429)
+        refused = SruSession(
+            {
+                yoshida_isbn: sru([("00000003", "吉田, 桃子", "ヨシダ, モモコ")]),
+                numbers[2]: 429,
+            }
+        )
         return real(refused, sleep=interrupted_sleep, clock=lambda: 0.0, **kw)
 
     monkeypatch.setattr(cli.ndl, "Client", scripted)
@@ -505,7 +535,10 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
     assert "interrupted; the remaining people are left for the next run" in captured.err
     (csv,) = (tmp_path / "data" / "review").glob("load-*.csv")
     assert "rec000000000000A1" in csv.read_text(encoding="utf-8")  # 山田 only
-    assert attempts(migrated_db) == {"山田, J太": ("no-isbn", [])}  # 深沢 untouched
+    assert attempts(migrated_db) == {  # 深沢 untouched
+        "山田, J太": ("no-isbn", []),
+        "吉田, 桃子": ("set", [yoshida_isbn]),
+    }
     import locks
 
     [(run_id,)] = rows(
@@ -517,10 +550,19 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
         migrated_db,
         "SELECT ended_by, requests FROM ndl_turn WHERE run_id = %s ORDER BY taken_at",
         (run_id,),
-    ) == [("429", 1), ("interrupted", 0)]
+    ) == [("quota", 3), ("429", 1), ("interrupted", 0)]
+    assert rows(
+        migrated_db, "SELECT replies FROM ndl_run_status WHERE id = %s", (run_id,)
+    ) == [(3,)]
     with psycopg.connect(migrated_db, autocommit=True) as other:  # both free
         assert locks.try_lock(other, locks.NDL)
         assert locks.try_lock(other, locks.run_key(run_id))
+    # The replies read before the interrupt are kept: the next run asks only
+    # for 深沢's other three ISBNs (spec "An interrupted run keeps its replies").
+    assert progress(migrated_db)["深沢, 美潮"] == (5, 2)
+    session = SruSession()
+    lookup(migrated_db, real(session, sleep=lambda s: None, clock=lambda: 0.0))
+    assert session.isbns() == numbers[2:]
 
 
 @pytest.mark.docker
@@ -930,6 +972,154 @@ def test_all_ignores_history(migrated_db):
     lookup(migrated_db, client(session), all_people=True)
     assert session.isbns() == [FIXTURE_ISBN]
     assert attempts(migrated_db) == {"山田, J太": ("set", [FIXTURE_ISBN])}
+
+
+# --- kept replies (#237) -----------------------------------------------------
+
+
+@pytest.mark.docker
+def test_failed_lookup_resumes_from_kept_replies(migrated_db, monkeypatch, tmp_path):
+    """#237: replies read before a failure are kept, so the next run requests
+    only the rest, and decides as if all had come in one run; people who share
+    a book share its request, in the same run and a later one; a 個人 whose
+    ISBNs all have kept replies takes no turn at the NDL lock (spec
+    ingestion/airtable-loaders, "A failed lookup resumes where it stopped",
+    "A failed lookup reports its progress", "Kept replies give the same
+    decision", "People who share a book share its request", "A kept reply
+    takes no turn")."""
+    import locks
+    from tests.load.test_locks import holder_pid
+
+    w1, w2 = work("W1", "A"), work("W2", "B")
+    i1, i2, i3, i4 = (isbn13(n) for n in range(1, 5))
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_YOSHIDA],
+            [w1, w2],
+            [volume("V1", w1, 1, [P_YAMADA, P_YOSHIDA], i1)]
+            + [volume(f"V{n}", w2, n, [P_YAMADA], isbn13(n)) for n in (2, 3, 4)],
+        ),
+    )
+    for n in (1, 2, 3, 4):
+        execute(
+            migrated_db,
+            'UPDATE "体現形" SET publication_date = %s WHERE isbn = %s',
+            (dt.date(2000 + n, 1, 1), isbn13(n)),
+        )
+    same = sru([("00960195", "山田, J太", "ヤマダ, Jタ")])
+    other = sru([("00000002", "山田, J太", "ヤマダ, Jタ")])
+    replies = {i1: same, i2: same, i3: same, i4: other}
+
+    # Run 1: i3 fails. i1's record does not name 吉田: review.
+    session = SruSession({i1: same, i2: same, i3: 503})
+    report = lookup(migrated_db, client(session, backoff=(), give_up_after=5))
+    assert session.isbns() == [i1, i2, i3]  # 吉田 shares i1's request
+    by_name = {i.source_record: i.detail for i in review(report)}
+    assert by_name[P_YAMADA["id"]] == (
+        "NDL lookup failed with 2 of 4 ISBNs answered; left for the next run"
+    )
+    assert by_name[P_YOSHIDA["id"]] == "no creator named 吉田, 桃子 in 1 NDL record(s)"
+    assert progress(migrated_db)["山田, J太"] == (4, 2)
+
+    # Run 2: only i3 and i4 are requested (吉田 is skipped as recent).
+    session = SruSession(replies)
+    report = lookup(migrated_db, client(session))
+    assert session.isbns() == [i3, i4]
+    assert ids(migrated_db)["山田, J太"] is None
+    books = [authority.parse(replies[n]) for n in (i1, i2, i3, i4)]
+    _, lines = authority.decide(
+        "山田, J太", books, set(), "ヤマダ, Jタ", [i1, i2, i3, i4]
+    )
+    (item,) = review(report)
+    assert item.detail == "; ".join(lines)
+    assert f"00960195 山田, J太 (ヤマダ, Jタ) [ISBN {i1}, {i2}, {i3}]" in item.detail
+    assert f"00000002 山田, J太 (ヤマダ, Jタ) [ISBN {i4}]" in item.detail
+
+    # Run 3: only 吉田 is due, and i1 is kept: no request, and no turn.
+    execute(
+        migrated_db,
+        "UPDATE authority_lookup_attempt SET attempted_at = now() - interval '31 days' "
+        'WHERE 個人_id = (SELECT id FROM "個人" WHERE "優先名称" = %s)',
+        ("吉田, 桃子",),
+    )
+    cli = _cli()
+    session = SruSession(replies)
+    real = ndl.Client
+    monkeypatch.setattr(
+        cli.ndl,
+        "Client",
+        lambda _, **kw: real(session, sleep=lambda s: None, clock=lambda: 0.0, **kw),
+    )
+    holders = []
+    decide_one = authority._decide_one
+    with psycopg.connect(migrated_db, autocommit=True) as obs:
+
+        def watched(conn, row_id, books, isbns):
+            (run_id,) = obs.execute("SELECT max(id) FROM ndl_run").fetchone()
+            run_pid = holder_pid(obs, locks.run_key(run_id))
+            holders.append((run_pid, holder_pid(obs, locks.NDL)))
+            return decide_one(conn, row_id, books, isbns)
+
+        monkeypatch.setattr(authority, "_decide_one", watched)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LOAD_DSN", migrated_db)
+        assert cli.main(["authority"]) == 0
+    assert session.isbns() == []
+    ((run_pid, ndl_pid),) = holders  # 吉田 only
+    assert run_pid is not None and ndl_pid != run_pid
+    assert rows(
+        migrated_db,
+        "SELECT count(*) FROM ndl_turn WHERE run_id = (SELECT max(id) FROM ndl_run)",
+    ) == [(0,)]
+
+
+@pytest.mark.docker
+def test_kept_reply_age_and_all(migrated_db):
+    """#237: a kept reply 31 days old is requested again and replaced; the
+    option to ignore the history requests a kept reply from yesterday too
+    (spec "An old reply is requested again", "The option ignores kept
+    replies")."""
+    load(migrated_db, one_book([P_FUKAZAWA], isbn13(1)))
+    with psycopg.connect(migrated_db) as conn:
+        authority.store_reply(conn, isbn13(1), [[]])
+
+    def aged(days):
+        execute(
+            migrated_db,
+            "UPDATE authority_reply SET fetched_at = now() - make_interval(days => %s)",
+            (days,),
+        )
+
+    aged(31)
+    session = SruSession()
+    lookup(migrated_db, client(session))
+    assert session.isbns() == [isbn13(1)]
+    assert rows(
+        migrated_db,
+        "SELECT fetched_at > now() - interval '1 hour', record_count "
+        "FROM authority_reply",
+    ) == [(True, 0)]
+    aged(1)
+    session = SruSession()
+    lookup(migrated_db, client(session), all_people=True)
+    assert session.isbns() == [isbn13(1)]
+
+
+@pytest.mark.docker
+def test_reply_store_round_trips_empty_records(migrated_db):
+    """#237: a kept reply comes back as read: records in order, a record
+    without creators as [], a reply without records as []; a new reply
+    replaces the old one's creators."""
+    a = Agent("00960195", "山田, J太", "ヤマダ, Jタ")
+    b = Agent("00190555", "深沢, 美潮", None)
+    c = Agent("00000003", "吉田, 桃子, 1982-", "ヨシダ, モモコ")
+    number = isbn13(1)
+    with psycopg.connect(migrated_db) as conn:
+        for books in ([[a, b], [], [c]], [], [[]]):
+            authority.store_reply(conn, number, books)
+            assert authority.kept_replies(conn, [number, isbn13(2)]) == {number: books}
+            conn.commit()
 
 
 @pytest.mark.docker
