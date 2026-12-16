@@ -102,12 +102,6 @@ class Progress:
         every progress line shows it meanwhile."""
         self._paused_until = until
 
-    def lock_taken(self) -> None:
-        self._info("took the NDL lock")
-
-    def lock_released(self) -> None:
-        self._info("released the NDL lock")
-
     def _info(self, text: str) -> None:
         print(f"{self._stamp()} INFO {self.name}: {text}", file=self.out, flush=True)
 

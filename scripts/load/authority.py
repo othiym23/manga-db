@@ -20,13 +20,11 @@ set only on a sure match, every other outcome is listed for review, names and
 readings are never changed, and NDL trouble never fails the caller.
 """
 
-import contextlib
 import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -326,7 +324,6 @@ def run(
     *,
     all_people: bool = False,
     progress: Any = None,
-    turns: Callable[[], AbstractContextManager[object]] = contextlib.nullcontext,
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
 
@@ -335,9 +332,9 @@ def run(
 
     client is an ndl.Client: get(endpoint, params), succeeded(), failed(),
     gave_up. progress, when given, has its `done` set to the number of people
-    finished as the run goes (#190). A 個人's ISBN requests run inside
-    `with turns():` (load:authority passes its locks.Turns: #216, design D4),
-    and only when one of them is not yet fetched this run."""
+    finished as the run goes (#190). The client's gate decides when each
+    request goes: a 個人's ISBNs may be split between turns at the NDL lock,
+    and an ISBN already fetched this run sends nothing (#237, design D3)."""
     people = conn.execute(_CANDIDATES).fetchall()
     conn.commit()
     history = {
@@ -361,18 +358,14 @@ def run(
         books: list[list[list[Agent]]] = []
         looked: list[str] = []
         # Every book of the person: a conflicting ID in any of them must be
-        # seen (owner, 2026-12-12). Each ISBN is requested once per run. The
-        # person's requests are one turn at the NDL lock, taken only if one
-        # is still to be sent and released before the decision (#216, D4).
-        sends = any(n not in lookup.cache for n in isbns)
-        with turns() if sends else contextlib.nullcontext():
-            for number in isbns:
-                book = lookup.get(number)
-                if book is None:
-                    failed = number
-                    break
-                looked.append(number)
-                books.append(book)
+        # seen (owner, 2026-12-12). Each ISBN is requested once per run.
+        for number in isbns:
+            book = lookup.get(number)
+            if book is None:
+                failed = number
+                break
+            looked.append(number)
+            books.append(book)
         if failed is not None:
             record_attempt(conn, row_id, "failed", looked)
             conn.commit()

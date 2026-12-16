@@ -12,7 +12,6 @@ Matching and pacing follow design.md, "NDL lookup". run never commits outside
 its own per-decision transactions and never fails the caller on NDL trouble.
 """
 
-import contextlib
 import re
 import sys
 import time
@@ -641,7 +640,6 @@ def run(
     report: Report,
     limit: int | None,
     skip_recent: bool = False,
-    turns: Callable[[], AbstractContextManager[object]] = contextlib.nullcontext,
     progress: Any = None,
 ) -> None:
     """Look up every 体現形 without an ISBN (want and queued first), noting each
@@ -650,10 +648,9 @@ def run(
     spent its budget no new search is made; volumes of series already searched
     are still decided.
 
-    Each search, with all its pages, runs inside `with turns():` (load:isbn
-    passes its locks.Turns; the worker, which holds the NDL lock for its whole
-    run, passes nothing: #216, design D3). progress, when given, has its total
-    and done set in volumes."""
+    The client's gate decides when each request goes: a search's pages may be
+    split between turns at the NDL lock (#237, design D3). progress, when
+    given, has its total and done set in volumes."""
     query = _SELECT.format(recent=_NOT_RECENT if skip_recent else "")
     rows = conn.execute(query, {"retry_after": RETRY_AFTER}).fetchall()
     conn.commit()
@@ -672,8 +669,7 @@ def run(
             # searched is still decided from the cached reply.
             if client.gave_up or client.budget_spent:
                 continue
-            with turns():
-                found = client.search(title, publisher)
+            found = client.search(title, publisher)
             if found is not None:
                 searched[(title, publisher)] = found
         candidates = searched.get((title, publisher))

@@ -23,8 +23,7 @@ already waiting: two clients alternate, three go round in turn, and no client
 goes first. A refusal sets one wait in ndl_pause that every client honours
 before its next turn's first request. Each run, turn and run end is recorded
 on the lock connection (ADR-012 §6). LocalGate is the in-memory gate an
-ndl.Client has by default, with no lock and no records. Turns and
-NDL_LOADERS, the loaders' earlier gate, remain until the loaders use Gate.
+ndl.Client has by default, with no lock and no records.
 """
 
 import contextlib
@@ -41,7 +40,6 @@ from progress import span
 
 AUTHORITY = "load:authority"
 NDL = "ndl"
-NDL_LOADERS = "ndl:loaders"
 
 TURN = 3  # successful requests per turn at the NDL lock (#237, design D2)
 # The shared wait after a refusal, indexed by the shared streak of refusals;
@@ -175,69 +173,6 @@ def unlock(conn: psycopg.Connection, name: str) -> bool:
     if not conn.autocommit:
         conn.commit()
     return bool(row and row[0])
-
-
-class Turns:
-    """A loader's gate around one unit of NDL work: `with turns(): ...`.
-
-    Entry takes NDL_LOADERS, then NDL, on the lock connection conn. If either
-    is held (or queued for), it shows the wait on the progress line
-    (begin_wait/end_wait) and waits with no time limit. It logs one line when
-    it holds NDL and one when it lets go (lock_taken/lock_released). Every entry calls
-    client.space_from_now(), so the first request starts the client's spacing
-    after the take: another client may have taken the lock, sent its last
-    request and freed it while this one was outside (design D5). The cost is
-    small, because the client's last-request time is set when a request ends:
-    the extra wait is about the time spent outside the lock. Exit releases NDL,
-    then NDL_LOADERS; an unlock error does not replace an exception already
-    propagating (closing the connection frees the locks)."""
-
-    def __init__(self, conn: psycopg.Connection, client: Any, progress: Any = None):
-        self.conn = conn
-        self.client = client
-        self.progress = progress
-
-    @contextlib.contextmanager
-    def __call__(self) -> Iterator[None]:
-        waited = False
-        held: list[str] = []
-        try:
-            for key in (NDL_LOADERS, NDL):
-                if not try_lock(self.conn, key):
-                    if not waited and self.progress is not None:
-                        self.progress.begin_wait()
-                    waited = True
-                    lock(self.conn, key)
-                held.append(key)
-            if waited and self.progress is not None:
-                self.progress.end_wait()
-            if self.progress is not None:
-                self.progress.lock_taken()
-            self.client.space_from_now()
-            yield
-        except BaseException:
-            _unlock_all(self.conn, held, quiet=True)
-            self._released(held)
-            raise
-        else:
-            _unlock_all(self.conn, held, quiet=False)
-            self._released(held)
-
-    def _released(self, held: list[str]) -> None:
-        if self.progress is not None and NDL in held:
-            self.progress.lock_released()
-
-
-def _unlock_all(conn: psycopg.Connection, held: list[str], *, quiet: bool) -> None:
-    """Release held in reverse order. When quiet (an exception is already
-    propagating), a database error is dropped so it cannot replace it, e.g. a
-    KeyboardInterrupt; the connection's close frees the locks anyway."""
-    for key in reversed(held):
-        try:
-            unlock(conn, key)
-        except psycopg.Error:
-            if not quiet:
-                raise
 
 
 # Gate: turns at the NDL lock, the shared wait and their records (#237).

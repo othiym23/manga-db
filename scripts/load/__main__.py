@@ -12,10 +12,11 @@ LOAD_DSN. No credential is ever printed.
 """
 
 import argparse
+import contextlib
 import signal
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -185,10 +186,51 @@ def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], st
     }
 
 
+@contextlib.contextmanager
+def taking_turns(
+    lock_conn: psycopg.Connection,
+    client: ndl.Client,
+    name: str,
+    options: dict[str, Any],
+    unit: str,
+    total: int | None = None,
+) -> Iterator[progress.Progress]:
+    """A loader's NDL run (#237, design D3, D9): record the run before any
+    data is read, then give the client a Gate on lock_conn, so that its
+    requests go in turns at the NDL lock with every other NDL client, and
+    yield the run's Progress. On the way out, end the turn in progress (done;
+    interrupted or error while an exception propagates) and record how the
+    run ended. A database error from those records does not replace an
+    exception already propagating; closing lock_conn frees the lock anyway."""
+    run = locks.NdlRun(lock_conn, name, options)
+    run.ensure()
+    with progress.Progress(name, client, unit, total=total) as prog:
+        client.gate = locks.Gate(lock_conn, run, progress=prog)
+        exc: BaseException | None = None
+        try:
+            yield prog
+        except BaseException as err:
+            exc = err
+            raise
+        finally:
+            if exc is None:
+                ended_by = "done"
+            elif isinstance(exc, KeyboardInterrupt):
+                ended_by = "interrupted"
+            else:
+                ended_by = "error"
+            client.gate.close(ended_by)
+            try:
+                run.end(locks.how_ended(client, exc))
+            except psycopg.Error:
+                if exc is None:
+                    raise
+
+
 def run_isbn(args: argparse.Namespace) -> int:
     """NDL ISBN lookup: needs only LOAD_DSN. NDL trouble never changes the
     exit status; the review list goes to the same CSV directory as load's.
-    Each search takes its turn at the NDL lock (#216)."""
+    Its requests go in turns at the NDL lock (#237)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -205,22 +247,14 @@ def run_isbn(args: argparse.Namespace) -> int:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
     rep = report_mod.Report()
-    client = ndl.Client(requests.Session())
-    with (
-        conn,
-        lock_conn,
-        progress.Progress("load:isbn", client, "volumes") as prog,
-    ):
+    # A loader waits out any wait NDL names (#237, design D5).
+    client = ndl.Client(requests.Session(), max_retry_after=None)
+    with conn, lock_conn:
         try:
-            ndl.run(
-                conn,
-                client,
-                rep,
-                args.limit,
-                skip_recent=False,
-                turns=locks.Turns(lock_conn, client, prog),
-                progress=prog,
-            )
+            with taking_turns(
+                lock_conn, client, "load:isbn", {"limit": args.limit}, "volumes"
+            ) as prog:
+                ndl.run(conn, client, rep, args.limit, skip_recent=False, progress=prog)
         except psycopg.Error as err:
             conn.rollback()
             print(f"isbn: failed ({type(err).__name__})", file=sys.stderr)
@@ -236,8 +270,8 @@ def run_authority(args: argparse.Namespace) -> int:
     """NDL 典拠ID lookup: needs only LOAD_DSN. NDL trouble never changes the
     exit status; the review list goes to the same CSV directory as load's.
     Exits 3, before asking NDL anything, when another run holds the
-    load:authority advisory lock (#193). Each 個人 takes its turn at the NDL
-    lock (#216)."""
+    load:authority advisory lock (#193). Its requests go in turns at the NDL
+    lock (#237)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -258,7 +292,8 @@ def run_authority(args: argparse.Namespace) -> int:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
     rep = report_mod.Report()
-    client = ndl.Client(requests.Session())
+    # A loader waits out any wait NDL names (#237, design D5).
+    client = ndl.Client(requests.Session(), max_retry_after=None)
     interrupted = False
 
     def stop(signum: int, frame: Any) -> None:
@@ -266,23 +301,24 @@ def run_authority(args: argparse.Namespace) -> int:
 
     previous = signal.signal(signal.SIGTERM, stop)
     try:
-        with (
-            conn,
-            lock_conn,
-            progress.Progress(
-                "load:authority", client, "people", total=args.limit
-            ) as prog,
-        ):
+        with conn, lock_conn:
             try:
-                authority.run(
-                    conn,
+                with taking_turns(
+                    lock_conn,
                     client,
-                    rep,
-                    args.limit,
-                    all_people=args.all,
-                    progress=prog,
-                    turns=locks.Turns(lock_conn, client, prog),
-                )
+                    "load:authority",
+                    {"limit": args.limit, "all": args.all},
+                    "people",
+                    total=args.limit,
+                ) as prog:
+                    authority.run(
+                        conn,
+                        client,
+                        rep,
+                        args.limit,
+                        all_people=args.all,
+                        progress=prog,
+                    )
             except KeyboardInterrupt:
                 # The person in progress is rolled back; those already decided
                 # were committed one by one, and their review lines are in rep.

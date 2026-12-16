@@ -1212,28 +1212,57 @@ def test_decide_does_not_fill_from_a_spinoff_subtitle():
     assert ndl.decide([c], BOKUYABA, "1", "秋田書店", set(), ndl.PLAIN) == (None, [])
 
 
+def page_with(total: int, *items: tuple[str, str, str]) -> bytes:
+    """An OpenSearch page saying total results, with one item for each
+    (title, publisher, ISBN)."""
+    body = "".join(
+        f"<item><dc:title>{title}</dc:title><dc:publisher>{publisher}</dc:publisher>"
+        f'<dc:identifier xsi:type="dcndl:ISBN">{number}</dc:identifier></item>'
+        for title, publisher, number in items
+    )
+    return (
+        '<rss xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.0">'
+        f"<channel><openSearch:totalResults>{total}</openSearch:totalResults>"
+        f"{body}</channel></rss>"
+    ).encode()
+
+
 @pytest.mark.docker
-def test_isbn_takes_turns_per_search(migrated_db):
-    """#216: load:isbn holds the NDL lock for one search with all its pages,
-    spaces its first request from its first take and from a take after the
-    worker, and prints a progress line in volumes."""
-    import io
-    import threading
+def test_long_search_is_split_between_turns(migrated_db, monkeypatch, tmp_path, capsys):
+    """#237: load:isbn's search pages may be split between turns. A worker
+    that queues during the first page takes the turn after the third; the
+    fourth page follows, spaced from the retake, and the volume is decided
+    from all four pages (spec ingestion/airtable-loaders, "A long search is
+    split between turns", "A loader resumes after the worker")."""
+    import importlib.util
 
-    import locks
-    import progress
-    from tests.load.test_locks import holder_pid, wait_for_waiters
+    from tests.load.test_locks import (
+        Background,
+        ScriptedSession,
+        gate_client,
+        holder_pid,
+        turns,
+        wait_for_waiters,
+    )
 
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_isbn_turns", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
     a, b = work("W1", "A"), work("W2", "B")
     load(
         migrated_db, records([a, b], [manga("V1", a, 1, "A1"), manga("V2", b, 1, "B1")])
     )
-    two_pages = fixture("dandadan-shueisha.xml").replace(
-        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>320<"
-    )
-    one_page = fixture("dandadan-shueisha.xml")
+    found = "9784088820798"
+    empty_page = page_with(700)  # four pages of 200
+    last_page = page_with(700, ("A 1", "講談社", found))
     events: list = []
-    worker = worker_dsn(migrated_db)
+    workers: list = []
+    made: list = []
 
     class Line(Timeline):
         def sleep(self, seconds):
@@ -1241,67 +1270,74 @@ def test_isbn_takes_turns_per_search(migrated_db):
             super().sleep(seconds)
 
     line = Line()
+    wc, wgate, w_conn = gate_client(
+        worker_dsn(migrated_db),
+        "worker",
+        ScriptedSession("W", [], events),
+        client="discover",
+    )
 
-    def worker_run():
-        with (
-            locks.connect(worker) as w,
-            psycopg.connect(migrated_db, autocommit=True) as watch,
-        ):
-            locks.lock(w, locks.NDL)
+    def worker_turn():
+        with psycopg.connect(migrated_db, autocommit=True) as watch:
+            wgate.take(wc)
             events.append("worker-granted")
-            wait_for_waiters(watch, 1)  # load:isbn now waits for its next turn
-            line.now += 1000  # a long worker run
+            wait_for_waiters(watch, 1)  # load:isbn waits for its next turn
+            line.now += 1000  # a long worker turn
             events.append("worker-released")
-            locks.unlock(w, locks.NDL)
+            wgate.close()
 
-    with (
-        psycopg.connect(migrated_db, autocommit=True) as obs,
-        locks.connect(migrated_db) as lock_conn,
-    ):
-        threads = []
+    with psycopg.connect(migrated_db, autocommit=True) as obs, w_conn:
 
         class Session:
             def get(self, url, params=None, headers=None, timeout=None):
-                assert holder_pid(obs, locks.NDL) == lock_conn.info.backend_pid
-                events.append(("get", params["title"], params["idx"]))
+                (loader,) = made
+                pid = loader.gate.conn.info.backend_pid
+                assert holder_pid(obs, locks.NDL) == pid
+                events.append((params["title"], params["idx"]))
                 if params["title"] == "B":
-                    return Reply(200, one_page)
+                    return Reply(200, page_with(1))
                 if params["idx"] == 1:
-                    threads.append(threading.Thread(target=worker_run, daemon=True))
-                    threads[0].start()
+                    workers.append(Background(worker_turn))
                     wait_for_waiters(obs, 1)
-                return Reply(200, two_pages)
+                return Reply(200, last_page if params["idx"] > 600 else empty_page)
 
-        c = ndl.Client(Session(), min_interval=30, sleep=line.sleep, clock=line)
-        report = Report()
-        with (
-            psycopg.connect(migrated_db) as conn,
-            progress.Progress(
-                "load:isbn", c, "volumes", interval=3600, out=io.StringIO()
-            ) as prog,
-        ):
-            ndl.run(
-                conn,
-                c,
-                report,
-                None,
-                turns=locks.Turns(lock_conn, c, prog),
-                progress=prog,
+        real = ndl.Client
+
+        def scripted(session, **kw):
+            made.append(
+                real(Session(), min_interval=30, sleep=line.sleep, clock=line, **kw)
             )
-        threads[0].join(5)
+            return made[-1]
+
+        monkeypatch.setattr(cli.ndl, "Client", scripted)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LOAD_DSN", migrated_db)
+        assert cli.main(["isbn"]) == 0
+        assert workers[0].join(5) and workers[0].error is None
+        assert made[0].max_retry_after is None  # a loader waits out any wait
+        assert turns(obs) == [
+            ("load:isbn", 3, "quota"),
+            ("discover", 0, "done"),
+            ("load:isbn", 2, "done"),
+        ]
+        assert obs.execute(
+            "SELECT options, state FROM ndl_run_status WHERE client = 'load:isbn'"
+        ).fetchone() == ({"limit": None}, "finished")
     assert events == [
         ("sleep", 30.0),
-        ("get", "A", 1),  # the first take is spaced
+        ("A", 1),  # the first take is spaced
         ("sleep", 30.0),
-        ("get", "A", 1 + ndl.PAGE),  # page 2 before the worker
+        ("A", 1 + ndl.PAGE),
+        ("sleep", 30.0),
+        ("A", 1 + 2 * ndl.PAGE),  # three replies end the turn
         "worker-granted",
         "worker-released",
+        ("sleep", 30.0),  # spaced from the retake, not from A's third page
+        ("A", 1 + 3 * ndl.PAGE),
         ("sleep", 30.0),
-        ("get", "B", 1),  # 30 s after the take, not after A
+        ("B", 1),
     ]
-    lines = prog.out.getvalue().splitlines()
+    assert ("1", found) in isbns(migrated_db)  # only page 4 names it
+    lines = [s for s in capsys.readouterr().err.splitlines() if "INFO load:isbn:" in s]
     assert "2/2 volumes" in lines[-1]
-    took = sum("INFO load:isbn: took the NDL lock" in s for s in lines)
-    assert took >= 2
-    assert took == sum("INFO load:isbn: released the NDL lock" in s for s in lines)
-    assert not any("INFO load:isbn: waiting" in s for s in lines)
+    assert sum("took the NDL lock after" in s for s in lines) == 1

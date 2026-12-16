@@ -308,13 +308,33 @@ time: it sends no more requests, rolls back the person in progress, still writes
 the review report with every line so far, prints
 `interrupted; the remaining people are left for the next run` and exits 130.
 People already decided stay decided. For a long run on the Mac, prefix the
-command with `caffeinate -i`. The run may cross the worker's 03:30 JST run: it
-takes its turn at the NDL lock for each 個人 (all of that person's ISBNs) and
-yields to the worker between people, so the two never talk to NDL at once. While
-it waits it prints a line when it takes the NDL lock and one when it releases
-it, and the progress lines say since when it has been waiting. A `load:isbn` run
-beside it takes turns with it, one unit each. This needs a worker image that
-includes the NDL lock (step 12).
+command with `caffeinate -i`.
+
+**Turns at the NDL lock.** Both loaders may run across the worker's 03:30 JST
+run, and beside each other. Every NDL client (the worker, the add tick,
+`load:isbn` and `load:authority`) sends its requests only in turns at the NDL
+lock: a turn ends after three requests answered, at the first refused one, or
+when the client has nothing more to send, and the clients waiting take the next
+turns in the order they began to wait, so no two talk to NDL at once.
+`load:authority` may stop inside a 個人, between two of that person's ISBNs (the
+個人 is decided once all of them are answered), and `load:isbn` inside a search,
+between two of its pages. While a loader waits for the lock, its progress lines
+say since when; after a take that followed a wait it prints one INFO line,
+`took the NDL lock after <n> min`. A take without a wait, and a release, print
+nothing: the turns are recorded instead. A refusal (a 429, another status, or no
+reply) makes every client wait before its next request: 60, 120, then 240 s for
+refusals in a row, or longer when NDL names a longer wait. The loaders wait out
+any wait NDL names, and meanwhile the progress line says
+`NDL asked to wait until <HH:MM>Z`. An older worker image (before step 12's
+rebuild) holds the lock for its whole run, and the loaders queue behind it.
+
+To read the last runs (turns, requests, replies, refusals by kind, time waited
+and held, and whether each is running, finished or died) and who holds or waits
+for the lock, read-only, with the tunnel from step 5 up:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c 'SELECT * FROM ndl_run_status ORDER BY started_at DESC LIMIT 5;' -c 'SELECT * FROM ndl_lock_queue;'
+```
 
 With the tunnel from step 5 still up:
 
@@ -352,12 +372,8 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 
 Its review list (several candidates, an ISBN already in use) lands in
 `data/review/` too. NDL trouble never changes the exit status. It prints the
-same progress line as `load:authority`, counting volumes instead of people. Like
-`load:authority`, it takes its turn at the NDL lock for each NDL search (all of
-the search's pages), so it never sends a request while the discovery worker or
-the other loader is talking to NDL. While it waits it prints a line when it
-takes the NDL lock and one when it releases it, and the progress lines say since
-when it has been waiting.
+same progress line as `load:authority`, counting volumes instead of people, and
+takes turns at the NDL lock as described above.
 
 ### 12. The discovery worker
 
