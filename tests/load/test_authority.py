@@ -469,10 +469,19 @@ def test_ndl_down_stops_early(migrated_db, capsys):
         ),
     )
     session = SruSession(default=503)
-    lookup(migrated_db, client(session, backoff=(), give_up_after=1))
+    report = lookup(migrated_db, client(session, backoff=(), give_up_after=1))
     assert ids(migrated_db) == {"山田, J太": None, "深沢, 美潮": None}
     assert len(session.calls) == 1  # gave up: no further requests
-    assert "not answering" in capsys.readouterr().err
+    # The 個人 the client gave up on is listed and counted as failed (F10).
+    assert [(i.source_record, i.detail) for i in review(report)] == [
+        (
+            P_YAMADA["id"],
+            "NDL lookup failed with 0 of 1 ISBNs answered; left for the next run",
+        )
+    ]
+    err = capsys.readouterr().err
+    assert "not answering" in err
+    assert "lookups failed for 1 people" in err
 
 
 @pytest.mark.docker
@@ -610,6 +619,10 @@ def test_unreadable_reply_is_a_failed_lookup(migrated_db):
     (item,) = review(report)
     assert "failed" in item.detail
     assert isbn13(1) in item.candidates
+    # Never a reply it could not read (spec: the reply store).
+    assert rows(
+        migrated_db, "SELECT count(*) FROM authority_reply WHERE isbn = %s", (isbn13(1),)
+    ) == [(0,)]
 
 
 @pytest.mark.docker
