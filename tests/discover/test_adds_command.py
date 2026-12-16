@@ -109,6 +109,15 @@ def test_nothing_settled_writes_no_report(monkeypatch, tmp_path):
     assert run(world, tmp_path) == 0
     assert list(tmp_path.iterdir()) == []
 
+    # A pass whose adds all stopped still writes its ndl-lock-held line.
+    def held(conn, client, rep, limit=adds.LIMIT):
+        rep.add(report_mod.Kind.NDL_LOCK_HELD, adds.SOURCE, "", detail="waited")
+        return {adds.STOPPED: 2}
+
+    monkeypatch.setattr(adds, "process", held)
+    assert run(world, tmp_path) == 0
+    assert [p.name[:5] for p in tmp_path.iterdir()] == ["adds-"]
+
 
 def test_client_is_budgeted_like_a_pass():
     client = discover_main.adds_client(adds.BUDGET)
@@ -145,11 +154,15 @@ class Reply:
 
 class LocalOnly(locks.LocalGate):
     """The gate run_adds builds, without its database: the run is never
-    recorded, so closing it and ending the run do nothing."""
+    recorded, so closing it and ending the run do nothing. Records the wait
+    each gate was given."""
+
+    waits: list = []
 
     def __init__(self, lock_conn, run, **kw):
         super().__init__()
         self.run = run
+        LocalOnly.waits.append(kw.get("wait"))
 
 
 def test_failed_ticks_cool_down(monkeypatch, tmp_path):
@@ -159,12 +172,24 @@ def test_failed_ticks_cool_down(monkeypatch, tmp_path):
     session: no request leaves the test."""
     monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
     monkeypatch.setattr(locks, "Gate", LocalOnly)
+    monkeypatch.setattr(LocalOnly, "waits", [])
     world = World(monkeypatch, work=True, outcomes={})
-    replies, sent, clock = [], [], [0.0]
+    replies, sent, clock, clients = [], [], [0.0], []
     session = SimpleNamespace(get=lambda *a, **k: (sent.append(1), replies.pop(0))[1])
-    world.seams["make_client"] = lambda budget: ndl.Client(
-        session, budget=budget, backoff=(), sleep=lambda s: None, clock=lambda: 0
-    )
+
+    def make_client(budget):
+        clients.append(
+            ndl.Client(
+                session,
+                budget=budget,
+                backoff=(),
+                sleep=lambda s: None,
+                clock=lambda: 0,
+            )
+        )
+        return clients[-1]
+
+    world.seams["make_client"] = make_client
     monkeypatch.setattr(
         adds,
         "process",
@@ -186,3 +211,6 @@ def test_failed_ticks_cool_down(monkeypatch, tmp_path):
     assert tick_at(900 + 3600, Reply(200)) == 1  # a reply resets the cooldown
     assert tick_at(900 + 3660, Reply(503)) == 1
     assert tick_at(900 + 3660 + 899, Reply(200)) == 0  # back to 15 min
+    # Each tick waits at most adds.LOCK_TIMEOUT, for a turn and for NDL.
+    assert {c.max_retry_after for c in clients} == {adds.LOCK_TIMEOUT}
+    assert set(LocalOnly.waits) == {adds.LOCK_TIMEOUT}

@@ -201,13 +201,13 @@ def run_adds(
     recorded as an `adds` run only once it takes a turn. While `cooldown` is
     not ready (earlier ticks' requests all failed), the client's budget is 0,
     so only adds that need no request settle. Writes adds-<time>.csv only when
-    the pass settled an add."""
+    the report has lines: a settled add, or an ndl-lock-held line when the
+    turn did not come."""
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
         print("DISCOVER_DSN is required", file=sys.stderr)
         return 2
     rep = report_mod.Report()
-    settled: dict[str, int] = {}
     try:
         conn = connect(dsn)
         try:
@@ -230,7 +230,7 @@ def run_adds(
                 )
                 try:
                     with locks.ending_run(client):
-                        settled = adds.process(conn, client, rep, args.limit)
+                        adds.process(conn, client, rep, args.limit)
                 finally:
                     cooldown.record(client)
         finally:
@@ -238,7 +238,7 @@ def run_adds(
     except psycopg.Error as err:
         print(f"adds: failed ({type(err).__name__})", file=sys.stderr)
         return 1
-    if sum(n for kind, n in settled.items() if kind != adds.STOPPED) == 0:
+    if not rep.items:
         return 0
     try:
         path = rep.write_csv(report_dir(args), prefix="adds")
