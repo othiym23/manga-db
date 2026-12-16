@@ -252,7 +252,8 @@ def run_authority(args: argparse.Namespace) -> int:
     exit status; the review list goes to the same CSV directory as load's.
     Exits 3, before asking NDL anything, when another run holds the
     load:authority advisory lock (#193). Its requests go in turns at the NDL
-    lock (#237)."""
+    lock (#237). Its people counts are kept in authority_run, and the summary
+    printed from them after the report lines, also on an interrupt (#187)."""
     dsn = os.environ.get("LOAD_DSN")
     if not dsn:
         print("LOAD_DSN is required", file=sys.stderr)
@@ -276,6 +277,7 @@ def run_authority(args: argparse.Namespace) -> int:
     # A loader waits out any wait NDL names (#237, design D5).
     client = ndl.Client(requests.Session(), max_retry_after=None)
     interrupted = False
+    summary = None
 
     def stop(signum: int, frame: Any) -> None:
         raise KeyboardInterrupt  # SIGTERM takes the Ctrl-C path (#215)
@@ -283,6 +285,7 @@ def run_authority(args: argparse.Namespace) -> int:
     previous = signal.signal(signal.SIGTERM, stop)
     try:
         with conn, lock_conn:
+            run_id = None
             try:
                 with taking_turns(
                     lock_conn,
@@ -292,6 +295,9 @@ def run_authority(args: argparse.Namespace) -> int:
                     "people",
                     total=args.limit,
                 ) as prog:
+                    # The run is recorded (ndl_run) just before this.
+                    authority.start_run(conn, client.gate.run.id)
+                    run_id = client.gate.run.id
                     authority.run(
                         conn,
                         client,
@@ -299,6 +305,7 @@ def run_authority(args: argparse.Namespace) -> int:
                         args.limit,
                         all_people=args.all,
                         progress=prog,
+                        run_id=run_id,
                     )
             except KeyboardInterrupt:
                 # The person in progress is rolled back; those already decided
@@ -309,12 +316,16 @@ def run_authority(args: argparse.Namespace) -> int:
                 conn.rollback()
                 print(f"authority: failed ({type(err).__name__})", file=sys.stderr)
                 return 1
+            if run_id is not None:  # read before conn closes (F13)
+                summary = authority.summary(conn, run_id)
     finally:
         signal.signal(signal.SIGTERM, previous)
     path = rep.write_csv(REVIEW_DIR)
     for kind, count in sorted(rep.counts().items()):
         print(f"{kind.value}: {count}")
     print(f"report: {path}")
+    if summary is not None:
+        print(summary)
     if interrupted:
         print(
             "interrupted; the remaining people are left for the next run",

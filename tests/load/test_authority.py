@@ -317,11 +317,31 @@ def base(people_records, work_records, manga_records):
     }
 
 
-def lookup(dsn, ndl_client, limit=None, all_people=False):
+def lookup(dsn, ndl_client, limit=None, all_people=False, run_id=None):
     report = Report()
     with psycopg.connect(dsn) as conn:
-        authority.run(conn, ndl_client, report, limit, all_people=all_people)
+        authority.run(
+            conn, ndl_client, report, limit, all_people=all_people, run_id=run_id
+        )
     return report
+
+
+def recorded_run(dsn):
+    """An ndl_run for load:authority with its authority_run row; its id."""
+    with psycopg.connect(dsn) as conn:
+        (run_id,) = conn.execute(
+            "INSERT INTO ndl_run (client, started_at, options) "
+            "VALUES ('load:authority', now(), '{}') RETURNING id"
+        ).fetchone()
+        conn.commit()
+        authority.start_run(conn, run_id)
+        conn.commit()
+    return run_id
+
+
+def summary(dsn, run_id):
+    with psycopg.connect(dsn) as conn:
+        return authority.summary(conn, run_id)
 
 
 def attempt(dsn, name, outcome, days_ago, isbns):
@@ -542,6 +562,10 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
     assert cli.main(["authority"]) == 130
     captured = capsys.readouterr()
     assert "interrupted; the remaining people are left for the next run" in captured.err
+    assert (
+        "authority: 2 people looked up: 1 set (0 with differences), 0 for review, "
+        "1 without an ISBN, 0 failed;" in captured.out
+    )
     (csv,) = (tmp_path / "data" / "review").glob("load-*.csv")
     assert "rec000000000000A1" in csv.read_text(encoding="utf-8")  # 山田 only
     assert attempts(migrated_db) == {  # 深沢 untouched
@@ -563,6 +587,11 @@ def test_interrupt_writes_the_report(migrated_db, monkeypatch, tmp_path, capsys)
     assert rows(
         migrated_db, "SELECT replies FROM ndl_run_status WHERE id = %s", (run_id,)
     ) == [(3,)]
+    assert rows(
+        migrated_db,
+        "SELECT people_looked_up FROM authority_run WHERE run_id = %s",
+        (run_id,),
+    ) == [(2,)]
     with psycopg.connect(migrated_db, autocommit=True) as other:  # both free
         assert locks.try_lock(other, locks.NDL)
         assert locks.try_lock(other, locks.run_key(run_id))
@@ -621,7 +650,9 @@ def test_unreadable_reply_is_a_failed_lookup(migrated_db):
     assert isbn13(1) in item.candidates
     # Never a reply it could not read (spec: the reply store).
     assert rows(
-        migrated_db, "SELECT count(*) FROM authority_reply WHERE isbn = %s", (isbn13(1),)
+        migrated_db,
+        "SELECT count(*) FROM authority_reply WHERE isbn = %s",
+        (isbn13(1),),
     ) == [(0,)]
 
 
@@ -917,7 +948,7 @@ def test_limit_counts_people(migrated_db):
 
 
 @pytest.mark.docker
-def test_recent_review_is_skipped(migrated_db, capsys):
+def test_recent_review_is_skipped(migrated_db):
     load(migrated_db, one_book([P_YAMADA]))
     attempt(migrated_db, "山田, J太", "review", 10, [FIXTURE_ISBN])
     session = SruSession({FIXTURE_ISBN: reply()})
@@ -925,10 +956,6 @@ def test_recent_review_is_skipped(migrated_db, capsys):
     assert session.isbns() == []
     assert report.items == []
     assert ids(migrated_db) == {"山田, J太": None}
-    assert (
-        "authority: 0 set, 0 for review, 1 skipped (looked up recently)"
-        in capsys.readouterr().out
-    )
 
 
 @pytest.mark.docker
@@ -1158,28 +1185,143 @@ def test_limit_counts_lookups(migrated_db):
 
 
 @pytest.mark.docker
-def test_limit_with_everyone_skipped_makes_no_request(migrated_db, capsys):
+def test_limit_with_everyone_skipped_makes_no_request(migrated_db):
     load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA]))
     for name in ("山田, J太", "深沢, 美潮"):
         attempt(migrated_db, name, "review", 10, [FIXTURE_ISBN])
     session = SruSession({FIXTURE_ISBN: reply()})
-    lookup(migrated_db, client(session), limit=1)
+    run_id = recorded_run(migrated_db)
+    lookup(migrated_db, client(session), limit=1, run_id=run_id)
     assert session.isbns() == []
-    assert (
-        "authority: 0 set, 0 for review, 2 skipped (looked up recently)"
-        in capsys.readouterr().out
+    assert rows(
+        migrated_db,
+        "SELECT people_found, people_skipped FROM authority_run WHERE run_id = %s",
+        (run_id,),
+    ) == [(2, 2)]
+    assert summary(migrated_db, run_id).endswith(
+        "; 2 skipped (looked up recently); 0 review lines"
     )
 
 
 @pytest.mark.docker
-def test_summary_counts(migrated_db, capsys):
-    load(migrated_db, one_book([P_YAMADA, P_FUKAZAWA, P_YOSHIDA]))
-    attempt(migrated_db, "吉田, 桃子", "review", 10, [FIXTURE_ISBN])
-    lookup(migrated_db, client(SruSession({FIXTURE_ISBN: reply()})))
-    assert (
-        "authority: 2 set, 0 for review, 1 skipped (looked up recently)"
-        in capsys.readouterr().out
+def test_summary_counts(migrated_db, monkeypatch, tmp_path, capsys):
+    """Spec "The summary counts people, not review lines": two set (one with a
+    name difference listed), one for review, one without an ISBN (#187)."""
+    cli = _cli()
+    w = work("W1", "A")
+    load(
+        migrated_db,
+        base(
+            [P_YAMADA, P_FUKAZAWA, P_YOSHIDA, P_NOISBN],
+            [w],
+            [volume("V1", w, 1, [P_YAMADA, P_FUKAZAWA, P_YOSHIDA], isbn13(1))],
+        ),
     )
+    answer = sru(
+        [
+            ("00000001", "山田, J太", "ヤマダ, Jタ"),
+            ("00000002", "深沢,美潮", "フカザワ, ミシオ"),  # a name difference
+        ]
+    )
+    real = ndl.Client
+
+    def scripted(session, **kw):
+        fake = SruSession({isbn13(1): answer})
+        return real(fake, sleep=lambda s: None, clock=lambda: 0.0, **kw)
+
+    monkeypatch.setattr(cli.ndl, "Client", scripted)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOAD_DSN", migrated_db)
+    assert cli.main(["authority"]) == 0
+    assert ids(migrated_db) == {
+        "山田, J太": "00000001",
+        "深沢, 美潮": "00000002",
+        "吉田, 桃子": None,
+        "無, 名前": None,
+    }
+    out = capsys.readouterr().out.splitlines()
+    line = (
+        "authority: 4 people looked up: 2 set (1 with differences), 1 for review, "
+        "1 without an ISBN, 0 failed; 0 skipped (looked up recently); "
+        "3 review lines"
+    )
+    assert line in out
+    assert out.index(line) > max(  # after the report lines
+        n for n, text in enumerate(out) if text.startswith("report: ")
+    )
+
+
+@pytest.mark.docker
+def test_run_record_while_running(migrated_db):
+    """Spec "A run in progress can be read" and "Refusals are counted by kind":
+    the first 個人 set, the next two to review, and the fourth's ISBN answered
+    429, 429, no reply, then 200."""
+    import requests
+
+    import locks
+    from tests.load.test_locks import gate_client
+
+    four = [P_YAMADA, P_FUKAZAWA, P_YOSHIDA, P_NOISBN]
+    works = [work(f"W{n}", chr(64 + n)) for n in range(1, 5)]
+    numbers = [isbn13(n) for n in range(1, 5)]
+    load(
+        migrated_db,
+        base(
+            four,
+            works,
+            [
+                volume(f"V{n}", works[n - 1], 1, [four[n - 1]], numbers[n - 1])
+                for n in range(1, 5)
+            ],
+        ),
+    )
+    answers = {
+        numbers[0]: [sru([("00000001", "山田, J太", "ヤマダ, Jタ")])],
+        numbers[1]: [EMPTY],
+        numbers[2]: [EMPTY],
+        numbers[3]: [429, 429, requests.Timeout(), EMPTY],
+    }
+    seen = []
+    with psycopg.connect(migrated_db, autocommit=True) as obs:
+
+        class Session:
+            def get(self, url, params=None, headers=None, timeout=None):
+                isbn = re.search(r"isbn=(\d{13})", params["query"]).group(1)
+                if isbn == numbers[3] and len(answers[isbn]) == 4:  # its first
+                    seen.append(
+                        obs.execute(
+                            "SELECT a.people_looked_up, a.people_set, "
+                            "a.people_review, r.ended_at, r.requests "
+                            "FROM authority_run a "
+                            "JOIN ndl_run_status r ON r.id = a.run_id"
+                        ).fetchall()
+                    )
+                answer = answers[isbn].pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                if isinstance(answer, int):
+                    return Reply(answer)
+                return Reply(200, answer)
+
+        c, gate, lock_conn = gate_client(
+            migrated_db,
+            "load:authority",
+            Session(),
+            client="load:authority",
+            backoff=(0, 0, 0),
+        )
+        with lock_conn, psycopg.connect(migrated_db) as conn:
+            authority.start_run(conn, gate.run.id)
+            with locks.ending_run(c):
+                authority.run(conn, c, Report(), None, run_id=gate.run.id)
+        assert seen == [[(3, 1, 2, None, 3)]]  # the first turn, ended quota
+        assert obs.execute(
+            "SELECT requests, refused_429, no_reply FROM ndl_run_status"
+        ).fetchall() == [(7, 2, 1)]
+        assert obs.execute(
+            "SELECT people_found, people_looked_up, people_set, people_review "
+            "FROM authority_run"
+        ).fetchall() == [(4, 4, 1, 3)]
 
 
 @pytest.mark.docker

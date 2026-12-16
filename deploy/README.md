@@ -296,17 +296,23 @@ request per ISBN, at least 30 seconds apart with NDL's back-off on refusals, so
 40 people take about an hour and a full run 12 hours or more). It sets the ID
 only on a sure match and lists everything else for review; it never changes a
 name or reading. People looked up in the last 30 days whose lookup didn't fail,
-and who gained no new ISBN, are skipped. `--limit` counts lookups only, `--all`
-ignores the history, and the summary counts the skipped people. While it runs it
-prints a timestamped progress line to stderr every five minutes (people done,
-NDL requests, and refusals by kind), plus a `WARN` line the moment NDL refuses
-with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean NDL is
-blocking heavy access, so stop and check). Only one run at a time: a second one
-exits with status 3 and the message `another load:authority run is in progress`.
-A run may be left going for days and stopped with Ctrl-C (or SIGTERM) at any
-time: it sends no more requests, rolls back the person in progress, still writes
-the review report with every line so far, prints
-`interrupted; the remaining people are left for the next run` and exits 130.
+and who gained no new ISBN, are skipped. `--limit` counts lookups only, and
+`--all` ignores the history. What it reads from each NDL reply is kept, and a
+reply under 30 days old answers that ISBN without a request (`--all` asks
+again), so a person whose lookup failed or was interrupted resumes from the
+replies already in. After the review report's lines it prints a summary of the
+people by outcome, with the review lines counted apart:
+`authority: <l> people looked up: <s> set (<d> with differences), <r> for review, <i> without an ISBN, <f> failed; <k> skipped (looked up recently); <v> review lines`.
+While it runs it prints a timestamped progress line to stderr every five minutes
+(people done, NDL requests, and refusals by kind), plus a `WARN` line the moment
+NDL refuses with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean
+NDL is blocking heavy access, so stop and check). Only one run at a time: a
+second one exits with status 3 and the message
+`another load:authority run is in progress`. A run may be left going for days
+and stopped with Ctrl-C (or SIGTERM) at any time: it sends no more requests,
+rolls back the person in progress, still writes the review report with every
+line so far, prints the summary of the people done so far and
+`interrupted; the remaining people are left for the next run`, and exits 130.
 People already decided stay decided. For a long run on the Mac, prefix the
 command with `caffeinate -i`.
 
@@ -334,6 +340,15 @@ for the lock, read-only, with the tunnel from step 5 up:
 
 ```sh
 env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c 'SELECT * FROM ndl_run_status ORDER BY started_at DESC LIMIT 5;' -c 'SELECT * FROM ndl_lock_queue;'
+```
+
+A `load:authority` run's people counts are kept as it goes, after each person.
+To read the latest run's (its NDL requests and refusals beside the people by
+outcome), and the people whose ISBNs are not all answered yet (`isbns`, and
+`answered`: how many have a kept reply under 30 days old), the same way:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c 'SELECT r.*, a.* FROM ndl_run_status r JOIN authority_run a ON a.run_id = r.id ORDER BY r.started_at DESC LIMIT 1;' -c 'SELECT * FROM authority_person_progress WHERE answered < isbns ORDER BY 1;'
 ```
 
 With the tunnel from step 5 still up:

@@ -37,6 +37,7 @@ from datetime import timedelta
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 import db
 import ndl
@@ -397,6 +398,66 @@ def _decide_one(
     return found, lines
 
 
+_COUNTERS = frozenset(
+    {
+        "people_skipped",
+        "people_looked_up",
+        "people_set",
+        "people_set_with_differences",
+        "people_review",
+        "people_no_isbn",
+        "people_failed",
+        "review_lines",
+    }
+)
+
+_SUMMARY = """
+SELECT people_looked_up, people_set, people_set_with_differences, people_review,
+    people_no_isbn, people_failed, people_skipped, review_lines
+FROM authority_run WHERE run_id = %s
+"""
+
+
+def start_run(conn: psycopg.Connection, run_id: int) -> None:
+    """Record the authority counts of the ndl_run run_id, all 0 (design D9);
+    committed."""
+    conn.execute("INSERT INTO authority_run (run_id) VALUES (%s)", (run_id,))
+    conn.commit()
+
+
+def _count(conn: psycopg.Connection, run_id: int | None, **add: int) -> None:
+    """Add to the run's counters in authority_run, in the caller's transaction
+    (design D8); nothing without a run."""
+    if run_id is None:
+        return
+    assert set(add) <= _COUNTERS, add
+    columns = sql.SQL(", ").join(
+        sql.SQL("{c} = {c} + {n}").format(c=sql.Identifier(c), n=sql.Placeholder(c))
+        for c in add
+    )
+    conn.execute(
+        sql.SQL("UPDATE authority_run SET {} WHERE run_id = {}").format(
+            columns, sql.Placeholder("run_id")
+        ),
+        add | {"run_id": run_id},
+    )
+
+
+def summary(conn: psycopg.Connection, run_id: int) -> str:
+    """The run's summary line, from its authority_run counts (#187): 個人 by
+    outcome, with the review lines counted apart. The caller ends the
+    transaction."""
+    row = conn.execute(_SUMMARY, (run_id,)).fetchone()
+    assert row is not None, run_id
+    looked, set_, differ, review, no_isbn, failed, skipped, lines = row
+    return (
+        f"authority: {looked} people looked up: {set_} set ({differ} with "
+        f"differences), {review} for review, {no_isbn} without an ISBN, "
+        f"{failed} failed; {skipped} skipped (looked up recently); "
+        f"{lines} review lines"
+    )
+
+
 def run(
     conn: psycopg.Connection,
     client: Any,
@@ -405,6 +466,7 @@ def run(
     *,
     all_people: bool = False,
     progress: Any = None,
+    run_id: int | None = None,
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
 
@@ -421,22 +483,34 @@ def run(
     finished as the run goes (#190). The client's gate decides when each
     request goes: a 個人's ISBNs may be split between turns at the NDL lock,
     and an ISBN already fetched this run, or kept, sends nothing and takes no
-    turn (#237, design D3)."""
+    turn (#237, design D3).
+
+    With a run_id (start_run), the run's authority_run counts are kept: the
+    people found, then each 個人's outcome, in the transaction of its decision
+    or attempt row (a small one of its own for a skipped 個人), so the counts
+    and the attempts agree and an interrupted 個人 counts nothing (design D8).
+    """
     people = conn.execute(_CANDIDATES).fetchall()
+    if run_id is not None:
+        conn.execute(
+            "UPDATE authority_run SET people_found = %s WHERE run_id = %s",
+            (len(people), run_id),
+        )
     conn.commit()
     history = {
         r[0]: (r[1], r[2], r[3]) for r in conn.execute(_ATTEMPTS, (ndl.RETRY_AFTER,))
     }
     conn.commit()
     lookup = _Lookup(client, conn, use_kept=not all_people)
-    set_count = failed_count = skipped = looked_up = 0
+    failed_count = looked_up = 0
     for row_id, _name in people:
         isbns = list(dict.fromkeys(r[0] for r in conn.execute(_ISBNS, (row_id,))))
         conn.commit()
         if limit is not None and looked_up >= limit:
             break
         if not all_people and _skippable(history.get(row_id), isbns):
-            skipped += 1
+            _count(conn, run_id, people_skipped=1)
+            conn.commit()
             continue
         looked_up += 1
         if progress is not None:
@@ -455,6 +529,7 @@ def run(
             books.append(book)
         if failed is not None:
             record_attempt(conn, row_id, "failed", looked)
+            _count(conn, run_id, people_looked_up=1, people_failed=1, review_lines=1)
             conn.commit()
             # Kept or new, as authority_person_progress counts them.
             answered = len(kept_replies(conn, isbns))
@@ -467,12 +542,32 @@ def run(
             looked.append(failed)
         elif not isbns:
             record_attempt(conn, row_id, "no-isbn", [])
+            _count(conn, run_id, people_looked_up=1, people_no_isbn=1, review_lines=1)
             conn.commit()
             detail = "no ISBN to look up"
         else:
 
             def work(row_id=row_id, books=books, isbns=isbns):
                 result = _decide_one(conn, row_id, books, isbns)
+                if result is not None:
+                    found, lines = result
+                    if found is None:  # every review outcome has a line
+                        _count(
+                            conn,
+                            run_id,
+                            people_looked_up=1,
+                            people_review=1,
+                            review_lines=1,
+                        )
+                    else:
+                        _count(
+                            conn,
+                            run_id,
+                            people_looked_up=1,
+                            people_set=1,
+                            people_set_with_differences=int(bool(lines)),
+                            review_lines=int(bool(lines)),
+                        )
                 conn.commit()
                 return result
 
@@ -481,7 +576,6 @@ def run(
                 continue
             found, lines = decided
             if found is not None:
-                set_count += 1
                 if not lines:
                     continue
                 detail = f"set {found}; " + "; ".join(lines)
@@ -512,7 +606,3 @@ def run(
             "left for the next run.",
             file=sys.stderr,
         )
-    print(
-        f"authority: {set_count} set, {len(report.items)} for review, "
-        f"{skipped} skipped (looked up recently)"
-    )
