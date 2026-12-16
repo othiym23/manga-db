@@ -152,6 +152,6 @@ def test_wait_pause_and_take_are_shown():
     p.took(42.0)
     assert out.getvalue().splitlines()[-1].endswith("after 42 s")
     p.pausing(datetime(2026, 12, 13, 9, 12, 0, tzinfo=UTC))
-    assert p.line().endswith("; NDL asked to wait until 09:12Z")
+    assert p.line().endswith("; backing off NDL until 09:12Z")
     p.pausing(None)
-    assert "asked to wait" not in p.line()
+    assert "backing off" not in p.line()

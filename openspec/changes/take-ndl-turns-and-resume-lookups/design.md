@@ -505,7 +505,8 @@ WHERE taken_at > now() - interval '1 hour' ORDER BY taken_at;  -- alternation
   container log). A take without a wait, and every release, print nothing; the
   turn records have them.
 - **The progress line** keeps its waiting suffix (`ndl-lock` D7). It adds
-  `; NDL asked to wait until <HH:MM>Z` while a shared wait is being slept.
+  `; backing off NDL until <HH:MM>Z` while a shared wait is being slept (#257:
+  the time is usually our back-off step, not a wait NDL named).
 - The worker's `took` and `released` lines around the whole run go (D3).
 
 ### D11. Failure and crash
