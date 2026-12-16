@@ -5,13 +5,14 @@
 ### Requirement: A purchase records its receipt amounts when known
 
 A 購入 SHALL have one receipt currency, yen or dollars. Every amount the receipt
-prints (its total, its tax, each line's price and each discount) SHALL be
-recorded as one value in that currency, never as a pair of yen and dollar
-values; a line SHALL NOT be in a currency other than its 購入's, and a yen
-amount SHALL be a whole number of yen. Apart from the receipt, a 購入 SHALL be
-able to record the amount as settled (on a card statement, or as paid) in its
-own currency, yen or dollars: the settled amount and the settled currency SHALL
-be set together or not at all, and a settled amount in yen SHALL be whole. A
+prints (its total, its tax, its shipping and fees, each line's price and each
+discount) SHALL be recorded as one value in that currency, never as a pair of
+yen and dollar values; a line SHALL NOT be in a currency other than its 購入's,
+and a yen amount SHALL be a whole number of yen. Apart from the receipt,
+a 購入 SHALL be able to record the amount as settled (on a card statement, or as
+paid) in its own currency, yen or dollars: the settled amount and the settled
+currency SHALL be set together or not at all, and a settled amount in yen SHALL
+be whole. A
 購入 SHALL give its effective rate, settled units per receipt unit, only when
 the two currencies differ and both amounts are positive, and none otherwise.
 Sums across purchases SHALL be given per currency. The total, the tax and the
@@ -62,6 +63,13 @@ have its price as its net price.
 - **WHEN** a 購入 is recorded with a settled currency of dollars and no settled
   amount
 - **THEN** the write is rejected
+
+#### Scenario: An online order's shipping in the receipt's currency
+
+- **WHEN** a 購入 in dollars is recorded with shipping of $15.00 and fees of
+  $3.50
+- **THEN** its shipping and fees are recorded in dollars, its currency, and no
+  yen amount is recorded
 
 #### Scenario: Fractional yen rejected
 

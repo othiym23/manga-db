@@ -64,10 +64,12 @@ replaces it with the design.
      receipt unit, defined only when the two currencies differ and both amounts
      are positive; NULL otherwise (a yen receipt paid in yen, a dollar receipt
      settled in dollars). Nothing settled per line ("do not care at all").
-   - Replaces `購入.total_jpy`, `total_usd` and `tax_jpy`, and
-     `price_jpy`/`price_usd` on `purchase_item` and `shop_add_purchase`. euterpe
-     has no 購入 or `purchase_item` rows yet (read-only, 2026-12-16): nothing
-     migrates. The purchases loader (#14) writes the new shape.
+   - Replaces `購入.total_jpy`, `total_usd` and `tax_jpy`; moves `shipping_jpy`
+     and `fees_jpy` into the receipt's currency, as receipt amounts (owner,
+     2026-12-16; #229, online orders, relies on it); and `price_jpy`/`price_usd`
+     on `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
+     `purchase_item` rows yet (read-only, 2026-12-16): nothing migrates. The
+     purchases loader (#14) writes the new shape.
    - `.claude/rules/schema.md`'s Currency rule is amended in this change.
 
 ## Open questions

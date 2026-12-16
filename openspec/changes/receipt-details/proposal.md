@@ -69,10 +69,11 @@ must be a copy, and a copy that is already `purchased` is refused.
     differ (NULL otherwise, such as a yen receipt paid in cash). The owner wants
     nothing settled per line.
   - This replaces `購入.total_jpy`, `購入.total_usd`, `shopping-pwa`'s
-    `購入.tax_jpy`, and `price_jpy`/`price_usd` on `purchase_item` and
-    `shop_add_purchase`. euterpe has no 購入 or `purchase_item` rows yet
-    (read-only check, 2026-12-16), so no data migrates; the Airtable purchases
-    loader (#14) must write the new shape.
+    `購入.tax_jpy`, `購入.shipping_jpy` and `fees_jpy` (now receipt amounts in
+    the purchase's currency; owner, 2026-12-16), and `price_jpy`/`price_usd` on
+    `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
+    `purchase_item` rows yet (read-only check, 2026-12-16), so no data migrates;
+    the Airtable purchases loader (#14) must write the new shape.
   - This change amends `.claude/rules/schema.md`'s currency rule and ADR-006
     §7's list of discriminator columns accordingly (owner approval 2026-12-16).
 - **Price and discounts per line.** Each line records its price as printed and
@@ -216,7 +217,8 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
   records a magazine line without cataloguing it.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
   followed-series definition); `catalog/collection-model` (the owned statuses).
-- **Issues:** #83, #220, #228, #14 (the purchases loader writes the new shape).
+- **Issues:** #83, #220, #228, #14 (the purchases loader writes the new shape),
+  #229 (online orders rely on shipping and fees in the receipt's currency).
 - **Rules:** `.claude/rules/schema.md` (Currency), amended here.
 
 ## Non-goals
@@ -228,7 +230,8 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
 - Points (none used on any receipt so far; design.md, Q12).
 - Recording a 体現形's 本体価格 from the 192 bar (design.md, Q11).
 - Cataloguing magazines, goods or in-store-coded 同人誌.
-- Online orders and e-commerce (#229).
+- Online orders and e-commerce (#229), which will rely on this change's shipping
+  and fees in the receipt's currency.
 - Reconstructing a late receipt's statuses as they stood on its date (beyond
   what design.md Q6 may derive).
 - Changing the Airtable loaders' purchase data.
