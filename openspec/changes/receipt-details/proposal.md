@@ -49,17 +49,31 @@ must be a copy, and a copy that is already `purchased` is refused.
 
 - **Dollar receipts on the 会計 board.** The board takes a receipt in yen or in
   dollars. In dollars, the line prices, the receipt total and the tax are
-  dollars. Amounts are kept in separate `_usd`/`_jpy` columns, never a value and
-  a currency code (`.claude/rules/schema.md`). `購入.total_usd` and
-  `purchase_item.price_usd` already exist; `record_purchase` and the add link
-  (`shop_add_purchase`, yen only today) gain the dollar side.
+  dollars.
+- **One receipt currency per purchase** (owner, 2026-12-16). 購入 gets a
+  `currency` enum (`jpy`, `usd`). Every amount the receipt prints (total,
+  per-rate tax, line prices, discounts) is one `numeric(10, 2)` value in that
+  currency, never a yen/dollar column pair at line level. Each line table
+  carries a copy of the currency as a composite-FK discriminator,
+  `(購入_id, currency)` → `購入 (id, currency)` (ADR-006 §7), so a CHECK can
+  require whole yen when it is `jpy`. Sums go through views that group by
+  currency. No `money` type, no composite types.
+  - `購入.total_usd` stays, as the amount settled in dollars on the card
+    statement, so each purchase shows what it cost at the point of sale and what
+    it cost in dollars; `effective_rate` becomes settled dollars per receipt
+    yen. The owner wants no settled dollars per line.
+  - This replaces `購入.total_jpy`, `shopping-pwa`'s `購入.tax_jpy`, and
+    `price_jpy`/`price_usd` on `purchase_item` and `shop_add_purchase`. euterpe
+    has no 購入 or `purchase_item` rows yet (read-only check, 2026-12-16), so no
+    data migrates; the Airtable purchases loader (#14) must write the new shape.
+  - This change amends `.claude/rules/schema.md`'s currency rule and ADR-006
+    §7's list of discriminator columns accordingly (owner approval 2026-12-16).
 - **Price and discounts per line.** Each line records its price as printed and
   any discount printed against it: the amount and its name as printed (for
   example "PROM DISC. 10%"). Both are optional, since a used copy (BOOK-OFF) has
   a price and no list price. The net price is derived, never stored (ADR-006
   §6). Savings can then be summed per store or program and per year.
 - **Tax as the receipt prints it.**
-  - `購入.tax_usd`, beside `tax_jpy`.
   - Per rate: the rate, the base the receipt prints (tax-inclusive, as at
     書泉 and アニメイト, or tax-exclusive, as at 蔦屋 and 丸善ジュンク堂), and
     the tax.
@@ -163,11 +177,12 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
 
 ## Impact
 
-- **Schema:** one migration: `購入.tax_usd`; the per-rate tax and the receipt's
-  basis; per-line discounts; uncatalogued lines; the status-before-purchase fact
-  for `purchase_item` lines and for bought adds; past receipts in
-  `record_purchase`; the discount program and fee tables; the derived totals and
-  the views (shapes at Gate 2); pgTAP tests and a regenerated `manga.sql`.
+- **Schema:** one migration: the `currency` enum and discriminators, replacing
+  the `_jpy`/`_usd` receipt columns; the per-rate tax and the receipt's basis;
+  per-line discounts; uncatalogued lines; the status-before-purchase fact for
+  `purchase_item` lines and for bought adds; past receipts in `record_purchase`;
+  the discount program and fee tables; the derived totals and the views (shapes
+  at Gate 2); pgTAP tests and a regenerated `manga.sql`.
 - **The add processor** (`scripts/discover/`): writes the dollar amounts and
   discounts of a bought add's line, and keeps its status-before fact.
 - **App:** `app/shop/cart.js`, `app.js`, `i18n.js` (labels), and WebKit tests.
@@ -182,9 +197,10 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
 
 ## Relies on / affects
 
-- **ADR-006:** the net price, the derived totals and the kinds are computed, not
-  stored; a missing relationship (a line with no discount, a discount with no
-  program, a line with no copy) is a side table, never a NULL.
+- **ADR-006:** §7 gains the lines' `currency` discriminator; the net price, the
+  derived totals and the kinds are computed, not stored; a missing relationship
+  (a line with no discount, a discount with no program, a line with no copy) is
+  a side table, never a NULL.
 - **ADR-007:** `record_purchase` stays SERIALIZABLE and idempotent by op id.
 - **ADR-008:** new names stay English unless a sourced glossary row backs a
   Japanese one (design.md, Q3); related to #228 (`tax_jpy`'s Japanese name), for
@@ -193,7 +209,8 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
   records a magazine line without cataloguing it.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
   followed-series definition); `catalog/collection-model` (the owned statuses).
-- **Issues:** #83, #220, #228.
+- **Issues:** #83, #220, #228, #14 (the purchases loader writes the new shape).
+- **Rules:** `.claude/rules/schema.md` (Currency), amended here.
 
 ## Non-goals
 

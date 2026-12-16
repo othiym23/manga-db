@@ -4,15 +4,21 @@
 
 ### Requirement: A purchase records its receipt amounts when known
 
-A 購入 SHALL be able to record its total as printed and its tax, in yen or in
-dollars. The total and the tax SHALL be optional, and none SHALL be negative.
-Each line SHALL be able to record its price as printed on the receipt, or none,
-and zero or more discounts printed against it, each with its amount and its name
-as printed. A discount's amount SHALL be positive and SHALL be in the line
-price's currency; the discounts on a line SHALL NOT exceed its price. A line's
-net price SHALL be derived as its price less its discounts, and SHALL NOT be
-stored. A line with no discount, such as a used copy's, SHALL have its price as
-its net price.
+A 購入 SHALL have one receipt currency, yen or dollars. Every amount the receipt
+prints (its total, its tax, each line's price and each discount) SHALL be
+recorded as one value in that currency, never as a pair of yen and dollar
+values; a line SHALL NOT be in a currency other than its 購入's, and a yen
+amount SHALL be a whole number of yen. Apart from the receipt, a 購入 SHALL be
+able to record the amount settled in dollars (the card statement's amount), and
+SHALL give its effective rate (dollars settled per yen) when its receipt is in
+yen and both amounts are positive. Sums across purchases SHALL be given per
+currency. The total, the tax and the settled amount SHALL be optional, and none
+SHALL be negative. Each line SHALL be able to record its price as printed on the
+receipt, or none, and zero or more discounts printed against it, each with its
+amount and its name as printed. A discount's amount SHALL be positive; the
+discounts on a line SHALL NOT exceed its price. A line's net price SHALL be
+derived as its price less its discounts, and SHALL NOT be stored. A line with no
+discount, such as a used copy's, SHALL have its price as its net price.
 
 #### Scenario: Purchase with no amounts
 
@@ -26,8 +32,25 @@ its net price.
 
 #### Scenario: Dollar receipt with tax apart
 
-- **WHEN** a 購入 is recorded with a total of $87.93 and a tax of $6.98
-- **THEN** it holds both amounts in dollars, and no yen amount
+- **WHEN** a 購入 in dollars is recorded with a total of $87.93 and a tax of
+  $6.98
+- **THEN** its currency is dollars, its total $87.93 and its tax $6.98
+
+#### Scenario: Yen receipt settled in dollars
+
+- **WHEN** a 購入 in yen has a total of ¥7,557 and a settled amount of $48.37
+- **THEN** its receipt total is ¥7,557 and its effective rate is 0.0064 dollars
+  per yen
+
+#### Scenario: Fractional yen rejected
+
+- **WHEN** a line of a 購入 in yen is recorded at ¥660.50
+- **THEN** the write is rejected
+
+#### Scenario: A line in another currency rejected
+
+- **WHEN** a line in dollars is written to a 購入 in yen
+- **THEN** the write is rejected
 
 #### Scenario: Line with a member discount
 
@@ -50,12 +73,12 @@ its net price.
 
 A function SHALL record a purchase from a client operation id, a store, a time,
 one or more lines, an optional total and an optional tax as the receipt prints
-it, with every amount in one currency, yen or dollars, given once for the call.
-Each line SHALL name a 個別資料 or an ISBN, or SHALL be an uncatalogued line,
-with an optional price and zero or more discounts, each with an amount and a
-name. The store SHALL be either an existing 小売店 or a new store, given as a
-name and an optional branch or location; exactly one of the two SHALL be given,
-and otherwise the call SHALL be refused, naming the problem. A new store's name
+it, and the receipt's currency, yen or dollars, given once for the call. Each
+line SHALL name a 個別資料 or an ISBN, or SHALL be an uncatalogued line, with an
+optional price and zero or more discounts, each with an amount and a name. The
+store SHALL be either an existing 小売店 or a new store, given as a name and an
+optional branch or location; exactly one of the two SHALL be given, and
+otherwise the call SHALL be refused, naming the problem. A new store's name
 SHALL be trimmed and SHALL NOT be blank; a blank location SHALL count as none.
 In one transaction it SHALL:
 
@@ -86,12 +109,12 @@ SHALL be written, and the error SHALL name the line.
   priced $13.99, $26.99, $11.99, $13.99 and $22.99, each with a discount of 10%
   named "PROM DISC. 10%" ($1.40, $2.70, $1.20, $1.40, $2.30), a tax of $6.98 and
   a total of $87.93
-- **THEN** one 購入 exists with total $87.93 and tax $6.98 in dollars, its lines
-  sum to $89.95 in price and $9.00 in discounts, and no yen amount is recorded
+- **THEN** one 購入 in dollars exists with total $87.93 and tax $6.98, and its
+  lines sum to $89.95 in price and $9.00 in discounts
 
-#### Scenario: Mixed currencies refused
+#### Scenario: Currency given once
 
-- **WHEN** one call gives a line price in yen and a total in dollars
+- **WHEN** a call names no currency, or a currency other than yen or dollars
 - **THEN** the call is refused, and nothing is written
 
 #### Scenario: New store created with the purchase

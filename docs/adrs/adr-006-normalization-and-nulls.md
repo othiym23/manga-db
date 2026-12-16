@@ -94,6 +94,12 @@ tables and reopen approved design decisions.
      `contents_type_role` and `story_creator.level` have no `FD:` line, because
      the harness cannot express an empty determinant; their column comments cite
      this section.
+   - `currency` on each line of a 購入 (`purchase_item`, `shop_add_purchase`,
+     and the per-rate tax, discount and uncatalogued-line tables that
+     `receipt-details` adds) repeats its 購入's `currency`, so that a composite
+     foreign key `(購入_id, currency)` to `購入 (id, currency)` keeps them equal
+     and a CHECK can require whole yen when it is `jpy`: owner decision
+     2026-12-16 (`receipt-details`). Its `FD:` line is `購入_id -> currency`.
    - Decomposing these tables instead remains an option for the post-trip rework
      (rule 5).
 
@@ -130,7 +136,8 @@ tables and reopen approved design decisions.
   `統制語.role` repeats its vocabulary's role so that a composite foreign key
   can restrict a column to terms of one role (contents types). The design chose
   this at Gate 2; the copy is kept consistent by the foreign key itself. §7
-  lists four more discriminator columns under the same pattern, owner-approved:
-  `関連.level`, `内容細目.contents_type_role`, `story_creator.level` and
-  `section_統制語.role`. Two of them (`contents_type_role` and
-  `story_creator.level`) are generated constants, an exception to rule 6 too.
+  lists more discriminator columns under the same pattern, owner-approved:
+  `関連.level`, `内容細目.contents_type_role`, `story_creator.level`,
+  `section_統制語.role`, and the purchase lines' `currency` (2026-12-16). Two of
+  them (`contents_type_role` and `story_creator.level`) are generated constants,
+  an exception to rule 6 too.

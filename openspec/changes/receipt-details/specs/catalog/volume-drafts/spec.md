@@ -34,5 +34,5 @@ be created for the line. A bought add is never kept as "already tracked".
 - **WHEN** a purchase records an unknown ISBN at $44.99 with a discount of $4.50
   named "PROM DISC. 10%", and the processor then finds it
 - **THEN** the 購入 has a line for its `purchased` copy at $44.99 with that
-  discount and no yen price, recording "unknown ISBN" as what was known before
-  the purchase
+  discount, in dollars, recording "unknown ISBN" as what was known before the
+  purchase

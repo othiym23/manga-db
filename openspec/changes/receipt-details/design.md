@@ -8,12 +8,14 @@ replaces it with the design.
 
 1. **Dollar receipts on the 会計 board.** Line prices, the receipt total and the
    tax are in dollars for a dollar receipt. `shopping-pwa` listed "USD
-   purchases" as a non-goal; this change takes it up. Currency rule: separate
-   `_usd`/`_jpy` columns, never a value and a currency code.
+   purchases" as a non-goal; this change takes it up.
+   - **Superseded in part (owner, 2026-12-16):** not separate `_usd`/`_jpy`
+     columns at receipt level. See decision 8.
 2. **Per line: the list price and a discount amount, with its name as printed**
    (for example the member discount, "PROM DISC. 10%"), so savings can be summed
    per store or program and per year.
-3. **Tax apart from the total:** `tax_usd` beside `tax_jpy` on 購入.
+3. **Tax apart from the total.** First as `tax_usd` beside `tax_jpy`; now
+   per-rate tax rows in the receipt's currency (decision 8, Q13).
 4. **Per line, the copy's status just before the purchase,** or that the ISBN
    named a known volume with no listed copy, or that it was unknown (the line
    became a queued add). `record_purchase` fills it in; it is a stored fact, and
@@ -42,12 +44,31 @@ replaces it with the design.
    - The kind "recorded after the fact" in the view is Claude's addition, for a
      past receipt's line on a copy already owned. Check at Gate 1.
 
+8. **Receipt currency (owner, 2026-12-16; "yes" to this design).**
+   - 購入 has a `currency` enum (`jpy`, `usd`): the receipt's currency. The
+     receipt amounts (total, per-rate tax rows, line prices, discounts) are
+     `numeric(10, 2)` in it. The owner: "I'm fine with line items recording a
+     (price value, currency) and would rather not have separate columns at the
+     line item level for price_usd and price_jpy".
+   - Each line carries a copy of the currency as a composite-FK discriminator,
+     FK `(購入_id, currency)` → `購入 (id, currency)` (ADR-006 §7, amended in
+     this change), so a line CHECK requires whole yen when it is `jpy`. Sums go
+     through views that group by currency. No `money` type, no composite types.
+   - `購入.total_usd` stays as the settled dollar amount from the card
+     statement; `effective_rate` is settled dollars per receipt yen. No settled
+     dollars per line ("do not care at all").
+   - Replaces `購入.total_jpy` and `tax_jpy`, and `price_jpy`/`price_usd` on
+     `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
+     `purchase_item` rows yet (read-only, 2026-12-16): nothing migrates. The
+     purchases loader (#14) writes the new shape.
+   - `.claude/rules/schema.md`'s Currency rule is amended in this change.
+
 ## Open questions
 
 Each has options and a recommendation. Where a spec scenario had to assume an
 answer, the question says so.
 
-### Q1. Price semantics
+### Q1. Price semantics (decided)
 
 If the list price and the discounts are stored, the net price is derivable, and
 ADR-006 §6 forbids storing it. What becomes of `purchase_item.price_jpy` and
@@ -64,13 +85,13 @@ discount.
 - (c) Rename `price_*` to `list_price_*`: clearer for dollar receipts, wrong for
   a 税込 Japanese line, which is not a list price in that sense.
 
-**Recommendation:** (a), with the column comments updated: the price is as
-printed, whatever its tax basis (税込 at most Japanese stores, 本体価格 at
+**Decided (owner, 2026-12-16):** (a), as one `price` in the receipt's currency
+(decision 8), not a `price_jpy`/`price_usd` pair. The price is as printed,
+whatever its tax basis (税込 at most Japanese stores, 本体価格 at
 紀伊國屋書店 新宿本店 and in the US), and the 購入 says which (spec
 catalog/purchases, "A purchase records its tax as the receipt prints it"). A
-used copy has a price and no discount. Before Gate 2, check whether the
-Airtable-loaded `price_usd` values were list or net prices (the loaders' source
-fields), and say which in the comment.
+used copy has a price and no discount. No loaded rows exist yet; the purchases
+loader (#14) must map Airtable's price field to this meaning.
 
 ### Q2. Discount programs: free text, or a table; how the fee is stored
 
@@ -96,7 +117,7 @@ the pre-tax price, which a US list price is not), 割引 (discount), 会員
 (member), 値引, and from the Japanese receipts 消費税等, 内税, 課税対象額,
 免税 and 領収書. Each needs a sourced glossary row, or the name stays English.
 
-- (a) English names now (`discount_usd`, `tax_usd`, `discount_program`),
+- (a) English names now (`discount`, `tax`, `currency`, `discount_program`),
   matching `tax_jpy`, and fold the Japanese names into #228's research.
 - (b) Research and source the terms in this change.
 
@@ -226,7 +247,7 @@ No receipt so far used or earned points, though 紀伊國屋 has a point card.
 **Recommendation:** not in scope; if points appear, they are a discount program
 whose "discount" is a payment, which Q2's tables can take later.
 
-### Q13. Per-rate tax and `tax_jpy`/`tax_usd`
+### Q13. Per-rate tax and `tax_jpy`/`tax_usd` (decided)
 
 With tax recorded per rate, the purchase's tax is their sum, and ADR-006 §6
 forbids storing both. Options: (a) per-rate rows (rate, base as printed, base
@@ -235,6 +256,7 @@ function, migrating existing values to one 10% row (the column is weeks old and
 the 会計 board is its only writer); (b) keep `tax_jpy`/`tax_usd` and store the
 rate rows only when a receipt prints more than one rate; (c) keep the single
 columns and add the base and basis to 購入, ignoring the 8% line (always ¥0 on
-books). **Recommendation:** (a), with the board writing one row at 10% (yen) or
-the store's rate (dollars). Decision 3 (`tax_usd`) then lands as the dollar
-column of the rate rows.
+books). **Decided (owner, 2026-12-16):** (a), the rate rows holding one `tax` in
+the receipt's currency with the `currency` discriminator (decision 8), and
+`購入.tax_jpy` dropped; no rows exist to migrate. The board writes one row at
+10% (yen) or the store's rate (dollars).

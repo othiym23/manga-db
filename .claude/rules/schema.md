@@ -40,9 +40,11 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
 - **Strings:** always `text`. Never `varchar(n)` or `char(n)`. Validate length
   and format with regex CHECK constraints.
 - **Timestamps:** always `timestamptz`.
-- **Currency:** `numeric(10, 0)` for JPY and `numeric(10, 2)` for USD, as
-  separate `_jpy`/`_usd` columns. No `money` type, and no value + currency-code
-  pairs.
+- **Currency:** amounts in one currency known in advance use `numeric(10, 0)`
+  (`_jpy`) or `numeric(10, 2)` (`_usd`), as a purchase's settled `total_usd`
+  does. Amounts in a receipt's currency are `numeric(10, 2)` beside a `currency`
+  enum, kept consistent through a composite-FK discriminator (ADR-006 §7). Sums
+  go through views that group by currency. No `money` type, no composite types.
 - **Audit columns:** every entity table gets `created_at` and `modified_at`
   (`timestamptz NOT NULL DEFAULT now()`), plus a `BEFORE UPDATE` trigger that
   calls `update_modified_at()`.
