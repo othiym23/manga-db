@@ -20,6 +20,7 @@ both rather than restating them.
 | [009](adr-009-creator-authority-records.md)                | Creator authority records                                      | Accepted               |
 | [010](adr-010-doujinshi-authorities-and-stand-ins.md)      | Doujinshi term authorities, stand-in records and loanwords     | Accepted               |
 | [011](adr-011-related-works-anthologies-volume-credits.md) | Related works, anthologies and volume-level credits            | Accepted               |
+| [012](adr-012-ndl-shared-resource.md)                      | NDL is a shared resource: turns, queue order, shared wait      | Proposed               |
 
 ## Conventions
 

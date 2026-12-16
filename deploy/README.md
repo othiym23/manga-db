@@ -296,25 +296,60 @@ request per ISBN, at least 30 seconds apart with NDL's back-off on refusals, so
 40 people take about an hour and a full run 12 hours or more). It sets the ID
 only on a sure match and lists everything else for review; it never changes a
 name or reading. People looked up in the last 30 days whose lookup didn't fail,
-and who gained no new ISBN, are skipped. `--limit` counts lookups only, `--all`
-ignores the history, and the summary counts the skipped people. While it runs it
-prints a timestamped progress line to stderr every five minutes (people done,
-NDL requests, and refusals by kind), plus a `WARN` line the moment NDL refuses
-with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean NDL is
-blocking heavy access, so stop and check). Only one run at a time: a second one
-exits with status 3 and the message `another load:authority run is in progress`.
-A run may be left going for days and stopped with Ctrl-C (or SIGTERM) at any
-time: it sends no more requests, rolls back the person in progress, still writes
-the review report with every line so far, prints
-`interrupted; the remaining people are left for the next run` and exits 130.
+and who gained no new ISBN, are skipped. `--limit` counts lookups only, and
+`--all` ignores the history. What it reads from each NDL reply is kept, and a
+reply under 30 days old answers that ISBN without a request (`--all` asks
+again), so a person whose lookup failed or was interrupted resumes from the
+replies already in. After the review report's lines it prints a summary of the
+people by outcome, with the review lines counted apart:
+`authority: <l> people looked up: <s> set (<d> with differences), <r> for review, <i> without an ISBN, <f> failed; <k> skipped (looked up recently); <v> review lines`.
+While it runs it prints a timestamped progress line to stderr every five minutes
+(people done, NDL requests, and refusals by kind), plus a `WARN` line the moment
+NDL refuses with anything but a 429 (a timeout, a 5xx or a 4xx; a 403 may mean
+NDL is blocking heavy access, so stop and check). Only one run at a time: a
+second one exits with status 3 and the message
+`another load:authority run is in progress`. A run may be left going for days
+and stopped with Ctrl-C (or SIGTERM) at any time: it sends no more requests,
+rolls back the person in progress, still writes the review report with every
+line so far, prints the summary of the people done so far and
+`interrupted; the remaining people are left for the next run`, and exits 130.
 People already decided stay decided. For a long run on the Mac, prefix the
-command with `caffeinate -i`. The run may cross the worker's 03:30 JST run: it
-takes its turn at the NDL lock for each 個人 (all of that person's ISBNs) and
-yields to the worker between people, so the two never talk to NDL at once. While
-it waits it prints a line when it takes the NDL lock and one when it releases
-it, and the progress lines say since when it has been waiting. A `load:isbn` run
-beside it takes turns with it, one unit each. This needs a worker image that
-includes the NDL lock (step 12).
+command with `caffeinate -i`.
+
+**Turns at the NDL lock.** Both loaders may run across the worker's 03:30 JST
+run, and beside each other. Every NDL client (the worker, the add tick,
+`load:isbn` and `load:authority`) sends its requests only in turns at the NDL
+lock: a turn ends after three requests answered, at the first refused one, or
+when the client has nothing more to send, and the clients waiting take the next
+turns in the order they began to wait, so no two talk to NDL at once.
+`load:authority` may stop inside a 個人, between two of that person's ISBNs (the
+個人 is decided once all of them are answered), and `load:isbn` inside a search,
+between two of its pages. While a loader waits for the lock, its progress lines
+say since when; after a take that followed a wait it prints one INFO line,
+`took the NDL lock after <n> s` (or `<n> min` past 90 s). A take without a wait,
+and a release, print nothing: the turns are recorded instead. A refusal (a 429,
+another status, or no reply) makes every client wait before its next request:
+60, 120, then 240 s for refusals in a row, or longer when NDL names a longer
+wait. The loaders wait out any wait NDL names, and meanwhile the progress line
+says `NDL asked to wait until <HH:MM>Z`. An older worker image (before step 12's
+rebuild) holds the lock for its whole run, and the loaders queue behind it.
+
+To read the last runs (turns, requests, replies, refusals by kind, time waited
+and held, and whether each is running, finished or died) and who holds or waits
+for the lock, read-only, with the tunnel from step 5 up:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c 'SELECT * FROM ndl_run_status ORDER BY started_at DESC LIMIT 5;' -c 'SELECT * FROM ndl_lock_queue;'
+```
+
+A `load:authority` run's people counts are kept as it goes, after each person.
+To read the latest run's (its NDL requests and refusals beside the people by
+outcome), and the people whose ISBNs are not all answered yet (`isbns`, and
+`answered`: how many have a kept reply under 30 days old), the same way:
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c 'SELECT r.*, a.* FROM ndl_run_status r JOIN authority_run a ON a.run_id = r.id ORDER BY r.started_at DESC LIMIT 1;' -c 'SELECT * FROM authority_person_progress WHERE answered < isbns ORDER BY 1;'
+```
 
 With the tunnel from step 5 still up:
 
@@ -352,12 +387,8 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 
 Its review list (several candidates, an ISBN already in use) lands in
 `data/review/` too. NDL trouble never changes the exit status. It prints the
-same progress line as `load:authority`, counting volumes instead of people. Like
-`load:authority`, it takes its turn at the NDL lock for each NDL search (all of
-the search's pages), so it never sends a request while the discovery worker or
-the other loader is talking to NDL. While it waits it prints a line when it
-takes the NDL lock and one when it releases it, and the progress lines say since
-when it has been waiting.
+same progress line as `load:authority`, counting volumes instead of people, and
+takes turns at the NDL lock as described above.
 
 ### 12. The discovery worker
 
@@ -367,6 +398,15 @@ The `worker` service runs `scripts/discover schedule` daily (design:
 (euterpe is US/Pacific). It makes at most 90 NDL requests a run and holds 256
 MiB at most; memory is tight on euterpe, so check step 9's table after the first
 run.
+
+A run sends in turns at the NDL lock with the loaders (step 11), waiting at most
+an hour for each turn. Alone it takes about as long as before; while a loader
+runs, the two alternate, and the run takes about twice as long. A run whose turn
+did not come within the hour, or that NDL asked to wait longer than an hour,
+sends nothing more and exits normally; its report says when it stopped (an
+`ndl-lock-held` line, or a `request-failed` line naming NDL's wait). After a
+take that followed a wait, the log shows
+`discover: took the NDL lock after <n> s` (or `<n> min` past 90 s).
 
 1. **Mac:** make the password once: a URL-safe hex string (it sits in a URL),
    e.g. from `openssl rand -hex 32 | pbcopy`, pasted into a field
@@ -557,6 +597,20 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    nothing; within a minute of an add, a line such as `adds: 1 title_only` and a
    `report: /reports/adds-<timestamp>.csv`. `adds: failed (OperationalError)`
    every minute means the role's password and `.env` differ (step 12.3).
+
+   An add with an ISBN is looked up in a turn at the NDL lock, shared with the
+   daily run and the loaders (step 12). The tick waits up to 5 minutes for a
+   turn, or for a wait NDL asked of every client; after a wait for a turn it
+   logs `adds: took the NDL lock after <n> s` (or `<n> min` past 90 s). A turn
+   that does not come logs
+   `adds: NDL lock held; adds that need NDL stay queued`, and the report has an
+   `ndl-lock-held` line. When NDL has asked every client for a wait of more than
+   those 5 minutes, the tick writes no line: adds that need NDL stay queued
+   until the wait ends, and the tick says only `adds: <n> stopped` each minute.
+   If the tick's own request is the one refused with such a wait, it also logs
+   `adds: no NDL request for <n> s` once. While NDL is unavailable the tick
+   still settles the adds that need no lookup (title-only and already-tracked
+   ones); the rest stay queued for a later tick.
 
 5. Mac: the smoke test (step 7) passes `shop app served`:
 

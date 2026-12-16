@@ -14,9 +14,11 @@ before the stored harvested_through) is skipped without splitting, since an
 earlier run covered it. After each complete (or skipped) window,
 harvested_through becomes its until, or for the open window its first page's
 responseDate, never moving backwards, and is committed. A failed request, an OAI error or an unreadable reply ends the
-harvest for this run with progress unchanged; so does a spent budget.
+harvest for this run with progress unchanged; so does a spent budget, or a stop
+by a wait (a turn at the NDL lock, or NDL's shared wait, past its bound).
 """
 
+import contextlib
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -171,6 +173,8 @@ class _Walk:
             raise _Stop  # nothing left to ask with; not a new failure
         body = self.client.get(oai.ENDPOINT, params)
         if body is None:
+            if self.client.stopped is not None:
+                raise _Stop  # stopped by a wait (runner reports it)
             self.fail(window, "request failed after its retries")
         try:
             page = oai.parse_oai(body)
@@ -212,7 +216,21 @@ class _Walk:
         """Harvest [start, until) (open when until is None), splitting it if
         oversized; progress is saved after each complete or skipped part."""
         label = f"{_stamp(start)} .. {_stamp(until) if until else 'open'}"
-        first = self.fetch(oai.list_params(start, until), label)
+        # The list, first page through the last resumptionToken page, is one
+        # turn at the NDL lock (design D3); left before an oversized window's
+        # halves, which are lists of their own.
+        with contextlib.ExitStack() as one_turn:
+            one_turn.enter_context(self.client.whole())
+            first = self.fetch(oai.list_params(start, until), label)
+            self._window(start, until, first, one_turn)
+
+    def _window(
+        self,
+        start: datetime,
+        until: datetime | None,
+        first: oai.OaiPage,
+        one_turn: contextlib.ExitStack,
+    ) -> None:
         end = until or first.response_date
         label = f"{_stamp(start)} .. {_stamp(end)}"
         size = first.complete_list_size
@@ -244,6 +262,7 @@ class _Walk:
                 return
             half = timedelta(seconds=int((span / 2).total_seconds()))
             mid = start + max(half, MIN_WINDOW)
+            one_turn.close()
             self.window(start, mid)
             # Stays open when this window was open; an open window that keeps
             # coming back oversized is bounded by the run's budget.
@@ -257,6 +276,7 @@ class _Walk:
             count += len(page.records)
             self.records(page)
             token = page.token
+        one_turn.close()
         self.report.add(
             Kind.HARVEST_WINDOW,
             SOURCE,

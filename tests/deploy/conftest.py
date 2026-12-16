@@ -184,7 +184,14 @@ EMAIL = "owner@example.invalid"
 PASSWORD = "stack-test-" + secrets.token_hex(8)
 
 
-def compose(workdir: Path, project: str, *args: str, check: bool = True):
+def compose(
+    workdir: Path,
+    project: str,
+    *args: str,
+    check: bool = True,
+    input: str | None = None,
+    timeout: float | None = None,
+):
     return subprocess.run(
         [
             "docker",
@@ -203,6 +210,8 @@ def compose(workdir: Path, project: str, *args: str, check: bool = True):
         capture_output=True,
         text=True,
         check=check,
+        input=input,
+        timeout=timeout,
     )
 
 

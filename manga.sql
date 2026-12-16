@@ -2863,6 +2863,49 @@ ingestion/airtable-loaders; design D1)';
 
 
 --
+-- Name: authority_reply; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.authority_reply (
+    isbn text NOT NULL,
+    fetched_at timestamp with time zone NOT NULL,
+    record_count integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT authority_reply_isbn_check CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
+    CONSTRAINT authority_reply_record_count_check CHECK ((record_count >= 0))
+);
+
+
+--
+-- Name: TABLE authority_reply; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.authority_reply IS 'What load:authority read from NDL''s successful reply for an ISBN: when, and
+how many records it held (their creators are in authority_reply_creator). Not
+the reply document, and never a reply it could not read. A reply under 30 days
+old is used in place of a request; an older one is requested again, and the
+new reply replaces it and its creators in one transaction. RESTRICT: delete
+the creators before their reply (spec ingestion/airtable-loaders; design D9)
+FD: isbn -> fetched_at, record_count';
+
+
+--
+-- Name: COLUMN authority_reply.isbn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_reply.isbn IS 'The ISBN asked about, as stored on 体現形 (13 digits) (design D9)';
+
+
+--
+-- Name: COLUMN authority_reply.record_count; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_reply.record_count IS 'How many bibliographic records the reply held, creators or not; 0 when NDL
+has none for the ISBN (design D9)';
+
+
+--
 -- Name: 体現形; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2941,6 +2984,49 @@ COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printe
 
 
 --
+-- Name: 体現形_著者名; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_著者名" (
+    "体現形_id" integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "著者名" text NOT NULL,
+    "読み" public.katakana_text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "体現形_著者名_著者名_check" CHECK ((btrim("著者名") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "体現形_著者名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_著者名" IS 'The name printed for a 個人 on one 体現形, such as a pen name used in one
+anthology: one row per 体現形 and 個人, whatever roles the 個人 holds there. The
+個人 must be credited on that 体現形, its 表現形, its 著作 or a 著作 in its 巻''s
+contents (checked at COMMIT by printed_name_credit_check). Without a row the
+個人''s 優先名称 applies (catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_著者名"."著者名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_著者名"."著者名" IS 'The name as printed (JPRO 著者名); not blank (catalog/credits: Name as credited;
+ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_著者名"."読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_著者名"."読み" IS 'Reading of the printed name, katakana only in JPRO''s form, unlike the
+name_reading of a 個人 (catalog/credits: Name as credited; ADR-009 §1, §2)';
+
+
+--
 -- Name: 巻; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2961,6 +3047,325 @@ CREATE TABLE public."巻" (
 --
 
 COMMENT ON COLUMN public."巻"."巻次" IS 'Text, natural order: 25.2 sorts before 25.10 (ADR-001 §14)';
+
+
+--
+-- Name: 表現形; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."表現形" (
+    id integer NOT NULL,
+    "著作_id" integer NOT NULL,
+    language public.language NOT NULL,
+    is_original boolean DEFAULT false NOT NULL,
+    title text,
+    "読み" public.katakana_text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    CONSTRAINT "表現形_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: TABLE "表現形"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."表現形" IS 'One language realization of a 著作 (NCR2018 §0.3.1 表現形; ADR-004)';
+
+
+--
+-- Name: COLUMN "表現形".title; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."表現形".title IS 'Title in this language: the licensed title for a translation';
+
+
+--
+-- Name: COLUMN "表現形"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."表現形"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the 著作''s access point plus the language and, when needed, a qualifier. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: 関連; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."関連" (
+    id integer NOT NULL,
+    "個人_id" integer NOT NULL,
+    "関連指示子" text NOT NULL,
+    "著作_id" integer,
+    "表現形_id" integer,
+    "体現形_id" integer,
+    level public."関連_実体" GENERATED ALWAYS AS (
+CASE
+    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_実体"
+    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_実体"
+    ELSE '体現形'::public."関連_実体"
+END) STORED,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
+);
+
+
+--
+-- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
+FD: 著作_id, 表現形_id, 体現形_id -> level';
+
+
+--
+-- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
+
+
+--
+-- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
+
+
+--
+-- Name: 体現形_関連; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
+ SELECT DISTINCT d."体現形_id",
+    d."巻_id",
+    d."個人_id",
+    d."関連指示子",
+    d.came_from,
+    d."著作_id",
+    COALESCE(n."著者名", p."優先名称") AS "著者名",
+    COALESCE((n."読み")::text, (p."優先名称の読み")::text) AS "読み"
+   FROM ((( SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '著作'::text AS came_from,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h."著作_id" = a."著作_id")))
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '内容細目'::text,
+            e."著作_id"
+           FROM ((((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."内容細目" e ON ((k.id = e."巻_id")))
+             JOIN public."関連" a ON ((e."著作_id" = a."著作_id")))
+          WHERE (e."著作_id" <> h."著作_id")
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '表現形'::text,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((h.id = a."表現形_id")))
+        UNION ALL
+         SELECT t.id AS "体現形_id",
+            k.id AS "巻_id",
+            a."個人_id",
+            a."関連指示子",
+            '体現形'::text,
+            h."著作_id"
+           FROM (((public."体現形" t
+             JOIN public."巻" k ON ((t."巻_id" = k.id)))
+             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+             JOIN public."関連" a ON ((t.id = a."体現形_id")))) d
+     JOIN public."個人" p ON ((d."個人_id" = p.id)))
+     LEFT JOIN public."体現形_著者名" n ON (((d."体現形_id" = n."体現形_id") AND (d."個人_id" = n."個人_id"))));
+
+
+--
+-- Name: VIEW "体現形_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_関連" IS 'Each 体現形''s credits: those of its 巻 (its 著作, the other 著作 of its contents,
+its 表現形) plus credits on this 体現形, never those on a sibling 体現形 of the
+same 巻. came_from and 著作_id are as in 巻_関連. Each carries the printed name
+recorded for this 体現形 and 個人, or else the 個人''s 優先名称
+(catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_関連"."著者名"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_関連"."著者名" IS 'The printed name from 体現形_著者名, or the 個人''s 優先名称 when none is recorded
+(catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: COLUMN "体現形_関連"."読み"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_関連"."読み" IS 'The printed name''s reading, or the 個人''s 優先名称の読み when no printed name is
+recorded. Katakana only in the first case; the fallback may hold Latin letters,
+which name_reading allows (catalog/credits: Name as credited; ADR-009 §1, §2)';
+
+
+--
+-- Name: authority_person_progress; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.authority_person_progress WITH (security_invoker='true') AS
+ WITH person_isbn AS (
+         SELECT DISTINCT r."個人_id",
+            t.isbn
+           FROM (public."体現形_関連" r
+             JOIN public."体現形" t ON ((r."体現形_id" = t.id)))
+          WHERE (t.isbn IS NOT NULL)
+        )
+ SELECT p.id AS "個人_id",
+    count(i.isbn) AS isbns,
+    count(a.isbn) AS answered
+   FROM ((public."個人" p
+     LEFT JOIN person_isbn i ON ((p.id = i."個人_id")))
+     LEFT JOIN public.authority_reply a ON (((i.isbn = a.isbn) AND (a.fetched_at > (now() - '30 days'::interval)))))
+  WHERE (p."典拠ID" IS NULL)
+  GROUP BY p.id;
+
+
+--
+-- Name: VIEW authority_person_progress; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.authority_person_progress IS 'Each 個人 without a 典拠ID: isbns, the distinct ISBNs of the 体現形 credited to
+them (体現形_関連, as load:authority looks them up), and answered, how many of
+those have a kept reply under 30 days old, the same 30 days as ndl.RETRY_AFTER
+(spec ingestion/airtable-loaders; design D9)';
+
+
+--
+-- Name: authority_reply_creator; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.authority_reply_creator (
+    isbn text NOT NULL,
+    record_no integer NOT NULL,
+    "position" integer NOT NULL,
+    authority_id text NOT NULL,
+    name text NOT NULL,
+    reading text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT authority_reply_creator_authority_id_check CHECK ((authority_id ~ '^[0-9]+$'::text)),
+    CONSTRAINT authority_reply_creator_name_check CHECK ((name <> ''::text)),
+    CONSTRAINT authority_reply_creator_position_check CHECK (("position" >= 0)),
+    CONSTRAINT authority_reply_creator_reading_check CHECK ((reading <> ''::text)),
+    CONSTRAINT authority_reply_creator_record_no_check CHECK ((record_no >= 0))
+);
+
+
+--
+-- Name: TABLE authority_reply_creator; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.authority_reply_creator IS 'A creator with an authority identifier in a kept reply: record_no is the
+record''s place in the reply, position the creator''s place in the record,
+both from 0, so the lookup decides from them as from the reply itself
+(spec ingestion/airtable-loaders; design D9)
+FD: isbn, record_no, position -> authority_id, name, reading';
+
+
+--
+-- Name: COLUMN authority_reply_creator.authority_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_reply_creator.authority_id IS 'The NDL authority identifier the record gives the creator, digits only, as
+read; 個人.典拠ID is set from it only on a sure match (design D9)';
+
+
+--
+-- Name: COLUMN authority_reply_creator.reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_reply_creator.reading IS 'The reading the record gives the name, if any: an optional attribute, so
+NULL when absent (ADR-006 §4; design D9)';
+
+
+--
+-- Name: authority_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.authority_run (
+    run_id integer NOT NULL,
+    people_found integer DEFAULT 0 NOT NULL,
+    people_skipped integer DEFAULT 0 NOT NULL,
+    people_looked_up integer DEFAULT 0 NOT NULL,
+    people_set integer DEFAULT 0 NOT NULL,
+    people_set_with_differences integer DEFAULT 0 NOT NULL,
+    people_review integer DEFAULT 0 NOT NULL,
+    people_no_isbn integer DEFAULT 0 NOT NULL,
+    people_failed integer DEFAULT 0 NOT NULL,
+    review_lines integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT authority_run_counts_check CHECK (((people_found >= 0) AND (people_skipped >= 0) AND (people_looked_up >= 0) AND (people_set >= 0) AND (people_set_with_differences >= 0) AND (people_review >= 0) AND (people_no_isbn >= 0) AND (people_failed >= 0) AND (review_lines >= 0))),
+    CONSTRAINT authority_run_set_with_differences_check CHECK ((people_set_with_differences <= people_set))
+);
+
+
+--
+-- Name: TABLE authority_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.authority_run IS 'The people counts of a load:authority run, kept current after each 個人 in
+the same transaction as its decision or attempt row; the run''s summary prints
+from them. Its NDL requests, turns and end are in ndl_run_status, and its
+options in ndl_run.options. RESTRICT: delete this row before its run (spec
+ingestion/airtable-loaders; design D9)
+FD: run_id -> people_found, people_skipped, people_looked_up, people_set, people_set_with_differences, people_review, people_no_isbn, people_failed, review_lines';
+
+
+--
+-- Name: COLUMN authority_run.people_found; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_run.people_found IS '個人 without a 典拠ID the run found (design D9)';
+
+
+--
+-- Name: COLUMN authority_run.people_skipped; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_run.people_skipped IS '個人 skipped as looked up recently (design D9)';
+
+
+--
+-- Name: COLUMN authority_run.people_set_with_differences; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_run.people_set_with_differences IS 'Of people_set, those whose replies also listed differences for review (design
+D9)';
+
+
+--
+-- Name: COLUMN authority_run.review_lines; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.authority_run.review_lines IS 'Lines written to the review list, counted apart from the people (design D9)';
 
 
 --
@@ -3008,46 +3413,6 @@ COMMENT ON COLUMN public."統制語".external_id IS 'Identifier in the source vo
 --
 
 COMMENT ON COLUMN public."統制語".counts_as_content IS 'Contents types only: unique content (true) or apparatus (false)';
-
-
---
--- Name: 表現形; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."表現形" (
-    id integer NOT NULL,
-    "著作_id" integer NOT NULL,
-    language public.language NOT NULL,
-    is_original boolean DEFAULT false NOT NULL,
-    title text,
-    "読み" public.katakana_text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    CONSTRAINT "表現形_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: TABLE "表現形"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."表現形" IS 'One language realization of a 著作 (NCR2018 §0.3.1 表現形; ADR-004)';
-
-
---
--- Name: COLUMN "表現形".title; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."表現形".title IS 'Title in this language: the licensed title for a translation';
-
-
---
--- Name: COLUMN "表現形"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."表現形"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the 著作''s access point plus the language and, when needed, a qualifier. Free text, built by loaders (ADR-006 §2)';
 
 
 --
@@ -3767,6 +4132,323 @@ COMMENT ON TABLE public.magazine_details IS 'A row: this 著作 is a magazine, w
 --
 
 COMMENT ON COLUMN public.magazine_details.schedule IS 'Publication schedule, free text (weekly, monthly, irregular, …)';
+
+
+--
+-- Name: ndl_holder; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_holder (
+    service text NOT NULL,
+    run_id integer NOT NULL,
+    wait_began_at timestamp with time zone NOT NULL,
+    taken_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_holder_service_check CHECK ((service = 'ndl'::text)),
+    CONSTRAINT ndl_holder_times_check CHECK ((wait_began_at <= taken_at))
+);
+
+
+--
+-- Name: TABLE ndl_holder; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_holder IS 'The last take of the NDL lock, upserted by the taker: pg_locks shows who holds
+it but not since when. Current only while the same run still holds ndl, which
+ndl_lock_queue checks (ADR-012 §6; plan.md, Adjustments to the design; spec
+ingestion/discovery, The holder and the waiters can be read)
+FD: service -> run_id, wait_began_at, taken_at';
+
+
+--
+-- Name: ndl_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_run (
+    id integer NOT NULL,
+    client text NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    options jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_run_client_check CHECK ((client = ANY (ARRAY['discover'::text, 'adds'::text, 'load:isbn'::text, 'load:authority'::text]))),
+    CONSTRAINT ndl_run_options_check CHECK ((jsonb_typeof(options) = 'object'::text))
+);
+
+
+--
+-- Name: TABLE ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_run IS 'One run of an NDL client, written no later than its first take of the NDL
+lock. While it runs, its lock connection holds the advisory key
+hashtextextended(''ndl:run:'' || id, 0), which ndl_run_status reads (ADR-012
+§6; design D9)
+FD: id -> client, started_at, options';
+
+
+--
+-- Name: COLUMN ndl_run.client; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run.client IS 'discover: the worker''s daily run; adds: its add tick; load:isbn and
+load:authority: the loaders (design D9)';
+
+
+--
+-- Name: COLUMN ndl_run.options; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run.options IS 'What the run was asked to do, as the client names its options, such as
+{"limit": 50, "all": false}: a record, not joined on (design D9)';
+
+
+--
+-- Name: ndl_lock_queue; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ndl_lock_queue WITH (security_invoker='true') AS
+ WITH here AS (
+         SELECT d.oid AS db
+           FROM pg_database d
+          WHERE (d.datname = current_database())
+        ), ndl_key AS (
+         SELECT hashtextextended('ndl'::text, (0)::bigint) AS h
+        ), run_key AS (
+         SELECT r.id,
+            r.client,
+            hashtextextended(('ndl:run:'::text || r.id), (0)::bigint) AS h
+           FROM public.ndl_run r
+        ), ndl AS (
+         SELECT l.pid,
+            l.granted,
+            l.waitstart
+           FROM ((pg_locks l
+             CROSS JOIN here)
+             CROSS JOIN ndl_key k)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND (l.database = here.db) AND ((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))
+        ), run_holder AS (
+         SELECT l.pid,
+            k.id AS run_id,
+            k.client
+           FROM ((run_key k
+             JOIN pg_locks l ON ((((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))))
+             CROSS JOIN here)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND l.granted AND (l.database = here.db))
+        )
+ SELECT n.pid,
+    n.granted,
+    rh.run_id,
+    rh.client,
+        CASE
+            WHEN (n.granted AND (h.run_id = rh.run_id)) THEN h.taken_at
+            ELSE n.waitstart
+        END AS since
+   FROM ((ndl n
+     LEFT JOIN run_holder rh ON ((n.pid = rh.pid)))
+     LEFT JOIN public.ndl_holder h ON ((h.service = 'ndl'::text)));
+
+
+--
+-- Name: VIEW ndl_lock_queue; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.ndl_lock_queue IS 'Who holds the NDL lock and who waits: one row per session on ndl, with the run
+whose key the same session holds (a client''s run key and its takes share the
+lock connection). since is the holder''s take, from ndl_holder, or when a waiter
+began to wait. It is NULL for a holder with no matching ndl_holder row: a
+session holding ndl without a run key (such as discover capture-isbn), or a
+take not yet recorded (ADR-012 §3, §6; design D9)';
+
+
+--
+-- Name: ndl_pause; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_pause (
+    service text NOT NULL,
+    not_before timestamp with time zone NOT NULL,
+    refusals_in_a_row integer NOT NULL,
+    set_by text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_pause_refusals_in_a_row_check CHECK ((refusals_in_a_row >= 0)),
+    CONSTRAINT ndl_pause_service_check CHECK ((service = 'ndl'::text)),
+    CONSTRAINT ndl_pause_set_by_check CHECK ((set_by = ANY (ARRAY['discover'::text, 'adds'::text, 'load:isbn'::text, 'load:authority'::text, 'migration'::text])))
+);
+
+
+--
+-- Name: TABLE ndl_pause; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_pause IS 'One row: no NDL request before not_before, whoever sends it. A refusal (429,
+another status, no reply) moves it to the later of itself and now plus the
+longer of the back-off step (60, 120, 240 s by refusals_in_a_row) and
+Retry-After; any successful reply resets refusals_in_a_row. Written only by
+the lock holder (ADR-012 §4; design D5)
+FD: service -> not_before, refusals_in_a_row, set_by, reason';
+
+
+--
+-- Name: COLUMN ndl_pause.not_before; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.not_before IS 'No request to NDL before this time, read against the database clock (ADR-012
+§4; design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.refusals_in_a_row; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.refusals_in_a_row IS 'Refusals since the last successful reply, counted across clients; picks the
+back-off step (ADR-012 §4; design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.set_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.set_by IS 'The client whose refusal set the wait, or migration for the seed (design D5)';
+
+
+--
+-- Name: COLUMN ndl_pause.reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_pause.reason IS 'What set the wait, such as 429, Retry-After 120 (design D5)';
+
+
+--
+-- Name: ndl_run_end; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_run_end (
+    run_id integer NOT NULL,
+    ended_at timestamp with time zone NOT NULL,
+    how text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_run_end_how_check CHECK ((how = ANY (ARRAY['finished'::text, 'interrupted'::text, 'gave-up'::text, 'lock-wait-expired'::text, 'ndl-wait-too-long'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_run_end IS 'How and when a run ended. A run with no row here either still runs or died
+without saying so; ndl_run_status tells which (ADR-012 §6; design D9)
+FD: run_id -> ended_at, how';
+
+
+--
+-- Name: COLUMN ndl_run_end.how; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_run_end.how IS 'finished; interrupted; gave-up: NDL was not answering; lock-wait-expired: it
+waited too long for the lock; ndl-wait-too-long: NDL''s named wait was past its
+bound; failed: a database error (design D9)';
+
+
+--
+-- Name: ndl_run_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ndl_run_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ndl_run_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ndl_run_id_seq OWNED BY public.ndl_run.id;
+
+
+--
+-- Name: ndl_run_status; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ndl_run_status AS
+SELECT
+    NULL::integer AS id,
+    NULL::text AS client,
+    NULL::timestamp with time zone AS started_at,
+    NULL::jsonb AS options,
+    NULL::bigint AS turns,
+    NULL::bigint AS requests,
+    NULL::bigint AS replies,
+    NULL::bigint AS refused_429,
+    NULL::bigint AS refused_status,
+    NULL::bigint AS no_reply,
+    NULL::bigint AS unreadable,
+    NULL::interval AS waited,
+    NULL::interval AS held,
+    NULL::timestamp with time zone AS ended_at,
+    NULL::text AS state;
+
+
+--
+-- Name: VIEW ndl_run_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.ndl_run_status IS 'Each NDL run with its turns summed: requests, replies read (requests less one
+for each turn a refusal ended), refusals by kind, time waited for and holding
+the lock. state is how it ended; else running while a live session holds the
+run''s key, else died (ADR-012 §6; design D9)';
+
+
+--
+-- Name: ndl_turn; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ndl_turn (
+    run_id integer NOT NULL,
+    wait_began_at timestamp with time zone NOT NULL,
+    taken_at timestamp with time zone NOT NULL,
+    released_at timestamp with time zone NOT NULL,
+    requests integer NOT NULL,
+    ended_by text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ndl_turn_ended_by_check CHECK ((ended_by = ANY (ARRAY['quota'::text, '429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text, 'done'::text, 'interrupted'::text, 'error'::text]))),
+    CONSTRAINT ndl_turn_requests_check CHECK ((requests >=
+CASE
+    WHEN (ended_by = ANY (ARRAY['429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text])) THEN 1
+    ELSE 0
+END)),
+    CONSTRAINT ndl_turn_times_check CHECK (((wait_began_at <= taken_at) AND (taken_at <= released_at)))
+);
+
+
+--
+-- Name: TABLE ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.ndl_turn IS 'One turn at the NDL lock, written when it ends: the wait, the take, the
+release, the requests sent and what ended it. Replies read are not stored:
+every request was read except the last of a turn ended by a refusal (429,
+status, no-reply, unreadable), so ndl_run_status derives them. RESTRICT:
+delete the turns before their run (ADR-012 §2, §6; design D9)
+FD: run_id, taken_at -> wait_began_at, released_at, requests, ended_by';
+
+
+--
+-- Name: COLUMN ndl_turn.ended_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.ndl_turn.ended_by IS 'quota: its third successful request; 429, status (another non-200), no-reply,
+unreadable (a 200 it could not read): a refusal or failure; done: nothing left
+to send; interrupted; error (ADR-012 §2; design D9)';
 
 
 --
@@ -5249,185 +5931,6 @@ COMMENT ON VIEW public."体現形_冊子" IS 'Every 体現形 whose キャリア
 
 
 --
--- Name: 体現形_著者名; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_著者名" (
-    "体現形_id" integer NOT NULL,
-    "個人_id" integer NOT NULL,
-    "著者名" text NOT NULL,
-    "読み" public.katakana_text NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "体現形_著者名_著者名_check" CHECK ((btrim("著者名") <> ''::text))
-);
-
-
---
--- Name: TABLE "体現形_著者名"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_著者名" IS 'The name printed for a 個人 on one 体現形, such as a pen name used in one
-anthology: one row per 体現形 and 個人, whatever roles the 個人 holds there. The
-個人 must be credited on that 体現形, its 表現形, its 著作 or a 著作 in its 巻''s
-contents (checked at COMMIT by printed_name_credit_check). Without a row the
-個人''s 優先名称 applies (catalog/credits: Name as credited; ADR-009 §1)';
-
-
---
--- Name: COLUMN "体現形_著者名"."著者名"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_著者名"."著者名" IS 'The name as printed (JPRO 著者名); not blank (catalog/credits: Name as credited;
-ADR-009 §1)';
-
-
---
--- Name: COLUMN "体現形_著者名"."読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_著者名"."読み" IS 'Reading of the printed name, katakana only in JPRO''s form, unlike the
-name_reading of a 個人 (catalog/credits: Name as credited; ADR-009 §1, §2)';
-
-
---
--- Name: 関連; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."関連" (
-    id integer NOT NULL,
-    "個人_id" integer NOT NULL,
-    "関連指示子" text NOT NULL,
-    "著作_id" integer,
-    "表現形_id" integer,
-    "体現形_id" integer,
-    level public."関連_実体" GENERATED ALWAYS AS (
-CASE
-    WHEN ("著作_id" IS NOT NULL) THEN '著作'::public."関連_実体"
-    WHEN ("表現形_id" IS NOT NULL) THEN '表現形'::public."関連_実体"
-    ELSE '体現形'::public."関連_実体"
-END) STORED,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "関連_target_check" CHECK ((num_nonnulls("著作_id", "表現形_id", "体現形_id") = 1))
-);
-
-
---
--- Name: TABLE "関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."関連" IS 'A credit: one 個人 related to one 著作, 表現形 or 体現形 under a 関連指示子 of that level (NCR2018 第44章). There is no 巻 target: volume credits are derived (巻_関連)
-FD: 著作_id, 表現形_id, 体現形_id -> level';
-
-
---
--- Name: COLUMN "関連".level; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."関連".level IS 'Which target is set. Stored so the composite FK to 関連指示子 (name, level) rejects a role used at the wrong level; the FK and the generation keep it consistent (the 統制語.role pattern; owner-approved 2026-12-05, declarative constraints over triggers: ADR-006 §7)';
-
-
---
--- Name: CONSTRAINT "関連_target_check" ON "関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "関連_target_check" ON public."関連" IS 'Exclusive FK: exactly one of 著作, 表現形, 体現形 (ADR-001 §4; nullable until the ADR-006 rework)';
-
-
---
--- Name: 体現形_関連; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_関連" WITH (security_invoker='true') AS
- SELECT DISTINCT d."体現形_id",
-    d."巻_id",
-    d."個人_id",
-    d."関連指示子",
-    d.came_from,
-    d."著作_id",
-    COALESCE(n."著者名", p."優先名称") AS "著者名",
-    COALESCE((n."読み")::text, (p."優先名称の読み")::text) AS "読み"
-   FROM ((( SELECT t.id AS "体現形_id",
-            k.id AS "巻_id",
-            a."個人_id",
-            a."関連指示子",
-            '著作'::text AS came_from,
-            h."著作_id"
-           FROM (((public."体現形" t
-             JOIN public."巻" k ON ((t."巻_id" = k.id)))
-             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             JOIN public."関連" a ON ((h."著作_id" = a."著作_id")))
-        UNION ALL
-         SELECT t.id AS "体現形_id",
-            k.id AS "巻_id",
-            a."個人_id",
-            a."関連指示子",
-            '内容細目'::text,
-            e."著作_id"
-           FROM ((((public."体現形" t
-             JOIN public."巻" k ON ((t."巻_id" = k.id)))
-             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             JOIN public."内容細目" e ON ((k.id = e."巻_id")))
-             JOIN public."関連" a ON ((e."著作_id" = a."著作_id")))
-          WHERE (e."著作_id" <> h."著作_id")
-        UNION ALL
-         SELECT t.id AS "体現形_id",
-            k.id AS "巻_id",
-            a."個人_id",
-            a."関連指示子",
-            '表現形'::text,
-            h."著作_id"
-           FROM (((public."体現形" t
-             JOIN public."巻" k ON ((t."巻_id" = k.id)))
-             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             JOIN public."関連" a ON ((h.id = a."表現形_id")))
-        UNION ALL
-         SELECT t.id AS "体現形_id",
-            k.id AS "巻_id",
-            a."個人_id",
-            a."関連指示子",
-            '体現形'::text,
-            h."著作_id"
-           FROM (((public."体現形" t
-             JOIN public."巻" k ON ((t."巻_id" = k.id)))
-             JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-             JOIN public."関連" a ON ((t.id = a."体現形_id")))) d
-     JOIN public."個人" p ON ((d."個人_id" = p.id)))
-     LEFT JOIN public."体現形_著者名" n ON (((d."体現形_id" = n."体現形_id") AND (d."個人_id" = n."個人_id"))));
-
-
---
--- Name: VIEW "体現形_関連"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."体現形_関連" IS 'Each 体現形''s credits: those of its 巻 (its 著作, the other 著作 of its contents,
-its 表現形) plus credits on this 体現形, never those on a sibling 体現形 of the
-same 巻. came_from and 著作_id are as in 巻_関連. Each carries the printed name
-recorded for this 体現形 and 個人, or else the 個人''s 優先名称
-(catalog/credits: Name as credited; ADR-009 §1)';
-
-
---
--- Name: COLUMN "体現形_関連"."著者名"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_関連"."著者名" IS 'The printed name from 体現形_著者名, or the 個人''s 優先名称 when none is recorded
-(catalog/credits: Name as credited; ADR-009 §1)';
-
-
---
--- Name: COLUMN "体現形_関連"."読み"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_関連"."読み" IS 'The printed name''s reading, or the 個人''s 優先名称の読み when no printed name is
-recorded. Katakana only in the first case; the fallback may hold Latin letters,
-which name_reading allows (catalog/credits: Name as credited; ADR-009 §1, §2)';
-
-
---
 -- Name: 個人_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -6334,6 +6837,13 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: ndl_run id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run ALTER COLUMN id SET DEFAULT nextval('public.ndl_run_id_seq'::regclass);
+
+
+--
 -- Name: shop_add id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6519,6 +7029,30 @@ ALTER TABLE ONLY public.authority_lookup_attempt
 
 
 --
+-- Name: authority_reply_creator authority_reply_creator_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_reply_creator
+    ADD CONSTRAINT authority_reply_creator_pkey PRIMARY KEY (isbn, record_no, "position");
+
+
+--
+-- Name: authority_reply authority_reply_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_reply
+    ADD CONSTRAINT authority_reply_pkey PRIMARY KEY (isbn);
+
+
+--
+-- Name: authority_run authority_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_run
+    ADD CONSTRAINT authority_run_pkey PRIMARY KEY (run_id);
+
+
+--
 -- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6595,6 +7129,54 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 ALTER TABLE ONLY public.magazine_details
     ADD CONSTRAINT magazine_details_pkey PRIMARY KEY ("著作_id");
+
+
+--
+-- Name: ndl_holder ndl_holder_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_holder
+    ADD CONSTRAINT ndl_holder_pkey PRIMARY KEY (service);
+
+
+--
+-- Name: ndl_pause ndl_pause_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_pause
+    ADD CONSTRAINT ndl_pause_pkey PRIMARY KEY (service);
+
+
+--
+-- Name: ndl_run ndl_run_client_started_at_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run
+    ADD CONSTRAINT ndl_run_client_started_at_key UNIQUE (client, started_at);
+
+
+--
+-- Name: ndl_run_end ndl_run_end_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run_end
+    ADD CONSTRAINT ndl_run_end_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: ndl_run ndl_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run
+    ADD CONSTRAINT ndl_run_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ndl_turn ndl_turn_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_turn
+    ADD CONSTRAINT ndl_turn_pkey PRIMARY KEY (run_id, taken_at);
 
 
 --
@@ -7533,6 +8115,13 @@ CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details
 
 
 --
+-- Name: ndl_holder_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ndl_holder_run_id_idx ON public.ndl_holder USING btree (run_id);
+
+
+--
 -- Name: physical_release_details_trim_size_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7892,6 +8481,52 @@ CREATE INDEX "関連_関連指示子_level_idx" ON public."関連" USING btree (
 
 
 --
+-- Name: ndl_run_status _RETURN; Type: RULE; Schema: public; Owner: -
+--
+
+CREATE OR REPLACE VIEW public.ndl_run_status WITH (security_invoker='true') AS
+ WITH here AS (
+         SELECT d.oid AS db
+           FROM pg_database d
+          WHERE (d.datname = current_database())
+        ), run_key AS (
+         SELECT r_1.id,
+            hashtextextended(('ndl:run:'::text || r_1.id), (0)::bigint) AS h
+           FROM public.ndl_run r_1
+        ), live_run AS (
+         SELECT DISTINCT k.id
+           FROM ((run_key k
+             JOIN pg_locks l ON ((((l.classid)::bigint = ((k.h >> 32) & '4294967295'::bigint)) AND ((l.objid)::bigint = (k.h & '4294967295'::bigint)))))
+             CROSS JOIN here)
+          WHERE ((l.locktype = 'advisory'::text) AND (l.objsubid = 1) AND l.granted AND (l.database = here.db))
+        )
+ SELECT r.id,
+    r.client,
+    r.started_at,
+    r.options,
+    count(t.run_id) AS turns,
+    COALESCE(sum(t.requests), (0)::bigint) AS requests,
+    COALESCE(sum((t.requests - ((t.ended_by = ANY (ARRAY['429'::text, 'status'::text, 'no-reply'::text, 'unreadable'::text])))::integer)), (0)::bigint) AS replies,
+    count(*) FILTER (WHERE (t.ended_by = '429'::text)) AS refused_429,
+    count(*) FILTER (WHERE (t.ended_by = 'status'::text)) AS refused_status,
+    count(*) FILTER (WHERE (t.ended_by = 'no-reply'::text)) AS no_reply,
+    count(*) FILTER (WHERE (t.ended_by = 'unreadable'::text)) AS unreadable,
+    COALESCE(sum((t.taken_at - t.wait_began_at)), '00:00:00'::interval) AS waited,
+    COALESCE(sum((t.released_at - t.taken_at)), '00:00:00'::interval) AS held,
+    e.ended_at,
+    COALESCE(e.how,
+        CASE
+            WHEN (lr.id IS NULL) THEN 'died'::text
+            ELSE 'running'::text
+        END) AS state
+   FROM (((public.ndl_run r
+     LEFT JOIN public.ndl_turn t ON ((r.id = t.run_id)))
+     LEFT JOIN public.ndl_run_end e ON ((r.id = e.run_id)))
+     LEFT JOIN live_run lr ON ((r.id = lr.id)))
+  GROUP BY r.id, e.run_id, lr.id;
+
+
+--
 -- Name: 同人誌 circle_link_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7969,6 +8604,27 @@ CREATE TRIGGER set_authority_lookup_attempt_modified_at BEFORE UPDATE ON public.
 
 
 --
+-- Name: authority_reply_creator set_authority_reply_creator_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_authority_reply_creator_modified_at BEFORE UPDATE ON public.authority_reply_creator FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: authority_reply set_authority_reply_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_authority_reply_modified_at BEFORE UPDATE ON public.authority_reply FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: authority_run set_authority_run_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_authority_run_modified_at BEFORE UPDATE ON public.authority_run FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: devices set_devices_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8022,6 +8678,41 @@ CREATE TRIGGER set_isbn_lookup_attempt_modified_at BEFORE UPDATE ON public.isbn_
 --
 
 CREATE TRIGGER set_magazine_details_modified_at BEFORE UPDATE ON public.magazine_details FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_holder set_ndl_holder_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_holder_modified_at BEFORE UPDATE ON public.ndl_holder FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_pause set_ndl_pause_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_pause_modified_at BEFORE UPDATE ON public.ndl_pause FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_run_end set_ndl_run_end_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_run_end_modified_at BEFORE UPDATE ON public.ndl_run_end FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_run set_ndl_run_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_run_modified_at BEFORE UPDATE ON public.ndl_run FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: ndl_turn set_ndl_turn_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_ndl_turn_modified_at BEFORE UPDATE ON public.ndl_turn FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -8594,6 +9285,22 @@ ALTER TABLE ONLY public.authority_lookup_attempt
 
 
 --
+-- Name: authority_reply_creator authority_reply_creator_isbn_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_reply_creator
+    ADD CONSTRAINT authority_reply_creator_isbn_fkey FOREIGN KEY (isbn) REFERENCES public.authority_reply(isbn) ON DELETE RESTRICT;
+
+
+--
+-- Name: authority_run authority_run_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.authority_run
+    ADD CONSTRAINT authority_run_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: digital_item_details digital_item_details_device_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8647,6 +9354,30 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 ALTER TABLE ONLY public.magazine_details
     ADD CONSTRAINT "magazine_details_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public."著作"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_holder ndl_holder_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_holder
+    ADD CONSTRAINT ndl_holder_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_run_end ndl_run_end_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_run_end
+    ADD CONSTRAINT ndl_run_end_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: ndl_turn ndl_turn_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ndl_turn
+    ADD CONSTRAINT ndl_turn_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
 
 
 --
@@ -9402,6 +10133,24 @@ COMMENT ON POLICY discovery_updates_checked ON public.discovery_source IS 'Lets 
 
 
 --
+-- Name: ndl_run; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_run ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ndl_run_end; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_run_end ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ndl_turn; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ndl_turn ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: discovery_source owner_full_access; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9428,6 +10177,110 @@ CREATE POLICY owner_full_access ON public."個別資料" TO authenticated USING 
 --
 
 COMMENT ON POLICY owner_full_access ON public."個別資料" IS 'Minimal: keeps authenticated sessions as they were before row-level security. The PWA runs as anon without user auth (ADR-003); anon''s policies and grants are the deployment change''s (design: Security)';
+
+
+--
+-- Name: ndl_run owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_run FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_run IS 'The owner reads every run (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run_end owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_run_end FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_run_end IS 'The owner reads every run end (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_turn owner_reads; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_reads ON public.ndl_turn FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: POLICY owner_reads ON ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY owner_reads ON public.ndl_turn IS 'The owner reads every turn (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run worker_adds_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_adds_own_runs ON public.ndl_run FOR INSERT TO discovery_worker WITH CHECK ((client = ANY (ARRAY['discover'::text, 'adds'::text])));
+
+
+--
+-- Name: POLICY worker_adds_own_runs ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_adds_own_runs ON public.ndl_run IS 'The worker adds discover and adds runs only, never a loader''s (spec
+ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_turn worker_adds_own_turns; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_adds_own_turns ON public.ndl_turn FOR INSERT TO discovery_worker WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.ndl_run r
+  WHERE ((r.id = ndl_turn.run_id) AND (r.client = ANY (ARRAY['discover'::text, 'adds'::text]))))));
+
+
+--
+-- Name: POLICY worker_adds_own_turns ON ndl_turn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_adds_own_turns ON public.ndl_turn IS 'The worker adds turns to its own runs only (spec ingestion/discovery; design
+D9)';
+
+
+--
+-- Name: ndl_run_end worker_ends_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_ends_own_runs ON public.ndl_run_end FOR INSERT TO discovery_worker WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.ndl_run r
+  WHERE ((r.id = ndl_run_end.run_id) AND (r.client = ANY (ARRAY['discover'::text, 'adds'::text]))))));
+
+
+--
+-- Name: POLICY worker_ends_own_runs ON ndl_run_end; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_ends_own_runs ON public.ndl_run_end IS 'The worker ends its own runs only (spec ingestion/discovery; design D9)';
+
+
+--
+-- Name: ndl_run worker_reads_own_runs; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY worker_reads_own_runs ON public.ndl_run FOR SELECT TO discovery_worker USING ((client = ANY (ARRAY['discover'::text, 'adds'::text])));
+
+
+--
+-- Name: POLICY worker_reads_own_runs ON ndl_run; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON POLICY worker_reads_own_runs ON public.ndl_run IS 'The worker sees its own runs, so INSERT … RETURNING id works (design D9)';
 
 
 --

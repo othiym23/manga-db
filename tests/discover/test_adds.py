@@ -4,8 +4,8 @@ client answers from live NDL fixtures (fixtures/README.md): no test calls NDL.
 Needs Docker."""
 
 import dataclasses
-import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -30,6 +30,8 @@ class StubClient:
     """Answers isbn_search from replies: fixture bytes (parsed), a list of
     candidates, None (no reply), or an exception to raise."""
 
+    stopped = None  # never stopped by a wait
+
     def __init__(self, replies):
         self.replies, self.calls = replies, []
 
@@ -41,9 +43,6 @@ class StubClient:
         if isinstance(reply, bytes):
             return ndl.parse(reply)
         return reply
-
-    def space_from_now(self):
-        pass
 
 
 def q(dsn, sql, params=()):
@@ -428,13 +427,16 @@ def test_adds_unreadable_reply_kept_not_found(db):
     assert state(dsn, add_id) == ("kept", "not_found", "unreadable reply")
 
 
-def test_adds_no_reply_stays_queued(db, worker):
+def test_adds_no_reply_stays_queued(db):
+    """No reply: the add stays queued, and later adds that need no request
+    still settle (#237 comment, point 2)."""
     dsn, conn = db
     add_id = add(dsn, ONESHOT)
-    with locks.connect(worker) as lock_conn:
-        result = adds.process(conn, lock_conn, StubClient({ONESHOT: None}), Report())
-    assert result == {"stopped": 1}
+    titled = add(dsn, title="環と周")
+    result = adds.process(conn, StubClient({ONESHOT: None}), Report())
+    assert result == {"stopped": 1, "title_only": 1}
     assert state(dsn, add_id)[0] == "queued"
+    assert state(dsn, titled)[:2] == ("kept", "title_only")
 
 
 def test_adds_not_found_retried_after_a_week(db):
@@ -458,15 +460,31 @@ def test_adds_not_found_retried_after_a_week(db):
     assert [a.id for a in adds.due_adds(conn)] == [eight]
 
 
-def test_adds_skips_when_lock_held(db, worker, monkeypatch):
+def test_adds_lock_wait_leaves_ndl_adds_queued(db, worker, monkeypatch):
+    """A turn that does not come within LOCK_TIMEOUT (cut to 1 s): the add
+    that needs NDL stays queued, a title-only add still settles, and one
+    ndl-lock-held line says so; nothing is requested (#237, design D6)."""
     dsn, conn = db
-    add(dsn, ONESHOT)
+    oneshot = add(dsn, ONESHOT)
+    add(dsn, title="環と周")
+    assert adds.LOCK_TIMEOUT == 300
     monkeypatch.setattr(adds, "LOCK_TIMEOUT", 1)
-    client, report = StubClient({}), Report()
+    sent: list = []
+    session = SimpleNamespace(get=lambda *a, **k: sent.append(a))
+    client = ndl.Client(
+        session, budget=adds.BUDGET, max_retry_after=adds.LOCK_TIMEOUT,
+        sleep=lambda s: None,
+    )  # fmt: skip
+    report = Report()
     with locks.connect(worker) as holder, locks.connect(worker) as lock_conn:
         assert locks.lock(holder, locks.NDL)
-        start = time.monotonic()
-        assert adds.process(conn, lock_conn, client, report) == {}
-        assert time.monotonic() - start < 10
-    assert client.calls == []
-    assert [i.kind for i in report.items] == [Kind.NDL_LOCK_HELD]
+        run = locks.NdlRun(lock_conn, "adds", {})
+        client.gate = locks.Gate(lock_conn, run, wait=adds.LOCK_TIMEOUT)
+        result = adds.process(conn, client, report)
+    assert result == {"stopped": 1, "title_only": 1}
+    assert sent == []
+    assert state(dsn, oneshot)[0] == "queued"
+    assert [i.kind for i in report.items] == [Kind.NDL_LOCK_HELD, Kind.ADD_KEPT]
+    assert report.items[0].detail == (
+        "waited 1 s for a turn at the NDL lock; adds that need NDL stay queued"
+    )

@@ -17,8 +17,10 @@ the owner's OK for every NDL request, and LOAD_DSN (a lock connection only).
 Environment: DISCOVER_DSN (the discovery_worker role; required),
 DISCOVER_REPORT_DIR (default data/review under the repo). NDL trouble never
 changes the exit status; a database failure does (1). The DSN is never
-printed. A run holds the NDL lock while it talks to NDL (#216): it waits up
-to WAIT seconds for a loader's unit in flight, else skips with a report line.
+printed. A run sends its requests in turns at the NDL lock with every other
+NDL client (#237, ADR-012): it waits at most WAIT seconds for each turn, and
+NDL's shared wait at most an hour; past either it sends no more and says so
+in the report (a first turn not obtained skips the run).
 """
 
 import argparse
@@ -53,7 +55,7 @@ import runner  # noqa: E402
 import schedule  # noqa: E402
 
 BUDGET = 90  # requests a run may make (design D6)
-WAIT = 3600.0  # seconds a run waits for the NDL lock (#216, design D6)
+WAIT = 3600.0  # seconds a run waits for each turn at the NDL lock (design D6)
 
 
 def endpoint(dsn: str) -> str:
@@ -115,28 +117,6 @@ def login_failed(err: psycopg.Error) -> bool:
     )
 
 
-def take_ndl_lock(lock_conn: psycopg.Connection, rep: report_mod.Report) -> bool:
-    """Take the NDL lock for this run, queueing ahead of the loaders for at
-    most WAIT seconds. False, with a report line, if it stayed held (spec
-    ingestion/discovery; design D6)."""
-    if locks.try_lock(lock_conn, locks.NDL):
-        return True
-    minutes = round(WAIT / 60)
-    print(f"discover: waiting for the NDL lock (up to {minutes} min)", flush=True)
-    if locks.lock(lock_conn, locks.NDL, timeout=WAIT):
-        return True
-    rep.add(
-        report_mod.Kind.NDL_LOCK_HELD,
-        runner.SOURCE,
-        "",
-        detail=(
-            f"waited {minutes} min for the NDL lock held by another NDL client; "
-            "nothing was requested"
-        ),
-    )
-    return False
-
-
 def run_discover(args: argparse.Namespace) -> int:
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
@@ -170,13 +150,21 @@ def run_discover(args: argparse.Namespace) -> int:
     try:
         if conn is not None:
             with conn, lock_conn:
-                if take_ndl_lock(lock_conn, rep):
-                    print("discover: took the NDL lock", flush=True)
+                run = locks.NdlRun(lock_conn, "discover", {"budget": args.budget})
+                run.ensure()  # so that a run stopped at its first take is recorded
+                client.gate = locks.Gate(
+                    lock_conn, run, wait=WAIT, progress=locks.PrintWaits("discover")
+                )
+                with locks.ending_run(client):
                     try:
-                        client.space_from_now()
+                        client.gate.take(client)
+                    except (locks.LockWaitExpired, locks.NdlWaitTooLong) as stop:
+                        # The first turn: nothing was requested, and the
+                        # database-only phases are skipped too (design D6).
+                        client.stopped = stop
+                        runner.stopped(client, rep, first=True)
+                    else:
                         runner.run(conn, client, rep)
-                    finally:
-                        print("discover: released the NDL lock", flush=True)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1
@@ -207,34 +195,50 @@ def run_adds(
 ) -> int:
     """One pass over the add queue (the worker's 60 s tick). Opens only the
     data connection to ask whether anything is due; the lock connection and
-    the NDL client exist only for a pass with work. While `cooldown` is not
-    ready (NDL refused earlier ticks), the client's budget is 0, so only adds
-    that need no request settle. Writes adds-<time>.csv only when the pass
-    settled an add."""
+    the NDL client exist only for a pass with work. The client takes turns at
+    the NDL lock with every other NDL client (#237, ADR-012), waiting at most
+    adds.LOCK_TIMEOUT for a turn or for NDL's shared wait; the pass is
+    recorded as an `adds` run only once it takes a turn. While `cooldown` is
+    not ready (earlier ticks' requests all failed), the client's budget is 0,
+    so only adds that need no request settle. Writes adds-<time>.csv only when
+    the report has lines: a settled add, or an ndl-lock-held line when the
+    turn did not come."""
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
         print("DISCOVER_DSN is required", file=sys.stderr)
         return 2
     rep = report_mod.Report()
-    settled: dict[str, int] = {}
     try:
         conn = connect(dsn)
         try:
             if not adds.has_work(conn):
                 return 0
-            lock_conn = lock_connect(dsn)
-            client = make_client(adds.BUDGET if cooldown.ready() else 0)
-            try:
-                settled = adds.process(conn, lock_conn, client, rep, args.limit)
-            finally:
-                cooldown.record(client)
-                lock_conn.close()
+            budget = adds.BUDGET if cooldown.ready() else 0
+            # The lock connection closes however the pass ends, a client that
+            # cannot be built included (#247); closing it frees the lock.
+            with lock_connect(dsn) as lock_conn:
+                run = locks.NdlRun(
+                    lock_conn, "adds", {"limit": args.limit, "budget": budget}
+                )
+                client = make_client(budget)
+                client.max_retry_after = adds.LOCK_TIMEOUT
+                client.gate = locks.Gate(
+                    lock_conn,
+                    run,
+                    wait=adds.LOCK_TIMEOUT,
+                    progress=locks.PrintWaits("adds"),
+                )
+                try:
+                    with locks.ending_run(client):
+                        adds.process(conn, client, rep, args.limit)
+                finally:
+                    cooldown.record(client)
         finally:
             conn.close()
     except psycopg.Error as err:
         print(f"adds: failed ({type(err).__name__})", file=sys.stderr)
         return 1
-    if sum(n for kind, n in settled.items() if kind != adds.STOPPED) == 0:
+    if not rep.items:
         return 0
     try:
         path = rep.write_csv(report_dir(args), prefix="adds")
@@ -261,7 +265,10 @@ def run_capture(
 ) -> int:
     """Save NDL's raw reply to an isbn= query for each ISBN, under one turn at
     the NDL lock (waits at most WAIT; never the loaders' lock, like the worker).
-    Sends nothing unless the caller has the owner's OK (see the module doc)."""
+    Between ISBNs it honours a wait NDL names, as the client's own (not the
+    shared one): past an hour the client stops, and the ISBNs left are not
+    sent. Sends nothing unless the caller has the owner's OK (see the module
+    doc)."""
     problem = capture_isbn_problem(args.isbn)
     if problem is not None:
         print(problem, file=sys.stderr)
@@ -307,9 +314,16 @@ def run_capture(
             client.space_from_now()
             for isbn in args.isbn:
                 current = isbn
+                sent = client.requests_made
                 body = client.get(ndl.ENDPOINT, {"isbn": isbn, "cnt": ndl.PAGE})
                 if body is None:
-                    print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
+                    if client.requests_made == sent:
+                        why = f": {client.stopped}" if client.stopped else ""
+                        print(
+                            f"capture-isbn: not sent for {isbn}{why}", file=sys.stderr
+                        )
+                    else:
+                        print(f"capture-isbn: no reply for {isbn}", file=sys.stderr)
                     missed += 1
                     continue
                 try:

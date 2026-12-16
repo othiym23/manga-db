@@ -3,7 +3,8 @@
 Phases, in order, on one connection and one NDL client (so one request
 budget): add missing search sources, harvest JPRO, check the due searches,
 then look up ISBNs for volumes without one. The report ends with a summary
-line and one line per refused request, whether or not the run completed."""
+line, one line per refused request, and a line for a stop by a wait (a turn
+not obtained, NDL's wait too long), whether or not the run completed."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 import psycopg
 
 import harvest
+import locks
 import ndl
 import search
 import series
@@ -44,6 +46,41 @@ def run(
         summarize(client, report, tally)
 
 
+def stopped(client: ndl.Client, report: Report, *, first: bool = False) -> None:
+    """The report line for a run stopped by a wait (#237, design D6): its
+    first turn, or a later one, not obtained within the gate's wait
+    (ndl-lock-held), or NDL's shared wait longer than the run allows
+    (request-failed). Nothing when the run was not stopped by a wait."""
+    stop = client.stopped
+    if isinstance(stop, locks.LockWaitExpired):
+        minutes = round(stop.waited / 60)
+        if first:
+            detail = (
+                f"waited {minutes} min for the NDL lock held by another NDL "
+                "client; nothing was requested"
+            )
+        else:
+            detail = (
+                f"waited {minutes} min for a turn at the NDL lock after "
+                f"{client.requests_made} requests; no further requests"
+            )
+        report.add(Kind.NDL_LOCK_HELD, SOURCE, "", detail=detail)
+    elif isinstance(stop, locks.NdlWaitTooLong):
+        until = stop.until.astimezone(UTC).strftime("%Y-%m-%dT%H:%M")
+        bound = round((client.max_retry_after or 0) / 60)
+        report.add(
+            Kind.REQUEST_FAILED,
+            SOURCE,
+            "",
+            target=ndl.ENDPOINT,
+            detail=(
+                f"NDL asked every client to wait until {until}Z "
+                f"({round(stop.seconds / 60)} min), longer than the run's "
+                f"{bound} min; no further requests"
+            ),
+        )
+
+
 def summarize(client: ndl.Client, report: Report, tally: harvest.Tally) -> None:
     report.add(
         Kind.SUMMARY,
@@ -66,3 +103,4 @@ def summarize(client: ndl.Client, report: Report, tally: harvest.Tally) -> None:
             target=refusal.url,
             detail=f"NDL answered {status} (retry-after {retry})",
         )
+    stopped(client, report)

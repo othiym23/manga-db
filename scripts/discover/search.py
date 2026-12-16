@@ -112,6 +112,8 @@ def check_sources(
         if client.gave_up or client.budget_spent:
             return
         found = client.search(source.title, source.publisher)
+        if found is None and client.stopped is not None:
+            return  # stopped by a wait, maybe between pages (runner reports it)
         if found is None:
             report.add(
                 Kind.REQUEST_FAILED,

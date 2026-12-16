@@ -12,6 +12,7 @@ import pytest
 import requests
 
 import isbn as isbn_mod
+import locks
 import ndl
 from tests.load.conftest import REPO
 from ndl import Candidate
@@ -281,15 +282,15 @@ URL = "https://example.test/sru"
 
 def test_client_backs_off_on_429():
     ok = fixture("shoujo-shumatsu-volume-field.xml")
-    session = FakeSession(
+    c, session, line = timed(
         Reply(429, fixture("too-many-requests-429.xml")),
         Reply(429, fixture("too-many-requests-429.xml")),
         Reply(200, ok),
+        min_interval=0,
     )
-    c, sleeps = client(session, min_interval=0)
     found = c.search("少女終末旅行", "新潮社")
     assert [x.volume for x in found] == ["1", "2", "3", "4", "5", "6"]
-    assert sleeps == [60, 120]
+    assert line.sleeps == [60, 120]
     _, params, _ = session.calls[0]
     assert params == {
         "title": "少女終末旅行",
@@ -384,6 +385,17 @@ def test_a_200_alone_does_not_reset_consecutive_failures():
     assert c.failures == 1
 
 
+def test_an_unjudged_200_is_reported_ok_at_the_next_get():
+    """#237 (F19): a 200 the caller never judged still ends the shared streak,
+    so the next refusal waits the first step again."""
+    c, _, line = timed(
+        Reply(500), Reply(200, b"<x/>"), Reply(500), Reply(200, b"<y/>"), min_interval=0
+    )
+    assert c.get(URL, {}) == b"<x/>"
+    assert c.get(URL, {}) == b"<y/>"
+    assert line.sleeps == [60, 60]
+
+
 def test_five_unreadable_200s_through_search_give_up():
     c, session, _ = timed(*[Reply(200, b"<html>busy") for _ in range(6)])
     for _ in range(5):
@@ -404,18 +416,23 @@ def test_readable_search_resets_consecutive_failures():
     assert c.failures == 0
 
 
-def test_retry_after_beyond_the_cap_is_not_waited_for():
+def test_named_wait_past_the_limit_stops_the_client():
     c, session, line = timed(
-        Reply(429, headers={"Retry-After": "999999999"}), Reply(200, b"<x/>")
+        Reply(429, headers={"Retry-After": "7200"}), Reply(200, b"<x/>")
     )
     assert c.get(URL, {}) is None
-    assert all(s < c.max_retry_after for s in line.sleeps)
-    assert len(session.calls) == 1  # never retried sooner than named
-    assert c.refusals == [ndl.Refusal(429, URL, "999999999")]
+    assert isinstance(c.stopped, locks.NdlWaitTooLong)
+    assert c.stopped.seconds == 7200
+    assert c.gave_up
+    assert line.sleeps == []  # never retried sooner than named
+    assert len(session.calls) == 1
+    assert c.refusals == [ndl.Refusal(429, URL, "7200")]
     assert c.failures == 1
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 1  # a stopped client sends nothing
 
 
-def test_retry_after_http_date_beyond_the_cap_is_not_waited_for():
+def test_named_http_date_wait_past_the_limit_stops_the_client():
     now = datetime(2026, 12, 13, 3, 30, tzinfo=UTC)
     when = "Mon, 14 Dec 2026 03:30:00 GMT"  # a day on
     line = Timeline()
@@ -424,10 +441,26 @@ def test_retry_after_http_date_beyond_the_cap_is_not_waited_for():
     )
     c = ndl.Client(session, sleep=line.sleep, clock=line, now=lambda: now)
     assert c.get(URL, {}) is None
+    assert isinstance(c.stopped, locks.NdlWaitTooLong)
+    assert c.stopped.until == datetime(2026, 12, 14, 3, 30, tzinfo=UTC)
+    assert c.gave_up
     assert line.sleeps == []
     assert len(session.calls) == 1
     assert c.refusals == [ndl.Refusal(503, URL, when)]
     assert c.failures == 1
+    assert c.get(URL, {}) is None
+    assert len(session.calls) == 1
+
+
+def test_unbounded_client_waits_out_a_long_named_wait():
+    c, _, line = timed(
+        Reply(429, headers={"Retry-After": "7200"}),
+        Reply(200, b"<x/>"),
+        max_retry_after=None,
+    )
+    assert c.get(URL, {}) == b"<x/>"
+    assert 7200 in line.sleeps
+    assert c.stopped is None
 
 
 def test_budget_spent_makes_no_request():
@@ -492,16 +525,21 @@ def test_user_agent_names_the_repository():
 
 
 def test_client_retries_a_timeout_then_gives_up_with_none():
-    session = FakeSession(*[requests.Timeout() for _ in range(4)])
-    c, sleeps = client(session, min_interval=0)
+    c, _, line = timed(*[requests.Timeout() for _ in range(8)], min_interval=0)
     assert c.search("A", "B") is None
-    assert sleeps == [60, 120, 240]
+    assert line.sleeps == [60, 120, 240]
     assert c.failures == 1
+    # The streak carries into the next search: it first waits out the last
+    # step, and each refusal waits the last step again (#237, design D5).
+    assert c.search("A", "B") is None
+    assert line.sleeps == [60, 120, 240, 240, 240, 240, 240]
+    assert c.failures == 2
 
 
 def test_client_gives_up_after_consecutive_failures():
-    session = FakeSession(*[Reply(429) for _ in range(8)])
-    c, _ = client(session, min_interval=0, backoff=(1,), give_up_after=2)
+    c, _, _ = timed(
+        *[Reply(429) for _ in range(8)], min_interval=0, backoff=(1,), give_up_after=2
+    )
     assert c.search("A", "B") is None
     assert not c.gave_up
     assert c.search("A", "B") is None
@@ -528,6 +566,7 @@ class FakeClient:
     """search(title, publisher) -> a canned list, or None; records its calls."""
 
     budget_spent = False
+    stopped = None  # or the wait that stopped the client
 
     def __init__(self, answers=None, default=None, gave_up_after=None):
         self.answers = answers or {}
@@ -726,6 +765,12 @@ def test_ndl_down_does_not_fail(migrated_db, monkeypatch, capsys):
     assert report.items == []  # left for the next run, not for review
     assert len(fake.calls) == 1  # gave up: no further requests
     assert "not answering" in capsys.readouterr().err
+    # A client stopped by a wait (the worker's turn) is not NDL not answering.
+    stopped = FakeClient(default=None, gave_up_after=1)
+    stopped.stopped = locks.LockWaitExpired(3600)
+    lookup(migrated_db, stopped)
+    assert len(stopped.calls) == 1
+    assert "not answering" not in capsys.readouterr().err
 
 
 @pytest.mark.docker
@@ -1174,28 +1219,57 @@ def test_decide_does_not_fill_from_a_spinoff_subtitle():
     assert ndl.decide([c], BOKUYABA, "1", "秋田書店", set(), ndl.PLAIN) == (None, [])
 
 
+def page_with(total: int, *items: tuple[str, str, str]) -> bytes:
+    """An OpenSearch page saying total results, with one item for each
+    (title, publisher, ISBN)."""
+    body = "".join(
+        f"<item><dc:title>{title}</dc:title><dc:publisher>{publisher}</dc:publisher>"
+        f'<dc:identifier xsi:type="dcndl:ISBN">{number}</dc:identifier></item>'
+        for title, publisher, number in items
+    )
+    return (
+        '<rss xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.0">'
+        f"<channel><openSearch:totalResults>{total}</openSearch:totalResults>"
+        f"{body}</channel></rss>"
+    ).encode()
+
+
 @pytest.mark.docker
-def test_isbn_takes_turns_per_search(migrated_db):
-    """#216: load:isbn holds the NDL lock for one search with all its pages,
-    spaces its first request from its first take and from a take after the
-    worker, and prints a progress line in volumes."""
-    import io
-    import threading
+def test_long_search_is_split_between_turns(migrated_db, monkeypatch, tmp_path, capsys):
+    """#237: load:isbn's search pages may be split between turns. A worker
+    that queues during the first page takes the turn after the third; the
+    fourth page follows, spaced from the retake, and the volume is decided
+    from all four pages (spec ingestion/airtable-loaders, "A long search is
+    split between turns", "A loader resumes after the worker")."""
+    import importlib.util
 
-    import locks
-    import progress
-    from tests.load.test_locks import holder_pid, wait_for_waiters
+    from tests.load.test_locks import (
+        Background,
+        ScriptedSession,
+        gate_client,
+        holder_pid,
+        turns,
+        wait_for_waiters,
+    )
 
+    spec = importlib.util.spec_from_file_location(
+        "load_cli_isbn_turns", REPO / "scripts" / "load" / "__main__.py"
+    )
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
     a, b = work("W1", "A"), work("W2", "B")
     load(
         migrated_db, records([a, b], [manga("V1", a, 1, "A1"), manga("V2", b, 1, "B1")])
     )
-    two_pages = fixture("dandadan-shueisha.xml").replace(
-        b"<openSearch:totalResults>29<", b"<openSearch:totalResults>320<"
-    )
-    one_page = fixture("dandadan-shueisha.xml")
+    found = "9784088820798"
+    empty_page = page_with(700)  # four pages of 200
+    last_page = page_with(700, ("A 1", "講談社", found))
     events: list = []
-    worker = worker_dsn(migrated_db)
+    workers: list = []
+    made: list = []
 
     class Line(Timeline):
         def sleep(self, seconds):
@@ -1203,67 +1277,74 @@ def test_isbn_takes_turns_per_search(migrated_db):
             super().sleep(seconds)
 
     line = Line()
+    wc, wgate, w_conn = gate_client(
+        worker_dsn(migrated_db),
+        "worker",
+        ScriptedSession("W", [], events),
+        client="discover",
+    )
 
-    def worker_run():
-        with (
-            locks.connect(worker) as w,
-            psycopg.connect(migrated_db, autocommit=True) as watch,
-        ):
-            locks.lock(w, locks.NDL)
+    def worker_turn():
+        with psycopg.connect(migrated_db, autocommit=True) as watch:
+            wgate.take(wc)
             events.append("worker-granted")
-            wait_for_waiters(watch, 1)  # load:isbn now waits for its next turn
-            line.now += 1000  # a long worker run
+            wait_for_waiters(watch, 1)  # load:isbn waits for its next turn
+            line.now += 1000  # a long worker turn
             events.append("worker-released")
-            locks.unlock(w, locks.NDL)
+            wgate.close()
 
-    with (
-        psycopg.connect(migrated_db, autocommit=True) as obs,
-        locks.connect(migrated_db) as lock_conn,
-    ):
-        threads = []
+    with psycopg.connect(migrated_db, autocommit=True) as obs, w_conn:
 
         class Session:
             def get(self, url, params=None, headers=None, timeout=None):
-                assert holder_pid(obs, locks.NDL) == lock_conn.info.backend_pid
-                events.append(("get", params["title"], params["idx"]))
+                (loader,) = made
+                pid = loader.gate.conn.info.backend_pid
+                assert holder_pid(obs, locks.NDL) == pid
+                events.append((params["title"], params["idx"]))
                 if params["title"] == "B":
-                    return Reply(200, one_page)
+                    return Reply(200, page_with(1))
                 if params["idx"] == 1:
-                    threads.append(threading.Thread(target=worker_run, daemon=True))
-                    threads[0].start()
+                    workers.append(Background(worker_turn))
                     wait_for_waiters(obs, 1)
-                return Reply(200, two_pages)
+                return Reply(200, last_page if params["idx"] > 600 else empty_page)
 
-        c = ndl.Client(Session(), min_interval=30, sleep=line.sleep, clock=line)
-        report = Report()
-        with (
-            psycopg.connect(migrated_db) as conn,
-            progress.Progress(
-                "load:isbn", c, "volumes", interval=3600, out=io.StringIO()
-            ) as prog,
-        ):
-            ndl.run(
-                conn,
-                c,
-                report,
-                None,
-                turns=locks.Turns(lock_conn, c, prog),
-                progress=prog,
+        real = ndl.Client
+
+        def scripted(session, **kw):
+            made.append(
+                real(Session(), min_interval=30, sleep=line.sleep, clock=line, **kw)
             )
-        threads[0].join(5)
+            return made[-1]
+
+        monkeypatch.setattr(cli.ndl, "Client", scripted)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LOAD_DSN", migrated_db)
+        assert cli.main(["isbn"]) == 0
+        assert workers[0].join(5) and workers[0].error is None
+        assert made[0].max_retry_after is None  # a loader waits out any wait
+        assert turns(obs) == [
+            ("load:isbn", 3, "quota"),
+            ("discover", 0, "done"),
+            ("load:isbn", 2, "done"),
+        ]
+        assert obs.execute(
+            "SELECT options, state FROM ndl_run_status WHERE client = 'load:isbn'"
+        ).fetchone() == ({"limit": None}, "finished")
     assert events == [
         ("sleep", 30.0),
-        ("get", "A", 1),  # the first take is spaced
+        ("A", 1),  # the first take is spaced
         ("sleep", 30.0),
-        ("get", "A", 1 + ndl.PAGE),  # page 2 before the worker
+        ("A", 1 + ndl.PAGE),
+        ("sleep", 30.0),
+        ("A", 1 + 2 * ndl.PAGE),  # three replies end the turn
         "worker-granted",
         "worker-released",
+        ("sleep", 30.0),  # spaced from the retake, not from A's third page
+        ("A", 1 + 3 * ndl.PAGE),
         ("sleep", 30.0),
-        ("get", "B", 1),  # 30 s after the take, not after A
+        ("B", 1),
     ]
-    lines = prog.out.getvalue().splitlines()
+    assert ("1", found) in isbns(migrated_db)  # only page 4 names it
+    lines = [s for s in capsys.readouterr().err.splitlines() if "INFO load:isbn:" in s]
     assert "2/2 volumes" in lines[-1]
-    took = sum("INFO load:isbn: took the NDL lock" in s for s in lines)
-    assert took >= 2
-    assert took == sum("INFO load:isbn: released the NDL lock" in s for s in lines)
-    assert not any("INFO load:isbn: waiting" in s for s in lines)
+    assert sum("took the NDL lock after" in s for s in lines) == 1

@@ -8,9 +8,10 @@ hooks the client's on_refusal and prints a WARN line at once for each refusal
 that is not a 429 (#195): a timeout, a 5xx or a 4xx each mean something
 different, and a 403 may be NDL blocking heavy access. 429s are expected and
 are only counted. While a loader waits for the NDL lock (#216), begin_wait
-starts the wait, and every progress line says how long the wait
-has lasted until end_wait. Nothing secret is ever printed: counts, statuses, the
-endpoint's path and Retry-After values only.
+starts the wait, and every progress line says how long the wait has lasted
+until end_wait; took logs a take after a wait, and pausing puts NDL's shared
+wait on the line while it is slept (#237). Nothing secret is ever printed:
+counts, statuses, the endpoint's path and Retry-After values only.
 """
 
 import sys
@@ -22,6 +23,14 @@ from typing import Any, TextIO
 from urllib.parse import urlsplit
 
 INTERVAL = 300.0  # five minutes
+
+
+def span(seconds: float) -> str:
+    """A wait for a log line: `<n> s` under 90 s, else `<n> min`, rounded
+    (#237; shared with locks.PrintWaits)."""
+    if seconds < 90:
+        return f"{round(seconds)} s"
+    return f"{round(seconds / 60)} min"
 
 
 class Progress:
@@ -47,6 +56,7 @@ class Progress:
         self._thread: threading.Thread | None = None
         self._hooked: Any = None
         self._waiting_since: datetime | None = None
+        self._paused_until: datetime | None = None
 
     def _stamp(self) -> str:
         return self._now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -72,6 +82,9 @@ class Progress:
                 f"; waiting for the NDL lock since "
                 f"{since.astimezone(UTC):%H:%M}Z ({minutes} min)"
             )
+        until = self._paused_until
+        if until is not None:
+            text += f"; NDL asked to wait until {until.astimezone(UTC):%H:%M}Z"
         return text
 
     def begin_wait(self) -> None:
@@ -79,11 +92,15 @@ class Progress:
         end_wait."""
         self._waiting_since = self._now()
 
-    def lock_taken(self) -> None:
-        self._info("took the NDL lock")
+    def took(self, waited: float) -> None:
+        """The NDL lock was taken after a wait of waited seconds (a take
+        without a wait prints nothing)."""
+        self._info(f"took the NDL lock after {span(waited)}")
 
-    def lock_released(self) -> None:
-        self._info("released the NDL lock")
+    def pausing(self, until: datetime | None) -> None:
+        """NDL's shared wait is being slept until until (None: it is over);
+        every progress line shows it meanwhile."""
+        self._paused_until = until
 
     def _info(self, text: str) -> None:
         print(f"{self._stamp()} INFO {self.name}: {text}", file=self.out, flush=True)

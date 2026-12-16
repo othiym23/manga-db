@@ -5,6 +5,7 @@ Needs Docker."""
 
 import csv
 import importlib.util
+from datetime import timedelta
 from pathlib import Path
 
 import psycopg
@@ -16,7 +17,8 @@ import runner
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
 from tests.discover.test_create import q, seed
-from tests.discover.test_harvest import LAST, page
+from tests.discover.test_harvest import LAST, R, page, set_progress
+from tests.load.test_locks import URL
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -316,50 +318,123 @@ def test_runs_directly_as_a_script(tmp_path):
     assert done.returncode == 2 and "DISCOVER_DSN" in done.stderr
 
 
-@pytest.mark.docker
-def test_lock_held_skips_the_run(migrated_db, tmp_path, monkeypatch, capsys):
-    """#216: another session holds the NDL lock past the wait: no request, an
-    ndl-lock-held report line, exit 0."""
-    import locks
+def run_rows(db):
+    """(client, how) of every NDL run, oldest first (how None while running)."""
+    return q(
+        db,
+        "SELECT r.client, e.how FROM ndl_run AS r "
+        "LEFT JOIN ndl_run_end AS e ON e.run_id = r.id ORDER BY r.id",
+    )
 
-    seed(migrated_db)
-    cli = load_cli()
-    assert cli.WAIT == 3600.0
-    monkeypatch.setattr(cli, "WAIT", 1.0)
-    session = FakeSession()
-    monkeypatch.setenv("DISCOVER_DSN", worker_dsn(migrated_db))
+
+def turn_rows(db):
+    return q(
+        db,
+        "SELECT r.client, t.requests, t.ended_by FROM ndl_turn AS t "
+        "INNER JOIN ndl_run AS r ON r.id = t.run_id ORDER BY t.taken_at",
+    )
+
+
+def csv_rows(directory):
+    [path] = directory.glob("discover-*.csv")
+    return list(csv.DictReader(path.open(encoding="utf-8")))
+
+
+def twelve_days_back(db):
+    """Harvest progress twelve days before the fixtures' responseDate: a run
+    has twelve closed windows and an open one to ask for, then a search."""
+    set_progress(db, R - timedelta(days=12))
+
+
+def patch_cli(cli, monkeypatch, dsn, session, make=None):
+    monkeypatch.setenv("DISCOVER_DSN", dsn)
     monkeypatch.setattr(cli.requests, "Session", lambda: session)
     monkeypatch.setattr(
         cli.ndl, "Client",
-        lambda session, budget=None: client(session, budget),
+        make or (lambda session, budget=None: client(session, budget)),
     )  # fmt: skip
-    with psycopg.connect(migrated_db, autocommit=True) as other:
-        assert locks.try_lock(other, locks.NDL)
-        assert cli.main(["run", "--report-dir", str(tmp_path)]) == 0
-    [path] = tmp_path.glob("discover-*.csv")
-    rows = list(csv.DictReader(path.open(encoding="utf-8")))
-    assert [r["kind"] for r in rows] == ["ndl-lock-held"]
-    assert rows[0]["source_table"] == "discover"
-    assert "waited " in rows[0]["detail"]
-    assert "nothing was requested" in rows[0]["detail"]
-    assert session.urls == []
-    out = capsys.readouterr().out
-    assert "discover: waiting for the NDL lock (up to " in out
-    assert "ndl-lock-held: 1" in out
 
 
 @pytest.mark.docker
-def test_run_holds_the_lock_and_spaces_its_first_request(
-    migrated_db, tmp_path, monkeypatch, capsys
-):
-    """#216: the run holds the NDL lock, as discovery_worker, for every
-    request; its first request comes 30 s after the take; the hold ends with
-    the run."""
+def test_turn_waits_expire(migrated_db, tmp_path, monkeypatch, capsys):
+    """Spec "A lock held too long skips the day's run" and "A later turn that
+    does not come ends the run's requests" (#237, design D6), with WAIT cut
+    to 1 s."""
     import locks
-    from tests.load.test_locks import holder_pid
+    from tests.load.test_locks import Background, wait_for_waiters
 
     seed(migrated_db)
+    twelve_days_back(migrated_db)
     cli = load_cli()
+    assert cli.WAIT == 3600.0
+    monkeypatch.setattr(cli, "WAIT", 1.0)
+
+    # (1) Held from the start: the first turn never comes.
+    session = FakeSession()
+    patch_cli(cli, monkeypatch, worker_dsn(migrated_db), session)
+    first = tmp_path / "first"
+    with psycopg.connect(migrated_db, autocommit=True) as other:
+        assert locks.try_lock(other, locks.NDL)
+        assert cli.main(["run", "--report-dir", str(first)]) == 0
+    rows = csv_rows(first)
+    assert [r["kind"] for r in rows] == ["ndl-lock-held"]
+    assert rows[0]["source_table"] == "discover"
+    assert (
+        "for the NDL lock held by another NDL client; nothing was requested"
+        in (rows[0]["detail"])
+    )
+    assert session.urls == []
+    assert "ndl-lock-held: 1" in capsys.readouterr().out
+    assert run_rows(migrated_db) == [("discover", "lock-wait-expired")]
+
+    # (2) During the ninth request another session queues; it is granted when
+    # the third turn ends and keeps the lock past the run's wait.
+    with (
+        psycopg.connect(migrated_db, autocommit=True) as obs,
+        psycopg.connect(migrated_db, autocommit=True) as other,
+    ):
+        queued: list = []
+
+        class Session(FakeSession):
+            def get(self, url, params=None, headers=None, timeout=None):
+                if len(self.urls) == 8:  # this is the ninth
+                    queued.append(Background(lambda: locks.lock(other, locks.NDL)))
+                    wait_for_waiters(obs, 1)
+                return super().get(url, params, headers, timeout)
+
+        session = Session()
+        patch_cli(cli, monkeypatch, worker_dsn(migrated_db), session)
+        later = tmp_path / "later"
+        assert cli.main(["run", "--report-dir", str(later)]) == 0
+        assert len(session.urls) == 9  # the scenario's ten, at a turn boundary
+        assert queued[0].join(1.0) and queued[0].result is True
+    held = [r for r in csv_rows(later) if r["kind"] == "ndl-lock-held"]
+    assert len(held) == 1
+    # A stop before sending is not a failed request of the harvest's window.
+    assert not [r for r in csv_rows(later) if r["kind"] == "request-failed"]
+    assert (
+        "for a turn at the NDL lock after 9 requests; no further requests"
+        in held[0]["detail"]
+    )
+    assert run_rows(migrated_db)[-1] == ("discover", "lock-wait-expired")
+    assert turn_rows(migrated_db) == [("discover", 3, "quota")] * 3
+
+
+@pytest.mark.docker
+def test_run_alone_takes_turns_and_keeps_its_pace(
+    migrated_db, tmp_path, monkeypatch, capsys
+):
+    """Spec "A client alone keeps its pace" and "Spacing holds across the
+    hand-off": seven requests in three turns, as discovery_worker, each 30 s
+    after the previous one ended or after the take (#237)."""
+    import locks
+    from tests.load.test_locks import holder_pid
+    from tests.load.test_ndl import Timeline
+
+    seed(migrated_db)
+    twelve_days_back(migrated_db)
+    cli = load_cli()
+    line = Timeline()
     events: list = []
     holders: list = []
 
@@ -372,24 +447,174 @@ def test_run_holds_the_lock_and_spaces_its_first_request(
                     "SELECT usename FROM pg_stat_activity WHERE pid = %s", (pid,)
                 ).fetchone()
                 holders.append(role[0] if role else None)
-                events.append(("get", url))
+                events.append(("get", line.now))
                 return super().get(url, params, headers, timeout)
 
-        monkeypatch.setenv("DISCOVER_DSN", worker_dsn(migrated_db))
-        monkeypatch.setattr(cli.requests, "Session", lambda: Session())
-        monkeypatch.setattr(
-            cli.ndl, "Client",
-            lambda session, budget=None: REAL_CLIENT(
-                session, min_interval=30, backoff=(0, 0, 0), budget=budget,
-                sleep=lambda s: events.append(("sleep", s)), clock=lambda: 0.0,
-            ),
-        )  # fmt: skip
-        assert cli.main(["run", "--report-dir", str(tmp_path)]) == 0
-        assert events[0] == ("sleep", 30.0)
-        assert events[1][0] == "get"
-        assert holders and set(holders) == {"discovery_worker"}
-        out = capsys.readouterr().out
-        assert out.index("discover: took the NDL lock") < out.index(
-            "discover: released the NDL lock"
+        def make(session, budget=None):
+            c = REAL_CLIENT(session, min_interval=30, backoff=(0, 0, 0),
+                            budget=budget, sleep=line.sleep, clock=line)  # fmt: skip
+            spaced = c.space_from_now
+
+            def taken():
+                events.append(("take", line.now))
+                spaced()
+
+            c.space_from_now = taken
+            return c
+
+        patch_cli(cli, monkeypatch, worker_dsn(migrated_db), Session(), make)
+        assert cli.main(["run", "--budget", "7", "--report-dir", str(tmp_path)]) == 0
+        gets = [i for i, e in enumerate(events) if e[0] == "get"]
+        assert len(gets) == 7
+        for i in gets:  # duration 0: a request ends when it starts
+            assert events[i][1] - events[i - 1][1] >= 30.0
+        assert holders == ["discovery_worker"] * 7
+        assert turn_rows(migrated_db) == [
+            ("discover", 3, "quota"),
+            ("discover", 3, "quota"),
+            ("discover", 1, "done"),
+        ]
+        [(run_id,)] = q(migrated_db, "SELECT id FROM ndl_run")
+        assert locks.try_lock(obs, locks.NDL)
+        assert locks.try_lock(obs, locks.run_key(run_id))
+    out = capsys.readouterr().out
+    assert "NDL lock" not in out  # no take waited; releases print nothing
+
+
+@pytest.mark.docker
+def test_worker_and_loader_alternate(migrated_db, tmp_path, monkeypatch):
+    """Spec "The worker and a loader alternate": the daily run and a
+    load:authority client, nine requests each, pass the lock after every
+    turn (#237, design D12; fences as test_turns_alternate_in_queue_order)."""
+    import threading
+
+    from tests.load.test_locks import (
+        OK,
+        Background,
+        ScriptedSession,
+        gate_client,
+        requesting,
+        wait_for_waiters,
+    )
+
+    seed(migrated_db)
+    twelve_days_back(migrated_db)
+    cli = load_cli()
+    events: list = []
+    sent = {"W": 0, "L": 0}
+    w_in = threading.Event()
+    go = threading.Event()
+    obs = psycopg.connect(migrated_db, autocommit=True)
+
+    def fence(name, n):
+        sent[name] = n
+        if name == "W" and n == 1:
+            w_in.set()
+            go.wait(5)
+        if n % 3 == 0:  # the turn's last reply: the other queued, if it can (F4)
+            other = "L" if name == "W" else "W"
+            wait_for_waiters(obs, 1 if sent[other] < 9 else 0)
+
+    class Session(FakeSession):
+        def get(self, url, params=None, headers=None, timeout=None):
+            fence("W", len(self.urls) + 1)
+            events.append(("W", len(self.urls) + 1))
+            return super().get(url, params, headers, timeout)
+
+    loader = gate_client(  # before the patch: cli.ndl is the ndl module
+        migrated_db,
+        "L",
+        ScriptedSession("L", [OK] * 9, events, lambda n: fence("L", n)),
+        client="load:authority",
+    )
+    patch_cli(cli, monkeypatch, worker_dsn(migrated_db), Session())
+    try:
+        worker = Background(
+            lambda: cli.main(["run", "--budget", "9", "--report-dir", str(tmp_path)])
         )
-        assert locks.try_lock(obs, locks.NDL)  # the hold ended with the run
+        assert w_in.wait(5)
+        other = Background(requesting(*loader[:2], 9))
+        wait_for_waiters(obs, 1)
+        go.set()
+        assert worker.join(20.0) and other.join(20.0)
+        assert (worker.error, other.error) == (None, None)
+        assert worker.result == 0
+        assert [e[0] for e in events] == list("WWWLLL" * 3)
+        turns = turn_rows(migrated_db)
+        assert all(requests <= 3 for _, requests, _ in turns)
+        assert [t for t in turns if t[2] != "done"] == [
+            (c, 3, "quota") for c in ("discover", "load:authority") * 3
+        ]
+    finally:
+        go.set()
+        loader[2].close()
+        obs.close()
+
+
+@pytest.mark.docker
+def test_long_named_wait_stops_the_run(migrated_db, tmp_path, monkeypatch):
+    """Spec "A long named wait ends the run's requests": a 429 naming two
+    hours stops the run, which says so and exits 0; the wait holds for the
+    next run (F3) and for a loader (#237, design D5)."""
+    from tests.load.test_locks import OK, ScriptedSession, gate_client
+
+    seed(migrated_db)
+    cli = load_cli()
+
+    class Session(FakeSession):
+        def get(self, url, params=None, headers=None, timeout=None):
+            if len(self.urls) == 1:  # the second request
+                self.urls.append(url)
+                return Reply(429, b"", {"Retry-After": "7200"})
+            return super().get(url, params, headers, timeout)
+
+    session = Session()
+    patch_cli(cli, monkeypatch, worker_dsn(migrated_db), session)
+    first = tmp_path / "first"
+    assert cli.main(["run", "--report-dir", str(first)]) == 0
+    assert len(session.urls) == 2
+    # modified_at is the refusal's transaction (D5: from the database clock).
+    [(named,)] = q(migrated_db, "SELECT not_before - modified_at FROM ndl_pause")
+    assert named.total_seconds() >= 7200
+    wait = [
+        r for r in csv_rows(first)
+        if r["kind"] == "request-failed" and r["target"] == ndl.ENDPOINT
+    ]  # fmt: skip
+    assert len(wait) == 1
+    detail = wait[0]["detail"]
+    assert detail.startswith("NDL asked every client to wait until ")
+    assert detail.endswith(
+        "Z (120 min), longer than the run's 60 min; no further requests"
+    )
+    assert run_rows(migrated_db) == [("discover", "ndl-wait-too-long")]
+
+    # F3: the next run, while the wait stands, requests nothing and says why.
+    session = FakeSession()
+    patch_cli(cli, monkeypatch, worker_dsn(migrated_db), session)
+    again = tmp_path / "again"
+    assert cli.main(["run", "--report-dir", str(again)]) == 0
+    assert session.urls == []
+    rows = csv_rows(again)
+    assert [r["kind"] for r in rows] == ["request-failed"]
+    assert rows[0]["detail"].startswith("NDL asked every client to wait until ")
+    assert run_rows(migrated_db)[-1] == ("discover", "ndl-wait-too-long")
+
+    # A loader waits it out (on its fake clock) before its one request.
+    monkeypatch.setattr(cli.ndl, "Client", REAL_CLIENT)  # cli.ndl is ndl
+    events: list = []
+    slept: list = []
+    c, gate, conn = gate_client(
+        migrated_db,
+        "L",
+        ScriptedSession(
+            "L", [OK], events, lambda n: slept.append(sum(c._clock.sleeps))
+        ),
+        client="load:authority",
+        max_retry_after=None,
+    )
+    with conn:
+        assert c.get(URL, {}) == b"<x/>"
+        c.succeeded()
+        gate.close()
+    assert events == [("L", 1)]
+    assert slept[0] >= 7195

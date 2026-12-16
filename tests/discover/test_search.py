@@ -11,6 +11,7 @@ import harvest
 import search
 import series
 from harvest import Tally
+from locks import LockWaitExpired
 from ndl import Candidate
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
@@ -18,28 +19,38 @@ from tests.discover.test_create import ISBN, q, seed
 from tests.discover.test_harvest import kinds
 
 LOCATOR = "title=冷たくて 柔らか&publisher=講談社"
+STOP = object()  # FakeSearch: stopped by a wait after sending a page
 
 
 class FakeSearch:
-    """ndl.Client's search surface: replies are lists, or None for a failure."""
+    """ndl.Client's search surface: replies are lists, None for a failure, or
+    STOP for a stop by a wait after a page was sent (a search over pages)."""
 
     def __init__(self, replies, budget=None):
         self.replies = list(replies)
         self.queries: list[tuple[str, str]] = []
         self.failures = 0
         self.budget = budget
+        self.stopped = None
 
     @property
     def gave_up(self):
-        return self.failures >= 5
+        return self.stopped is not None or self.failures >= 5
 
     @property
     def budget_spent(self):
         return self.budget is not None and len(self.queries) >= self.budget
 
+    @property
+    def requests_made(self):  # one request a search, sent
+        return len(self.queries)
+
     def search(self, title, publisher):
         self.queries.append((title, publisher))
         reply = self.replies.pop(0)
+        if reply is STOP:
+            self.stopped = LockWaitExpired(3600)
+            return None
         self.failures = self.failures + 1 if reply is None else 0
         return reply
 
@@ -168,6 +179,11 @@ def test_failed_query_reported_and_run_continues(env):
     assert q(
         db, "SELECT count(*) FROM discovery_source WHERE last_checked_at IS NULL"
     ) == [(1,)]
+    # A stop by a wait between a search's pages ends the phase, with no
+    # failure line: no request failed (the runner reports the stop).
+    client = FakeSearch([STOP, [volume()]])
+    report, _ = check(conn, run, client)
+    assert len(client.queries) == 1 and kinds(report, Kind.REQUEST_FAILED) == []
 
 
 def test_stops_when_client_gave_up(env):

@@ -23,7 +23,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import psycopg
@@ -37,7 +37,6 @@ from ndl import (
     Candidate,
     Unreadable,
     _norm,
-    _retry_after_seconds,
     _publisher_matches,
     _spinoff_subtitle,
     _strip_marker,
@@ -49,7 +48,9 @@ from report import Kind, Report
 LIMIT = 20  # adds settled per pass
 BUDGET = 20  # NDL requests per pass, for the caller's ndl.Client(budget=...)
 RETRY_NOT_FOUND = timedelta(days=7)
-LOCK_TIMEOUT = 60  # seconds to wait for the NDL lock before skipping the pass
+# Seconds a pass waits for a turn at the NDL lock, and the longest NDL wait
+# it waits out: longer than one turn of each other NDL client (design D6).
+LOCK_TIMEOUT = 300
 SOURCE = "shop_add"
 STOPPED = "stopped"
 ADDED = "added"
@@ -393,7 +394,9 @@ def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | 
         # it again on every pass; stderr names the constraint, so a bug in
         # describe shows in the log as well as in the review list. A unique
         # violation from a concurrent insert is kept too, not retried: safe
-        # while one processor holds the NDL lock. Any other error propagates.
+        # while one pass runs at a time (the worker's tick runs them in turn;
+        # the NDL lock is held only for a turn, #237). Any other error
+        # propagates.
         conn.rollback()
         constraint = err.diag.constraint_name
         named = f"{err.sqlstate} {constraint}" if constraint else str(err.sqlstate)
@@ -418,14 +421,23 @@ def _tracked(conn: psycopg.Connection, isbn: str) -> bool:
     return bool(found)
 
 
-def settle(conn: psycopg.Connection, client: Any, add: Add, report: Report) -> str:
+def settle(
+    conn: psycopg.Connection,
+    client: Any,
+    add: Add,
+    report: Report,
+    offline: bool = False,
+) -> str:
     """Settle one add (D7 steps 1-9): "added", the reason it was kept, or
-    "stopped" when NDL gave no reply (the add stays queued; the pass ends)."""
+    "stopped" when NDL gave no reply (the add stays queued). offline: an add
+    that needs a request is "stopped" without one, as after an earlier stop."""
     if add.isbn is None:
         outcome, detail = _write(conn, add, _raise(_Keep("title_only")))
     elif _tracked(conn, add.isbn):
         # D6 step 2: apply_add decides want or already_tracked; no request.
         outcome, detail = _write(conn, add, lambda: None)
+    elif offline:
+        return STOPPED
     else:
         try:
             cands = client.isbn_search(add.isbn)
@@ -469,21 +481,16 @@ class NdlCooldown:
     """The add tick's "not before" for NDL requests, kept across ticks by the
     worker process (review I4). Each tick builds a new ndl.Client, so without
     this an NDL outage would be met with a fresh round of requests every
-    minute, and a Retry-After past the client's max_retry_after (which the
-    client gives up on rather than waits out) would be ignored.
+    minute. NDL's own named waits are shared by every client in ndl_pause
+    (#237, design D5); these steps are the tick's own schedule.
 
-    After each tick, record(client) sets not_before to the longest Retry-After
-    any refusal named and, when every request of the tick failed, at least the
-    next COOLDOWN step; a tick with a reply resets the steps. While not ready,
-    the tick runs with a budget of 0: adds that need no request still settle."""
+    After each tick, record(client) sets not_before to the next COOLDOWN step
+    when every request of the tick failed; a tick with a reply resets the
+    steps. While not ready, the tick runs with a budget of 0: adds that need
+    no request still settle."""
 
-    def __init__(
-        self,
-        clock: Callable[[], float] = time.monotonic,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    ) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._now = now
         self.not_before: float | None = None
         self.failed_ticks = 0
 
@@ -494,20 +501,14 @@ class NdlCooldown:
         sent = client.requests_made
         if sent == 0:
             return
-        refusals = client.refusals
-        wait = max(
-            (_retry_after_seconds(r.retry_after, self._now) or 0.0 for r in refusals),
-            default=0.0,
-        )
-        if len(refusals) >= sent:  # no reply at all
-            step = COOLDOWN[min(self.failed_ticks, len(COOLDOWN) - 1)]
+        if len(client.refusals) >= sent:  # no reply at all
+            wait = COOLDOWN[min(self.failed_ticks, len(COOLDOWN) - 1)]
             self.failed_ticks += 1
-            wait = max(wait, step)
+            self.not_before = self._clock() + wait
+            print(f"adds: no NDL request for {wait} s", flush=True)
         else:
             self.failed_ticks = 0
-        self.not_before = self._clock() + wait if wait > 0 else None
-        if wait > 0:
-            print(f"adds: no NDL request for {round(wait)} s", flush=True)
+            self.not_before = None
 
 
 # The worker process's one cooldown (the tick runs run_adds every minute).
@@ -516,37 +517,33 @@ NDL_COOLDOWN = NdlCooldown()
 
 def process(
     conn: psycopg.Connection,
-    lock_conn: psycopg.Connection,
     client: Any,
     report: Report,
     limit: int = LIMIT,
 ) -> dict[str, int]:
-    """One pass under the NDL lock: settle the due adds, oldest first, and
-    return how many ended each way. {} with a report line when the lock stayed
-    held for LOCK_TIMEOUT. A pass stops at the first add NDL gave no reply
-    for."""
-    if not locks.lock(lock_conn, locks.NDL, timeout=LOCK_TIMEOUT):
-        report.add(
-            Kind.NDL_LOCK_HELD,
-            SOURCE,
-            "",
-            detail=(
-                f"waited {LOCK_TIMEOUT} s for the NDL lock held by another NDL "
-                "client; no add was processed"
-            ),
-        )
-        print("adds: NDL lock held; pass skipped", flush=True)
-        return {}
-    try:
-        client.space_from_now()
-        outcomes: Counter[str] = Counter()
-        for add in due_adds(conn, limit):
-            outcome = settle(conn, client, add, report)
-            outcomes[outcome] += 1
-            if outcome == STOPPED:
-                break
-    finally:
-        locks.unlock(lock_conn, locks.NDL)
+    """One pass: settle the due adds, oldest first, and return how many ended
+    each way. The client's gate takes a turn at the NDL lock at its first
+    request (#237). After the first add NDL gave no reply for, later adds that
+    need a request stay queued without one ("stopped"), and the rest still
+    settle; a turn that did not come is one ndl-lock-held report line."""
+    outcomes: Counter[str] = Counter()
+    offline = False
+    for add in due_adds(conn, limit):
+        outcome = settle(conn, client, add, report, offline=offline)
+        outcomes[outcome] += 1
+        if outcome == STOPPED and not offline:
+            offline = True
+            if isinstance(client.stopped, locks.LockWaitExpired):
+                report.add(
+                    Kind.NDL_LOCK_HELD,
+                    SOURCE,
+                    "",
+                    detail=(
+                        f"waited {round(client.stopped.waited)} s for a turn at "
+                        "the NDL lock; adds that need NDL stay queued"
+                    ),
+                )
+                print("adds: NDL lock held; adds that need NDL stay queued", flush=True)
     summary = ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())) or "none due"
     print(f"adds: {summary}", flush=True)
     return dict(outcomes)

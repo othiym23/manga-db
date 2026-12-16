@@ -206,6 +206,29 @@ def test_capture_one_request_per_isbn_and_names_each_refusal(
     assert err.count("HTTP 429") == 1
 
 
+def test_capture_after_a_long_named_wait_sends_no_more(tmp_path, monkeypatch, capsys):
+    """#237: a wait over an hour stops the client; the ISBNs left are "not
+    sent", never "no reply"."""
+    monkeypatch.setenv("LOAD_DSN", "postgresql://x/y")
+
+    class Session(FakeSession):
+        def get(self, endpoint, params, headers, timeout):
+            super().get(endpoint, params, headers, timeout)
+            reply = Reply(b"slow down", 429)
+            reply.headers = {"Retry-After": "7200"}
+            return reply
+
+    session = Session()
+    args = discover_main.parse(["capture-isbn", "--out", str(tmp_path), *GOOD[:2]])
+    rc = discover_main.run_capture(args, client(session), lambda dsn: FakeLockConn())
+    assert rc == 1
+    assert len(session.calls) == 1
+    err = capsys.readouterr().err
+    assert f"not sent for {GOOD[1]}: NDL asked to wait 7200 s" in err
+    assert f"no reply for {GOOD[0]}" in err
+    assert f"no reply for {GOOD[1]}" not in err
+
+
 def test_parse_reads_creator_reading_series_issued():
     # Live reply, 2026-12-14 (fixtures/README.md).
     body = (Path(__file__).parent / "fixtures" / "ndl-isbn-wanted.xml").read_bytes()

@@ -18,19 +18,26 @@ recordSchema says info:srw/schema/1/dc-v1.1 although dcndl was requested.
 decide and run follow design.md, "load:authority" (ADR-009 §6): the 典拠ID is
 set only on a sure match, every other outcome is listed for review, names and
 readings are never changed, and NDL trouble never fails the caller.
+
+What run reads from each successful reply (its records and their creators,
+not the document) is kept in authority_reply and authority_reply_creator, and
+used in place of a request for ndl.RETRY_AFTER (30 days), for every 個人
+credited on the ISBN: a failed or interrupted lookup resumes from the replies
+already kept (#237). The decision rules of ADR-009 §6 are unchanged: a 個人 is
+decided only from a reply for every one of their ISBNs.
 """
 
-import contextlib
 import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 import db
 import ndl
@@ -204,19 +211,91 @@ WHERE t.isbn IS NOT NULL AND EXISTS (
 ORDER BY t.publication_date NULLS LAST, t.id
 """
 
+_DELETE_CREATORS = "DELETE FROM authority_reply_creator WHERE isbn = %s"
+
+_UPSERT_REPLY = """
+INSERT INTO authority_reply (isbn, fetched_at, record_count)
+VALUES (%s, now(), %s)
+ON CONFLICT (isbn) DO UPDATE
+SET fetched_at = EXCLUDED.fetched_at, record_count = EXCLUDED.record_count
+"""
+
+_INSERT_CREATOR = """
+INSERT INTO authority_reply_creator
+    (isbn, record_no, position, authority_id, name, reading)
+VALUES (%s, %s, %s, %s, %s, %s)
+"""
+
+_KEPT = """
+SELECT r.isbn, r.record_count, c.record_no, c.authority_id, c.name, c.reading
+FROM authority_reply AS r
+LEFT JOIN authority_reply_creator AS c ON c.isbn = r.isbn
+WHERE r.isbn = ANY(%s) AND r.fetched_at > now() - %s
+ORDER BY r.isbn, c.record_no, c.position
+"""
+
+
+def store_reply(conn: psycopg.Connection, isbn: str, books: list[list[Agent]]) -> None:
+    """Keep what was read from an ISBN's reply, replacing any kept before: one
+    committed transaction, retried on a serialization failure (ADR-007)."""
+
+    def work() -> None:
+        # First statement of the transaction: a SERIALIZABLE one (ADR-007).
+        conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        conn.execute(_DELETE_CREATORS, (isbn,))
+        conn.execute(_UPSERT_REPLY, (isbn, len(books)))
+        with conn.cursor() as cur:
+            cur.executemany(
+                _INSERT_CREATOR,
+                [
+                    (isbn, record_no, position, a.id, a.name, a.reading)
+                    for record_no, record in enumerate(books)
+                    for position, a in enumerate(record)
+                ],
+            )
+        conn.commit()
+
+    db.retry_serializable(work, on_retry=conn.rollback)
+
+
+def kept_replies(
+    conn: psycopg.Connection, isbns: list[str], within: timedelta = ndl.RETRY_AFTER
+) -> dict[str, list[list[Agent]]]:
+    """The kept replies for these ISBNs fetched within `within`, rebuilt as
+    parse gave them: records in reply order, a record without creators as
+    []. The caller ends the transaction."""
+    out: dict[str, list[list[Agent]]] = {}
+    for isbn, count, record_no, agent_id, name, reading in conn.execute(
+        _KEPT, (isbns, within)
+    ):
+        books = out.setdefault(isbn, [[] for _ in range(count)])
+        if agent_id is not None:
+            books[record_no].append(Agent(agent_id, name, reading))
+    return out
+
+
 _FAILED = object()  # a lookup that failed: cached so it is not repeated
 
 
 class _Lookup:
-    """SRU replies for the run, one request per ISBN. The client counts a
-    request that failed; a 200 is reported to it as read or not
+    """SRU replies for the run: from the run's cache, else (use_kept) from a
+    kept reply under ndl.RETRY_AFTER old, else one request. A reply read is
+    kept (store_reply) before it is returned. The client counts a request
+    that failed; a 200 is reported to it as read or not
     (ndl.Client.succeeded/failed)."""
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, conn: psycopg.Connection, *, use_kept: bool):
         self.client = client
+        self.conn = conn
+        self.use_kept = use_kept
         self.cache: dict[str, Any] = {}
 
     def get(self, isbn: str) -> list[list[Agent]] | None:
+        if isbn not in self.cache and self.use_kept:
+            kept = kept_replies(self.conn, [isbn])
+            self.conn.commit()
+            if isbn in kept:
+                self.cache[isbn] = kept[isbn]  # no request, so no turn
         if isbn not in self.cache:
             body = self.client.get(SRU, query(isbn))
             books: Any = _FAILED
@@ -226,6 +305,7 @@ class _Lookup:
                 except ET.ParseError:
                     self.client.failed()  # a 200 that cannot be read failed
                 else:
+                    store_reply(self.conn, isbn, books)
                     self.client.succeeded()
             self.cache[isbn] = books
         found = self.cache[isbn]
@@ -318,6 +398,66 @@ def _decide_one(
     return found, lines
 
 
+_COUNTERS = frozenset(
+    {
+        "people_skipped",
+        "people_looked_up",
+        "people_set",
+        "people_set_with_differences",
+        "people_review",
+        "people_no_isbn",
+        "people_failed",
+        "review_lines",
+    }
+)
+
+_SUMMARY = """
+SELECT people_looked_up, people_set, people_set_with_differences, people_review,
+    people_no_isbn, people_failed, people_skipped, review_lines
+FROM authority_run WHERE run_id = %s
+"""
+
+
+def start_run(conn: psycopg.Connection, run_id: int) -> None:
+    """Record the authority counts of the ndl_run run_id, all 0 (design D9);
+    committed."""
+    conn.execute("INSERT INTO authority_run (run_id) VALUES (%s)", (run_id,))
+    conn.commit()
+
+
+def _count(conn: psycopg.Connection, run_id: int | None, **add: int) -> None:
+    """Add to the run's counters in authority_run, in the caller's transaction
+    (design D8); nothing without a run."""
+    if run_id is None:
+        return
+    assert set(add) <= _COUNTERS, add
+    columns = sql.SQL(", ").join(
+        sql.SQL("{c} = {c} + {n}").format(c=sql.Identifier(c), n=sql.Placeholder(c))
+        for c in add
+    )
+    conn.execute(
+        sql.SQL("UPDATE authority_run SET {} WHERE run_id = {}").format(
+            columns, sql.Placeholder("run_id")
+        ),
+        add | {"run_id": run_id},
+    )
+
+
+def summary(conn: psycopg.Connection, run_id: int) -> str:
+    """The run's summary line, from its authority_run counts (#187): 個人 by
+    outcome, with the review lines counted apart. The caller ends the
+    transaction."""
+    row = conn.execute(_SUMMARY, (run_id,)).fetchone()
+    assert row is not None, run_id
+    looked, set_, differ, review, no_isbn, failed, skipped, lines = row
+    return (
+        f"authority: {looked} people looked up: {set_} set ({differ} with "
+        f"differences), {review} for review, {no_isbn} without an ISBN, "
+        f"{failed} failed; {skipped} skipped (looked up recently); "
+        f"{lines} review lines"
+    )
+
+
 def run(
     conn: psycopg.Connection,
     client: Any,
@@ -326,33 +466,52 @@ def run(
     *,
     all_people: bool = False,
     progress: Any = None,
-    turns: Callable[[], AbstractContextManager[object]] = contextlib.nullcontext,
+    run_id: int | None = None,
 ) -> None:
     """Look up the 典拠ID of every 個人 without one, in id order.
 
     A 個人 looked up recently is skipped unless all_people (design D2); limit
-    counts the people looked up, not those skipped.
+    counts the people looked up (with an outcome: set, review, no ISBN or
+    failed; the summary's "looked up" counts the same), not those skipped. A
+    kept reply under ndl.RETRY_AFTER (30 days) old answers an ISBN without a
+    request, for every 個人 credited on it, unless all_people, which requests
+    every ISBN again (#237). A 個人 is decided only once each ISBN has a reply, as
+    ADR-009 §6 says; a failed lookup is listed for review with how many of
+    the 個人's ISBNs have a kept reply, and resumes from them next run.
 
     client is an ndl.Client: get(endpoint, params), succeeded(), failed(),
     gave_up. progress, when given, has its `done` set to the number of people
-    finished as the run goes (#190). A 個人's ISBN requests run inside
-    `with turns():` (load:authority passes its locks.Turns: #216, design D4),
-    and only when one of them is not yet fetched this run."""
+    finished as the run goes (#190). The client's gate decides when each
+    request goes: a 個人's ISBNs may be split between turns at the NDL lock,
+    and an ISBN already fetched this run, or kept, sends nothing and takes no
+    turn (#237, design D3).
+
+    With a run_id (start_run), the run's authority_run counts are kept: the
+    people found, then each 個人's outcome, in the transaction of its decision
+    or attempt row (a small one of its own for a skipped 個人), so the counts
+    and the attempts agree and an interrupted 個人 counts nothing (design D8).
+    """
     people = conn.execute(_CANDIDATES).fetchall()
+    if run_id is not None:
+        conn.execute(
+            "UPDATE authority_run SET people_found = %s WHERE run_id = %s",
+            (len(people), run_id),
+        )
     conn.commit()
     history = {
         r[0]: (r[1], r[2], r[3]) for r in conn.execute(_ATTEMPTS, (ndl.RETRY_AFTER,))
     }
     conn.commit()
-    lookup = _Lookup(client)
-    set_count = failed_count = skipped = looked_up = 0
+    lookup = _Lookup(client, conn, use_kept=not all_people)
+    failed_count = looked_up = 0
     for row_id, _name in people:
         isbns = list(dict.fromkeys(r[0] for r in conn.execute(_ISBNS, (row_id,))))
         conn.commit()
         if limit is not None and looked_up >= limit:
             break
         if not all_people and _skippable(history.get(row_id), isbns):
-            skipped += 1
+            _count(conn, run_id, people_skipped=1)
+            conn.commit()
             continue
         looked_up += 1
         if progress is not None:
@@ -361,39 +520,55 @@ def run(
         books: list[list[list[Agent]]] = []
         looked: list[str] = []
         # Every book of the person: a conflicting ID in any of them must be
-        # seen (owner, 2026-12-12). Each ISBN is requested once per run. The
-        # person's requests are one turn at the NDL lock, taken only if one
-        # is still to be sent and released before the decision (#216, D4).
-        sends = any(n not in lookup.cache for n in isbns)
-        with turns() if sends else contextlib.nullcontext():
-            for number in isbns:
-                book = lookup.get(number)
-                if book is None:
-                    failed = number
-                    break
-                looked.append(number)
-                books.append(book)
+        # seen (owner, 2026-12-12). Each ISBN is requested once per run.
+        for number in isbns:
+            book = lookup.get(number)
+            if book is None:
+                failed = number
+                break
+            looked.append(number)
+            books.append(book)
         if failed is not None:
             record_attempt(conn, row_id, "failed", looked)
+            _count(conn, run_id, people_looked_up=1, people_failed=1, review_lines=1)
             conn.commit()
-            if client.gave_up:
-                print(
-                    "NDL Search is not answering; stopping. The remaining "
-                    "people are left for the next run.",
-                    file=sys.stderr,
-                )
-                break
+            # Kept or new, as authority_person_progress counts them.
+            answered = len(kept_replies(conn, isbns))
+            conn.commit()
             failed_count += 1
-            detail = "NDL lookup failed; left for the next run"
+            detail = (
+                f"NDL lookup failed with {answered} of {len(isbns)} ISBNs "
+                "answered; left for the next run"
+            )
             looked.append(failed)
         elif not isbns:
             record_attempt(conn, row_id, "no-isbn", [])
+            _count(conn, run_id, people_looked_up=1, people_no_isbn=1, review_lines=1)
             conn.commit()
             detail = "no ISBN to look up"
         else:
 
             def work(row_id=row_id, books=books, isbns=isbns):
                 result = _decide_one(conn, row_id, books, isbns)
+                if result is not None:
+                    found, lines = result
+                    if found is None:  # every review outcome has a line
+                        _count(
+                            conn,
+                            run_id,
+                            people_looked_up=1,
+                            people_review=1,
+                            review_lines=1,
+                        )
+                    else:
+                        _count(
+                            conn,
+                            run_id,
+                            people_looked_up=1,
+                            people_set=1,
+                            people_set_with_differences=int(bool(lines)),
+                            review_lines=int(bool(lines)),
+                        )
                 conn.commit()
                 return result
 
@@ -402,7 +577,6 @@ def run(
                 continue
             found, lines = decided
             if found is not None:
-                set_count += 1
                 if not lines:
                     continue
                 detail = f"set {found}; " + "; ".join(lines)
@@ -418,6 +592,13 @@ def run(
             detail=detail,
             candidates=", ".join(f"ISBN {n}" for n in looked),
         )
+        if failed is not None and client.gave_up:
+            print(
+                "NDL Search is not answering; stopping. The remaining "
+                "people are left for the next run.",
+                file=sys.stderr,
+            )
+            break
     if progress is not None:
         progress.done = looked_up
     if failed_count:
@@ -426,7 +607,3 @@ def run(
             "left for the next run.",
             file=sys.stderr,
         )
-    print(
-        f"authority: {set_count} set, {len(report.items)} for review, "
-        f"{skipped} skipped (looked up recently)"
-    )
