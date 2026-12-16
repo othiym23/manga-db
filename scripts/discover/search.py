@@ -111,7 +111,10 @@ def check_sources(
     for source in due_sources(conn):
         if client.gave_up or client.budget_spent:
             return
+        sent = client.requests_made
         found = client.search(source.title, source.publisher)
+        if found is None and client.requests_made == sent:
+            return  # stopped by a wait before sending (runner reports it)
         if found is None:
             report.add(
                 Kind.REQUEST_FAILED,

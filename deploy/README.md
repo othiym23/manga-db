@@ -384,6 +384,15 @@ The `worker` service runs `scripts/discover schedule` daily (design:
 MiB at most; memory is tight on euterpe, so check step 9's table after the first
 run.
 
+A run sends in turns at the NDL lock with the loaders (step 11), waiting at most
+an hour for each turn. Alone it takes about as long as before; while a loader
+runs, the two alternate, and the run takes about twice as long. A run whose turn
+did not come within the hour, or that NDL asked to wait longer than an hour,
+sends nothing more and exits normally; its report says when it stopped (an
+`ndl-lock-held` line, or a `request-failed` line naming NDL's wait). After a
+take that followed a wait, the log shows
+`discover: took the NDL lock after <n> s` (or `<n> min` past 90 s).
+
 1. **Mac:** make the password once: a URL-safe hex string (it sits in a URL),
    e.g. from `openssl rand -hex 32 | pbcopy`, pasted into a field
    `DISCOVERY_WORKER_PASSWORD` of the 1Password item `manga-megami`. Never type

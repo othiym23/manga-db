@@ -37,6 +37,10 @@ class FakeSearch:
     def budget_spent(self):
         return self.budget is not None and len(self.queries) >= self.budget
 
+    @property
+    def requests_made(self):  # one request a search, sent
+        return len(self.queries)
+
     def search(self, title, publisher):
         self.queries.append((title, publisher))
         reply = self.replies.pop(0)

@@ -4,6 +4,7 @@ NDL replies are the trimmed fixtures, edited in the test where a page needs
 another responseDate or completeListSize; a fake client returns them in order
 and records the params. The harvest runs as discovery_worker. Needs Docker."""
 
+import contextlib
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -85,6 +86,9 @@ class FakeClient:
 
     def succeeded(self):
         self.failures = 0
+
+    def whole(self):
+        return contextlib.nullcontext()
 
     def failed(self):
         self.failures += 1
@@ -188,6 +192,58 @@ def test_resumption_token_followed(db):
         oai.resume_params(TOKEN),
     ]
     assert progress(db) == R  # the first page's responseDate, not the last's
+
+
+@pytest.mark.docker
+def test_harvest_list_is_one_turn(db):
+    """Spec "A harvest list is not split": a list of four pages (three
+    resumptionTokens) is fetched in one turn, though a loader queued at the
+    first page (#237, design D3, D6)."""
+    from tests.load.test_locks import (
+        OK,
+        Background,
+        ScriptedSession,
+        gate_client,
+        requesting,
+        wait_for_waiters,
+    )
+    from tests.load.test_ndl import Reply
+
+    set_progress(db, R)  # one open window
+    events: list = []
+    loader: list = []
+    obs = psycopg.connect(db, autocommit=True)
+    lc, lgate, lconn = gate_client(
+        db, "L", ScriptedSession("L", [OK], events), client="load:authority"
+    )
+
+    def queue_loader(n):
+        if n == 1:
+            loader.append(Background(requesting(lc, lgate, 1)))
+            wait_for_waiters(obs, 1)
+
+    pages = [Reply(200, page(PAGE))] * 3 + [Reply(200, page())]
+    wc, wgate, wconn = gate_client(
+        worker_dsn(db),
+        "W",
+        ScriptedSession("W", pages, events, queue_loader),
+        client="discover",
+    )
+    try:
+        _, report, _ = go(db, [], R, client=wc)
+        wgate.close()
+        assert loader[0].join(5.0) and loader[0].error is None
+        assert events == [("W", 1), ("W", 2), ("W", 3), ("W", 4), ("L", 1)]
+        [window] = kinds(report, Kind.HARVEST_WINDOW)
+        assert "11 records" in window.detail  # 3 x 3 + 2
+        first = obs.execute(
+            "SELECT r.client, t.requests, t.ended_by FROM ndl_turn AS t "
+            "INNER JOIN ndl_run AS r ON r.id = t.run_id ORDER BY t.taken_at LIMIT 1"
+        ).fetchone()
+        assert first == ("discover", 4, "quota")
+    finally:
+        for conn in (wconn, lconn, obs):
+            conn.close()
 
 
 def test_interrupted_window_leaves_progress(db):

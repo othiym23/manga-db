@@ -17,8 +17,10 @@ the owner's OK for every NDL request, and LOAD_DSN (a lock connection only).
 Environment: DISCOVER_DSN (the discovery_worker role; required),
 DISCOVER_REPORT_DIR (default data/review under the repo). NDL trouble never
 changes the exit status; a database failure does (1). The DSN is never
-printed. A run holds the NDL lock while it talks to NDL (#216): it waits up
-to WAIT seconds for a loader's unit in flight, else skips with a report line.
+printed. A run sends its requests in turns at the NDL lock with every other
+NDL client (#237, ADR-012): it waits at most WAIT seconds for each turn, and
+NDL's shared wait at most an hour; past either it sends no more and says so
+in the report (a first turn not obtained skips the run).
 """
 
 import argparse
@@ -53,7 +55,7 @@ import runner  # noqa: E402
 import schedule  # noqa: E402
 
 BUDGET = 90  # requests a run may make (design D6)
-WAIT = 3600.0  # seconds a run waits for the NDL lock (#216, design D6)
+WAIT = 3600.0  # seconds a run waits for each turn at the NDL lock (design D6)
 
 
 def endpoint(dsn: str) -> str:
@@ -115,28 +117,6 @@ def login_failed(err: psycopg.Error) -> bool:
     )
 
 
-def take_ndl_lock(lock_conn: psycopg.Connection, rep: report_mod.Report) -> bool:
-    """Take the NDL lock for this run, queueing ahead of the loaders for at
-    most WAIT seconds. False, with a report line, if it stayed held (spec
-    ingestion/discovery; design D6)."""
-    if locks.try_lock(lock_conn, locks.NDL):
-        return True
-    minutes = round(WAIT / 60)
-    print(f"discover: waiting for the NDL lock (up to {minutes} min)", flush=True)
-    if locks.lock(lock_conn, locks.NDL, timeout=WAIT):
-        return True
-    rep.add(
-        report_mod.Kind.NDL_LOCK_HELD,
-        runner.SOURCE,
-        "",
-        detail=(
-            f"waited {minutes} min for the NDL lock held by another NDL client; "
-            "nothing was requested"
-        ),
-    )
-    return False
-
-
 def run_discover(args: argparse.Namespace) -> int:
     dsn = os.environ.get("DISCOVER_DSN")
     if not dsn:
@@ -170,13 +150,21 @@ def run_discover(args: argparse.Namespace) -> int:
     try:
         if conn is not None:
             with conn, lock_conn:
-                if take_ndl_lock(lock_conn, rep):
-                    print("discover: took the NDL lock", flush=True)
+                run = locks.NdlRun(lock_conn, "discover", {"budget": args.budget})
+                run.ensure()  # so that a run stopped at its first take is recorded
+                client.gate = locks.Gate(
+                    lock_conn, run, wait=WAIT, progress=locks.PrintWaits("discover")
+                )
+                with locks.ending_run(client):
                     try:
-                        client.space_from_now()
+                        client.gate.take(client)
+                    except (locks.LockWaitExpired, locks.NdlWaitTooLong) as stop:
+                        # The first turn: nothing was requested, and the
+                        # database-only phases are skipped too (design D6).
+                        client.stopped = stop
+                        runner.stopped(client, rep, first=True)
+                    else:
                         runner.run(conn, client, rep)
-                    finally:
-                        print("discover: released the NDL lock", flush=True)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1
