@@ -24,6 +24,11 @@
     <header>
       <h1 data-i18n="appName">漫画女神</h1>
       <p id="offline" data-i18n="offline" role="status" hidden>オフライン</p>
+      <!-- #259: covers and marks being saved for offline use, then done. -->
+      <p id="images" role="status" hidden>
+        <span></span>
+        <progress max="1" value="0" hidden></progress>
+      </p>
       <nav>
         <button type="button" id="lang">EN</button>
         <button type="button" id="signout" data-i18n="signout" hidden>

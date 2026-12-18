@@ -160,10 +160,16 @@ const isQuotaError = (error) => error?.name === "QuotaExceededError";
 
 // Downloads the images not yet cached, in key order. Within local-storage
 // limits: once a write is refused for quota, the rest are left uncached (the
-// cards show no image for them). Returns how many were added.
-export async function cacheImages(paths) {
+// cards show no image for them). onProgress({saved, total}) is called before
+// the first download and after each image is stored, never when nothing is
+// to be downloaded (#259): total is every image of `paths`, saved those
+// stored so far, the ones already cached included. Returns {added, saved,
+// total, full}: full when storage ran out.
+export async function cacheImages(paths, onProgress = () => {}) {
   const have = new Set(await keys("images"));
   const todo = paths.filter((image) => !have.has(imageKey(image)));
+  const total = paths.length;
+  let saved = total - todo.length;
   let added = 0;
   let full = false;
   let next = 0;
@@ -176,14 +182,17 @@ export async function cacheImages(paths) {
       try {
         await put("images", entry, imageKey(image));
         added += 1;
+        saved += 1;
+        onProgress({ saved, total });
       } catch (error) {
         if (!isQuotaError(error)) throw error;
         full = true;
       }
     }
   }
+  if (todo.length > 0) onProgress({ saved, total });
   await Promise.all(Array.from({ length: LANES }, lane));
-  return added;
+  return { added, saved, total, full };
 }
 
 // key → object URL, made once per page and revoked when the image is pruned.
