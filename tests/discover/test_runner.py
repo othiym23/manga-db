@@ -100,7 +100,9 @@ def test_phases_run_in_order_and_share_budget(env, monkeypatch):
         monkeypatch.setattr(mod, name, spy)
     session = FakeSession()
     c = client(session, budget=3)
-    runner.run(conn, c, Report())
+    # NDL's clock is the fixtures' (R): a real clock moves past R + 6 days and
+    # leaves the harvest fewer windows than the budget (#274).
+    runner.run(conn, c, Report(), now=lambda: R)
     assert order == ["ensure_sources", "harvest", "check_sources", "run"]
     # A first run walks seven day windows; they spend the whole budget of 3,
     # so the search and ISBN phases had none left.
