@@ -285,7 +285,16 @@ def stack(tmp_path_factory):
                 "\n".join(row for row in out.splitlines() if project in row) + "\n"
             )
     finally:
-        compose(workdir, project, "down", "-v", check=False)
+        # --rmi local: the worker image this project built (`build: ./worker`)
+        # goes too; down alone left one per run (#262). Pulled images stay.
+        compose(workdir, project, "down", "-v", "--rmi", "local", check=False)
+        left = subprocess.run(
+            ["docker", "images", "-q", "--filter", f"reference={project}-*"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.split()
+        assert not left, f"images left by {project}: {left}"
 
 
 @pytest.fixture(scope="session")
