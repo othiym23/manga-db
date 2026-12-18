@@ -68,14 +68,14 @@ One checkbox per task in `plan.md`.
 
 - [x] 6.1 Stack test: the worker writes its NDL records in the compose stack;
       verify `mise run check:stack` passes (plan Task 10)
-- [ ] 6.2 Full suite, `mise run db:test`, `mise run check`,
+- [x] 6.2 Full suite, `mise run db:test`, `mise run check`,
       `openspec validate take-ndl-turns-and-resume-lookups --strict`, durations
       check, scenario map and whole-branch review; verify all pass and the owner
       approves at Gate 4 (plan Task 11)
 
 ## 7. Deploy
 
-- [ ] 7.1 OWNER: `deploy:migrate` (dry run, then apply), `deploy:sync`, then
+- [x] 7.1 OWNER: `deploy:migrate` (dry run, then apply), `deploy:sync`, then
       `build worker` and `up -d worker` on euterpe; then a `load:authority` run
       across the worker's window shows alternating turns and a resumed 個人
       (plan Task 12)
