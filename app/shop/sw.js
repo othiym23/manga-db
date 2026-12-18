@@ -29,17 +29,39 @@ const PRECACHE = [
 
 const CACHE = `shop-${VERSION}`;
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
+// A response that followed a redirect can't answer a navigation (Safari:
+// "Response served by service worker has redirections"), and euterpe's `ts`
+// serves index.html as a 301 to the folder (#260). So the copy stored is a
+// fresh response with the same body and headers, without the redirect.
+async function unredirected(response) {
+  if (!response.redirected) return response;
+  return new Response(await response.blob(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+// A failed fetch fails the install, and the worker already active stays. Its
+// cache is never deleted here: VERSION hashes the precached files but not this
+// one, so a change to sw.js alone installs into the active worker's cache name,
+// replacing each file in place.
+async function precache() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(
+    PRECACHE.map(async (url) => {
       // cache: "reload" bypasses the HTTP cache, so a new VERSION never
       // stores a stale file the browser kept from the old one.
-      .then((cache) =>
-        cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" }))),
-      )
-      .then(() => self.skipWaiting()),
+      const request = new Request(url, { cache: "reload" });
+      const response = await fetch(request);
+      if (!response.ok) throw new TypeError(`${url}: HTTP ${response.status}`);
+      await cache.put(request, await unredirected(response));
+    }),
   );
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
