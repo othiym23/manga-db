@@ -19,8 +19,7 @@ at commit `9140cc71a49e5d90fd83ce740655bb5c661ec2ff`.
 
 To update: fetch a newer upstream, rerun `trim_envoy.py`, diff
 `docker-compose.yml` against the previous commit, carry the changes over, run
-`uv run --locked pytest -m stack tests/deploy/test_stack.py`, and update the
-commit above.
+`mise run check:stack`, and update the commit above.
 
 ## Deploying to euterpe
 

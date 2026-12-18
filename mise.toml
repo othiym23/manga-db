@@ -49,7 +49,7 @@ run = "actionlint"
 
 [tasks."check:stack"]
 description = "Bring up the whole compose stack and run its tests (Docker, minutes; not part of check)"
-run = "uv run --locked pytest -m stack tests/deploy/test_stack.py -q"
+run = "uv run --locked pytest -m stack tests/deploy -q"
 
 [tasks."db:test"]
 description = "Apply migrations and run pgTAP tests in a throwaway container"
