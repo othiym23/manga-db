@@ -81,8 +81,9 @@ Books published before January 1, 2007 carry 10-digit ISBNs. To convert to
 ISBN-13, prepend `978` and recalculate the check digit using the ISBN-13
 algorithm.
 
-**Example:** Old ISBN `4-949999-16-4` → `978-4-949999-16-8` (the check digit
-changes)
+**Example:** Old ISBN `4-949999-16-8` → `978-4-949999-16-8`. Here both check
+digits happen to be 8; they are computed differently and usually differ, as in
+`4-7580-8515-3` → `978-4-7580-8515-1`.
 
 Note: ISBN-10 uses a different check digit algorithm (modulo-11 with weight
 10–1), so the check digit must always be recalculated when converting to
