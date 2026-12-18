@@ -328,6 +328,17 @@ lock in time, it skips the tick. Then, for each add, oldest first:
   - `navigator.storage.persist()` is called at startup. Settings show
     `persisted()` and `estimate()`.
   - Paths no longer in the snapshot are pruned after each refresh.
+  - **Saving is shown (#259,** found at the Gate 4 on-device check, approved
+    2026-12-17). `cacheImages` takes an `onProgress({saved, total})` callback,
+    called before the first download and after each image is stored (never when
+    nothing is to be downloaded), and returns `{added, saved, total, full}`.
+    `refreshImages` in `app.js` draws `#images`, a `role="status"` line beside
+    `#offline`: 「画像を保存中 120 / 840」 with a `<progress>` bar while
+    saving; 「画像をすべて保存しました（840）」 for 4 s when
+    done; 「容量不足：画像
+    300 / 840 を保存」 when storage ran out, or 「画像 830 / 840
+    を保存（残りは次の同期で）」 when some downloads failed, both until the next
+    refresh. One image run at a time: a sync during a run leaves it to finish.
 - **Rejected:**
   - signed URLs, which expire offline;
   - full-size originals (the Airtable attachments' sizes are unknown);
@@ -583,6 +594,11 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | ISBN whole on a narrow screen                                                   | `wk: test_isbn_not_truncated_320px`                                                         |
 | Cover and mark                                                                  | `wk: test_cover_and_mark`                                                                   |
 | No cover                                                                        | `wk: test_no_cover_no_placeholder`                                                          |
+| Progress while saving (#259)                                                    | `py: tests/app/test_shop_cache.py::test_progress_counts_up_to_total`                        |
+| Done, then hidden (#259)                                                        | `wk: test_cover_and_mark` (the line's setup)                                                |
+| Storage full stays (#259)                                                       | `py: tests/app/test_shop_cache.py::test_storage_full_stops_and_says_so`                     |
+| Some images not downloaded (#259)                                               | `py: tests/app/test_shop_cache.py::test_failed_download_is_not_counted`                     |
+| Nothing to save shows nothing (#259)                                            | `py: tests/app/test_shop_cache.py::test_nothing_to_save_reports_nothing`                    |
 | Into the cart                                                                   | `wk: test_cart_add`                                                                         |
 | Out of the cart again                                                           | `wk: test_cart_undo_restores_status`                                                        |
 | Changed elsewhere                                                               | `wk: test_cart_conflict_needs_attention`                                                    |

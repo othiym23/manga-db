@@ -109,6 +109,7 @@ function renderMessage() {
 function relabel() {
   applyLabels();
   renderMessage();
+  renderImages();
 }
 
 // Views ------------------------------------------------------------------
@@ -124,6 +125,7 @@ function showView(view, message = "") {
   $("#bar").hidden = !app;
   $("#signout").hidden = view === "signin";
   if (!app) $("#offline").hidden = true;
+  if (!app) setImages(null);
   setMessage(message);
 }
 
@@ -418,12 +420,61 @@ $("#list").addEventListener("click", (event) => {
 });
 $("#full").addEventListener("click", () => $("#full").close());
 
+// The header's image line (#259), as {key, saved, total}, or null when
+// hidden: imagesSaving while downloading, with the bar; imagesSaved for
+// IMAGES_DONE_MS, then hidden; imagesFull (storage ran out) or imagesPartial
+// (some downloads failed) until the next refresh; nothing when nothing
+// needed saving.
+const IMAGES_DONE_MS = 4000;
+let imagesShown = null;
+let imagesTimer = null;
+
+function setImages(state) {
+  clearTimeout(imagesTimer);
+  imagesShown = state;
+  if (state?.key === "imagesSaved") {
+    imagesTimer = setTimeout(() => setImages(null), IMAGES_DONE_MS);
+  }
+  renderImages();
+}
+
+function renderImages() {
+  const line = $("#images");
+  const state = imagesShown;
+  // A run that outlives sign-out stays out of the sign-in view.
+  line.hidden = !state || $("#app").hidden;
+  if (line.hidden) return;
+  line.querySelector("span").textContent = t(state.key)
+    .replace("{saved}", state.saved)
+    .replace("{total}", state.total);
+  const bar = line.querySelector("progress");
+  bar.hidden = state.key !== "imagesSaving";
+  bar.max = state.total;
+  bar.value = state.saved;
+}
+
 // Caches the covers and marks of every listed copy (the presets together
 // cover all of shop_copy), drops the ones no longer listed, and redraws the
-// list when any were added.
-async function refreshImages() {
+// list when any were added. One run at a time: a sync during a run leaves
+// it to finish (the next sync picks up anything newly listed).
+let imagesRun = null;
+
+function refreshImages() {
+  imagesRun ??= saveImages().finally(() => {
+    imagesRun = null;
+  });
+  return imagesRun;
+}
+
+async function saveImages() {
   const images = imagesOf(await snapshot("shop_copy"));
-  const added = await cacheImages(images);
+  const { added, saved, total, full } = await cacheImages(images, (progress) =>
+    setImages({ key: "imagesSaving", ...progress }),
+  );
+  if (full) setImages({ key: "imagesFull", saved, total });
+  else if (saved < total) setImages({ key: "imagesPartial", saved, total });
+  else if (added > 0) setImages({ key: "imagesSaved", saved, total });
+  else setImages(null); // nothing needed saving
   await pruneImages(images.map(imageKey));
   if (added > 0) await renderList();
 }

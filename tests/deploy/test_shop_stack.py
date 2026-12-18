@@ -696,6 +696,12 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
 def test_cover_and_mark(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
+    # The world's images are new to the device: the header says when they
+    # are all saved, then hides the line (#259).
+    images = page.locator("#images")
+    expect(images).to_have_text(re.compile(r"^\s*画像をすべて保存しました（\d+）\s*$"))
+    expect(images.locator("progress")).to_be_hidden()
+    expect(images).to_be_hidden(timeout=10_000)
     card = _card(page, world["a1"])
     expect(card.locator("img.cover")).to_have_count(1)
     expect(card.locator("img.mark")).to_have_count(1)

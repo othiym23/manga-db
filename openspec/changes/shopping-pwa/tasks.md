@@ -39,3 +39,5 @@ implemented and its tests pass.
 
 - [x] 5.1 Deploy wiring and the stack check (plan Task 16)
 - [ ] 5.2 Verify, PR and the on-device checklist (plan Task 17)
+- [x] 5.3 Image saving shown in the header: progress, done, storage full (#259,
+      from the Gate 4 on-device check; no plan task)

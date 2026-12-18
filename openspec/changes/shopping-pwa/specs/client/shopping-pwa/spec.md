@@ -148,6 +148,47 @@ placeholder.
 - **WHEN** a copy's 体現形 has no 書影
 - **THEN** the card shows no image or placeholder on its left
 
+### Requirement: Image saving is shown
+
+While the app saves covers and marks to the device for offline use, the header
+SHALL show a status line beside the offline badge with how many of the listed
+images are saved and a progress bar. N is every listed image, those already
+saved included, and the count SHALL rise as each image is stored. When all are
+saved, the line SHALL say so for a few seconds, then hide. When storage runs
+out, or some images could not be downloaded, the line SHALL say how many were
+saved until the next refresh. When no image needed saving, nothing SHALL be
+shown (#259).
+
+#### Scenario: Progress while saving
+
+- **WHEN** a refresh lists 840 images, 120 of them already saved
+- **THEN** the header shows 「画像を保存中 120 / 840」 with a progress bar, and
+  the count rises as each image is stored
+
+#### Scenario: Done, then hidden
+
+- **WHEN** the last listed image is saved
+- **THEN** the header shows 「画像をすべて保存しました（840）」 without the bar,
+  and the line hides a few seconds later
+
+#### Scenario: Storage full stays
+
+- **WHEN** storage runs out after 300 of 840 images are saved
+- **THEN** the header shows 「容量不足：画像 300 / 840 を保存」 until the next
+  refresh
+
+#### Scenario: Some images not downloaded
+
+- **WHEN** a refresh ends with images that could not be downloaded, and storage
+  did not run out
+- **THEN** the header shows how many of the listed images were saved until the
+  next refresh
+
+#### Scenario: Nothing to save shows nothing
+
+- **WHEN** a refresh finds every listed image already saved
+- **THEN** no image status line is shown
+
 ### Requirement: Putting a copy in the cart
 
 Each card SHALL have a 「カゴに入れる」 button. It SHALL set the copy to
