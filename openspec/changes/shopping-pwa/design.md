@@ -418,6 +418,16 @@ The client filters these offline:
     kept for the whole session: a live stream drains the battery and keeps the
     camera light on while the owner browses the lists. The cost is a possible
     permission prompt on the next スキャン tap.
+- **Results lead to the cart (#268,** found at the Gate 4 on-device check,
+  2026-12-18). A listed volume's scan result, and a listed copy's title-search
+  result, show each listed copy (its `shop_copy` row) as the list's card
+  (`renderCard`), with 「カゴに入れる」. The cart's click handler is delegated
+  from `#app`, which holds the list and both result views, so one handler and
+  one status guard (`toggleCart`) serve all three; after a toggle the list, the
+  scan result (`refreshResult`, from the snapshot, with no new lookup) and the
+  search results are redrawn. Owned volumes, adds, known-only volumes and
+  untracked ISBNs keep their text result, as does a listed volume whose copies
+  the snapshot doesn't hold yet.
 - **Rejected:** the ES build (two files, no gain); zxing-js (in maintenance
   mode); Quagga2 (false positives); commercial SDKs (licence keys) (research
   §3).
@@ -614,7 +624,10 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Owned volume checked offline                                                    | `wk: test_typed_isbn_owned_offline`                                                         |
 | Price barcode (client)                                                          | `wk: test_price_barcode_hint`                                                               |
 | Untracked volume                                                                | `wk: test_untracked_offers_add`                                                             |
+| Wanted volume put in the cart from a scan (#268)                                | `wk: test_scan_wanted_online` (its last steps)                                              |
+| Owned volume scanned (#268)                                                     | `wk: test_typed_isbn_owned_offline` (no cart button)                                        |
 | Title found                                                                     | `wk: test_title_search_found`                                                               |
+| Wanted copy put in the cart from a title search (#268)                          | `wk: test_title_search_found` (its last steps)                                              |
 | Nothing found (search)                                                          | `wk: test_title_search_offers_add`                                                          |
 | Add saved offline, sent when back online                                        | `wk: test_add_offline_sent_online`                                                          |
 | Add made online is sent at once                                                 | `wk: test_add_online_sent`                                                                  |

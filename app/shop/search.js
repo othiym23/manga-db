@@ -3,8 +3,10 @@
 // is on the device: the snapshot's listed copies (shop_copy), owned volumes
 // (isbn_holding), 同人誌 (同人誌_一覧) and the adds (adds.js). Circle search
 // mirrors circle_or_title_lookup's circle match over the cached サークル, so
-// it works offline. Results are built with textContent only.
+// it works offline. Results are built with textContent only; a listed copy is
+// shown as the list's card, with its cart button (#268).
 import { applyLabels, currentLang } from "./i18n.js";
+import { renderCard } from "./lists.js";
 
 // The owned set, as the schema's is_owned() defines it (and scan.js).
 const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
@@ -28,7 +30,7 @@ function byResult(a, b) {
 }
 
 // Match = {source: "copy" | "owned" | "doujinshi" | "add", key, title,
-// volume, isbn, status, reason}. `status` is the copy's status, "owned", a
+// volume, isbn, status, reason, row}; `row` is a copy's shop_copy row. `status` is the copy's status, "owned", a
 // 同人誌's (doujinshiState: "owned", its wanted status, or "none"), or the
 // add's state (adds.js: unsent, queued, added, kept, refused); `reason` is a
 // kept add's reason.
@@ -55,6 +57,7 @@ export function searchTitles(
       isbn: row.isbn ?? null,
       status: row.status,
       reason: null,
+      row,
     });
   }
   for (const row of holdings) {
@@ -116,13 +119,18 @@ function line(className, text, key) {
 }
 
 // One <li> per match: data-source, data-status, and the copy id, 体現形 id or
-// op id; the title and volume, the ISBN when there is one, and the status.
+// op id; the title and volume, the ISBN when there is one, and the status. A
+// listed copy's <li> holds its card instead (lists.js renderCard, #268).
 export function renderResults(matches) {
   const items = matches.map((match) => {
     const li = document.createElement("li");
     li.dataset.source = match.source;
     li.dataset.status = match.status;
     if (match.source === "copy") li.dataset.copyId = String(match.key);
+    if (match.row) {
+      li.append(renderCard(match.row));
+      return li;
+    }
     if (match.source === "owned") li.dataset.manifestationId = String(match.key);
     if (match.source === "doujinshi") li.dataset.doujinshiId = String(match.key);
     if (match.source === "add") li.dataset.opId = match.key;

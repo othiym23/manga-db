@@ -59,7 +59,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
+import { refreshResult, scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
 import {
   attentionList,
@@ -251,8 +251,10 @@ $("#free").addEventListener("click", (event) => {
 $("#clear-filter").addEventListener("click", () => setFilter(emptyFilter()));
 
 // 「カゴに入れる」 or 「カゴの中 ✓」: queued from the status the card shows
-// (cart.js), drawn at once from the local change, then sent.
-$("#list").addEventListener("click", async (event) => {
+// (cart.js), drawn at once from the local change, then sent. Delegated from
+// #app, so a card in a scan or search result works as the list's does (#268),
+// and the list and the results are redrawn together.
+$("#app").addEventListener("click", async (event) => {
   const button = event.target.closest("article.card button.cart");
   if (!button) return;
   const card = button.closest("article.card");
@@ -268,6 +270,8 @@ $("#list").addEventListener("click", async (event) => {
   }
   if (queued === null) return;
   await renderList();
+  await refreshResult();
+  if (!$("#view-search").hidden) await renderSearch();
   await sync();
 });
 
@@ -410,8 +414,9 @@ $("#board").addEventListener("submit", async (event) => {
   await sync();
 });
 
-// A cover or mark, tapped: shown full size until the next tap.
-$("#list").addEventListener("click", (event) => {
+// A cover or mark, tapped (on the list or a result's card): shown full size
+// until the next tap.
+$("#app").addEventListener("click", (event) => {
   const img = event.target.closest("article.card img");
   if (!img) return;
   $("#full img").src = img.src;

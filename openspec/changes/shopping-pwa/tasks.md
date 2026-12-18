@@ -41,3 +41,6 @@ implemented and its tests pass.
 - [ ] 5.2 Verify, PR and the on-device checklist (plan Task 17)
 - [x] 5.3 Image saving shown in the header: progress, done, storage full (#259,
       from the Gate 4 on-device check; no plan task)
+- [x] 5.4 Scan and title-search results put a listed copy in the cart: its card,
+      with 「カゴに入れる」 (#268, from the Gate 4 on-device check; no plan
+      task)

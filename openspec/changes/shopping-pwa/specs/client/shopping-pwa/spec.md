@@ -306,7 +306,8 @@ read, it SHALL show 「上段のバーコードをスキャンしてください
 also be typeable. The result SHALL say whether the volume is owned, on a list
 (with its status), waiting to be added, or not tracked: from the API when
 online, from the cached data when offline. For a volume not tracked, the app
-SHALL offer to add it.
+SHALL offer to add it. A listed copy's result SHALL be its card, as the lists
+show it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
 
 #### Scenario: Wanted volume scanned online
 
@@ -330,16 +331,36 @@ SHALL offer to add it.
 - **WHEN** the owner scans an ISBN that no 体現形 or add has
 - **THEN** the app reports it as not tracked and offers to add it
 
+#### Scenario: Wanted volume put in the cart from a scan
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy and taps
+  「カゴに入れる」 on the result
+- **THEN** the copy is `in cart`, and the result and the list both show
+  「カゴの中 ✓」
+
+#### Scenario: Owned volume scanned
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `shelved` copy
+- **THEN** the result reports it as owned, with no cart button
+
 ### Requirement: Search by title
 
 The app SHALL search the cached titles of listed copies, owned copies, 同人誌
-and adds, and SHALL show each match's status. With no match, it SHALL offer to
-add a volume with the searched title.
+and adds, and SHALL show each match's status. A listed copy's result SHALL be
+its card, as the lists show it, with 「カゴに入れる」 (#268). With no match, it
+SHALL offer to add a volume with the searched title.
 
 #### Scenario: Title found
 
 - **WHEN** the owner searches part of the title of a 著作 with a `queued` copy
 - **THEN** the results include that copy, shown as `queued`
+
+#### Scenario: Wanted copy put in the cart from a title search
+
+- **WHEN** the owner searches part of the title of a 著作 with a listed copy and
+  taps 「カゴに入れる」 on that copy's result
+- **THEN** the copy is `in cart`, and the result and the list both show
+  「カゴの中 ✓」
 
 #### Scenario: Nothing found
 

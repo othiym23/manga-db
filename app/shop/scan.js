@@ -5,12 +5,15 @@
 // vendor/, never jsDelivr. A 978/979 code is accepted on two identical reads
 // in a row; 192 (the price code under the ISBN) and 491 are dropped, and a
 // 192 code alone asks for the upper barcode. The answer comes from
-// isbn_lookup online, and from the snapshot and the local adds offline.
+// isbn_lookup online, and from the snapshot and the local adds offline. A
+// listed volume's result shows its listed copies as the list's cards, with
+// their cart buttons (#268).
 import { db } from "./auth.js";
 import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
 import { all } from "./idb.js";
 import { acceptCode, ISBN_CODE, normalizeIsbn } from "./isbn.js";
+import { renderCard } from "./lists.js";
 
 export { acceptCode, normalizeIsbn };
 
@@ -256,6 +259,15 @@ export async function lookupIsbn(isbn) {
   return (await lookupOnline(isbn)) ?? lookupOffline(isbn);
 }
 
+// The listed copies (shop_copy rows) of an ISBN, in copy id order: one card
+// each on a listed volume's result (#268).
+async function listedCopies(isbn) {
+  const plain = (code) => String(code ?? "").replace(/-/g, "");
+  return (await snapshot("shop_copy"))
+    .filter((row) => plain(row.isbn) === isbn)
+    .sort((a, b) => a["個別資料_id"] - b["個別資料_id"]);
+}
+
 // The view ----------------------------------------------------------------------
 
 // Where an accepted ISBN goes: null shows the lookup; a function (the 会計
@@ -266,6 +278,8 @@ let target = null;
 let last = null;
 let shown = null;
 let lookups = 0;
+// The result on show, as {isbn, result}, redrawn by refreshResult.
+let current = null;
 
 export function scanInto(fn) {
   target = fn;
@@ -285,6 +299,7 @@ function showHint(key) {
 
 function clearResult() {
   lookups += 1; // a lookup still running is no longer wanted
+  current = null;
   document.getElementById("scan-result")?.remove();
 }
 
@@ -296,16 +311,28 @@ function line(className, text, key) {
   return p;
 }
 
-function renderResult(isbn, { kind, status, title }) {
+// A listed volume whose copies the snapshot holds shows each copy as the
+// list's card (#268), its status read from them, so a cart toggle redraws
+// the result as it does the list. Otherwise (owned, known only, waiting,
+// untracked, or a listing the snapshot hasn't caught up with) the result is
+// its lines: the ISBN, title, kind and status.
+function renderResult(isbn, { kind, status: found, title }, copies) {
+  const cards = kind === "listed" ? copies : [];
+  const status =
+    cards.length > 0 ? classify(cards.map((row) => row.status), true, false).status : found;
   const result = document.createElement("div");
   result.id = "scan-result";
   result.dataset.kind = kind;
   result.dataset.isbn = isbn;
   if (status) result.dataset.status = status;
   result.append(line("isbn", isbn));
-  if (title) result.append(line("title", title));
-  result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
-  if (status) result.append(line("status", null, `status.${status}`));
+  if (cards.length > 0) {
+    result.append(...cards.map(renderCard));
+  } else {
+    if (title) result.append(line("title", title));
+    result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
+    if (status) result.append(line("status", null, `status.${status}`));
+  }
   if (kind === "untracked") {
     // 「追加」: app.js saves the add (adds.js), on this `shop:add` event.
     const add = document.createElement("button");
@@ -338,8 +365,20 @@ async function accept(isbn) {
   }
   clearResult();
   const mine = lookups;
-  const result = await lookupIsbn(isbn);
-  if (mine === lookups) renderResult(isbn, result);
+  const [result, copies] = await Promise.all([lookupIsbn(isbn), listedCopies(isbn)]);
+  if (mine !== lookups) return;
+  current = { isbn, result };
+  renderResult(isbn, result, copies);
+}
+
+// Redraws the result on show from the snapshot's copies, with no new lookup:
+// after a cart toggle (app.js), the result's cards and the list agree.
+export async function refreshResult() {
+  if (!current) return;
+  const { isbn, result } = current;
+  const mine = lookups;
+  const copies = await listedCopies(isbn);
+  if (mine === lookups && current?.isbn === isbn) renderResult(isbn, result, copies);
 }
 
 // What the camera loop calls with each frame's codes: an ISBN when one is in
