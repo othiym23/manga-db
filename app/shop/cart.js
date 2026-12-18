@@ -20,7 +20,7 @@
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
 import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
-import { enqueue, setLocalStatus } from "./sync.js";
+import { addLocalCopy, enqueue, setLocalStatus } from "./sync.js";
 
 export const IN_CART = "in cart";
 
@@ -49,7 +49,9 @@ export async function toggleCart(row) {
     const into = from !== IN_CART;
     const to = into ? IN_CART : ((await get("cart", id)) ?? UNKNOWN_EARLIER);
     await enqueue("status", { id, from, to, label: labelOf(row) }, (t) => {
-      setLocalStatus(t, id, to);
+      // A pending copy from a scan result is in no snapshot (D17, #278).
+      if (row.unlisted) addLocalCopy(t, { ...row, status: to });
+      else setLocalStatus(t, id, to);
       const cart = t.objectStore("cart");
       if (into) cart.put(from, id);
       else cart.delete(id);

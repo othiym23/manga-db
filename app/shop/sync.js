@@ -116,6 +116,23 @@ export function setLocalStatus(t, id, status) {
   }
 }
 
+// Adds a copy that no snapshot holds (a pending copy put in the cart from a
+// scan result: design D17, #278) to the device's shop_copy, so the list and
+// the 会計 board show it until the next refresh brings the real row.
+export function addLocalCopy(t, row) {
+  const store = t.objectStore("snapshot");
+  const request = store.get("shop_copy");
+  request.onsuccess = () => {
+    const entry = request.result ?? { rows: [], fetched_at: null };
+    const id = row["個別資料_id"];
+    if (entry.rows.some((r) => r["個別資料_id"] === id)) return;
+    const copy = { ...row };
+    delete copy.unlisted;
+    entry.rows.push(copy);
+    store.put(entry, "shop_copy");
+  };
+}
+
 // Queues a write and applies it locally, in one transaction: applyLocal(t,
 // entry) gets the transaction over the outbox, snapshot, cart and adds
 // stores, and the queued entry (its op id included). For a purchase, the op
