@@ -399,7 +399,19 @@ def _cards(page):
 
 
 def _card(page, copy_id: int):
-    return page.locator(f'article.card[data-copy-id="{copy_id}"]')
+    """The copy's card on the list (scan and search results show cards too)."""
+    return page.locator(f'#list article.card[data-copy-id="{copy_id}"]')
+
+
+def _cart_from_result(page, stack, result, copy_id: int) -> None:
+    """Puts the copy in the cart from its card in a scan or search result
+    (#268); the result's card and the list's then agree."""
+    button = result.locator(f'article.card[data-copy-id="{copy_id}"] button.cart')
+    expect(button).to_have_text("カゴに入れる")
+    button.click()
+    _await_status(page, stack, copy_id, "in cart")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    expect(_cart_button(page, copy_id)).to_have_attribute("aria-pressed", "true")
 
 
 def _app_shown(page) -> None:
@@ -1475,6 +1487,7 @@ def _type_isbn(page, text: str) -> None:
 def test_scan_wanted_online(stack, world, shop_signed_in):
     page = shop_signed_in
     _set_isbn(stack, world["a1"], FIXTURE_ISBN)
+    _fresh(page)  # the snapshot's shop_copy has the ISBN
     _open_scan(page)
     png = base64.b64encode(FIXTURE_PNG.read_bytes()).decode()
     # Both codes are in the frame; only the 978 one comes back.
@@ -1490,6 +1503,7 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "listed")
     expect(result).to_have_attribute("data-status", "want")
     expect(page.locator("#message")).to_be_hidden()  # no camera is no error
+    _cart_from_result(page, stack, result, world["a1"])
 
 
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
@@ -1511,7 +1525,9 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
     try:
         _open_scan(page)
         _type_isbn(page, typed)
-        expect(page.locator("#scan-result")).to_have_attribute("data-kind", "owned")
+        result = page.locator("#scan-result")
+        expect(result).to_have_attribute("data-kind", "owned")
+        expect(result.locator("button.cart")).to_have_count(0)
     finally:
         page.context.set_offline(False)
 
@@ -1699,6 +1715,7 @@ def test_title_search_found(stack, world, shop_signed_in):
     expect(queued).to_have_attribute("data-status", "queued")
     expect(queued).to_contain_text("購入予定")
     expect(page.locator("#add-form")).to_be_hidden()
+    _cart_from_result(page, stack, queued, world["c"]["queued"])
 
 
 def test_title_search_offers_add(stack, world, shop_signed_in):
