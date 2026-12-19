@@ -155,6 +155,75 @@ store is listed once. The app SHALL NOT rename or delete stores.
   returns, one 小売店 Manga Shinten exists with both purchases at it, and the
   store menu lists it once
 
+### Requirement: Scan a barcode
+
+The app SHALL read an ISBN from the camera, accepting EAN-13 codes starting 978
+or 979, and SHALL ignore codes starting 192 or 491. When only a 192 code is
+read, it SHALL show 「上段のバーコードをスキャンしてください」. The ISBN SHALL
+also be typeable. The result SHALL say whether the volume is owned, on a list
+(with its status), waiting to be added, or not tracked: from the API when
+online, from the cached data when offline. For a volume not tracked, the app
+SHALL offer to add it. For an owned volume, it SHALL offer to put another copy
+in the cart, behind a confirmation (requirement "An owned volume can be put in
+the cart again"). A listed copy's result SHALL be its card, as the lists show
+it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
+
+The camera SHALL be asked for at most once per launch while the app stays in the
+foreground (#277): leaving the scan view SHALL turn the camera off without
+giving it up, and scanning again SHALL reuse it. The ISBN field SHALL start as
+`9784` with the caret after it, SHALL be back at `9784` after each lookup, and
+SHALL have a clear button (×) that empties it, so a 979 ISBN or a magazine code
+can be typed whole (#279).
+
+#### Scenario: Wanted volume scanned online
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy, online
+- **THEN** the app reports it as on the want list
+
+#### Scenario: Owned volume checked offline
+
+- **WHEN** the owner types the ISBN of a 体現形 with a `shelved` copy, with no
+  network
+- **THEN** the app reports it as owned, from the cached data
+
+#### Scenario: Price barcode
+
+- **WHEN** only a code starting 192 is read
+- **THEN** the app shows 「上段のバーコードをスキャンしてください」 and reports
+  no volume
+
+#### Scenario: Untracked volume
+
+- **WHEN** the owner scans an ISBN that no 体現形 or add has
+- **THEN** the app reports it as not tracked and offers to add it
+
+#### Scenario: Wanted volume put in the cart from a scan
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy and taps
+  「カゴに入れる」 on the result
+- **THEN** the copy is `in cart`, and the result and the list both show
+  「カゴの中 ✓」
+
+#### Scenario: Camera asked for once
+
+- **WHEN** the owner opens the scan view, goes to another view, and opens the
+  scan view again
+- **THEN** the camera is asked for once, and is off while the other view is
+  shown
+
+#### Scenario: ISBN field ready for the next ISBN
+
+- **WHEN** the owner opens the scan view and types an ISBN after the `9784`
+  already in the field
+- **THEN** the result is shown, and the field reads `9784` again with the caret
+  after it; the clear button empties it
+
+#### Scenario: Owned volume scanned
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `shelved` copy
+- **THEN** the result reports it as owned, with 「カゴに入れる」, which asks for
+  confirmation before anything goes on the board
+
 ## ADDED Requirements
 
 ### Requirement: An owned volume can be put in the cart again

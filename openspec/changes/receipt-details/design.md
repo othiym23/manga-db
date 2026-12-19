@@ -45,8 +45,9 @@ choices inside them are under Calls for the owner, 17 to 19.
 
 - `shopping-pwa` (#83) put `購入`, `purchase_item`, `purchase_op`, `shop_add`,
   `shop_add_purchase`, `record_purchase`, `apply_add` and the 会計 board on main
-  (#242, migrations `20261215000100`–`300`). Its deltas are not archived yet;
-  this branch is rebased onto main after that archive.
+  (#242, migrations `20261215000100`–`300`). It was archived in #300
+  (2026-12-18), and this branch is rebased onto that main, so its capabilities
+  are main specs and this change's deltas to them are `MODIFIED`.
 - Today a 購入 has `total_jpy`, `total_usd`, `tax_jpy`, `shipping_jpy` and
   `fees_jpy`; a line (`purchase_item`, keyed by `(購入_id, 個別資料_id)`) has
   `price_jpy` and `price_usd`; a bought add (`shop_add_purchase`) has
@@ -138,9 +139,9 @@ reconciliation script, so that:
 cataloguing magazines, goods and in-store-coded 同人誌, online orders #229,
 changing the Airtable loaders' purchase data). Also:
 
-- **A desktop `/receipts/` page** for reconciliation (owner, 2026-12-18): a
-  follow-up issue, which the owner files. The matching rules live in one module
-  (D15), so a page can reuse them.
+- **A desktop `/receipts/` page** for reconciliation (owner, 2026-12-18): the
+  follow-up issue #291. The matching rules live in one module (D15), so a page
+  can reuse them.
 - **Scanning a 491 code onto the board as a magazine line** (Q4; owner,
   2026-12-18): an issue after the trip, which the owner files. On the board, a
   magazine is an uncatalogued line typed by hand.
@@ -1203,8 +1204,10 @@ with WebKit stack tests (`tests/deploy/test_shop_stack.py`).
 - **The new-store form**
   (「新しい店…」): 店名（英語） (required), 店名（日本語）
   (optional), 支店・場所 (optional) and 国 (`jp`, `us`; default `jp`). The form
-  is being reshaped, so #243 (Enter on キャンセル adds the store) and #244
-  (キャンセル blanks the store) are fixed here, one assertion each.
+  is being reshaped, so #244 (キャンセル blanks the store) is fixed here, with
+  one assertion. #243 (Enter on キャンセル adds the store) was fixed by PR #294;
+  its assertion in `test_checkout_offline_once` must keep passing on the new
+  form.
 - **Queued payloads in the old shape** (`total_jpy`, `tax_jpy`, `price_jpy`,
   `new_store_title`) are translated before sending: `currency: 'jpy'`, `total`,
   one `taxes` row at rate 10 for `tax_jpy`, `price` per line, and
@@ -1389,15 +1392,57 @@ origin tables add no discriminator: their side tables are checked by the trigger
 
 ### D20. Open findings on the files this change touches (docs/workflow.md rule 6)
 
+Swept again for the plan (2026-12-18), with
+`gh issue list -R othiym23/manga-db --state open --search "<name> in:title,body"`
+over every file the plan touches and its main functions (`record_purchase`,
+`apply_add`, `dismiss_discovered`, `create_volume`, `is_followed`, `小売店`,
+`購入`, `shop_add`, `seen_identifier`, the board's labels).
+
 - **Fixed here:** #246 (`record_purchase`'s blank-name check misses U+3000; the
-  new-store code is rewritten, D12), #245 (`record_purchase`'s COMMENT ON race
-  wording; the comment is rewritten, D12; the design-doc half is
-  `shopping-pwa`'s, fixed before its archive), #243 and #244 (the new-store form
-  is reshaped, D13).
-- **Left open:** #248 (a copy put back from a refused receipt forgets its
-  earlier status) and #249 (a device store never bought at stays): neither
-  changes with this design. #114 (default EXECUTE on new functions): every new
-  function here grants explicitly.
+  new-store code is rewritten, D12); #245, its `record_purchase` COMMENT ON half
+  (the comment is rewritten, D12; the design-doc half was `shopping-pwa`'s
+  `design.md`, now archived unchanged in #300, so nothing is left to fix there);
+  #244 (the new-store form is reshaped, D13); #14 (the purchases loader, D21).
+  #243 is not in this list: PR #294 fixed it before this plan.
+- **Left open, each because this change doesn't rewrite the code it names:**
+  - #248 (a copy put back from a refused receipt forgets its earlier status) and
+    #249 (a device store never bought at stays): the cart undo and the device
+    store list don't change here.
+  - #295 (flaky `test_cart_undo_restores_status`): the cart undo path in
+    `cart.js`/`app.js` is not rewritten; the board tests here don't use it.
+  - #114 (default EXECUTE on new functions; no allow-list check in the harness):
+    every new function here revokes and grants explicitly, but the harness check
+    is its own work.
+  - #280 (an add can't say the status of its new copy): the separate change
+    `add-status-and-pending-release`, which also edits `apply_add`; whichever
+    merges second rebases its `apply_add` onto the other's.
+  - #270 (triage: filter and act on every match): a triage feature;
+    `dismiss_discovered` only gains the origin deletes.
+  - #291 (a `/receipts/` page): the follow-up this design's Non-goals name.
+  - #137 and #138 (`ledger.py`: empty or repeated natural keys, jsonb columns):
+    `ledger._insert` gains the origin write only. The purchases step asserts its
+    natural keys are distinct before calling `ledger.apply` (D21's offsets make
+    them so), so #137's "silently takes the last" can't hide a collision there.
+  - #149, #168, #124, #123, #131 (`volumes.py` planning and adoption): the step
+    gains origin writes through `ledger`, not new planning.
+  - #223 (`doujinshi.py` circle positions): untouched.
+  - #154, #240, #271 (`ndl.py` paging, edition markers, ISBN lookup):
+    `ndl.parse` only also reads `guid`.
+  - #25 (Airtable store names that collide): the split (D9) keeps the twin rule;
+    a split that makes two English names collide is reported as `MERGED`, as
+    today.
+  - #251 (a store's stock-lookup link): `store-layouts.toml` only renames its
+    keys.
+  - #111 (a README pattern that puts a secret in `env`'s argv): the new README
+    steps reuse step 11's `LOAD_DSN` pattern, which #111 will change everywhere
+    at once.
+  - #228 (the tax column's Japanese name): `tax_jpy` is dropped, but the names
+    stay English (D17); #228 now asks about `purchase_tax`.
+  - #19, #20 (ADR-006 natural keys and discriminator tables), #110 (`backup.sh`
+    retention), #272 (app icons), #263 (renaming the repo), #297 and #298
+    (magazines in the shop app), #54 (Airtable data fixes), #293 (著作 origins),
+    #229 (online orders): matched a name only, or are later work this change
+    prepares for.
 
 ### D21. Loading the Airtable purchases (owner, 2026-12-18; fixes #14)
 
@@ -1934,7 +1979,8 @@ can't be split off the schema without losing the discovery fact (D7).
 
 ## Migration plan
 
-1. After `shopping-pwa` is deployed and archived, rebase onto main.
+1. Done: `shopping-pwa` was archived in #300, and this branch is rebased onto
+   that main. Rebase again onto main before the PR.
 2. In one sitting, away from the worker's daily run (03:30 JST, 10:30 PST):
    `mise run deploy:sync`, then `deploy:migrate` over `deploy:tunnel`, then the
    owner's `build worker` and `up -d worker` (`deploy/README.md` step 12): the

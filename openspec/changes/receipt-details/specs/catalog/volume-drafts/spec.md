@@ -2,6 +2,49 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Processing adds a found volume to the want list
+
+A processor SHALL take each `queued` add with an ISBN, and look the ISBN up at
+NDL, taking its turn through the NDL lock like the other NDL clients. When the
+lookup gives exactly one record, and its 出版社 matches exactly one 出版社, the
+processor SHALL, in one transaction:
+
+- use the 著作 whose title matches the record's, if exactly one does, or else
+  create the 著作 and its 表現形;
+- create the 巻 and 体現形, with the record's ISBN, 巻次 and 出版社, and the
+  シリーズ the record names if exactly one シリーズ of that 出版社 matches it;
+- create a 個別資料 with status `want`;
+- record the ISBN as seen, and set the add's outcome to `added`.
+
+Processing any add, bought or not, SHALL record the add as the origin of each
+体現形 and 個別資料 it creates, in the same transaction, and SHALL leave the
+origin of one it only matches as it is (spec catalog/provenance).
+
+When a 体現形 already has the ISBN, the processor SHALL create a `want` copy
+only if that 体現形 has no copy in a want-list or owned status. Otherwise it
+SHALL set the outcome to `kept`, with reason "already tracked", and create
+nothing. A bought add is the exception (next requirement): its purchase line is
+never dropped.
+
+#### Scenario: Unknown work added
+
+- **WHEN** the NDL stub answers a queued add's ISBN with one record whose 出版社
+  is a known 出版社 and whose title matches no 著作
+- **THEN** a new 著作, 表現形, 巻 and 体現形 exist with that ISBN, a `want` copy
+  is on `purchase_list`, the add is `added`, and the 体現形 and the copy record
+  the add as their origin
+
+#### Scenario: Another volume of a known work
+
+- **WHEN** the stub's record has the title of exactly one 著作
+- **THEN** the new 巻 belongs to that 著作's 表現形, and the add is `added`
+
+#### Scenario: Already tracked
+
+- **WHEN** an add's ISBN belongs to a 体現形 with a `shelved` copy
+- **THEN** no copy is created, and the add is `kept` with reason "already
+  tracked"
+
 ### Requirement: A bought add keeps its purchase
 
 An add made by a purchase SHALL be linked to that 購入, with the price from the
@@ -17,18 +60,16 @@ add went to a 著作 the processor created for it (`new_work`); to an existing
 連載状況 is neither 完結 nor 打ち切り), as it stands at that moment
 (`followed_series`); or to any other existing 著作 (`collected_work`). That
 record SHALL NOT change afterwards, and an add not yet processed has none (spec
-catalog/purchases). Processing any add, bought or not, SHALL record the add as
-the origin of each 体現形 and 個別資料 it creates, and SHALL leave the origin of
-one it only matches as it is (spec catalog/provenance). A bought add's copy
-SHALL be `duplicate`, not `purchased`, when an earlier line of the same purchase
-is a copy of that 体現形 or an add of the same ISBN, or when the 体現形 has an
-owned copy that is not this line's own (owner, 2026-12-18, after Gate 2), so the
-add processed later is the duplicate. When the ISBN's 体現形 already exists by
-the time the add is processed, the line SHALL go to that 体現形's copy in a
-want-list status other than `in cart`, which becomes `purchased` (or
-`duplicate`, as above); if it has none, a new copy SHALL be created for the
-line, `purchased` or `duplicate`. A bought add is never kept as "already
-tracked".
+catalog/purchases). Its origins are recorded as for any add (previous
+requirement). A bought add's copy SHALL be `duplicate`, not `purchased`, when an
+earlier line of the same purchase is a copy of that 体現形 or an add of the same
+ISBN, or when the 体現形 has an owned copy that is not this line's own (owner,
+2026-12-18, after Gate 2), so the add processed later is the duplicate. When the
+ISBN's 体現形 already exists by the time the add is processed, the line SHALL go
+to that 体現形's copy in a want-list status other than `in cart`, which becomes
+`purchased` (or `duplicate`, as above); if it has none, a new copy SHALL be
+created for the line, `purchased` or `duplicate`. A bought add is never kept as
+"already tracked".
 
 #### Scenario: Bought add processed
 

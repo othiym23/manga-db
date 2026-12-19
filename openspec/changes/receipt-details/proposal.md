@@ -3,13 +3,11 @@
 Change issue: to be filed (the owner files it). Requested by the owner on
 2026-12-16; scope widened to past Japanese receipts the same day, before Gate 1.
 
-**Depends on `shopping-pwa` (#83).** Its schema and app are on main (#242), but
-its spec deltas are not archived yet: it waits for deploy and Gate 4. This
-change's deltas are written against the capabilities as `shopping-pwa` defines
-them (`catalog/purchases`, `catalog/volume-drafts`, `client/shopping-pwa`).
-`shopping-pwa` will be archived before this change is applied, and this branch
-will be rebased onto main after that archive. It is kept apart from the PWA's
-deploy and Gate 4 (owner, 2026-12-16).
+**Depends on `shopping-pwa` (#83).** Its schema and app are on main (#242), and
+it was archived in #300 (2026-12-18), so its capabilities (`catalog/purchases`,
+`catalog/volume-drafts`, `client/shopping-pwa`) are main specs, and this
+change's deltas modify them. This branch was rebased onto that main. It is kept
+apart from the PWA's deploy and Gate 4 (owner, 2026-12-16).
 
 **Design input:** `receipt-examples.md` in this folder describes nine receipts
 (two from Kinokuniya San Francisco, seven from Japan) and what euterpe holds for

@@ -243,7 +243,7 @@ than one copy kept changes the status later.
 #### Scenario: ISBN of a known volume with no wanted copy
 
 - **WHEN** a line, not on a past receipt, gives the ISBN of a 体現形 whose only
-  copy is `shelved`
+  copy is `damaged`
 - **THEN** a second copy is created, `purchased`, and the line is recorded for
   it
 
@@ -267,7 +267,7 @@ than one copy kept changes the status later.
 #### Scenario: Two copies of one ISBN in one purchase
 
 - **WHEN** a purchase has two lines giving the ISBN of a 体現形 whose only copy
-  is `shelved`, priced ¥660 and ¥660
+  is `damaged`, priced ¥660 and ¥660
 - **THEN** two new copies are created, the first `purchased` and the second
   `duplicate`, each with its own line and price
 
