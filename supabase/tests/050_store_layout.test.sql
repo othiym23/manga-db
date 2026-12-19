@@ -108,24 +108,24 @@ WHERE h.著作_id = 944 AND k.巻次 = '2';
 
 -- 小売店
 
-INSERT INTO 小売店 (id, title, store_location) VALUES
+INSERT INTO 小売店 (id, english_name, store_location) VALUES
 (950, 'まんだらけ', '中野'),
 (951, 'とらのあな', NULL);
 
 SELECT lives_ok(
-    $$ INSERT INTO 小売店 (title, store_location) VALUES ('まんだらけ', 'コンプレックス') $$,
+    $$ INSERT INTO 小売店 (english_name, store_location) VALUES ('まんだらけ', 'コンプレックス') $$,
     'A chain''s second branch, at another location, is accepted'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 小売店 (title, store_location) VALUES ('まんだらけ', '中野') $$,
+    $$ INSERT INTO 小売店 (english_name, store_location) VALUES ('まんだらけ', '中野') $$,
     '23505',
     NULL,
     'The same store at the same location twice is rejected'
 );
 
 SELECT throws_ok(
-    $$ INSERT INTO 小売店 (title) VALUES ('とらのあな') $$,
+    $$ INSERT INTO 小売店 (english_name) VALUES ('とらのあな') $$,
     '23505',
     NULL,
     'The same store with no location twice is rejected'

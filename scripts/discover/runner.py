@@ -34,13 +34,19 @@ def run(
     """Run every phase. The summary and refusal lines are added even when a
     phase raises (the exception still propagates)."""
     tally = harvest.Tally()
+    # The run's row exists before the first origin names it (the discover CLI's
+    # gate has a run; a bare LocalGate has none).
+    gate_run = getattr(client.gate, "run", None)
+    if gate_run is None:
+        raise RuntimeError("the discovery run needs a gate with an NDL run")
+    run_id = gate_run.ensure()
     try:
         search.ensure_sources(conn, report)
         runs = series.load_runs(conn)
         known, seen = series.load_known_isbns(conn)
         conn.commit()
-        harvest.harvest(conn, client, runs, known, seen, report, tally, now)
-        search.check_sources(conn, client, runs, known, seen, report, tally)
+        harvest.harvest(conn, client, runs, known, seen, report, tally, now, run_id)
+        search.check_sources(conn, client, runs, known, seen, report, tally, run_id)
         ndl.run(conn, client, report, None, skip_recent=True)
     finally:
         summarize(client, report, tally)

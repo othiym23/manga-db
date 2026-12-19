@@ -36,6 +36,7 @@ import locks
 import ndl
 import people
 import publishers
+import purchases
 import report as report_mod
 import source
 import storage
@@ -60,6 +61,7 @@ STEPS: dict[str, Step] = {
     "作品": works.step,
     "紙単行本": volumes.step,
     "書籍": volumes.step,
+    "購入": purchases.step,
     "同人誌": doujinshi.step,
 }
 
@@ -147,6 +149,11 @@ def run_load(args: argparse.Namespace) -> int:
                 rep.items.extend(
                     db.retry_serializable(work, on_retry=conn.rollback).items
                 )
+            except purchases.LedgerMissing as err:
+                conn.rollback()
+                print(f"{'+'.join(names)}: {err}", file=sys.stderr)
+                status = 1
+                break
             except psycopg.Error as err:
                 conn.rollback()
                 print(

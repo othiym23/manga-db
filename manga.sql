@@ -59,6 +59,23 @@ CREATE TYPE public.authority_level AS ENUM (
 
 
 --
+-- Name: currency; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.currency AS ENUM (
+    'jpy',
+    'usd'
+);
+
+
+--
+-- Name: TYPE currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.currency IS 'A currency an amount is in: jpy (whole yen) or usd (spec catalog/purchases; design D2)';
+
+
+--
 -- Name: discovery_source_kind; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -144,6 +161,61 @@ CREATE TYPE public.language AS ENUM (
 
 
 --
+-- Name: line_discovery; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.line_discovery AS ENUM (
+    'found_before_purchase',
+    'not_found_before_purchase'
+);
+
+
+--
+-- Name: TYPE line_discovery; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.line_discovery IS 'Whether discovery had found a purchase line''s volume before it was bought (spec
+catalog/purchases; design D7)';
+
+
+--
+-- Name: line_listing; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.line_listing AS ENUM (
+    'on_list',
+    'not_on_list'
+);
+
+
+--
+-- Name: TYPE line_listing; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.line_listing IS 'Whether a purchase line was on a list before it was bought (spec catalog/purchases; design D7)';
+
+
+--
+-- Name: line_work; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.line_work AS ENUM (
+    'followed_series',
+    'collected_work',
+    'new_work'
+);
+
+
+--
+-- Name: TYPE line_work; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.line_work IS 'A purchase line''s work in the collection when the fact was recorded: a 著作 discovery follows, an
+existing 著作 it does not, or a 著作 the add processor created (spec catalog/purchases; design D7,
+D8)';
+
+
+--
 -- Name: name_reading; Type: DOMAIN; Schema: public; Owner: -
 --
 
@@ -167,6 +239,47 @@ reject listed scripts rather than whitelist NDL''s sets, so Hangul, Cyrillic,
 CJK Extension B and later, 々 and 〆 pass the database; the loader''s NFKC turns
 U+3000 into a plain space. Title readings keep katakana_text. (collection-model:
 A person''s preferred name and its reading; ADR-009 §2)';
+
+
+--
+-- Name: origin_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.origin_source AS ENUM (
+    'airtable_load',
+    'discovery',
+    'shop_add',
+    'checkout',
+    'reconciliation',
+    'manual'
+);
+
+
+--
+-- Name: TYPE origin_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.origin_source IS 'What created a 体現形 or 個別資料: the Airtable loaders, the discovery worker, a shop add settled by
+apply_add, record_purchase at checkout or for a past receipt (copies only), or anything else
+(manual: Studio, SQL by hand) (spec catalog/provenance; design D22)';
+
+
+--
+-- Name: prior_kind; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.prior_kind AS ENUM (
+    'no_copy_to_attach',
+    'isbn_not_in_database'
+);
+
+
+--
+-- Name: TYPE prior_kind; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.prior_kind IS 'What an ISBN line found at the call when it took no existing copy: a 体現形 with no copy it could
+take (so a new copy), or no 体現形 with the ISBN (so an add) (spec catalog/purchases; design D6)';
 
 
 --
@@ -257,6 +370,27 @@ CREATE TYPE public.territory AS ENUM (
     'mx',
     'fr'
 );
+
+
+--
+-- Name: uncatalogued_kind; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.uncatalogued_kind AS ENUM (
+    'magazine',
+    'doujinshi',
+    'goods',
+    'bag',
+    'unknown'
+);
+
+
+--
+-- Name: TYPE uncatalogued_kind; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.uncatalogued_kind IS 'What an uncatalogued receipt line is: a magazine (by its 491 code), a 同人誌 or goods (by the
+store''s code), a bag, or a line printed with a category only (spec catalog/purchases; design D3)';
 
 
 --
@@ -381,6 +515,158 @@ labels; no row when the ledger has no source for it (spec ingestion/discovery;
 design D5)';
 
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: 購入; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."購入" (
+    id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    purchased_at timestamp with time zone,
+    store_transaction_id text,
+    order_url text,
+    status public.purchase_status,
+    shipping_method text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency public.currency NOT NULL,
+    total numeric(10,2),
+    shipping numeric(10,2),
+    duties numeric(10,2),
+    settled_amount numeric(10,2),
+    settled_currency public.currency,
+    prices_exclude_tax boolean DEFAULT false NOT NULL,
+    tax_free boolean DEFAULT false NOT NULL,
+    CONSTRAINT "購入_duties_check" CHECK (((duties >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (duties = trunc(duties))))),
+    CONSTRAINT "購入_settled_amount_check" CHECK (((settled_amount >= (0)::numeric) AND ((settled_currency <> 'jpy'::public.currency) OR (settled_amount = trunc(settled_amount))))),
+    CONSTRAINT "購入_settled_check" CHECK ((num_nonnulls(settled_amount, settled_currency) = ANY (ARRAY[0, 2]))),
+    CONSTRAINT "購入_shipping_check" CHECK (((shipping >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (shipping = trunc(shipping))))),
+    CONSTRAINT "購入_total_check" CHECK (((total >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (total = trunc(total)))))
+);
+
+
+--
+-- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has dates only may offset purchased_at by one minute per collision within one store and day, to be corrected later from receipts (owner decision 2026-12-05)';
+
+
+--
+-- Name: COLUMN "購入".purchased_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".purchased_at IS 'When the purchase was made, to the time on the receipt: one shopping day can visit several stores. NULL while the purchase is an open cart';
+
+
+--
+-- Name: COLUMN "購入".store_transaction_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
+
+
+--
+-- Name: COLUMN "購入".order_url; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
+
+
+--
+-- Name: COLUMN "購入".currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".currency IS 'The receipt''s currency: every amount it prints (total, tax, shipping, duties, line prices and
+discounts) is in it. Lines and tax rows carry it as a composite-FK discriminator (ADR-006 §7), so it
+cannot change while they exist (spec catalog/purchases; design D2)';
+
+
+--
+-- Name: COLUMN "購入".total; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".total IS 'The total the receipt prints, in its currency; NULL when not entered (design D2)';
+
+
+--
+-- Name: COLUMN "購入".shipping; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".shipping IS 'Shipping and handling, in the receipt''s currency; NULL when none or not entered (design D5)';
+
+
+--
+-- Name: COLUMN "購入".duties; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".duties IS 'Customs duties charged to import the purchase, in the receipt''s currency; one amount per
+purchase, as a carrier''s bill gives it (design D5)';
+
+
+--
+-- Name: COLUMN "購入".settled_amount; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".settled_amount IS 'The amount as settled (on a card statement, or as paid), in settled_currency; set with it or not
+at all (design D2)';
+
+
+--
+-- Name: COLUMN "購入".settled_currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".settled_currency IS 'The settled amount''s own currency, a fact of its own and not a discriminator (ADR-006 §7;
+design D2)';
+
+
+--
+-- Name: COLUMN "購入".prices_exclude_tax; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".prices_exclude_tax IS 'The receipt''s line prices exclude tax, which is added to them (紀伊國屋書店 新宿本店, US stores)
+(design D5)';
+
+
+--
+-- Name: COLUMN "購入".tax_free; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".tax_free IS '免税: the tax is printed, not charged (design D5)';
+
+
+--
+-- Name: CONSTRAINT "購入_settled_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_settled_check" ON public."購入" IS 'The settled amount and its currency are set together or not at all (spec catalog/purchases)';
+
+
+--
+-- Name: amount_paid(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.amount_paid(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT derived_total($1) - CASE WHEN $1.tax_free THEN tax($1) ELSE 0 END
+$_$;
+
+
+--
+-- Name: FUNCTION amount_paid(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.amount_paid(public."購入") IS 'What was paid: derived_total, less the tax when the sale was tax-free (免税: printed, not
+charged); NULL when derived_total is, or when a tax-free receipt has no tax rows (ADR-006 §6; spec
+catalog/purchases; design D5)';
+
+
 --
 -- Name: apply_add(integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -392,8 +678,9 @@ CREATE FUNCTION public.apply_add(shop_add_id integer, volume jsonb DEFAULT NULL:
 DECLARE
     v_isbn text;
     v_kept shop_add_kept_reason;
+    v_line_id integer;
     v_purchase_id integer;
-    v_price numeric;
+    v_line_number integer;
     v_purchased_at timestamptz;
     v_manifestation_id integer;
     v_work_id integer;
@@ -401,6 +688,10 @@ DECLARE
     v_volume_id integer;
     v_copy_id integer;
     v_series_id integer;
+    v_new_release boolean := false;
+    v_new_copy boolean := false;
+    v_work line_work;
+    v_status item_status;
 BEGIN
     -- 1. Lock the add. A settled add is left alone, so a repeat is a no-op;
     -- a not_found add is being retried, so its kept row goes.
@@ -423,28 +714,39 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    SELECT p.購入_id, p.price_jpy, b.purchased_at
-    INTO v_purchase_id, v_price, v_purchased_at
+    SELECT p.purchase_line_id, l.購入_id, l.line_number, b.purchased_at
+    INTO v_line_id, v_purchase_id, v_line_number, v_purchased_at
     FROM shop_add_purchase AS p
-    INNER JOIN 購入 AS b ON p.購入_id = b.id
+    INNER JOIN purchase_line AS l ON p.purchase_line_id = l.id
+    INNER JOIN 購入 AS b ON l.購入_id = b.id
     WHERE p.shop_add_id = apply_add.shop_add_id;
 
     SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_isbn;
 
     IF v_manifestation_id IS NOT NULL THEN
         -- 2. The ISBN is on a 体現形 already.
-        IF v_purchase_id IS NOT NULL THEN
+        IF v_line_id IS NOT NULL THEN
             -- A bought add is never kept: its line goes to the lowest-numbered
-            -- copy record_purchase's ISBN line would take (is_buyable), else to
-            -- a new copy (below).
+            -- buyable copy that is not in cart (the board's, for its next
+            -- purchase) and has no purchase line, else to a new copy (below).
+            -- Its work is that 体現形's 著作's, as it stands now (D8).
             SELECT c.id INTO v_copy_id
             FROM 個別資料 AS c
             WHERE
                 c.体現形_id = v_manifestation_id
                 AND is_buyable(c.status)
+                AND c.status <> 'in cart'
+                AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = c.id)
             ORDER BY c.copy_number
             LIMIT 1
             FOR UPDATE;
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 体現形 AS t
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            INNER JOIN 著作 AS w ON e.著作_id = w.id
+            WHERE t.id = v_manifestation_id;
         ELSIF EXISTS (
             SELECT 1
             FROM 個別資料 AS c
@@ -462,7 +764,9 @@ BEGIN
             RETURN NULL;
         END IF;
     ELSE
-        -- 3. A new 体現形, from what the processor found.
+        -- 3. A new 体現形, from what the processor found. A bought add's work
+        -- is new_work when the 著作 is made here, else the 著作's as it
+        -- stands before its new 体現形 exists (D8).
         IF apply_add.volume IS NULL THEN
             RAISE EXCEPTION 'no 体現形 has ISBN %, and no volume was given', v_isbn
                 USING ERRCODE = '22023';
@@ -478,6 +782,10 @@ BEGIN
                 RAISE EXCEPTION '著作 % has no ja 表現形', apply_add.volume ->> '著作_id'
                     USING ERRCODE = '22023';
             END IF;
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 著作 AS w
+            WHERE w.id = (apply_add.volume ->> '著作_id')::integer;
         ELSE
             INSERT INTO 著作 (title, 読み, 典拠形アクセス・ポイント)
             VALUES (
@@ -489,6 +797,7 @@ BEGIN
             INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
             VALUES (v_work_id, 'ja', true, apply_add.volume ->> '表現形_ap')
             RETURNING id INTO v_expression_id;
+            v_work := 'new_work';
         END IF;
 
         INSERT INTO edition_run (表現形_id, edition_type)
@@ -520,6 +829,7 @@ BEGIN
             (apply_add.volume ->> 'release_date')::date
         )
         RETURNING id INTO v_manifestation_id;
+        v_new_release := true;
 
         v_series_id := (apply_add.volume ->> 'シリーズ_id')::integer;
         IF v_series_id IS NOT NULL THEN
@@ -530,23 +840,54 @@ BEGIN
         END IF;
     END IF;
 
-    -- 4. The copy: want, or purchased with its line when the add was bought.
-    IF v_purchase_id IS NULL THEN
+    -- 4. The copy: want, or on the add's own line when the add was bought
+    -- (its price, discounts and prior fact stay on that line). A bought add's
+    -- copy is a duplicate when an earlier line of its purchase is a copy of
+    -- this 体現形 or an add of this ISBN, or when the 体現形 has an owned copy
+    -- (the one it takes is buyable, so not owned); else purchased (D12).
+    IF v_line_id IS NULL THEN
         INSERT INTO 個別資料 (体現形_id, status)
         VALUES (v_manifestation_id, 'want')
         RETURNING id INTO v_copy_id;
+        v_new_copy := true;
     ELSE
+        IF EXISTS (
+            SELECT 1
+            FROM purchase_line AS l
+            INNER JOIN purchase_item AS i ON l.id = i.purchase_line_id
+            INNER JOIN 個別資料 AS c ON i.個別資料_id = c.id
+            WHERE l.購入_id = v_purchase_id AND l.line_number < v_line_number AND c.体現形_id = v_manifestation_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM purchase_line AS l
+            INNER JOIN shop_add_purchase AS p ON l.id = p.purchase_line_id
+            INNER JOIN shop_add AS a ON p.shop_add_id = a.id
+            WHERE l.購入_id = v_purchase_id AND l.line_number < v_line_number AND a.isbn = v_isbn
+        )
+        OR EXISTS (
+            SELECT 1 FROM 個別資料 AS c
+            WHERE c.体現形_id = v_manifestation_id AND is_owned(c.status)
+        ) THEN
+            v_status := 'duplicate';
+        ELSE
+            v_status := 'purchased';
+        END IF;
+
         IF v_copy_id IS NULL THEN
             INSERT INTO 個別資料 (体現形_id, status, purchase_date)
-            VALUES (v_manifestation_id, 'purchased', v_purchased_at)
+            VALUES (v_manifestation_id, v_status, v_purchased_at)
             RETURNING id INTO v_copy_id;
+            v_new_copy := true;
         ELSE
             UPDATE 個別資料
-            SET status = 'purchased', purchase_date = v_purchased_at
+            SET status = v_status, purchase_date = v_purchased_at
             WHERE id = v_copy_id;
         END IF;
-        INSERT INTO purchase_item (購入_id, 個別資料_id, price_jpy)
-        VALUES (v_purchase_id, v_copy_id, v_price);
+        INSERT INTO purchase_item (purchase_line_id, 個別資料_id)
+        VALUES (v_line_id, v_copy_id);
+        INSERT INTO purchase_line_work (purchase_line_id, work)
+        VALUES (v_line_id, v_work);
     END IF;
 
     -- 5. The ISBN is seen, and the add is added.
@@ -555,6 +896,21 @@ BEGIN
     ON CONFLICT ON CONSTRAINT seen_identifier_pkey DO NOTHING;
     INSERT INTO shop_add_added (shop_add_id, 個別資料_id)
     VALUES (apply_add.shop_add_id, v_copy_id);
+
+    -- 6. The origin of each row made here (D22), after shop_add_added, which
+    -- the side rows' keys name. A row it only matched keeps its own.
+    IF v_new_release THEN
+        INSERT INTO release_origin (体現形_id, source, originated_at)
+        VALUES (v_manifestation_id, 'shop_add', now());
+        INSERT INTO release_origin_shop_add (体現形_id, shop_add_id)
+        VALUES (v_manifestation_id, apply_add.shop_add_id);
+    END IF;
+    IF v_new_copy THEN
+        INSERT INTO item_origin (個別資料_id, source, originated_at)
+        VALUES (v_copy_id, 'shop_add', now());
+        INSERT INTO item_origin_shop_add (個別資料_id, shop_add_id)
+        VALUES (v_copy_id, apply_add.shop_add_id);
+    END IF;
 
     RETURN v_copy_id;
 END;
@@ -567,23 +923,26 @@ $$;
 
 COMMENT ON FUNCTION public.apply_add(shop_add_id integer, volume jsonb) IS 'Settles a queued add with an ISBN as a copy, in one transaction, and returns the copy''s id, or
 NULL when the add is kept or already settled (a repeat is a no-op; a not_found add is retried).
-When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered copy that
-record_purchase''s ISBN line would take (is_buyable), or a new copy, as purchased with a
-purchase_item at the add''s price; any other add gets a want copy only if no copy has a want-list
-status, out of print or an owned status, else it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title", "読み"|null,
-"著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id", "出版者"|null,
-"release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or null) it makes the 著作 and its
-original ja 表現形; it makes the 単行本 edition_run and 巻 unless they exist, the 冊子 体現形, and
-its 体現形_シリーズ or, with no シリーズ, a 体現形_シリーズ_未確認 row. The copy is want, or
-purchased with its line when bought. Records seen_identifier (ndl_search). Errors: P0002 (no such
-add), 22023 (no ISBN on the add; no 体現形 has the ISBN and volume is NULL; 著作_id has no ja
-表現形); a malformed volume fails as its write does (22P02, 22007/22008, 23502, 23503, 23505,
-23514). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts; design D6)';
+When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered buyable copy
+(is_buyable) that is not in cart and has no purchase line, or a new copy, linked to the add''s own
+purchase line (purchase_item), whose price, discounts and prior fact stay as they are; any other
+add gets a want copy only if no copy has a want-list status, out of print or an owned status, else
+it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title",
+"読み"|null, "著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id", "出版者"|null,
+"release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or null) it makes
+the 著作 and its original ja 表現形; it makes the 単行本 edition_run and 巻 unless they exist, the
+冊子 体現形, and its 体現形_シリーズ or, with no シリーズ, a 体現形_シリーズ_未確認 row. The copy is
+want, or for a bought add purchased, or duplicate when an earlier line of its purchase is a copy of
+the 体現形 or an add of the ISBN, or the 体現形 has an owned copy. A bought add''s line gets its
+work fact: new_work when the 著作 is made here, else followed_series when is_followed holds for
+the 著作 (read before a new 体現形 is inserted), else collected_work. Each 体現形 and copy made here
+gets origin shop_add with its side row naming the add; one only matched keeps its own. Records
+seen_identifier (ndl_search). Errors: P0002 (no such add), 22023 (no ISBN on the add; no 体現形
+has the ISBN and volume is NULL; 著作_id has no ja 表現形); a malformed volume fails as its write
+does (22P02, 22007/22008, 23502, 23503, 23505, 23514). SECURITY DEFINER, for discovery_worker only
+(spec catalog/volume-drafts, catalog/purchases, catalog/provenance; design D6 of shopping-pwa, D3,
+D8, D12, D22 of receipt-details)';
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: 内容細目; Type: TABLE; Schema: public; Owner: -
@@ -735,6 +1094,150 @@ Every 同人誌 links at least one サークル; ADR-010 §2)';
 
 
 --
+-- Name: check_origin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_origin() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_keys integer[];
+    v_key integer;
+    v_is_item boolean;
+    v_created timestamptz;
+    v_parent integer;
+    v_source origin_source;
+    v_airtable integer;
+    v_shop_add integer;
+    v_lanes integer;
+BEGIN
+    -- The rows to check: an inserted 体現形 or 個別資料, an origin's row, or
+    -- a side row's parent; for a side row deleted, the parent it had, and
+    -- for one moved to another parent, both (issue #302).
+    v_is_item := TG_TABLE_NAME IN ('個別資料', 'item_origin', 'item_origin_airtable', 'item_origin_shop_add');
+    IF TG_TABLE_NAME IN ('体現形', '個別資料') THEN
+        v_keys := ARRAY[NEW.id];
+    ELSIF TG_TABLE_NAME IN ('release_origin', 'item_origin') OR TG_OP = 'INSERT' THEN
+        IF v_is_item THEN
+            v_keys := ARRAY[NEW.個別資料_id];
+        ELSE
+            v_keys := ARRAY[NEW.体現形_id];
+        END IF;
+    ELSIF TG_OP = 'DELETE' THEN
+        IF v_is_item THEN
+            v_keys := ARRAY[OLD.個別資料_id];
+        ELSE
+            v_keys := ARRAY[OLD.体現形_id];
+        END IF;
+    ELSIF v_is_item THEN
+        v_keys := ARRAY[NEW.個別資料_id, OLD.個別資料_id];
+    ELSE
+        v_keys := ARRAY[NEW.体現形_id, OLD.体現形_id];
+    END IF;
+
+    FOREACH v_key IN ARRAY v_keys LOOP
+        IF NOT v_is_item THEN
+            -- A row deleted later in the transaction (a dismissal) needs
+            -- nothing.
+            SELECT t.created_at INTO v_created FROM 体現形 AS t WHERE t.id = v_key;
+            CONTINUE WHEN NOT FOUND;
+            SELECT o.source INTO v_source FROM release_origin AS o WHERE o.体現形_id = v_key;
+            IF NOT FOUND THEN
+                -- No origin written: manual, at the row's created_at, by the
+                -- caller's role (SECURITY DEFINER changes current_user, not
+                -- the role setting the default reads). Its own trigger checks
+                -- it.
+                INSERT INTO release_origin (体現形_id, source, originated_at)
+                VALUES (v_key, 'manual', v_created);
+                CONTINUE;
+            END IF;
+
+            SELECT count(*) INTO v_airtable FROM release_origin_airtable AS a WHERE a.体現形_id = v_key;
+            SELECT count(*) INTO v_shop_add FROM release_origin_shop_add AS s WHERE s.体現形_id = v_key;
+            SELECT
+                (SELECT count(*) FROM release_origin_harvest AS h WHERE h.体現形_id = v_key)
+                + (SELECT count(*) FROM release_origin_search AS s WHERE s.体現形_id = v_key)
+            INTO v_lanes;
+
+            IF v_source = 'airtable_load' AND v_airtable = 0 THEN
+                RAISE EXCEPTION '体現形 %: an airtable_load origin needs a release_origin_airtable row', v_key
+                    USING ERRCODE = '23514';
+            ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
+                RAISE EXCEPTION '体現形 %: a shop_add origin needs its release_origin_shop_add row', v_key
+                    USING ERRCODE = '23514';
+            ELSIF v_source <> 'airtable_load' AND v_airtable > 0
+                OR v_source <> 'shop_add' AND v_shop_add > 0
+                OR v_source <> 'discovery' AND v_lanes > 0
+            THEN
+                RAISE EXCEPTION '体現形 %: a side row does not match its origin''s source %', v_key, v_source
+                    USING ERRCODE = '23514';
+            ELSIF v_lanes > 1 THEN
+                RAISE EXCEPTION '体現形 %: a discovery origin has one lane, harvest or search', v_key
+                    USING ERRCODE = '23514';
+            END IF;
+            CONTINUE;
+        END IF;
+
+        SELECT c.created_at, c.体現形_id INTO v_created, v_parent FROM 個別資料 AS c WHERE c.id = v_key;
+        CONTINUE WHEN NOT FOUND;
+        SELECT o.source INTO v_source FROM item_origin AS o WHERE o.個別資料_id = v_key;
+        IF NOT FOUND THEN
+            INSERT INTO item_origin (個別資料_id, source, originated_at)
+            VALUES (v_key, 'manual', v_created);
+            CONTINUE;
+        END IF;
+
+        SELECT count(*) INTO v_airtable FROM item_origin_airtable AS a WHERE a.個別資料_id = v_key;
+        SELECT count(*) INTO v_shop_add FROM item_origin_shop_add AS s WHERE s.個別資料_id = v_key;
+
+        IF v_source = 'airtable_load' AND v_airtable = 0 THEN
+            RAISE EXCEPTION '個別資料 %: an airtable_load origin needs an item_origin_airtable row', v_key
+                USING ERRCODE = '23514';
+        ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
+            RAISE EXCEPTION '個別資料 %: a shop_add origin needs its item_origin_shop_add row', v_key
+                USING ERRCODE = '23514';
+        ELSIF v_source <> 'airtable_load' AND v_airtable > 0
+            OR v_source <> 'shop_add' AND v_shop_add > 0
+        THEN
+            RAISE EXCEPTION '個別資料 %: a side row does not match its origin''s source %', v_key, v_source
+                USING ERRCODE = '23514';
+        ELSIF v_source = 'discovery'
+            AND NOT EXISTS (
+                SELECT 1 FROM release_origin AS o
+                WHERE o.体現形_id = v_parent AND o.source = 'discovery'
+            )
+        THEN
+            RAISE EXCEPTION '個別資料 %: a discovery copy''s 体現形 must have origin discovery', v_key
+                USING ERRCODE = '23514';
+        ELSIF v_source IN ('checkout', 'reconciliation')
+            AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_key)
+        THEN
+            RAISE EXCEPTION '個別資料 %: a % copy needs its purchase_item row', v_key, v_source
+                USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_origin(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_origin() IS 'Deferred check, at commit, of the row a trigger names: a 体現形 or 個別資料 inserted with no
+origin gets manual at its created_at; an airtable_load origin has an Airtable side row, a shop_add
+origin its shop-add side row, and no side row is under another source; a discovery 体現形 has at
+most one lane row (harvest or search); a discovery copy''s 体現形 has origin discovery; a checkout
+or reconciliation copy has its purchase_item row. Runs for an inserted 体現形 or 個別資料, an
+inserted or updated origin, and a side row inserted, updated or deleted: a deleted side row''s
+parent is checked, and a moved one''s old parent as well as its new one. Fails with 23514 naming
+the row. A row deleted before commit is skipped. SECURITY DEFINER, so the writer''s grants do not
+matter (spec catalog/provenance; design D22)';
+
+
+--
 -- Name: check_printed_name_credits(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -798,6 +1301,123 @@ $$;
 COMMENT ON FUNCTION public.check_printed_name_credits() IS 'Deferred check that every 体現形_著者名 row the changed row could affect still
 belongs to a credited 個人 (is_credited_on_manifestation); fails with 23514
 (catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: check_purchase_line(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_purchase_line() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_lines integer[];
+    v_line integer;
+    v_purchase integer;
+    v_number integer;
+    v_price numeric;
+    v_item boolean;
+    v_add boolean;
+    v_uncatalogued boolean;
+    v_status boolean;
+    v_kind boolean;
+    v_work line_work;
+    v_discounts integer;
+    v_discounted numeric;
+    v_name text;
+BEGIN
+    -- The line the row belongs to, and on an update that moved a side row,
+    -- the line it left.
+    IF TG_TABLE_NAME = 'purchase_line' THEN
+        v_lines := ARRAY[NEW.id];
+    ELSIF TG_OP = 'DELETE' THEN
+        v_lines := ARRAY[OLD.purchase_line_id];
+    ELSIF TG_OP = 'UPDATE' THEN
+        v_lines := ARRAY[NEW.purchase_line_id, OLD.purchase_line_id];
+    ELSE
+        v_lines := ARRAY[NEW.purchase_line_id];
+    END IF;
+
+    FOREACH v_line IN ARRAY v_lines LOOP
+        -- A line deleted later in the transaction needs nothing.
+        SELECT l.購入_id, l.line_number, l.price INTO v_purchase, v_number, v_price
+        FROM purchase_line AS l
+        WHERE l.id = v_line;
+        CONTINUE WHEN NOT FOUND;
+        v_name := format('purchase_line %s (購入 %s, line %s)', v_line, v_purchase, v_number);
+
+        v_item := EXISTS (SELECT 1 FROM purchase_item AS i WHERE i.purchase_line_id = v_line);
+        v_add := EXISTS (SELECT 1 FROM shop_add_purchase AS a WHERE a.purchase_line_id = v_line);
+        v_uncatalogued := EXISTS (
+            SELECT 1 FROM purchase_line_uncatalogued AS u
+            WHERE u.purchase_line_id = v_line
+        );
+        v_status := EXISTS (
+            SELECT 1 FROM purchase_line_prior_status AS s
+            WHERE s.purchase_line_id = v_line
+        );
+        v_kind := EXISTS (SELECT 1 FROM purchase_line_prior_kind AS k WHERE k.purchase_line_id = v_line);
+        SELECT w.work INTO v_work FROM purchase_line_work AS w WHERE w.purchase_line_id = v_line;
+
+        -- D3: a copy or an add (or both), or not catalogued; never neither,
+        -- and never uncatalogued and another.
+        IF v_uncatalogued AND (v_item OR v_add) THEN
+            RAISE EXCEPTION '%: an uncatalogued line is not also a copy or an add', v_name
+                USING ERRCODE = '23514';
+        ELSIF NOT (v_uncatalogued OR v_item OR v_add) THEN
+            RAISE EXCEPTION '%: a line is a copy, a bought add or uncatalogued, and this is none', v_name
+                USING ERRCODE = '23514';
+        END IF;
+
+        -- D6: at most one prior fact, and none on an uncatalogued line.
+        IF v_status AND v_kind THEN
+            RAISE EXCEPTION '%: a line has a prior status or a prior kind, not both', v_name
+                USING ERRCODE = '23514';
+        ELSIF v_uncatalogued AND (v_status OR v_kind) THEN
+            RAISE EXCEPTION '%: an uncatalogued line has no prior fact', v_name
+                USING ERRCODE = '23514';
+        END IF;
+
+        -- D8: a work fact only on a catalogued line, new_work only on a
+        -- bought add's.
+        IF v_work IS NOT NULL AND v_uncatalogued THEN
+            RAISE EXCEPTION '%: an uncatalogued line has no work fact', v_name
+                USING ERRCODE = '23514';
+        ELSIF v_work = 'new_work' AND NOT v_add THEN
+            RAISE EXCEPTION '%: new_work is only for a bought add''s line', v_name
+                USING ERRCODE = '23514';
+        END IF;
+
+        -- D4: a line with a discount has a price, and its discounts do not
+        -- exceed it.
+        SELECT count(*), sum(d.amount) INTO v_discounts, v_discounted
+        FROM purchase_line_discount AS d
+        WHERE d.purchase_line_id = v_line;
+        IF v_discounts > 0 AND v_price IS NULL THEN
+            RAISE EXCEPTION '%: a line with a discount needs a price', v_name
+                USING ERRCODE = '23514';
+        ELSIF v_discounted > v_price THEN
+            RAISE EXCEPTION '%: its discounts (%) exceed its price (%)', v_name, v_discounted, v_price
+                USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_purchase_line(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_purchase_line() IS 'Deferred check, at commit, of each purchase line a trigger names: it is a copy (purchase_item), a
+bought add (shop_add_purchase) or both, or uncatalogued, never neither and never uncatalogued and
+another; it has at most one prior fact (status or kind), none when uncatalogued; a work fact only
+when catalogued, and new_work only on a bought add''s line; a line with a discount has a price, and
+its discounts do not exceed it. Fails with 23514 naming the line, its 購入 and line number. A line
+deleted before commit is skipped. SECURITY DEFINER, so the writer''s grants do not matter (spec
+catalog/purchases; design D3, D4, D6, D8)';
 
 
 --
@@ -1344,6 +1964,87 @@ value or the same one: that is how the owner confirms a designation
 
 
 --
+-- Name: default_time_zone(public.territory); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.default_time_zone(country public.territory) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE country
+        WHEN 'jp' THEN 'Asia/Tokyo'
+        WHEN 'us' THEN 'America/Los_Angeles'
+        WHEN 'kr' THEN 'Asia/Seoul'
+        WHEN 'tw' THEN 'Asia/Taipei'
+        WHEN 'cn' THEN 'Asia/Shanghai'
+        WHEN 'uk' THEN 'Europe/London'
+        WHEN 'de' THEN 'Europe/Berlin'
+        WHEN 'fr' THEN 'Europe/Paris'
+        WHEN 'es' THEN 'Europe/Madrid'
+    END
+$$;
+
+
+--
+-- Name: FUNCTION default_time_zone(country public.territory); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.default_time_zone(country public.territory) IS 'A country''s default time zone, by IANA name: jp Asia/Tokyo, us America/Los_Angeles (the owner''s
+home), and each other country''s single or capital zone; NULL for ca and mx, which span several, so
+a store there names its own (spec catalog/purchases; design D10)';
+
+
+--
+-- Name: derived_total(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.derived_total(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT CASE
+        WHEN count(*) = 0 OR count(l.price) < count(*) THEN NULL
+        WHEN $1.prices_exclude_tax AND tax($1) IS NULL THEN NULL
+        ELSE sum(net_price(l))
+            + CASE WHEN $1.prices_exclude_tax THEN tax($1) ELSE 0 END
+            + coalesce($1.shipping, 0)
+            + coalesce($1.duties, 0)
+    END
+    FROM purchase_line AS l
+    WHERE l.購入_id = $1.id
+$_$;
+
+
+--
+-- Name: FUNCTION derived_total(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.derived_total(public."購入") IS 'The receipt''s total from its parts: the lines'' net prices, plus the tax when the prices
+exclude it, plus shipping and duties when set. NULL when it has no lines, a line has no price, or
+the prices exclude tax and it has none, so it can be compared with the printed total (ADR-006 §6;
+spec catalog/purchases; design D5)';
+
+
+--
+-- Name: discovery_began_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.discovery_began_at() RETURNS timestamp with time zone
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT min(r.started_at) FROM ndl_run AS r WHERE r.client = 'discover'
+$$;
+
+
+--
+-- Name: FUNCTION discovery_began_at(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.discovery_began_at() IS 'The start of the discovery worker''s earliest run on record (the earliest discover ndl_run), or
+NULL when there is none: a purchase after it, of an ISBN no 体現形 had, was not found by discovery
+first. A clean-up of ndl_run must keep the earliest discover row, or this moves later and lines
+lose their discovery fact (spec catalog/purchases; design D7)';
+
+
+--
 -- Name: dismiss_discovered(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1379,12 +2080,14 @@ BEGIN
 
     SELECT t.巻_id INTO v_volume_id FROM 体現形 AS t WHERE t.id = v_manifestation_id;
 
-    -- 2. The copy. Its own rows (physical_item_details, digital_item_details,
-    -- purchase_item) are RESTRICT keys: a copy that has any was acted on after
-    -- discovery, so it is refused with 55000, not left as a raw
-    -- foreign_key_violation (23503). The HINT has_records tells the page this
-    -- case from a copy that is simply no longer pending.
+    -- 2. The copy, and its origin. Its own rows (physical_item_details,
+    -- digital_item_details, purchase_item, an origin side row) are RESTRICT
+    -- keys: a copy that has any was acted on after discovery, so it is refused
+    -- with 55000, not left as a raw foreign_key_violation (23503). The HINT
+    -- has_records tells the page this case from a copy that is simply no
+    -- longer pending.
     BEGIN
+        DELETE FROM item_origin WHERE 個別資料_id = p_copy_id;
         DELETE FROM 個別資料 WHERE id = p_copy_id;
     EXCEPTION
         WHEN foreign_key_violation THEN
@@ -1392,12 +2095,16 @@ BEGIN
                 USING ERRCODE = '55000', HINT = 'has_records';
     END;
 
-    -- 3. The 体現形, when no other copy holds it. Anything else that refers to
-    -- it (a cover, a credit, a lookup attempt) raises foreign_key_violation,
-    -- and a 結合商標 mark of its シリーズ makes the series-link delete trigger
-    -- raise SQLSTATE 23514: either undoes this block, series links included.
+    -- 3. The 体現形 and its origin, when no other copy holds it. Anything else
+    -- that refers to it (a cover, a credit, a lookup attempt, an origin side
+    -- row other than a lane) raises foreign_key_violation, and a 結合商標 mark
+    -- of its シリーズ makes the series-link delete trigger raise SQLSTATE
+    -- 23514: either undoes this block, series links and origin included.
     IF NOT EXISTS (SELECT 1 FROM 個別資料 AS c WHERE c.体現形_id = v_manifestation_id) THEN
         BEGIN
+            DELETE FROM release_origin_harvest WHERE 体現形_id = v_manifestation_id;
+            DELETE FROM release_origin_search WHERE 体現形_id = v_manifestation_id;
+            DELETE FROM release_origin WHERE 体現形_id = v_manifestation_id;
             DELETE FROM 体現形_シリーズ WHERE 体現形_id = v_manifestation_id;
             DELETE FROM 体現形 WHERE id = v_manifestation_id;
             v_manifestation_gone := true;
@@ -1431,13 +2138,13 @@ $$;
 -- Name: FUNCTION dismiss_discovered(p_copy_id integer); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.dismiss_discovered(p_copy_id integer) IS 'Dismisses a discovered copy: deletes the pending 個別資料, then its 体現形 and
-the 体現形''s 巻 when nothing else refers to them (RESTRICT keys decide) and the
-ledger has no source for them. Refuses a missing copy (P0002), and with 55000 a
-copy that is not pending or is loaded, or that has purchase or details rows
-(that refusal carries HINT has_records). Leaves seen_identifier alone, so the ISBN
-stays seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted}
-(spec platform/api-access; design D5)';
+COMMENT ON FUNCTION public.dismiss_discovered(p_copy_id integer) IS 'Dismisses a discovered copy: deletes the pending 個別資料 and its item_origin, then its 体現形,
+with the 体現形''s lane row and release_origin, and the 体現形''s 巻 when nothing else refers to
+them (RESTRICT keys decide) and the ledger has no source for them. Refuses a missing copy (P0002),
+and with 55000 a copy that is not pending or is loaded, or that has purchase, details or origin
+side rows (that refusal carries HINT has_records). Leaves seen_identifier alone, so the ISBN stays
+seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted} (spec platform/api-access,
+catalog/provenance; design D5, D22)';
 
 
 --
@@ -1517,80 +2224,6 @@ COMMENT ON FUNCTION public.duplicate_content("体現形_id" integer) IS 'For a s
 
 
 --
--- Name: 購入; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."購入" (
-    id integer NOT NULL,
-    "小売店_id" integer NOT NULL,
-    purchased_at timestamp with time zone,
-    store_transaction_id text,
-    order_url text,
-    status public.purchase_status,
-    shipping_method text,
-    notes text,
-    shipping_jpy numeric(10,0),
-    fees_jpy numeric(10,0),
-    total_jpy numeric(10,0),
-    total_usd numeric(10,2),
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    tax_jpy numeric(10,0),
-    CONSTRAINT "購入_tax_jpy_check" CHECK ((tax_jpy >= (0)::numeric)),
-    CONSTRAINT "購入_total_jpy_check" CHECK ((total_jpy >= (0)::numeric))
-);
-
-
---
--- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has dates only may offset purchased_at by one minute per collision within one store and day, to be corrected later from receipts (owner decision 2026-12-05)';
-
-
---
--- Name: COLUMN "購入".purchased_at; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".purchased_at IS 'When the purchase was made, to the time on the receipt: one shopping day can visit several stores. NULL while the purchase is an open cart';
-
-
---
--- Name: COLUMN "購入".store_transaction_id; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
-
-
---
--- Name: COLUMN "購入".order_url; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
-
-
---
--- Name: COLUMN "購入".tax_jpy; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".tax_jpy IS 'The consumption tax paid, in yen, as printed on the receipt; NULL when unknown (spec catalog/purchases)';
-
-
---
--- Name: CONSTRAINT "購入_tax_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "購入_tax_jpy_check" ON public."購入" IS 'The tax is never negative (spec catalog/purchases: Negative tax rejected)';
-
-
---
--- Name: CONSTRAINT "購入_total_jpy_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "購入_total_jpy_check" ON public."購入" IS 'The total is never negative (spec catalog/purchases)';
-
-
---
 -- Name: effective_rate(public."購入"); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1598,8 +2231,8 @@ CREATE FUNCTION public.effective_rate(public."購入") RETURNS numeric
     LANGUAGE sql IMMUTABLE
     AS $_$
     SELECT CASE
-        WHEN $1.total_jpy > 0 AND $1.total_usd > 0
-            THEN ($1.total_usd / $1.total_jpy)::numeric(8, 4)
+        WHEN $1.settled_currency <> $1.currency AND $1.settled_amount > 0 AND $1.total > 0
+            THEN ($1.settled_amount / $1.total)::numeric(12, 4)
     END
 $_$;
 
@@ -1608,7 +2241,48 @@ $_$;
 -- Name: FUNCTION effective_rate(public."購入"); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'USD paid per yen, total_usd / total_jpy, to 4 places; NULL unless both totals are positive. Computed, not stored (ADR-006 §6)';
+COMMENT ON FUNCTION public.effective_rate(public."購入") IS 'Settled units per receipt unit, settled_amount / total, to 4 places, when the settled currency
+differs from the receipt''s and both amounts are positive; NULL otherwise. Computed, not stored
+(ADR-006 §6; spec catalog/purchases; design D2)';
+
+
+--
+-- Name: fill_store_time_zone(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fill_store_time_zone() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' AND NEW.time_zone IS NULL THEN
+        NEW.time_zone := default_time_zone(NEW.country);
+        IF NEW.time_zone IS NULL THEN
+            RAISE EXCEPTION '小売店 %: no time zone given, and its country % has no default; name one',
+                concat_ws(' at ', NEW.english_name, NEW.store_location), NEW.country
+                USING ERRCODE = '23502', COLUMN = 'time_zone';
+        END IF;
+    END IF;
+    IF NEW.time_zone IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_timezone_names AS z WHERE z.name = NEW.time_zone)
+    THEN
+        RAISE EXCEPTION '小売店 %: % is not a time zone name',
+            concat_ws(' at ', NEW.english_name, NEW.store_location), NEW.time_zone
+            USING ERRCODE = '22023';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION fill_store_time_zone(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.fill_store_time_zone() IS 'On insert, a store with no time zone takes its country''s default (default_time_zone), and one whose
+country has none is refused with 23502 naming the store; any zone written must be in
+pg_timezone_names, else 22023. A trigger, since the zone list is a catalogue view (spec
+catalog/purchases; design D10)';
 
 
 --
@@ -1663,6 +2337,68 @@ $$;
 COMMENT ON FUNCTION public.is_credited_on_manifestation("個人_id" integer, "体現形_id" integer) IS 'True when the 個人 has a credit on the 体現形, on its 巻''s 表現形, on that
 表現形''s 著作, or on a 著作 in its 巻''s contents. A credit on a sibling 体現形 of
 the same 巻 does not count (catalog/credits: Name as credited; ADR-009 §1)';
+
+
+--
+-- Name: 著作; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作" (
+    id integer NOT NULL,
+    title text NOT NULL,
+    "読み" public.katakana_text,
+    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
+    mangaupdates_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "典拠形アクセス・ポイント" text NOT NULL,
+    "アンソロジー" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
+
+
+--
+-- Name: COLUMN "著作"."アンソロジー"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."著作"."アンソロジー" IS 'Whether the 著作 is an anthology: a collection of contributions by several
+creators. A flag on the 著作, not an edition type, so every 巻 of it follows
+(collection-model: A 著作 is marked as an anthology; ADR-011 §2)';
+
+
+--
+-- Name: is_followed(public."著作"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_followed(public."著作") RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT $1.連載状況 NOT IN ('完結', '打ち切り')
+        AND EXISTS (
+            SELECT 1
+            FROM 表現形 AS e
+            INNER JOIN 巻 AS k ON e.id = k.表現形_id
+            INNER JOIN 体現形 AS t ON k.id = t.巻_id
+            WHERE e.著作_id = $1.id AND e.language = 'ja'
+        )
+$_$;
+
+
+--
+-- Name: FUNCTION is_followed(public."著作"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.is_followed(public."著作") IS 'Whether discovery follows the 著作: it has a ja 表現形 with a 体現形, and its 連載状況 is neither
+完結 nor 打ち切り. The rule of _LATEST in scripts/discover/series.py, which is not changed to call
+it (spec catalog/purchases; design D8)';
 
 
 --
@@ -1883,25 +2619,154 @@ design D6)';
 
 
 --
--- Name: record_purchase(uuid, integer, timestamp with time zone, jsonb, numeric, numeric, text, text); Type: FUNCTION; Schema: public; Owner: -
+-- Name: label(public."購入"); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric DEFAULT NULL::numeric, tax_jpy numeric DEFAULT NULL::numeric, new_store_title text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text) RETURNS integer
+CREATE FUNCTION public.label(public."購入") RETURNS text
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT to_char(local_purchased_at($1), 'YYYY-MM-DD HH24:MI') || ' ' || s.english_name
+    FROM 小売店 AS s
+    WHERE s.id = $1.小売店_id
+$_$;
+
+
+--
+-- Name: FUNCTION label(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.label(public."購入") IS 'YYYY-MM-DD HH:MM on the store''s clock and the store''s English name, such as 2026-12-11 12:20
+Kinokuniya SF; NULL when the purchase has no time (an open cart). It sorts as the purchase list
+should: by local date and time, then store. Derived, never stored (ADR-006 §6; spec
+catalog/purchases; design D11)';
+
+
+--
+-- Name: local_purchased_at(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.local_purchased_at(public."購入") RETURNS timestamp without time zone
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT $1.purchased_at AT TIME ZONE s.time_zone FROM 小売店 AS s WHERE s.id = $1.小売店_id
+$_$;
+
+
+--
+-- Name: FUNCTION local_purchased_at(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.local_purchased_at(public."購入") IS 'The purchase''s time on its store''s clock (the store''s time_zone); NULL when it has no time.
+Editing the store''s zone moves it (ADR-006 §6; spec catalog/purchases; design D11)';
+
+
+--
+-- Name: purchase_line; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line (
+    id integer NOT NULL,
+    "購入_id" integer NOT NULL,
+    currency public.currency NOT NULL,
+    line_number integer NOT NULL,
+    price numeric(10,2),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_line_line_number_check CHECK ((line_number > 0)),
+    CONSTRAINT purchase_line_price_check CHECK (((price >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (price = trunc(price)))))
+);
+
+
+--
+-- Name: TABLE purchase_line; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line IS 'One line of a receipt, at its price as printed in the 購入''s currency (NULL when not entered). A
+line is a copy (purchase_item), a bought add (shop_add_purchase), both once the add is processed, or
+not catalogued (purchase_line_uncatalogued); check_purchase_line holds that at commit (spec
+catalog/purchases; design D3)
+FD: id -> 購入_id, currency, line_number, price
+FD: 購入_id, line_number -> id
+FD: 購入_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_line.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_line.currency IS 'The 購入''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: net_price(public.purchase_line); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.net_price(public.purchase_line) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT $1.price - coalesce(
+        (SELECT sum(d.amount) FROM purchase_line_discount AS d WHERE d.purchase_line_id = $1.id),
+        0
+    )
+$_$;
+
+
+--
+-- Name: FUNCTION net_price(public.purchase_line); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.net_price(public.purchase_line) IS 'The line''s price less its discounts, in its currency; NULL when it has no price. Computed, not
+stored (ADR-006 §6; spec catalog/purchases; design D4)';
+
+
+--
+-- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory) RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public', 'pg_temp'
-    AS $$
+    AS $_$
 DECLARE
+    v_space constant text := E' \t\r\n' || chr(12288);
     v_purchase_id integer;
+    v_currency currency := record_purchase.currency;
     v_line jsonb;
+    v_n integer;
+    v_line_id integer;
     v_copy_id integer;
     v_status item_status;
+    v_kind prior_kind;
     v_code text;
     v_manifestation_id integer;
     v_price numeric;
     v_add_id integer;
+    v_keys text;
+    v_discount jsonb;
+    v_d integer;
+    v_amount numeric;
+    v_discount_id integer;
+    v_tax jsonb;
+    v_uncatalogued jsonb;
     v_store_id integer := record_purchase.小売店_id;
-    v_store_title text := btrim(record_purchase.new_store_title);
-    v_store_location text := nullif(btrim(record_purchase.new_store_location), '');
+    v_store_english text := btrim(record_purchase.new_store_english_name, E' \t\r\n' || chr(12288));
+    v_store_japanese text := nullif(btrim(record_purchase.new_store_japanese_name, E' \t\r\n' || chr(12288)), '');
+    v_store_location text := nullif(btrim(record_purchase.new_store_location, E' \t\r\n' || chr(12288)), '');
+    v_past boolean := coalesce(record_purchase.past_receipt, false);
+    -- Per line, by line number: the copy it names, its ISBN and the 体現形
+    -- that has it.
+    v_copies integer[] := '{}';
+    v_codes text[] := '{}';
+    v_releases integer[] := '{}';
+    v_named integer[] := '{}';
+    v_isbn_releases integer[] := '{}';
+    v_owned integer[];
+    v_settled integer[];
+    v_taken integer[];
+    v_sets boolean;
+    v_new_copy boolean;
+    v_new_status item_status;
+    v_work line_work;
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -1911,104 +2776,151 @@ BEGIN
         RETURN v_purchase_id;
     END IF;
 
+    IF v_currency IS NULL THEN
+        RAISE EXCEPTION 'a purchase needs its currency, jpy or usd' USING ERRCODE = '22023';
+    END IF;
     IF record_purchase.purchased_at IS NULL THEN
         RAISE EXCEPTION 'a purchase needs the time it was made' USING ERRCODE = '22023';
     END IF;
-
     IF jsonb_typeof(record_purchase.lines) IS DISTINCT FROM 'array'
         OR jsonb_array_length(record_purchase.lines) = 0
     THEN
         RAISE EXCEPTION 'a purchase needs at least one line' USING ERRCODE = '22023';
     END IF;
+    IF record_purchase.taxes IS NOT NULL AND jsonb_typeof(record_purchase.taxes) <> 'array' THEN
+        RAISE EXCEPTION 'taxes is an array of {"rate", "tax", "base", "base_includes_tax"}'
+            USING ERRCODE = '22023';
+    END IF;
 
-    -- The store: an existing 小売店_id, or a new store's title (and location),
-    -- found by its natural key or created here (design D16). Several offline
-    -- purchases at one new store need no ordering: the first creates it, later
-    -- ones find it.
-    IF v_store_id IS NULL AND record_purchase.new_store_title IS NULL THEN
-        IF v_store_location IS NOT NULL THEN
-            RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
-                USING ERRCODE = '22023';
-        END IF;
-        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not neither'
+    -- 2. The store: an existing 小売店_id, or a new store's names, location and
+    -- country, found by its natural key or created here with its country's
+    -- zone. Several offline purchases at one new store need no ordering: the
+    -- first creates it, later ones find it.
+    IF v_store_id IS NOT NULL
+        AND num_nonnulls(
+            record_purchase.new_store_japanese_name, record_purchase.new_store_location,
+            record_purchase.new_store_country
+        ) > 0
+        AND record_purchase.new_store_english_name IS NULL
+    THEN
+        RAISE EXCEPTION 'a new store''s Japanese name, location and country need its English name, and a 小売店_id takes none'
             USING ERRCODE = '22023';
     END IF;
-    IF v_store_id IS NOT NULL AND record_purchase.new_store_title IS NOT NULL THEN
-        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s title, not both'
+    IF v_store_id IS NULL AND record_purchase.new_store_english_name IS NULL THEN
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s English name, not neither'
             USING ERRCODE = '22023';
     END IF;
-    IF v_store_id IS NOT NULL AND record_purchase.new_store_location IS NOT NULL THEN
-        RAISE EXCEPTION 'a new store''s location needs its title, and a 小売店_id takes neither'
+    IF v_store_id IS NOT NULL AND record_purchase.new_store_english_name IS NOT NULL THEN
+        RAISE EXCEPTION 'a purchase names its store: a 小売店_id or a new store''s English name, not both'
             USING ERRCODE = '22023';
     END IF;
     IF v_store_id IS NULL THEN
-        IF v_store_title = '' THEN
-            RAISE EXCEPTION 'a new store needs a name' USING ERRCODE = '22023';
+        IF v_store_english = '' THEN
+            RAISE EXCEPTION 'a new store needs an English name: the one given is blank'
+                USING ERRCODE = '22023';
         END IF;
         SELECT s.id INTO v_store_id
         FROM 小売店 AS s
-        WHERE s.title = v_store_title AND s.store_location IS NOT DISTINCT FROM v_store_location;
+        WHERE s.english_name = v_store_english AND s.store_location IS NOT DISTINCT FROM v_store_location;
         IF NOT FOUND THEN
-            INSERT INTO 小売店 (title, store_location)
-            VALUES (v_store_title, v_store_location)
+            INSERT INTO 小売店 (english_name, japanese_name, store_location, country)
+            VALUES (
+                v_store_english, v_store_japanese, v_store_location,
+                coalesce(record_purchase.new_store_country, 'jp')
+            )
             RETURNING id INTO v_store_id;
         END IF;
     END IF;
 
-    -- 2. The 購入 and its operation id. An unknown 小売店 is 23503, a negative
-    -- amount 23514, and the same store and time under another op_id 23505 on
+    -- 3. The operation id first, then the 購入: brought home for a past
+    -- receipt, whose books are home already, else in luggage. A concurrent
+    -- replay so collides on purchase_op_pkey, the key step 1 read, which
+    -- SERIALIZABLE reports as 40001 (retried), not on 購入_natural_key, which
+    -- neither call read (#245). The op's FK to 購入 waits for the 購入 row.
+    -- An unknown 小売店 is 23503, a negative or fractional-yen total 23514,
+    -- and the same store and time under another op_id 23505 on
     -- 購入_natural_key.
-    INSERT INTO 購入 (小売店_id, purchased_at, status, total_jpy, tax_jpy)
+    v_purchase_id := nextval(pg_get_serial_sequence('public.購入', 'id'));
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" DEFERRED;
+    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+    INSERT INTO 購入 (
+        id, 小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
+    )
     VALUES (
+        v_purchase_id,
         v_store_id,
         record_purchase.purchased_at,
-        'in luggage',
-        record_purchase.total_jpy,
-        record_purchase.tax_jpy
-    )
-    RETURNING id INTO v_purchase_id;
+        CASE WHEN v_past THEN 'brought home' ELSE 'in luggage' END::purchase_status,
+        v_currency,
+        record_purchase.total,
+        coalesce(record_purchase.prices_exclude_tax, false),
+        coalesce(record_purchase.tax_free, false)
+    );
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" IMMEDIATE;
 
-    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+    -- 4. The tax per rate, with its base when given. A negative or
+    -- fractional-yen tax is the CHECK's 23514.
+    FOR v_tax IN SELECT e.value FROM jsonb_array_elements(coalesce(record_purchase.taxes, '[]')) AS e LOOP
+        IF jsonb_typeof(v_tax) IS DISTINCT FROM 'object' OR v_tax ->> 'rate' IS NULL OR v_tax ->> 'tax' IS NULL THEN
+            RAISE EXCEPTION 'a tax needs its rate and tax: %', v_tax USING ERRCODE = '22023';
+        END IF;
+        INSERT INTO purchase_tax (購入_id, rate, currency, tax)
+        VALUES (v_purchase_id, (v_tax ->> 'rate')::numeric, v_currency, (v_tax ->> 'tax')::numeric);
+        IF v_tax ->> 'base' IS NOT NULL THEN
+            INSERT INTO purchase_tax_base (購入_id, rate, currency, base, base_includes_tax)
+            VALUES (
+                v_purchase_id, (v_tax ->> 'rate')::numeric, v_currency, (v_tax ->> 'base')::numeric,
+                coalesce((v_tax ->> 'base_includes_tax')::boolean, false)
+            );
+        END IF;
+    END LOOP;
 
-    -- 3. Each line in array order. A copy is marked purchased as its line is
-    -- recorded, so a later line cannot take it again.
-    FOR v_line IN SELECT e.value FROM jsonb_array_elements(record_purchase.lines) AS e LOOP
+    -- 5. Each line's shape, numbered from 1: the copy it names, or its ISBN
+    -- and the 体現形 that has it, or what is not catalogued.
+    FOR v_line, v_n IN
+        SELECT e.value, e.n::integer
+        FROM jsonb_array_elements(record_purchase.lines) WITH ORDINALITY AS e (value, n)
+    LOOP
         IF jsonb_typeof(v_line) IS DISTINCT FROM 'object'
-            OR (v_line ? '個別資料_id') = (v_line ? 'isbn')
+            OR (v_line ? '個別資料_id')::integer + (v_line ? 'isbn')::integer
+            + (v_line ? 'uncatalogued')::integer <> 1
         THEN
-            RAISE EXCEPTION 'a line names a 個別資料_id or an isbn: %', v_line
+            RAISE EXCEPTION 'line % names one of a 個別資料_id, an isbn or uncatalogued: %', v_n, v_line
                 USING ERRCODE = '22023';
         END IF;
-        v_price := (v_line ->> 'price_jpy')::numeric;
-        IF v_price < 0 OR v_price <> trunc(v_price) THEN
-            RAISE EXCEPTION 'a line price is a whole number of yen, not negative: %', v_line
+        SELECT string_agg(k, ', ' ORDER BY k) INTO v_keys
+        FROM jsonb_object_keys(v_line) AS k
+        WHERE k NOT IN ('個別資料_id', 'isbn', 'uncatalogued', 'price', 'discounts');
+        IF v_keys IS NOT NULL THEN
+            RAISE EXCEPTION 'line % has a key record_purchase does not take: %', v_n, v_keys
                 USING ERRCODE = '22023';
         END IF;
-        v_copy_id := NULL;
+        v_price := (v_line ->> 'price')::numeric;
+        IF v_price < 0 OR v_price <> round(v_price, 2) OR (v_currency = 'jpy' AND v_price <> trunc(v_price)) THEN
+            RAISE EXCEPTION 'line %: a price is not negative, has at most 2 decimals, and is whole yen on a yen receipt: %',
+                v_n, v_line
+                USING ERRCODE = '22023';
+        END IF;
+        IF v_line ? 'discounts' AND jsonb_typeof(v_line -> 'discounts') NOT IN ('array', 'null') THEN
+            RAISE EXCEPTION 'line %: discounts is an array of {"amount", "name", "program_id"}: %', v_n, v_line
+                USING ERRCODE = '22023';
+        END IF;
 
         IF v_line ? '個別資料_id' THEN
             v_copy_id := (v_line ->> '個別資料_id')::integer;
             IF v_copy_id IS NULL THEN
-                RAISE EXCEPTION 'a line needs its 個別資料_id: %', v_line USING ERRCODE = '22023';
+                RAISE EXCEPTION 'line % needs its 個別資料_id: %', v_n, v_line USING ERRCODE = '22023';
             END IF;
-            SELECT c.status INTO v_status
-            FROM 個別資料 AS c
-            WHERE c.id = v_copy_id
-            FOR UPDATE;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'copy % not found', v_copy_id
-                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            IF v_copy_id = ANY (v_named) THEN
+                RAISE EXCEPTION 'line %: copy % is on an earlier line of this purchase', v_n, v_copy_id
+                    USING ERRCODE = '22023', DETAIL = format('個別資料_id=%s', v_copy_id);
             END IF;
-            IF NOT is_buyable(v_status) THEN
-                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
-                    USING
-                        ERRCODE = '55000',
-                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
-            END IF;
-        ELSE
+            v_named := v_named || v_copy_id;
+            v_copies[v_n] := v_copy_id;
+        ELSIF v_line ? 'isbn' THEN
             v_code := isbn_normalize(v_line ->> 'isbn');
             IF v_code IS NULL THEN
-                RAISE EXCEPTION 'a line needs its isbn: %', v_line USING ERRCODE = '22023';
+                RAISE EXCEPTION 'line % needs its isbn: %', v_n, v_line USING ERRCODE = '22023';
             END IF;
             IF v_code LIKE '192%' THEN
                 RAISE EXCEPTION 'price barcode, not an ISBN: %', v_code
@@ -2018,68 +2930,285 @@ BEGIN
                         HINT = '上段のバーコードをスキャンしてください';
             END IF;
             IF NOT isbn13_is_valid(v_code) OR v_code !~ '^97[89]' THEN
-                RAISE EXCEPTION 'not a valid ISBN: %', v_line ->> 'isbn' USING ERRCODE = '22023';
+                RAISE EXCEPTION 'line %: not a valid ISBN: %', v_n, v_line ->> 'isbn' USING ERRCODE = '22023';
             END IF;
-
+            v_codes[v_n] := v_code;
             SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_code;
+            IF FOUND THEN
+                v_releases[v_n] := v_manifestation_id;
+                v_isbn_releases := v_isbn_releases || v_manifestation_id;
+            END IF;
+        ELSE
+            v_uncatalogued := v_line -> 'uncatalogued';
+            IF jsonb_typeof(v_uncatalogued) IS DISTINCT FROM 'object'
+                OR v_uncatalogued ->> 'kind' IS NULL
+                OR btrim(coalesce(v_uncatalogued ->> 'label', ''), v_space) = ''
+            THEN
+                RAISE EXCEPTION 'line %: an uncatalogued line needs its kind and label: %', v_n, v_line
+                    USING ERRCODE = '22023';
+            END IF;
+            IF (v_uncatalogued ->> 'code') !~ '^[0-9]+$' THEN
+                RAISE EXCEPTION 'line %: a code is digits as printed: %', v_n, v_line
+                    USING ERRCODE = '22023';
+            END IF;
+        END IF;
+    END LOOP;
+
+    -- 6. Lock every copy a line names and every copy of every ISBN line's
+    -- 体現形, by id, and read under those locks which 体現形 had an owned copy
+    -- before this call changes anything (D6, D12). A concurrent call that
+    -- read the same "not owned" and wrote a status is a write skew, which
+    -- SERIALIZABLE refuses with 40001.
+    PERFORM 1
+    FROM 個別資料 AS c
+    WHERE c.id = ANY (v_named) OR c.体現形_id = ANY (v_isbn_releases)
+    ORDER BY c.id
+    FOR UPDATE;
+
+    v_owned := ARRAY(
+        SELECT DISTINCT c.体現形_id
+        FROM 個別資料 AS c
+        WHERE
+            is_owned(c.status)
+            AND (
+                c.体現形_id = ANY (v_isbn_releases)
+                OR c.体現形_id IN (SELECT n.体現形_id FROM 個別資料 AS n WHERE n.id = ANY (v_named))
+            )
+    );
+    -- A 体現形 holds a purchased copy once one is owned or this call has made
+    -- one; every further line of it that sets a status makes a duplicate.
+    v_settled := v_owned;
+    -- Named copies are reserved first, so an ISBN line never takes one.
+    v_taken := v_named;
+
+    -- 7. Each line in order: its copy and the status it gets, the line, its
+    -- side, its prior fact, its work fact and its discounts.
+    FOR v_line, v_n IN
+        SELECT e.value, e.n::integer
+        FROM jsonb_array_elements(record_purchase.lines) WITH ORDINALITY AS e (value, n)
+    LOOP
+        v_price := (v_line ->> 'price')::numeric;
+        v_copy_id := NULL;
+        v_add_id := NULL;
+        v_status := NULL;
+        v_kind := NULL;
+        v_uncatalogued := NULL;
+        v_manifestation_id := NULL;
+        v_sets := false;
+        v_new_copy := false;
+        v_new_status := NULL;
+        v_work := NULL;
+
+        IF v_line ? '個別資料_id' THEN
+            -- A named copy: buyable, or on a past receipt owned; never one
+            -- that already has a purchase line (one line per copy, D3).
+            v_copy_id := v_copies[v_n];
+            SELECT c.status, c.体現形_id INTO v_status, v_manifestation_id
+            FROM 個別資料 AS c
+            WHERE c.id = v_copy_id;
             IF NOT FOUND THEN
-                -- No 体現形 has it: queue an add, bought in this 購入.
+                RAISE EXCEPTION 'copy % not found', v_copy_id
+                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            END IF;
+            IF EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_copy_id) THEN
+                RAISE EXCEPTION 'copy % is already on a purchase line', v_copy_id
+                    USING ERRCODE = '55000', DETAIL = format('個別資料_id=%s has a purchase line', v_copy_id);
+            END IF;
+            IF is_buyable(v_status) THEN
+                v_sets := true;
+            ELSIF NOT (v_past AND is_owned(v_status)) THEN
+                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
+                    USING
+                        ERRCODE = '55000',
+                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
+            END IF;
+        ELSIF v_line ? 'isbn' THEN
+            v_code := v_codes[v_n];
+            v_manifestation_id := v_releases[v_n];
+            IF v_manifestation_id IS NULL THEN
+                -- No 体現形 has it: queue an add, bought on this line.
                 INSERT INTO shop_add (op_id, isbn)
                 VALUES (gen_random_uuid(), v_code)
                 RETURNING id INTO v_add_id;
-                INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy)
-                VALUES (v_add_id, v_purchase_id, v_price);
-                CONTINUE;
+                v_kind := 'isbn_not_in_database';
+            ELSE
+                -- The lowest-numbered copy no line has taken and none has a
+                -- purchase line for: on a past receipt an owned copy first;
+                -- then a buyable one, but on a past receipt not one in cart,
+                -- which waits for the board's next purchase. Else a new copy.
+                SELECT c.id, c.status INTO v_copy_id, v_status
+                FROM 個別資料 AS c
+                WHERE
+                    c.体現形_id = v_manifestation_id
+                    AND c.id <> ALL (v_taken)
+                    AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = c.id)
+                    AND (
+                        (v_past AND is_owned(c.status))
+                        OR (is_buyable(c.status) AND NOT (v_past AND c.status = 'in cart'))
+                    )
+                ORDER BY (v_past AND is_owned(c.status)) DESC, c.copy_number
+                LIMIT 1;
+                IF FOUND THEN
+                    v_taken := v_taken || v_copy_id;
+                    v_sets := is_buyable(v_status);
+                ELSE
+                    v_copy_id := NULL;
+                    v_status := NULL;
+                    v_new_copy := true;
+                    v_sets := true;
+                    v_kind := 'no_copy_to_attach';
+                END IF;
             END IF;
+        ELSE
+            v_uncatalogued := v_line -> 'uncatalogued';
+        END IF;
 
-            -- The lowest-numbered copy that can still be bought, else a new one.
-            SELECT c.id INTO v_copy_id
-            FROM 個別資料 AS c
-            WHERE
-                c.体現形_id = v_manifestation_id
-                AND is_buyable(c.status)
-            ORDER BY c.copy_number
-            LIMIT 1
-            FOR UPDATE;
-            IF NOT FOUND THEN
-                INSERT INTO 個別資料 (体現形_id, status, purchase_date)
-                VALUES (v_manifestation_id, 'purchased', record_purchase.purchased_at)
-                RETURNING id INTO v_copy_id;
+        -- The status a line that sets one gives its copy (D12): duplicate when
+        -- its 体現形 had an owned copy before the call or an earlier line of
+        -- the call made one purchased, else purchased.
+        IF v_sets THEN
+            IF v_manifestation_id = ANY (v_settled) THEN
+                v_new_status := 'duplicate';
+            ELSE
+                v_new_status := 'purchased';
+                IF v_manifestation_id IS NOT NULL THEN
+                    v_settled := v_settled || v_manifestation_id;
+                END IF;
             END IF;
         END IF;
 
-        -- 4. The line, and the copy bought at the purchase's time.
-        INSERT INTO purchase_item (購入_id, 個別資料_id, price_jpy)
-        VALUES (v_purchase_id, v_copy_id, v_price);
-        UPDATE 個別資料
-        SET status = 'purchased', purchase_date = record_purchase.purchased_at
-        WHERE id = v_copy_id;
+        IF v_new_copy THEN
+            INSERT INTO 個別資料 (体現形_id, status, purchase_date)
+            VALUES (v_manifestation_id, v_new_status, record_purchase.purchased_at)
+            RETURNING id INTO v_copy_id;
+        END IF;
+
+        INSERT INTO purchase_line (購入_id, currency, line_number, price)
+        VALUES (v_purchase_id, v_currency, v_n, v_price)
+        RETURNING id INTO v_line_id;
+
+        IF v_uncatalogued IS NOT NULL THEN
+            INSERT INTO purchase_line_uncatalogued (purchase_line_id, kind, label, code, quantity)
+            VALUES (
+                v_line_id,
+                (v_uncatalogued ->> 'kind')::uncatalogued_kind,
+                btrim(v_uncatalogued ->> 'label', v_space),
+                v_uncatalogued ->> 'code',
+                coalesce((v_uncatalogued ->> 'quantity')::integer, 1)
+            );
+        ELSIF v_add_id IS NOT NULL THEN
+            INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES (v_add_id, v_line_id);
+        ELSE
+            INSERT INTO purchase_item (purchase_line_id, 個別資料_id) VALUES (v_line_id, v_copy_id);
+            IF v_new_copy THEN
+                -- Its origin (D22); its purchase line is its purchase_item.
+                INSERT INTO item_origin (個別資料_id, source, originated_at)
+                VALUES (
+                    v_copy_id,
+                    CASE WHEN v_past THEN 'reconciliation' ELSE 'checkout' END::origin_source,
+                    now()
+                );
+            ELSIF v_sets THEN
+                UPDATE 個別資料 AS c
+                SET status = v_new_status, purchase_date = record_purchase.purchased_at
+                WHERE c.id = v_copy_id;
+            ELSE
+                -- An owned copy on a past receipt keeps its status, and its
+                -- purchase date when it has one.
+                UPDATE 個別資料 AS c
+                SET purchase_date = record_purchase.purchased_at
+                WHERE c.id = v_copy_id AND c.purchase_date IS NULL;
+            END IF;
+
+            -- The work fact, as is_followed reads now (D8); a 同人誌 copy
+            -- has no 著作 and gets none.
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 個別資料 AS c
+            INNER JOIN 体現形 AS t ON c.体現形_id = t.id
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            INNER JOIN 著作 AS w ON e.著作_id = w.id
+            WHERE c.id = v_copy_id;
+            IF v_work IS NOT NULL THEN
+                INSERT INTO purchase_line_work (purchase_line_id, work) VALUES (v_line_id, v_work);
+            END IF;
+        END IF;
+
+        IF v_status IS NOT NULL THEN
+            INSERT INTO purchase_line_prior_status (purchase_line_id, status) VALUES (v_line_id, v_status);
+        ELSIF v_kind IS NOT NULL THEN
+            INSERT INTO purchase_line_prior_kind (purchase_line_id, kind) VALUES (v_line_id, v_kind);
+        END IF;
+
+        v_d := 0;
+        FOR v_discount IN
+            SELECT e.value FROM jsonb_array_elements(coalesce(nullif(v_line -> 'discounts', 'null'), '[]')) AS e
+        LOOP
+            v_d := v_d + 1;
+            v_amount := (v_discount ->> 'amount')::numeric;
+            IF jsonb_typeof(v_discount) IS DISTINCT FROM 'object'
+                OR v_amount IS NULL OR v_amount <= 0 OR v_amount <> round(v_amount, 2)
+                OR (v_currency = 'jpy' AND v_amount <> trunc(v_amount))
+                OR btrim(coalesce(v_discount ->> 'name', ''), v_space) = ''
+            THEN
+                RAISE EXCEPTION 'line %, discount %: an amount above 0 (whole yen on a yen receipt) and a name: %',
+                    v_n, v_d, v_discount
+                    USING ERRCODE = '22023';
+            END IF;
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name)
+            VALUES (v_line_id, v_d, v_currency, v_amount, btrim(v_discount ->> 'name', v_space))
+            RETURNING id INTO v_discount_id;
+            IF v_discount ->> 'program_id' IS NOT NULL THEN
+                INSERT INTO purchase_line_discount_program (purchase_line_discount_id, discount_program_id)
+                VALUES (v_discount_id, (v_discount ->> 'program_id')::integer);
+            END IF;
+        END LOOP;
     END LOOP;
 
     RETURN v_purchase_id;
 END;
-$$;
+$_$;
 
 
 --
--- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric, new_store_title text, new_store_location text); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, lines jsonb, total_jpy numeric, tax_jpy numeric, new_store_title text, new_store_location text) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
-購入). lines is a JSON array of {"個別資料_id": n, "price_jpy": n|null} or {"isbn": s, "price_jpy":
-n|null}; the 購入 is `in luggage`. A copy line takes a copy that is pending, research, queued, want,
-in cart or out of print, else 55000 with DETAIL 個別資料_id=N status=S. An ISBN line takes the
-体現形''s lowest-numbered such copy, else makes a purchased copy, else (no 体現形) queues a shop_add
-linked to the 購入. Errors: 22023 (bad ISBN, price barcode 192…, empty lines, a malformed line),
-23503 (unknown 小売店 or copy), 23514 (negative amount), 23505 (same store and time under another
-op_id: 購入_natural_key). Also 22023 for a NULL purchased_at and a negative or fractional line price.
-A concurrent replay of one op_id surfaces as 23505 or 40001, which the client retries; the retry
-returns the first call''s id. The store is 小売店_id, or, with 小売店_id NULL, a new store:
-new_store_title (required, trimmed) and new_store_location (optional; blank is none). A new store is
-the 小売店 with that title and location (NULL-safe), else one created in this transaction, so
-purchases queued offline at one new store share one row in any order. Exactly one of 小売店_id and
-new_store_title, else 22023 naming the problem; also 22023 for a blank title, or a location without
-a title. Runs as the caller (spec catalog/purchases; ADR-006, ADR-007; design D16)';
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+購入), in currency (jpy or usd; NULL is 22023), which every amount is in. lines is a JSON array,
+numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
+"quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount", "name", "program_id"?}];
+any other key is 22023. taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false)}]; a base
+writes a purchase_tax_base row. The 購入 is in luggage, or brought home when past_receipt. Every
+copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by id),
+and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy that
+is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
+(purchased, shelved, boxed, stored, superseded), which keeps its status and its purchase date when
+it has one; else 55000 with DETAIL 個別資料_id=N status=S. A copy with a purchase line is 55000
+with DETAIL 個別資料_id=N has a purchase line (one line per copy). Named copies are reserved first;
+then each ISBN line, in line order, takes the 体現形''s lowest-numbered copy no earlier line took
+and none has a line for: on a past receipt an owned copy first, then a buyable one that is not in
+cart (a past receipt leaves the board''s cart alone); else it makes a copy (prior kind
+no_copy_to_attach), with an item_origin checkout, or reconciliation on a past receipt; else (no
+体現形) it queues a shop_add bought on its line (prior kind isbn_not_in_database). A line that
+sets a status gives its copy purchased, or duplicate when its 体現形 had an owned copy before the
+call or an earlier line of the call made one purchased. Each copy or ISBN line records the status
+its copy had (purchase_line_prior_status) or its prior kind; each copy line records its work,
+followed_series when is_followed holds for its 著作 now, else collected_work (none for a 同人誌
+copy). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
+lines, a malformed line, a copy named twice, a negative price or discount, fractional yen, a NULL
+time), 23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax),
+23505 (same store and time under another op_id: 購入_natural_key). A concurrent replay of one op_id
+is 40001 (SERIALIZABLE), which the client retries; the retry returns the first call''s id (#245).
+The store is 小売店_id, or, with 小売店_id NULL, a new store: new_store_english_name (required),
+new_store_japanese_name, new_store_location (each trimmed of white space, U+3000 included; blank is
+none) and new_store_country (jp when NULL). A new store is the 小売店 with that English name and
+location (NULL-safe), else one created in this transaction with its country''s zone, so purchases
+queued offline at one new store share one row in any order. Exactly one of 小売店_id and
+new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
+or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
+catalog/provenance; ADR-006, ADR-007; design D6, D8, D12, D22)';
 
 
 --
@@ -2294,6 +3423,25 @@ $$;
 
 COMMENT ON FUNCTION public.shop_add_outcome_exclusive() IS 'Deferred check that an add is not in both shop_add_added and shop_add_kept; fails with 23514
 (spec catalog/volume-drafts)';
+
+
+--
+-- Name: tax(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.tax(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT sum(t.tax) FROM purchase_tax AS t WHERE t.購入_id = $1.id
+$_$;
+
+
+--
+-- Name: FUNCTION tax(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.tax(public."購入") IS 'The sum of the receipt''s tax rows, in its currency; NULL when it has none (ADR-006 §6; spec
+catalog/purchases; design D5)';
 
 
 --
@@ -3635,6 +4783,200 @@ COMMENT ON TABLE public.digital_release_details IS 'Store pages of an オンラ�
 
 
 --
+-- Name: discount_program; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discount_program (
+    id integer NOT NULL,
+    name text NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discount_program_name_check CHECK ((btrim(name, (' 	
+'::text || chr(12288))) <> ''::text))
+);
+
+
+--
+-- Name: TABLE discount_program; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discount_program IS 'A member card or other program discounts are given under; the owner records it in Studio (spec
+catalog/purchases; design D4)
+FD: id -> name, notes
+FD: name -> id';
+
+
+--
+-- Name: discount_program_fee; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discount_program_fee (
+    discount_program_id integer NOT NULL,
+    period_start date NOT NULL,
+    period_end date NOT NULL,
+    currency public.currency NOT NULL,
+    amount numeric(10,2) NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discount_program_fee_amount_check CHECK (((amount > (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (amount = trunc(amount))))),
+    CONSTRAINT discount_program_fee_period_check CHECK ((period_end >= period_start))
+);
+
+
+--
+-- Name: TABLE discount_program_fee; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discount_program_fee IS 'A fee paid for a discount program, for the period it covers, in its own currency (not a
+discriminator) (spec catalog/purchases; design D4)
+FD: discount_program_id, period_start -> period_end, currency, amount, notes';
+
+
+--
+-- Name: discount_program_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.discount_program_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: discount_program_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.discount_program_id_seq OWNED BY public.discount_program.id;
+
+
+--
+-- Name: purchase_line_discount; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_discount (
+    id integer NOT NULL,
+    purchase_line_id integer NOT NULL,
+    "position" smallint NOT NULL,
+    currency public.currency NOT NULL,
+    amount numeric(10,2) NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_line_discount_amount_check CHECK (((amount > (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (amount = trunc(amount))))),
+    CONSTRAINT purchase_line_discount_name_check CHECK ((btrim(name, (' 	
+'::text || chr(12288))) <> ''::text)),
+    CONSTRAINT purchase_line_discount_position_check CHECK (("position" > 0))
+);
+
+
+--
+-- Name: TABLE purchase_line_discount; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_discount IS 'A discount printed against a receipt line, in the line''s currency, with its name as printed (such
+as PROM DISC. 10%). A line with a discount has a price, and its discounts do not exceed it
+(check_purchase_line) (spec catalog/purchases; design D4)
+FD: id -> purchase_line_id, position, currency, amount, name
+FD: purchase_line_id, position -> id
+FD: purchase_line_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_line_discount.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_line_discount.currency IS 'The line''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: purchase_line_discount_program; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_discount_program (
+    purchase_line_discount_id integer NOT NULL,
+    discount_program_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_line_discount_program; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_discount_program IS 'The program a discount was given under; a discount outside any program has no row (ADR-006 §3;
+design D4)
+FD: purchase_line_discount_id -> discount_program_id';
+
+
+--
+-- Name: discount_program_savings; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.discount_program_savings WITH (security_invoker='true') AS
+ WITH given AS (
+         SELECT dp.discount_program_id,
+            (EXTRACT(year FROM public.local_purchased_at(b.*)))::integer AS year,
+            d.currency,
+            sum(d.amount) AS discounts
+           FROM (((public.purchase_line_discount_program dp
+             JOIN public.purchase_line_discount d ON ((dp.purchase_line_discount_id = d.id)))
+             JOIN public.purchase_line l ON ((d.purchase_line_id = l.id)))
+             JOIN public."購入" b ON ((l."購入_id" = b.id)))
+          WHERE (b.purchased_at IS NOT NULL)
+          GROUP BY dp.discount_program_id, (EXTRACT(year FROM public.local_purchased_at(b.*))), d.currency
+        ), paid AS (
+         SELECT f.discount_program_id,
+            (EXTRACT(year FROM f.period_start))::integer AS year,
+            f.currency,
+            sum(f.amount) AS fees
+           FROM public.discount_program_fee f
+          GROUP BY f.discount_program_id, (EXTRACT(year FROM f.period_start)), f.currency
+        )
+ SELECT COALESCE(g.discount_program_id, p.discount_program_id) AS discount_program_id,
+    COALESCE(g.year, p.year) AS year,
+    COALESCE(g.currency, p.currency) AS currency,
+    COALESCE(g.discounts, (0)::numeric) AS discounts,
+    COALESCE(p.fees, (0)::numeric) AS fees
+   FROM (given g
+     FULL JOIN paid p ON (((g.discount_program_id = p.discount_program_id) AND (g.year = p.year) AND (g.currency = p.currency))));
+
+
+--
+-- Name: VIEW discount_program_savings; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.discount_program_savings IS 'Per discount program, calendar year and currency: the sum of its discounts on lines bought that
+year (the year of local_purchased_at) and the sum of its fees whose period starts that year; 0
+where there are none, so a year with fees and no discounts shows. A discount outside any program
+is in no row (spec catalog/purchases; design D4)';
+
+
+--
+-- Name: discount_program_store; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discount_program_store (
+    discount_program_id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE discount_program_store; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discount_program_store IS 'A store a discount program covers: a chain''s card covers several (design D4)';
+
+
+--
 -- Name: 出版社; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3648,41 +4990,6 @@ CREATE TABLE public."出版社" (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
-
-
---
--- Name: 著作; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."著作" (
-    id integer NOT NULL,
-    title text NOT NULL,
-    "読み" public.katakana_text,
-    "連載状況" public."連載状況" DEFAULT '連載中'::public."連載状況" NOT NULL,
-    mangaupdates_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "典拠形アクセス・ポイント" text NOT NULL,
-    "アンソロジー" boolean DEFAULT false NOT NULL,
-    CONSTRAINT "著作_典拠形アクセス・ポイント_check" CHECK ((btrim("典拠形アクセス・ポイント") <> ''::text))
-);
-
-
---
--- Name: COLUMN "著作"."典拠形アクセス・ポイント"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."著作"."典拠形アクセス・ポイント" IS 'NCR2018 authorized access point: the title and first creator, with a qualifier on collision. Free text, built by loaders (ADR-006 §2)';
-
-
---
--- Name: COLUMN "著作"."アンソロジー"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."著作"."アンソロジー" IS 'Whether the 著作 is an anthology: a collection of contributions by several
-creators. A flag on the 著作, not an edition type, so every 巻 of it follows
-(collection-model: A 著作 is marked as an anthology; ADR-011 §2)';
 
 
 --
@@ -4108,6 +5415,332 @@ ingestion/discovery)';
 
 
 --
+-- Name: item_origin; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin (
+    "個別資料_id" integer NOT NULL,
+    source public.origin_source NOT NULL,
+    originated_at timestamp with time zone NOT NULL,
+    created_by text DEFAULT COALESCE(NULLIF(current_setting('role'::text), 'none'::text), (SESSION_USER)::text) NOT NULL,
+    created_via text DEFAULT current_setting('application_name'::text) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE item_origin; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin IS 'What created a 個別資料, and when: one row per copy created since origins began. Its source
+record: item_origin_airtable or item_origin_shop_add; a discovery copy shares its 体現形''s run
+and record; a checkout or reconciliation copy''s is its purchase_item row. Written once by the
+creating transaction; check_origin fills manual for a copy inserted with none (spec
+catalog/provenance; design D22)
+FD: 個別資料_id -> source, originated_at, created_by, created_via';
+
+
+--
+-- Name: COLUMN item_origin.originated_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.originated_at IS 'When the source created the row: the creating transaction''s now(), its created_at; a backfilled
+row copies the 個別資料''s created_at (design D22)';
+
+
+--
+-- Name: COLUMN item_origin.created_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.created_by IS 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
+discovery_worker for the worker), else the session user (postgres for Studio and scripts);
+migration for a backfilled row. Captured, never typed, so it has no not-blank CHECK, on purpose,
+like created_via (design D22)';
+
+
+--
+-- Name: COLUMN item_origin.created_via; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.created_via IS 'The connection''s application_name, a client-set label that tells Studio from a script running
+as the same role; migration for a backfilled row. It may be empty: clients default
+application_name to the empty string, so it has no not-blank CHECK, on purpose (design D22)';
+
+
+--
+-- Name: item_origin_airtable; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin_airtable (
+    "個別資料_id" integer NOT NULL,
+    source_table text NOT NULL,
+    airtable_record text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT item_origin_airtable_airtable_record_check CHECK ((airtable_record ~ '^rec[A-Za-z0-9]{14}$'::text)),
+    CONSTRAINT item_origin_airtable_source_table_check CHECK ((btrim(source_table) <> ''::text))
+);
+
+
+--
+-- Name: TABLE item_origin_airtable; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin_airtable IS 'The Airtable record an airtable_load 個別資料 was loaded from: its table and record id. Several
+only for twin records loaded into one copy before origins began (spec catalog/provenance;
+design D22)';
+
+
+--
+-- Name: item_origin_shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin_shop_add (
+    "個別資料_id" integer NOT NULL,
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE item_origin_shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin_shop_add IS 'The add whose settlement created a shop_add 個別資料. Stored, not read off shop_add_added, which
+also holds adds that matched an existing copy; the FK says the add was added onto this copy
+(spec catalog/provenance; design D22, pre-flight C10)
+FD: 個別資料_id -> shop_add_id';
+
+
+--
+-- Name: purchase_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_item (
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    purchase_line_id integer NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_item; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_item IS 'A purchase line that is a 個別資料. One line per copy, ever: a copy is one physical object, bought
+once (spec catalog/purchases; design D3)
+FD: purchase_line_id -> 個別資料_id
+FD: 個別資料_id -> purchase_line_id';
+
+
+--
+-- Name: release_origin; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin (
+    "体現形_id" integer NOT NULL,
+    source public.origin_source NOT NULL,
+    originated_at timestamp with time zone NOT NULL,
+    created_by text DEFAULT COALESCE(NULLIF(current_setting('role'::text), 'none'::text), (SESSION_USER)::text) NOT NULL,
+    created_via text DEFAULT current_setting('application_name'::text) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_source_check CHECK ((source <> ALL (ARRAY['checkout'::public.origin_source, 'reconciliation'::public.origin_source])))
+);
+
+
+--
+-- Name: TABLE release_origin; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin IS 'What created a 体現形, and when: one row per 体現形 created since origins began, with its source
+record in a side table (release_origin_airtable, _harvest, _search, _shop_add). record_purchase
+never creates a 体現形, so checkout and reconciliation are refused. Written once by the creating
+transaction; check_origin fills manual for a 体現形 inserted with none (spec catalog/provenance;
+design D22)
+FD: 体現形_id -> source, originated_at, created_by, created_via';
+
+
+--
+-- Name: COLUMN release_origin.originated_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.originated_at IS 'When the source created the row: the creating transaction''s now(), its created_at; a backfilled
+row copies the 体現形''s created_at (design D22)';
+
+
+--
+-- Name: COLUMN release_origin.created_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.created_by IS 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
+discovery_worker for the worker), else the session user (postgres for Studio and scripts);
+migration for a backfilled row. Captured, never typed, so it has no not-blank CHECK, on purpose,
+like created_via (design D22)';
+
+
+--
+-- Name: COLUMN release_origin.created_via; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.created_via IS 'The connection''s application_name, a client-set label that tells Studio from a script running
+as the same role; migration for a backfilled row. It may be empty: clients default
+application_name to the empty string, so it has no not-blank CHECK, on purpose (design D22)';
+
+
+--
+-- Name: release_origin_airtable; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_airtable (
+    "体現形_id" integer NOT NULL,
+    source_table text NOT NULL,
+    airtable_record text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_airtable_airtable_record_check CHECK ((airtable_record ~ '^rec[A-Za-z0-9]{14}$'::text)),
+    CONSTRAINT release_origin_airtable_source_table_check CHECK ((btrim(source_table) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_airtable; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_airtable IS 'The Airtable record an airtable_load 体現形 was loaded from: its table (紙単行本, 書籍, 同人誌,
+…) and record id. Several only for twin records loaded into one 体現形 before origins began
+(spec catalog/provenance; design D22)';
+
+
+--
+-- Name: release_origin_harvest; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_harvest (
+    "体現形_id" integer NOT NULL,
+    ndl_run_id integer NOT NULL,
+    record_identifier text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_harvest_record_identifier_check CHECK ((btrim(record_identifier) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_harvest; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_harvest IS 'The JPRO harvest lane of a discovery 体現形: the run, and the OAI header identifier of the record
+when the reply gave one (such as oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755). A
+backfilled discovery 体現形 has no lane row: it was never kept (spec catalog/provenance; design
+D22, pre-flight G2)
+FD: 体現形_id -> ndl_run_id, record_identifier';
+
+
+--
+-- Name: release_origin_search; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_search (
+    "体現形_id" integer NOT NULL,
+    ndl_run_id integer NOT NULL,
+    discovery_source_id integer NOT NULL,
+    record_identifier text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_search_record_identifier_check CHECK ((btrim(record_identifier) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_search; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_search IS 'The monthly NDL search lane of a discovery 体現形: the run, the ndl_search source searched, and
+the OpenSearch item''s guid when the reply gave one (such as
+https://ndlsearch.ndl.go.jp/books/R100000002-I034383003) (spec catalog/provenance; design D22,
+pre-flight G2)
+FD: 体現形_id -> ndl_run_id, discovery_source_id, record_identifier';
+
+
+--
+-- Name: release_origin_shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_shop_add (
+    "体現形_id" integer NOT NULL,
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE release_origin_shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_shop_add IS 'The add whose settlement created a shop_add 体現形; an add creates at most one, and only an added
+add creates one (spec catalog/provenance; design D22)
+FD: 体現形_id -> shop_add_id';
+
+
+--
+-- Name: item_provenance; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.item_provenance WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    io.source AS item_source,
+    io.originated_at AS item_originated_at,
+    io.created_by AS item_created_by,
+    l."購入_id",
+    p.purchase_line_id,
+    ios.shop_add_id AS item_shop_add_id,
+    c."体現形_id",
+    ro.source AS release_source,
+    ro.originated_at AS release_originated_at,
+    COALESCE(h.ndl_run_id, s.ndl_run_id) AS ndl_run_id,
+    COALESCE(h.record_identifier, s.record_identifier) AS record_identifier,
+        CASE
+            WHEN (h."体現形_id" IS NOT NULL) THEN 'harvest'::text
+            WHEN (s."体現形_id" IS NOT NULL) THEN 'search'::text
+            ELSE NULL::text
+        END AS lane,
+    s.discovery_source_id,
+    ros.shop_add_id AS release_shop_add_id,
+    ARRAY( SELECT ((a.source_table || ':'::text) || a.airtable_record)
+           FROM public.item_origin_airtable a
+          WHERE (a."個別資料_id" = c.id)
+        UNION ALL
+         SELECT ((a.source_table || ':'::text) || a.airtable_record)
+           FROM public.release_origin_airtable a
+          WHERE (a."体現形_id" = c."体現形_id")) AS airtable_records
+   FROM ((((((((public."個別資料" c
+     LEFT JOIN public.item_origin io ON ((c.id = io."個別資料_id")))
+     LEFT JOIN public.purchase_item p ON (((c.id = p."個別資料_id") AND (io.source = ANY (ARRAY['checkout'::public.origin_source, 'reconciliation'::public.origin_source])))))
+     LEFT JOIN public.purchase_line l ON ((p.purchase_line_id = l.id)))
+     LEFT JOIN public.item_origin_shop_add ios ON ((c.id = ios."個別資料_id")))
+     LEFT JOIN public.release_origin ro ON ((c."体現形_id" = ro."体現形_id")))
+     LEFT JOIN public.release_origin_harvest h ON ((c."体現形_id" = h."体現形_id")))
+     LEFT JOIN public.release_origin_search s ON ((c."体現形_id" = s."体現形_id")))
+     LEFT JOIN public.release_origin_shop_add ros ON ((c."体現形_id" = ros."体現形_id")));
+
+
+--
+-- Name: VIEW item_provenance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.item_provenance IS 'Each 個別資料 with its origin and its 体現形''s, and the source records they name: the purchase
+line and 購入 of a checkout or reconciliation copy, the add, the discovery run, NDL record and lane
+(harvest or search, with the discovery_source searched), and the Airtable records of both levels
+as source_table:record. NULL sources: a row created before origins that the backfill could not
+attribute. Runs with the caller''s rights (spec catalog/provenance; design D22)';
+
+
+--
 -- Name: magazine_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4520,24 +6153,369 @@ COMMENT ON TABLE public.publisher_relationships IS 'An edge of the publisher gra
 
 
 --
--- Name: purchase_item; Type: TABLE; Schema: public; Owner: -
+-- Name: purchase_line_discount_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.purchase_item (
-    "購入_id" integer NOT NULL,
-    "個別資料_id" integer NOT NULL,
-    price_jpy numeric(10,0),
-    price_usd numeric(10,2),
+CREATE SEQUENCE public.purchase_line_discount_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: purchase_line_discount_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.purchase_line_discount_id_seq OWNED BY public.purchase_line_discount.id;
+
+
+--
+-- Name: purchase_line_prior_kind; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_prior_kind (
+    purchase_line_id integer NOT NULL,
+    kind public.prior_kind NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
 --
--- Name: TABLE purchase_item; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE purchase_line_prior_kind; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
+COMMENT ON TABLE public.purchase_line_prior_kind IS 'What an ISBN line that took no existing copy found at the call: no copy to attach (a new copy), or
+the ISBN in no 体現形 (an add). No row when not captured; never changed afterwards, also when the
+add is processed (spec catalog/purchases; design D6)
+FD: purchase_line_id -> kind';
+
+
+--
+-- Name: purchase_line_discovery; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_discovery WITH (security_invoker='true') AS
+ WITH by_origin AS (
+         SELECT l.id AS purchase_line_id,
+            l."購入_id",
+            (
+                CASE
+                    WHEN (o.originated_at < b.purchased_at) THEN 'found_before_purchase'::text
+                    ELSE 'not_found_before_purchase'::text
+                END)::public.line_discovery AS discovery
+           FROM ((((public.purchase_line l
+             JOIN public."購入" b ON ((l."購入_id" = b.id)))
+             JOIN public.purchase_item i ON ((l.id = i.purchase_line_id)))
+             JOIN public."個別資料" c ON ((i."個別資料_id" = c.id)))
+             JOIN public.release_origin o ON ((c."体現形_id" = o."体現形_id")))
+          WHERE ((o.source = 'discovery'::public.origin_source) AND (b.purchased_at IS NOT NULL))
+        )
+ SELECT r.purchase_line_id,
+    r."購入_id",
+    r.discovery
+   FROM by_origin r
+UNION ALL
+ SELECT k.purchase_line_id,
+    l."購入_id",
+    'not_found_before_purchase'::public.line_discovery AS discovery
+   FROM ((public.purchase_line_prior_kind k
+     JOIN public.purchase_line l ON ((k.purchase_line_id = l.id)))
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+  WHERE ((k.kind = 'isbn_not_in_database'::public.prior_kind) AND (b.purchased_at > public.discovery_began_at()) AND (NOT (EXISTS ( SELECT 1
+           FROM by_origin r
+          WHERE (r.purchase_line_id = k.purchase_line_id)))));
+
+
+--
+-- Name: VIEW purchase_line_discovery; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_discovery IS 'Had discovery found the line''s volume before it was bought? A row only where provenance
+supports it. found_before_purchase when the copy''s 体現形 has origin discovery from before the
+purchase''s time; not_found_before_purchase when from at or after it (a receipt entered late), or,
+for a line the origin gives no row, when its prior kind is isbn_not_in_database (processed or not)
+and the purchase was after discovery_began_at(). No row for any other line: a 体現形 loaded from
+Airtable, entered by hand, made by a shop add or with no origin; an unknown ISBN bought before
+discovery began; a 同人誌 copy (spec catalog/purchases, catalog/provenance; design D7, D22)';
+
+
+--
+-- Name: purchase_line_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.purchase_line_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: purchase_line_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.purchase_line_id_seq OWNED BY public.purchase_line.id;
+
+
+--
+-- Name: purchase_line_prior_status; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_prior_status (
+    purchase_line_id integer NOT NULL,
+    status public.item_status NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_line_prior_status; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_prior_status IS 'The status of the copy a line took, just before the call that recorded it; no row when not
+captured (a line from before this change, or loaded from Airtable). Never changed afterwards (spec
+catalog/purchases; design D6)
+FD: purchase_line_id -> status';
+
+
+--
+-- Name: purchase_line_listing; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_listing WITH (security_invoker='true') AS
+ SELECT s.purchase_line_id,
+    l."購入_id",
+    (
+        CASE
+            WHEN (s.status = 'pending'::public.item_status) THEN 'not_on_list'::text
+            ELSE 'on_list'::text
+        END)::public.line_listing AS listing
+   FROM (public.purchase_line_prior_status s
+     JOIN public.purchase_line l ON ((s.purchase_line_id = l.id)))
+  WHERE (s.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status, 'pending'::public.item_status]))
+UNION ALL
+ SELECT k.purchase_line_id,
+    l."購入_id",
+    'not_on_list'::public.line_listing AS listing
+   FROM (public.purchase_line_prior_kind k
+     JOIN public.purchase_line l ON ((k.purchase_line_id = l.id)));
+
+
+--
+-- Name: VIEW purchase_line_listing; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_listing IS 'Was the line on a list before it was bought? on_list when the copy''s prior status was research,
+queued, want, in cart or out of print; not_on_list when it was pending, or the line''s prior kind
+is no_copy_to_attach or isbn_not_in_database (processed or not). No row when the line has no prior
+fact (not captured) or its prior status is an owned one (a past receipt on a copy already owned).
+Read from what was known before the line, never from the copy''s current status (spec
+catalog/purchases; design D7)';
+
+
+--
+-- Name: purchase_line_uncatalogued; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_uncatalogued (
+    purchase_line_id integer NOT NULL,
+    kind public.uncatalogued_kind NOT NULL,
+    label text NOT NULL,
+    code text,
+    quantity integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_line_uncatalogued_code_check CHECK ((code ~ '^[0-9]+$'::text)),
+    CONSTRAINT purchase_line_uncatalogued_label_check CHECK ((btrim(label, (' 	
+'::text || chr(12288))) <> ''::text)),
+    CONSTRAINT purchase_line_uncatalogued_quantity_check CHECK ((quantity >= 1))
+);
+
+
+--
+-- Name: TABLE purchase_line_uncatalogued; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_uncatalogued IS 'A receipt line the catalogue does not hold: its kind, its label and code as printed, and how many;
+the line''s price is the amount printed for all of them. It creates and changes no copy (spec
+catalog/purchases; design D3)
+FD: purchase_line_id -> kind, label, code, quantity';
+
+
+--
+-- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_added (
+    shop_add_id integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
+FD: shop_add_id -> 個別資料_id';
+
+
+--
+-- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_kept (
+    shop_add_id integer NOT NULL,
+    reason public.shop_add_kept_reason NOT NULL,
+    detail text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
+FD: shop_add_id -> reason, detail';
+
+
+--
+-- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_purchase (
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    purchase_line_id integer NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_purchase IS 'The purchase line an add was bought on: an ISBN line of record_purchase that no 体現形 has queues
+an add and links it here. apply_add later links the copy to the same line, so its price, discounts
+and prior fact stay where they are (spec catalog/purchases: Unknown ISBN; design D3)
+FD: shop_add_id -> purchase_line_id
+FD: purchase_line_id -> shop_add_id';
+
+
+--
+-- Name: purchase_line_unresolved; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_unresolved WITH (security_invoker='true') AS
+ SELECT l.id AS purchase_line_id,
+    l."購入_id",
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    a.shop_add_id,
+        CASE
+            WHEN (k.shop_add_id IS NOT NULL) THEN 'kept'::text
+            ELSE 'queued'::text
+        END AS add_status
+   FROM (((public.shop_add_purchase a
+     JOIN public.purchase_line l ON ((a.purchase_line_id = l.id)))
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+     LEFT JOIN public.shop_add_kept k ON ((a.shop_add_id = k.shop_add_id)))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.shop_add_added d
+          WHERE (d.shop_add_id = a.shop_add_id))));
+
+
+--
+-- Name: VIEW purchase_line_unresolved; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_unresolved IS 'The lines awaiting resolution: each bought add still queued or kept, with its 購入, label, time,
+store and the add''s status. Its listing and discovery facts are already in the other views; its
+work fact waits for the add processor, and the line leaves this view once the add is added (spec
+catalog/purchases, catalog/volume-drafts; design D7)';
+
+
+--
+-- Name: purchase_line_work; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_work (
+    purchase_line_id integer NOT NULL,
+    work public.line_work NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_line_work; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_work IS 'A catalogued line''s work in the collection, a snapshot taken once when the line was recorded or
+its add processed (連載状況 keeps no history); created_at is when it was evaluated. new_work only
+on a bought add''s line (spec catalog/purchases; design D7, D8)
+FD: purchase_line_id -> work';
+
+
+--
+-- Name: COLUMN purchase_line_work.created_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_line_work.created_at IS 'When the fact was evaluated: for a receipt entered late or reconciled, that day, not the
+purchase''s (design D8)';
+
+
+--
+-- Name: purchase_line_why; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_why WITH (security_invoker='true') AS
+ SELECT l.id AS purchase_line_id,
+    l."購入_id",
+    l.line_number,
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    i."個別資料_id",
+    a.shop_add_id,
+    li.listing,
+    w.work,
+    w.created_at AS work_recorded_at,
+    d.discovery,
+    o.source AS release_source
+   FROM ((((((((public.purchase_line l
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+     LEFT JOIN public.purchase_item i ON ((l.id = i.purchase_line_id)))
+     LEFT JOIN public.shop_add_purchase a ON ((l.id = a.purchase_line_id)))
+     LEFT JOIN public."個別資料" c ON ((i."個別資料_id" = c.id)))
+     LEFT JOIN public.release_origin o ON ((c."体現形_id" = o."体現形_id")))
+     LEFT JOIN public.purchase_line_listing li ON ((l.id = li.purchase_line_id)))
+     LEFT JOIN public.purchase_line_work w ON ((l.id = w.purchase_line_id)))
+     LEFT JOIN public.purchase_line_discovery d ON ((l.id = d.purchase_line_id)))
+  WHERE ((i.purchase_line_id IS NOT NULL) OR (a.purchase_line_id IS NOT NULL));
+
+
+--
+-- Name: VIEW purchase_line_why; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_why IS 'Each catalogued purchase line (a copy, or a bought add processed or not) with its three facts
+left-joined for reading: listing (purchase_line_listing), work and work_recorded_at, the day the
+work fact was evaluated (purchase_line_work), and discovery (purchase_line_discovery), and the
+origin source of its copy''s 体現形. A NULL means no row for that fact. Not materialized; stores
+nothing (spec catalog/purchases; design D7)';
 
 
 --
@@ -4813,6 +6791,124 @@ CREATE TABLE public.purchase_op (
 COMMENT ON TABLE public.purchase_op IS 'The client operation id of the call that made a 購入, so a replayed record_purchase returns
 that 購入 and writes nothing (spec catalog/purchases: Repeating a purchase is harmless)
 FD: op_id -> 購入_id';
+
+
+--
+-- Name: purchase_summary; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_summary WITH (security_invoker='true') AS
+ SELECT b.id,
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    b.status,
+    b.currency,
+    b.total,
+    t.derived_total,
+    public.amount_paid(b.*) AS amount_paid,
+    public.tax(b.*) AS tax,
+    ( SELECT COALESCE(sum(d.amount), (0)::numeric) AS "coalesce"
+           FROM (public.purchase_line_discount d
+             JOIN public.purchase_line l ON ((d.purchase_line_id = l.id)))
+          WHERE (l."購入_id" = b.id)) AS discounts,
+    b.settled_amount,
+    b.settled_currency,
+    public.effective_rate(b.*) AS effective_rate,
+    (( SELECT count(*) AS count
+           FROM public.purchase_line l
+          WHERE (l."購入_id" = b.id)))::integer AS line_count,
+    (( SELECT count(*) AS count
+           FROM public.purchase_line l
+          WHERE ((l."購入_id" = b.id) AND (l.price IS NULL))))::integer AS unpriced_line_count,
+    COALESCE((b.total <> t.derived_total), false) AS total_differs
+   FROM (public."購入" b
+     CROSS JOIN LATERAL ( SELECT public.derived_total(b.*) AS derived_total) t);
+
+
+--
+-- Name: VIEW purchase_summary; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_summary IS 'One row per 購入, for Studio, SQL and the reconciliation''s read-back: its label, time on the
+store''s clock, store, status and currency; the printed total beside derived_total and
+amount_paid; the tax, the sum of its discounts, the settled amount and the effective rate; how many
+lines it has and how many have no price; and total_differs, true when total and derived_total are
+both set and differ. Read it ORDER BY label (spec catalog/purchases; design D11)';
+
+
+--
+-- Name: purchase_tax; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_tax (
+    "購入_id" integer NOT NULL,
+    rate numeric(6,3) NOT NULL,
+    currency public.currency NOT NULL,
+    tax numeric(10,2) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_tax_rate_check CHECK (((rate >= (0)::numeric) AND (rate < (100)::numeric))),
+    CONSTRAINT purchase_tax_tax_check CHECK (((tax >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (tax = trunc(tax)))))
+);
+
+
+--
+-- Name: TABLE purchase_tax; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_tax IS 'The tax a receipt prints at one rate (10, 8, 8.625), in the 購入''s currency (spec
+catalog/purchases; design D5)
+FD: 購入_id, rate -> currency, tax
+FD: 購入_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_tax.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_tax.currency IS 'The 購入''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: CONSTRAINT purchase_tax_tax_check ON purchase_tax; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT purchase_tax_tax_check ON public.purchase_tax IS 'The tax is never negative, and whole yen on a yen receipt (spec catalog/purchases: Negative tax
+rejected)';
+
+
+--
+-- Name: purchase_tax_base; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_tax_base (
+    "購入_id" integer NOT NULL,
+    rate numeric(6,3) NOT NULL,
+    currency public.currency NOT NULL,
+    base numeric(10,2) NOT NULL,
+    base_includes_tax boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_tax_base_base_check CHECK (((base >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (base = trunc(base)))))
+);
+
+
+--
+-- Name: TABLE purchase_tax_base; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_tax_base IS 'The base a receipt prints for a tax rate, and whether it includes the tax; a side table, since
+the board enters a tax with no base (ADR-006 §3; design D5)
+FD: 購入_id, rate -> currency, base, base_includes_tax
+FD: 購入_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_tax_base.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_tax_base.currency IS 'The tax row''s currency, the 購入''s, carried by the composite FK (ADR-006 §7)';
 
 
 --
@@ -5129,26 +7225,6 @@ COMMENT ON CONSTRAINT shop_add_target_check ON public.shop_add IS 'An add names 
 
 
 --
--- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_added (
-    shop_add_id integer NOT NULL,
-    "個別資料_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
-FD: shop_add_id -> 個別資料_id';
-
-
---
 -- Name: shop_add_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -5166,50 +7242,6 @@ CREATE SEQUENCE public.shop_add_id_seq
 --
 
 ALTER SEQUENCE public.shop_add_id_seq OWNED BY public.shop_add.id;
-
-
---
--- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_kept (
-    shop_add_id integer NOT NULL,
-    reason public.shop_add_kept_reason NOT NULL,
-    detail text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
-FD: shop_add_id -> reason, detail';
-
-
---
--- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_purchase (
-    shop_add_id integer NOT NULL,
-    "購入_id" integer NOT NULL,
-    price_jpy numeric(10,0),
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT shop_add_purchase_price_jpy_check CHECK ((price_jpy >= (0)::numeric))
-);
-
-
---
--- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_purchase IS 'The purchase an add was bought in, at its receipt price: an ISBN line of record_purchase that no
-体現形 has queues an add and links it here (spec catalog/purchases: Unknown ISBN)
-FD: shop_add_id -> 購入_id, price_jpy';
 
 
 --
@@ -5231,11 +7263,12 @@ CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
     k.reason,
     k.detail,
     d."個別資料_id",
-    p."購入_id"
-   FROM (((public.shop_add a
+    l."購入_id"
+   FROM ((((public.shop_add a
      LEFT JOIN public.shop_add_added d ON ((a.id = d.shop_add_id)))
      LEFT JOIN public.shop_add_kept k ON ((a.id = k.shop_add_id)))
-     LEFT JOIN public.shop_add_purchase p ON ((a.id = p.shop_add_id)));
+     LEFT JOIN public.shop_add_purchase p ON ((a.id = p.shop_add_id)))
+     LEFT JOIN public.purchase_line l ON ((p.purchase_line_id = l.id)));
 
 
 --
@@ -6338,13 +8371,19 @@ COMMENT ON COLUMN public."同人誌_関連".credited_name IS 'The name as credit
 
 CREATE TABLE public."小売店" (
     id integer NOT NULL,
-    title text NOT NULL,
     store_location text,
     homepage_url text,
     notes text,
     country public.territory DEFAULT 'jp'::public.territory NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    english_name text NOT NULL,
+    japanese_name text,
+    time_zone text NOT NULL,
+    CONSTRAINT "小売店_english_name_check" CHECK ((btrim(english_name, (' 	
+'::text || chr(12288))) <> ''::text)),
+    CONSTRAINT "小売店_japanese_name_check" CHECK ((btrim(japanese_name, (' 	
+'::text || chr(12288))) <> ''::text))
 );
 
 
@@ -6360,6 +8399,30 @@ COMMENT ON TABLE public."小売店" IS 'A store that sells publications to reade
 --
 
 COMMENT ON COLUMN public."小売店".store_location IS 'Branch or neighbourhood, telling apart the branches of one chain (e.g. 中野)';
+
+
+--
+-- Name: COLUMN "小売店".english_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店".english_name IS 'The store''s English name, required: it is the key and the purchase label''s (spec
+catalog/purchases; design D9)';
+
+
+--
+-- Name: COLUMN "小売店".japanese_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店".japanese_name IS 'The store''s Japanese name, when it has one (design D9)';
+
+
+--
+-- Name: COLUMN "小売店".time_zone; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."小売店".time_zone IS 'The IANA time zone of the store''s clock, which its receipts and order records print; filled from
+the country by fill_store_time_zone when not given, and not changed when the country is (spec
+catalog/purchases; design D10)';
 
 
 --
@@ -6895,6 +8958,13 @@ COMMENT ON VIEW public."電子単行本" IS '体現形 of a 単行本 巻 whose 
 
 
 --
+-- Name: discount_program id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program ALTER COLUMN id SET DEFAULT nextval('public.discount_program_id_seq'::regclass);
+
+
+--
 -- Name: discovery_source id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6906,6 +8976,20 @@ ALTER TABLE ONLY public.discovery_source ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public.ndl_run ALTER COLUMN id SET DEFAULT nextval('public.ndl_run_id_seq'::regclass);
+
+
+--
+-- Name: purchase_line id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line ALTER COLUMN id SET DEFAULT nextval('public.purchase_line_id_seq'::regclass);
+
+
+--
+-- Name: purchase_line_discount id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount ALTER COLUMN id SET DEFAULT nextval('public.purchase_line_discount_id_seq'::regclass);
 
 
 --
@@ -7142,6 +9226,38 @@ ALTER TABLE ONLY public.digital_release_details
 
 
 --
+-- Name: discount_program_fee discount_program_fee_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_fee
+    ADD CONSTRAINT discount_program_fee_pkey PRIMARY KEY (discount_program_id, period_start);
+
+
+--
+-- Name: discount_program discount_program_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program
+    ADD CONSTRAINT discount_program_name_key UNIQUE (name);
+
+
+--
+-- Name: discount_program discount_program_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program
+    ADD CONSTRAINT discount_program_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: discount_program_store discount_program_store_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_store
+    ADD CONSTRAINT discount_program_store_pkey PRIMARY KEY (discount_program_id, "小売店_id");
+
+
+--
 -- Name: discovery_harvest discovery_harvest_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7186,6 +9302,38 @@ ALTER TABLE ONLY public.edition_run
 
 ALTER TABLE ONLY public.isbn_lookup_attempt
     ADD CONSTRAINT isbn_lookup_attempt_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: item_origin_airtable item_origin_airtable_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_airtable
+    ADD CONSTRAINT item_origin_airtable_pkey PRIMARY KEY ("個別資料_id", source_table, airtable_record);
+
+
+--
+-- Name: item_origin item_origin_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin
+    ADD CONSTRAINT item_origin_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_shop_add_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_shop_add_id_key UNIQUE (shop_add_id);
 
 
 --
@@ -7273,7 +9421,102 @@ ALTER TABLE ONLY public.publisher_relationships
 --
 
 ALTER TABLE ONLY public.purchase_item
-    ADD CONSTRAINT purchase_item_pkey PRIMARY KEY ("購入_id", "個別資料_id");
+    ADD CONSTRAINT purchase_item_pkey PRIMARY KEY (purchase_line_id);
+
+
+--
+-- Name: purchase_item purchase_item_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_item
+    ADD CONSTRAINT "purchase_item_個別資料_id_key" UNIQUE ("個別資料_id");
+
+
+--
+-- Name: purchase_line_discount purchase_line_discount_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount
+    ADD CONSTRAINT purchase_line_discount_natural_key UNIQUE (purchase_line_id, "position");
+
+
+--
+-- Name: purchase_line_discount purchase_line_discount_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount
+    ADD CONSTRAINT purchase_line_discount_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_line_discount_program purchase_line_discount_program_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount_program
+    ADD CONSTRAINT purchase_line_discount_program_pkey PRIMARY KEY (purchase_line_discount_id);
+
+
+--
+-- Name: purchase_line purchase_line_id_currency_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line
+    ADD CONSTRAINT purchase_line_id_currency_key UNIQUE (id, currency);
+
+
+--
+-- Name: purchase_line purchase_line_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line
+    ADD CONSTRAINT purchase_line_natural_key UNIQUE ("購入_id", line_number);
+
+
+--
+-- Name: CONSTRAINT purchase_line_natural_key ON purchase_line; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT purchase_line_natural_key ON public.purchase_line IS 'Natural key: the line''s place on the receipt, as record_purchase receives the lines (ADR-006 §2)';
+
+
+--
+-- Name: purchase_line purchase_line_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line
+    ADD CONSTRAINT purchase_line_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_line_prior_kind purchase_line_prior_kind_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_prior_kind
+    ADD CONSTRAINT purchase_line_prior_kind_pkey PRIMARY KEY (purchase_line_id);
+
+
+--
+-- Name: purchase_line_prior_status purchase_line_prior_status_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_prior_status
+    ADD CONSTRAINT purchase_line_prior_status_pkey PRIMARY KEY (purchase_line_id);
+
+
+--
+-- Name: purchase_line_uncatalogued purchase_line_uncatalogued_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_uncatalogued
+    ADD CONSTRAINT purchase_line_uncatalogued_pkey PRIMARY KEY (purchase_line_id);
+
+
+--
+-- Name: purchase_line_work purchase_line_work_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_work
+    ADD CONSTRAINT purchase_line_work_pkey PRIMARY KEY (purchase_line_id);
 
 
 --
@@ -7290,6 +9533,78 @@ ALTER TABLE ONLY public.purchase_op
 
 ALTER TABLE ONLY public.purchase_op
     ADD CONSTRAINT "purchase_op_購入_id_key" UNIQUE ("購入_id");
+
+
+--
+-- Name: purchase_tax_base purchase_tax_base_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_tax_base
+    ADD CONSTRAINT purchase_tax_base_pkey PRIMARY KEY ("購入_id", rate);
+
+
+--
+-- Name: purchase_tax purchase_tax_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_tax
+    ADD CONSTRAINT purchase_tax_pkey PRIMARY KEY ("購入_id", rate);
+
+
+--
+-- Name: purchase_tax purchase_tax_購入_id_currency_rate_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_tax
+    ADD CONSTRAINT "purchase_tax_購入_id_currency_rate_key" UNIQUE ("購入_id", currency, rate);
+
+
+--
+-- Name: release_origin_airtable release_origin_airtable_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_airtable
+    ADD CONSTRAINT release_origin_airtable_pkey PRIMARY KEY ("体現形_id", source_table, airtable_record);
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT release_origin_harvest_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin release_origin_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin
+    ADD CONSTRAINT release_origin_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_search release_origin_search_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_shop_add_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_shop_add_id_key UNIQUE (shop_add_id);
 
 
 --
@@ -7333,11 +9648,11 @@ ALTER TABLE ONLY public.shop_add_added
 
 
 --
--- Name: shop_add_added shop_add_added_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: shop_add_added shop_add_added_shop_add_id_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.shop_add_added
-    ADD CONSTRAINT "shop_add_added_個別資料_id_key" UNIQUE ("個別資料_id");
+    ADD CONSTRAINT "shop_add_added_shop_add_id_個別資料_id_key" UNIQUE (shop_add_id, "個別資料_id");
 
 
 --
@@ -7370,6 +9685,14 @@ ALTER TABLE ONLY public.shop_add
 
 ALTER TABLE ONLY public.shop_add_purchase
     ADD CONSTRAINT shop_add_purchase_pkey PRIMARY KEY (shop_add_id);
+
+
+--
+-- Name: shop_add_purchase shop_add_purchase_purchase_line_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_purchase_line_id_key UNIQUE (purchase_line_id);
 
 
 --
@@ -7875,14 +10198,15 @@ ALTER TABLE ONLY public."売場_統制語"
 --
 
 ALTER TABLE ONLY public."小売店"
-    ADD CONSTRAINT "小売店_natural_key" UNIQUE NULLS NOT DISTINCT (title, store_location);
+    ADD CONSTRAINT "小売店_natural_key" UNIQUE NULLS NOT DISTINCT (english_name, store_location);
 
 
 --
 -- Name: CONSTRAINT "小売店_natural_key" ON "小売店"; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON CONSTRAINT "小売店_natural_key" ON public."小売店" IS 'Natural key: one chain has many branches, so the name with the branch location; a store with no location recorded at most once (ADR-006 §2)';
+COMMENT ON CONSTRAINT "小売店_natural_key" ON public."小売店" IS 'Natural key: one chain has many branches, so the English name with the branch location; a store
+with no location recorded at most once (ADR-006 §2; design D9)';
 
 
 --
@@ -8119,6 +10443,14 @@ COMMENT ON CONSTRAINT "表現形_典拠形アクセス・ポイント_key" ON pu
 
 
 --
+-- Name: 購入 購入_id_currency_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."購入"
+    ADD CONSTRAINT "購入_id_currency_key" UNIQUE (id, currency);
+
+
+--
 -- Name: 購入 購入_natural_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8180,6 +10512,20 @@ CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details
 
 
 --
+-- Name: discount_program_store_小売店_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "discount_program_store_小売店_id_idx" ON public.discount_program_store USING btree ("小売店_id");
+
+
+--
+-- Name: item_origin_shop_add_shop_add_id_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "item_origin_shop_add_shop_add_id_個別資料_id_idx" ON public.item_origin_shop_add USING btree (shop_add_id, "個別資料_id");
+
+
+--
 -- Name: ndl_holder_run_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8201,10 +10547,52 @@ CREATE INDEX "publisher_relationships_関連先_出版社_id_idx" ON public.publ
 
 
 --
--- Name: purchase_item_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: purchase_line_discount_program_discount_program_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "purchase_item_個別資料_id_idx" ON public.purchase_item USING btree ("個別資料_id");
+CREATE INDEX purchase_line_discount_program_discount_program_id_idx ON public.purchase_line_discount_program USING btree (discount_program_id);
+
+
+--
+-- Name: purchase_line_discount_purchase_line_id_currency_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_line_discount_purchase_line_id_currency_idx ON public.purchase_line_discount USING btree (purchase_line_id, currency);
+
+
+--
+-- Name: purchase_line_購入_id_currency_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "purchase_line_購入_id_currency_idx" ON public.purchase_line USING btree ("購入_id", currency);
+
+
+--
+-- Name: purchase_tax_base_購入_id_currency_rate_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "purchase_tax_base_購入_id_currency_rate_idx" ON public.purchase_tax_base USING btree ("購入_id", currency, rate);
+
+
+--
+-- Name: release_origin_harvest_ndl_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_harvest_ndl_run_id_idx ON public.release_origin_harvest USING btree (ndl_run_id);
+
+
+--
+-- Name: release_origin_search_discovery_source_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_search_discovery_source_id_idx ON public.release_origin_search USING btree (discovery_source_id);
+
+
+--
+-- Name: release_origin_search_ndl_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_search_ndl_run_id_idx ON public.release_origin_search USING btree (ndl_run_id);
 
 
 --
@@ -8215,10 +10603,10 @@ CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btr
 
 
 --
--- Name: shop_add_purchase_購入_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: shop_add_added_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "shop_add_purchase_購入_id_idx" ON public.shop_add_purchase USING btree ("購入_id");
+CREATE INDEX "shop_add_added_個別資料_id_idx" ON public.shop_add_added USING btree ("個別資料_id");
 
 
 --
@@ -8613,6 +11001,76 @@ CREATE TRIGGER clear_unchecked_rating AFTER UPDATE OF "成人指定" ON public."
 
 
 --
+-- Name: item_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.item_origin DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: item_origin_airtable origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.item_origin_airtable DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: item_origin_shop_add origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.item_origin_shop_add DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_airtable origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.release_origin_airtable DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_harvest origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.release_origin_harvest DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_search origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.release_origin_search DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_shop_add origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.release_origin_shop_add DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: 体現形 origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT ON public."体現形" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: 個別資料 origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT ON public."個別資料" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
 -- Name: 体現形 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8652,6 +11110,62 @@ CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER UPDATE OF "著作_id" 
 --
 
 CREATE CONSTRAINT TRIGGER printed_name_credit_check AFTER DELETE OR UPDATE ON public."関連" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_printed_name_credits();
+
+
+--
+-- Name: purchase_item purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_item DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR UPDATE ON public.purchase_line DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line_discount purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_line_discount DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line_prior_kind purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_line_prior_kind DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line_prior_status purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_line_prior_status DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line_uncatalogued purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_line_uncatalogued DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: purchase_line_work purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.purchase_line_work DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
+
+
+--
+-- Name: shop_add_purchase purchase_line_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_line_check AFTER INSERT OR DELETE OR UPDATE ON public.shop_add_purchase DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_purchase_line();
 
 
 --
@@ -8711,6 +11225,27 @@ CREATE TRIGGER set_digital_release_details_modified_at BEFORE UPDATE ON public.d
 
 
 --
+-- Name: discount_program_fee set_discount_program_fee_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discount_program_fee_modified_at BEFORE UPDATE ON public.discount_program_fee FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: discount_program set_discount_program_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discount_program_modified_at BEFORE UPDATE ON public.discount_program FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: discount_program_store set_discount_program_store_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discount_program_store_modified_at BEFORE UPDATE ON public.discount_program_store FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: discovery_harvest set_discovery_harvest_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8736,6 +11271,27 @@ CREATE TRIGGER set_edition_run_modified_at BEFORE UPDATE ON public.edition_run F
 --
 
 CREATE TRIGGER set_isbn_lookup_attempt_modified_at BEFORE UPDATE ON public.isbn_lookup_attempt FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: item_origin_airtable set_item_origin_airtable_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_airtable_modified_at BEFORE UPDATE ON public.item_origin_airtable FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: item_origin set_item_origin_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_modified_at BEFORE UPDATE ON public.item_origin FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: item_origin_shop_add set_item_origin_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_shop_add_modified_at BEFORE UPDATE ON public.item_origin_shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -8809,10 +11365,108 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 
 
 --
+-- Name: purchase_line_discount set_purchase_line_discount_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_discount_modified_at BEFORE UPDATE ON public.purchase_line_discount FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line_discount_program set_purchase_line_discount_program_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_discount_program_modified_at BEFORE UPDATE ON public.purchase_line_discount_program FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line set_purchase_line_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_modified_at BEFORE UPDATE ON public.purchase_line FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line_prior_kind set_purchase_line_prior_kind_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_prior_kind_modified_at BEFORE UPDATE ON public.purchase_line_prior_kind FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line_prior_status set_purchase_line_prior_status_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_prior_status_modified_at BEFORE UPDATE ON public.purchase_line_prior_status FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line_uncatalogued set_purchase_line_uncatalogued_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_uncatalogued_modified_at BEFORE UPDATE ON public.purchase_line_uncatalogued FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_line_work set_purchase_line_work_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_line_work_modified_at BEFORE UPDATE ON public.purchase_line_work FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: purchase_op set_purchase_op_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER set_purchase_op_modified_at BEFORE UPDATE ON public.purchase_op FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_tax_base set_purchase_tax_base_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_tax_base_modified_at BEFORE UPDATE ON public.purchase_tax_base FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: purchase_tax set_purchase_tax_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_tax_modified_at BEFORE UPDATE ON public.purchase_tax FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_airtable set_release_origin_airtable_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_airtable_modified_at BEFORE UPDATE ON public.release_origin_airtable FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_harvest set_release_origin_harvest_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_harvest_modified_at BEFORE UPDATE ON public.release_origin_harvest FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin set_release_origin_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_modified_at BEFORE UPDATE ON public.release_origin FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_search set_release_origin_search_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_search_modified_at BEFORE UPDATE ON public.release_origin_search FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_shop_add set_release_origin_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_shop_add_modified_at BEFORE UPDATE ON public.release_origin_shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -9320,6 +11974,13 @@ CREATE TRIGGER "内容細目_補完" BEFORE INSERT OR UPDATE ON public."内容�
 
 
 --
+-- Name: 小売店 小売店_time_zone_fill; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "小売店_time_zone_fill" BEFORE INSERT OR UPDATE OF time_zone ON public."小売店" FOR EACH ROW EXECUTE FUNCTION public.fill_store_time_zone();
+
+
+--
 -- Name: 結合商標 結合商標_帰属_検査; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9390,6 +12051,30 @@ ALTER TABLE ONLY public.digital_release_details
 
 
 --
+-- Name: discount_program_fee discount_program_fee_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_fee
+    ADD CONSTRAINT discount_program_fee_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: discount_program_store discount_program_store_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_store
+    ADD CONSTRAINT discount_program_store_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: discount_program_store discount_program_store_小売店_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_store
+    ADD CONSTRAINT "discount_program_store_小売店_id_fkey" FOREIGN KEY ("小売店_id") REFERENCES public."小売店"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: discovery_source discovery_source_表現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9411,6 +12096,38 @@ ALTER TABLE ONLY public.edition_run
 
 ALTER TABLE ONLY public.isbn_lookup_attempt
     ADD CONSTRAINT "isbn_lookup_attempt_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin_airtable item_origin_airtable_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_airtable
+    ADD CONSTRAINT "item_origin_airtable_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public.item_origin("個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_shop_add_added_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_shop_add_added_fkey FOREIGN KEY (shop_add_id, "個別資料_id") REFERENCES public.shop_add_added(shop_add_id, "個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT "item_origin_shop_add_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public.item_origin("個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin item_origin_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin
+    ADD CONSTRAINT "item_origin_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
 
 
 --
@@ -9486,6 +12203,14 @@ ALTER TABLE ONLY public.publisher_relationships
 
 
 --
+-- Name: purchase_item purchase_item_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_item
+    ADD CONSTRAINT purchase_item_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: purchase_item purchase_item_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9494,11 +12219,67 @@ ALTER TABLE ONLY public.purchase_item
 
 
 --
--- Name: purchase_item purchase_item_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: purchase_line_discount_program purchase_line_discount_program_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.purchase_item
-    ADD CONSTRAINT "purchase_item_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public.purchase_line_discount_program
+    ADD CONSTRAINT purchase_line_discount_program_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_discount_program purchase_line_discount_program_purchase_line_discount_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount_program
+    ADD CONSTRAINT purchase_line_discount_program_purchase_line_discount_id_fkey FOREIGN KEY (purchase_line_discount_id) REFERENCES public.purchase_line_discount(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_discount purchase_line_discount_purchase_line_id_currency_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_discount
+    ADD CONSTRAINT purchase_line_discount_purchase_line_id_currency_fkey FOREIGN KEY (purchase_line_id, currency) REFERENCES public.purchase_line(id, currency) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_prior_kind purchase_line_prior_kind_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_prior_kind
+    ADD CONSTRAINT purchase_line_prior_kind_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_prior_status purchase_line_prior_status_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_prior_status
+    ADD CONSTRAINT purchase_line_prior_status_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_uncatalogued purchase_line_uncatalogued_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_uncatalogued
+    ADD CONSTRAINT purchase_line_uncatalogued_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line_work purchase_line_work_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line_work
+    ADD CONSTRAINT purchase_line_work_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_line purchase_line_購入_id_currency_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_line
+    ADD CONSTRAINT "purchase_line_購入_id_currency_fkey" FOREIGN KEY ("購入_id", currency) REFERENCES public."購入"(id, currency) ON DELETE RESTRICT;
 
 
 --
@@ -9506,7 +12287,95 @@ ALTER TABLE ONLY public.purchase_item
 --
 
 ALTER TABLE ONLY public.purchase_op
-    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT DEFERRABLE;
+
+
+--
+-- Name: purchase_tax_base purchase_tax_base_purchase_tax_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_tax_base
+    ADD CONSTRAINT purchase_tax_base_purchase_tax_fkey FOREIGN KEY ("購入_id", currency, rate) REFERENCES public.purchase_tax("購入_id", currency, rate) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_tax purchase_tax_購入_id_currency_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_tax
+    ADD CONSTRAINT "purchase_tax_購入_id_currency_fkey" FOREIGN KEY ("購入_id", currency) REFERENCES public."購入"(id, currency) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_airtable release_origin_airtable_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_airtable
+    ADD CONSTRAINT "release_origin_airtable_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_ndl_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT release_origin_harvest_ndl_run_id_fkey FOREIGN KEY (ndl_run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT "release_origin_harvest_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_discovery_source_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_discovery_source_id_fkey FOREIGN KEY (discovery_source_id) REFERENCES public.discovery_source(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_ndl_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_ndl_run_id_fkey FOREIGN KEY (ndl_run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT "release_origin_search_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add_added(shop_add_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT "release_origin_shop_add_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin release_origin_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin
+    ADD CONSTRAINT "release_origin_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --
@@ -9550,19 +12419,19 @@ ALTER TABLE ONLY public.shop_add_kept
 
 
 --
+-- Name: shop_add_purchase shop_add_purchase_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_purchase
+    ADD CONSTRAINT shop_add_purchase_purchase_line_id_fkey FOREIGN KEY (purchase_line_id) REFERENCES public.purchase_line(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: shop_add_purchase shop_add_purchase_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.shop_add_purchase
     ADD CONSTRAINT shop_add_purchase_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
-
-
---
--- Name: shop_add_purchase shop_add_purchase_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.shop_add_purchase
-    ADD CONSTRAINT "shop_add_purchase_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
 
 
 --

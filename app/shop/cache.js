@@ -24,6 +24,15 @@ export const SNAPSHOT_SOURCES = [
   { name: "出版社", select: "*", order: "id" },
   { name: "シリーズ", select: "*", order: "id" },
   { name: "小売店", select: "*", order: "id" },
+  // The discount programs and the stores each covers: the 会計 board files a
+  // discount under its store's program when exactly one covers it
+  // (receipt-details D4, D13).
+  { name: "discount_program", select: "*", order: "id" },
+  {
+    name: "discount_program_store",
+    select: "*",
+    order: ["discount_program_id", "小売店_id"],
+  },
   {
     name: "小売店_売場",
     select: "*, 売場_統制語(統制語_id), 売場_シリーズ(シリーズ_id)",

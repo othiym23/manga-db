@@ -13,6 +13,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+import create
 import harvest
 import ndl
 import oai
@@ -21,7 +22,7 @@ from harvest import Tally
 from oai import Record
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
-from tests.discover.test_create import ISBN, OTHER, seed
+from tests.discover.test_create import ISBN, OTHER, make_run, seed, worker_run
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAGE = (FIXTURES / "oai-jpro-book-page.xml").read_text()  # 3 records, a token
@@ -136,6 +137,7 @@ def go(db, pages, now, runs=(), budget=None, known=None, seen=None, client=None)
             report,
             tally,
             lambda: now,
+            make_run(db),
         )
     return client, report, tally
 
@@ -464,7 +466,9 @@ def test_gave_up_client_requests_nothing(db):
     client.failures = 5
     report = Report()
     with psycopg.connect(worker_dsn(db)) as conn:
-        harvest.harvest(conn, client, [], set(), set(), report, Tally(), lambda: R)
+        harvest.harvest(
+            conn, client, [], set(), set(), report, Tally(), lambda: R, make_run(db)
+        )
     assert client.params == []
     assert progress(db) == R
 
@@ -506,7 +510,8 @@ def q(db, sql, *args):
 
 def handle(conn, run, record, known, seen, report, tally):
     out = series.classify(record, [run], known, seen)
-    harvest.handle(conn, record, out, report, tally, known, seen)
+    origin = create.Origin(worker_run(conn), "harvest")
+    harvest.handle(conn, record, out, report, tally, known, seen, origin=origin)
     return out
 
 
@@ -561,7 +566,10 @@ def test_handle_refused_insert_goes_to_review(env):
     report, tally, known, seen = Report(), Tally(), set(), set()
     # OTHER is on a 体現形 the run doesn't know of: the database refuses it
     out = series.Outcome("create", run, "8", OTHER, "")
-    harvest.handle(conn, rec(isbns=(OTHER,)), out, report, tally, known, seen)
+    harvest.handle(
+        conn, rec(isbns=(OTHER,)), out, report, tally, known, seen,
+        origin=create.Origin(worker_run(conn), "harvest"),
+    )  # fmt: skip
     (item,) = report.items
     assert item.kind == Kind.DISCOVERY_REVIEW
     assert "UniqueViolation" in item.detail

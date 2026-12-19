@@ -90,7 +90,7 @@ SELECT fk_ok(
     '購入', ARRAY['shipping_method'], 'shipping_methods', ARRAY['method_name'],
     '購入 → shipping_methods'
 );
-SELECT fk_ok('purchase_item', ARRAY['購入_id'], '購入', ARRAY['id'], 'purchase_item → 購入');
+SELECT fk_ok('purchase_item', ARRAY['purchase_line_id'], 'purchase_line', ARRAY['id'], 'purchase_item → purchase_line (receipt-details D3)');
 SELECT fk_ok('purchase_item', ARRAY['個別資料_id'], '個別資料', ARRAY['id'], 'purchase_item → 個別資料');
 SELECT fk_ok('publisher_relationships', ARRAY['出版社_id'], '出版社', ARRAY['id'], 'publisher_relationships → 出版社');
 SELECT fk_ok(
@@ -137,39 +137,39 @@ SELECT results_eq(
 
 -- 購入.effective_rate is computed, not stored (ADR-006 §6).
 SELECT hasnt_column('購入', 'effective_rate', '購入 stores no effective_rate column');
-INSERT INTO 小売店 (id, title) VALUES (900, 'CDJapan');
-INSERT INTO 購入 (id, 小売店_id, purchased_at, total_jpy, total_usd) VALUES
-(900, 900, '2026-12-01 11:05+09', 10000, 65.00),
-(901, 900, '2026-12-01 14:30+09', 10000, NULL);
+INSERT INTO 小売店 (id, english_name) VALUES (900, 'CDJapan');
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency, total, settled_amount, settled_currency) VALUES
+(900, 900, '2026-12-01 11:05+09', 'jpy', 7557, 48.37, 'usd'),
+(901, 900, '2026-12-01 14:30+09', 'jpy', 10000, 10000, 'jpy');
 -- 購入 records the time of purchase: one shopping day visits several stores.
 SELECT hasnt_column('購入', 'purchase_date', '購入 has no purchase_date (renamed purchased_at)');
 SELECT col_type_is('購入', 'purchased_at', 'timestamp with time zone', '購入.purchased_at is a timestamptz');
 SELECT lives_ok(
-    $$ INSERT INTO 購入 (小売店_id, purchased_at) VALUES (900, '2026-12-01 16:45+09') $$,
+    $$ INSERT INTO 購入 (小売店_id, purchased_at, currency) VALUES (900, '2026-12-01 16:45+09', 'jpy') $$,
     'Several purchases at one 小売店 on one day, at different times'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 購入 (小売店_id, purchased_at) VALUES (900, '2026-12-01 11:05+09') $$,
+    $$ INSERT INTO 購入 (小売店_id, purchased_at, currency) VALUES (900, '2026-12-01 11:05+09', 'jpy') $$,
     '23505',
     NULL,
     'A second purchase at the same 小売店 and time, with no transaction id, is rejected'
 );
-INSERT INTO 購入 (小売店_id) VALUES (900);
+INSERT INTO 購入 (小売店_id, currency) VALUES (900, 'jpy');
 SELECT throws_ok(
-    $$ INSERT INTO 購入 (小売店_id) VALUES (900) $$,
+    $$ INSERT INTO 購入 (小売店_id, currency) VALUES (900, 'jpy') $$,
     '23505',
     NULL,
     'At most one open cart (no time, no transaction id) per 小売店'
 );
 SELECT is(
     (SELECT p.effective_rate FROM 購入 AS p WHERE p.id = 900),
-    0.0065::numeric(8, 4),
-    'effective_rate(購入) is total_usd / total_jpy'
+    0.0064::numeric(12, 4),
+    'effective_rate(購入) is the settled amount per receipt unit, settled_amount / total (receipt-details D2)'
 );
 SELECT is(
     (SELECT p.effective_rate FROM 購入 AS p WHERE p.id = 901),
     NULL::numeric,
-    'effective_rate(購入) is NULL without both totals'
+    'effective_rate(購入) is NULL when the receipt and settled currencies are one'
 );
 
 -- story_creator roles are 著作-level 関連指示子.

@@ -241,5 +241,6 @@ def test_parse_reads_creator_reading_series_issued():
     assert found.title_reading == "サチ ト ユーカ"
     # Trap 1: this is the label (YKコミックス), not a シリーズ.
     assert found.series_title == "YKコミックス"
+    assert found.record_id == "https://ndlsearch.ndl.go.jp/books/R100000002-I034383003"
     # Trap 2: a partial date; the processor must pass it as NULL (ruling F5).
     assert found.issued == "2025.11"

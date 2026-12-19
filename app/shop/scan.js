@@ -363,6 +363,17 @@ export async function lookupIsbn(isbn) {
   return (await lookupOnline(isbn)) ?? lookupOffline(isbn);
 }
 
+// The ISBNs the snapshot shows owned (isbn_holding rows with an owned copy),
+// for the board's 「複本」 hint.
+export async function ownedIsbns() {
+  const holdings = await snapshot("isbn_holding");
+  return new Set(
+    holdings
+      .filter((row) => (row.item_statuses ?? []).some((status) => OWNED.has(status)))
+      .map((row) => plainIsbn(row.isbn)),
+  );
+}
+
 // The listed copies (shop_copy rows) of an ISBN, in copy id order: one card
 // each on a listed volume's result (#268).
 async function listedCopies(isbn) {
@@ -449,6 +460,17 @@ function renderResult(isbn, { kind, status: found, title, pending = [] }, copies
       document.dispatchEvent(new CustomEvent("shop:add", { detail: { isbn } })),
     );
     result.append(add);
+  }
+  if (kind === "owned") {
+    // 「カゴに入れる」: app.js asks, then puts another copy on the board.
+    const cart = document.createElement("button");
+    cart.type = "button";
+    cart.className = "cart-owned";
+    cart.dataset.i18n = "addToCart";
+    cart.addEventListener("click", () =>
+      document.dispatchEvent(new CustomEvent("shop:cart-owned", { detail: { isbn } })),
+    );
+    result.append(cart);
   }
   applyLabels(result);
   document.getElementById("scan-output").replaceChildren(result);

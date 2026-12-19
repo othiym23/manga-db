@@ -348,12 +348,126 @@ DRILL_QUERIES = [
 ]
 
 
+def _drill_isbn(stem: str) -> str:
+    total = sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(stem))
+    return stem + str((10 - total % 10) % 10)
+
+
+def _drill_rows(dsn: str) -> dict[str, int]:
+    """Two 体現形 with a copy each, as the stack's empty database lacks them
+    (empty origin counts would be 0 = 0 and the drill could not fail, D3): one
+    with a non-manual origin, one with an Airtable side row. Returns the ids to
+    delete again, by name."""
+    ids: dict[str, int] = {}
+    with psycopg.connect(dsn) as c:
+        ids["publisher"] = c.execute(
+            "INSERT INTO 出版社 (native_name, english_name) VALUES ('ドリル社', 'Drill')"
+            " RETURNING id"
+        ).fetchone()[0]
+        ids["work"] = c.execute(
+            "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES ('ドリル', 'ドリル')"
+            " RETURNING id"
+        ).fetchone()[0]
+        ids["expression"] = c.execute(
+            "INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)"
+            " VALUES (%s, 'ja', true, 'ドリル. ja') RETURNING id",
+            (ids["work"],),
+        ).fetchone()[0]
+        c.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
+            (ids["expression"],),
+        )
+        for n, source in ((1, "discovery"), (2, "airtable_load")):
+            volume = c.execute(
+                "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s)"
+                " RETURNING id",
+                (ids["expression"], str(n)),
+            ).fetchone()[0]
+            release = c.execute(
+                "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 版表示, 出版社_id)"
+                " VALUES (%s, '冊子', %s, '通常版', %s) RETURNING id",
+                (volume, _drill_isbn(f"97840400010{n}"), ids["publisher"]),
+            ).fetchone()[0]
+            copy = c.execute(
+                "INSERT INTO 個別資料 (体現形_id, copy_number, status)"
+                " VALUES (%s, 1, 'pending') RETURNING id",
+                (release,),
+            ).fetchone()[0]
+            ids[f"release{n}"], ids[f"copy{n}"] = release, copy
+            c.execute(
+                "INSERT INTO release_origin (体現形_id, source, originated_at)"
+                " VALUES (%s, %s, now())",
+                (release, source),
+            )
+            c.execute(
+                "INSERT INTO item_origin (個別資料_id, source, originated_at)"
+                " VALUES (%s, %s, now())",
+                (copy, source),
+            )
+        record = "recDRILL00000000A"
+        c.execute(
+            "INSERT INTO release_origin_airtable (体現形_id, source_table, airtable_record)"
+            " VALUES (%s, '紙単行本', %s)",
+            (ids["release2"], record),
+        )
+        c.execute(
+            "INSERT INTO item_origin_airtable (個別資料_id, source_table, airtable_record)"
+            " VALUES (%s, '紙単行本', %s)",
+            (ids["copy2"], record),
+        )
+    return ids
+
+
+def _drill_remove(dsn: str, ids: dict[str, int]) -> None:
+    releases, copies = [ids["release1"], ids["release2"]], [ids["copy1"], ids["copy2"]]
+    with psycopg.connect(dsn) as c:
+        c.execute(
+            "DELETE FROM item_origin_airtable WHERE 個別資料_id = ANY(%s)", (copies,)
+        )
+        c.execute(
+            "DELETE FROM release_origin_airtable WHERE 体現形_id = ANY(%s)", (releases,)
+        )
+        c.execute("DELETE FROM item_origin WHERE 個別資料_id = ANY(%s)", (copies,))
+        c.execute("DELETE FROM 個別資料 WHERE id = ANY(%s)", (copies,))
+        c.execute("DELETE FROM release_origin WHERE 体現形_id = ANY(%s)", (releases,))
+        c.execute("DELETE FROM 体現形 WHERE id = ANY(%s)", (releases,))
+        c.execute("DELETE FROM 巻 WHERE 表現形_id = %s", (ids["expression"],))
+        c.execute("DELETE FROM edition_run WHERE 表現形_id = %s", (ids["expression"],))
+        c.execute("DELETE FROM 表現形 WHERE id = %s", (ids["expression"],))
+        c.execute("DELETE FROM 著作 WHERE id = %s", (ids["work"],))
+        c.execute("DELETE FROM 出版社 WHERE id = %s", (ids["publisher"],))
+
+
+ORIGINS = (
+    "SELECT string_agg(format('%s:%s:%s', t, source, n), ',' ORDER BY t, source) FROM ("
+    " SELECT 'release' AS t, source::text, count(*) AS n FROM release_origin GROUP BY source"
+    " UNION ALL SELECT 'item', source::text, count(*) FROM item_origin GROUP BY source) AS x"
+)
+SIDE_ROWS = (
+    "SELECT (SELECT count(*) FROM release_origin_airtable) || '/'"
+    " || (SELECT count(*) FROM item_origin_airtable)"
+)
+MANUAL = (
+    "SELECT coalesce(string_agg(format('%s:%s', t, id), ',' ORDER BY t, id), '') FROM ("
+    " SELECT 'release' AS t, 体現形_id AS id FROM release_origin WHERE source = 'manual'"
+    " UNION ALL SELECT 'item', 個別資料_id FROM item_origin WHERE source = 'manual') AS x"
+)
+
+
 def test_restore_drill(stack, owner, tmp_path):
     """backup.sh then restore.sh into a fresh db container: everything comes
     back (final review, 2026-12-06: the README's first restore command lost
     every account and 730 objects)."""
     source = f"{stack['project']}-db-1"
     backups = tmp_path / "backups"
+    drill = _drill_rows(stack["dsn"])
+    try:
+        _restore_drill(stack, source, backups)
+    finally:
+        _drill_remove(stack["dsn"], drill)
+
+
+def _restore_drill(stack, source, backups):
     done = subprocess.run(
         ["/bin/bash", str(REPO / "scripts" / "deploy" / "backup.sh"), str(backups)],
         env={
@@ -367,6 +481,10 @@ def test_restore_drill(stack, owner, tmp_path):
     )
     assert done.returncode == 0, done.stderr
     (dump,) = backups.glob("manga-*.dump")
+    origins, side, manual = (_psql(source, q) for q in (ORIGINS, SIDE_ROWS, MANUAL))
+    # the drill's own rows make these non-zero, so equal counts mean something
+    assert "release:airtable_load:1" in origins and "item:discovery:1" in origins
+    assert side == "1/1"
 
     target = f"{stack['project']}-restore"
     db = stack["workdir"] / "db"
@@ -419,6 +537,11 @@ def test_restore_drill(stack, owner, tmp_path):
         for query in DRILL_QUERIES:
             assert _psql(target, query) == _psql(source, query), query
         assert _psql(target, "SELECT count(*) FROM auth.users") == "1"
+        # "A nightly backup restored": the origins came back as they were, and
+        # the restore wrote no manual one (check_origin did not fire)
+        assert _psql(target, ORIGINS) == origins
+        assert _psql(target, SIDE_ROWS) == side
+        assert _psql(target, MANUAL) == manual
     finally:
         subprocess.run(["docker", "rm", "-f", target], capture_output=True, check=False)
 
@@ -506,6 +629,7 @@ def _source(tag: str, cover_url: str, logo_url: str | None = None) -> dict:
         "紙単行本": [volume],
         "書籍": [],
         "同人誌": [],
+        "購入": [],
     }
 
 
@@ -742,13 +866,17 @@ def _add_candidate(stack, volume: str, isbn: str, age: str = "0 seconds") -> int
 
 def _clear_candidates(stack) -> None:
     """Delete every copy the triage tests made, so each starts from none."""
+    copies = (
+        "SELECT c.id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
+        "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
+        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s"
+    )
     with psycopg.connect(stack["dsn"]) as conn:
+        # Each copy's origin first (design D22).
         conn.execute(
-            "DELETE FROM 個別資料 WHERE 体現形_id IN (SELECT t.id FROM 体現形 AS t "
-            "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
-            "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s)",
-            (TRIAGE_TITLE,),
+            f"DELETE FROM item_origin WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)
         )
+        conn.execute(f"DELETE FROM 個別資料 WHERE id IN ({copies})", (TRIAGE_TITLE,))
 
 
 def _copy_status(stack, copy_id: int) -> str | None:

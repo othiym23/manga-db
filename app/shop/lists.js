@@ -76,11 +76,12 @@ function byText(a, b) {
 
 const byNumber = (a, b) => (a ?? Infinity) - (b ?? Infinity);
 
-// A 小売店 as the menus show it: its title, then its store_location when set,
-// so a branch is told from a row of the same chain (アニメイト 池袋本店 beside
-// アニメイト).
+// A 小売店 as the menus show it (receipt-details D9): its English name, its
+// Japanese name in brackets when it has one, then its store_location when
+// set, so a branch is told from a row of the same chain.
 export function storeLabel(store) {
-  return [store.title, store.store_location]
+  const japanese = store.japanese_name ? `(${store.japanese_name})` : null;
+  return [store.english_name, japanese, store.store_location]
     .filter((part) => part != null && part !== "")
     .join(" ");
 }
@@ -102,17 +103,20 @@ export function storeValue(text) {
   return /^[0-9]+$/.test(text) ? Number(text) : text;
 }
 
-// A store's name and branch as record_purchase matches them (design D16):
-// trimmed, and a blank branch is none.
-export function storeKey(title, location) {
+// A store's English name and branch as record_purchase matches them
+// (design D16, receipt-details D9): trimmed, and a blank branch is none.
+export function storeKey(englishName, location) {
   const branch = String(location ?? "").trim();
-  return { title: String(title ?? "").trim(), store_location: branch === "" ? null : branch };
+  return {
+    english_name: String(englishName ?? "").trim(),
+    store_location: branch === "" ? null : branch,
+  };
 }
 
 export function sameStore(a, b) {
-  const x = storeKey(a.title, a.store_location);
-  const y = storeKey(b.title, b.store_location);
-  return x.title === y.title && x.store_location === y.store_location;
+  const x = storeKey(a.english_name, a.store_location);
+  const y = storeKey(b.english_name, b.store_location);
+  return x.english_name === y.english_name && x.store_location === y.store_location;
 }
 
 // The 小売店 rows and the stores kept on the device (design D16), as the

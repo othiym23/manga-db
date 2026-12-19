@@ -40,7 +40,7 @@ DATA = {
     ],
     "store": [
         {
-            "title": "書泉ブックタワー",
+            "english_name": "書泉ブックタワー",
             "store_location": "秋葉原",
             "section": [
                 {
@@ -148,7 +148,7 @@ def test_section_links_match_file(migrated_db):
 def test_unnamed_rows_untouched(migrated_db):
     pub = _world(migrated_db)
     with psycopg.connect(migrated_db, autocommit=True) as conn:
-        conn.execute("INSERT INTO 小売店 (title) VALUES ('まんだらけ')")
+        conn.execute("INSERT INTO 小売店 (english_name) VALUES ('まんだらけ')")
         other = conn.execute(
             "INSERT INTO シリーズ (出版社_id, name) VALUES (%s, 'IDコミックス')"
             " RETURNING id",
@@ -174,7 +174,9 @@ def test_unnamed_rows_untouched(migrated_db):
     report = _apply(migrated_db, DATA)
     assert (report.inserted, report.updated, report.removed) == (0, 0, 0)
     assert (
-        _count(migrated_db, "SELECT count(*) FROM 小売店 WHERE title = 'まんだらけ'")
+        _count(
+            migrated_db, "SELECT count(*) FROM 小売店 WHERE english_name = 'まんだらけ'"
+        )
         == 1
     )
     assert (

@@ -1,0 +1,205 @@
+"""app/shop/receipt.js, run in bun (no browser, no stack): the 会計 board's
+money, discounts, clocks, store names and the translation of a purchase
+queued by the earlier app (spec client/shopping-pwa: Checkout records the
+purchase; receipt-details design D9, D13; plan Review Focus 1 and 5). One bun
+process answers every case. NaN comes back as "NaN" (JSON has none), and a
+Date as its ISO string."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+RECEIPT_JS = REPO / "app" / "shop" / "receipt.js"
+# D9's three name cases, shared with the migration test and the stores loader
+# (pre-flight D7).
+NAME_CASES = json.loads((REPO / "tests" / "store_name_cases.json").read_text())
+
+LA = "America/Los_Angeles"
+
+OLD_NEW_STORE = {
+    "小売店_id": None,
+    "new_store_title": "Manga Shinten (まんが新店)",
+    "new_store_location": "神保町",
+    "purchased_at": "2026-12-19T01:00:00.000Z",
+    "lines": [
+        {"個別資料_id": 7, "price_jpy": 660},
+        {"isbn": "9784009999992", "price_jpy": None},
+    ],
+    "total_jpy": 1430,
+    "tax_jpy": 130,
+}
+
+# A refused purchase of the earlier app, as 「ボードに戻す」 reads it from
+# `attention` (pre-flight C8): a 小売店 row, no tax.
+OLD_AT_STORE = {
+    "小売店_id": 3,
+    "purchased_at": "2026-12-14T03:04:00.000Z",
+    "lines": [{"isbn": "9784009999992", "price_jpy": 770}],
+    "total_jpy": None,
+    "tax_jpy": None,
+}
+
+NEW_SHAPE = {
+    "小売店_id": 3,
+    "purchased_at": "2026-12-14T03:04:00.000Z",
+    "currency": "usd",
+    "lines": [{"isbn": "9784009999992", "price": 13.99}],
+    "total": None,
+    "taxes": [],
+    "prices_exclude_tax": True,
+    "tax_free": False,
+}
+
+# (case id, function, arguments, expected result)
+CASES = [
+    ("parseMoney yen commas", "parseMoney", ["1,430", "jpy"], 1430),
+    ("parseMoney yen cents", "parseMoney", ["12.50", "jpy"], "NaN"),
+    ("parseMoney dollars", "parseMoney", ["12.50", "usd"], 12.5),
+    ("parseMoney 9 digits", "parseMoney", ["123456789", "jpy"], "NaN"),
+    ("parseMoney blank", "parseMoney", ["  ", "usd"], None),
+    ("formatMoney yen", "formatMoney", [1430, "jpy"], "¥1,430"),
+    ("formatMoney dollars", "formatMoney", [87.93, "usd"], "$87.93"),
+    # discountFor half-up (Review Focus 1). Only 4.10 at 15 separates integer
+    # minor-unit arithmetic from the float form (pre-flight D2).
+    ("discountFor half-up 44.99", "discountFor", [44.99, 10, "usd"], 4.5),
+    ("discountFor half-up 44.95", "discountFor", [44.95, 10, "usd"], 4.5),
+    ("discountFor half-up 13.99", "discountFor", [13.99, 10, "usd"], 1.4),
+    ("discountFor half-up 4.10 at 15", "discountFor", [4.10, 15, "usd"], 0.62),
+    ("discountFor half-up 638 yen", "discountFor", [638, 10, "jpy"], 64),
+    ("discountFor half-up 635 yen", "discountFor", [635, 10, "jpy"], 64),
+    (
+        "boardTotal receipt A",
+        "boardTotal",
+        [
+            [
+                {"price": 13.99, "discount": 1.40},
+                {"price": 26.99, "discount": 2.70},
+                {"price": 11.99, "discount": 1.20},
+                {"price": 13.99, "discount": 1.40},
+                {"price": 22.99, "discount": 2.30},
+            ],
+            6.98,
+            True,
+            "usd",
+        ],
+        87.93,
+    ),
+    (
+        "boardTotal yen with a blank line",
+        "boardTotal",
+        [[{"price": 660, "discount": None}, {"price": None}], 60, False, "jpy"],
+        660,
+    ),
+    (
+        "boardTotal excluded tax not entered",
+        "boardTotal",
+        [[{"price": 10, "discount": None}], None, True, "usd"],
+        None,
+    ),
+    (
+        "wallTimeToInstant",
+        "wallTimeToInstant",
+        ["2026-12-04T13:00", LA],
+        "2026-12-04T21:00:00.000Z",
+    ),
+    (
+        "wallTimeToInstant DST gap",
+        "wallTimeToInstant",
+        ["2026-03-08T02:30", LA],
+        "2026-03-08T10:30:00.000Z",
+    ),
+    (
+        "instantToWallTime",
+        "instantToWallTime",
+        [{"date": "2026-12-04T21:00:00.000Z"}, "Asia/Tokyo"],
+        "2026-12-05T06:00",
+    ),
+    *(
+        (
+            f"splitStoreName {case['title']}",
+            "splitStoreName",
+            [case["title"]],
+            {
+                "english_name": case["english_name"],
+                "japanese_name": case["japanese_name"],
+            },
+        )
+        for case in NAME_CASES
+    ),
+    (
+        "translateQueuedPurchase new store",
+        "translateQueuedPurchase",
+        [OLD_NEW_STORE],
+        {
+            "小売店_id": None,
+            "new_store_english_name": "Manga Shinten",
+            "new_store_japanese_name": "まんが新店",
+            "new_store_location": "神保町",
+            "purchased_at": "2026-12-19T01:00:00.000Z",
+            "currency": "jpy",
+            "lines": [
+                {"個別資料_id": 7, "price": 660},
+                {"isbn": "9784009999992", "price": None},
+            ],
+            "total": 1430,
+            "taxes": [{"rate": 10, "tax": 130}],
+            "prices_exclude_tax": False,
+            "tax_free": False,
+        },
+    ),
+    (
+        "translateQueuedPurchase restored board",
+        "translateQueuedPurchase",
+        [OLD_AT_STORE],
+        {
+            "小売店_id": 3,
+            "purchased_at": "2026-12-14T03:04:00.000Z",
+            "currency": "jpy",
+            "lines": [{"isbn": "9784009999992", "price": 770}],
+            "total": None,
+            "taxes": [],
+            "prices_exclude_tax": False,
+            "tax_free": False,
+        },
+    ),
+    (
+        "translateQueuedPurchase new shape unchanged",
+        "translateQueuedPurchase",
+        [NEW_SHAPE],
+        NEW_SHAPE,
+    ),
+]
+
+# {"date": iso} arguments are Dates; answers are JSON with NaN as "NaN".
+SCRIPT = """
+const receipt = await import(process.argv[1]);
+const cases = JSON.parse(process.argv[2]);
+const arg = (a) => (a && typeof a === "object" && "date" in a ? new Date(a.date) : a);
+const answers = cases.map(([name, args]) => {
+  const out = receipt[name](...args.map(arg));
+  return out instanceof Date ? out.toISOString() : out;
+});
+console.log(JSON.stringify(answers, (_k, v) => (Number.isNaN(v) ? "NaN" : v)));
+"""
+
+
+@pytest.fixture(scope="module")
+def answers():
+    bun = shutil.which("bun")
+    assert bun, "bun is not on PATH (mise.toml pins it)"
+    result = subprocess.run(
+        [bun, "-e", SCRIPT, str(RECEIPT_JS), json.dumps([c[1:3] for c in CASES])],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("index", range(len(CASES)), ids=[c[0] for c in CASES])
+def test_receipt_js(answers, index):
+    assert answers[index] == CASES[index][3]

@@ -20,6 +20,7 @@ from datetime import timedelta
 
 import psycopg
 
+import create
 import harvest
 from ndl import Client
 from report import Kind, Report
@@ -105,6 +106,7 @@ def check_sources(
     seen: set[str],
     report: Report,
     tally: harvest.Tally,
+    run_id: int,
 ) -> None:
     """Search each due source once; stop when the client gave up or the budget
     is spent. last_checked_at is set only after a search that returned a list."""
@@ -126,8 +128,9 @@ def check_sources(
         for record in found:
             outcome = classify(record, runs, known, seen)
             harvest.handle(
-                conn, record, outcome, report, tally, known, seen, source=KIND
-            )
+                conn, record, outcome, report, tally, known, seen, source=KIND,
+                origin=create.Origin(run_id, "search", source.id),
+            )  # fmt: skip
         conn.execute(
             "UPDATE discovery_source SET last_checked_at = now() WHERE id = %s",
             (source.id,),

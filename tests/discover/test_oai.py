@@ -17,6 +17,7 @@ def test_parse_first_page():
     r = next(r for r in page.records if "魔王" in r.title)
     assert r.title == "貧乏家族の長男はやがて『魔王』に成り上がる 1"
     assert r.issued == "2027-01-10"
+    assert r.record_id == "oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755"
     assert r.isbns == frozenset({"9784049525755"})
     assert "ＫＡＤＯＫＡＷＡ" in r.publisher
     assert page.complete_list_size == 1140

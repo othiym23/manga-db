@@ -171,7 +171,37 @@ def _insert(conn: psycopg.Connection, d: Desired, source: dict[str, Any]) -> Key
         (d.target_table, Jsonb(key), Jsonb(source), Jsonb(written)),
     )
     _add_source(conn, d, key)
+    _write_origin(conn, d, key)
     return key
+
+
+# target table -> (origin table, its Airtable side table, the id column)
+_ORIGINS = {
+    "体現形": ("release_origin", "release_origin_airtable", "体現形_id"),
+    "個別資料": ("item_origin", "item_origin_airtable", "個別資料_id"),
+}
+
+
+def _write_origin(conn: psycopg.Connection, d: Desired, key: Key) -> None:
+    """A row the loader creates records what created it (design D22): the
+    origin and the Airtable record, in the row's transaction. Adopting or
+    updating a row writes none: it keeps the origin it has."""
+    if d.target_table not in _ORIGINS:
+        return
+    origin, side, column = _ORIGINS[d.target_table]
+    conn.execute(
+        sql.SQL(
+            "INSERT INTO {} ({}, source, originated_at) "
+            "VALUES (%s, 'airtable_load', now())"
+        ).format(sql.Identifier(origin), sql.Identifier(column)),
+        (key["id"],),
+    )
+    conn.execute(
+        sql.SQL(
+            "INSERT INTO {} ({}, source_table, airtable_record) VALUES (%s, %s, %s)"
+        ).format(sql.Identifier(side), sql.Identifier(column)),
+        (key["id"], d.source_table, d.source_record),
+    )
 
 
 def _twin_disagrees(d: Desired, key: Key, report: Report, detail: str) -> None:
@@ -570,3 +600,71 @@ def withdraw(
         _unlink(conn, d, key)
         deleted += 1
     return deleted
+
+
+def repoint(
+    conn: psycopg.Connection, target_table: str, old_keys: list[Key], new_key: Key
+) -> None:
+    """Point the ledger rows of old_keys' rows at new_key's row instead (a
+    receipt that replaced loaded purchases, change receipt-details D21).
+
+    Every load_source row of an old key moves to the new key, so the next run
+    finds its record's row. load_target keeps one row for the new key: the
+    first old key's (in the order given) when the new key has none yet; the
+    other old keys' rows are deleted once their sources have moved (several
+    old keys collapsing onto one would collide on load_target's primary key).
+    The kept row's `written` is refreshed from the new row, so the next run
+    does not take the new row's values for an edit made in Postgres. Never
+    commits."""
+    conn.execute("SET LOCAL TimeZone = 'UTC'")
+    conn.execute("SET LOCAL IntervalStyle = 'postgres'")
+    conn.execute("SET LOCAL extra_float_digits = 1")
+    olds = [Jsonb(k) for k in old_keys if k != new_key]
+    if not olds:
+        return
+    targets = {
+        json.dumps(key, sort_keys=True): (from_source, written)
+        for key, from_source, written in conn.execute(
+            "SELECT target_key, from_source, written FROM ingest.load_target"
+            " WHERE target_table = %s AND target_key = ANY(%s::jsonb[])",
+            (target_table, olds),
+        )
+    }
+    kept = next(
+        (
+            targets[k]
+            for k in (json.dumps(o, sort_keys=True) for o in old_keys)
+            if k in targets
+        ),
+        None,
+    )
+    if kept is not None:
+        conn.execute(
+            "INSERT INTO ingest.load_target"
+            " (target_table, target_key, from_source, written) VALUES (%s, %s, %s, %s)"
+            " ON CONFLICT (target_table, target_key) DO NOTHING",
+            (target_table, Jsonb(new_key), Jsonb(kept[0]), Jsonb(kept[1])),
+        )
+    conn.execute(
+        "UPDATE ingest.load_source SET target_key = %s"
+        " WHERE target_table = %s AND target_key = ANY(%s::jsonb[])",
+        (Jsonb(new_key), target_table, olds),
+    )
+    conn.execute(
+        "DELETE FROM ingest.load_target"
+        " WHERE target_table = %s AND target_key = ANY(%s::jsonb[])",
+        (target_table, olds),
+    )
+    found = conn.execute(
+        "SELECT written FROM ingest.load_target"
+        " WHERE target_table = %s AND target_key = %s",
+        (target_table, Jsonb(new_key)),
+    ).fetchone()
+    if found is None:
+        return
+    current = _read(conn, target_table, new_key, set(found[0]))
+    conn.execute(
+        "UPDATE ingest.load_target SET written = %s, written_at = now()"
+        " WHERE target_table = %s AND target_key = %s",
+        (Jsonb(current), target_table, Jsonb(new_key)),
+    )

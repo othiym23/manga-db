@@ -206,7 +206,7 @@ class _Seeder:
         for floor, name, order in rows:
             if (floor, name) not in named:
                 raise ValueError(
-                    f"display_order {order} is held by {store['title']} {floor}"
+                    f"display_order {order} is held by {store['english_name']} {floor}"
                     f" {name}, a section the file doesn't name: give the file's"
                     " section another position, or name that section"
                 )
@@ -286,13 +286,20 @@ def apply(conn: psycopg.Connection, data: dict, dry_run: bool) -> SeedReport:
             store_id = s.upsert(
                 "小売店",
                 {
-                    "title": store["title"],
+                    "english_name": store["english_name"],
                     "store_location": store.get("store_location"),
                 },
-                _present(store, "homepage_url", "notes"),
+                _present(
+                    store,
+                    "japanese_name",
+                    "homepage_url",
+                    "country",
+                    "time_zone",
+                    "notes",
+                ),
             )
             for section in store.get("section", []):
-                s.rename_section(store_id, store["title"], section)
+                s.rename_section(store_id, store["english_name"], section)
                 sec_id = s.upsert(
                     "小売店_売場",
                     {

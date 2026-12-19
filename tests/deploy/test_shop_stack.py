@@ -19,6 +19,7 @@ import re
 import struct
 import time
 import zlib
+from decimal import Decimal
 from urllib.parse import parse_qs, unquote, urlparse
 
 import psycopg
@@ -107,8 +108,9 @@ def _upload(stack, bucket: str, path: str, body: bytes, mime: str) -> None:
 def _clear_world(stack) -> None:
     """Delete every row the shop tests made: 著作 titled 買物試験…, their
     volumes, copies, covers and terms; the 買物試験 シリーズ and their marks;
-    the 買物試験 小売店, its sections and the purchases made there; the
-    買物試験 vocabularies; the adds the tests sent, by title or by ISBN
+    the 買物試験 小売店 (and Manga Shinten, the store added at checkout), its
+    sections, discount programs and the purchases made there; the 買物試験
+    vocabularies; the adds the tests sent, by title or by ISBN
     (an ISBN-only add has no title; every test ISBN is in 97840099…); and
     the 同人誌 titled 買物試験… with their links and copies, the サークル
     試験サークル with its placements, and the 即売会_回次 the tests made
@@ -119,20 +121,62 @@ def _clear_world(stack) -> None:
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
     manifestations = f"SELECT id FROM 体現形 WHERE 巻_id IN ({volumes})"
     series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s"
-    stores = "SELECT id FROM 小売店 WHERE title LIKE %(like)s"
+    stores = (
+        "SELECT id FROM 小売店 "
+        "WHERE english_name LIKE %(like)s OR english_name = ANY (%(stores)s)"
+    )
     sections = f"SELECT id FROM 小売店_売場 WHERE 小売店_id IN ({stores})"
     vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
+    lines = f"SELECT id FROM purchase_line WHERE 購入_id IN ({purchases})"
+    discounts = (
+        f"SELECT id FROM purchase_line_discount WHERE purchase_line_id IN ({lines})"
+    )
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
     circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
+    copies = (
+        f"SELECT id FROM 個別資料 WHERE 体現形_id IN ({manifestations}) "
+        f"OR 同人誌_id IN ({doujinshi})"
+    )
     statements = [
+        # Origins first (design D22): their side rows refer to the adds.
+        *(
+            f"DELETE FROM {table} WHERE 個別資料_id IN ({copies})"
+            for table in ("item_origin_shop_add", "item_origin_airtable", "item_origin")
+        ),
+        *(
+            f"DELETE FROM {table} WHERE 体現形_id IN ({manifestations})"
+            for table in (
+                "release_origin_shop_add",
+                "release_origin_airtable",
+                "release_origin_harvest",
+                "release_origin_search",
+                "release_origin",
+            )
+        ),
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
-        f"OR 購入_id IN ({purchases})",
+        f"OR purchase_line_id IN ({lines})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add WHERE id IN ({adds})",
-        f"DELETE FROM purchase_item WHERE 購入_id IN ({purchases})",
+        # A purchase's lines and their side rows (receipt-details D3 to D8).
+        f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",
+        "DELETE FROM purchase_line_discount_program "
+        f"WHERE purchase_line_discount_id IN ({discounts})",
+        *(
+            f"DELETE FROM {table} WHERE purchase_line_id IN ({lines})"
+            for table in (
+                "purchase_line_discount",
+                "purchase_line_uncatalogued",
+                "purchase_line_prior_status",
+                "purchase_line_prior_kind",
+                "purchase_line_work",
+            )
+        ),
+        f"DELETE FROM purchase_line WHERE id IN ({lines})",
+        f"DELETE FROM purchase_tax_base WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM purchase_tax WHERE 購入_id IN ({purchases})",
         f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
         f"DELETE FROM 購入 WHERE id IN ({purchases})",
         f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
@@ -149,7 +193,9 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 売場_統制語 WHERE 売場_id IN ({sections})",
         f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
         f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
-        "DELETE FROM 小売店 WHERE title LIKE %(like)s",
+        f"DELETE FROM discount_program_store WHERE 小売店_id IN ({stores})",
+        "DELETE FROM discount_program WHERE name LIKE %(like)s",
+        f"DELETE FROM 小売店 WHERE id IN ({stores})",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
         "DELETE FROM vocabulary WHERE name LIKE %(like)s",
         f"DELETE FROM 個別資料 WHERE 同人誌_id IN ({doujinshi})",
@@ -161,7 +207,12 @@ def _clear_world(stack) -> None:
         f"DELETE FROM サークル WHERE id IN ({circles})",
         "DELETE FROM 即売会_回次 WHERE notes LIKE %(like)s",
     ]
-    params = {"like": f"{TITLE}%", "isbns": "97840099%", "circle": CIRCLE}
+    params = {
+        "like": f"{TITLE}%",
+        "isbns": "97840099%",
+        "circle": CIRCLE,
+        "stores": [NEW_STORE],
+    }
     with psycopg.connect(stack["dsn"]) as conn:
         for statement in statements:
             conn.execute(statement, params)
@@ -293,7 +344,7 @@ def _world(stack) -> dict:
                     (vocabulary, role, label),
                 ).fetchone()
         (store,) = conn.execute(
-            "INSERT INTO 小売店 (title) VALUES (%s) RETURNING id", (STORE,)
+            "INSERT INTO 小売店 (english_name) VALUES (%s) RETURNING id", (STORE,)
         ).fetchone()
         for order, (floor, label, role) in enumerate(
             (("8F", "百合", "著作の形式"), ("3F", "少年", "対象利用者"))
@@ -362,9 +413,10 @@ def _world(stack) -> dict:
     }
 
 
-def _shop_context(webkit, stack):
+def _shop_context(webkit, stack, **options):
     """A browser context that serves app/shop/ at /shop/, with config.js
-    holding the stack's anon key, and no service worker."""
+    holding the stack's anon key, and no service worker. `options` go to
+    new_context (a stored session, a time zone)."""
     config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
 
     def serve(route):
@@ -382,7 +434,7 @@ def _shop_context(webkit, stack):
             content_type=MIME.get(path.suffix, "application/octet-stream"),
         )
 
-    context = webkit.new_context(service_workers="block")
+    context = webkit.new_context(service_workers="block", **options)
     context.route(f"{API}/shop/**", serve)
     return context
 
@@ -1202,7 +1254,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     )
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
-            "SELECT id FROM 小売店 WHERE title = %s", (STORE,)
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
         ).fetchone()
     in_cart, want = world["c"]["in cart"], world["a2"]
     page.evaluate(
@@ -1309,20 +1361,23 @@ def _cart_of_two(stack, world, page) -> tuple[int, int]:
 
 
 def _purchases(stack, store: str = STORE) -> list[tuple]:
-    """The 購入 at the test store (or the 小売店 titled `store`): (id,
-    total_jpy, tax_jpy, op rows, items), items as {個別資料_id: price_jpy}."""
+    """The 購入 at the test store (or the 小売店 with the English name
+    `store`): (id, total, tax, op rows, items), items as {個別資料_id: its
+    line's price}."""
     with psycopg.connect(stack["dsn"]) as conn:
         rows = conn.execute(
-            "SELECT b.id, b.total_jpy, b.tax_jpy, "
+            "SELECT b.id, b.total, tax(b), "
             "(SELECT count(*) FROM purchase_op AS o WHERE o.購入_id = b.id) "
             "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
-            "WHERE s.title = %s ORDER BY b.id",
+            "WHERE s.english_name = %s ORDER BY b.id",
             (store,),
         ).fetchall()
         out = []
         for purchase_id, total, tax, ops in rows:
             items = conn.execute(
-                "SELECT 個別資料_id, price_jpy FROM purchase_item WHERE 購入_id = %s",
+                "SELECT i.個別資料_id, l.price FROM purchase_line AS l "
+                "JOIN purchase_item AS i ON i.purchase_line_id = l.id "
+                "WHERE l.購入_id = %s",
                 (purchase_id,),
             ).fetchall()
             out.append((purchase_id, total, tax, ops, dict(items)))
@@ -1366,7 +1421,7 @@ def test_checkout_totals(stack, world, shop_signed_in):
     expect(page.locator("#board-totals")).to_contain_text("うち消費税")
     _price(page, second).blur()
     expect(_price(page, second)).to_have_value("¥770")
-    page.locator("#tax").fill("12345678901")  # past numeric(10,0)
+    page.locator("#tax").fill("123456789")  # past numeric(10,2)
     expect(page.locator("#tax")).to_have_attribute("aria-invalid", "true")
     page.locator("#tax").fill("１３０")
     page.click("#board button[type=submit]")  # the store came from the filter
@@ -1376,32 +1431,56 @@ def test_checkout_totals(stack, world, shop_signed_in):
     assert items == {first: 660, second: 770}
 
 
-NEW_STORE = f"{TITLE} 新店"
+# The store added at checkout (spec: New store at checkout, offline). Not
+# 買物試験…, so _clear_world names it.
+NEW_STORE = "Manga Shinten"
+NEW_STORE_JA = "まんが新店"
+
+# Puts an entry straight into the device's outbox, as an earlier version of
+# the app queued it.
+INJECT_OUTBOX = """(entry) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("outbox", "readwrite");
+    t.objectStore("outbox").put(entry);
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
 
 
 def test_checkout_offline_once(stack, world, shop_signed_in):
     # Offline, at a store added on the board (「新しい店…」, design D16):
-    # listed at once, and two purchases there make one 小売店 once sent.
+    # listed at once, and two purchases there make one 小売店 once sent. A
+    # purchase the earlier app queued there, in yen and in its old shape, is
+    # shown waiting and recorded with them (receipt-details D13, C8).
     page = shop_signed_in
     context = page.context
     first, second = _cart_of_two(stack, world, page)
-    wanted = world["e"]
+    wanted, old = world["e"], world["d"]
     isbn = _isbn_of(stack, wanted)
-    label = f"{NEW_STORE} 神保町"
+    label = f"{NEW_STORE} ({NEW_STORE_JA}) 神保町"
+    page.select_option("#store", label=STORE)  # the board prefills from it
     _open_board(page)
+    board_store = page.locator("#board-store")
     context.set_offline(True)
     try:
         page.select_option("#board-store", label="新しい店…")
-        # Enter on キャンセル cancels: it must not add the typed name (#243).
-        page.fill("#new-store input[name=new_store_title]", "取消した店")
+        # Enter on キャンセル cancels: it must not add the typed name (#243),
+        # and the store chosen before is back, as untouched as it was (#244).
+        page.fill("#new-store input[name=new_store_english_name]", "Cancelled")
         page.focus("#cancel-store")
         page.keyboard.press("Enter")
         expect(page.locator("#new-store")).to_be_hidden()
-        expect(
-            page.locator("#board-store option", has_text="取消した店")
-        ).to_have_count(0)
+        expect(page.locator("#board-store option", has_text="Cancelled")).to_have_count(
+            0
+        )
+        expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+        expect(board_store).not_to_have_attribute("data-touched", "1")
         page.select_option("#board-store", label="新しい店…")
-        page.fill("#new-store input[name=new_store_title]", f" {NEW_STORE} ")
+        page.fill("#new-store input[name=new_store_english_name]", f" {NEW_STORE} ")
+        page.fill("#new-store input[name=new_store_japanese_name]", NEW_STORE_JA)
         page.fill("#new-store input[name=new_store_location]", "神保町")
         page.click("#add-store")
         expect(page.locator("#new-store")).to_be_hidden()
@@ -1416,30 +1495,242 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         page.fill("#board input[name=purchased_at]", "2026-12-20T10:00:00")
         page.click("#board button[type=submit]")
         expect(_pending(page)).to_have_text("2")
+        # The earlier app's purchase, queued before the update.
+        page.evaluate(
+            INJECT_OUTBOX,
+            {
+                "op_id": "00000000-0000-4000-8000-0000000000a1",
+                "kind": "purchase",
+                "payload": {
+                    "小売店_id": None,
+                    "new_store_title": f"{NEW_STORE} ({NEW_STORE_JA})",
+                    "new_store_location": "神保町",
+                    "purchased_at": "2026-12-19T01:00:00.000Z",
+                    "lines": [{"個別資料_id": old, "price_jpy": 1300}],
+                    "total_jpy": 1430,
+                    "tax_jpy": 130,
+                },
+                "created_at": "2026-12-19T01:00:00.000Z",
+                "attempts": 0,
+                "last_error": None,
+            },
+        )
+        page.evaluate("document.dispatchEvent(new CustomEvent('shop:queue'))")
+        expect(_pending(page)).to_have_text("3")
+        expect(page.locator("#pending-purchases")).not_to_be_visible()  # closed
+        page.click("#pending summary")
+        expect(page.locator("#pending-purchases")).to_contain_text(
+            "レシートの合計 ¥1,430"
+        )
         assert _purchases(stack, NEW_STORE) == []
     finally:
         context.set_offline(False)
     page.click("#send")
     _await_status(page, stack, first, "purchased")
     _await_status(page, stack, wanted, "purchased")
+    _await_status(page, stack, old, "purchased")
     page.click("#send")  # a second sync sends nothing again
     expect(_pending(page)).to_have_text("0")
+    expect(page.locator("#pending-purchases")).to_be_hidden()
     with psycopg.connect(stack["dsn"]) as conn:
         stores = conn.execute(
-            "SELECT store_location FROM 小売店 WHERE title = %s", (NEW_STORE,)
+            "SELECT japanese_name, store_location FROM 小売店 WHERE english_name = %s",
+            (NEW_STORE,),
         ).fetchall()
-    assert stores == [("神保町",)]
+        currencies = conn.execute(
+            "SELECT b.currency::text FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
+            "WHERE s.english_name = %s ORDER BY b.id",
+            (NEW_STORE,),
+        ).fetchall()
+    assert stores == [(NEW_STORE_JA, "神保町")]
+    assert currencies == [("jpy",)] * 3
     bought = _purchases(stack, NEW_STORE)
-    assert [ops for (_, _total, _tax, ops, _items) in bought] == [1, 1]
+    assert [ops for (_, _total, _tax, ops, _items) in bought] == [1, 1, 1]
     assert {frozenset(items) for (*_, items) in bought} == {
         frozenset({first, second}),
         frozenset({wanted}),
+        frozenset({old}),
     }
+    ((total, tax, items),) = [(t, x, i) for (_, t, x, _o, i) in bought if old in i]
+    assert (total, tax, items) == (1430, 130, {old: 1300})
     # The snapshot's row has replaced the device's store: listed once, by id.
     for menu in ("#board-store", "#store"):
         option = page.locator(f"{menu} option", has_text=label)
         expect(option).to_have_count(1)
         expect(option).to_have_attribute("value", re.compile(r"^[0-9]+$"))
+
+
+# A store in the United States (receipt-details D10, D13), and a discount
+# program that covers it.
+US_STORE = f"{TITLE} Kinokuniya SF"
+PROGRAM = f"{TITLE} Kinokuniya Rewards"
+
+
+def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
+    """Receipt A on a phone set to Japan time: the board is in dollars at a US
+    store, a discount goes on every line, the tax is added, and the time is
+    read on the store's clock. Then, at a store in Japan, the board is in yen,
+    switched to dollars for one receipt; and a bag goes beside a book."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (us_store,) = conn.execute(
+            "INSERT INTO 小売店 (english_name, country) VALUES (%s, 'us') RETURNING id",
+            (US_STORE,),
+        ).fetchone()
+        (program,) = conn.execute(
+            "INSERT INTO discount_program (name) VALUES (%s) RETURNING id", (PROGRAM,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO discount_program_store (discount_program_id, 小売店_id) "
+            "VALUES (%s, %s)",
+            (program, us_store),
+        )
+        five = [world["a1"], world["a2"], world["b2"], world["b10"]]
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = ANY (%s)", (five,)
+        )
+    five.append(world["c"]["in cart"])
+    # The aal2 session, in a context whose clock is Japan's.
+    context = _shop_context(
+        webkit,
+        stack,
+        storage_state=shop_aal2_context.storage_state(),
+        timezone_id="Asia/Tokyo",
+    )
+    try:
+        page = context.new_page()
+        page.goto(SHOP)
+        _app_shown(page)
+        zone = page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+        assert zone == "Asia/Tokyo"
+        expect(_card(page, world["a1"])).to_have_attribute("data-status", "in cart")
+        _open_board(page)
+        # A total typed in yen is re-read when the store makes it dollars.
+        page.fill("#receipt", "1430")
+        page.locator("#receipt").blur()
+        expect(page.locator("#receipt")).to_have_value("¥1,430")
+        page.select_option("#board-store", label=US_STORE)
+        currency = page.locator("#board-currency")
+        expect(currency).to_have_value("usd")
+        expect(page.locator("#receipt")).to_have_value("$1,430.00")
+        for copy in five:
+            expect(_price(page, copy)).to_have_attribute("placeholder", "$")
+        for field in ("#receipt", "#tax"):
+            expect(page.locator(field)).to_have_attribute("placeholder", "$")
+        for copy, price in zip(five, ["13.99", "26.99", "11.99", "13.99", "22.99"]):
+            _price(page, copy).fill(price)
+        page.fill("#discount-all input[name=discount_all_name]", "PROM DISC. 10%")
+        page.fill("#discount-all input[name=discount_all_percent]", "10")
+        page.click("#apply-discount")
+        discounts = [_board_line(page, copy).locator("input.discount") for copy in five]
+        for discount, amount in zip(
+            discounts, ["$1.40", "$2.70", "$1.20", "$1.40", "$2.30"]
+        ):
+            expect(discount).to_have_value(amount)
+        for copy in five:
+            expect(
+                _board_line(page, copy).locator("input.discount-name")
+            ).to_have_value("PROM DISC. 10%")
+        expect(page.locator("#board input[name=prices_exclude_tax]")).to_be_checked()
+        page.fill("#tax", "6.98")
+        page.fill("#tax-rate", "8.625")
+        page.fill("#receipt", "87.93")
+        lines_sum = page.locator("#lines-sum")
+        expect(lines_sum).to_have_text("$87.93")
+        # Each discount stays editable.
+        discounts[0].fill("1.00")
+        expect(lines_sum).to_have_text("$88.33")
+        discounts[0].fill("1.40")
+        expect(lines_sum).to_have_text("$87.93")
+        page.fill("#board input[name=purchased_at]", "2026-12-04T13:00")
+        page.click("#board button[type=submit]")
+        for copy in five:
+            _await_status(page, stack, copy, "purchased")
+        with psycopg.connect(stack["dsn"]) as conn:
+            recorded = conn.execute(
+                "SELECT b.currency::text, b.total, tax(b), b.prices_exclude_tax, "
+                "b.purchased_at = '2026-12-04 21:00+00', label(b), "
+                "(SELECT sum(l.price) FROM purchase_line AS l WHERE l.購入_id = b.id), "
+                "(SELECT sum(d.amount) FROM purchase_line_discount AS d "
+                " JOIN purchase_line AS l ON d.purchase_line_id = l.id "
+                " WHERE l.購入_id = b.id), "
+                "(SELECT array_agg(DISTINCT p.discount_program_id) "
+                " FROM purchase_line_discount_program AS p "
+                " JOIN purchase_line_discount AS d ON p.purchase_line_discount_id = d.id "
+                " JOIN purchase_line AS l ON d.purchase_line_id = l.id "
+                " WHERE l.購入_id = b.id) "
+                "FROM 購入 AS b WHERE b.小売店_id = %s",
+                (us_store,),
+            ).fetchall()
+        assert recorded == [
+            (
+                "usd",
+                Decimal("87.93"),
+                Decimal("6.98"),
+                True,
+                True,
+                f"2026-12-04 13:00 {US_STORE}",
+                Decimal("89.95"),
+                Decimal("9.00"),
+                [program],
+            )
+        ]
+
+        # A store in Japan: yen, until switched to dollars for one receipt.
+        page.select_option("#board-store", label=STORE)
+        expect(currency).to_have_value("jpy")
+        expect(page.locator("#receipt")).to_have_attribute("placeholder", "¥")
+        _scan_to_board(page, _isbn_of(stack, world["e"]))
+        page.select_option("#board-currency", "usd")
+        expect(_isbn_line(page, _isbn_of(stack, world["e"]))).to_have_attribute(
+            "placeholder", "$"
+        )
+        page.click("#send")  # a sync redraws the board
+        page.select_option("#board-store", label=US_STORE)
+        page.select_option("#board-store", label=STORE)
+        expect(currency).to_have_value("usd")
+        page.click("#board button[type=submit]")
+        _await_status(page, stack, world["e"], "purchased")
+        expect(currency).to_have_value("jpy")
+
+        # A book at ¥660 and a bag at ¥11.
+        book = _isbn_of(stack, world["f"])
+        page.select_option("#board-store", label=STORE)
+        _scan_to_board(page, book)
+        _isbn_line(page, book).fill("660")
+        page.click("#add-other")
+        bag = page.locator("#board-lines li[data-other]")
+        bag.locator('[data-field="kind"]').select_option("bag")
+        bag.locator('[data-field="label"]').fill("レジ袋（中）")
+        bag.locator("input.price").fill("11")
+        # Its own time: the board's "now" is to the second, and these steps can
+        # run within the second of the last purchase here (購入_natural_key).
+        page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
+        expect(lines_sum).to_have_text("¥671")
+        page.click("#board button[type=submit]")
+        _await_status(page, stack, world["f"], "purchased")
+        with psycopg.connect(stack["dsn"]) as conn:
+            at_store = conn.execute(
+                "SELECT b.currency::text, l.line_number, l.price, i.個別資料_id IS NOT NULL, "
+                "u.kind::text, u.label, u.quantity "
+                "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
+                "JOIN purchase_line AS l ON l.購入_id = b.id "
+                "LEFT JOIN purchase_item AS i ON i.purchase_line_id = l.id "
+                "LEFT JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id "
+                "WHERE s.english_name = %s ORDER BY b.id, l.line_number",
+                (STORE,),
+            ).fetchall()
+        assert at_store == [
+            ("usd", 1, None, True, None, None, None),
+            ("jpy", 1, Decimal("660.00"), True, None, None, None),
+            ("jpy", 2, Decimal("11.00"), False, "bag", "レジ袋（中）", 1),
+        ]
+    finally:
+        context.close()
+
+
+def _isbn_line(page, isbn: str):
+    """The price field of the board's ISBN-only line for `isbn`."""
+    return page.locator(f'#board-lines li[data-isbn="{isbn}"] input.price')
 
 
 def test_checkout_remove_line(stack, world, shop_signed_in):
@@ -1549,6 +1840,7 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
         result = page.locator("#scan-result")
         expect(result).to_have_attribute("data-kind", "owned")
         expect(result.locator("button.cart")).to_have_count(0)
+        expect(result.locator("button.cart-owned")).to_have_count(1)
     finally:
         page.context.set_offline(False)
 
@@ -1637,15 +1929,8 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     # The line goes to record_purchase as an ISBN-only line.
     page.select_option("#board-store", label=STORE)
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
-    assert {"isbn": UNTRACKED, "price_jpy": None} in board["lines"]
+    assert {"isbn": UNTRACKED, "price": None} in board["lines"]
     expect(page.locator("#board-notice")).to_be_hidden()
-    # A copy of this ISBN is already in the cart: added, with a notice.
-    in_cart = _isbn_of(stack, world["c"]["in cart"])
-    _scan_to_board(page, in_cart)
-    expect(page.locator(f'#board-lines li[data-isbn="{in_cart}"]')).to_have_count(1)
-    expect(page.locator("#board-notice")).to_have_text(
-        "このISBNの資料はもうカゴにあります（2冊目）"
-    )
 
 
 def _isbn_of(stack, copy_id: int) -> str:
@@ -1664,33 +1949,140 @@ def _scan_to_board(page, isbn: str) -> None:
     expect(page.locator("#board")).to_be_visible()
 
 
+def _answering(page, accept: bool) -> list[str]:
+    """Answers the next dialog; the list gains its message."""
+    seen: list[str] = []
+
+    def answer(dialog):
+        seen.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.once("dialog", answer)
+    return seen
+
+
+def _no_dialog(page):
+    """Collects every dialog message from here on, dismissing each; returns
+    the messages and the handler, for `page.remove_listener`."""
+    seen: list[str] = []
+    handler = lambda d: (seen.append(d.message), d.dismiss())  # noqa: E731
+    page.on("dialog", handler)
+    return seen, handler
+
+
 def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
-    # Two copies of one ISBN on one receipt: both lines are kept and sent,
-    # and the second is pointed out in case it is a mistake.
+    # A second copy of an ISBN on one receipt asks first (D13): the first
+    # time nothing, then a dialog naming the count; cancel adds nothing.
     page = shop_signed_in
     wanted = world["e"]
     isbn = _isbn_of(stack, wanted)
     _fresh(page)
-    _shows(page, [wanted])
+    _shows(page, [wanted, world["c"]["in cart"]])
     _open_board(page)
+    seen, handler = _no_dialog(page)
     _scan_to_board(page, isbn)
+    assert seen == []  # A first copy of an ISBN asks nothing
+    lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+    expect(lines).to_have_count(1)
+    expect(lines.locator(".mark")).to_be_hidden()
     expect(page.locator("#board-notice")).to_be_hidden()
+    page.remove_listener("dialog", handler)
+    asked = "このISBNは、この購入にすでに1冊あります。同じ購入に複数冊を記録しますか？"
+    cancelled = _answering(page, accept=False)
     _scan_to_board(page, isbn)
-    expect(page.locator(f'#board-lines li[data-isbn="{isbn}"]')).to_have_count(2)
-    expect(page.locator("#board-notice")).to_have_text(
-        "同じISBNがもう明細にあります（2冊目）"
-    )
+    assert cancelled == [asked]  # A second copy of an ISBN asks first
+    expect(lines).to_have_count(1)
+    confirmed = _answering(page, accept=True)
+    _scan_to_board(page, isbn)
+    assert confirmed == [asked]
+    expect(lines).to_have_count(2)
+    expect(lines.locator(".mark").nth(0)).to_be_hidden()
+    expect(lines.locator(".mark").nth(1)).to_be_visible()
+    # A carted copy counts: this copy of 著作 C is `in cart`, so its ISBN asks.
+    in_cart = _isbn_of(stack, world["c"]["in cart"])
+    carted = _answering(page, accept=False)
+    _scan_to_board(page, in_cart)
+    assert carted == [asked]
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    expect(page.locator("#board-notice")).to_be_hidden()
     # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
-    # new copy made for the second.
+    # new copy made for the second, which is the duplicate.
     ((_, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
     assert len(items) == 3
     assert {wanted, world["c"]["in cart"]} <= set(items)
+    assert _statuses(stack, items) == {
+        wanted: "purchased",
+        world["c"]["in cart"]: "purchased",
+    } | {copy: "duplicate" for copy in set(items) - {wanted, world["c"]["in cart"]}}
+
+
+def _statuses(stack, ids) -> dict[int, str]:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return dict(
+            conn.execute(
+                "SELECT id, status::text FROM 個別資料 WHERE id = ANY (%s)",
+                (list(ids),),
+            ).fetchall()
+        )
+
+
+def test_cart_owned_from_lookup(stack, world, shop_signed_in):
+    # An owned volume is carted from the lookup after one dialog (D13), and a
+    # second purchase of it records `duplicate`; the owned copy is untouched.
+    page = shop_signed_in
+    shelved = world["d"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (shelved,))
+    isbn = _isbn_of(stack, shelved)
+    _fresh(page)
+    _shows(page, [world["e"]], [shelved])
+    _open_board(page)
+    seen, handler = _no_dialog(page)
+    _scan_to_board(page, isbn)  # An owned volume is marked 複本, with no dialog
+    assert seen == []
+    page.remove_listener("dialog", handler)
+    lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+    expect(lines).to_have_count(1)
+    expect(lines.locator(".mark")).to_be_visible()
+    _open_scan(page)
+    _type_isbn(page, isbn)
+    cart = page.locator("#scan-result button.cart-owned")
+    expect(page.locator("#scan-result")).to_have_attribute("data-kind", "owned")
+    cancelled = _answering(page, accept=False)
+    cart.click()
+    page.wait_for_timeout(300)
+    assert cancelled == [
+        "この巻はすでに持っています。もう一冊カゴに入れますか？\n"
+        "このISBNは、この購入にすでに1冊あります。同じ購入に複数冊を記録しますか？"
+    ]
+    expect(page.locator("#scan-result")).to_be_visible()  # the lookup, unchanged
+    assert _board_isbns(page) == [isbn]
+    confirmed = _answering(page, accept=True)
+    cart.click()
+    expect(page.locator("#board")).to_be_visible()
+    assert confirmed == cancelled
+    expect(lines).to_have_count(2)
+    page.select_option("#board-store", label=STORE)
+    page.click("#board button[type=submit]")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#board-lines li').length === 0"
+    )
+    carted = world["c"]["in cart"]
+    _await_status(page, stack, carted, "purchased")
+    ((_, _total, _tax, _ops, items),) = _purchases(stack)
+    copies = sorted(set(items) - {carted})
+    assert len(copies) == 2
+    assert set(_statuses(stack, copies).values()) == {"duplicate"}
+    assert _statuses(stack, [shelved]) == {shelved: "shelved"}
+
+
+def _board_isbns(page) -> list[str]:
+    return page.eval_on_selector_all(
+        "#board-lines li[data-isbn]", "els => els.map(e => e.dataset.isbn)"
+    )
 
 
 # A camera for WebKit: getUserMedia refuses the first (ideal) constraints as

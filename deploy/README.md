@@ -634,6 +634,143 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    once, with the password and the TOTP code: a Home Screen app keeps its own
    sign-in, apart from Safari's.
 
+### 16. Receipt details
+
+The `receipt-details` change adds three migrations (`20261219000100`, `0200` and
+`0300`): an origin record for every 体現形 and 個別資料, receipt lines with
+discounts, tax and dollars, store names and time zones, and the views on them.
+Do it in one sitting, away from the worker's daily run at 03:30 JST (10:30 PST):
+the old worker writes volumes with no origin between the migration and its
+rebuild, and the database then calls them `manual`. Every command is one line.
+
+**Before deploying, check for the three rows the migration refuses.** It stops
+at the first guard that finds rows, naming them, and rolls back; each guard has
+a read-only query below (tunnel from step 5 up; an empty result, `(0 rows)`,
+means that guard will not fire).
+
+- **`fees_jpy` set on a purchase** (the new shape has no place for it, D5).
+  Clear the value in Studio first.
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, fees_jpy FROM 購入 WHERE fees_jpy IS NOT NULL ORDER BY id"
+  ```
+
+- **An amount in a currency its purchase is not in** (D1). A purchase becomes
+  usd when only `total_usd` is set, else jpy, so a usd purchase with a yen tax,
+  shipping or price, or a yen purchase with a dollar price, is refused rather
+  than dropped. Move or clear the stray amount in Studio first (error code
+  55000, "move or clear them first").
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "WITH p AS (SELECT id, total_usd IS NOT NULL AND total_jpy IS NULL AS usd, tax_jpy, shipping_jpy FROM 購入) SELECT p.id, 'tax or shipping' AS what FROM p WHERE p.usd AND (p.tax_jpy IS NOT NULL OR p.shipping_jpy IS NOT NULL) UNION ALL SELECT p.id, 'copy price' FROM p JOIN purchase_item i ON i.購入_id = p.id WHERE (p.usd AND i.price_jpy IS NOT NULL) OR (NOT p.usd AND i.price_usd IS NOT NULL) UNION ALL SELECT p.id, 'add price' FROM p JOIN shop_add_purchase a ON a.購入_id = p.id WHERE p.usd AND a.price_jpy IS NOT NULL UNION ALL SELECT p.id, 'processed add' FROM p JOIN purchase_item i ON i.購入_id = p.id JOIN shop_add_added d ON d.個別資料_id = i.個別資料_id JOIN shop_add_purchase a ON a.shop_add_id = d.shop_add_id AND a.購入_id = p.id WHERE (p.usd AND i.price_usd IS NOT NULL) OR (NOT p.usd AND i.price_jpy IS DISTINCT FROM a.price_jpy) ORDER BY 1"
+  ```
+
+- **A store whose country has no default time zone** (the zone guard): `ca` and
+  `mx`, or no country at all. The zone column is created by this same migration,
+  so it can't be set beforehand. Change the store's country in Studio to one
+  with a default zone (`jp`, `us`, `kr`, `tw`, `cn`, `uk`, `de`, `fr`, `es`); if
+  none fits, tell Claude, and the zone is added in a follow-up.
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, title, country FROM 小売店 WHERE country IS NULL OR country NOT IN ('jp', 'us', 'kr', 'tw', 'cn', 'uk', 'de', 'fr', 'es') ORDER BY id"
+  ```
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run, which lists the new files and applies nothing:
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied` for each of the three
+   files.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`. Then the owner, as in step 12:
+   `sudo /usr/local/bin/docker compose build worker`, then
+   `sudo /usr/local/bin/docker compose up -d worker`. The shop app updates
+   through its version check.
+4. Mac: the provenance check, read-only (it sets `SET TRANSACTION READ ONLY` and
+   exits 0 whatever it finds):
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:provenance-check
+   ```
+
+   It lists the stores whose `english_name` has kana or kanji (the owner gives
+   each an English name in Studio); the purchase lines with no prior fact, of
+   purchases with no ingest ledger row (trip purchases made before the deploy,
+   carried over; Airtable-loaded lines have none by design) and the lines
+   awaiting an add; the origin counts per source for 体現形 and 個別資料;
+   the 体現形 and
+   個別資料 with no origin (the owner may give each an origin in Studio, see
+   "Repairing an origin"); the value of `discovery_began_at()`; `manual` origins
+   written by a role other than `postgres` or `migration` (expected none; a
+   `discovery_worker` one is the old worker's deploy window); origin rows edited
+   after creation; and rows with no origin created after the migration (expected
+   none: a script that ran with triggers off).
+
+5. After the worker's next daily run, run the check again: each `discovered`
+   line of the worker's report has a `discovery` origin with a harvest or search
+   row.
+6. Mac: the Airtable purchases. Re-export the Airtable schema and diff it
+   against `airtable_schema.json`; then load only the purchases step with the
+   loader environment of step 11, and read its review report. A purchase a
+   receipt has already replaced is not written again.
+
+   ```sh
+   mise run load -- --only 購入
+   ```
+
+7. The owner records the Kinokuniya member program, its stores and its fee in
+   Studio, then enters the receipts on the board.
+8. Reconciliation, once the transcriptions are in `data/receipts`: the review
+   workbook, then the owner fills it in, then a dry run, then the real run. Each
+   recorded receipt replaces the loaded purchase it matches. When two receipts
+   replace one loaded purchase, recording the first makes the second skip with
+   "run the review again": re-run the review and record it.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:review
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:record -- data/review/<workbook>.xlsx
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:record -- data/review/<workbook>.xlsx --apply
+   ```
+
+Rolling back before step 7 is a new migration and the previous worker image;
+after it, the new tables hold data the old shape cannot.
+
+#### Repairing an origin
+
+A row with the wrong origin (a `manual` the check lists that a writer should
+have labelled, or a row with no origin) is repaired in Studio's SQL editor, in
+one transaction, because `check_origin` runs at commit over the origin row and
+its side rows together. Update the origin row's `source` (and `originated_at` if
+you know it), then insert the side row the new source needs:
+`release_origin_airtable` or `item_origin_airtable` for `airtable_load`, a
+`release_origin_harvest` or `release_origin_search` row for `discovery` (a
+backfilled one has none), or the shop-add row for `shop_add`. A row with no
+origin at all is repaired by inserting the origin row first. Deleting the origin
+row and inserting a new one in the same transaction works too. `created_by`
+keeps the first writer, and `modified_at` records the repair, which the
+provenance check lists as an edit. Any delete of a 体現形 or 個別資料 deletes
+its origin rows first: every key is `ON DELETE RESTRICT`.
+
+```sql
+BEGIN;
+UPDATE release_origin SET source = 'airtable_load' WHERE 体現形_id = 123;
+INSERT INTO release_origin_airtable (体現形_id, source_table, airtable_record) VALUES (123, '紙単行本', 'recXXXXXXXXXXXXXX');
+COMMIT;
+```
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
@@ -680,6 +817,16 @@ mkdir -p volumes/db/data
 bash restore.sh backups/manga-YYYYMMDD
 /usr/local/bin/docker compose up -d
 ```
+
+The dump is custom-format (`pg_dump -Fc`), and `restore.sh` runs
+`pg_restore --single-transaction`. **Keep `--single-transaction`.** Without it,
+a table's rows commit before the origin tables are restored, and the deferred
+`check_origin` trigger can add `manual` origin rows that collide with the
+restored ones and fail the restore. A full restore creates triggers after the
+data, so none fires during the load. A **data-only** restore (a single table,
+say) must also pass `--disable-triggers`. `test_restore_drill` compares the
+origin counts per source before and after, and fails on a `manual` origin the
+dump lacked.
 
 Expected: `restore: restored backups/manga-YYYYMMDD (1 users, N migrations)`.
 Then run the smoke test (step 7). Images come back from HyperBackup's copy of

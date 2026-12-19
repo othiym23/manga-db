@@ -398,12 +398,18 @@ SELECT set_eq(
         -- shopping-pwa (20261215000200) lets it read the add queue; 310 tests it.
         'shop_add:SELECT', 'shop_add_added:SELECT', 'shop_add_kept:SELECT',
         'shop_add_purchase:SELECT', 'shop_add_state:SELECT',
+        -- receipt-details (20261219000200): shop_add_state reads the add's line.
+        'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its
         -- NDL runs and turns and the shared wait; 330 tests it.
         'ndl_pause:SELECT', 'ndl_pause:UPDATE',
         'ndl_holder:SELECT', 'ndl_holder:INSERT', 'ndl_holder:UPDATE',
         'ndl_run:SELECT', 'ndl_run:INSERT', 'ndl_run_id_seq:USAGE',
-        'ndl_turn:INSERT', 'ndl_run_end:INSERT'
+        'ndl_turn:INSERT', 'ndl_run_end:INSERT',
+        -- receipt-details (20261219000100) lets it write the origins
+        -- create_volume writes; 340 tests it.
+        'release_origin:INSERT', 'item_origin:INSERT',
+        'release_origin_harvest:INSERT', 'release_origin_search:INSERT'
     ],
     'discovery_worker holds exactly its table, view and sequence grants'
 );

@@ -89,10 +89,15 @@
              同期 button, and the writes refused for a reason (needing
              attention). -->
         <div id="queue">
-          <p id="pending" role="status">
-            <span data-i18n="pending">送信待ち</span>
-            <span class="count">0</span>
-          </p>
+          <!-- The pending count opens to the queued receipts, each with its
+               total (receipt-details D13); closed by default. -->
+          <details id="pending">
+            <summary>
+              <span data-i18n="pending">送信待ち</span>
+              <span class="count" role="status">0</span>
+            </summary>
+            <ul id="pending-purchases" hidden></ul>
+          </details>
           <p id="unsent" role="status">
             <span data-i18n="unsentAdds">未送信の追加</span>
             <span id="unsent-adds">0</span>
@@ -236,9 +241,10 @@
           </section>
         </section>
 
-        <!-- The 会計 board (cart.js): the copies in the cart, the store and
-             time, a price per line, the receipt total and its tax. Every
-             money field may stay blank. -->
+        <!-- The 会計 board (cart.js): the copies in the cart and the other
+             lines, the store, time and currency, a price and a discount per
+             line, the receipt total and its tax. Every money field may stay
+             blank (receipt-details design D13). -->
         <section id="view-checkout" data-view-panel="checkout" hidden>
           <form id="board" novalidate>
             <h2 data-i18n="checkout">会計</h2>
@@ -251,18 +257,36 @@
                 <span data-i18n="purchasedAt">日時</span>
                 <input name="purchased_at" type="datetime-local" step="1" />
               </label>
+              <label>
+                <span data-i18n="currency">通貨</span>
+                <select id="board-currency" name="currency" data-touch>
+                  <option value="jpy" data-i18n="currency.jpy">¥ 円</option>
+                  <option value="usd" data-i18n="currency.usd">$ ドル</option>
+                </select>
+              </label>
             </div>
-            <!-- 「新しい店…」 (design D16): a store kept on this device until
-                 a purchase there creates its 小売店. -->
+            <!-- 「新しい店…」 (design D16, receipt-details D9): a store kept
+                 on this device until a purchase there creates its 小売店. -->
             <fieldset id="new-store" hidden>
               <legend data-i18n="newStoreLegend">新しい店</legend>
               <label>
-                <span data-i18n="storeName">店名</span>
-                <input name="new_store_title" autocomplete="off" />
+                <span data-i18n="storeEnglishName">店名（英語）</span>
+                <input name="new_store_english_name" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="storeJapaneseName">店名（日本語・任意）</span>
+                <input name="new_store_japanese_name" autocomplete="off" />
               </label>
               <label>
                 <span data-i18n="storeLocation">支店・場所（任意）</span>
                 <input name="new_store_location" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="country">国</span>
+                <select name="new_store_country">
+                  <option value="jp" data-i18n="country.jp">日本</option>
+                  <option value="us" data-i18n="country.us">アメリカ</option>
+                </select>
               </label>
               <button type="button" id="add-store" data-i18n="addStore">
                 追加
@@ -274,9 +298,38 @@
             <ul id="board-lines"></ul>
             <p id="board-empty" data-i18n="boardEmpty" hidden>カゴは空です</p>
             <p id="board-notice" role="status" hidden></p>
-            <button type="button" id="scan-to-board" data-i18n="scanToAdd">
-              ＋ スキャンして追加
-            </button>
+            <div class="board-add">
+              <button type="button" id="scan-to-board" data-i18n="scanToAdd">
+                ＋ スキャンして追加
+              </button>
+              <button type="button" id="add-other" data-i18n="otherLine">
+                ＋ その他の明細
+              </button>
+            </div>
+            <!-- 「割引を全明細に」: a named percentage off every priced line,
+                 rounded half up; each line's discount stays editable. -->
+            <fieldset id="discount-all">
+              <legend data-i18n="discountEveryLine">割引を全明細に</legend>
+              <label>
+                <span data-i18n="discountName">割引名</span>
+                <input
+                  name="discount_all_name"
+                  autocomplete="off"
+                  data-touch
+                />
+              </label>
+              <label>
+                <span data-i18n="percent">割合（%）</span>
+                <input
+                  name="discount_all_percent"
+                  inputmode="decimal"
+                  autocomplete="off"
+                />
+              </label>
+              <button type="button" id="apply-discount" data-i18n="apply">
+                適用
+              </button>
+            </fieldset>
             <div id="board-totals">
               <span data-i18n="linesSum">明細の合計</span>
               <output id="lines-sum">¥0</output>
@@ -285,19 +338,37 @@
                 id="receipt"
                 name="total"
                 class="money"
-                inputmode="numeric"
+                inputmode="decimal"
                 autocomplete="off"
                 placeholder="¥"
               />
-              <label for="tax" data-i18n="taxIncluded">うち消費税</label>
+              <label for="tax" id="tax-label" data-i18n="taxIncluded">
+                うち消費税
+              </label>
               <input
                 id="tax"
                 name="tax"
                 class="money"
-                inputmode="numeric"
+                inputmode="decimal"
                 autocomplete="off"
                 placeholder="¥"
               />
+              <label for="tax-rate" data-i18n="taxRate">税率（%）</label>
+              <input
+                id="tax-rate"
+                name="tax_rate"
+                inputmode="decimal"
+                autocomplete="off"
+                data-touch
+              />
+              <label class="switch">
+                <input type="checkbox" name="prices_exclude_tax" data-touch />
+                <span data-i18n="pricesExcludeTax">価格は税抜</span>
+              </label>
+              <label class="switch">
+                <input type="checkbox" name="tax_free" />
+                <span data-i18n="taxFree">免税</span>
+              </label>
             </div>
             <button type="submit" data-i18n="recordPurchase" disabled>
               購入を記録
@@ -361,19 +432,69 @@
       </article>
     </template>
 
-    <!-- A line on the 会計 board (cart.js). -->
+    <!-- A line on the 会計 board (cart.js): a copy's title and ISBN, or an
+         uncatalogued line's kind, label, code and quantity; then its price
+         and discount. -->
     <template id="board-line">
       <li class="line">
         <div class="body">
           <p class="title"></p>
           <p class="isbn"></p>
+          <p class="mark" data-i18n="status.duplicate" hidden>複本</p>
+        </div>
+        <div class="other">
+          <select data-field="kind" data-i18n-label="kind">
+            <option value="magazine" data-i18n="kind.magazine">雑誌</option>
+            <option value="doujinshi" data-i18n="kind.doujinshi">同人誌</option>
+            <option value="goods" data-i18n="kind.goods">グッズ</option>
+            <option value="bag" data-i18n="kind.bag">袋</option>
+            <option value="unknown" data-i18n="kind.unknown" selected>
+              その他
+            </option>
+          </select>
+          <input
+            data-field="label"
+            autocomplete="off"
+            data-i18n-label="itemLabel"
+            data-i18n-placeholder="itemLabel"
+          />
+          <input
+            data-field="code"
+            inputmode="numeric"
+            autocomplete="off"
+            data-i18n-label="code"
+            data-i18n-placeholder="code"
+          />
+          <input
+            data-field="quantity"
+            inputmode="numeric"
+            autocomplete="off"
+            value="1"
+            data-i18n-label="quantity"
+          />
         </div>
         <input
           class="price money"
-          inputmode="numeric"
+          data-field="price"
+          inputmode="decimal"
           autocomplete="off"
           placeholder="¥"
           data-i18n-label="price"
+        />
+        <input
+          class="discount money"
+          data-field="discount"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="¥"
+          data-i18n-label="discount"
+        />
+        <input
+          class="discount-name"
+          data-field="discount_name"
+          autocomplete="off"
+          data-i18n-label="discountName"
+          data-i18n-placeholder="discountName"
         />
         <button type="button" class="remove" data-i18n="removeFromCart">
           カゴから外す

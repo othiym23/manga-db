@@ -1,0 +1,181 @@
+// The 会計 board's arithmetic, clocks and shapes (spec client/shopping-pwa:
+// Checkout records the purchase; receipt-details design D9, D12, D13). Pure:
+// no DOM and no IndexedDB, so bun runs it (tests/app/test_shop_receipt.py).
+
+// Each currency's minor units per unit: whole yen, and cents.
+const MINOR = { jpy: 1, usd: 100 };
+
+const SIGN = { jpy: "¥", usd: "$" };
+
+export const currencySign = (currency) => SIGN[currency] ?? SIGN.jpy;
+
+// Money as typed, in the receipt's currency: blank is null; full-width
+// digits, ¥/$ and commas are folded by NFKC and dropped. Yen is a whole
+// number; dollars take up to 2 decimals. At most 8 digits before the point:
+// amounts are numeric(10,2), and a longer one would refuse the whole receipt
+// (22003). Anything else is NaN.
+export function parseMoney(text, currency) {
+  const plain = String(text ?? "")
+    .normalize("NFKC")
+    .replace(/[¥$,\s]/g, "");
+  if (plain === "") return null;
+  const pattern = currency === "usd" ? /^[0-9]{1,8}(\.[0-9]{1,2})?$/ : /^[0-9]{1,8}$/;
+  return pattern.test(plain) ? Number(plain) : NaN;
+}
+
+// An amount as the board shows it: ¥1,430, $87.93.
+export function formatMoney(amount, currency) {
+  const digits = currency === "usd" ? 2 : 0;
+  const text = amount.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  return `${currencySign(currency)}${text}`;
+}
+
+// An amount in minor units (an integer: yen, or cents).
+const toMinor = (amount, currency) => Math.round(amount * MINOR[currency]);
+const fromMinor = (minor, currency) => minor / MINOR[currency];
+
+// `percent` of `price`, rounded half up to the currency's unit (design D13:
+// 10% of $44.99 is $4.50, of ¥638 ¥64), in integer arithmetic on minor units
+// and thousandths of a percent, since the float product can land below the
+// half (15% of $4.10 is $0.615, which floats make 0.61).
+export function discountFor(price, percent, currency) {
+  const scaled = BigInt(toMinor(price, currency)) * BigInt(Math.round(percent * 1000));
+  const whole = 100n * 1000n;
+  return fromMinor(Number((2n * scaled + whole) / (2n * whole)), currency);
+}
+
+// 明細の合計: each priced line's price less its discount, plus the tax when
+// the prices exclude it. Blank prices add nothing. `lines` are {price,
+// discount}, each a number or null. Null when the prices exclude tax and no
+// tax is entered: the sum would not be the receipt's (as derived_total, D5).
+export function boardTotal(lines, tax, pricesExcludeTax, currency = "jpy") {
+  if (pricesExcludeTax && tax == null) return null;
+  let minor = 0;
+  for (const { price, discount } of lines) {
+    if (price == null) continue;
+    minor += toMinor(price, currency) - toMinor(discount ?? 0, currency);
+  }
+  if (pricesExcludeTax) minor += toMinor(tax, currency);
+  return fromMinor(minor, currency);
+}
+
+// Clocks (design D10, D13) ----------------------------------------------------
+
+const formatters = new Map();
+
+function formatter(zone) {
+  if (!formatters.has(zone)) {
+    formatters.set(
+      zone,
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    );
+  }
+  return formatters.get(zone);
+}
+
+// The wall time in `zone` at instant `ms`, as {year, month, day, hour,
+// minute, second}.
+function wallParts(ms, zone) {
+  const parts = {};
+  for (const { type, value } of formatter(zone).formatToParts(new Date(ms))) {
+    if (type !== "literal") parts[type] = Number(value);
+  }
+  return parts;
+}
+
+const wallMs = (p) => Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second ?? 0);
+
+// How far `zone`'s clock is ahead of UTC at instant `ms`, in ms.
+function offsetAt(ms, zone) {
+  const whole = Math.floor(ms / 1000) * 1000;
+  return wallMs(wallParts(whole, zone)) - whole;
+}
+
+const WALL = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?/;
+
+// A datetime-local value (YYYY-MM-DDTHH:MM, seconds optional) read on
+// `zone`'s clock, as an instant; an invalid value is an invalid Date. A time
+// that the clock skips (a daylight-saving gap) moves forward by the gap: 02:30
+// on the morning Los Angeles springs forward is 03:30 PDT (Review Focus 5).
+export function wallTimeToInstant(local, zone) {
+  const m = WALL.exec(String(local ?? ""));
+  if (!m) return new Date(NaN);
+  const [year, month, day, hour, minute, second] = m.slice(1).map((v) => Number(v ?? 0));
+  const wall = wallMs({ year, month, day, hour, minute, second });
+  if (Number.isNaN(wall)) return new Date(NaN);
+  // The offset at the wall time read as UTC, then at the instant that gives.
+  const guess = wall - offsetAt(wall, zone);
+  const better = wall - offsetAt(guess, zone);
+  const candidates = [guess, better].sort((x, y) => x - y);
+  const exact = candidates.find((ms) => wallMs(wallParts(ms, zone)) === wall);
+  // None reads back in a gap: the later instant is the offset before the
+  // change, which reads as the wall time pushed forward by the gap.
+  return new Date(exact ?? candidates[1]);
+}
+
+const two = (n) => String(n).padStart(2, "0");
+
+// An instant as `zone`'s wall time, in the form a datetime-local input takes
+// to the minute (YYYY-MM-DDTHH:MM).
+export function instantToWallTime(instant, zone) {
+  const p = wallParts(instant.getTime(), zone);
+  return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
+}
+
+// Store names (design D9) ----------------------------------------------------
+
+// Kana or kanji, as the migration's and the stores loader's splits read them.
+const JAPANESE = /[ぁ-ゟ゠-ヿ㐀-䶿一-鿿々〆ｦ-ﾟ]/u;
+const BRACKETED = /^(.*\S)\s*[(（](.+)[)）]$/su;
+
+// A store's one-line title as its two names: "English (日本語)" splits at the
+// bracket; a title with no kana or kanji is the English name alone; any other
+// title is both, for the owner to correct in Studio.
+export function splitStoreName(title) {
+  const text = String(title ?? "").trim();
+  const m = BRACKETED.exec(text);
+  if (m && JAPANESE.test(m[2])) return { english_name: m[1], japanese_name: m[2].trim() };
+  if (!JAPANESE.test(text)) return { english_name: text, japanese_name: null };
+  return { english_name: text, japanese_name: text };
+}
+
+// Queued payloads (design D13, pre-flight C8) --------------------------------
+
+// A record_purchase payload queued by the app before receipt-details (yen
+// only: total_jpy, tax_jpy, each line's price_jpy, and a new store's one
+// new_store_title) in record_purchase's new shape: yen, one tax row at 10%,
+// and the title split into its two names. A payload already in the new shape
+// (it names its currency) is returned as it is.
+export function translateQueuedPurchase(payload) {
+  if (payload == null || Object.hasOwn(payload, "currency")) return payload;
+  const { total_jpy, tax_jpy, new_store_title, new_store_location, lines, ...rest } = payload;
+  const out = {
+    ...rest,
+    currency: "jpy",
+    lines: (lines ?? []).map(({ price_jpy, ...line }) => ({ ...line, price: price_jpy ?? null })),
+    total: total_jpy ?? null,
+    taxes: tax_jpy == null ? [] : [{ rate: 10, tax: tax_jpy }],
+    prices_exclude_tax: false,
+    tax_free: false,
+  };
+  if (new_store_title != null) {
+    const { english_name, japanese_name } = splitStoreName(new_store_title);
+    out["小売店_id"] = null;
+    out.new_store_english_name = english_name;
+    out.new_store_japanese_name = japanese_name;
+    out.new_store_location = new_store_location ?? null;
+  }
+  return out;
+}

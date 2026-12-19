@@ -23,7 +23,7 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版�
 (9551, 9540, '冊子', '9784088820729', 9500, '特装版');
 INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (9550, 9510), (9551, 9510);
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (9560, 9550, 'want'), (9561, 9551, 'want');
-INSERT INTO 小売店 (id, title, store_location) VALUES (9570, 'まんだらけ', '中野');
+INSERT INTO 小売店 (id, english_name, store_location) VALUES (9570, 'まんだらけ', '中野');
 INSERT INTO 小売店_売場 (id, 小売店_id, floor_label, name, display_order) VALUES
 (9580, 9570, '8F', '百合', 2);
 INSERT INTO 売場_シリーズ (売場_id, シリーズ_id) VALUES (9580, 9510);

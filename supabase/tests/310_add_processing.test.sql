@@ -1,11 +1,13 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(35);
+SELECT plan(45);
 
--- apply_add, keep_add and the worker's grants on the add queue (migration
--- 20261215000200; change shopping-pwa; specs catalog/volume-drafts and
--- platform/api-access).
+-- apply_add, keep_add and the worker's grants on the add queue (migrations
+-- 20261215000200 and 20261219000200; changes shopping-pwa and
+-- receipt-details; specs catalog/volume-drafts, catalog/purchases,
+-- catalog/provenance and platform/api-access). check_origin and
+-- check_purchase_line run at commit; the last case fires them.
 
 -- postgres holds ADMIN on discovery_worker but not SET (see 060); granted
 -- here, rolled back with the file.
@@ -84,7 +86,9 @@ CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
 --   31043 (ISBN X4 9784758000185): copy 31053 out of print
 --   31044 (ISBN X5 9784758000192): copy 31054 ordered
 --   31045 (ISBN X6 9784758000208): copy 31055 out of print
--- and a 購入 that bought four adds. No 体現形 has the other ISBNs.
+--   31047 (ISBN X7 9784758000321): copy 31056 pending, both from discovery
+-- a finished 著作 31011 (完結) with a ja 表現形, and 購入 31095, which bought
+-- ten adds, and 31096, which bought one. No 体現形 has the other ISBNs.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (31000, '一迅社', 'Ichijinsha');
 INSERT INTO シリーズ (id, 出版社_id, name) VALUES (31005, 31000, '百合姫コミックス');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (31010, '既知作品', '既知作品');
@@ -97,23 +101,33 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (31032, 31020, '単行本', '3'),
 (31033, 31020, '単行本', '10'),
 (31034, 31020, '単行本', '11'),
-(31035, 31020, '単行本', '12');
+(31035, 31020, '単行本', '12'),
+(31036, 31020, '単行本', '13');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (31040, 31030, '冊子', '9784758000109', 31000, '通常版'),
 (31041, 31031, '冊子', '9784758000116', 31000, '通常版'),
 (31042, 31032, '冊子', '9784758000123', 31000, '通常版'),
 (31043, 31033, '冊子', '9784758000185', 31000, '通常版'),
 (31044, 31034, '冊子', '9784758000192', 31000, '通常版'),
-(31045, 31035, '冊子', '9784758000208', 31000, '通常版');
+(31045, 31035, '冊子', '9784758000208', 31000, '通常版'),
+(31047, 31036, '冊子', '9784758000321', 31000, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (31050, 31040, 'shelved'),
 (31051, 31041, 'damaged'),
 (31052, 31042, 'want'),
 (31053, 31043, 'out of print'),
 (31054, 31044, 'ordered'),
-(31055, 31045, 'out of print');
-INSERT INTO 小売店 (id, title) VALUES (31090, '試験書店');
-INSERT INTO 購入 (id, 小売店_id, purchased_at) VALUES (31095, 31090, '2026-12-20 10:00+09');
+(31055, 31045, 'out of print'),
+(31056, 31047, 'pending');
+INSERT INTO release_origin (体現形_id, source, originated_at) VALUES (31047, 'discovery', now());
+INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (31056, 'discovery', now());
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント, 連載状況) VALUES (31011, '完結作品', '完結作品', '完結');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
+VALUES (31021, 31011, 'ja', true, '完結作品. ja');
+INSERT INTO 小売店 (id, english_name) VALUES (31090, '試験書店');
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency) VALUES
+(31095, 31090, '2026-12-20 10:00+09', 'jpy'),
+(31096, 31090, '2026-12-21 10:00+09', 'jpy');
 INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31100, '31000000-0000-4000-8000-000000000100', '9784758000130'),
 (31101, '31000000-0000-4000-8000-000000000101', '9784758000147'),
@@ -125,12 +139,39 @@ INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31107, '31000000-0000-4000-8000-000000000107', '9784758000178'),
 (31108, '31000000-0000-4000-8000-000000000108', '9784758000185'),
 (31109, '31000000-0000-4000-8000-000000000109', '9784758000192'),
-(31110, '31000000-0000-4000-8000-000000000110', '9784758000208');
-INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy) VALUES
-(31104, 31095, 500),
-(31105, 31095, 500),
-(31108, 31095, 400),
-(31109, 31095, 300);
+(31110, '31000000-0000-4000-8000-000000000110', '9784758000208'),
+(31111, '31000000-0000-4000-8000-000000000111', '9784758000307'),
+(31112, '31000000-0000-4000-8000-000000000112', '9784758000314'),
+(31113, '31000000-0000-4000-8000-000000000113', '9784758000321'),
+(31114, '31000000-0000-4000-8000-000000000114', '9784758000338'),
+(31115, '31000000-0000-4000-8000-000000000115', '9784758000338'),
+(31116, '31000000-0000-4000-8000-000000000116', '9784758000130'),
+(31117, '31000000-0000-4000-8000-000000000117', '9784758000130');
+-- The bought adds' lines (record_purchase writes the line, then links the add).
+INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES
+(31120, 31095, 'jpy', 1, 500),
+(31121, 31095, 'jpy', 2, 500),
+(31122, 31095, 'jpy', 3, 400),
+(31123, 31095, 'jpy', 4, 300),
+(31124, 31095, 'jpy', 5, 600),
+(31125, 31095, 'jpy', 6, 700),
+(31126, 31095, 'jpy', 7, 800),
+(31127, 31095, 'jpy', 8, 660),
+(31128, 31095, 'jpy', 9, 660),
+(31129, 31095, 'jpy', 10, 500),
+(31130, 31096, 'jpy', 1, 500);
+INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES
+(31104, 31120),
+(31105, 31121),
+(31108, 31122),
+(31109, 31123),
+(31111, 31124),
+(31112, 31125),
+(31113, 31126),
+(31114, 31127),
+(31115, 31128),
+(31116, 31129),
+(31117, 31130);
 
 --
 -- apply_add: a new 著作
@@ -180,11 +221,23 @@ SELECT results_eq(
     $$ SELECT 'added', v FROM r WHERE k = 'new' $$,
     'apply_add new work: the add is added, with that copy'
 );
+SELECT results_eq(
+    $$ SELECT ro.source::text, ros.shop_add_id, io.source::text, ios.shop_add_id
+       FROM 個別資料 AS c
+       JOIN release_origin AS ro ON ro.体現形_id = c.体現形_id
+       JOIN release_origin_shop_add AS ros ON ros.体現形_id = c.体現形_id
+       JOIN item_origin AS io ON io.個別資料_id = c.id
+       JOIN item_origin_shop_add AS ios ON ios.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'new') $$,
+    $$ VALUES ('shop_add', 31100, 'shop_add', 31100) $$,
+    'apply_add new work: Unknown work added, An add creates a volume: the 体現形 and copy have origin shop_add naming the add'
+);
 
 --
 -- apply_add: a known 著作, no シリーズ
 --
 
+INSERT INTO r SELECT 'work_rows', count(*) FROM purchase_line_work;
 INSERT INTO r
 SELECT 'known', pg_temp.worker_apply(31101, '{
     "著作_id": 31010, "title": "既知作品", "読み": null,
@@ -205,6 +258,18 @@ SELECT is(
     (SELECT count(*)::integer FROM 著作 WHERE title = '既知作品'),
     1,
     'apply_add known work: no new 著作'
+);
+SELECT results_eq(
+    $$ SELECT (SELECT count(*)::integer FROM purchase_line_work) - (SELECT v FROM r WHERE k = 'work_rows'),
+           ro.source::text, ros.shop_add_id, io.source::text, ios.shop_add_id
+       FROM 個別資料 AS c
+       JOIN release_origin AS ro ON ro.体現形_id = c.体現形_id
+       JOIN release_origin_shop_add AS ros ON ros.体現形_id = c.体現形_id
+       JOIN item_origin AS io ON io.個別資料_id = c.id
+       JOIN item_origin_shop_add AS ios ON ios.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'known') $$,
+    $$ VALUES (0, 'shop_add', 31101, 'shop_add', 31101) $$,
+    'An add that is not bought records no work: no work row; origins shop_add'
 );
 SELECT is(
     (SELECT count(*)::integer FROM 体現形_シリーズ_未確認 AS u JOIN 体現形 AS t ON u.体現形_id = t.id
@@ -262,13 +327,14 @@ SELECT 'bought', pg_temp.worker_apply(31104, '{
     "巻次": "5", "出版社_id": 31000, "シリーズ_id": 31005
 }');
 SELECT results_eq(
-    $$ SELECT c.status::text, c.purchase_date, i.購入_id, i.price_jpy, s.state
+    $$ SELECT c.status::text, c.purchase_date, i.purchase_line_id, l.購入_id, l.price, s.state, s.購入_id
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'bought') $$,
-    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31095, 500::numeric, 'added') $$,
-    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, line at 500, added)'
+    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31120, 31095, 500::numeric, 'added', 31095) $$,
+    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, on the add''s own line at 500, added)'
 );
 
 INSERT INTO r SELECT 'arrived', pg_temp.worker_apply(31105);
@@ -278,12 +344,13 @@ SELECT is(
     'apply_add: bought add with a known ISBN records the line (Bought add whose volume arrived first: the want copy)'
 );
 SELECT results_eq(
-    $$ SELECT c.status::text, i.購入_id, i.price_jpy, s.state, s.reason::text
+    $$ SELECT c.status::text, i.purchase_line_id, l.price, s.state, s.reason::text
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.shop_add_id = 31105
        WHERE c.id = 31052 $$,
-    $$ VALUES ('purchased', 31095, 500::numeric, 'added', NULL::text) $$,
+    $$ VALUES ('purchased', 31121, 500::numeric, 'added', NULL::text) $$,
     'apply_add: bought add with a known ISBN records the line (purchased, line at 500, added, not already_tracked)'
 );
 
@@ -291,9 +358,10 @@ SELECT results_eq(
 -- (is_buyable): out of print, yes; ordered, no.
 INSERT INTO r SELECT 'out_of_print', pg_temp.worker_apply(31108);
 SELECT results_eq(
-    $$ SELECT c.id, c.status::text, i.price_jpy, s.state
+    $$ SELECT c.id, c.status::text, l.price, s.state
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'out_of_print') $$,
     $$ VALUES (31053, 'purchased', 400::numeric, 'added') $$,
@@ -301,11 +369,121 @@ SELECT results_eq(
 );
 INSERT INTO r SELECT 'ordered', pg_temp.worker_apply(31109);
 SELECT results_eq(
-    $$ SELECT c.status::text, i.price_jpy, (SELECT status::text FROM 個別資料 WHERE id = 31054)
+    $$ SELECT c.status::text, l.price, (SELECT status::text FROM 個別資料 WHERE id = 31054)
        FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        WHERE c.id = (SELECT v FROM r WHERE k = 'ordered') AND c.体現形_id = 31044 AND c.id <> 31054 $$,
     $$ VALUES ('purchased', 300::numeric, 'ordered') $$,
     'apply_add: a bought add leaves an ordered copy alone and gets a new purchased copy'
+);
+
+-- Where each bought add's work stands (D8): 31104 went to 既知作品 (連載中,
+-- with ja 体現形), 31111 goes to 完結作品, and 31112 to a new 著作.
+INSERT INTO r
+SELECT 'collected', pg_temp.worker_apply(31111, '{
+    "著作_id": 31011, "title": "完結作品",
+    "著作_ap": "完結作品", "表現形_ap": "完結作品. ja",
+    "巻次": "1", "出版社_id": 31000
+}');
+INSERT INTO r
+SELECT 'new_work', pg_temp.worker_apply(31112, '{
+    "著作_id": null, "title": "新作品", "著作_ap": "新作品", "表現形_ap": "新作品. ja",
+    "巻次": "1", "出版社_id": 31000
+}');
+SELECT results_eq(
+    $$ SELECT w.purchase_line_id, w.work::text FROM purchase_line_work AS w
+       WHERE w.purchase_line_id IN (31120, 31124, 31125) ORDER BY w.purchase_line_id $$,
+    $$ VALUES (31120, 'followed_series'), (31124, 'collected_work'), (31125, 'new_work') $$,
+    'A processed add records where its work stands: followed_series, collected_work, new_work'
+);
+
+INSERT INTO r SELECT 'matched', pg_temp.worker_apply(31113);
+SELECT results_eq(
+    $$ SELECT c.id, c.status::text, i.purchase_line_id, o.source::text,
+           (SELECT count(*)::integer FROM item_origin_shop_add AS s WHERE s.個別資料_id = c.id)
+       FROM 個別資料 AS c
+       JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN item_origin AS o ON o.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'matched') $$,
+    $$ VALUES (31056, 'purchased', 31126, 'discovery', 0) $$,
+    'A matched copy keeps its origin: the pending copy keeps discovery'
+);
+
+-- Two lines of one unknown ISBN; the second line's add is processed first,
+-- and makes the 体現形.
+INSERT INTO r
+SELECT 'second_line', pg_temp.worker_apply(31115, '{
+    "著作_id": 31010, "title": "既知作品",
+    "著作_ap": "既知作品", "表現形_ap": "既知作品. ja",
+    "巻次": "14", "出版社_id": 31000
+}');
+INSERT INTO r SELECT 'first_line', pg_temp.worker_apply(31114);
+SELECT results_eq(
+    $$ SELECT i.purchase_line_id, c.status::text
+       FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+       WHERE c.id IN ((SELECT v FROM r WHERE k = 'first_line'), (SELECT v FROM r WHERE k = 'second_line'))
+       ORDER BY i.purchase_line_id $$,
+    $$ VALUES (31127, 'purchased'), (31128, 'duplicate') $$,
+    'Two bought adds of one ISBN: purchased then duplicate, by line number (the second line''s add processed first)'
+);
+
+-- 31100 (not bought) made a want copy of its ISBN; 31116 bought it.
+INSERT INTO r SELECT 'took_want', pg_temp.worker_apply(31116);
+SELECT results_eq(
+    $$ SELECT c.id = (SELECT v FROM r WHERE k = 'new'), c.status::text,
+           array(SELECT d.shop_add_id FROM shop_add_added AS d WHERE d.個別資料_id = c.id ORDER BY 1),
+           array(SELECT i.purchase_line_id FROM purchase_item AS i WHERE i.個別資料_id = c.id)
+       FROM 個別資料 AS c WHERE c.id = (SELECT v FROM r WHERE k = 'took_want') $$,
+    $$ VALUES (true, 'purchased', ARRAY[31100, 31116], ARRAY[31129]) $$,
+    'A bought add takes the want copy an earlier add made: two shop_add_added rows for one copy, one purchase line'
+);
+
+-- 31117, on another 購入, of the ISBN 31116 has just bought.
+INSERT INTO r SELECT 'owned_add', pg_temp.worker_apply(31117);
+SELECT results_eq(
+    $$ SELECT c.id <> (SELECT v FROM r WHERE k = 'took_want'), c.status::text, i.purchase_line_id
+       FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'owned_add') $$,
+    $$ VALUES (true, 'duplicate', 31130) $$,
+    'A bought add of a volume already owned: new copy duplicate, the line is that copy''s'
+);
+
+-- A dollar receipt's unknown ISBN, recorded by record_purchase, then
+-- processed.
+INSERT INTO r
+SELECT 'usd_purchase', record_purchase(
+    op_id => '31000000-0000-4000-8000-000000000300', 小売店_id => 31090,
+    purchased_at => '2026-12-11 12:20-08', currency => 'usd',
+    lines => '[{"isbn": "9784758000345", "price": 44.99, "discounts": [{"amount": 4.50, "name": "PROM DISC. 10%"}]}]'
+);
+INSERT INTO r
+SELECT 'usd_line_work', count(*) FROM purchase_line_work AS w
+JOIN purchase_line AS l ON l.id = w.purchase_line_id
+WHERE l.購入_id = (SELECT v FROM r WHERE k = 'usd_purchase');
+INSERT INTO r
+SELECT 'usd_copy', pg_temp.worker_apply(
+    (SELECT id FROM shop_add WHERE isbn = '9784758000345'),
+    '{"著作_id": 31010, "title": "既知作品", "著作_ap": "既知作品", "表現形_ap": "既知作品. ja",
+      "巻次": "20", "出版社_id": 31000}'
+);
+SELECT results_eq(
+    $$ SELECT c.status::text, l.currency::text, l.price, d.amount, d.name, k.kind::text
+       FROM 個別資料 AS c
+       JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
+       JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
+       JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
+       WHERE c.id = (SELECT v FROM r WHERE k = 'usd_copy') $$,
+    $$ VALUES ('purchased', 'usd', 44.99::numeric, 4.50::numeric, 'PROM DISC. 10%', 'isbn_not_in_database') $$,
+    'Bought add on a dollar receipt processed: the line keeps usd 44.99 and its discount, prior isbn_not_in_database'
+);
+SELECT results_eq(
+    $$ SELECT (SELECT v FROM r WHERE k = 'usd_line_work'), count(*)::integer, min(w.work::text)
+       FROM purchase_line_work AS w
+       JOIN purchase_line AS l ON l.id = w.purchase_line_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'usd_purchase') $$,
+    $$ VALUES (0, 1, 'followed_series') $$,
+    'One work fact per line: one row, written by apply_add (record_purchase wrote none)'
 );
 
 --
@@ -418,6 +596,11 @@ SELECT is(
     pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ SELECT count(*) FROM shop_add_state $q$) $$),
     'ok',
     'worker reads shop_add_state'
+);
+
+SELECT lives_ok(
+    $$ SET CONSTRAINTS ALL IMMEDIATE $$,
+    'apply_add''s rows pass check_origin and check_purchase_line at commit'
 );
 
 SELECT * FROM finish();

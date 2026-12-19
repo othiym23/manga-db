@@ -169,7 +169,7 @@ SELECT is(
 
 -- The client's array rule gives section_purchase_list's rows for statuses both
 -- views cover. Section 1 lists 百合 and ジャンプコミックス.
-INSERT INTO 小売店 (id, title) VALUES (1960, '店');
+INSERT INTO 小売店 (id, english_name) VALUES (1960, '店');
 INSERT INTO 小売店_売場 (id, 小売店_id, floor_label, name, display_order) VALUES (1961, 1960, '1F', '棚', 1);
 INSERT INTO 売場_統制語 (売場_id, 統制語_id, role) VALUES (1961, 1930, '著作の形式');
 INSERT INTO 売場_シリーズ (売場_id, シリーズ_id) VALUES (1961, 1911);

@@ -93,6 +93,9 @@ def _record(rec: ET.Element) -> Record | None:
         frozenset(isbns),
         _text(res.find("dcndl:edition", _NS)),
         issued=_text(res.find("dcterms:issued", _NS)),
+        record_id=_text(header.find("oai:identifier", _NS))
+        if header is not None
+        else None,
     )
 
 

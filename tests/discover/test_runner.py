@@ -16,7 +16,7 @@ import oai
 import runner
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
-from tests.discover.test_create import q, seed
+from tests.discover.test_create import q, seed, worker_run
 from tests.discover.test_harvest import LAST, R, page, set_progress
 from tests.load.test_locks import URL
 
@@ -56,9 +56,28 @@ class FakeSession:
 REAL_CLIENT = ndl.Client
 
 
-def client(session, budget=90):
-    return REAL_CLIENT(session, min_interval=0, backoff=(0, 0, 0), budget=budget,
-                      sleep=lambda s: None)  # fmt: skip
+class StubRun:
+    """What the discover CLI's gate has as `run`: ensure() gives the id of an
+    ndl_run row (here one written through the worker's connection)."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.id = None
+        self.ensured = 0
+
+    def ensure(self) -> int:
+        self.ensured += 1
+        if self.id is None:
+            self.id = worker_run(self.conn)
+        return self.id
+
+
+def client(session, budget=90, conn=None):
+    c = REAL_CLIENT(session, min_interval=0, backoff=(0, 0, 0), budget=budget,
+                    sleep=lambda s: None)  # fmt: skip
+    if conn is not None:
+        c.gate.run = StubRun(conn)
+    return c
 
 
 def load_cli():
@@ -84,7 +103,7 @@ def env(migrated_db):
 @pytest.mark.docker
 def test_phases_run_in_order_and_share_budget(env, monkeypatch):
     db, conn = env
-    order = []
+    order, run_ids = [], {}
     for mod, name in (
         (runner.search, "ensure_sources"),
         (runner.harvest, "harvest"),
@@ -95,15 +114,21 @@ def test_phases_run_in_order_and_share_budget(env, monkeypatch):
 
         def spy(*a, _real=real, _name=name, **k):
             order.append(_name)
+            run_ids[_name] = a[-1] if _name in ("harvest", "check_sources") else None
             return _real(*a, **k)
 
         monkeypatch.setattr(mod, name, spy)
     session = FakeSession()
-    c = client(session, budget=3)
+    c = client(session, budget=3, conn=conn)
     # NDL's clock is the fixtures' (R): a real clock moves past R + 6 days and
     # leaves the harvest fewer windows than the budget (#274).
     runner.run(conn, c, Report(), now=lambda: R)
     assert order == ["ensure_sources", "harvest", "check_sources", "run"]
+    # The gate's run is ensured once, before the first phase, and its id is
+    # what harvest and the search record as the origin's run (C2).
+    assert c.gate.run.ensured == 1
+    assert run_ids["harvest"] == run_ids["check_sources"] == c.gate.run.id
+    assert run_ids["harvest"] is not None
     # A first run walks seven day windows; they spend the whole budget of 3,
     # so the search and ISBN phases had none left.
     assert c.requests_made == 3
@@ -115,7 +140,7 @@ def test_phases_run_in_order_and_share_budget(env, monkeypatch):
 def test_budget_is_shared_across_phases(env):
     _, conn = env
     session = FakeSession()
-    c = client(session, budget=1)
+    c = client(session, budget=1, conn=conn)
     runner.run(conn, c, Report())
     assert len(session.urls) == 1  # the harvest spent it; no search followed
     assert session.urls == [oai.ENDPOINT]
@@ -125,7 +150,7 @@ def test_budget_is_shared_across_phases(env):
 def test_requests_only_to_ndl(env):
     _, conn = env
     session = FakeSession()
-    runner.run(conn, client(session), Report())
+    runner.run(conn, client(session, conn=conn), Report())
     assert ndl.ENDPOINT in session.urls and oai.ENDPOINT in session.urls
     assert all(u.startswith("https://ndlsearch.ndl.go.jp/") for u in session.urls)
 
@@ -175,7 +200,7 @@ def test_report_lists_checked_failed_created(migrated_db):
             )
     with psycopg.connect(worker_dsn(migrated_db)) as conn:
         report = Report()
-        runner.run(conn, client(ThreeSourceSession()), report)
+        runner.run(conn, client(ThreeSourceSession(), conn=conn), report)
     created = [i for i in report.items if i.kind == Kind.DISCOVERED]
     assert len(created) == 1 and created[0].source_record == "9784088820798"
     failed = [i for i in report.items if i.kind == Kind.REQUEST_FAILED]
@@ -203,7 +228,7 @@ def test_report_lists_checked_failed_created(migrated_db):
 def test_report_lists_failures_with_status(env):
     _, conn = env
     report = Report()
-    runner.run(conn, client(FakeSession(status=503)), report)
+    runner.run(conn, client(FakeSession(status=503), conn=conn), report)
     [line] = summary(report)
     for word in ("created", "seen", "unmatched", "no-isbn", "reviewed",
                  "awaiting-isbn", "requests", "refusals"):  # fmt: skip

@@ -7,6 +7,7 @@ import dataclasses
 import psycopg
 import pytest
 
+import create
 import harvest
 import search
 import series
@@ -15,7 +16,7 @@ from locks import LockWaitExpired
 from ndl import Candidate
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
-from tests.discover.test_create import ISBN, q, seed
+from tests.discover.test_create import ISBN, q, seed, worker_run
 from tests.discover.test_harvest import kinds
 
 LOCATOR = "title=冷たくて 柔らか&publisher=講談社"
@@ -86,7 +87,7 @@ def check(conn, run, client, known=None, seen=None):
         conn, client, [run],
         set() if known is None else known,
         set() if seen is None else seen,
-        report, tally,
+        report, tally, worker_run(conn),
     )  # fmt: skip
     return report, tally
 
@@ -199,6 +200,10 @@ def test_ensure_sources_skips_series_without_manifestation(env):
     db, conn, _ = env
     with psycopg.connect(db, autocommit=True) as c:
         c.execute('DELETE FROM "体現形_シリーズ"')
+        # The 体現形's origin first, lane rows before it (RESTRICT; design D22).
+        c.execute("DELETE FROM release_origin_harvest")
+        c.execute("DELETE FROM release_origin_search")
+        c.execute("DELETE FROM release_origin")
         c.execute('DELETE FROM "体現形"')
     report = Report()
     assert search.ensure_sources(conn, report) == 0
@@ -215,7 +220,10 @@ def test_same_isbn_in_harvest_and_search_creates_once(env):
     outcome = series.classify(harvested, [run], known, seen)
     report, tally = Report(), Tally()
 
-    harvest.handle(conn, harvested, outcome, report, tally, known, seen)
+    harvest.handle(
+        conn, harvested, outcome, report, tally, known, seen,
+        origin=create.Origin(worker_run(conn), "harvest"),
+    )  # fmt: skip
     assert tally.created == 1
     report2, tally2 = check(conn, run, FakeSearch([[volume()]]), known, seen)
     assert tally2.created == 0 and tally2.seen == 1
@@ -236,12 +244,34 @@ def test_result_matching_two_followed_series_goes_to_review(env):
     )
     report, tally = Report(), Tally()
     search.check_sources(
-        conn, FakeSearch([[volume()]]), [run, other], set(), set(), report, tally
-    )
+        conn, FakeSearch([[volume()]]), [run, other], set(), set(), report, tally,
+        worker_run(conn),
+    )  # fmt: skip
     (item,) = kinds(report, Kind.DISCOVERY_REVIEW)
     assert "several edition runs" in item.detail
     assert tally.reviewed == 1 and tally.created == 0
     assert q(db, 'SELECT count(*) FROM "体現形" WHERE isbn = %s', ISBN) == [(0,)]
+
+
+def test_search_volume_records_its_source(env):
+    # Spec "A volume from the monthly search": the run, the item's guid and the
+    # source searched.
+    db, conn, run = env
+    set_source(db)
+    guid = "https://ndlsearch.ndl.go.jp/books/R100000002-I034383003"
+    found = dataclasses.replace(volume(), record_id=guid)
+    report, tally = Report(), Tally()
+    run_id = worker_run(conn)
+    search.check_sources(
+        conn, FakeSearch([[found]]), [run], set(), set(), report, tally, run_id
+    )
+    assert tally.created == 1
+    assert q(
+        db,
+        "SELECT s.ndl_run_id, s.record_identifier, s.discovery_source_id = d.id "
+        "FROM release_origin_search AS s, discovery_source AS d "
+        "WHERE d.kind = 'ndl_search'",
+    ) == [(run_id, guid, True)]
 
 
 def test_parse_locator_handles_ampersand_in_title():

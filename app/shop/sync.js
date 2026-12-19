@@ -7,6 +7,7 @@
 import { db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSnapshot } from "./cache.js";
 import { all, put, tx } from "./idb.js";
+import { translateQueuedPurchase } from "./receipt.js";
 
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 const PROBE_TIMEOUT_MS = 5000;
@@ -62,8 +63,20 @@ function byReplayOrder(a, b) {
   return 0;
 }
 
+// A queued or refused entry as the app now reads it: a purchase queued by the
+// app before receipt-details is translated to record_purchase's new shape
+// here, where entries leave their store, so the pending list, 「ボードに戻す」
+// and the replay all see one shape (receipt-details D13, pre-flight C8). The
+// stored entry keeps its old shape until its first attempt: a pass that keeps
+// it (stop, auth, or 40001 past its retries) writes it back in the new shape.
+function inNewShape(entry) {
+  return entry.kind === "purchase"
+    ? { ...entry, payload: translateQueuedPurchase(entry.payload) }
+    : entry;
+}
+
 async function queued() {
-  return (await all("outbox")).sort(byReplayOrder);
+  return (await all("outbox")).map(inNewShape).sort(byReplayOrder);
 }
 
 // Tells app.js the outbox or `attention` changed, so it redraws the counts.
@@ -464,5 +477,10 @@ export async function pendingCount() {
 // Writes refused for a reason a retry can't fix, oldest first:
 // {op_id, kind, payload, created_at, reason, refused_at}.
 export async function attentionList() {
-  return (await all("attention")).sort(byReplayOrder);
+  return (await all("attention")).map(inNewShape).sort(byReplayOrder);
+}
+
+// The purchases waiting to be sent, in replay order.
+export async function pendingPurchases() {
+  return (await queued()).filter((entry) => entry.kind === "purchase");
 }

@@ -396,27 +396,35 @@ def test_adds_bought(db):
     dsn, conn = db
     publisher(dsn, "集英社")
     add_id = add(dsn, ONESHOT)
-    store = q(dsn, "INSERT INTO \"小売店\" (title) VALUES ('試験書店') RETURNING id")[
-        0
-    ][0]
+    store = q(
+        dsn, "INSERT INTO \"小売店\" (english_name) VALUES ('試験書店') RETURNING id"
+    )[0][0]
     bought = q(
         dsn,
-        'INSERT INTO "購入" ("小売店_id", purchased_at) VALUES (%s, now()) RETURNING id',
+        'INSERT INTO "購入" ("小売店_id", purchased_at, currency) '
+        "VALUES (%s, now(), 'jpy') RETURNING id",
         (store,),
     )[0][0]
-    q(
+    # The line and its add in one statement: purchase_line_check runs at
+    # commit, and a line alone is neither a copy nor an add.
+    line = q(
         dsn,
-        'INSERT INTO shop_add_purchase (shop_add_id, "購入_id", price_jpy) '
-        "VALUES (%s, %s, 500)",
-        (add_id, bought),
-    )
+        "WITH l AS (INSERT INTO purchase_line "
+        '("購入_id", currency, line_number, price) '
+        "VALUES (%s, 'jpy', 1, 500) RETURNING id) "
+        "INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) "
+        "SELECT %s, l.id FROM l RETURNING purchase_line_id",
+        (bought, add_id),
+    )[0][0]
     client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
     assert settle(conn, client, add_id) == "added"
     assert q(
         dsn,
-        'SELECT c.status::text, p."購入_id", p.price_jpy FROM "個別資料" AS c '
-        'JOIN purchase_item AS p ON p."個別資料_id" = c.id',
-    ) == [("purchased", bought, 500)]
+        'SELECT c.status::text, p.purchase_line_id, l."購入_id", l.price '
+        'FROM "個別資料" AS c '
+        'JOIN purchase_item AS p ON p."個別資料_id" = c.id '
+        "JOIN purchase_line AS l ON l.id = p.purchase_line_id",
+    ) == [("purchased", line, bought, 500)]
 
 
 def test_adds_unreadable_reply_kept_not_found(db):

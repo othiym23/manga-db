@@ -52,9 +52,20 @@ def discover(dsn: str, number: str, isbn: str) -> int:
             'SELECT %s, "シリーズ_id" FROM "体現形_シリーズ" WHERE "体現形_id" = %s',
             (tid, latest),
         )
-        conn.execute(
-            'INSERT INTO "個別資料" ("体現形_id", status) VALUES (%s, \'pending\')',
+        cid = conn.execute(
+            'INSERT INTO "個別資料" ("体現形_id", status) VALUES (%s, \'pending\') '
+            "RETURNING id",
             (tid,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO release_origin (体現形_id, source, originated_at) "
+            "VALUES (%s, 'discovery', now())",
+            (tid,),
+        )
+        conn.execute(
+            "INSERT INTO item_origin (個別資料_id, source, originated_at) "
+            "VALUES (%s, 'discovery', now())",
+            (cid,),
         )
         conn.commit()
     return tid
@@ -127,6 +138,20 @@ def test_record_with_same_isbn_adopts_discovered_copy(migrated_db):
     assert rows(
         migrated_db, 'SELECT count(*) FROM "個別資料" WHERE "体現形_id" = %s', (tid,)
     ) == [(1,)]
+    # An adopted volume keeps discovery as its origin, and the loader adds no
+    # Airtable record to it
+    assert rows(
+        migrated_db,
+        "SELECT 'release', source::text FROM release_origin WHERE 体現形_id = %s "
+        "UNION ALL SELECT 'item', o.source::text FROM item_origin o "
+        "JOIN 個別資料 c ON c.id = o.個別資料_id WHERE c.体現形_id = %s ORDER BY 1",
+        (tid, tid),
+    ) == [("item", "discovery"), ("release", "discovery")]
+    assert rows(
+        migrated_db,
+        "SELECT count(*) FROM release_origin_airtable WHERE 体現形_id = %s",
+        (tid,),
+    ) == [(0,)]
 
 
 def test_different_edition_not_adopted(migrated_db):
