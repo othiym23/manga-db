@@ -254,16 +254,16 @@ will have written purchases in the old shape.
   with both `total_jpy` and `total_usd` becomes `jpy` with `total_usd` as its
   settled amount in `usd`.
 - **Lines:** each `purchase_item` row becomes a `purchase_line` (numbered per
-  購入 by `created_at`, then `個別資料_id`) with `price := price_jpy`, and a
-  `purchase_item` row pointing at it; each `shop_add_purchase` row likewise,
-  numbered after them. They get no prior status or kind (D6: not captured),
-  except a bought add's, which gets `isbn_not_in_database` (it can only have
-  come from an ISBN no 体現形 had), so a carried-over bought add reads
-  `not_on_list`, and `not_found_before_purchase` too when its purchase was after
-  discovery began (D7). A copy line that is not a bought add's gets its
-  `purchase_line_work` row, evaluated by `is_followed` when the migration runs
-  (D8; the row's `created_at` is the migration's time); an add line already
-  processed gets no work row (nothing recorded it).
+  購入 by `created_at`, then `個別資料_id`) with `price := price_jpy`, or
+  `price_usd` on a `usd` 購入, and a `purchase_item` row pointing at it; each
+  `shop_add_purchase` row likewise, numbered after them. They get no prior
+  status or kind (D6: not captured), except a bought add's, which gets
+  `isbn_not_in_database` (it can only have come from an ISBN no 体現形 had), so
+  a carried-over bought add reads `not_on_list`, and `not_found_before_purchase`
+  too when its purchase was after discovery began (D7). A copy line that is not
+  a bought add's gets its `purchase_line_work` row, evaluated by `is_followed`
+  when the migration runs (D8; the row's `created_at` is the migration's time);
+  an add line already processed gets no work row (nothing recorded it).
 - **Origins** (D22) are backfilled first, before the lines are reshaped, so the
   `checkout` signature can still read `purchase_item.created_at`.
 - **Stores:** D9's split, applied to every 小売店 and to the ledger's records of
@@ -273,7 +273,11 @@ will have written purchases in the old shape.
   on `shop_add_purchase`; `title` on 小売店. The old `record_purchase` signature
   is dropped (D12). `fees_jpy` has no new home (owner, 2026-12-18; D5). Nothing
   writes it, but the migration first raises if any 購入 has a value in it,
-  rather than drop data without a word (Claude, Gate 2).
+  rather than drop data without a word (Claude, Gate 2). Likewise it raises,
+  naming each, for an amount in the currency a 購入 is not carried into:
+  `tax_jpy` or `shipping_jpy` on a `usd` 購入, `price_jpy` on a line of one
+  (`purchase_item` or `shop_add_purchase`), or `price_usd` on a line of a `jpy`
+  購入 (receipt-details Task 2 review).
 - **Tested** by applying the migrations up to `20261215000300`, inserting a
   board-shaped purchase with an ISBN line, a copy line and tax, and a store
   titled `X (Y)`, then this migration, and checking the result (`db:test`'s

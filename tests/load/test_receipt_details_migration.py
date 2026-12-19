@@ -179,6 +179,15 @@ def _seed_old_world(conn: psycopg.Connection) -> dict[str, int]:
         "SELECT id FROM 個別資料 WHERE 体現形_id = %s AND id <> %s",
         (ids["loaded_release"], ids["loaded_item"]),
     ).fetchone()[0]
+    # The copy line with the lower copy id is the later one, so the lines'
+    # order shows created_at before the copy id (D1).
+    assert ids["discovered_item"] < ids["checkout_item"]
+    with conn.transaction():
+        conn.execute(
+            "UPDATE purchase_item SET created_at = created_at + interval '1 minute' "
+            "WHERE 個別資料_id = %s",
+            (ids["discovered_item"],),
+        )
     for name, isbn in (("add_1", UNKNOWN_1), ("add_2", UNKNOWN_2)):
         ids[name] = conn.execute(
             "SELECT id FROM shop_add WHERE isbn = %s", (isbn,)
@@ -242,6 +251,20 @@ def _seed_old_world(conn: psycopg.Connection) -> dict[str, int]:
             "VALUES (%s, '冊子', '通常版', 1) RETURNING id",
             (kid,),
         ).fetchone()[0]
+
+    # A copy on the dollar purchase, priced in dollars (its line's price is
+    # price_usd), entered after the copy was made.
+    with conn.transaction():
+        ids["dollar_item"] = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, 'purchased') RETURNING id",
+            (ids["hand_release"],),
+        ).fetchone()[0]
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO purchase_item (購入_id, 個別資料_id, price_usd) "
+            "VALUES (%s, %s, 13.99)",
+            (ids["dollars"], ids["dollar_item"]),
+        )
     return ids
 
 
@@ -319,19 +342,42 @@ def test_old_rows_carried_over(tmp_path, capsys):
             conn.execute(
                 "UPDATE 購入 SET fees_jpy = 100 WHERE id = %s", (ids["board"],)
             )
+            # Amounts in the other currency: a tax in yen on the dollar
+            # purchase, and a dollar price on a yen one's line.
+            conn.execute("UPDATE 購入 SET tax_jpy = 5 WHERE id = %s", (ids["dollars"],))
+            conn.execute(
+                "UPDATE purchase_item SET price_usd = 4.40 WHERE 個別資料_id = %s",
+                (ids["discovered_item"],),
+            )
             ids["toronto"] = conn.execute(
                 "INSERT INTO 小売店 (title, country) VALUES ('Toronto Books', 'ca') "
                 "RETURNING id"
             ).fetchone()[0]
         capsys.readouterr()
 
-        # Guards: fees_jpy has no home, and ca has no default zone. Each
-        # stops the migration, naming the rows.
+        # Guards: fees_jpy has no home, an amount in the other currency
+        # would be dropped, and ca has no default zone. Each stops the
+        # migration, naming the rows.
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
         out = capsys.readouterr().out
         assert "fees_jpy" in out and f"購入 {ids['board']} (fees_jpy 100" in out
         with psycopg.connect(dsn, autocommit=True) as conn:
             conn.execute("UPDATE 購入 SET fees_jpy = NULL")
+        assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
+        out = capsys.readouterr().out
+        assert f"購入 {ids['dollars']} (usd, tax_jpy 5)" in out
+        assert (
+            f"purchase_item 購入 {ids['board']} 個別資料 {ids['discovered_item']} "
+            "(jpy, price_usd 4.40)"
+        ) in out
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "UPDATE 購入 SET tax_jpy = NULL WHERE id = %s", (ids["dollars"],)
+            )
+            conn.execute(
+                "UPDATE purchase_item SET price_usd = NULL WHERE 個別資料_id = %s",
+                (ids["discovered_item"],),
+            )
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
         out = capsys.readouterr().out
         assert f"小売店 {ids['toronto']} Toronto Books (ca)" in out
@@ -349,6 +395,7 @@ def test_old_rows_carried_over(tmp_path, capsys):
                 "SELECT 購入_id, rate, currency::text, tax FROM purchase_tax"
             ).fetchall()
             board_lines = _lines(conn, ids["board"])
+            dollar_lines = _lines(conn, ids["dollars"])
             prior_status = conn.execute(
                 "SELECT count(*) FROM purchase_line_prior_status"
             ).fetchone()[0]
@@ -368,11 +415,13 @@ def test_old_rows_carried_over(tmp_path, capsys):
             (ids["dollars"], "usd", Decimal("12.50"), None, None),
         ]
         assert taxes == [(ids["board"], 10, "jpy", 180)]
-        # Copy lines first, then the adds; the processed add is one line, the
-        # add's, with its copy; no line has a prior status (not captured).
+        # Copy lines first, by created_at (the copy entered later is line 2,
+        # though its id is lower), then the adds; the processed add is one
+        # line, the add's, with its copy; no line has a prior status (not
+        # captured).
         assert board_lines == [
-            (1, 660, "jpy", ids["discovered_item"], None, None, "followed_series"),
-            (2, 700, "jpy", ids["checkout_item"], None, None, "followed_series"),
+            (1, 700, "jpy", ids["checkout_item"], None, None, "followed_series"),
+            (2, 660, "jpy", ids["discovered_item"], None, None, "followed_series"),
             (3, 500, "jpy", None, ids["add_1"], "isbn_not_in_database", None),
             (
                 4,
@@ -385,6 +434,18 @@ def test_old_rows_carried_over(tmp_path, capsys):
             ),
         ]
         assert prior_status == 0
+        # A dollar purchase's line is priced from price_usd.
+        assert dollar_lines == [
+            (
+                1,
+                Decimal("13.99"),
+                "usd",
+                ids["dollar_item"],
+                None,
+                None,
+                "followed_series",
+            )
+        ]
         # Store names split, zones from the country, and the ledger alike.
         expected_stores = {
             ids["store"]: ("とらのあな", "とらのあな", "Asia/Tokyo"),

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(22);
+SELECT plan(23);
 
 -- Origin records for 体現形 and 個別資料 (migration 20261219000100; change
 -- receipt-details, design D22; spec catalog/provenance). check_origin runs
@@ -280,6 +280,33 @@ SELECT is(
         'harvest', '{}'::text[]
     )::text,
     'item_provenance: a hand-made copy of a harvested 体現形 shows both origins, the run, the record and lane harvest'
+);
+
+-- The harvested 体現形 gets its ISBN; a purchase line for it finds only the
+-- shelved hand-made copy, so it makes a copy at checkout.
+UPDATE 体現形 SET isbn = '9784049525755' WHERE id = 34040;
+INSERT INTO 小売店 (id, english_name) VALUES (34095, '由来書店');
+CREATE TEMP TABLE bought AS
+SELECT record_purchase(
+    op_id => '34000000-0000-4000-8000-000000000001', 小売店_id => 34095,
+    purchased_at => '2026-12-20 10:00+09', currency => 'jpy', lines => '[{"isbn": "9784049525755", "price": 858}]'
+) AS 購入_id;
+SELECT pg_temp.flush();
+SELECT is(
+    (
+        SELECT row(
+            p.item_source, p.購入_id = b.購入_id, p.purchase_line_id = l.id, p.release_source, p.ndl_run_id,
+            p.record_identifier, p.lane
+        )::text
+        FROM item_provenance AS p
+        CROSS JOIN bought AS b
+        INNER JOIN purchase_line AS l ON l.購入_id = b.購入_id AND l.line_number = 1
+        WHERE p.体現形_id = 34040 AND p.個別資料_id <> 34050
+    ),
+    row(
+        'checkout', true, true, 'discovery', 34090, 'oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755', 'harvest'
+    )::text,
+    'A copy bought at checkout of a discovered volume: item_provenance gives the line, the 購入, the run and the record'
 );
 --
 -- Grants

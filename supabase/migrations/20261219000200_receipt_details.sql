@@ -33,6 +33,72 @@ BEGIN
 END;
 $$;
 
+-- A 購入 becomes one currency (below: usd when only total_usd is set, else
+-- jpy), and its amounts and lines are carried in that currency only: refuse
+-- an amount in the other one, rather than drop it or relabel it (D1).
+DO $$
+DECLARE
+    v_rows text;
+BEGIN
+    WITH p AS (
+        SELECT
+            b.id,
+            b.tax_jpy,
+            b.shipping_jpy,
+            b.total_usd IS NOT NULL AND b.total_jpy IS NULL AS usd
+        FROM 購入 AS b
+    ),
+
+    stray AS (
+        SELECT
+            p.id,
+            0 AS part,
+            0 AS tie,
+            format('購入 %s (usd, tax_jpy %s)', p.id, p.tax_jpy) AS label
+        FROM p WHERE p.usd AND p.tax_jpy IS NOT NULL
+        UNION ALL
+        SELECT
+            p.id,
+            1,
+            0,
+            format('購入 %s (usd, shipping_jpy %s)', p.id, p.shipping_jpy)
+        FROM p WHERE p.usd AND p.shipping_jpy IS NOT NULL
+        UNION ALL
+        SELECT
+            p.id,
+            2,
+            i.個別資料_id,
+            format('purchase_item 購入 %s 個別資料 %s (usd, price_jpy %s)', p.id, i.個別資料_id, i.price_jpy)
+        FROM p INNER JOIN purchase_item AS i ON p.id = i.購入_id
+        WHERE p.usd AND i.price_jpy IS NOT NULL
+        UNION ALL
+        SELECT
+            p.id,
+            3,
+            i.個別資料_id,
+            format('purchase_item 購入 %s 個別資料 %s (jpy, price_usd %s)', p.id, i.個別資料_id, i.price_usd)
+        FROM p INNER JOIN purchase_item AS i ON p.id = i.購入_id
+        WHERE NOT p.usd AND i.price_usd IS NOT NULL
+        UNION ALL
+        SELECT
+            p.id,
+            4,
+            a.shop_add_id,
+            format('shop_add_purchase 購入 %s shop_add %s (usd, price_jpy %s)', p.id, a.shop_add_id, a.price_jpy)
+        FROM p INNER JOIN shop_add_purchase AS a ON p.id = a.購入_id
+        WHERE p.usd AND a.price_jpy IS NOT NULL
+    )
+
+    SELECT string_agg(s.label, ', ' ORDER BY s.id, s.part, s.tie)
+    INTO v_rows
+    FROM stray AS s;
+    IF v_rows IS NOT NULL THEN
+        RAISE EXCEPTION 'amounts in a currency their 購入 is not in (design D1); move or clear them first: %', v_rows
+            USING ERRCODE = '55000';
+    END IF;
+END;
+$$;
+
 CREATE FUNCTION default_time_zone(country territory)
 RETURNS text
 LANGUAGE sql
@@ -1010,6 +1076,21 @@ DECLARE
     v_store_english text := btrim(record_purchase.new_store_english_name, E' \t\r\n' || chr(12288));
     v_store_japanese text := nullif(btrim(record_purchase.new_store_japanese_name, E' \t\r\n' || chr(12288)), '');
     v_store_location text := nullif(btrim(record_purchase.new_store_location, E' \t\r\n' || chr(12288)), '');
+    v_past boolean := coalesce(record_purchase.past_receipt, false);
+    -- Per line, by line number: the copy it names, its ISBN and the 体現形
+    -- that has it.
+    v_copies integer[] := '{}';
+    v_codes text[] := '{}';
+    v_releases integer[] := '{}';
+    v_named integer[] := '{}';
+    v_isbn_releases integer[] := '{}';
+    v_owned integer[];
+    v_settled integer[];
+    v_taken integer[];
+    v_sets boolean;
+    v_new_copy boolean;
+    v_new_status item_status;
+    v_work line_work;
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -1075,17 +1156,17 @@ BEGIN
         END IF;
     END IF;
 
-    -- 3. The 購入 and its operation id. An unknown 小売店 is 23503, a negative
-    -- or fractional-yen total 23514, and the same store and time under
-    -- another op_id 23505 on 購入_natural_key. past_receipt changes nothing
-    -- yet (receipt-details task 3).
+    -- 3. The 購入 and its operation id: brought home for a past receipt,
+    -- whose books are home already, else in luggage. An unknown 小売店 is
+    -- 23503, a negative or fractional-yen total 23514, and the same store and
+    -- time under another op_id 23505 on 購入_natural_key.
     INSERT INTO 購入 (
         小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
     )
     VALUES (
         v_store_id,
         record_purchase.purchased_at,
-        'in luggage',
+        CASE WHEN v_past THEN 'brought home' ELSE 'in luggage' END::purchase_status,
         v_currency,
         record_purchase.total,
         coalesce(record_purchase.prices_exclude_tax, false),
@@ -1112,8 +1193,8 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- 5. Each line in array order, numbered from 1. A copy is marked purchased
-    -- as its line is recorded, so a later line cannot take it again.
+    -- 5. Each line's shape, numbered from 1: the copy it names, or its ISBN
+    -- and the 体現形 that has it, or what is not catalogued.
     FOR v_line, v_n IN
         SELECT e.value, e.n::integer
         FROM jsonb_array_elements(record_purchase.lines) WITH ORDINALITY AS e (value, n)
@@ -1143,31 +1224,17 @@ BEGIN
                 USING ERRCODE = '22023';
         END IF;
 
-        v_copy_id := NULL;
-        v_add_id := NULL;
-        v_status := NULL;
-        v_kind := NULL;
-        v_uncatalogued := NULL;
-
         IF v_line ? '個別資料_id' THEN
             v_copy_id := (v_line ->> '個別資料_id')::integer;
             IF v_copy_id IS NULL THEN
                 RAISE EXCEPTION 'line % needs its 個別資料_id: %', v_n, v_line USING ERRCODE = '22023';
             END IF;
-            SELECT c.status INTO v_status
-            FROM 個別資料 AS c
-            WHERE c.id = v_copy_id
-            FOR UPDATE;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'copy % not found', v_copy_id
-                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            IF v_copy_id = ANY (v_named) THEN
+                RAISE EXCEPTION 'line %: copy % is on an earlier line of this purchase', v_n, v_copy_id
+                    USING ERRCODE = '22023', DETAIL = format('個別資料_id=%s', v_copy_id);
             END IF;
-            IF NOT is_buyable(v_status) THEN
-                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
-                    USING
-                        ERRCODE = '55000',
-                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
-            END IF;
+            v_named := v_named || v_copy_id;
+            v_copies[v_n] := v_copy_id;
         ELSIF v_line ? 'isbn' THEN
             v_code := isbn_normalize(v_line ->> 'isbn');
             IF v_code IS NULL THEN
@@ -1183,32 +1250,11 @@ BEGIN
             IF NOT isbn13_is_valid(v_code) OR v_code !~ '^97[89]' THEN
                 RAISE EXCEPTION 'line %: not a valid ISBN: %', v_n, v_line ->> 'isbn' USING ERRCODE = '22023';
             END IF;
-
+            v_codes[v_n] := v_code;
             SELECT t.id INTO v_manifestation_id FROM 体現形 AS t WHERE t.isbn = v_code;
-            IF NOT FOUND THEN
-                -- No 体現形 has it: queue an add, bought on this line.
-                INSERT INTO shop_add (op_id, isbn)
-                VALUES (gen_random_uuid(), v_code)
-                RETURNING id INTO v_add_id;
-                v_kind := 'isbn_not_in_database';
-            ELSE
-                -- The lowest-numbered copy that can still be bought, else a
-                -- new one.
-                SELECT c.id, c.status INTO v_copy_id, v_status
-                FROM 個別資料 AS c
-                WHERE
-                    c.体現形_id = v_manifestation_id
-                    AND is_buyable(c.status)
-                ORDER BY c.copy_number
-                LIMIT 1
-                FOR UPDATE;
-                IF NOT FOUND THEN
-                    INSERT INTO 個別資料 (体現形_id, status, purchase_date)
-                    VALUES (v_manifestation_id, 'purchased', record_purchase.purchased_at)
-                    RETURNING id INTO v_copy_id;
-                    v_status := NULL;
-                    v_kind := 'no_copy_to_attach';
-                END IF;
+            IF FOUND THEN
+                v_releases[v_n] := v_manifestation_id;
+                v_isbn_releases := v_isbn_releases || v_manifestation_id;
             END IF;
         ELSE
             v_uncatalogued := v_line -> 'uncatalogued';
@@ -1224,8 +1270,137 @@ BEGIN
                     USING ERRCODE = '22023';
             END IF;
         END IF;
+    END LOOP;
 
-        -- 6. The line, its side, its prior fact and its discounts.
+    -- 6. Lock every copy a line names and every copy of every ISBN line's
+    -- 体現形, by id, and read under those locks which 体現形 had an owned copy
+    -- before this call changes anything (D6, D12). A concurrent call that
+    -- read the same "not owned" and wrote a status is a write skew, which
+    -- SERIALIZABLE refuses with 40001.
+    PERFORM 1
+    FROM 個別資料 AS c
+    WHERE c.id = ANY (v_named) OR c.体現形_id = ANY (v_isbn_releases)
+    ORDER BY c.id
+    FOR UPDATE;
+
+    v_owned := ARRAY(
+        SELECT DISTINCT c.体現形_id
+        FROM 個別資料 AS c
+        WHERE
+            is_owned(c.status)
+            AND (
+                c.体現形_id = ANY (v_isbn_releases)
+                OR c.体現形_id IN (SELECT n.体現形_id FROM 個別資料 AS n WHERE n.id = ANY (v_named))
+            )
+    );
+    -- A 体現形 holds a purchased copy once one is owned or this call has made
+    -- one; every further line of it that sets a status makes a duplicate.
+    v_settled := v_owned;
+    -- Named copies are reserved first, so an ISBN line never takes one.
+    v_taken := v_named;
+
+    -- 7. Each line in order: its copy and the status it gets, the line, its
+    -- side, its prior fact, its work fact and its discounts.
+    FOR v_line, v_n IN
+        SELECT e.value, e.n::integer
+        FROM jsonb_array_elements(record_purchase.lines) WITH ORDINALITY AS e (value, n)
+    LOOP
+        v_price := (v_line ->> 'price')::numeric;
+        v_copy_id := NULL;
+        v_add_id := NULL;
+        v_status := NULL;
+        v_kind := NULL;
+        v_uncatalogued := NULL;
+        v_manifestation_id := NULL;
+        v_sets := false;
+        v_new_copy := false;
+        v_new_status := NULL;
+        v_work := NULL;
+
+        IF v_line ? '個別資料_id' THEN
+            -- A named copy: buyable, or on a past receipt owned; never one
+            -- that already has a purchase line (one line per copy, D3).
+            v_copy_id := v_copies[v_n];
+            SELECT c.status, c.体現形_id INTO v_status, v_manifestation_id
+            FROM 個別資料 AS c
+            WHERE c.id = v_copy_id;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'copy % not found', v_copy_id
+                    USING ERRCODE = '23503', DETAIL = format('個別資料_id=%s', v_copy_id);
+            END IF;
+            IF EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_copy_id) THEN
+                RAISE EXCEPTION 'copy % is already on a purchase line', v_copy_id
+                    USING ERRCODE = '55000', DETAIL = format('個別資料_id=%s has a purchase line', v_copy_id);
+            END IF;
+            IF is_buyable(v_status) THEN
+                v_sets := true;
+            ELSIF NOT (v_past AND is_owned(v_status)) THEN
+                RAISE EXCEPTION 'copy % cannot be bought from status %', v_copy_id, v_status
+                    USING
+                        ERRCODE = '55000',
+                        DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
+            END IF;
+        ELSIF v_line ? 'isbn' THEN
+            v_code := v_codes[v_n];
+            v_manifestation_id := v_releases[v_n];
+            IF v_manifestation_id IS NULL THEN
+                -- No 体現形 has it: queue an add, bought on this line.
+                INSERT INTO shop_add (op_id, isbn)
+                VALUES (gen_random_uuid(), v_code)
+                RETURNING id INTO v_add_id;
+                v_kind := 'isbn_not_in_database';
+            ELSE
+                -- The lowest-numbered copy no line has taken and none has a
+                -- purchase line for: on a past receipt an owned copy first;
+                -- then a buyable one, but on a past receipt not one in cart,
+                -- which waits for the board's next purchase. Else a new copy.
+                SELECT c.id, c.status INTO v_copy_id, v_status
+                FROM 個別資料 AS c
+                WHERE
+                    c.体現形_id = v_manifestation_id
+                    AND c.id <> ALL (v_taken)
+                    AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = c.id)
+                    AND (
+                        (v_past AND is_owned(c.status))
+                        OR (is_buyable(c.status) AND NOT (v_past AND c.status = 'in cart'))
+                    )
+                ORDER BY (v_past AND is_owned(c.status)) DESC, c.copy_number
+                LIMIT 1;
+                IF FOUND THEN
+                    v_taken := v_taken || v_copy_id;
+                    v_sets := is_buyable(v_status);
+                ELSE
+                    v_copy_id := NULL;
+                    v_status := NULL;
+                    v_new_copy := true;
+                    v_sets := true;
+                    v_kind := 'no_copy_to_attach';
+                END IF;
+            END IF;
+        ELSE
+            v_uncatalogued := v_line -> 'uncatalogued';
+        END IF;
+
+        -- The status a line that sets one gives its copy (D12): duplicate when
+        -- its 体現形 had an owned copy before the call or an earlier line of
+        -- the call made one purchased, else purchased.
+        IF v_sets THEN
+            IF v_manifestation_id = ANY (v_settled) THEN
+                v_new_status := 'duplicate';
+            ELSE
+                v_new_status := 'purchased';
+                IF v_manifestation_id IS NOT NULL THEN
+                    v_settled := v_settled || v_manifestation_id;
+                END IF;
+            END IF;
+        END IF;
+
+        IF v_new_copy THEN
+            INSERT INTO 個別資料 (体現形_id, status, purchase_date)
+            VALUES (v_manifestation_id, v_new_status, record_purchase.purchased_at)
+            RETURNING id INTO v_copy_id;
+        END IF;
+
         INSERT INTO purchase_line (購入_id, currency, line_number, price)
         VALUES (v_purchase_id, v_currency, v_n, v_price)
         RETURNING id INTO v_line_id;
@@ -1243,9 +1418,39 @@ BEGIN
             INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES (v_add_id, v_line_id);
         ELSE
             INSERT INTO purchase_item (purchase_line_id, 個別資料_id) VALUES (v_line_id, v_copy_id);
-            UPDATE 個別資料 AS c
-            SET status = 'purchased', purchase_date = record_purchase.purchased_at
+            IF v_new_copy THEN
+                -- Its origin (D22); its purchase line is its purchase_item.
+                INSERT INTO item_origin (個別資料_id, source, originated_at)
+                VALUES (
+                    v_copy_id,
+                    CASE WHEN v_past THEN 'reconciliation' ELSE 'checkout' END::origin_source,
+                    now()
+                );
+            ELSIF v_sets THEN
+                UPDATE 個別資料 AS c
+                SET status = v_new_status, purchase_date = record_purchase.purchased_at
+                WHERE c.id = v_copy_id;
+            ELSE
+                -- An owned copy on a past receipt keeps its status, and its
+                -- purchase date when it has one.
+                UPDATE 個別資料 AS c
+                SET purchase_date = record_purchase.purchased_at
+                WHERE c.id = v_copy_id AND c.purchase_date IS NULL;
+            END IF;
+
+            -- The work fact, as is_followed reads now (D8); a 同人誌 copy
+            -- has no 著作 and gets none.
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 個別資料 AS c
+            INNER JOIN 体現形 AS t ON c.体現形_id = t.id
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            INNER JOIN 著作 AS w ON e.著作_id = w.id
             WHERE c.id = v_copy_id;
+            IF v_work IS NOT NULL THEN
+                INSERT INTO purchase_line_work (purchase_line_id, work) VALUES (v_line_id, v_work);
+            END IF;
         END IF;
 
         IF v_status IS NOT NULL THEN
@@ -1292,24 +1497,35 @@ COMMENT ON FUNCTION record_purchase(
 numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
 "quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount", "name", "program_id"?}];
 any other key is 22023. taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false)}]; a base
-writes a purchase_tax_base row. The 購入 is `in luggage`; past_receipt is accepted and changes
-nothing yet. A copy line takes a copy that is pending, research, queued, want, in cart or out of
-print, else 55000 with DETAIL 個別資料_id=N status=S, and records the status it had. An ISBN line
-takes the 体現形''s lowest-numbered such copy (recording its status), else makes a purchased copy
-(prior kind no_copy_to_attach), else (no 体現形) queues a shop_add bought on its line (prior kind
-isbn_not_in_database). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode
-192…, empty lines, a malformed line, a negative price or discount, fractional yen, a NULL time),
-23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax), 23505
-(same store and time under another op_id: 購入_natural_key). A concurrent replay of one op_id
-surfaces as 23505 or 40001, which the client retries; the retry returns the first call''s id. The
-store is 小売店_id, or, with 小売店_id NULL, a new store: new_store_english_name (required),
+writes a purchase_tax_base row. The 購入 is in luggage, or brought home when past_receipt. Every
+copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by id),
+and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy that
+is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
+(purchased, shelved, boxed, stored, superseded), which keeps its status and its purchase date when
+it has one; else 55000 with DETAIL 個別資料_id=N status=S. A copy with a purchase line is 55000
+with DETAIL 個別資料_id=N has a purchase line (one line per copy). Named copies are reserved first;
+then each ISBN line, in line order, takes the 体現形''s lowest-numbered copy no earlier line took
+and none has a line for: on a past receipt an owned copy first, then a buyable one that is not in
+cart (a past receipt leaves the board''s cart alone); else it makes a copy (prior kind
+no_copy_to_attach), with an item_origin checkout, or reconciliation on a past receipt; else (no
+体現形) it queues a shop_add bought on its line (prior kind isbn_not_in_database). A line that
+sets a status gives its copy purchased, or duplicate when its 体現形 had an owned copy before the
+call or an earlier line of the call made one purchased. Each copy or ISBN line records the status
+its copy had (purchase_line_prior_status) or its prior kind; each copy line records its work,
+followed_series when is_followed holds for its 著作 now, else collected_work (none for a 同人誌
+copy). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
+lines, a malformed line, a copy named twice, a negative price or discount, fractional yen, a NULL
+time), 23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax),
+23505 (same store and time under another op_id: 購入_natural_key). A concurrent replay of one op_id
+is 40001 (SERIALIZABLE), which the client retries; the retry returns the first call''s id (#245).
+The store is 小売店_id, or, with 小売店_id NULL, a new store: new_store_english_name (required),
 new_store_japanese_name, new_store_location (each trimmed of white space, U+3000 included; blank is
 none) and new_store_country (jp when NULL). A new store is the 小売店 with that English name and
 location (NULL-safe), else one created in this transaction with its country''s zone, so purchases
 queued offline at one new store share one row in any order. Exactly one of 小売店_id and
 new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
-or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases; ADR-006,
-ADR-007; design D12)';
+or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
+catalog/provenance; ADR-006, ADR-007; design D6, D8, D12, D22)';
 
 REVOKE EXECUTE ON FUNCTION record_purchase(
     uuid, integer, timestamptz, currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text,
@@ -1323,7 +1539,9 @@ GRANT EXECUTE ON FUNCTION record_purchase(
 TO authenticated;
 
 --
--- apply_add: a bought add's copy goes on the add's own line (D3)
+-- apply_add: a bought add's copy goes on the add's own line (D3), as a
+-- duplicate when its volume is owned (D12), with its work fact (D8); every
+-- row an add makes gets its origin (D22)
 --
 
 CREATE OR REPLACE FUNCTION apply_add(shop_add_id integer, volume jsonb DEFAULT NULL)
@@ -1336,6 +1554,8 @@ DECLARE
     v_isbn text;
     v_kept shop_add_kept_reason;
     v_line_id integer;
+    v_purchase_id integer;
+    v_line_number integer;
     v_purchased_at timestamptz;
     v_manifestation_id integer;
     v_work_id integer;
@@ -1343,6 +1563,10 @@ DECLARE
     v_volume_id integer;
     v_copy_id integer;
     v_series_id integer;
+    v_new_release boolean := false;
+    v_new_copy boolean := false;
+    v_work line_work;
+    v_status item_status;
 BEGIN
     -- 1. Lock the add. A settled add is left alone, so a repeat is a no-op;
     -- a not_found add is being retried, so its kept row goes.
@@ -1365,8 +1589,8 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    SELECT p.purchase_line_id, b.purchased_at
-    INTO v_line_id, v_purchased_at
+    SELECT p.purchase_line_id, l.購入_id, l.line_number, b.purchased_at
+    INTO v_line_id, v_purchase_id, v_line_number, v_purchased_at
     FROM shop_add_purchase AS p
     INNER JOIN purchase_line AS l ON p.purchase_line_id = l.id
     INNER JOIN 購入 AS b ON l.購入_id = b.id
@@ -1378,16 +1602,26 @@ BEGIN
         -- 2. The ISBN is on a 体現形 already.
         IF v_line_id IS NOT NULL THEN
             -- A bought add is never kept: its line goes to the lowest-numbered
-            -- copy record_purchase's ISBN line would take (is_buyable), else to
-            -- a new copy (below).
+            -- buyable copy that is not in cart (the board's, for its next
+            -- purchase) and has no purchase line, else to a new copy (below).
+            -- Its work is that 体現形's 著作's, as it stands now (D8).
             SELECT c.id INTO v_copy_id
             FROM 個別資料 AS c
             WHERE
                 c.体現形_id = v_manifestation_id
                 AND is_buyable(c.status)
+                AND c.status <> 'in cart'
+                AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = c.id)
             ORDER BY c.copy_number
             LIMIT 1
             FOR UPDATE;
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 体現形 AS t
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            INNER JOIN 著作 AS w ON e.著作_id = w.id
+            WHERE t.id = v_manifestation_id;
         ELSIF EXISTS (
             SELECT 1
             FROM 個別資料 AS c
@@ -1405,7 +1639,9 @@ BEGIN
             RETURN NULL;
         END IF;
     ELSE
-        -- 3. A new 体現形, from what the processor found.
+        -- 3. A new 体現形, from what the processor found. A bought add's work
+        -- is new_work when the 著作 is made here, else the 著作's as it
+        -- stands before its new 体現形 exists (D8).
         IF apply_add.volume IS NULL THEN
             RAISE EXCEPTION 'no 体現形 has ISBN %, and no volume was given', v_isbn
                 USING ERRCODE = '22023';
@@ -1421,6 +1657,10 @@ BEGIN
                 RAISE EXCEPTION '著作 % has no ja 表現形', apply_add.volume ->> '著作_id'
                     USING ERRCODE = '22023';
             END IF;
+            SELECT CASE WHEN is_followed(w) THEN 'followed_series' ELSE 'collected_work' END::line_work
+            INTO v_work
+            FROM 著作 AS w
+            WHERE w.id = (apply_add.volume ->> '著作_id')::integer;
         ELSE
             INSERT INTO 著作 (title, 読み, 典拠形アクセス・ポイント)
             VALUES (
@@ -1432,6 +1672,7 @@ BEGIN
             INSERT INTO 表現形 (著作_id, language, is_original, 典拠形アクセス・ポイント)
             VALUES (v_work_id, 'ja', true, apply_add.volume ->> '表現形_ap')
             RETURNING id INTO v_expression_id;
+            v_work := 'new_work';
         END IF;
 
         INSERT INTO edition_run (表現形_id, edition_type)
@@ -1463,6 +1704,7 @@ BEGIN
             (apply_add.volume ->> 'release_date')::date
         )
         RETURNING id INTO v_manifestation_id;
+        v_new_release := true;
 
         v_series_id := (apply_add.volume ->> 'シリーズ_id')::integer;
         IF v_series_id IS NOT NULL THEN
@@ -1473,24 +1715,54 @@ BEGIN
         END IF;
     END IF;
 
-    -- 4. The copy: want, or purchased on the add's own line when the add was
-    -- bought (its price, discounts and prior fact stay on that line).
+    -- 4. The copy: want, or on the add's own line when the add was bought
+    -- (its price, discounts and prior fact stay on that line). A bought add's
+    -- copy is a duplicate when an earlier line of its purchase is a copy of
+    -- this 体現形 or an add of this ISBN, or when the 体現形 has an owned copy
+    -- (the one it takes is buyable, so not owned); else purchased (D12).
     IF v_line_id IS NULL THEN
         INSERT INTO 個別資料 (体現形_id, status)
         VALUES (v_manifestation_id, 'want')
         RETURNING id INTO v_copy_id;
+        v_new_copy := true;
     ELSE
+        IF EXISTS (
+            SELECT 1
+            FROM purchase_line AS l
+            INNER JOIN purchase_item AS i ON l.id = i.purchase_line_id
+            INNER JOIN 個別資料 AS c ON i.個別資料_id = c.id
+            WHERE l.購入_id = v_purchase_id AND l.line_number < v_line_number AND c.体現形_id = v_manifestation_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM purchase_line AS l
+            INNER JOIN shop_add_purchase AS p ON l.id = p.purchase_line_id
+            INNER JOIN shop_add AS a ON p.shop_add_id = a.id
+            WHERE l.購入_id = v_purchase_id AND l.line_number < v_line_number AND a.isbn = v_isbn
+        )
+        OR EXISTS (
+            SELECT 1 FROM 個別資料 AS c
+            WHERE c.体現形_id = v_manifestation_id AND is_owned(c.status)
+        ) THEN
+            v_status := 'duplicate';
+        ELSE
+            v_status := 'purchased';
+        END IF;
+
         IF v_copy_id IS NULL THEN
             INSERT INTO 個別資料 (体現形_id, status, purchase_date)
-            VALUES (v_manifestation_id, 'purchased', v_purchased_at)
+            VALUES (v_manifestation_id, v_status, v_purchased_at)
             RETURNING id INTO v_copy_id;
+            v_new_copy := true;
         ELSE
             UPDATE 個別資料
-            SET status = 'purchased', purchase_date = v_purchased_at
+            SET status = v_status, purchase_date = v_purchased_at
             WHERE id = v_copy_id;
         END IF;
         INSERT INTO purchase_item (purchase_line_id, 個別資料_id)
         VALUES (v_line_id, v_copy_id);
+        INSERT INTO purchase_line_work (purchase_line_id, work)
+        VALUES (v_line_id, v_work);
     END IF;
 
     -- 5. The ISBN is seen, and the add is added.
@@ -1500,6 +1772,21 @@ BEGIN
     INSERT INTO shop_add_added (shop_add_id, 個別資料_id)
     VALUES (apply_add.shop_add_id, v_copy_id);
 
+    -- 6. The origin of each row made here (D22), after shop_add_added, which
+    -- the side rows' keys name. A row it only matched keeps its own.
+    IF v_new_release THEN
+        INSERT INTO release_origin (体現形_id, source, originated_at)
+        VALUES (v_manifestation_id, 'shop_add', now());
+        INSERT INTO release_origin_shop_add (体現形_id, shop_add_id)
+        VALUES (v_manifestation_id, apply_add.shop_add_id);
+    END IF;
+    IF v_new_copy THEN
+        INSERT INTO item_origin (個別資料_id, source, originated_at)
+        VALUES (v_copy_id, 'shop_add', now());
+        INSERT INTO item_origin_shop_add (個別資料_id, shop_add_id)
+        VALUES (v_copy_id, apply_add.shop_add_id);
+    END IF;
+
     RETURN v_copy_id;
 END;
 $$;
@@ -1507,20 +1794,25 @@ $$;
 COMMENT ON FUNCTION apply_add(integer, jsonb) IS
 'Settles a queued add with an ISBN as a copy, in one transaction, and returns the copy''s id, or
 NULL when the add is kept or already settled (a repeat is a no-op; a not_found add is retried).
-When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered copy that
-record_purchase''s ISBN line would take (is_buyable), or a new copy, as purchased, linked to the
-add''s own purchase line (purchase_item), whose price, discounts and prior fact stay as they are;
-any other add gets a want copy only if no copy has a want-list status, out of print or an owned
-status, else it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?,
-"title", "読み"|null, "著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id",
-"出版者"|null, "release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or
-null) it makes the 著作 and its original ja 表現形; it makes the 単行本 edition_run and 巻 unless
-they exist, the 冊子 体現形, and its 体現形_シリーズ or, with no シリーズ, a 体現形_シリーズ_未確認
-row. The copy is want, or purchased on its line when bought. Records seen_identifier (ndl_search).
-Errors: P0002 (no such add), 22023 (no ISBN on the add; no 体現形 has the ISBN and volume is NULL;
-著作_id has no ja 表現形); a malformed volume fails as its write does (22P02, 22007/22008, 23502,
-23503, 23505, 23514). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts,
-catalog/purchases; design D6 of shopping-pwa, D3 of receipt-details)';
+When a 体現形 has the ISBN: a bought add (shop_add_purchase) takes its lowest-numbered buyable copy
+(is_buyable) that is not in cart and has no purchase line, or a new copy, linked to the add''s own
+purchase line (purchase_item), whose price, discounts and prior fact stay as they are; any other
+add gets a want copy only if no copy has a want-list status, out of print or an owned status, else
+it is kept as already_tracked. Otherwise volume describes the new rows: {"著作_id"?, "title",
+"読み"|null, "著作_ap", "表現形_ap", "巻次", "版表示"? (通常版), "出版社_id", "出版者"|null,
+"release_date" (YYYY-MM-DD)|null, "シリーズ_id"|null}. Without 著作_id (absent or null) it makes
+the 著作 and its original ja 表現形; it makes the 単行本 edition_run and 巻 unless they exist, the
+冊子 体現形, and its 体現形_シリーズ or, with no シリーズ, a 体現形_シリーズ_未確認 row. The copy is
+want, or for a bought add purchased, or duplicate when an earlier line of its purchase is a copy of
+the 体現形 or an add of the ISBN, or the 体現形 has an owned copy. A bought add''s line gets its
+work fact: new_work when the 著作 is made here, else followed_series when is_followed holds for
+the 著作 (read before a new 体現形 is inserted), else collected_work. Each 体現形 and copy made here
+gets origin shop_add with its side row naming the add; one only matched keeps its own. Records
+seen_identifier (ndl_search). Errors: P0002 (no such add), 22023 (no ISBN on the add; no 体現形
+has the ISBN and volume is NULL; 著作_id has no ja 表現形); a malformed volume fails as its write
+does (22P02, 22007/22008, 23502, 23503, 23505, 23514). SECURITY DEFINER, for discovery_worker only
+(spec catalog/volume-drafts, catalog/purchases, catalog/provenance; design D6 of shopping-pwa, D3,
+D8, D12, D22 of receipt-details)';
 
 --
 -- The old columns, last (D1)

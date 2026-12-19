@@ -1,14 +1,15 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(91);
+SELECT plan(105);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
 -- receipt-details; specs catalog/purchases and catalog/volume-drafts).
--- check_purchase_line runs from a deferred constraint trigger
--- (purchase_line_check): pg_temp.at_commit runs statements and then fires it,
--- as a commit would, so a write refused only at commit can be tested.
+-- check_purchase_line and check_origin run from deferred constraint triggers
+-- (purchase_line_check, origin_check): pg_temp.at_commit runs statements and
+-- then fires them, as a commit would, so a write refused only at commit can be
+-- tested.
 
 -- postgres holds ADMIN on discovery_worker but not SET (see 060); granted
 -- here, rolled back with the file.
@@ -56,22 +57,35 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     EXECUTE statements;
-    SET CONSTRAINTS purchase_line_check IMMEDIATE;
-    SET CONSTRAINTS purchase_line_check DEFERRED;
+    SET CONSTRAINTS purchase_line_check, origin_check IMMEDIATE;
+    SET CONSTRAINTS purchase_line_check, origin_check DEFERRED;
 END;
 $$;
 
 CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
 
 -- Fixtures: stores, and 体現形 with ISBNs.
---   30040 (ISBN A): copies, in copy_number order, 30050 shelved, 30052 want,
+--   30040 (ISBN A): copies, in copy_number order, 30050 damaged, 30052 want,
 --                   30051 want (so the lowest id is not the lowest number)
---   30041 (ISBN B): one shelved copy, 30053
+--   30041 (ISBN B): one damaged copy, 30053
 --   30042 (ISBN F): one shelved copy, 30054
---   30044 (no ISBN): the copies the other lines name
+--   30200 + (copy - 30060), no ISBN: one 体現形 for each copy 30060 to 30084
+--                   that the copy lines name, so no two are copies of one
+--                   volume (D12)
 --   30045 (ISBN G): one shelved copy, 30080 (a volume already owned)
 --   30046 (ISBN H): one pending copy, 30081 (a discovered copy)
 --   30047 (ISBN I): one pending copy, 30082, created 2026-12-15 (a late receipt)
+-- and, for past receipts and duplicates (D12), 30140 to 30149 (ISBNs
+-- 9784065310007 to …090, in order):
+--   30140, 30141, 30142: one purchased copy each, 30150 to 30152, no line
+--                   (30150 already dated 2025-12-01)
+--   30143: one shelved copy, 30153, no line
+--   30144: one queued copy, 30154
+--   30145: one damaged copy, 30155
+--   30146 (no ISBN): 30156 shelved and 30157 in cart
+--   30147: one in cart copy, 30158 (bought, then reconciled late)
+--   30148: one in cart copy, 30159 (left for the board)
+--   30149: one in cart copy, 30160 (carted, and its ISBN scanned again)
 -- ISBN C, D and U belong to no 体現形.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (30000, '講談社', 'Kodansha');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (30010, '購入試験', '購入試験');
@@ -82,54 +96,83 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (30030, 30020, '単行本', '1'),
 (30031, 30020, '単行本', '2'),
 (30032, 30020, '単行本', '3'),
-(30034, 30020, '単行本', '4'),
 (30035, 30020, '単行本', '5'),
 (30036, 30020, '単行本', '6'),
 (30037, 30020, '単行本', '7');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次)
+SELECT 30130 + n, 30020, '単行本'::edition_type, (8 + n)::text FROM generate_series(0, 9) AS n
+UNION ALL
+SELECT 30200 + n, 30020, '単行本', (100 + n)::text FROM generate_series(0, 24) AS n;
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (30040, 30030, '冊子', '9784065300008', 30000, '通常版'),
 (30041, 30031, '冊子', '9784065301005', 30000, '通常版'),
 (30042, 30032, '冊子', '9784065304006', 30000, '通常版'),
-(30044, 30034, '冊子', NULL, 30000, '通常版'),
 (30045, 30035, '冊子', '9784065305003', 30000, '通常版'),
 (30046, 30036, '冊子', '9784065306000', 30000, '通常版'),
 (30047, 30037, '冊子', '9784065307007', 30000, '通常版');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示)
+SELECT 30200 + n, 30200 + n, '冊子', NULL, 30000, '通常版' FROM generate_series(0, 24) AS n;
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
+(30140, 30130, '冊子', '9784065310007', 30000, '通常版'),
+(30141, 30131, '冊子', '9784065310014', 30000, '通常版'),
+(30142, 30132, '冊子', '9784065310021', 30000, '通常版'),
+(30143, 30133, '冊子', '9784065310038', 30000, '通常版'),
+(30144, 30134, '冊子', '9784065310045', 30000, '通常版'),
+(30145, 30135, '冊子', '9784065310052', 30000, '通常版'),
+(30146, 30136, '冊子', NULL, 30000, '通常版'),
+(30147, 30137, '冊子', '9784065310076', 30000, '通常版'),
+(30148, 30138, '冊子', '9784065310083', 30000, '通常版'),
+(30149, 30139, '冊子', '9784065310090', 30000, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
-(30050, 30040, 'shelved'),
+(30050, 30040, 'damaged'),
 (30052, 30040, 'want'),
 (30051, 30040, 'want'),
-(30053, 30041, 'shelved'),
+(30053, 30041, 'damaged'),
 (30054, 30042, 'shelved'),
-(30060, 30044, 'in cart'),
-(30061, 30044, 'in cart'),
-(30062, 30044, 'in cart'),
-(30063, 30044, 'purchased'),
-(30064, 30044, 'in cart'),
-(30065, 30044, 'want'),
-(30066, 30044, 'in cart'),
-(30067, 30044, 'queued'),
-(30068, 30044, 'queued'),
-(30069, 30044, 'queued'),
-(30070, 30044, 'want'),
-(30071, 30044, 'want'),
-(30072, 30044, 'want'),
-(30073, 30044, 'want'),
-(30074, 30044, 'want'),
-(30075, 30044, 'want'),
-(30076, 30044, 'want'),
-(30077, 30044, 'want'),
-(30078, 30044, 'want'),
-(30079, 30044, 'want'),
-(30083, 30044, 'want'),
-(30084, 30044, 'want'),
+(30060, 30200, 'in cart'),
+(30061, 30201, 'in cart'),
+(30062, 30202, 'in cart'),
+(30063, 30203, 'purchased'),
+(30064, 30204, 'in cart'),
+(30065, 30205, 'want'),
+(30066, 30206, 'in cart'),
+(30067, 30207, 'queued'),
+(30068, 30208, 'queued'),
+(30069, 30209, 'queued'),
+(30070, 30210, 'want'),
+(30071, 30211, 'want'),
+(30072, 30212, 'want'),
+(30073, 30213, 'want'),
+(30074, 30214, 'want'),
+(30075, 30215, 'want'),
+(30076, 30216, 'want'),
+(30077, 30217, 'want'),
+(30078, 30218, 'want'),
+(30079, 30219, 'want'),
+(30083, 30223, 'want'),
+(30084, 30224, 'want'),
 (30080, 30045, 'shelved'),
 (30081, 30046, 'pending');
 INSERT INTO 個別資料 (id, 体現形_id, status, created_at) VALUES
 (30082, 30047, 'pending', '2026-12-15 10:00+09');
+INSERT INTO 個別資料 (id, 体現形_id, status, purchase_date) VALUES
+(30150, 30140, 'purchased', '2025-12-01 10:00+09'),
+(30151, 30141, 'purchased', NULL),
+(30152, 30142, 'purchased', NULL),
+(30153, 30143, 'shelved', NULL),
+(30154, 30144, 'queued', NULL),
+(30155, 30145, 'damaged', NULL),
+(30156, 30146, 'shelved', NULL),
+(30157, 30146, 'in cart', NULL),
+(30158, 30147, 'in cart', NULL),
+(30159, 30148, 'in cart', NULL),
+(30160, 30149, 'in cart', NULL);
 INSERT INTO 小売店 (id, english_name) VALUES (30090, '試験書店');
 INSERT INTO 小売店 (id, english_name, country) VALUES (30091, 'Kinokuniya SF', 'us');
 INSERT INTO discount_program (id, name) VALUES (30095, 'Kinokuniya Rewards');
 INSERT INTO discount_program_store (discount_program_id, 小売店_id) VALUES (30095, 30091);
+-- The fixtures have no origin written: manual from here, as at a commit.
+SELECT pg_temp.at_commit('SELECT 1');
 
 --
 -- The receipt's amounts
@@ -220,6 +263,15 @@ SELECT results_eq(
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'receipt_a') AND l.line_number = 1 $$,
     $$ VALUES ('usd', 13.99::numeric, 1, 'usd', 1.40::numeric, 'PROM DISC. 10%', 30095) $$,
     'Line with a member discount: price 13.99, one discount 1.40 named PROM DISC. 10%, under its program'
+);
+SELECT results_eq(
+    $$ SELECT l.line_number,
+           (SELECT count(*)::integer FROM purchase_line_prior_status AS s WHERE s.purchase_line_id = l.id)
+           + (SELECT count(*)::integer FROM purchase_line_prior_kind AS k WHERE k.purchase_line_id = l.id),
+           (SELECT count(*)::integer FROM purchase_line_work AS w WHERE w.purchase_line_id = l.id)
+       FROM purchase_line AS l WHERE l.購入_id = (SELECT v FROM r WHERE k = 'receipt_a') ORDER BY l.line_number $$,
+    $$ VALUES (1, 1, 1), (2, 1, 1), (3, 1, 1), (4, 1, 1), (5, 1, 1) $$,
+    'record_purchase writes exactly one prior fact and at most one work row per catalogued line: receipt A, one of each per line'
 );
 
 -- The settled amount, beside the receipt's (D2). The rate is 350's.
@@ -337,6 +389,13 @@ SELECT is(
     'in cart',
     'A copy from the cart: in cart, the status before the purchase'
 );
+SELECT is(
+    (SELECT w.work::text FROM purchase_line_work AS w
+     JOIN purchase_item AS i ON i.purchase_line_id = w.purchase_line_id
+     WHERE i.個別資料_id = 30060),
+    'followed_series',
+    'A bought copy records its work: followed_series (購入試験 is 連載中, with a ja 体現形)'
+);
 
 CREATE TEMP TABLE snap AS
 SELECT
@@ -348,7 +407,7 @@ SELECT
 SELECT is(
     pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000020', 小売店_id => 30090, purchased_at => '2026-12-20 11:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30062}, {"個別資料_id": 30063}]') $$),
     '55000 個別資料_id=30063 status=purchased | copy 30063 cannot be bought from status purchased',
-    'record_purchase refuses bought copy: 55000 naming the second copy'
+    'A copy already bought: still refused off a past receipt, 55000 naming the second copy'
 );
 SELECT is(
     ROW(
@@ -403,7 +462,7 @@ SELECT is(
 );
 SELECT is(
     (SELECT array_agg(status::text ORDER BY id) FROM 個別資料 WHERE 体現形_id = 30040),
-    ARRAY['shelved', 'want', 'purchased'],
+    ARRAY['damaged', 'want', 'purchased'],
     'isbn line wanted: that copy is purchased, the other want copy untouched'
 );
 SELECT is(
@@ -426,25 +485,46 @@ SELECT is(
      WHERE c.体現形_id = 30041 AND c.copy_number = 2 AND c.status = 'purchased'
         AND l.購入_id = (SELECT v FROM r WHERE k = 'newcopy')),
     1,
-    'isbn line new copy: a purchased copy 2 is created, with the line'
+    'ISBN of a known volume with no wanted copy: only copy damaged, new copy purchased (copy 2, with the line)'
+);
+
+-- Two lines of one ISBN whose only copy is damaged: each its own new copy,
+-- the first purchased, the second a duplicate (D12).
+INSERT INTO r
+SELECT 'two_of_one', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000054', 小売店_id => 30090,
+    purchased_at => '2026-12-20 14:30+09', currency => 'jpy',
+    lines => '[{"isbn": "9784065310052", "price": 660}, {"isbn": "9784065310052", "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT l.line_number, l.price, c.status::text, c.id <> 30155, k.kind::text
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'two_of_one') ORDER BY l.line_number $$,
+    $$ VALUES (1, 660::numeric, 'purchased', true, 'no_copy_to_attach'),
+              (2, 660::numeric, 'duplicate', true, 'no_copy_to_attach') $$,
+    'Two copies of one ISBN in one purchase: damaged only copy, two new copies, purchased then duplicate'
 );
 
 -- A volume already owned: the ISBN line finds no copy to attach to, and gets
--- a new copy (D6). Task 3 adds the new copy's status and the shelved copy here.
+-- a new copy (D6), a duplicate (D12); the shelved copy is not touched.
 INSERT INTO r
 SELECT 'owned', record_purchase(
     op_id => '30000000-0000-4000-8000-000000000051', 小売店_id => 30090,
     purchased_at => '2026-12-20 14:10+09', currency => 'jpy', lines => '[{"isbn": "9784065305003", "price": 660}]'
 );
 SELECT results_eq(
-    $$ SELECT k.kind::text, c.id <> 30080, c.体現形_id
+    $$ SELECT k.kind::text, c.id <> 30080, c.体現形_id, c.status::text,
+           (SELECT row(o.status, o.purchase_date)::text FROM 個別資料 AS o WHERE o.id = 30080)
        FROM purchase_line AS l
        JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
        JOIN purchase_item AS i ON i.purchase_line_id = l.id
        JOIN 個別資料 AS c ON c.id = i.個別資料_id
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'owned') $$,
-    $$ VALUES ('no_copy_to_attach', true, 30045) $$,
-    'A volume already owned is recorded as 複本: prior no_copy_to_attach, on a new copy'
+    $$ VALUES ('no_copy_to_attach', true, 30045, 'duplicate', '(shelved,)') $$,
+    'A volume already owned is recorded as 複本: new copy duplicate, no_copy_to_attach, shelved copy unchanged'
 );
 
 INSERT INTO r
@@ -632,6 +712,169 @@ SELECT matches(
     pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000081', 小売店_id => 30090, purchased_at => '2026-12-20 17:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30069}]') $$),
     '^23505 .*購入_natural_key',
     'record_purchase: same store and time is 23505 on 購入_natural_key'
+);
+
+--
+-- Past receipts (D12)
+--
+
+-- アニメイト梅田店, 2026-01-08 16:29: three copies already marked purchased,
+-- with no line; the first already has a purchase date.
+INSERT INTO r
+SELECT 'umeda', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000310', 小売店_id => 30090,
+    purchased_at => '2026-01-08 16:29+09', currency => 'jpy', past_receipt => true,
+    lines => '[{"isbn": "9784065310007", "price": 748}, {"isbn": "9784065310014", "price": 748}, {"isbn": "9784065310021", "price": 792}]'
+);
+SELECT results_eq(
+    $$ SELECT p.status::text, l.line_number, c.id, c.status::text, c.purchase_date, s.status::text
+       FROM 購入 AS p
+       JOIN purchase_line AS l ON l.購入_id = p.id
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       WHERE p.id = (SELECT v FROM r WHERE k = 'umeda') ORDER BY l.line_number $$,
+    $$ VALUES ('brought home', 1, 30150, 'purchased', '2025-12-01 10:00+09'::timestamptz, 'purchased'),
+              ('brought home', 2, 30151, 'purchased', '2026-01-08 16:29+09'::timestamptz, 'purchased'),
+              ('brought home', 3, 30152, 'purchased', '2026-01-08 16:29+09'::timestamptz, 'purchased') $$,
+    'Copies already marked purchased (アニメイト梅田店): past receipt, three purchased copies, one 購入 brought home, statuses kept (a purchase date kept, a missing one set)'
+);
+SELECT results_eq(
+    $$ SELECT w.work::text, w.created_at = transaction_timestamp(), count(*)::integer
+       FROM purchase_line_work AS w JOIN purchase_line AS l ON l.id = w.purchase_line_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'umeda')
+       GROUP BY 1, 2 $$,
+    $$ VALUES ('followed_series', true, 3) $$,
+    'A past receipt keeps its work fact, dated: followed_series, created_at the call''s time, not the receipt''s'
+);
+
+-- 代官山 蔦屋書店: a shelved copy with no line, and a queued copy.
+INSERT INTO r
+SELECT 'daikanyama', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000311', 小売店_id => 30090,
+    purchased_at => '2026-12-06 15:00+09', currency => 'jpy', past_receipt => true,
+    lines => '[{"isbn": "9784065310038", "price": 1650}, {"isbn": "9784065310045", "price": 1320}]'
+);
+SELECT results_eq(
+    $$ SELECT i.個別資料_id, c.status::text, (SELECT count(*)::integer FROM 個別資料 AS o WHERE o.体現形_id = 30143)
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'daikanyama') AND l.line_number = 1 $$,
+    $$ VALUES (30153, 'shelved', 1) $$,
+    'A shelved copy keeps its status (代官山 蔦屋書店): the line is the shelved copy''s, no copy created'
+);
+SELECT results_eq(
+    $$ SELECT i.個別資料_id, c.status::text, s.status::text
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'daikanyama') AND l.line_number = 2 $$,
+    $$ VALUES (30154, 'purchased', 'queued') $$,
+    'A queued copy that was bought: purchased, prior status queued'
+);
+
+DROP TABLE snap;
+CREATE TEMP TABLE snap AS
+SELECT
+    (SELECT count(*) FROM 購入) AS purchases,
+    (SELECT count(*) FROM purchase_line) AS lines,
+    (SELECT count(*) FROM purchase_op) AS ops,
+    (SELECT count(*) FROM shop_add) AS adds;
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000312', 小売店_id => 30090, purchased_at => '2026-12-07 15:00+09', currency => 'jpy', past_receipt => true, lines => '[{"個別資料_id": 30153}]') $$)
+        || ' / ' || (
+            SELECT ROW(
+                (SELECT count(*) FROM 購入), (SELECT count(*) FROM purchase_line),
+                (SELECT count(*) FROM purchase_op), (SELECT count(*) FROM shop_add)
+            )::text = (SELECT ROW(purchases, lines, ops, adds)::text FROM snap)
+        ),
+    '55000 個別資料_id=30153 has a purchase line | copy 30153 is already on a purchase line / true',
+    'A copy already on another receipt: 55000, nothing written'
+);
+
+--
+-- Duplicates (D12)
+--
+
+INSERT INTO r
+SELECT 'carted_owned', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000320', 小売店_id => 30090,
+    purchased_at => '2026-12-20 17:10+09', currency => 'jpy', lines => '[{"個別資料_id": 30157, "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT c.status::text, s.status::text, (SELECT status::text FROM 個別資料 WHERE id = 30156)
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'carted_owned') $$,
+    $$ VALUES ('duplicate', 'in cart', 'shelved') $$,
+    'An owned volume''s carted copy is a duplicate: in cart copy duplicate, prior in cart, the shelved copy unchanged'
+);
+
+-- Bought on 2026-12-18, then a receipt of 2026-12-11 reconciled.
+INSERT INTO r
+SELECT 'newer', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000321', 小売店_id => 30090,
+    purchased_at => '2026-12-18 12:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30158, "price": 660}]'
+);
+INSERT INTO r
+SELECT 'older', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000322', 小売店_id => 30090,
+    purchased_at => '2026-12-11 12:00+09', currency => 'jpy', past_receipt => true,
+    lines => '[{"isbn": "9784065310076", "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT l.購入_id, c.id = 30158, c.status::text
+       FROM 個別資料 AS c
+       JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
+       WHERE c.体現形_id = 30147 ORDER BY c.id = 30158 DESC $$,
+    $$ VALUES ((SELECT v FROM r WHERE k = 'newer'), true, 'purchased'),
+              ((SELECT v FROM r WHERE k = 'older'), false, 'duplicate') $$,
+    'A later-reconciled receipt doesn''t take a copy bought on a newer purchase: new copy duplicate, the first copy keeps its line'
+);
+
+INSERT INTO r
+SELECT 'board_cart', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000323', 小売店_id => 30090,
+    purchased_at => '2026-12-12 12:00+09', currency => 'jpy', past_receipt => true,
+    lines => '[{"isbn": "9784065310083", "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT c.id <> 30159, c.status::text, (SELECT status::text FROM 個別資料 WHERE id = 30159)
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'board_cart') $$,
+    $$ VALUES (true, 'purchased', 'in cart') $$,
+    'A past receipt leaves a carted copy for the board: new copy purchased, carted copy still in cart'
+);
+SELECT is(
+    (SELECT o.source::text FROM item_origin AS o
+     JOIN purchase_item AS i ON i.個別資料_id = o.個別資料_id
+     JOIN purchase_line AS l ON l.id = i.purchase_line_id
+     WHERE l.購入_id = (SELECT v FROM r WHERE k = 'board_cart')),
+    'reconciliation',
+    'A copy made by reconciliation: item_origin reconciliation'
+);
+
+INSERT INTO r
+SELECT 'carted_and_scanned', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000324', 小売店_id => 30090,
+    purchased_at => '2026-12-20 17:20+09', currency => 'jpy',
+    lines => '[{"個別資料_id": 30160, "price": 660}, {"isbn": "9784065310090", "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT l.line_number, c.id = 30160, c.status::text
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'carted_and_scanned') ORDER BY l.line_number $$,
+    $$ VALUES (1, true, 'purchased'), (2, false, 'duplicate') $$,
+    'A carted copy and a second copy of its ISBN: carted purchased, second new copy duplicate'
 );
 
 --
@@ -892,6 +1135,16 @@ SELECT is(
     (SELECT count(*)::integer FROM shop_add_state WHERE isbn = '9784065303009' AND state = 'queued'),
     1,
     'grants record_purchase: the owner''s unknown-ISBN line queued an add'
+);
+SELECT is(
+    (SELECT row(io.source, io.created_by, c.status, ro.source, ro.originated_at = t.created_at)::text
+     FROM 個別資料 AS c
+     JOIN item_origin AS io ON io.個別資料_id = c.id
+     JOIN 体現形 AS t ON t.id = c.体現形_id
+     JOIN release_origin AS ro ON ro.体現形_id = t.id
+     WHERE c.体現形_id = 30042 AND c.id <> 30054),
+    '(checkout,authenticated,duplicate,manual,t)',
+    'A second copy at checkout: item_origin checkout, created_by authenticated; 体現形 origin unchanged (manual)'
 );
 SELECT is(
     ARRAY[
