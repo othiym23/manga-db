@@ -98,6 +98,7 @@ class Outcome:
     applied: bool = False
     replaced: list[str] = dataclasses.field(default_factory=list)
     left: list[int] = dataclasses.field(default_factory=list)  # copies left off
+    copies: list[int] = dataclasses.field(default_factory=list)  # as recorded
 
 
 @contextlib.contextmanager
@@ -348,8 +349,12 @@ def _line(p: Proposal, ln: Line, lr: LineReview | None) -> dict[str, Any] | str:
     if decision not in DECISIONS:
         return f"decision {decision!r} is not one of {', '.join(DECISIONS)}"
     if decision == "accept":
-        if p.kind == "isbn":
+        if p.kind == "isbn" and p.copy_id is None:
             out: dict[str, Any] = {"isbn": ln.code}
+        elif p.kind == "isbn":
+            # The copy the owner saw: by its id, not the database's own order
+            # (copy_number), which can differ from the proposal's.
+            out = {"個別資料_id": p.copy_id}
         elif whole:
             out = {"uncatalogued": _uncatalogued(ln, ln.kind or "unknown", quantity)}
         elif p.copy_id is not None:
@@ -441,6 +446,20 @@ def _summary(conn: psycopg.Connection, purchase: int) -> dict[str, Any]:
             ).fetchone()
             or {}
         )
+
+
+def _recorded_copies(conn: psycopg.Connection, purchase: int) -> list[int]:
+    """The copies on the purchase's lines, in line order, as the database
+    recorded them."""
+    return [
+        r[0]
+        for r in conn.execute(
+            'SELECT i."個別資料_id" FROM purchase_item AS i'
+            " JOIN purchase_line AS l ON l.id = i.purchase_line_id"
+            " WHERE l.購入_id = %s ORDER BY l.line_number",
+            (purchase,),
+        ).fetchall()
+    ]
 
 
 def recorded(conn: psycopg.Connection, receipt: Receipt) -> int | None:
@@ -578,7 +597,8 @@ def record(
                 conn, LOADED_SOURCE, [{"id": i} for i in replaced], {"id": purchase}
             )
         out = Outcome(receipt.id, "recorded", "" if apply else "dry run: rolled back",
-                      _summary(conn, purchase), applied=apply)  # fmt: skip
+                      _summary(conn, purchase), applied=apply,
+                      copies=_recorded_copies(conn, purchase))  # fmt: skip
         if apply:
             conn.commit()
         else:
@@ -706,5 +726,6 @@ def outcome_row(o: Outcome) -> dict[str, Any]:
         "total_differs": s.get("total_differs"),
         "replaced": "; ".join(o.replaced),
         "left copies": _copies(o.left),
+        "recorded copies": _copies(o.copies),
         "summary": json.dumps(s, default=str, ensure_ascii=False) if s else "",
     }

@@ -397,3 +397,40 @@ def test_same_store_and_minute_refused(migrated_db, dirs, monkeypatch):
         "2026-01-08 16:29 animate Umeda",
         "2026-01-08 17:23 Maruzen & Junkudo Umeda",
     ]
+
+
+def test_accepted_isbn_proposal_lands_on_the_proposed_copy(
+    migrated_db, dirs, monkeypatch
+):
+    # The review proposes the lowest-id copy; the database's own pick is the
+    # lowest copy_number. With the two orders reversed, the line must still go
+    # on the copy the owner confirmed (the one on the replaced purchase).
+    d, out = dirs
+    codes = isbns(ANIMATE)
+    copies = build(migrated_db, codes)
+    first = codes[0]
+    a = copies[first]
+    held = rec("PX", date="2026-01-08", 販売店=[STORES["animate Umeda"]["id"]],
+               name="2026-01-08 animate Umeda", volumes=[rec("M1")["id"]])  # fmt: skip
+    assert _load(migrated_db, held).items == []
+    (b,) = sql(
+        migrated_db,
+        'INSERT INTO "個別資料" ("体現形_id", status) SELECT "体現形_id", \'shelved\''
+        ' FROM "個別資料" WHERE id = %s RETURNING id',
+        (a,),
+    )[0]
+    sql(migrated_db, 'UPDATE "個別資料" SET copy_number = 9 WHERE id = %s', (a,))
+    sql(migrated_db, 'UPDATE "個別資料" SET copy_number = 1 WHERE id = %s', (b,))
+    sql(migrated_db, 'UPDATE "個別資料" SET copy_number = 2 WHERE id = %s', (a,))
+    assert b > a
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [ANIMATE], accept_all(ANIMATE))
+    o = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert o.status == "recorded", o.reason
+    assert o.left == []
+    # the copies the database recorded, line by line, are the proposed ones
+    assert o.copies[codes.index(first)] == a
+    assert b not in o.copies
+    assert sql(
+        migrated_db, 'SELECT count(*) FROM purchase_item WHERE "個別資料_id" = %s', (b,)
+    ) == [(0,)]
