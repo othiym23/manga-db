@@ -89,15 +89,24 @@ def review(dsn: str, monkeypatch, directory: Path, out: Path) -> Path:
     return path
 
 
-def fill(path: Path, record: list[str], decisions=None) -> None:
-    """Mark receipts yes; decisions: (receipt, line, part) -> (Decision, copy
-    id, kind), any of them None to leave as written."""
+def sheet_rows(ws) -> list[dict]:
+    """A sheet's rows by header."""
+    header = [c.value for c in ws[1]]
+    return [dict(zip(header, r)) for r in ws.iter_rows(min_row=2, values_only=True)]
+
+
+def fill(path: Path, record: list[str], decisions=None, leave=()) -> None:
+    """Mark receipts yes under Record (and under Leave copies for those in
+    leave); decisions: (receipt, line, part) -> (Decision, copy id, kind), any
+    of them None to leave as written."""
     wb = load_workbook(path)
     ws = wb["Receipts"]
     header = [c.value for c in ws[1]]
     for row in ws.iter_rows(min_row=2):
         if row[0].value in record:
             row[header.index("Record")].value = "yes"
+        if row[0].value in leave:
+            row[header.index("Leave copies")].value = "yes"
     ws = wb["Lines"]
     header = [c.value for c in ws[1]]
     for row in ws.iter_rows(min_row=2):

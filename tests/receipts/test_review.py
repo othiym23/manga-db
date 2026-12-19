@@ -14,14 +14,9 @@ import workbook
 from match import Catalogue, Copy, match_receipt
 from record import Review, StoreInfo, StoreMap, call_for, proposal_json
 from transcripts import TranscriptError
-from tests.receipts.world import FIXTURES, build, counts, review
+from tests.receipts.world import FIXTURES, build, cli, counts, review, sheet_rows
 
 ANIMATE = "2026-01-08-animate-umeda"
-
-
-def _rows(ws):
-    header = [c.value for c in ws[1]]
-    return [dict(zip(header, r)) for r in ws.iter_rows(min_row=2, values_only=True)]
 
 
 @pytest.mark.docker
@@ -41,10 +36,10 @@ def test_review_writes_nothing(migrated_db, tmp_path, monkeypatch):
 
     wb = load_workbook(path)
     assert wb.sheetnames == ["About", "Receipts", "Lines"]
-    rows = {r["receipt"]: r for r in _rows(wb["Receipts"])}
+    rows = {r["receipt"]: r for r in sheet_rows(wb["Receipts"])}
     assert set(rows) == set(receipts)
     parts = sum(1 if ln.kind else ln.qty for r in receipts.values() for ln in r.lines)
-    assert len(_rows(wb["Lines"])) == parts
+    assert len(sheet_rows(wb["Lines"])) == parts
     # the sum check: printed 1900 against the lines' 1826, counted as a line
     # that disagrees (the three ISBN lines agree)
     a = rows[ANIMATE]
@@ -60,7 +55,7 @@ def test_review_writes_nothing(migrated_db, tmp_path, monkeypatch):
     assert (k["difference"], k["lines that disagree"]) == (0, 7)  # no 体現形 has them
 
 
-def test_round_trip(tmp_path):
+def test_round_trip(tmp_path, monkeypatch, capsys):
     r = next(x for x in transcripts.read(FIXTURES) if x.id == ANIMATE)
     copies = [
         Copy(n, n, ln.code, "作品", None, "1", "shelved", False, None, False)
@@ -101,6 +96,24 @@ def test_round_trip(tmp_path):
         proposal_json(p) for p in proposals
     ]
     assert proposal_json(proposals[0])["price"] == str(Decimal(638))
+    assert back.leave == {ANIMATE: False}
+
+    # a copy id that is not a number, or a lost proposal cell: one error
+    # naming the row, reported by the CLI without a traceback
+    for column, value, message in (
+        ("copy id", "abc", "Lines row 3: copy id 'abc' is not a number"),
+        ("proposal", None, "Lines row 3: the hidden proposal column is missing"),
+    ):
+        wb = load_workbook(path)
+        wb["Lines"].cell(3, header.index("copy id") + 1).value = 42
+        wb["Lines"].cell(3, header.index(column) + 1).value = value
+        wb.save(path)
+        with pytest.raises(workbook.WorkbookError, match=message):
+            workbook.read_review(path)
+    monkeypatch.setenv("LOAD_DSN", "postgresql://unused")
+    argv = ["record", str(path), "--dir", str(FIXTURES), "--out", str(tmp_path)]
+    assert cli.main(argv) == 1
+    assert "Lines row 3" in capsys.readouterr().err
 
 
 def test_store_clock_gap_and_overlap_raise():

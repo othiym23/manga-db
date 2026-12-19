@@ -1333,7 +1333,8 @@ environment (set from `op` at call time, never on the command line) over
     commands.
   - **Receipts:** one row per receipt: id, store (or "new store"), local time,
     currency, printed total, derived total, difference, the count of lines that
-    disagree. Yellow: **Record** (`yes` or blank) and Notes.
+    disagree. Yellow: **Record** (`yes` or blank), **Leave copies** (below) and
+    Notes.
   - **Lines:** one row per line: receipt, line, code, printed title, price,
     discount, the proposal (copy id, title, 巻次, status), the reason it is
     listed, up to five candidates (`copy id: title 巻次 status`). Yellow:
@@ -1345,6 +1346,12 @@ environment (set from `op` at call time, never on the command line) over
     the record run a blank Decision is `accept` on an ISBN line with nothing
     listed and on a line marked not a book; on any other line it stops the
     receipt (Claude, Task 11).
+  - **A replaced purchase's copies the receipt doesn't take** (no proposal and
+    no `use copy` names them) would lose their purchase line when the receipt
+    replaces it. The Receipts row lists them under "leaves its purchase" and
+    counts them as a disagreement, and the record run skips the receipt, naming
+    them, until the owner puts `yes` under **Leave copies** (yellow) on that
+    row; the report then names them as left (controller ruling, Task 11 review).
   - A hidden column holds each line's proposal as the review saw it, to detect a
     change before recording.
 - **`mise run receipts:record -- <review.xlsx>`** is a dry run unless given
@@ -1610,9 +1617,16 @@ lookup) are not loaded.
   copy-over sets one), so it cannot collide with the row it replaced. A receipt
   that matches no loaded purchase is recorded as before. The purchases step
   knows a replaced record by its 購入 having a `purchase_op` row (only
-  `record_purchase` writes one) and leaves it alone: no plan, and no report of
-  links added or removed, since the receipt's lines differ from Airtable's links
-  by design (Claude, Task 11). When several records are repointed to one
+  `record_purchase` writes one) and writes nothing for it. It is still planned
+  with the other records, so it keeps its minute in created order and the
+  unreplaced purchases of that store and day keep theirs. Of its links, only
+  those to copies on no purchase line are reported (a copy left off the receipt,
+  or one linked in Airtable since); links to copies on the receipt's lines, or
+  on another purchase, stay quiet, since the receipt's lines differ from
+  Airtable's links by design. An edit in Airtable to a replaced record's fields
+  (order id, notes, status, …) is neither written nor reported; that is raised
+  at Gate 4 (Claude, Task 11; controller ruling at its review). When several
+  records are repointed to one
   購入, `ledger.repoint` keeps one `load_target` row for it (C9).
 
 ### D22. Origin records for every 体現形 and 個別資料 (owner, 2026-12-18)

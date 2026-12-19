@@ -9,7 +9,10 @@ import pytest
 
 import purchases
 import transcripts
-from report import Report
+from psycopg.types.json import Jsonb
+from openpyxl import load_workbook
+
+from report import Kind, Report
 from tests.load.conftest import rec
 from tests.receipts.world import (
     FIXTURES,
@@ -19,6 +22,7 @@ from tests.receipts.world import (
     fill,
     record,
     review,
+    sheet_rows,
     sql,
 )
 
@@ -187,8 +191,11 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     d, out = dirs
     codes = isbns(SHOSEN)
     assert len(codes) == 47
-    copies = build(migrated_db, codes[:40])
-    volume = [rec(f"M{n}")["id"] for n in range(1, 41)]
+    # 40 of the receipt's copies, and three it lacks: X on PB, Y linked to PB
+    # later in Airtable, Z on PC
+    x, y, z = "9784088820798", "9784253009676", "9784088848242"
+    copies = build(migrated_db, codes[:40] + [x, y, z])
+    volume = [rec(f"M{n}")["id"] for n in range(1, 44)]
     a = _loaded(
         "Shosen Book Tower", "PA", volume[:20],
         **{"store order ID": "ORD-1", "order page": "https://example.com/o/1",
@@ -196,51 +203,94 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
            "Created": "2025-12-25T10:00:00.000Z"},
     )  # fmt: skip
     b = _loaded(
-        "Shosen Book Tower", "PB", volume[20:],
+        "Shosen Book Tower", "PB", volume[20:41],
         **{"notes": "second half", "status": "shelved", "total ¥": 26815,
            "Created": "2025-12-25T11:00:00.000Z"},
     )  # fmt: skip
-    assert _load(migrated_db, a, b).items == []
-    loaded = sql(migrated_db, "SELECT id FROM 購入 ORDER BY id")
-    assert len(loaded) == 2
+    # same store and day, no order id, created after PB, sharing no copy
+    c = _loaded(
+        "Shosen Book Tower", "PC", volume[42:], Created="2025-12-25T12:00:00.000Z"
+    )
+    moved = [(i.kind, i.source_record) for i in _load(migrated_db, a, b, c).items]
+    assert moved == [(Kind.MOVED, c["id"])]  # 12:01: PB holds 12:00
 
     path = review(migrated_db, monkeypatch, d, out)
+    receipts = {r["receipt"]: r for r in sheet_rows(load_workbook(path)["Receipts"])}
+    assert receipts[SHOSEN]["leaves its purchase"] == f"copy {copies[x]}"
+    assert receipts[SHOSEN]["same store and day, no shared copy"] == (
+        "2025-12-25 12:01 Shosen Book Tower"
+    )
     fill(path, [SHOSEN], accept_all(SHOSEN))
+    # X would lose its purchase line: not without the owner's yes
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert (o.status, o.left) == ("skipped", [copies[x]])
+    assert f"copy {copies[x]}" in o.reason
+    assert sql(migrated_db, "SELECT count(*) FROM 購入") == [(3,)]
+    fill(path, [SHOSEN], leave=[SHOSEN])
     o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
     assert o.status == "recorded", o.reason
+    assert o.left == [copies[x]]
     assert o.replaced == ["2025-12-25 12:00 Shosen Book Tower"] * 2
     assert purchase_rows(migrated_db) == [
-        ("2025-12-25 17:03 Shosen Book Tower", 52, False)
+        ("2025-12-25 12:01 Shosen Book Tower", 1, False),
+        ("2025-12-25 17:03 Shosen Book Tower", 52, False),
     ]
-    (new,) = sql(migrated_db, "SELECT id FROM 購入")[0]
+    (new,) = sql(
+        migrated_db, "SELECT id FROM 購入 WHERE store_transaction_id IS NOT NULL"
+    )[0]
     assert sql(
         migrated_db,
-        "SELECT store_transaction_id, order_url, notes, status::text FROM 購入",
+        "SELECT store_transaction_id, order_url, notes, status::text FROM 購入"
+        " WHERE id = %s",
+        (new,),
     ) == [("ORD-1", "https://example.com/o/1", "first half\nsecond half", "shelved")]
     # the loaded copies are on the receipt's lines; the 7 others are bought adds
+    held = {copies[i] for i in codes[:40]}
     assert sql(
         migrated_db,
-        'SELECT array_agg(i."個別資料_id" ORDER BY i."個別資料_id") FROM purchase_item AS i',
-    ) == [(sorted(copies.values()),)]
+        'SELECT array_agg(i."個別資料_id" ORDER BY i."個別資料_id") FROM purchase_item AS i'
+        " JOIN purchase_line AS l ON l.id = i.purchase_line_id WHERE l.購入_id = %s",
+        (new,),
+    ) == [(sorted(held),)]
     assert sql(migrated_db, "SELECT count(*) FROM shop_add_purchase") == [(7,)]
-    # one ledger target, both records pointing at it, written refreshed
+    # one ledger target for the receipt, both records pointing at it, written
+    # refreshed
     assert sql(
         migrated_db,
-        "SELECT target_key, written->>'store_transaction_id' FROM ingest.load_target"
-        " WHERE target_table = '購入'",
-    ) == [({"id": new}, "ORD-1")]
+        "SELECT written->>'store_transaction_id' FROM ingest.load_target"
+        " WHERE target_table = '購入' AND target_key = %s",
+        (Jsonb({"id": new}),),
+    ) == [("ORD-1",)]
     assert sql(
         migrated_db,
-        "SELECT source_record, target_key FROM ingest.load_source"
-        " WHERE target_table = '購入' ORDER BY 1",
-    ) == [(a["id"], {"id": new}), (b["id"], {"id": new})]
+        "SELECT source_record FROM ingest.load_source"
+        " WHERE target_table = '購入' AND target_key = %s ORDER BY 1",
+        (Jsonb({"id": new}),),
+    ) == [(a["id"],), (b["id"],)]
 
-    # "The loader runs again": nothing written, nothing reported
+    # "The loader runs again", PB now linking Y too: nothing written; PC keeps
+    # 12:01; of PB's links, X and Y, on no purchase line, are reported
+    b["fields"]["volumes"] = volume[20:42]
+
     def state():
-        return counts(migrated_db), sql(migrated_db, "SELECT modified_at FROM 購入")
+        return counts(migrated_db), sql(
+            migrated_db,
+            "SELECT (SELECT array_agg(modified_at ORDER BY id) FROM 購入),"
+            " (SELECT array_agg(written_at ORDER BY target_key::text)"
+            "  FROM ingest.load_target WHERE target_table = '購入')",
+        )
 
     before = state()
-    assert _load(migrated_db, a, b).items == []
+    items = _load(migrated_db, a, b, c).items
+    assert [(i.kind, i.source_record) for i in items] == [
+        (Kind.MOVED, c["id"]),
+        (Kind.SUMMARY, b["id"]),
+        (Kind.SUMMARY, b["id"]),
+    ]
+    assert [
+        f"copy {copies[k]} is on no purchase line" in i.detail
+        for i, k in zip(items[1:], (x, y))
+    ] == [True, True]
     assert state() == before
 
 
@@ -253,14 +303,11 @@ def test_same_day_no_shared_copy_left(migrated_db, dirs, monkeypatch):
                     name="2026-01-08 animate Umeda", volumes=[rec("M4")["id"]])  # fmt: skip
     assert _load(migrated_db, elsewhere).items == []
     path = review(migrated_db, monkeypatch, d, out)
-    receipts = {
-        r[0].value: r
-        for r in __import__("openpyxl")
-        .load_workbook(path)["Receipts"]
-        .iter_rows(min_row=2)
-    }
-    assert receipts[ANIMATE][10].value == "2026-01-08 12:00 animate Umeda"
-    assert not receipts[ANIMATE][9].value
+    receipts = {r["receipt"]: r for r in sheet_rows(load_workbook(path)["Receipts"])}
+    assert receipts[ANIMATE]["same store and day, no shared copy"] == (
+        "2026-01-08 12:00 animate Umeda"
+    )
+    assert not receipts[ANIMATE]["replaces (loaded purchases)"]
     fill(path, [ANIMATE])
     o = record(migrated_db, path, d, out, apply=True)[ANIMATE]
     assert (o.status, o.replaced) == ("recorded", [])

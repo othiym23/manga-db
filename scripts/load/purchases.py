@@ -8,8 +8,9 @@ rules in `_money`. Lines are written once, when the purchase is first inserted:
 one per linked copy, with no price, no prior fact and the copy's work fact as of
 the load. A later run reports a link added or removed in Airtable and changes no
 line. A purchase a reconciled receipt replaced is the receipt's: a later run
-leaves it, and its records, alone. `fees` is not loaded, and links to magazine issues and digital volumes are
-only counted.
+writes nothing for its records, and reports only their links to copies on no
+purchase line. `fees` is not loaded, and links to magazine issues and digital
+volumes are only counted.
 """
 
 import re
@@ -440,6 +441,29 @@ def _report_link_changes(
             )
 
 
+def _report_unheld_links(
+    conn: psycopg.Connection, record: str, wanted: list[int], report: Report
+) -> None:
+    """A record a receipt replaced: its links to copies that are on no
+    purchase line (the receipt holds the others, or another purchase does)."""
+    held = {
+        c
+        for (c,) in conn.execute(
+            'SELECT "個別資料_id" FROM purchase_item WHERE "個別資料_id" = ANY(%s)',
+            (wanted,),
+        )
+    }
+    for copy in sorted(set(wanted) - held):
+        report.add(
+            Kind.SUMMARY,
+            SOURCE,
+            record,
+            TARGET,
+            f"link to copy {copy} is on no purchase line: the receipt that"
+            " replaced this purchase does not hold it; nothing is changed",
+        )
+
+
 def load(
     conn: psycopg.Connection, records: list[dict[str, Any]], report: Report
 ) -> dict[str, int]:
@@ -454,7 +478,9 @@ def load(
     before = {r: k["id"] for r, k in ledger.target_keys(conn, SOURCE, TARGET).items()}
     # A record whose 購入 a receipt replaced (D21: its ledger rows were
     # repointed to the receipt's 購入, which record_purchase wrote under an
-    # op id) is the receipt's now: planned, written and reported no more.
+    # op id) is the receipt's now: it is planned with the rest, so it keeps its
+    # minute in created order and later purchases keep theirs, but nothing is
+    # written for it.
     recorded = {
         i
         for (i,) in conn.execute(
@@ -462,8 +488,7 @@ def load(
             (list(before.values()),),
         )
     }
-    seen = {r["id"] for r in records}
-    records = [r for r in records if before.get(r["id"]) not in recorded]
+    replaced = {r for r, i in before.items() if i in recorded}
     taken = {
         (store, at)
         for store, at in conn.execute(
@@ -478,6 +503,9 @@ def load(
     desired, lines = plan(
         records, stores, copies, taken, report, shipping_methods=methods
     )
+    desired = [d for d in desired if d.source_record not in replaced]
+    for record in sorted(replaced & lines.keys()):
+        _report_unheld_links(conn, record, lines.pop(record), report)
     natural = [tuple(d.natural.values()) for d in desired]
     if len(set(natural)) != len(natural):  # #137: apply would take the last
         raise RuntimeError("two purchases plan the same natural key")
@@ -493,7 +521,7 @@ def load(
             _write_lines(
                 conn, after[record], currency[record], record, copies_of, report
             )
-    ledger.report_gone(conn, SOURCE, seen, report)
+    ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
     return after
 
 

@@ -11,7 +11,7 @@ import contextlib
 import dataclasses
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -78,11 +78,13 @@ class LineReview:
 
 @dataclass(frozen=True)
 class Review:
-    """A filled-in workbook: per receipt whether to record it, per line
+    """A filled-in workbook: per receipt whether to record it and whether the
+    copies it leaves off its replaced purchases may lose their line, per line
     (receipt, line, part) the owner's decision."""
 
     record: dict[str, bool]
     lines: dict[tuple[str, int, int], LineReview]
+    leave: dict[str, bool] = dataclasses.field(default_factory=dict)
 
 
 @dataclass
@@ -93,6 +95,7 @@ class Outcome:
     summary: dict[str, Any] | None = None  # the purchase_summary row
     applied: bool = False
     replaced: list[str] = dataclasses.field(default_factory=list)
+    left: list[int] = dataclasses.field(default_factory=list)  # copies left off
 
 
 @contextlib.contextmanager
@@ -114,8 +117,9 @@ def op_id(receipt: Receipt) -> uuid.UUID:
 def catalogue(conn: psycopg.Connection) -> Catalogue:
     """Every copy as match.py reads it. A 同人誌 copy has no 体現形: its
     manifestation_id is minus its 同人誌's id, and its title the 同人誌's. A
-    purchase date is read as a UTC date (the loaders write dates at UTC
-    midnight)."""
+    purchase date is read as a UTC date: only a copy with no purchase line
+    reaches match.py's date comparison, and such a copy's date is the volumes
+    loader's, written at UTC midnight."""
     with read_only(conn):
         copies = [
             Copy(*r)
@@ -227,6 +231,16 @@ def plan_receipt(
     ]
     freed = {c for p in marked if p.replaced for c in p.copies}
     return match.match_receipt(receipt, _freed(cat, freed)), marked
+
+
+def left_out(
+    proposals: list[Proposal], loaded: list[LoadedPurchase], named: Iterable[int] = ()
+) -> list[int]:
+    """The copies on the receipt's replaced purchases that no line of the
+    receipt takes (neither a proposal nor a copy the owner named): recording
+    the receipt takes their purchase line away, so the owner must agree."""
+    taken = {p.copy_id for p in proposals if p.copy_id is not None} | set(named)
+    return sorted({c for lp in loaded if lp.replaced for c in lp.copies} - taken)
 
 
 def proposal_json(p: Proposal) -> dict[str, Any]:
@@ -627,11 +641,29 @@ def run(
         except (ReviewError, TranscriptError) as e:
             outcomes.append(Outcome(rid, "skipped", str(e)))
             continue
+        named = {
+            lr.copy_id
+            for (r, _, _), lr in filled.lines.items()
+            if r == rid and lr.decision == "use copy" and lr.copy_id is not None
+        }
+        left = left_out(proposals, loaded, named)
+        if left and not filled.leave.get(rid):
+            outcomes.append(
+                Outcome(rid, "skipped",
+                        f"leaves its purchase: {_copies(left)}; put yes under"
+                        " Leave copies to record it without them", left=left)
+            )  # fmt: skip
+            continue
         replaced = [p for p in loaded if p.replaced]
         out = record(conn, receipt, call, [p.id for p in replaced], apply=apply)
         out.replaced = [p.label for p in replaced]
+        out.left = left
         outcomes.append(out)
     return outcomes
+
+
+def _copies(ids: list[int]) -> str:
+    return ", ".join(f"copy {i}" for i in ids)
 
 
 def outcome_row(o: Outcome) -> dict[str, Any]:
@@ -648,5 +680,6 @@ def outcome_row(o: Outcome) -> dict[str, Any]:
         "derived_total": s.get("derived_total"),
         "total_differs": s.get("total_differs"),
         "replaced": "; ".join(o.replaced),
+        "left copies": _copies(o.left),
         "summary": json.dumps(s, default=str, ensure_ascii=False) if s else "",
     }

@@ -102,9 +102,14 @@ def main(argv: list[str] | None = None) -> int:
     except transcripts.TranscriptError as e:
         print(f"transcription: {e}", file=sys.stderr)
         return 1
+    except workbook.WorkbookError as e:
+        print(f"workbook {args.workbook}: {e}", file=sys.stderr)
+        return 1
     for o in outcomes:
         print(f"{o.receipt}: {o.status}{' (dry run)' if o.status == 'recorded' and not o.applied else ''}"
               f"{': ' + o.reason if o.reason and o.status != 'recorded' else ''}")  # fmt: skip
+        if o.left and o.status == "recorded":
+            print(f"  left its purchase: {', '.join(f'copy {c}' for c in o.left)}")
     print(f"report: {path}")
     if not args.apply:
         print("dry run: nothing written (add --apply to record)")
