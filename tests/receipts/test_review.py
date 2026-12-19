@@ -110,10 +110,17 @@ def test_round_trip(tmp_path, monkeypatch, capsys):
         wb.save(path)
         with pytest.raises(workbook.WorkbookError, match=message):
             workbook.read_review(path)
+    # a workbook from before a column existed: named, not a KeyError
+    wb = load_workbook(path)
+    receipts = wb["Receipts"]
+    receipts.delete_cols([c.value for c in receipts[1]].index("Leave copies") + 1)
+    wb.save(path)
+    with pytest.raises(workbook.WorkbookError, match="no column Leave copies"):
+        workbook.read_review(path)
     monkeypatch.setenv("LOAD_DSN", "postgresql://unused")
     argv = ["record", str(path), "--dir", str(FIXTURES), "--out", str(tmp_path)]
     assert cli.main(argv) == 1
-    assert "Lines row 3" in capsys.readouterr().err
+    assert "Leave copies" in capsys.readouterr().err
 
 
 def test_store_clock_gap_and_overlap_raise():

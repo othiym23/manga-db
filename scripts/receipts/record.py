@@ -11,7 +11,7 @@ import contextlib
 import dataclasses
 import json
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -85,6 +85,8 @@ class Review:
     record: dict[str, bool]
     lines: dict[tuple[str, int, int], LineReview]
     leave: dict[str, bool] = dataclasses.field(default_factory=dict)
+    # the copies the review listed as left off, per receipt (a hidden column)
+    left_seen: dict[str, list[int]] = dataclasses.field(default_factory=dict)
 
 
 @dataclass
@@ -234,12 +236,26 @@ def plan_receipt(
 
 
 def left_out(
-    proposals: list[Proposal], loaded: list[LoadedPurchase], named: Iterable[int] = ()
+    proposals: list[Proposal],
+    loaded: list[LoadedPurchase],
+    review: "Review | None" = None,
 ) -> list[int]:
     """The copies on the receipt's replaced purchases that no line of the
-    receipt takes (neither a proposal nor a copy the owner named): recording
-    the receipt takes their purchase line away, so the owner must agree."""
-    taken = {p.copy_id for p in proposals if p.copy_id is not None} | set(named)
+    receipt takes: recording the receipt takes their purchase line away, so
+    the owner must agree. With no review (the review run), a proposed copy
+    counts as taken. With the owner's review, a proposed copy counts only on a
+    line whose decision is accept, and a copy a `use copy` names counts."""
+    if review is None:
+        taken = {p.copy_id for p in proposals if p.copy_id is not None}
+    else:
+        taken = set()
+        for p in proposals:
+            lr = review.lines.get((p.receipt, p.line, p.part))
+            decision = _decision(p, lr)
+            if decision == "accept" and p.copy_id is not None:
+                taken.add(p.copy_id)
+            elif decision == "use copy" and lr is not None and lr.copy_id is not None:
+                taken.add(lr.copy_id)
     return sorted({c for lp in loaded if lp.replaced for c in lp.copies} - taken)
 
 
@@ -641,12 +657,13 @@ def run(
         except (ReviewError, TranscriptError) as e:
             outcomes.append(Outcome(rid, "skipped", str(e)))
             continue
-        named = {
-            lr.copy_id
-            for (r, _, _), lr in filled.lines.items()
-            if r == rid and lr.decision == "use copy" and lr.copy_id is not None
-        }
-        left = left_out(proposals, loaded, named)
+        if left_out(proposals, loaded) != filled.left_seen.get(rid, []):
+            outcomes.append(
+                Outcome(rid, "skipped", "the copies its replaced purchases leave"
+                        " off changed since the review: run the review again")
+            )  # fmt: skip
+            continue
+        left = left_out(proposals, loaded, filled)
         if left and not filled.leave.get(rid):
             outcomes.append(
                 Outcome(rid, "skipped",

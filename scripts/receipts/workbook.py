@@ -37,6 +37,7 @@ RECEIPT_COLUMNS = (
     "derived total", "difference", "lines that disagree", "lines with notes",
     "replaces (loaded purchases)", "leaves its purchase",
     "same store and day, no shared copy", "Record", "Leave copies", "Notes",
+    "left (review)",
 )  # fmt: skip
 RECEIPT_YELLOW = ("Record", "Leave copies", "Notes")
 LINE_COLUMNS = (
@@ -159,11 +160,13 @@ def write_review(
                 None,
                 None,
                 None,
+                json.dumps(left),
             ]
         )
     _paint(ws, RECEIPT_COLUMNS, RECEIPT_YELLOW)
     _validate(ws, RECEIPT_COLUMNS, "Record", ["yes"])
     _validate(ws, RECEIPT_COLUMNS, "Leave copies", ["yes"])
+    ws.column_dimensions[get_column_letter(len(RECEIPT_COLUMNS))].hidden = True
 
     ws = _sheet(wb, "Lines", LINE_COLUMNS, LINE_YELLOW)
     for r in receipts:
@@ -209,10 +212,15 @@ class WorkbookError(ValueError):
     """A filled-in workbook that can't be read: names the sheet and row."""
 
 
-def _rows(ws) -> list[tuple[int, dict[str, Any]]]:
-    """(sheet row number, row by header) for each non-empty row."""
+def _rows(ws, required: tuple[str, ...]) -> list[tuple[int, dict[str, Any]]]:
+    """(sheet row number, row by header) for each non-empty row. A required
+    column missing (a workbook from an older review) is a WorkbookError."""
     rows = ws.iter_rows(values_only=True)
     header = [str(h) for h in next(rows)]
+    if missing := [c for c in required if c not in header]:
+        raise WorkbookError(
+            f"{ws.title} sheet has no column {', '.join(missing)}: run the review again"
+        )
     return [
         (n, dict(zip(header, r)))
         for n, r in enumerate(rows, 2)
@@ -256,10 +264,29 @@ def read_review(path: Path) -> Review:
     naming the sheet row of a value it can't read."""
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
-        receipts = _rows(wb["Receipts"])
+        receipts = _rows(
+            wb["Receipts"], ("receipt", "Record", "Leave copies", "left (review)")
+        )
         record = {str(row["receipt"]): _yes(row["Record"]) for _, row in receipts}
         leave = {str(row["receipt"]): _yes(row["Leave copies"]) for _, row in receipts}
-        lines = dict(_line(n, row) for n, row in _rows(wb["Lines"]))
+        left = {str(row["receipt"]): _left(n, row) for n, row in receipts}
+        lines = dict(
+            _line(n, row)
+            for n, row in _rows(
+                wb["Lines"],
+                ("receipt", "line", "part", "Decision", "copy id", "kind", "proposal"),
+            )
+        )
     finally:
         wb.close()
-    return Review(record, lines, leave)
+    return Review(record, lines, leave, left)
+
+
+def _left(n: int, row: dict[str, Any]) -> list[int]:
+    try:
+        return [int(c) for c in json.loads(row["left (review)"])]
+    except TypeError, ValueError:
+        raise WorkbookError(
+            f"Receipts row {n}: the hidden left column is missing or damaged;"
+            " run the review again"
+        ) from None

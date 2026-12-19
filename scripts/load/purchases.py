@@ -226,6 +226,7 @@ def plan(
     report: Report,
     *,
     shipping_methods: frozenset[str] | None = None,
+    replaced: frozenset[str] = frozenset(),
 ) -> tuple[list[Desired], dict[str, list[int]]]:
     """The 購入 rows (in record id order), and each purchase's copy ids in
     個別資料 id order.
@@ -233,7 +234,9 @@ def plan(
     stores: store record id -> StoreRow, for the stores that loaded; copies:
     volume record id -> 個別資料 id; taken: (小売店_id, time) of purchases the
     table already holds, which an offset skips; shipping_methods: the names in
-    shipping_methods, or None to accept any."""
+    shipping_methods, or None to accept any; replaced: records a receipt
+    replaced (D21), which keep their minutes but claim no copy, so a copy
+    later linked to its real purchase goes there."""
     parsed = [
         p
         for r in sorted(records, key=lambda r: r["id"])
@@ -288,6 +291,8 @@ def plan(
     # A copy is on one purchase line, ever: the earlier purchase keeps it.
     keeper: dict[int, str] = {}
     for p in sorted(purchases, key=lambda p: (p.day, p.record)):
+        if p.record in replaced:
+            continue
         kept = []
         for copy in p.copies:
             if (owner := keeper.setdefault(copy, p.record)) == p.record:
@@ -460,7 +465,8 @@ def _report_unheld_links(
             record,
             TARGET,
             f"link to copy {copy} is on no purchase line: the receipt that"
-            " replaced this purchase does not hold it; nothing is changed",
+            " replaced this purchase does not hold it; unlink it in Airtable,"
+            " or link it to the purchase it was bought on",
         )
 
 
@@ -501,11 +507,16 @@ def load(
         r[0] for r in conn.execute("SELECT method_name FROM shipping_methods")
     )
     desired, lines = plan(
-        records, stores, copies, taken, report, shipping_methods=methods
+        records,
+        stores,
+        copies,
+        taken,
+        report,
+        shipping_methods=methods,
+        replaced=frozenset(replaced),
     )
     desired = [d for d in desired if d.source_record not in replaced]
-    for record in sorted(replaced & lines.keys()):
-        _report_unheld_links(conn, record, lines.pop(record), report)
+    replaced_lines = {r: lines.pop(r) for r in sorted(replaced & lines.keys())}
     natural = [tuple(d.natural.values()) for d in desired]
     if len(set(natural)) != len(natural):  # #137: apply would take the last
         raise RuntimeError("two purchases plan the same natural key")
@@ -521,6 +532,10 @@ def load(
             _write_lines(
                 conn, after[record], currency[record], record, copies_of, report
             )
+    # After the new lines, so a copy linked to its real purchase in this run
+    # counts as held.
+    for record, copies_of in replaced_lines.items():
+        _report_unheld_links(conn, record, copies_of, report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
     return after
 

@@ -166,6 +166,16 @@ def test_doujinshi_copy_named(migrated_db, dirs, monkeypatch):
     ) == [("bag", "その他内税", "2570000015079", 1)]
 
 
+def set_receipt_cell(path, receipt, column, value):
+    wb = load_workbook(path)
+    ws = wb["Receipts"]
+    header = [c.value for c in ws[1]]
+    for row in ws.iter_rows(min_row=2):
+        if row[0].value == receipt:
+            row[header.index(column)].value = value
+    wb.save(path)
+
+
 def _loaded(store, suffix, volumes, **fields):
     return rec(
         suffix,
@@ -226,6 +236,17 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     assert (o.status, o.left) == ("skipped", [copies[x]])
     assert f"copy {copies[x]}" in o.reason
     assert sql(migrated_db, "SELECT count(*) FROM 購入") == [(3,)]
+    # the owner overrides a replaced copy's line: that copy is left off now
+    line2 = (SHOSEN, 2, 1)  # codes[0], on PA
+    fill(path, [SHOSEN], {line2: ("use copy", copies[x], None)})
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert (o.status, o.left) == ("skipped", [copies[codes[0]]])
+    fill(path, [SHOSEN], {line2: ("accept", None, None)})
+    # the review's list is held: a list that changed since stops the receipt
+    set_receipt_cell(path, SHOSEN, "left (review)", "[]")
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert o.status == "skipped" and "changed since the review" in o.reason
+    set_receipt_cell(path, SHOSEN, "left (review)", f"[{copies[x]}]")
     fill(path, [SHOSEN], leave=[SHOSEN])
     o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
     assert o.status == "recorded", o.reason
@@ -292,6 +313,24 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
         for i, k in zip(items[1:], (x, y))
     ] == [True, True]
     assert state() == before
+
+    # A new same-day purchase takes 12:02 (PB, replaced, still holds its
+    # minute), and X linked to its real purchase PE goes there, not to PB
+    pd = _loaded("Shosen Book Tower", "PD", [], Created="2025-12-25T13:00:00.000Z")
+    pe = rec("PE", date="2025-12-26", 販売店=[STORES["Shosen Book Tower"]["id"]],
+             name="2025-12-26 Shosen Book Tower", volumes=[volume[40]])  # fmt: skip
+    items = _load(migrated_db, a, b, c, pd, pe).items
+    assert [(i.kind, i.source_record) for i in items] == [
+        (Kind.MOVED, c["id"]),
+        (Kind.MOVED, pd["id"]),
+        (Kind.SUMMARY, b["id"]),  # Y only: X is on PE's line
+    ]
+    assert purchase_rows(migrated_db) == [
+        ("2025-12-25 12:01 Shosen Book Tower", 1, False),
+        ("2025-12-25 12:02 Shosen Book Tower", 0, False),
+        ("2025-12-25 17:03 Shosen Book Tower", 52, False),
+        ("2025-12-26 12:00 Shosen Book Tower", 1, False),
+    ]
 
 
 def test_same_day_no_shared_copy_left(migrated_db, dirs, monkeypatch):
