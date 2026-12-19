@@ -107,30 +107,36 @@ must be a copy, and a copy that is already `purchased` is refused.
   instead name a 同人誌 copy the owner picks.
 - **What the owner knew at purchase time.** For each line, `record_purchase`
   records the copy's status just before the purchase (`want`, `queued`,
-  `in cart`, `pending`, …), or that the ISBN named a known volume with no copy
-  on a list, or that the ISBN was unknown (the line became a queued add). It is
-  a stored fact, filled in by the function; the owner enters nothing. A receipt
-  entered after the fact gets the status at entry time, not at the time on the
-  receipt.
-- **A view of why each line was bought,** derived from that fact:
-  - **planned:** the copy was on a list (`research`, `queued`, `want`,
-    `in cart`, `out of print`);
-  - **tracked series, not yet on the list:** the copy was `pending`, found by
-    the discovery worker before the purchase and not yet triaged;
-  - **known volume, not on a list:** the ISBN's 体現形 existed with no copy on a
-    list (a second copy, say);
-  - **recorded after the fact:** a past receipt attached the line to a copy
-    already owned, so nothing is known about the plan;
-  - **unknown ISBN:** the line queued an add, or its `pending` copy was created
-    after the purchase's time (a receipt entered late). Once the add is
-    processed, it splits three ways, recorded when the add processor processes
-    the add (owner, 2026-12-18): **missed volume of a followed series** (it
-    matched an existing 著作 that discovery follows), **known work, not
-    followed** (it matched an existing 著作 that discovery does not follow: a
-    finished series, an older volume, another edition), and **impulse** (it
-    created the 著作). An add that is kept stays **unknown ISBN**;
-  - **not recorded:** a line recorded before this change, whose status before
-    the purchase nobody kept.
+  `in cart`, `pending`, …), or that the ISBN's 体現形 had no copy the line could
+  take (`no_copy_to_attach`), or that the ISBN was in no 体現形
+  (`isbn_not_in_database`: the line became a queued add). It is a stored fact,
+  filled in by the function; the owner enters nothing. A line whose prior fact
+  was never captured (recorded before this change, or loaded from Airtable) has
+  no row, and nothing reads that as a value. A receipt entered after the fact
+  gets the status at entry time, not at the time on the receipt.
+- **Why each line was bought, as three facts** (owner, 2026-12-18), each in a
+  view with a row only once the fact is established (a missing fact is a missing
+  row, ADR-006 §3):
+  - **Was it on a list?** `on_list` (prior status `research`, `queued`, `want`,
+    `in cart`, `out of print`) or `not_on_list` (prior status `pending`, a new
+    copy with no copy to attach to, or an ISBN not in the database). No row when
+    the prior fact wasn't captured, or the copy was already owned (a past
+    receipt on an owned copy);
+  - **Its work in the collection:** `followed_series` (the 著作 discovery
+    follows), `collected_work` (an existing 著作 it doesn't follow: a finished
+    series, an older volume, another edition) or `new_work` (the add processor
+    created it). For an add, recorded when it is processed; for a copy, when the
+    line is recorded;
+  - **Had discovery found it before the purchase?** `found_before_purchase` or
+    `not_found_before_purchase`, for a `pending` copy by its creation time
+    against the purchase's, and for an ISBN not in the database (not found). No
+    row for a listed copy, whose origin nothing records.
+
+  A summary view joins the three for reading. A bought add not yet processed
+  (queued or kept) is in a separate view of lines awaiting resolution, and in
+  none of the three; the kept-add path is the separate change
+  `add-status-and-pending-release` (#280/#281).
+
 - **A purchase's label** (owner, 2026-12-18):
   `YYYY-MM-DD HH:MM <store's English name>`, the Airtable naming pattern
   extended with the time, for scanning the list and as its sort order. Derived,
@@ -190,11 +196,11 @@ There is no follow flag. The discovery worker treats a series as followed when
 it is a Japanese 表現形 whose 著作 has a `連載状況` other than `完結` or
 `打ち切り` (`scripts/discover/series.py`, design D2 of `discovery-workers`; the
 view `due_discovery_source` applies the same filter to `discovery_source`). An
-unknown-ISBN line is split instead by what the add processor did: created a
-著作, matched an existing one that discovery follows, or matched one it does not
-(owner, 2026-12-18; design D8). The test is also written as the SQL function
-`is_followed`, which `apply_add` calls and a parity test checks against
-`series.py`.
+bought add's work is recorded by what the add processor did: created a 著作,
+matched an existing one that discovery follows, or matched one it does not
+(owner, 2026-12-18; design D8), and a bought copy's by the same test when its
+line is recorded. The test is also written as the SQL function `is_followed`,
+which `apply_add` calls and a parity test checks against `series.py`.
 
 ### The smoke-test receipts
 
@@ -207,8 +213,9 @@ unknown-ISBN line is split instead by what the add processor did: created a
   11 are absent. One is a 979-8 ISBN (an English-language book); the rest are
   978-4.
 - Entered now, the two `pending` copies record `pending` as their status before
-  the purchase, but the view counts them as "unknown ISBN": they were created
-  after both receipts' times, when their ISBNs were unknown (design D7).
+  the purchase. They read `not_on_list` and `followed_series`, and, as they were
+  created after both receipts' times, `not_found_before_purchase`; the 11 absent
+  ISBNs wait in the unresolved view until their adds are processed (design D7).
 - The seven Japanese receipts in `receipt-examples.md` are the reconciliation's
   test cases.
 
@@ -225,12 +232,13 @@ unknown-ISBN line is split instead by what the add processor did: created a
 - `catalog/purchases` (from `shopping-pwa`): amounts in dollars, per-line
   discounts, tax as the receipt prints it with derived totals, uncatalogued
   lines, past receipts attaching to owned copies, the status recorded before the
-  purchase, the view of why each line was bought, discount programs with their
-  fees, a store's English and Japanese names and time zone, and a purchase's
-  label.
+  purchase, the three facts of why each line was bought, discount programs with
+  their fees, a store's English and Japanese names and time zone, and a
+  purchase's label.
 - `catalog/volume-drafts` (from `shopping-pwa`): a bought add keeps its line's
-  amounts in either currency, with its discounts, and its line keeps "unknown
-  ISBN" as its status before the purchase once processed.
+  amounts in either currency, with its discounts, and its line keeps "ISBN not
+  in the database" as its kind before the purchase once processed, and records
+  where its work stands.
 - `client/shopping-pwa` (from `shopping-pwa`): the 会計 board takes yen or
   dollars (from the store's country, switchable), a discount per line with a
   percentage helper, uncatalogued lines, the tax rate, whether prices exclude
@@ -302,4 +310,6 @@ unknown-ISBN line is split instead by what the add processor did: created a
 - Online orders and e-commerce (#229), which will rely on this change's shipping
   and fees in the receipt's currency.
 - Reconstructing a late receipt's statuses as they stood on its date (beyond the
-  view's late-entry rule, design D7).
+  discovery fact's creation-time rule, design D7).
+- Recording who created a copy (discovery or the owner), which would give a
+  listed copy a discovery fact: an issue (design D7).

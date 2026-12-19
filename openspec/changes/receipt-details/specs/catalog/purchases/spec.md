@@ -383,12 +383,14 @@ any receipt, becoming `purchased`. A past receipt's 購入 SHALL be
 For every line that names a copy or an ISBN, recording the purchase SHALL also
 record, with no input from the owner, what the database held for the line just
 before the call: the copy's status, for a 個別資料 line or an ISBN line that
-took an existing copy; "known volume, no listed copy", for an ISBN line that
-created a new copy; or "unknown ISBN", for an ISBN line that queued an add. The
-fact SHALL be the one at the time the call is made, also when the purchase's
-time is earlier. It SHALL NOT change afterwards, including when a bought add is
+took an existing copy; "no copy to attach", for an ISBN line whose 体現形
+existed but had no copy the line could take, so that a new copy was created; or
+"ISBN not in the database", for an ISBN line that queued an add. The fact SHALL
+be the one at the time the call is made, also when the purchase's time is
+earlier. It SHALL NOT change afterwards, including when a bought add is
 processed (spec catalog/volume-drafts). A line recorded before purchases kept
-this fact SHALL record that it was not recorded.
+this fact, or loaded from Airtable, SHALL have no such fact, and nothing SHALL
+present that as a value.
 
 #### Scenario: A wanted copy
 
@@ -409,12 +411,12 @@ this fact SHALL record that it was not recorded.
 
 - **WHEN** a line, not on a past receipt, gives the ISBN of a 体現形 whose only
   copy is `shelved`
-- **THEN** the line records "known volume, no listed copy"
+- **THEN** the line records "no copy to attach"
 
 #### Scenario: An unknown ISBN
 
 - **WHEN** a line gives a valid ISBN that no 体現形 has
-- **THEN** the add's line records "unknown ISBN"
+- **THEN** the add's line records "ISBN not in the database"
 
 #### Scenario: Receipt entered after the fact
 
@@ -426,86 +428,105 @@ this fact SHALL record that it was not recorded.
 
 - **WHEN** a purchase line was recorded before the status before a purchase was
   kept
-- **THEN** the line records that it was not recorded
+- **THEN** the line has no status or kind before the purchase, rather than a
+  value saying it was not recorded
 
-### Requirement: Why each line was bought
+### Requirement: Why each line was bought, as three facts
 
-A view SHALL give, for each purchase line that names a copy and each bought add,
-its 購入, its time and 小売店, and one kind derived from what was known before
-the purchase:
+Three views SHALL each give one fact about why a purchase line was bought, with
+a row for a line only when that fact is established, and no row, not an
+"unknown" value, when it is not. A fact view SHALL cover each purchase line that
+is a catalogued copy's line, including a bought add once it is added, and SHALL
+NOT cover uncatalogued lines. Every value SHALL state a fact about the line, not
+about what the database knew.
 
-- **planned:** the status was `research`, `queued`, `want`, `in cart` or
-  `out of print`;
-- **tracked series, not on the list:** the status was `pending`, and the copy
-  was created before the purchase's time;
-- **known volume, not on a list:** "known volume, no listed copy";
-- **recorded after the fact:** the status was an owned status (a past receipt
-  attached to a copy already owned), so nothing is known about the plan;
-- **unknown ISBN:** "unknown ISBN", while its add is `queued` or `kept`; or the
-  status was `pending` and the copy was created after the purchase's time (a
-  receipt entered late, when the ISBN was not yet known at the time on the
-  receipt);
-- **missed volume of a followed series:** "unknown ISBN", and the add was
-  `added` to an existing 著作 that discovery follows (a Japanese 表現形 whose
-  著作's 連載状況 is neither 完結 nor 打ち切り) when the add was processed, as
-  recorded then (owner, 2026-12-18);
-- **known work, not followed:** "unknown ISBN", and the add was `added` to an
-  existing 著作 that discovery does not follow (a finished series, an older
-  volume, another edition), as recorded then;
-- **impulse:** "unknown ISBN", and the add was `added` to a 著作 the processor
-  created for it, as recorded then;
-- **not recorded:** the line was recorded before this fact was kept.
+- **Was it on a list?** `on_list` when the status before the purchase was
+  `research`, `queued`, `want`, `in cart` or `out of print`; `not_on_list` when
+  it was `pending`, or the line's kind before the purchase was "no copy to
+  attach" or "ISBN not in the database". No row when the line has no status or
+  kind before the purchase, or the status was an owned one (a past receipt on a
+  copy already owned).
+- **Its work in the collection:** `followed_series` when the line's 著作 is one
+  discovery follows (a Japanese 表現形 with a 体現形, and a 連載状況 that is
+  neither 完結 nor 打ち切り); `collected_work` when it is an existing 著作 that
+  discovery does not follow (a finished series, an older volume, another
+  edition); `new_work` when the add processor created the 著作 for it. For a
+  bought add, the fact is the one recorded when the add was processed (owner,
+  2026-12-18); for a copy bought with no add, the one at the moment its line was
+  recorded. No row for an add not yet processed, or for a 同人誌 copy.
+- **Had discovery found it before the purchase?** `found_before_purchase` when
+  the status before the purchase was `pending` and the copy was created before
+  the purchase's time; `not_found_before_purchase` when it was `pending` and the
+  copy was created at or after the purchase's time (a receipt entered late), or
+  the line's kind before the purchase was "ISBN not in the database". No row for
+  any other line, because nothing records who created a listed copy.
 
-Lines that are not catalogued SHALL NOT appear in the view.
+A bought add that is `queued` or `kept` SHALL appear only in a separate view of
+lines awaiting resolution, with its 購入, time, 小売店 and the add's status, and
+in none of the three fact views. A summary view MAY join the three facts onto
+each line for reading. A line's facts SHALL come from what was known before its
+own line, not from the status it ends in.
 
-#### Scenario: The two dollar receipts classified
+#### Scenario: The two dollar receipts
 
 - **WHEN** receipts A and B are recorded on 2026-12-16 with 15 book lines, where
-  2 ISBNs have `want` copies, 2 have `pending` copies created on 2026-12-15 and
-  11 are unknown, and no add has been processed yet
-- **THEN** the view gives 2 lines as planned and 13 as unknown ISBN
+  2 ISBNs have `want` copies, 2 have `pending` copies created on 2026-12-15
+  (after both receipts' times, in followed series) and 11 are unknown, and no
+  add has been processed yet
+- **THEN** the two `want` lines are `on_list`, have a work fact, and have no
+  discovery row; the two `pending` lines are `not_on_list`, `followed_series`
+  and `not_found_before_purchase`; and the 11 unknown lines appear only in the
+  view of lines awaiting resolution
 
-#### Scenario: A discovered copy bought later
+#### Scenario: A discovered copy bought after it was found
 
 - **WHEN** a line is recorded for a `pending` copy created before the purchase's
   time
-- **THEN** the view gives it as tracked series, not on the list
+- **THEN** the line is `not_on_list` and `found_before_purchase`
 
-#### Scenario: A bag is not classified
+#### Scenario: A bag is not covered
 
 - **WHEN** a purchase has a book line and an uncatalogued bag line
-- **THEN** the view gives the book line only
+- **THEN** the views give the book line only
 
-#### Scenario: A processed add splits
+#### Scenario: A processed add of each work kind
 
 - **WHEN** three unknown-ISBN adds from those receipts are then added: one to an
   existing 著作 with 連載状況 連載中, one to an
-  existing 著作 with 連載状況 完結, and one to a 著作 the processor created
-- **THEN** the view gives the first as a missed volume of a followed series, the
-  second as known work, not followed, and the third as impulse
+  existing 著作 with 連載状況 完結, and one to a 著作 the processor created for
+  it
+- **THEN** each line leaves the view of lines awaiting resolution and is
+  `not_on_list` and `not_found_before_purchase`, and its work is
+  `followed_series`, `collected_work` and `new_work` in that order
 
-#### Scenario: Known work later followed
+#### Scenario: Collected work later followed
 
 - **WHEN** an add was processed into a 完結 著作, and the 著作's 連載状況 is
   then changed to 連載中
-- **THEN** the view still gives its line as known work, not followed
+- **THEN** the line's work is still `collected_work`
 
-#### Scenario: A further copy keeps its own reason
+#### Scenario: A further copy keeps its own facts
 
-- **WHEN** a purchase has two lines of one ISBN whose 体現形 existed with no
-  copy on a list, so the second copy is `duplicate`
-- **THEN** the view gives both lines as known volume, not on a list, each from
-  what was known before its own line
+- **WHEN** a purchase has two lines of one ISBN whose 体現形 had a `want` copy,
+  so the second line creates a new copy and is `duplicate`
+- **THEN** the first line is `on_list` and the second is `not_on_list`, each
+  from what was known before its own line
 
-#### Scenario: A kept add stays unknown
+#### Scenario: A kept add awaits resolution
 
 - **WHEN** the add for the 979-8 ISBN is kept with reason "not found"
-- **THEN** the view gives its line as unknown ISBN
+- **THEN** its line appears in the view of lines awaiting resolution with the
+  add's status, and in none of the three fact views
 
 #### Scenario: A reconciled line
 
 - **WHEN** a past receipt's line is attached to a copy that was `purchased`
-- **THEN** the view gives it as recorded after the fact
+- **THEN** the line has a work fact and no listing or discovery fact
+
+#### Scenario: A bought copy records its work
+
+- **WHEN** a purchase line names a copy of a 著作 with 連載状況 連載中
+- **THEN** its work is `followed_series`, as at the moment the line was recorded
 
 ### Requirement: Discount programs and their fees
 

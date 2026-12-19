@@ -30,8 +30,9 @@ volumes it links (owner, 2026-12-18; fixes the purchases loader's offsets). The
 purchase SHALL be at the 小売店 its store links to, with its order id, order
 URL, status, shipping method and notes, and a line for each linked copy of
 a 紙単行本
-or 書籍 record, each with no price and recording that what was known before the
-purchase was not recorded. The loader SHALL NOT change a copy's status. A
+or 書籍 record, each with no price, no status or kind before the purchase (that
+was never captured), and the work fact of its copy's 著作 (followed or
+collected) as of the load. The loader SHALL NOT change a copy's status. A
 purchase with no store link SHALL be skipped and reported.
 
 The receipt currency SHALL be dollars when only a dollar total is set, yen when
@@ -54,8 +55,9 @@ a receipt replaced a loaded purchase (spec ingestion/receipt-reconciliation).
 - **WHEN** an Airtable purchase at Kinokuniya Shinjuku Main Store, dated
   2025-12-27, links three 紙単行本 records
 - **THEN** a 購入 exists at that store at 2025-12-27 12:00 Tokyo time (03:00
-  UTC) with three lines, no prices, each recording that the prior fact was not
-  recorded, and no copy's status changes
+  UTC) with three lines, no prices, no status or kind before the purchase, and
+  each recording its copy's work fact (followed or collected) as of the load,
+  and no copy's status changes
 
 #### Scenario: Collision offsets
 

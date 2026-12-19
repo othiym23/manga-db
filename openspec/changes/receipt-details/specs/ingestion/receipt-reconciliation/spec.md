@@ -156,14 +156,14 @@ and lines SHALL be those of the receipt.
 Where a purchase loaded from Airtable (spec ingestion/airtable-loaders) is at
 the receipt's store on the receipt's local day and shares a copy with one of the
 receipt's lines, the review SHALL show it with the receipt, and recording the
-receipt SHALL replace it, in the same transaction: the loaded purchase's lines,
-tax rows and 購入 are removed, the receipt is recorded, the replaced purchase's
-store order id, order URL, shipping method and notes are kept on the new 購入,
-and the loaded records' ledger entries point at the new 購入, so that the next
-load of purchases changes nothing. The receipt's time SHALL replace the loaded
-time. A loaded purchase at the same store and day that shares no copy with the
-receipt SHALL be left as it is, and listed. A receipt may replace several loaded
-purchases.
+receipt SHALL replace it, in the same transaction: the loaded purchase's lines
+with their work facts, tax rows and 購入 are removed, the receipt is recorded,
+the replaced purchase's store order id, order URL, shipping method and notes are
+kept on the new 購入, and the loaded records' ledger entries point at the
+new 購入, so that the next load of purchases changes nothing. The receipt's time
+SHALL replace the loaded time. A loaded purchase at the same store and day that
+shares no copy with the receipt SHALL be left as it is, and listed. A receipt
+may replace several loaded purchases.
 
 #### Scenario: A receipt replaces the loaded purchase
 
