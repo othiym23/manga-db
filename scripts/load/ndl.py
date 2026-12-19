@@ -64,6 +64,9 @@ class Candidate:
     title_reading: str | None = None  # dcndl:titleTranscription
     series_title: str | None = None  # dcndl:seriesTitle
     issued: str | None = None  # dcterms:issued
+    record_id: str | None = (
+        None  # the OpenSearch item's guid, the OAI header identifier
+    )
 
 
 def _text(item: ET.Element, tag: str) -> str | None:
@@ -98,6 +101,7 @@ def parse(xml: bytes) -> list[Candidate]:
                 _text(item, "dcndl:titleTranscription"),
                 _text(item, "dcndl:seriesTitle"),
                 _text(item, "dcterms:issued"),
+                _text(item, "guid"),
             )
         )
     return out

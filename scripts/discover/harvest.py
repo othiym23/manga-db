@@ -80,6 +80,7 @@ def handle(
     seen: set[str],
     *,
     source: str = SOURCE,
+    origin: create.Origin,
 ) -> None:
     """Act on one record's outcome: create, record seen, report or count.
 
@@ -128,7 +129,9 @@ def handle(
     # OpenSearch candidates (the monthly search) carry no dcterms:issued.
     issued = record.issued if isinstance(record, oai.Record) else None
     try:
-        item = create.create_volume(conn, outcome.run, outcome.volume, isbn, issued)
+        item = create.create_volume(
+            conn, outcome.run, outcome.volume, isbn, issued, origin, record.record_id
+        )
     except psycopg.Error as e:
         report.add(
             Kind.DISCOVERY_REVIEW,
@@ -164,6 +167,7 @@ class _Walk:
     seen: set[str]
     report: Report
     tally: Tally
+    run_id: int
     present: datetime
     stored: datetime | None  # harvested_through when the run started
     advanced: bool = False  # harvested_through moved forward this run
@@ -197,7 +201,7 @@ class _Walk:
             outcome = classify(record, self.runs, self.known, self.seen)
             handle(
                 self.conn, record, outcome, self.report, self.tally,
-                self.known, self.seen,
+                self.known, self.seen, origin=create.Origin(self.run_id, "harvest"),
             )  # fmt: skip
 
     def save(self, through: datetime) -> None:
@@ -296,6 +300,7 @@ def harvest(
     report: Report,
     tally: Tally,
     now: Callable[[], datetime],
+    run_id: int,
 ) -> None:
     """Harvest jpro-book from the stored progress up to NDL's present."""
     row = conn.execute(
@@ -306,7 +311,7 @@ def harvest(
     clock = now()
     stored = None if row is None else row[0]
     start = clock - FIRST_RUN_BACK if stored is None else stored - OVERLAP
-    walk = _Walk(conn, client, runs, known, seen, report, tally, clock, stored)
+    walk = _Walk(conn, client, runs, known, seen, report, tally, run_id, clock, stored)
     try:
         while start + WINDOW < walk.present:
             walk.window(start, start + WINDOW)

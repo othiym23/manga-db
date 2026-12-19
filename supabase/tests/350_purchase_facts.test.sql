@@ -623,7 +623,7 @@ SELECT is(
 SELECT is(
     ARRAY(
         SELECT p.oid::regprocedure::text FROM pg_proc AS p
-        WHERE p.proname IN ('net_price', 'tax', 'derived_total', 'amount_paid', 'local_purchased_at', 'label', 'discovery_began_at')
+        WHERE p.proname IN ('net_price', 'tax', 'derived_total', 'amount_paid', 'local_purchased_at', 'label', 'discovery_began_at', 'effective_rate')
             AND p.pronamespace = 'public'::regnamespace
             AND NOT (has_function_privilege('service_role', p.oid, 'EXECUTE')
                 AND NOT has_function_privilege('discovery_worker', p.oid, 'EXECUTE'))

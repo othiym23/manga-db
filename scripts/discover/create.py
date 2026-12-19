@@ -2,6 +2,8 @@
 seen ISBN in one transaction (design D3, openspec/changes/discovery-workers)."""
 
 import re
+from dataclasses import dataclass
+from typing import Literal
 
 import psycopg
 
@@ -17,6 +19,17 @@ def _release_date(issued: str | None) -> str | None:
     return issued if issued and _FULL_DATE.fullmatch(issued) else None
 
 
+@dataclass(frozen=True)
+class Origin:
+    """Where a discovered volume came from: the NDL run, the lane (the JPRO
+    harvest or the monthly search) and, for a search, the source searched. The
+    record's own identifier is Candidate.record_id (design D7)."""
+
+    run_id: int
+    lane: Literal["harvest", "search"]
+    source_id: int | None = None
+
+
 def record_seen(conn: psycopg.Connection, isbn: str) -> None:
     """Note the ISBN as seen through ndl_search. The caller commits."""
     conn.execute(
@@ -27,13 +40,21 @@ def record_seen(conn: psycopg.Connection, isbn: str) -> None:
 
 
 def create_volume(
-    conn: psycopg.Connection, run: Run, volume: str, isbn: str, issued: str | None
+    conn: psycopg.Connection,
+    run: Run,
+    volume: str,
+    isbn: str,
+    issued: str | None,
+    origin: Origin,
+    record_id: str | None = None,
 ) -> int:
     """Add the volume to the run and return the new 個別資料 id.
 
     One transaction, committed. If the database refuses (a trigger rule, a
     duplicate ISBN) it is rolled back and the psycopg.Error re-raised, for the
-    caller to send the record to review."""
+    caller to send the record to review. The 体現形 and 個別資料 get a
+    discovery origin with the run and lane; record_id is the source's own
+    identifier for the record, NULL when it gave none."""
 
     def work() -> int:
         kid = conn.execute(
@@ -61,6 +82,28 @@ def create_volume(
             "VALUES (%s, %s, 'pending')",
             (item, tid),
         )
+        conn.execute(
+            'INSERT INTO release_origin ("体現形_id", source, originated_at) '
+            "VALUES (%s, 'discovery', now())",
+            (tid,),
+        )
+        conn.execute(
+            'INSERT INTO item_origin ("個別資料_id", source, originated_at) '
+            "VALUES (%s, 'discovery', now())",
+            (item,),
+        )
+        if origin.lane == "harvest":
+            conn.execute(
+                'INSERT INTO release_origin_harvest ("体現形_id", ndl_run_id, '
+                "record_identifier) VALUES (%s, %s, %s)",
+                (tid, origin.run_id, record_id),
+            )
+        else:
+            conn.execute(
+                'INSERT INTO release_origin_search ("体現形_id", ndl_run_id, '
+                "discovery_source_id, record_identifier) VALUES (%s, %s, %s, %s)",
+                (tid, origin.run_id, origin.source_id, record_id),
+            )
         record_seen(conn, isbn)
         conn.commit()
         return item

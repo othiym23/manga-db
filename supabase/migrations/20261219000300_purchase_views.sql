@@ -370,6 +370,7 @@ REVOKE EXECUTE ON FUNCTION
 net_price(purchase_line), tax(購入), derived_total(購入), amount_paid(購入), local_purchased_at(購入),
 label(購入), discovery_began_at()
 FROM PUBLIC, anon, discovery_worker;
+REVOKE EXECUTE ON FUNCTION effective_rate(購入) FROM discovery_worker;
 GRANT EXECUTE ON FUNCTION
 net_price(purchase_line), tax(購入), derived_total(購入), amount_paid(購入), local_purchased_at(購入),
 label(購入), discovery_began_at()

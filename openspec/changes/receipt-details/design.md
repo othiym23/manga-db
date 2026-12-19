@@ -346,8 +346,8 @@ supertype keeps those facts in one place.
   blank), `code text` (as printed, digits only, CHECK `code ~ '^[0-9]+$'`),
   `quantity integer NOT NULL DEFAULT 1 CHECK (quantity >= 1)`. The line's price
   is the amount printed for all of them (SHIBUYA TSUTAYA: quantity 3, ¥2,640).
-  `uncatalogued_kind`: `magazine`, `doujinshi`, `goods`, `bag`, `unknown`.
-  Savings and the why-bought views leave out bags and goods by kind.
+  `uncatalogued_kind`: `magazine`, `doujinshi`, `goods`, `bag`, `unknown`. The
+  why-bought views leave out bags and goods, as every uncatalogued line.
 - **A 同人誌 line may name a 同人誌 copy** the owner picks (owner, 2026-12-18):
   it is then a `purchase_item` line to that 個別資料 (whose exclusive FK points
   at the 同人誌), not an uncatalogued one. Its in-store code is not kept
