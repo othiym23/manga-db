@@ -398,6 +398,8 @@ SELECT set_eq(
         -- shopping-pwa (20261215000200) lets it read the add queue; 310 tests it.
         'shop_add:SELECT', 'shop_add_added:SELECT', 'shop_add_kept:SELECT',
         'shop_add_purchase:SELECT', 'shop_add_state:SELECT',
+        -- receipt-details (20261219000200): shop_add_state reads the add's line.
+        'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its
         -- NDL runs and turns and the shared wait; 330 tests it.
         'ndl_pause:SELECT', 'ndl_pause:UPDATE',

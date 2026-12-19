@@ -112,8 +112,8 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (31053, 31043, 'out of print'),
 (31054, 31044, 'ordered'),
 (31055, 31045, 'out of print');
-INSERT INTO 小売店 (id, title) VALUES (31090, '試験書店');
-INSERT INTO 購入 (id, 小売店_id, purchased_at) VALUES (31095, 31090, '2026-12-20 10:00+09');
+INSERT INTO 小売店 (id, english_name) VALUES (31090, '試験書店');
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency) VALUES (31095, 31090, '2026-12-20 10:00+09', 'jpy');
 INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31100, '31000000-0000-4000-8000-000000000100', '9784758000130'),
 (31101, '31000000-0000-4000-8000-000000000101', '9784758000147'),
@@ -126,11 +126,17 @@ INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31108, '31000000-0000-4000-8000-000000000108', '9784758000185'),
 (31109, '31000000-0000-4000-8000-000000000109', '9784758000192'),
 (31110, '31000000-0000-4000-8000-000000000110', '9784758000208');
-INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy) VALUES
-(31104, 31095, 500),
-(31105, 31095, 500),
-(31108, 31095, 400),
-(31109, 31095, 300);
+-- The bought adds' lines (record_purchase writes the line, then links the add).
+INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES
+(31120, 31095, 'jpy', 1, 500),
+(31121, 31095, 'jpy', 2, 500),
+(31122, 31095, 'jpy', 3, 400),
+(31123, 31095, 'jpy', 4, 300);
+INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES
+(31104, 31120),
+(31105, 31121),
+(31108, 31122),
+(31109, 31123);
 
 --
 -- apply_add: a new 著作
@@ -262,13 +268,14 @@ SELECT 'bought', pg_temp.worker_apply(31104, '{
     "巻次": "5", "出版社_id": 31000, "シリーズ_id": 31005
 }');
 SELECT results_eq(
-    $$ SELECT c.status::text, c.purchase_date, i.購入_id, i.price_jpy, s.state
+    $$ SELECT c.status::text, c.purchase_date, i.purchase_line_id, l.購入_id, l.price, s.state, s.購入_id
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'bought') $$,
-    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31095, 500::numeric, 'added') $$,
-    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, line at 500, added)'
+    $$ VALUES ('purchased', '2026-12-20 10:00+09'::timestamptz, 31120, 31095, 500::numeric, 'added', 31095) $$,
+    'apply_add purchased with line: Bought add processed (copy purchased at the 購入''s time, on the add''s own line at 500, added)'
 );
 
 INSERT INTO r SELECT 'arrived', pg_temp.worker_apply(31105);
@@ -278,12 +285,13 @@ SELECT is(
     'apply_add: bought add with a known ISBN records the line (Bought add whose volume arrived first: the want copy)'
 );
 SELECT results_eq(
-    $$ SELECT c.status::text, i.購入_id, i.price_jpy, s.state, s.reason::text
+    $$ SELECT c.status::text, i.purchase_line_id, l.price, s.state, s.reason::text
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.shop_add_id = 31105
        WHERE c.id = 31052 $$,
-    $$ VALUES ('purchased', 31095, 500::numeric, 'added', NULL::text) $$,
+    $$ VALUES ('purchased', 31121, 500::numeric, 'added', NULL::text) $$,
     'apply_add: bought add with a known ISBN records the line (purchased, line at 500, added, not already_tracked)'
 );
 
@@ -291,9 +299,10 @@ SELECT results_eq(
 -- (is_buyable): out of print, yes; ordered, no.
 INSERT INTO r SELECT 'out_of_print', pg_temp.worker_apply(31108);
 SELECT results_eq(
-    $$ SELECT c.id, c.status::text, i.price_jpy, s.state
+    $$ SELECT c.id, c.status::text, l.price, s.state
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'out_of_print') $$,
     $$ VALUES (31053, 'purchased', 400::numeric, 'added') $$,
@@ -301,8 +310,9 @@ SELECT results_eq(
 );
 INSERT INTO r SELECT 'ordered', pg_temp.worker_apply(31109);
 SELECT results_eq(
-    $$ SELECT c.status::text, i.price_jpy, (SELECT status::text FROM 個別資料 WHERE id = 31054)
+    $$ SELECT c.status::text, l.price, (SELECT status::text FROM 個別資料 WHERE id = 31054)
        FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+       JOIN purchase_line AS l ON l.id = i.purchase_line_id
        WHERE c.id = (SELECT v FROM r WHERE k = 'ordered') AND c.体現形_id = 31044 AND c.id <> 31054 $$,
     $$ VALUES ('purchased', 300::numeric, 'ordered') $$,
     'apply_add: a bought add leaves an ordered copy alone and gets a new purchased copy'

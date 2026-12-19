@@ -56,10 +56,12 @@ row copies the 体現形''s created_at (design D22)';
 COMMENT ON COLUMN release_origin.created_by IS
 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
 discovery_worker for the worker), else the session user (postgres for Studio and scripts);
-migration for a backfilled row (design D22)';
+migration for a backfilled row. Captured, never typed, so it has no not-blank CHECK, on purpose,
+like created_via (design D22)';
 COMMENT ON COLUMN release_origin.created_via IS
 'The connection''s application_name, a client-set label that tells Studio from a script running
-as the same role; migration for a backfilled row (design D22)';
+as the same role; migration for a backfilled row. It may be '': clients default application_name to
+'', so it has no not-blank CHECK, on purpose (design D22)';
 
 CREATE TABLE item_origin (
     個別資料_id integer PRIMARY KEY REFERENCES 個別資料 (id) ON DELETE RESTRICT,
@@ -85,10 +87,12 @@ row copies the 個別資料''s created_at (design D22)';
 COMMENT ON COLUMN item_origin.created_by IS
 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
 discovery_worker for the worker), else the session user (postgres for Studio and scripts);
-migration for a backfilled row (design D22)';
+migration for a backfilled row. Captured, never typed, so it has no not-blank CHECK, on purpose,
+like created_via (design D22)';
 COMMENT ON COLUMN item_origin.created_via IS
 'The connection''s application_name, a client-set label that tells Studio from a script running
-as the same role; migration for a backfilled row (design D22)';
+as the same role; migration for a backfilled row. It may be '': clients default application_name to
+'', so it has no not-blank CHECK, on purpose (design D22)';
 
 CREATE TABLE release_origin_airtable (
     体現形_id integer NOT NULL REFERENCES release_origin (体現形_id) ON DELETE RESTRICT,

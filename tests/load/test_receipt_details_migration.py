@@ -1,10 +1,12 @@
-"""Migration 20261219000100 gives existing rows the origin the database shows.
+"""Migrations 20261219000100 and 0200 carry existing rows over.
 
-Applies the migrations before it, writes one row by each old path, in one
+Applies the migrations before them, writes one row by each old path, in one
 transaction each as the old writers did, then applies the rest through
-scripts/deploy/migrate.py and reads each row's origin (change
-receipt-details, design D22; spec catalog/provenance: "A discovered volume
-before origins", "Twin records", "A row nothing accounts for").
+scripts/deploy/migrate.py. 0100 gives each row the origin the database shows
+(design D22; spec catalog/provenance: "A discovered volume before origins",
+"Twin records", "A row nothing accounts for"). 0200 refuses fees_jpy and a
+store with no default zone, naming them, then carries purchases, lines, tax
+and store names over (design D1, D9, D10; spec catalog/purchases).
 """
 
 import json
@@ -12,6 +14,7 @@ import secrets
 import shutil
 import subprocess
 import uuid
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -33,6 +36,9 @@ DISCOVERED = _isbn("978404000001")
 ADOPTED = _isbn("978404000002")
 ADDED = _isbn("978404000003")
 LOADED = _isbn("978404000004")
+UNKNOWN_1 = _isbn("978404000005")
+UNKNOWN_2 = _isbn("978404000006")
+STORE_CASES = json.loads((REPO / "tests" / "store_name_cases.json").read_text())
 
 
 def _discover(conn: psycopg.Connection, volume: str, isbn: str) -> tuple[int, int]:
@@ -150,20 +156,80 @@ def _seed_old_world(conn: psycopg.Connection) -> dict[str, int]:
             ["recTWINITEM000001", "recTWINITEM000002"],
         )
 
-    # A board purchase whose ISBN line made a second copy (record_purchase).
+    # A board purchase (record_purchase): a copy line, an ISBN line that made
+    # a second copy, and two unknown ISBNs, the second processed by the old
+    # apply_add, which priced its own purchase_item.
     with conn.transaction():
-        conn.execute(
-            "SELECT record_purchase(%s, %s, now(), %s::jsonb)",
+        ids["board"] = conn.execute(
+            "SELECT record_purchase(%s, %s, now(), %s::jsonb, 2660, 180)",
             (
                 uuid.uuid4(),
                 ids["store"],
-                json.dumps([{"isbn": LOADED, "price_jpy": 700}]),
+                json.dumps(
+                    [
+                        {"個別資料_id": ids["discovered_item"], "price_jpy": 660},
+                        {"isbn": LOADED, "price_jpy": 700},
+                        {"isbn": UNKNOWN_1, "price_jpy": 500},
+                        {"isbn": UNKNOWN_2, "price_jpy": 800},
+                    ]
+                ),
             ),
-        )
+        ).fetchone()[0]
     ids["checkout_item"] = conn.execute(
         "SELECT id FROM 個別資料 WHERE 体現形_id = %s AND id <> %s",
         (ids["loaded_release"], ids["loaded_item"]),
     ).fetchone()[0]
+    for name, isbn in (("add_1", UNKNOWN_1), ("add_2", UNKNOWN_2)):
+        ids[name] = conn.execute(
+            "SELECT id FROM shop_add WHERE isbn = %s", (isbn,)
+        ).fetchone()[0]
+    with conn.transaction():
+        ids["add_2_item"] = conn.execute(
+            "SELECT apply_add(%s, %s::jsonb)",
+            (ids["add_2"], json.dumps({"著作_id": 1, "巻次": "6", "出版社_id": 1})),
+        ).fetchone()[0]
+    ids["add_2_release"] = conn.execute(
+        "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (ids["add_2_item"],)
+    ).fetchone()[0]
+
+    # Stores the loader wrote, named the old way, with their ledger rows.
+    with conn.transaction():
+        for case in STORE_CASES:
+            country = "us" if case["title"] == "Kinokuniya SF" else "jp"
+            sid = conn.execute(
+                "INSERT INTO 小売店 (title, country) VALUES (%s, %s) RETURNING id",
+                (case["title"], country),
+            ).fetchone()[0]
+            ids[case["title"]] = sid
+            record = json.dumps(
+                {
+                    "title": case["title"],
+                    "store_location": None,
+                    "homepage_url": None,
+                    "country": country,
+                    "notes": None,
+                }
+            )
+            conn.execute(
+                "INSERT INTO ingest.load_target "
+                "(target_table, target_key, from_source, written) "
+                "VALUES ('小売店', %s::jsonb, %s::jsonb, %s::jsonb)",
+                (json.dumps({"id": sid}), record, record),
+            )
+
+    # A purchase with both totals (yen, settled in dollars), and one in
+    # dollars only.
+    with conn.transaction():
+        ids["settled"] = conn.execute(
+            "INSERT INTO 購入 (小売店_id, purchased_at, total_jpy, total_usd) "
+            "VALUES (%s, '2026-12-01 12:00+09', 7557, 48.37) RETURNING id",
+            (ids["store"],),
+        ).fetchone()[0]
+        ids["dollars"] = conn.execute(
+            "INSERT INTO 購入 (小売店_id, purchased_at, total_usd, shipping_jpy) "
+            "VALUES (%s, '2026-12-02 12:00-08', 12.50, NULL) RETURNING id",
+            (ids["Kinokuniya SF"],),
+        ).fetchone()[0]
 
     # A 体現形 made by hand.
     with conn.transaction():
@@ -213,7 +279,24 @@ def _origins(conn: psycopg.Connection) -> dict[tuple[str, int], tuple]:
     return {(r[0], r[1]): tuple(r[2:]) for r in rows}
 
 
-def test_old_rows_carried_over(tmp_path):
+def _lines(conn: psycopg.Connection, purchase: int) -> list[tuple]:
+    return conn.execute(
+        """
+        SELECT l.line_number, l.price, l.currency::text, i.個別資料_id, a.shop_add_id,
+            k.kind::text, w.work::text
+        FROM purchase_line AS l
+        LEFT JOIN purchase_item AS i ON l.id = i.purchase_line_id
+        LEFT JOIN shop_add_purchase AS a ON l.id = a.purchase_line_id
+        LEFT JOIN purchase_line_prior_kind AS k ON l.id = k.purchase_line_id
+        LEFT JOIN purchase_line_work AS w ON l.id = w.purchase_line_id
+        WHERE l.購入_id = %s
+        ORDER BY l.line_number
+        """,
+        (purchase,),
+    ).fetchall()
+
+
+def test_old_rows_carried_over(tmp_path, capsys):
     if not deploy_conftest.docker_available():
         pytest.skip("Docker is not available")
     import migrate
@@ -232,9 +315,101 @@ def test_old_rows_carried_over(tmp_path):
         for f in sorted((REPO / "supabase" / "migrations").glob("*.sql")):
             if f.name >= NEW:
                 shutil.copy(f, mig / f.name)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "UPDATE 購入 SET fees_jpy = 100 WHERE id = %s", (ids["board"],)
+            )
+            ids["toronto"] = conn.execute(
+                "INSERT INTO 小売店 (title, country) VALUES ('Toronto Books', 'ca') "
+                "RETURNING id"
+            ).fetchone()[0]
+        capsys.readouterr()
+
+        # Guards: fees_jpy has no home, and ca has no default zone. Each
+        # stops the migration, naming the rows.
+        assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
+        out = capsys.readouterr().out
+        assert "fees_jpy" in out and f"購入 {ids['board']} (fees_jpy 100" in out
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute("UPDATE 購入 SET fees_jpy = NULL")
+        assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
+        out = capsys.readouterr().out
+        assert f"小売店 {ids['toronto']} Toronto Books (ca)" in out
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute("DELETE FROM 小売店 WHERE id = %s", (ids["toronto"],))
+
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 0
         with psycopg.connect(dsn) as conn:
             origins = _origins(conn)
+            purchases = conn.execute(
+                "SELECT id, currency::text, total, settled_amount, "
+                "settled_currency::text FROM 購入 ORDER BY id"
+            ).fetchall()
+            taxes = conn.execute(
+                "SELECT 購入_id, rate, currency::text, tax FROM purchase_tax"
+            ).fetchall()
+            board_lines = _lines(conn, ids["board"])
+            prior_status = conn.execute(
+                "SELECT count(*) FROM purchase_line_prior_status"
+            ).fetchone()[0]
+            stores = conn.execute(
+                "SELECT id, english_name, japanese_name, time_zone FROM 小売店"
+            ).fetchall()
+            ledger = conn.execute(
+                "SELECT target_key, from_source, written FROM ingest.load_target "
+                "WHERE target_table = '小売店'"
+            ).fetchall()
+
+        # The board wrote yen; both totals is yen settled in dollars; a
+        # dollar total alone is a dollar purchase.
+        assert purchases == [
+            (ids["board"], "jpy", 2660, None, None),
+            (ids["settled"], "jpy", 7557, Decimal("48.37"), "usd"),
+            (ids["dollars"], "usd", Decimal("12.50"), None, None),
+        ]
+        assert taxes == [(ids["board"], 10, "jpy", 180)]
+        # Copy lines first, then the adds; the processed add is one line, the
+        # add's, with its copy; no line has a prior status (not captured).
+        assert board_lines == [
+            (1, 660, "jpy", ids["discovered_item"], None, None, "followed_series"),
+            (2, 700, "jpy", ids["checkout_item"], None, None, "followed_series"),
+            (3, 500, "jpy", None, ids["add_1"], "isbn_not_in_database", None),
+            (
+                4,
+                800,
+                "jpy",
+                ids["add_2_item"],
+                ids["add_2"],
+                "isbn_not_in_database",
+                None,
+            ),
+        ]
+        assert prior_status == 0
+        # Store names split, zones from the country, and the ledger alike.
+        expected_stores = {
+            ids["store"]: ("とらのあな", "とらのあな", "Asia/Tokyo"),
+        }
+        for case in STORE_CASES:
+            zone = (
+                "America/Los_Angeles"
+                if case["title"] == "Kinokuniya SF"
+                else "Asia/Tokyo"
+            )
+            expected_stores[ids[case["title"]]] = (
+                case["english_name"],
+                case["japanese_name"],
+                zone,
+            )
+        assert {r[0]: r[1:] for r in stores} == expected_stores
+        assert len(ledger) == len(STORE_CASES)
+        for key, from_source, written in ledger:
+            english, japanese, _ = expected_stores[key["id"]]
+            for record in (from_source, written):
+                assert "title" not in record
+                assert (record["english_name"], record["japanese_name"]) == (
+                    english,
+                    japanese,
+                )
 
         twins_release = ["紙単行本:recTWINRELEASE001", "紙単行本:recTWINRELEASE002"]
         twins_item = ["紙単行本:recTWINITEM000001", "紙単行本:recTWINITEM000002"]
@@ -277,6 +452,15 @@ def test_old_rows_carried_over(tmp_path):
             ),
             # A board purchase's new copy.
             ("item", ids["checkout_item"]): ("checkout", True, [], None, False),
+            # A bought add the old apply_add processed: both rows name it.
+            ("release", ids["add_2_release"]): (
+                "shop_add",
+                True,
+                [],
+                ids["add_2"],
+                False,
+            ),
+            ("item", ids["add_2_item"]): ("shop_add", True, [], ids["add_2"], False),
             # A row nothing accounts for (the hand-made 体現形) has none.
         }
     finally:

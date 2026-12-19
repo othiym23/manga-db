@@ -119,11 +119,15 @@ def _clear_world(stack) -> None:
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
     manifestations = f"SELECT id FROM 体現形 WHERE 巻_id IN ({volumes})"
     series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s"
-    stores = "SELECT id FROM 小売店 WHERE title LIKE %(like)s"
+    stores = "SELECT id FROM 小売店 WHERE english_name LIKE %(like)s"
     sections = f"SELECT id FROM 小売店_売場 WHERE 小売店_id IN ({stores})"
     vocabularies = "SELECT id FROM vocabulary WHERE name LIKE %(like)s"
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
+    lines = f"SELECT id FROM purchase_line WHERE 購入_id IN ({purchases})"
+    discounts = (
+        f"SELECT id FROM purchase_line_discount WHERE purchase_line_id IN ({lines})"
+    )
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
     circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
     copies = (
@@ -147,11 +151,27 @@ def _clear_world(stack) -> None:
             )
         ),
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
-        f"OR 購入_id IN ({purchases})",
+        f"OR purchase_line_id IN ({lines})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add WHERE id IN ({adds})",
-        f"DELETE FROM purchase_item WHERE 購入_id IN ({purchases})",
+        # A purchase's lines and their side rows (receipt-details D3 to D8).
+        f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",
+        "DELETE FROM purchase_line_discount_program "
+        f"WHERE purchase_line_discount_id IN ({discounts})",
+        *(
+            f"DELETE FROM {table} WHERE purchase_line_id IN ({lines})"
+            for table in (
+                "purchase_line_discount",
+                "purchase_line_uncatalogued",
+                "purchase_line_prior_status",
+                "purchase_line_prior_kind",
+                "purchase_line_work",
+            )
+        ),
+        f"DELETE FROM purchase_line WHERE id IN ({lines})",
+        f"DELETE FROM purchase_tax_base WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM purchase_tax WHERE 購入_id IN ({purchases})",
         f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
         f"DELETE FROM 購入 WHERE id IN ({purchases})",
         f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
@@ -168,7 +188,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 売場_統制語 WHERE 売場_id IN ({sections})",
         f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
         f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
-        "DELETE FROM 小売店 WHERE title LIKE %(like)s",
+        "DELETE FROM 小売店 WHERE english_name LIKE %(like)s",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
         "DELETE FROM vocabulary WHERE name LIKE %(like)s",
         f"DELETE FROM 個別資料 WHERE 同人誌_id IN ({doujinshi})",
@@ -312,7 +332,7 @@ def _world(stack) -> dict:
                     (vocabulary, role, label),
                 ).fetchone()
         (store,) = conn.execute(
-            "INSERT INTO 小売店 (title) VALUES (%s) RETURNING id", (STORE,)
+            "INSERT INTO 小売店 (english_name) VALUES (%s) RETURNING id", (STORE,)
         ).fetchone()
         for order, (floor, label, role) in enumerate(
             (("8F", "百合", "著作の形式"), ("3F", "少年", "対象利用者"))
@@ -1221,7 +1241,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     )
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
-            "SELECT id FROM 小売店 WHERE title = %s", (STORE,)
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
         ).fetchone()
     in_cart, want = world["c"]["in cart"], world["a2"]
     page.evaluate(

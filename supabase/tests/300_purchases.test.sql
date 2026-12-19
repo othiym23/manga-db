@@ -1,10 +1,14 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(57);
+SELECT plan(91);
 
--- record_purchase, tax_jpy and the add queue (migration 20261215000100; change
--- shopping-pwa; specs catalog/purchases and catalog/volume-drafts).
+-- record_purchase, the receipt's amounts, lines and stores, and the add queue
+-- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
+-- receipt-details; specs catalog/purchases and catalog/volume-drafts).
+-- check_purchase_line runs from a deferred constraint trigger
+-- (purchase_line_check): pg_temp.at_commit runs statements and then fires it,
+-- as a commit would, so a write refused only at commit can be tested.
 
 -- postgres holds ADMIN on discovery_worker but not SET (see 060); granted
 -- here, rolled back with the file.
@@ -44,15 +48,31 @@ EXCEPTION
 END;
 $$;
 
+-- Runs statements, then fires the pending purchase_line_check events as a
+-- commit would, and defers the check again for the next case.
+CREATE FUNCTION pg_temp.at_commit(statements text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    EXECUTE statements;
+    SET CONSTRAINTS purchase_line_check IMMEDIATE;
+    SET CONSTRAINTS purchase_line_check DEFERRED;
+END;
+$$;
+
 CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
 
--- Fixtures: a store, and 体現形 with ISBNs.
+-- Fixtures: stores, and 体現形 with ISBNs.
 --   30040 (ISBN A): copies, in copy_number order, 30050 shelved, 30052 want,
 --                   30051 want (so the lowest id is not the lowest number)
 --   30041 (ISBN B): one shelved copy, 30053
 --   30042 (ISBN F): one shelved copy, 30054
 --   30044 (no ISBN): the copies the other lines name
--- ISBN C and D belong to no 体現形.
+--   30045 (ISBN G): one shelved copy, 30080 (a volume already owned)
+--   30046 (ISBN H): one pending copy, 30081 (a discovered copy)
+--   30047 (ISBN I): one pending copy, 30082, created 2026-12-15 (a late receipt)
+-- ISBN C, D and U belong to no 体現形.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (30000, '講談社', 'Kodansha');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (30010, '購入試験', '購入試験');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント)
@@ -62,12 +82,18 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (30030, 30020, '単行本', '1'),
 (30031, 30020, '単行本', '2'),
 (30032, 30020, '単行本', '3'),
-(30034, 30020, '単行本', '4');
+(30034, 30020, '単行本', '4'),
+(30035, 30020, '単行本', '5'),
+(30036, 30020, '単行本', '6'),
+(30037, 30020, '単行本', '7');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
 (30040, 30030, '冊子', '9784065300008', 30000, '通常版'),
 (30041, 30031, '冊子', '9784065301005', 30000, '通常版'),
 (30042, 30032, '冊子', '9784065304006', 30000, '通常版'),
-(30044, 30034, '冊子', NULL, 30000, '通常版');
+(30044, 30034, '冊子', NULL, 30000, '通常版'),
+(30045, 30035, '冊子', '9784065305003', 30000, '通常版'),
+(30046, 30036, '冊子', '9784065306000', 30000, '通常版'),
+(30047, 30037, '冊子', '9784065307007', 30000, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (30050, 30040, 'shelved'),
 (30052, 30040, 'want'),
@@ -88,38 +114,193 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (30071, 30044, 'want'),
 (30072, 30044, 'want'),
 (30073, 30044, 'want'),
-(30074, 30044, 'want');
-INSERT INTO 小売店 (id, title) VALUES (30090, '試験書店');
+(30074, 30044, 'want'),
+(30075, 30044, 'want'),
+(30076, 30044, 'want'),
+(30077, 30044, 'want'),
+(30078, 30044, 'want'),
+(30079, 30044, 'want'),
+(30083, 30044, 'want'),
+(30084, 30044, 'want'),
+(30080, 30045, 'shelved'),
+(30081, 30046, 'pending');
+INSERT INTO 個別資料 (id, 体現形_id, status, created_at) VALUES
+(30082, 30047, 'pending', '2026-12-15 10:00+09');
+INSERT INTO 小売店 (id, english_name) VALUES (30090, '試験書店');
+INSERT INTO 小売店 (id, english_name, country) VALUES (30091, 'Kinokuniya SF', 'us');
+INSERT INTO discount_program (id, name) VALUES (30095, 'Kinokuniya Rewards');
+INSERT INTO discount_program_store (discount_program_id, 小売店_id) VALUES (30095, 30091);
 
 --
--- tax_jpy and amounts
+-- The receipt's amounts
 --
 
-SELECT col_type_is('購入', 'tax_jpy', 'numeric(10,0)', 'tax_jpy: column numeric(10,0)');
-SELECT col_is_null('購入', 'tax_jpy', 'tax_jpy: nullable');
+SELECT is(
+    ARRAY(
+        SELECT c.column_name::text FROM information_schema.columns AS c
+        WHERE c.table_schema = 'public' AND c.table_name = '購入'
+            AND c.column_name IN (
+                'currency', 'total', 'shipping', 'duties', 'settled_amount', 'settled_currency',
+                'prices_exclude_tax', 'tax_free', 'total_jpy', 'total_usd', 'tax_jpy', 'shipping_jpy', 'fees_jpy'
+            )
+        ORDER BY c.column_name
+    ),
+    ARRAY[
+        'currency', 'duties', 'prices_exclude_tax', 'settled_amount', 'settled_currency', 'shipping',
+        'tax_free', 'total'
+    ],
+    '購入 amounts: one currency and amounts in it; the _jpy and _usd columns are gone'
+);
 
 INSERT INTO r
 SELECT 'bare', record_purchase(
-    '30000000-0000-4000-8000-000000000001', 30090, '2026-12-20 09:00+09',
-    '[{"個別資料_id": 30065}]'
+    op_id => '30000000-0000-4000-8000-000000000001', 小売店_id => 30090,
+    purchased_at => '2026-12-20 09:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30065}]'
 );
 SELECT isnt((SELECT v FROM r WHERE k = 'bare'), NULL, 'purchase amounts optional: a call with no prices, total or tax returns an id');
 SELECT is(
-    (SELECT count(*)::integer FROM 購入 WHERE id = (SELECT v FROM r WHERE k = 'bare') AND total_jpy IS NULL AND tax_jpy IS NULL),
+    (SELECT count(*)::integer FROM 購入 AS p
+     WHERE p.id = (SELECT v FROM r WHERE k = 'bare') AND p.total IS NULL AND p.currency = 'jpy'
+        AND NOT EXISTS (SELECT 1 FROM purchase_tax AS t WHERE t.購入_id = p.id)),
     1,
-    'purchase amounts optional: the 購入 has total_jpy and tax_jpy NULL'
+    'purchase amounts optional: the 購入 is jpy with total NULL and no tax row'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 購入 (小売店_id, purchased_at, tax_jpy) VALUES (30090, '2026-12-20 09:01+09', -1) $$,
+    format(
+        $$ INSERT INTO purchase_tax (購入_id, rate, currency, tax) VALUES (%s, 10, 'jpy', -1) $$,
+        (SELECT v FROM r WHERE k = 'bare')
+    ),
     '23514', NULL, 'negative tax rejected: INSERT'
 );
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000002', 30090, '2026-12-20 09:02+09', '[{"個別資料_id": 30060}]', NULL, -1) $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000002', 小売店_id => 30090, purchased_at => '2026-12-20 09:02+09', currency => 'jpy', lines => '[{"個別資料_id": 30060}]', taxes => '[{"rate": 10, "tax": -1}]') $$,
     '23514', NULL, 'negative tax rejected: record_purchase'
 );
 SELECT throws_ok(
-    $$ INSERT INTO 購入 (小売店_id, purchased_at, total_jpy) VALUES (30090, '2026-12-20 09:03+09', -1) $$,
+    $$ INSERT INTO 購入 (小売店_id, purchased_at, currency, total) VALUES (30090, '2026-12-20 09:03+09', 'jpy', -1) $$,
     '23514', NULL, 'negative total rejected'
+);
+
+-- Receipt A (Kinokuniya SF, 2026-12-11 12:20 PST): five lines, each with a
+-- 10% member discount, the tax added at 8.625%.
+INSERT INTO r
+SELECT 'receipt_a', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000300', 小売店_id => 30091,
+    purchased_at => '2026-12-11 20:20+00', currency => 'usd',
+    lines => '[
+        {"個別資料_id": 30075, "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%", "program_id": 30095}]},
+        {"個別資料_id": 30076, "price": 26.99, "discounts": [{"amount": 2.70, "name": "PROM DISC. 10%"}]},
+        {"個別資料_id": 30077, "price": 11.99, "discounts": [{"amount": 1.20, "name": "PROM DISC. 10%"}]},
+        {"個別資料_id": 30078, "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%"}]},
+        {"個別資料_id": 30079, "price": 22.99, "discounts": [{"amount": 2.30, "name": "PROM DISC. 10%"}]}
+    ]',
+    total => 87.93, taxes => '[{"rate": 8.625, "tax": 6.98}]', prices_exclude_tax => true
+);
+SELECT results_eq(
+    $$ SELECT p.currency::text, p.total, p.prices_exclude_tax, t.rate, t.currency::text, t.tax
+       FROM 購入 AS p JOIN purchase_tax AS t ON t.購入_id = p.id
+       WHERE p.id = (SELECT v FROM r WHERE k = 'receipt_a') $$,
+    $$ VALUES ('usd', 87.93::numeric, true, 8.625::numeric, 'usd', 6.98::numeric) $$,
+    'Dollar receipt with tax apart: currency usd, total 87.93, one tax row 6.98'
+);
+SELECT results_eq(
+    $$ SELECT count(*)::integer, sum(l.price), sum((SELECT sum(d.amount) FROM purchase_line_discount AS d WHERE d.purchase_line_id = l.id)),
+           (SELECT p.total FROM 購入 AS p WHERE p.id = l.購入_id),
+           (SELECT t.tax FROM purchase_tax AS t WHERE t.購入_id = l.購入_id)
+       FROM purchase_line AS l WHERE l.購入_id = (SELECT v FROM r WHERE k = 'receipt_a')
+       GROUP BY l.購入_id $$,
+    $$ VALUES (5, 89.95::numeric, 9.00::numeric, 87.93::numeric, 6.98::numeric) $$,
+    'Dollar receipt recorded: receipt A''s five lines sum to 89.95 and 9.00 in discounts; total 87.93, tax 6.98'
+);
+SELECT results_eq(
+    $$ SELECT l.currency::text, l.price, d.position::integer, d.currency::text, d.amount, d.name, dp.discount_program_id
+       FROM purchase_line AS l
+       JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
+       LEFT JOIN purchase_line_discount_program AS dp ON dp.purchase_line_discount_id = d.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'receipt_a') AND l.line_number = 1 $$,
+    $$ VALUES ('usd', 13.99::numeric, 1, 'usd', 1.40::numeric, 'PROM DISC. 10%', 30095) $$,
+    'Line with a member discount: price 13.99, one discount 1.40 named PROM DISC. 10%, under its program'
+);
+
+-- The settled amount, beside the receipt's (D2). The rate is 350's.
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency, total, settled_amount, settled_currency) VALUES
+(30100, 30090, '2025-12-27 15:20+09', 'jpy', 7557, 48.37, 'usd'),
+(30101, 30091, '2026-12-12 12:20-08', 'usd', 87.93, 87.93, 'usd'),
+(30102, 30090, '2025-12-26 12:00+09', 'jpy', 6017, 6017, 'jpy');
+SELECT results_eq(
+    $$ SELECT id, currency::text, total, settled_amount, settled_currency::text FROM 購入
+       WHERE id BETWEEN 30100 AND 30102 ORDER BY id $$,
+    $$ VALUES (30100, 'jpy', 7557::numeric, 48.37::numeric, 'usd'),
+              (30101, 'usd', 87.93::numeric, 87.93::numeric, 'usd'),
+              (30102, 'jpy', 6017::numeric, 6017::numeric, 'jpy') $$,
+    'Yen receipt settled in dollars / Dollar receipt settled in dollars / Yen receipt settled in yen: settled amount and currency stored'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 購入 (小売店_id, purchased_at, currency, total, settled_currency) VALUES (30090, '2025-12-28 12:00+09', 'jpy', 100, 'usd') $$,
+    '23514', NULL, 'Settled currency without an amount rejected: 23514'
+);
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency, shipping) VALUES
+(30103, 30091, '2026-11-01 12:00-07', 'usd', 15.00);
+SELECT results_eq(
+    $$ SELECT currency::text, shipping FROM 購入 WHERE id = 30103 $$,
+    $$ VALUES ('usd', 15.00::numeric) $$,
+    'An online order''s shipping in the receipt''s currency: shipping 15.00 on a usd 購入'
+);
+INSERT INTO 購入 (id, 小売店_id, purchased_at, currency, total, duties) VALUES
+(30104, 30090, '2026-11-02 12:00+09', 'jpy', 8800, 1200);
+SELECT results_eq(
+    $$ SELECT currency::text, total, duties FROM 購入 WHERE id = 30104 $$,
+    $$ VALUES ('jpy', 8800::numeric, 1200::numeric) $$,
+    'Duties on an overseas order: duties 1200 on a jpy 購入'
+);
+SELECT throws_ok(
+    $$ INSERT INTO 購入 (小売店_id, purchased_at, currency, duties) VALUES (30090, '2026-11-03 12:00+09', 'jpy', -1) $$,
+    '23514', NULL, 'Negative duties rejected: 23514'
+);
+SELECT is(
+    ARRAY[
+        left(pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000003', 小売店_id => 30090, purchased_at => '2026-12-20 09:04+09', currency => 'jpy', lines => '[{"個別資料_id": 30067, "price": 660.50}]') $$), 5),
+        left(pg_temp.err(format(
+            $$ INSERT INTO purchase_line (購入_id, currency, line_number, price) VALUES (%s, 'jpy', 97, 660.50) $$,
+            (SELECT v FROM r WHERE k = 'bare')
+        )), 5)
+    ],
+    ARRAY['22023', '23514'],
+    'Fractional yen rejected: a line at 660.50 on a jpy 購入 is 22023 from record_purchase and 23514 by INSERT'
+);
+SELECT throws_ok(
+    format(
+        $$ INSERT INTO purchase_line (購入_id, currency, line_number, price) VALUES (%s, 'usd', 98, 1.00) $$,
+        (SELECT v FROM r WHERE k = 'bare')
+    ),
+    '23503', NULL, 'A line in another currency rejected: a usd purchase_line on a jpy 購入 is 23503'
+);
+
+-- Discounts are checked at commit (check_purchase_line), on lines written
+-- directly: an uncatalogued line of receipt A's 購入.
+SELECT matches(
+    pg_temp.err(format(
+        $$ SELECT pg_temp.at_commit($s$
+            INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES (30500, %1$s, 'usd', 90, 8.99);
+            INSERT INTO purchase_line_uncatalogued (purchase_line_id, kind, label) VALUES (30500, 'magazine', 'NEWTYPE');
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name) VALUES (30500, 1, 'usd', 9.00, 'PROM DISC.');
+        $s$) $$,
+        (SELECT v FROM r WHERE k = 'receipt_a')
+    )),
+    '^23514 .*purchase_line 30500',
+    'Discount larger than the price rejected: 23514 naming the line'
+);
+SELECT matches(
+    pg_temp.err(format(
+        $$ SELECT pg_temp.at_commit($s$
+            INSERT INTO purchase_line (id, 購入_id, currency, line_number) VALUES (30501, %1$s, 'usd', 91);
+            INSERT INTO purchase_line_uncatalogued (purchase_line_id, kind, label) VALUES (30501, 'magazine', 'NEWTYPE');
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name) VALUES (30501, 1, 'usd', 1.40, 'PROM DISC.');
+        $s$) $$,
+        (SELECT v FROM r WHERE k = 'receipt_a')
+    )),
+    '^23514 .*purchase_line 30501',
+    'Discount on a line with no price rejected: 23514'
 );
 
 --
@@ -128,43 +309,53 @@ SELECT throws_ok(
 
 INSERT INTO r
 SELECT 'two', record_purchase(
-    '30000000-0000-4000-8000-000000000010', 30090, '2026-12-20 10:00+09',
-    '[{"個別資料_id": 30060, "price_jpy": 660}, {"個別資料_id": 30061, "price_jpy": null}]'
+    op_id => '30000000-0000-4000-8000-000000000010', 小売店_id => 30090,
+    purchased_at => '2026-12-20 10:00+09', currency => 'jpy',
+    lines => '[{"個別資料_id": 30060, "price": 660}, {"個別資料_id": 30061, "price": null}]'
 );
 SELECT is(
     (SELECT status::text FROM 購入 WHERE id = (SELECT v FROM r WHERE k = 'two')),
     'in luggage',
     'record_purchase two copies: one 購入, in luggage'
 );
-SELECT is(
-    (SELECT array_agg(price_jpy ORDER BY 個別資料_id) FROM purchase_item WHERE 購入_id = (SELECT v FROM r WHERE k = 'two')),
-    ARRAY[660, NULL]::numeric[],
-    'record_purchase two copies: two purchase_item rows, priced 660 and NULL'
+SELECT results_eq(
+    $$ SELECT l.line_number, l.price, i.個別資料_id FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'two') ORDER BY l.line_number $$,
+    $$ VALUES (1, 660::numeric, 30060), (2, NULL::numeric, 30061) $$,
+    'record_purchase two copies: two lines, priced 660 and NULL, one per copy'
 );
 SELECT is(
     (SELECT count(*)::integer FROM 個別資料 WHERE id IN (30060, 30061) AND status = 'purchased' AND purchase_date = '2026-12-20 10:00+09'),
     2,
     'record_purchase two copies: both copies purchased, dated at the purchase'
 );
+SELECT is(
+    (SELECT s.status::text FROM purchase_line_prior_status AS s
+     JOIN purchase_item AS i ON i.purchase_line_id = s.purchase_line_id
+     WHERE i.個別資料_id = 30060),
+    'in cart',
+    'A copy from the cart: in cart, the status before the purchase'
+);
 
 CREATE TEMP TABLE snap AS
 SELECT
     (SELECT count(*) FROM 購入) AS purchases,
-    (SELECT count(*) FROM purchase_item) AS items,
+    (SELECT count(*) FROM purchase_line) AS lines,
     (SELECT count(*) FROM purchase_op) AS ops,
     (SELECT count(*) FROM shop_add) AS adds;
 
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000020', 30090, '2026-12-20 11:00+09', '[{"個別資料_id": 30062}, {"個別資料_id": 30063}]') $$),
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000020', 小売店_id => 30090, purchased_at => '2026-12-20 11:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30062}, {"個別資料_id": 30063}]') $$),
     '55000 個別資料_id=30063 status=purchased | copy 30063 cannot be bought from status purchased',
     'record_purchase refuses bought copy: 55000 naming the second copy'
 );
 SELECT is(
     ROW(
-        (SELECT count(*) FROM 購入), (SELECT count(*) FROM purchase_item),
+        (SELECT count(*) FROM 購入), (SELECT count(*) FROM purchase_line),
         (SELECT count(*) FROM purchase_op), (SELECT count(*) FROM shop_add)
     )::text,
-    (SELECT ROW(purchases, items, ops, adds)::text FROM snap),
+    (SELECT ROW(purchases, lines, ops, adds)::text FROM snap),
     'record_purchase refuses bought copy: nothing written'
 );
 SELECT is(
@@ -175,11 +366,13 @@ SELECT is(
 
 INSERT INTO r
 SELECT 'idem1', record_purchase(
-    '30000000-0000-4000-8000-000000000030', 30090, '2026-12-20 12:00+09', '[{"個別資料_id": 30064}]'
+    op_id => '30000000-0000-4000-8000-000000000030', 小売店_id => 30090,
+    purchased_at => '2026-12-20 12:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30064}]'
 );
 INSERT INTO r
 SELECT 'idem2', record_purchase(
-    '30000000-0000-4000-8000-000000000030', 30090, '2026-12-20 12:00+09', '[{"個別資料_id": 30064}]'
+    op_id => '30000000-0000-4000-8000-000000000030', 小売店_id => 30090,
+    purchased_at => '2026-12-20 12:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30064}]'
 );
 SELECT is(
     (SELECT v FROM r WHERE k = 'idem2'), (SELECT v FROM r WHERE k = 'idem1'),
@@ -198,10 +391,13 @@ SELECT is(
 
 INSERT INTO r
 SELECT 'wanted', record_purchase(
-    '30000000-0000-4000-8000-000000000040', 30090, '2026-12-20 13:00+09', '[{"isbn": "9784065300008", "price_jpy": 660}]'
+    op_id => '30000000-0000-4000-8000-000000000040', 小売店_id => 30090,
+    purchased_at => '2026-12-20 13:00+09', currency => 'jpy',
+    lines => '[{"isbn": "9784065300008", "price": 660}]'
 );
 SELECT is(
-    (SELECT array_agg(個別資料_id) FROM purchase_item WHERE 購入_id = (SELECT v FROM r WHERE k = 'wanted')),
+    (SELECT array_agg(i.個別資料_id) FROM purchase_item AS i JOIN purchase_line AS l ON l.id = i.purchase_line_id
+     WHERE l.購入_id = (SELECT v FROM r WHERE k = 'wanted')),
     ARRAY[30052],
     'isbn line wanted: the line is for the lowest-numbered wanted copy'
 );
@@ -210,22 +406,81 @@ SELECT is(
     ARRAY['shelved', 'want', 'purchased'],
     'isbn line wanted: that copy is purchased, the other want copy untouched'
 );
+SELECT is(
+    (SELECT s.status::text FROM purchase_line_prior_status AS s
+     JOIN purchase_line AS l ON l.id = s.purchase_line_id
+     WHERE l.購入_id = (SELECT v FROM r WHERE k = 'wanted')),
+    'want',
+    'A wanted copy: want, the status before the purchase'
+);
 
 INSERT INTO r
 SELECT 'newcopy', record_purchase(
-    '30000000-0000-4000-8000-000000000050', 30090, '2026-12-20 14:00+09', '[{"isbn": "978-4-06-530100-5"}]'
+    op_id => '30000000-0000-4000-8000-000000000050', 小売店_id => 30090,
+    purchased_at => '2026-12-20 14:00+09', currency => 'jpy', lines => '[{"isbn": "978-4-06-530100-5"}]'
 );
 SELECT is(
-    (SELECT count(*)::integer FROM 個別資料 AS c JOIN purchase_item AS i ON i.個別資料_id = c.id
+    (SELECT count(*)::integer FROM 個別資料 AS c
+     JOIN purchase_item AS i ON i.個別資料_id = c.id
+     JOIN purchase_line AS l ON l.id = i.purchase_line_id
      WHERE c.体現形_id = 30041 AND c.copy_number = 2 AND c.status = 'purchased'
-        AND i.購入_id = (SELECT v FROM r WHERE k = 'newcopy')),
+        AND l.購入_id = (SELECT v FROM r WHERE k = 'newcopy')),
     1,
     'isbn line new copy: a purchased copy 2 is created, with the line'
 );
 
+-- A volume already owned: the ISBN line finds no copy to attach to, and gets
+-- a new copy (D6). Task 3 adds the new copy's status and the shelved copy here.
+INSERT INTO r
+SELECT 'owned', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000051', 小売店_id => 30090,
+    purchased_at => '2026-12-20 14:10+09', currency => 'jpy', lines => '[{"isbn": "9784065305003", "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT k.kind::text, c.id <> 30080, c.体現形_id
+       FROM purchase_line AS l
+       JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'owned') $$,
+    $$ VALUES ('no_copy_to_attach', true, 30045) $$,
+    'A volume already owned is recorded as 複本: prior no_copy_to_attach, on a new copy'
+);
+
+INSERT INTO r
+SELECT 'discovered', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000052', 小売店_id => 30090,
+    purchased_at => '2026-12-20 14:20+09', currency => 'jpy', lines => '[{"isbn": "9784065306000"}]'
+);
+SELECT results_eq(
+    $$ SELECT s.status::text, i.個別資料_id FROM purchase_line AS l
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'discovered') $$,
+    $$ VALUES ('pending', 30081) $$,
+    'A discovered copy: pending, the status before the purchase'
+);
+
+-- Entered on the day of the call, dated 2026-12-04, for a copy created on
+-- 2026-12-15: the status recorded is the one at the call.
+INSERT INTO r
+SELECT 'late', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000053', 小売店_id => 30090,
+    purchased_at => '2026-12-04 13:00+09', currency => 'jpy', lines => '[{"isbn": "9784065307007"}]'
+);
+SELECT results_eq(
+    $$ SELECT s.status::text, i.個別資料_id FROM purchase_line AS l
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'late') $$,
+    $$ VALUES ('pending', 30082) $$,
+    'Receipt entered after the fact: pending, the status at the call'
+);
+
 INSERT INTO r
 SELECT 'queue', record_purchase(
-    '30000000-0000-4000-8000-000000000060', 30090, '2026-12-20 15:00+09', '[{"isbn": "9784065302002", "price_jpy": 500}]'
+    op_id => '30000000-0000-4000-8000-000000000060', 小売店_id => 30090,
+    purchased_at => '2026-12-20 15:00+09', currency => 'jpy', lines => '[{"isbn": "9784065302002", "price": 500}]'
 );
 SELECT is(
     (SELECT count(*)::integer FROM shop_add_state WHERE isbn = '9784065302002' AND state = 'queued'),
@@ -233,14 +488,93 @@ SELECT is(
     'isbn line queues add: one queued shop_add for the ISBN'
 );
 SELECT is(
-    (SELECT count(*)::integer FROM shop_add_purchase AS p JOIN shop_add AS a ON a.id = p.shop_add_id
-     WHERE a.isbn = '9784065302002' AND p.price_jpy = 500 AND p.購入_id = (SELECT v FROM r WHERE k = 'queue')),
+    (SELECT count(*)::integer FROM shop_add_purchase AS p
+     JOIN shop_add AS a ON a.id = p.shop_add_id
+     JOIN purchase_line AS l ON l.id = p.purchase_line_id
+     WHERE a.isbn = '9784065302002' AND l.price = 500 AND l.購入_id = (SELECT v FROM r WHERE k = 'queue')),
     1,
     'isbn line queues add: linked to the 購入 at 500'
 );
+SELECT is(
+    (SELECT k.kind::text FROM purchase_line_prior_kind AS k
+     JOIN purchase_line AS l ON l.id = k.purchase_line_id
+     WHERE l.購入_id = (SELECT v FROM r WHERE k = 'queue')),
+    'isbn_not_in_database',
+    'An unknown ISBN: isbn_not_in_database, on the add''s line'
+);
+
+-- An unknown ISBN and a magazine on a dollar receipt.
+INSERT INTO r
+SELECT 'dollar_add', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000061', 小売店_id => 30091,
+    purchased_at => '2026-12-04 21:00+00', currency => 'usd',
+    lines => '[
+        {"isbn": "9784065308004", "price": 44.99, "discounts": [{"amount": 4.50, "name": "PROM DISC. 10%"}]},
+        {"uncatalogued": {"kind": "magazine", "label": "NEWTYPE", "code": "4912186330177"}, "price": 8.99,
+         "discounts": [{"amount": 0.90, "name": "PROM DISC. 10%"}]}
+    ]'
+);
+SELECT results_eq(
+    $$ SELECT a.isbn, l.currency::text, l.price, d.amount, d.name
+       FROM shop_add AS a
+       JOIN shop_add_purchase AS p ON p.shop_add_id = a.id
+       JOIN purchase_line AS l ON l.id = p.purchase_line_id
+       JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'dollar_add') $$,
+    $$ VALUES ('9784065308004', 'usd', 44.99::numeric, 4.50::numeric, 'PROM DISC. 10%') $$,
+    'Unknown ISBN on a dollar receipt: the add''s line is usd 44.99 with its discount'
+);
+SELECT results_eq(
+    $$ SELECT u.kind::text, u.label, u.code, u.quantity, l.price, d.amount
+       FROM purchase_line AS l
+       JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id
+       JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'dollar_add') $$,
+    $$ VALUES ('magazine', 'NEWTYPE', '4912186330177', 1, 8.99::numeric, 0.90::numeric) $$,
+    'A magazine by its code: kind magazine, code 4912186330177, 8.99 less 0.90'
+);
+
+-- Uncatalogued lines beside books (a bag; goods, three of one item) and a
+-- used copy with a price only.
+CREATE TEMP TABLE copy_count AS SELECT count(*) AS copies FROM 個別資料;
+INSERT INTO r
+SELECT 'bag', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000062', 小売店_id => 30090,
+    purchased_at => '2026-12-20 15:10+09', currency => 'jpy',
+    lines => '[
+        {"個別資料_id": 30084, "price": 660},
+        {"uncatalogued": {"kind": "bag", "label": "レジ袋（中）"}, "price": 11},
+        {"uncatalogued": {"kind": "goods", "label": "アクリルスタンド", "code": "2510000123456", "quantity": 3}, "price": 2640},
+        {"個別資料_id": 30083, "price": 440}
+    ]'
+);
+SELECT results_eq(
+    $$ SELECT u.kind::text, u.label, u.code, u.quantity, l.price,
+           (SELECT count(*)::integer FROM 個別資料) - (SELECT copies::integer FROM copy_count),
+           (SELECT count(*)::integer FROM purchase_item AS i JOIN purchase_line AS m ON m.id = i.purchase_line_id
+            WHERE m.購入_id = l.購入_id)
+       FROM purchase_line AS l JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'bag') AND l.line_number = 2 $$,
+    $$ VALUES ('bag', 'レジ袋（中）', NULL::text, 1, 11::numeric, 0, 2) $$,
+    'A bag on the receipt: kind bag, its label, quantity 1, 11; no copy created, the two books only are copies'
+);
+SELECT results_eq(
+    $$ SELECT u.kind::text, u.label, u.code, u.quantity, l.price
+       FROM purchase_line AS l JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'bag') AND l.line_number = 3 $$,
+    $$ VALUES ('goods', 'アクリルスタンド', '2510000123456', 3, 2640::numeric) $$,
+    'Several of one item: code 251…, quantity 3, price 2640 for all of them'
+);
+SELECT results_eq(
+    $$ SELECT l.price, (SELECT count(*)::integer FROM purchase_line_discount AS d WHERE d.purchase_line_id = l.id)
+       FROM purchase_line AS l JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       WHERE i.個別資料_id = 30083 $$,
+    $$ VALUES (440::numeric, 0) $$,
+    'Used copy with a price only: 440 with no discount row'
+);
 
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000070', 30090, '2026-12-20 16:00+09', '[{"個別資料_id": 30067}, {"isbn": "1923456789012"}]') $$),
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000070', 小売店_id => 30090, purchased_at => '2026-12-20 16:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}, {"isbn": "1923456789012"}]') $$),
     '22023 price_barcode | price barcode, not an ISBN: 1923456789012',
     'isbn line 192 refused: 22023, DETAIL price_barcode'
 );
@@ -252,42 +586,50 @@ SELECT is(
 );
 
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000071', 30090, '2026-12-20 16:01+09', '[]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000071', 小売店_id => 30090, purchased_at => '2026-12-20 16:01+09', currency => 'jpy', lines => '[]') $$,
     '22023', NULL, 'empty lines refused'
 );
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000072', 39999, '2026-12-20 16:02+09', '[{"個別資料_id": 30067}]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000072', 小売店_id => 39999, purchased_at => '2026-12-20 16:02+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $$,
     '23503', NULL, 'unknown 小売店 refused'
 );
 
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000073', 30090, '2026-12-20 16:03+09', '[{"isbn": null}]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000073', 小売店_id => 30090, purchased_at => '2026-12-20 16:03+09', currency => 'jpy', lines => '[{"isbn": null}]') $$,
     '22023', NULL, 'a null ISBN line refused'
 );
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000074', 30090, '2026-12-20 16:04+09', '[{"個別資料_id": null}]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000074', 小売店_id => 30090, purchased_at => '2026-12-20 16:04+09', currency => 'jpy', lines => '[{"個別資料_id": null}]') $$,
     '22023', NULL, 'a null 個別資料_id line refused'
 );
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000075', 30090, '2026-12-20 16:05+09', '[{"個別資料_id": 30067, "price_jpy": -1}]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000075', 小売店_id => 30090, purchased_at => '2026-12-20 16:05+09', currency => 'jpy', lines => '[{"個別資料_id": 30067, "price": -1}]') $$,
     '22023', NULL, 'a negative line price refused'
 );
-SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000076', 30090, '2026-12-20 16:06+09', '[{"個別資料_id": 30067, "price_jpy": 660.5}]') $$,
-    '22023', NULL, 'a fractional line price refused'
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000076', 小売店_id => 30090, purchased_at => '2026-12-20 16:06+09', currency => 'jpy', lines => '[{"個別資料_id": 30067, "price_jpy": 660}]') $$),
+    '22023  | line 1 has a key record_purchase does not take: price_jpy',
+    'a line with an unknown key refused, naming it: an old payload''s price_jpy is not dropped silently'
 );
 SELECT throws_ok(
-    $$ SELECT record_purchase('30000000-0000-4000-8000-000000000077', 30090, NULL, '[{"個別資料_id": 30067}]') $$,
+    $$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000077', 小売店_id => 30090, purchased_at => NULL, currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $$,
     '22023', NULL, 'a purchase without a time refused'
+);
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000078', 小売店_id => 30090, purchased_at => '2026-12-20 16:07+09', currency => NULL, lines => '[{"個別資料_id": 30067}]') $$)
+        || ' / ' || (SELECT count(*) FROM 購入 WHERE purchased_at = '2026-12-20 16:07+09'),
+    '22023  | a purchase needs its currency, jpy or usd / 0',
+    'Currency given once: NULL currency is 22023; nothing written'
 );
 
 -- Review Focus 1: the same store and time under another op id is the natural
 -- key's 23505, not a silent second 購入.
 SELECT record_purchase(
-    '30000000-0000-4000-8000-000000000080', 30090, '2026-12-20 17:00+09', '[{"個別資料_id": 30068}]'
+    op_id => '30000000-0000-4000-8000-000000000080', 小売店_id => 30090,
+    purchased_at => '2026-12-20 17:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30068}]'
 );
 SELECT matches(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000081', 30090, '2026-12-20 17:00+09', '[{"個別資料_id": 30069}]') $$),
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000081', 小売店_id => 30090, purchased_at => '2026-12-20 17:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30069}]') $$),
     '^23505 .*購入_natural_key',
     'record_purchase: same store and time is 23505 on 購入_natural_key'
 );
@@ -340,21 +682,26 @@ SELECT throws_ok(
 );
 
 --
--- A new store, created with the purchase (owner decision 2026-12-14, design D16)
+-- A new store, created with the purchase (owner decision 2026-12-14, design
+-- D16 of shopping-pwa; its names, D9, and zone, D10, of receipt-details)
 --
 
 CREATE TEMP TABLE store_snap AS SELECT count(*) AS stores FROM 小売店;
 
 INSERT INTO r
 SELECT 'newstore', record_purchase(
-    '30000000-0000-4000-8000-000000000090', NULL, '2026-12-21 10:00+09',
-    '[{"個別資料_id": 30070}]', NULL, NULL, '  まんが新店  ', ' 神保町 '
+    op_id => '30000000-0000-4000-8000-000000000090', 小売店_id => NULL,
+    purchased_at => '2026-12-21 10:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30070}]',
+    new_store_english_name => '  Manga Shinten  ',
+    new_store_japanese_name => chr(12288) || 'まんが新店' || chr(12288),
+    new_store_location => ' 神保町 '
 );
-SELECT is(
-    (SELECT s.title || '/' || s.store_location FROM 購入 AS p JOIN 小売店 AS s ON s.id = p.小売店_id
-     WHERE p.id = (SELECT v FROM r WHERE k = 'newstore')),
-    'まんが新店/神保町',
-    'New store created with the purchase: the 購入 is at a new 小売店, its name and location trimmed'
+SELECT results_eq(
+    $$ SELECT s.english_name, s.japanese_name, s.store_location, s.country::text, s.time_zone
+       FROM 購入 AS p JOIN 小売店 AS s ON s.id = p.小売店_id
+       WHERE p.id = (SELECT v FROM r WHERE k = 'newstore') $$,
+    $$ VALUES ('Manga Shinten', 'まんが新店', '神保町', 'jp', 'Asia/Tokyo') $$,
+    'New store created with the purchase: Manga Shinten (まんが新店) at 神保町, country jp, time zone Asia/Tokyo, names trimmed'
 );
 SELECT is(
     (SELECT count(*)::integer FROM 小売店) - (SELECT stores::integer FROM store_snap),
@@ -364,13 +711,15 @@ SELECT is(
 
 INSERT INTO r
 SELECT 'samestore', record_purchase(
-    '30000000-0000-4000-8000-000000000091', NULL, '2026-12-21 11:00+09',
-    '[{"個別資料_id": 30071}]', NULL, NULL, 'まんが新店', '神保町'
+    op_id => '30000000-0000-4000-8000-000000000091', 小売店_id => NULL,
+    purchased_at => '2026-12-21 11:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30071}]',
+    new_store_english_name => 'Manga Shinten', new_store_location => '神保町'
 );
 INSERT INTO r
 SELECT 'samestore-replay', record_purchase(
-    '30000000-0000-4000-8000-000000000091', NULL, '2026-12-21 11:00+09',
-    '[{"個別資料_id": 30071}]', NULL, NULL, 'まんが新店', '神保町'
+    op_id => '30000000-0000-4000-8000-000000000091', 小売店_id => NULL,
+    purchased_at => '2026-12-21 11:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30071}]',
+    new_store_english_name => 'Manga Shinten', new_store_location => '神保町'
 );
 SELECT is(
     (SELECT count(DISTINCT 小売店_id)::integer FROM 購入
@@ -388,8 +737,9 @@ SELECT is(
 -- and a blank location counts as none.
 INSERT INTO r
 SELECT 'nolocation', record_purchase(
-    '30000000-0000-4000-8000-000000000092', NULL, '2026-12-21 12:00+09',
-    '[{"個別資料_id": 30072}]', NULL, NULL, '試験書店', '  '
+    op_id => '30000000-0000-4000-8000-000000000092', 小売店_id => NULL,
+    purchased_at => '2026-12-21 12:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30072}]',
+    new_store_english_name => '試験書店', new_store_location => '  '
 );
 SELECT is(
     (SELECT 小売店_id FROM 購入 WHERE id = (SELECT v FROM r WHERE k = 'nolocation')),
@@ -399,40 +749,113 @@ SELECT is(
 -- The same name at another location is another store.
 INSERT INTO r
 SELECT 'otherbranch', record_purchase(
-    '30000000-0000-4000-8000-000000000093', NULL, '2026-12-21 13:00+09',
-    '[{"個別資料_id": 30073}]', NULL, NULL, 'まんが新店', '秋葉原'
+    op_id => '30000000-0000-4000-8000-000000000093', 小売店_id => NULL,
+    purchased_at => '2026-12-21 13:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30073}]',
+    new_store_english_name => 'Manga Shinten', new_store_location => '秋葉原'
 );
 SELECT is(
-    (SELECT count(*)::integer FROM 小売店 WHERE title = 'まんが新店'),
+    (SELECT count(*)::integer FROM 小売店 WHERE english_name = 'Manga Shinten'),
     2,
     'new store: the same name at another location is a second 小売店'
 );
 
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000094', NULL, '2026-12-21 14:00+09', '[{"個別資料_id": 30074}]') $$),
-    '22023  | a purchase names its store: a 小売店_id or a new store''s title, not neither',
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000094', 小売店_id => NULL, purchased_at => '2026-12-21 14:00+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]') $$),
+    '22023  | a purchase names its store: a 小売店_id or a new store''s English name, not neither',
     'new store: neither a 小売店_id nor a new store is refused, naming the problem'
 );
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000095', 30090, '2026-12-21 14:01+09', '[{"個別資料_id": 30074}]', NULL, NULL, '別の店') $$),
-    '22023  | a purchase names its store: a 小売店_id or a new store''s title, not both',
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000095', 小売店_id => 30090, purchased_at => '2026-12-21 14:01+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]', new_store_english_name => '別の店') $$),
+    '22023  | a purchase names its store: a 小売店_id or a new store''s English name, not both',
     'new store: both a 小売店_id and a new store are refused, naming the problem'
 );
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000096', 30090, '2026-12-21 14:02+09', '[{"個別資料_id": 30074}]', NULL, NULL, NULL, '中野') $$),
-    '22023  | a new store''s location needs its title, and a 小売店_id takes neither',
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000096', 小売店_id => 30090, purchased_at => '2026-12-21 14:02+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]', new_store_location => '中野') $$),
+    '22023  | a new store''s Japanese name, location and country need its English name, and a 小売店_id takes none',
     'new store: a location with a 小売店_id is refused'
 );
 SELECT is(
-    pg_temp.err($$ SELECT record_purchase('30000000-0000-4000-8000-000000000097', NULL, '2026-12-21 14:03+09', '[{"個別資料_id": 30074}]', NULL, NULL, '   ') $$),
-    '22023  | a new store needs a name',
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000097', 小売店_id => NULL, purchased_at => '2026-12-21 14:03+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]', new_store_english_name => '   ') $$),
+    '22023  | a new store needs an English name: the one given is blank',
     'new store: a blank name is refused'
 );
 SELECT is(
-    (SELECT count(*)::integer FROM 購入 WHERE purchased_at BETWEEN '2026-12-21 14:00+09' AND '2026-12-21 14:03+09')
-        + (SELECT count(*)::integer FROM 小売店 WHERE title = '別の店'),
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000098', 小売店_id => NULL, purchased_at => '2026-12-21 14:04+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]', new_store_english_name => chr(12288) || chr(12288)) $$),
+    '22023  | a new store needs an English name: the one given is blank',
+    'New store name of full-width spaces: 22023, says blank (#246)'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 購入 WHERE purchased_at BETWEEN '2026-12-21 14:00+09' AND '2026-12-21 14:04+09')
+        + (SELECT count(*)::integer FROM 小売店 WHERE english_name = '別の店'),
     0,
     'new store: a refused call writes no 購入 and no 小売店'
+);
+
+--
+-- Stores: names and time zones (D9, D10)
+--
+
+SELECT throws_ok(
+    $$ INSERT INTO 小売店 (english_name) VALUES ('試験書店') $$,
+    '23505', NULL, 'Same English name and location rejected: 23505'
+);
+SELECT is(
+    (SELECT time_zone FROM 小売店 WHERE id = 30090),
+    'Asia/Tokyo',
+    'Japanese store: Asia/Tokyo, from its country'
+);
+SELECT is(
+    (SELECT time_zone FROM 小売店 WHERE id = 30091),
+    'America/Los_Angeles',
+    'American store: America/Los_Angeles, from its country'
+);
+INSERT INTO 小売店 (id, english_name, store_location, country, time_zone)
+VALUES (30092, 'Kinokuniya', 'New York', 'us', 'America/New_York');
+SELECT is(
+    (SELECT time_zone FROM 小売店 WHERE id = 30092),
+    'America/New_York',
+    'Zone set by hand: America/New_York'
+);
+SELECT throws_ok(
+    $$ UPDATE 小売店 SET time_zone = 'Pacific Time' WHERE id = 30091 $$,
+    '22023', NULL, 'Not a time zone: 22023'
+);
+SELECT matches(
+    pg_temp.err($$ INSERT INTO 小売店 (english_name, country) VALUES ('Toronto Books', 'ca') $$),
+    '^23502 .*Toronto Books',
+    'A country with several zones: 23502 naming the store'
+);
+
+--
+-- is_followed: discovery's followed-series rule (D8)
+--
+
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント, 連載状況) VALUES
+(30401, '完結試験', '完結試験', '完結'),
+(30402, '打切試験', '打切試験', '打ち切り'),
+(30403, '英語試験', '英語試験', '連載中'),
+(30404, '未刊試験', '未刊試験', '連載中');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
+(30421, 30401, 'ja', true, '完結試験. ja'),
+(30422, 30402, 'ja', true, '打切試験. ja'),
+(30423, 30403, 'en', true, '英語試験. en'),
+(30424, 30404, 'ja', true, '未刊試験. ja');
+INSERT INTO edition_run (表現形_id, edition_type) VALUES
+(30421, '単行本'), (30422, '単行本'), (30423, '単行本'), (30424, '単行本');
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
+(30431, 30421, '単行本', '1'),
+(30432, 30422, '単行本', '1'),
+(30433, 30423, '単行本', '1'),
+(30434, 30424, '単行本', '1');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES
+(30441, 30431, '冊子', 30000, '通常版'),
+(30442, 30432, '冊子', 30000, '通常版'),
+(30443, 30433, '冊子', 30000, '通常版');
+SELECT results_eq(
+    $$ SELECT w.id, is_followed(w) FROM 著作 AS w
+       WHERE w.id IN (30010, 30401, 30402, 30403, 30404) ORDER BY w.id $$,
+    $$ VALUES (30010, true), (30401, false), (30402, false), (30403, false), (30404, false) $$,
+    'is_followed: ongoing, finished (完結), cancelled (打ち切り), no ja 表現形, no 体現形'
 );
 
 --
@@ -442,15 +865,28 @@ SELECT is(
 SELECT pg_temp.as_role(
     'authenticated', '{"role":"authenticated","aal":"aal2"}',
     $q$ SELECT record_purchase(
-        '30000000-0000-4000-8000-000000000200', 30090, '2026-12-20 18:00+09',
-        '[{"個別資料_id": 30066, "price_jpy": 300}, {"isbn": "9784065304006"}, {"isbn": "9784065303009", "price_jpy": 400}]'
+        op_id => '30000000-0000-4000-8000-000000000200', 小売店_id => 30090,
+        purchased_at => '2026-12-20 18:00+09', currency => 'jpy',
+        lines => '[
+            {"個別資料_id": 30066, "price": 300, "discounts": [{"amount": 30, "name": "会員割引", "program_id": 30095}]},
+            {"isbn": "9784065304006"},
+            {"isbn": "9784065303009", "price": 400},
+            {"uncatalogued": {"kind": "bag", "label": "レジ袋"}, "price": 5}
+        ]',
+        taxes => '[{"rate": 10, "tax": 64, "base": 705, "base_includes_tax": true}]'
     ) $q$
 );
-SELECT is(
-    (SELECT count(*)::integer FROM purchase_op AS o JOIN purchase_item AS i ON i.購入_id = o.購入_id
-     WHERE o.op_id = '30000000-0000-4000-8000-000000000200'),
-    2,
-    'grants record_purchase: Owner records a purchase (aal2): a copy line and a new copy'
+SELECT results_eq(
+    $$ SELECT
+           (SELECT count(*)::integer FROM purchase_item AS i JOIN purchase_line AS l ON l.id = i.purchase_line_id WHERE l.購入_id = o.購入_id),
+           (SELECT count(*)::integer FROM purchase_line_discount_program AS dp
+            JOIN purchase_line_discount AS d ON d.id = dp.purchase_line_discount_id
+            JOIN purchase_line AS l ON l.id = d.purchase_line_id WHERE l.購入_id = o.購入_id),
+           (SELECT count(*)::integer FROM purchase_line_uncatalogued AS u JOIN purchase_line AS l ON l.id = u.purchase_line_id WHERE l.購入_id = o.購入_id),
+           (SELECT row(b.base, b.base_includes_tax)::text FROM purchase_tax_base AS b WHERE b.購入_id = o.購入_id)
+       FROM purchase_op AS o WHERE o.op_id = '30000000-0000-4000-8000-000000000200' $$,
+    $$ VALUES (2, 1, 1, '(705.00,t)') $$,
+    'grants record_purchase: Owner records a purchase (aal2): a copy line and a new copy, a program discount, a bag, a tax base'
 );
 SELECT is(
     (SELECT count(*)::integer FROM shop_add_state WHERE isbn = '9784065303009' AND state = 'queued'),
@@ -458,17 +894,30 @@ SELECT is(
     'grants record_purchase: the owner''s unknown-ISBN line queued an add'
 );
 SELECT is(
-    pg_temp.err($$ SELECT pg_temp.as_role('anon', '{"role":"anon"}', $q$ SELECT record_purchase('30000000-0000-4000-8000-000000000201', 30090, '2026-12-20 18:01+09', '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
+    ARRAY[
+        has_table_privilege('authenticated', 'discount_program', 'SELECT'),
+        has_table_privilege('authenticated', 'discount_program_store', 'SELECT'),
+        has_table_privilege('authenticated', 'purchase_line', 'INSERT'),
+        has_table_privilege('authenticated', 'purchase_line', 'UPDATE'),
+        has_table_privilege('authenticated', 'discount_program', 'INSERT'),
+        has_table_privilege('discovery_worker', 'purchase_line', 'SELECT'),
+        has_table_privilege('discovery_worker', 'purchase_line', 'INSERT')
+    ],
+    ARRAY[true, true, true, false, false, true, false],
+    'grants: the owner reads programs and inserts lines; the worker reads lines only'
+);
+SELECT is(
+    pg_temp.err($$ SELECT pg_temp.as_role('anon', '{"role":"anon"}', $q$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000201', 小売店_id => 30090, purchased_at => '2026-12-20 18:01+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
     true,
     'grants record_purchase: anon is refused (42501)'
 );
 SELECT is(
-    pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ SELECT record_purchase('30000000-0000-4000-8000-000000000202', 30090, '2026-12-20 18:02+09', '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
+    pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000202', 小売店_id => 30090, purchased_at => '2026-12-20 18:02+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
     true,
     'grants record_purchase: discovery_worker is refused (42501)'
 );
 SELECT is(
-    pg_temp.err($$ SELECT pg_temp.as_role('authenticated', '{"role":"authenticated","aal":"aal1"}', $q$ SELECT require_second_factor(); SELECT record_purchase('30000000-0000-4000-8000-000000000203', 30090, '2026-12-20 18:03+09', '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
+    pg_temp.err($$ SELECT pg_temp.as_role('authenticated', '{"role":"authenticated","aal":"aal1"}', $q$ SELECT require_second_factor(); SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000203', 小売店_id => 30090, purchased_at => '2026-12-20 18:03+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',
     true,
     'grants record_purchase: Other roles cannot record a purchase (aal1 is refused, 42501)'
 );
@@ -481,15 +930,17 @@ SELECT is(
 SELECT pg_temp.as_role(
     'authenticated', '{"role":"authenticated","aal":"aal2"}',
     $q$ SELECT record_purchase(
-        '30000000-0000-4000-8000-000000000204', NULL, '2026-12-20 18:04+09',
-        '[{"個別資料_id": 30074}]', NULL, NULL, '持ち主の新店', NULL
+        op_id => '30000000-0000-4000-8000-000000000204', 小売店_id => NULL,
+        purchased_at => '2026-12-20 18:04+09', currency => 'jpy', lines => '[{"個別資料_id": 30074}]',
+        new_store_english_name => 'Owner''s New Store', new_store_country => 'us'
     ) $q$
 );
 SELECT is(
     (SELECT count(*)::integer FROM 購入 AS p JOIN 小売店 AS s ON s.id = p.小売店_id
-     WHERE p.purchased_at = '2026-12-20 18:04+09' AND s.title = '持ち主の新店' AND s.store_location IS NULL),
+     WHERE p.purchased_at = '2026-12-20 18:04+09' AND s.english_name = 'Owner''s New Store'
+        AND s.store_location IS NULL AND s.time_zone = 'America/Los_Angeles'),
     1,
-    'grants record_purchase: the owner (aal2) records a purchase at a new store'
+    'grants record_purchase: the owner (aal2) records a purchase at a new store, in its country''s zone'
 );
 
 SELECT pg_temp.as_role(
@@ -505,6 +956,27 @@ SELECT is(
     pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ INSERT INTO shop_add (op_id, title) VALUES ('30000000-0000-4000-8000-000000000211', 'x') $q$) $$) ~ '^42501 ',
     true,
     'grants shop_add: Worker cannot queue an add (42501)'
+);
+
+--
+-- Every line record_purchase wrote, at commit
+--
+
+SELECT is_empty(
+    $$ SELECT l.id FROM purchase_line AS l JOIN purchase_op AS o ON o.購入_id = l.購入_id
+       WHERE (EXISTS (SELECT 1 FROM purchase_item AS i WHERE i.purchase_line_id = l.id)
+              OR EXISTS (SELECT 1 FROM shop_add_purchase AS a WHERE a.purchase_line_id = l.id))
+           AND (SELECT count(*) FROM purchase_line_prior_status AS s WHERE s.purchase_line_id = l.id)
+               + (SELECT count(*) FROM purchase_line_prior_kind AS k WHERE k.purchase_line_id = l.id) <> 1
+       UNION ALL
+       SELECT l.id FROM purchase_line AS l JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id
+       WHERE EXISTS (SELECT 1 FROM purchase_line_prior_status AS s WHERE s.purchase_line_id = l.id)
+           OR EXISTS (SELECT 1 FROM purchase_line_prior_kind AS k WHERE k.purchase_line_id = l.id) $$,
+    'one prior fact per copy or ISBN line, none on an uncatalogued line'
+);
+SELECT lives_ok(
+    $$ SELECT pg_temp.at_commit('SELECT 1') $$,
+    'check_purchase_line passes every line record_purchase wrote, at commit'
 );
 
 SELECT * FROM finish();

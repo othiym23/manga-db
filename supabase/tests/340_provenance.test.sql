@@ -28,14 +28,15 @@ END;
 $$;
 
 -- Fires the pending deferred checks, as a commit would, then defers
--- origin_check (check_origin's triggers) again for the next case.
+-- origin_check (check_origin's triggers) and purchase_line_check
+-- (check_purchase_line's) again for the next case.
 CREATE FUNCTION pg_temp.flush()
 RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
     SET CONSTRAINTS ALL IMMEDIATE;
-    SET CONSTRAINTS origin_check DEFERRED;
+    SET CONSTRAINTS origin_check, purchase_line_check DEFERRED;
 END;
 $$;
 
@@ -74,8 +75,12 @@ INSERT INTO release_origin_harvest (体現形_id, ndl_run_id, record_identifier)
 VALUES (34040, 34090, 'oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755');
 INSERT INTO release_origin_airtable (体現形_id, source_table, airtable_record)
 VALUES (34044, '紙単行本', 'recAAAAAAAAAAAAAA');
-INSERT INTO release_origin (体現形_id, source, originated_at, created_at, modified_at)
-SELECT id, 'manual', now() - interval '1 day', now() - interval '1 day', now() - interval '1 day'
+-- 34041's created_by is not the session's, so "created_by unchanged" below
+-- can fail.
+INSERT INTO release_origin (体現形_id, source, originated_at, created_by, created_at, modified_at)
+SELECT
+    id, 'manual', now() - interval '1 day', CASE WHEN id = 34041 THEN 'discovery_worker' ELSE 'postgres' END,
+    now() - interval '1 day', now() - interval '1 day'
 FROM 体現形 WHERE id IN (34041, 34042);
 -- A copy made by hand of the harvested 体現形, with no origin written.
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (34050, 34040, 'shelved');
@@ -247,8 +252,8 @@ SELECT is(
         SELECT row(source, modified_at > created_at, created_by)::text
         FROM release_origin WHERE 体現形_id = 34041
     ),
-    '(airtable_load,t,postgres)',
-    'A manual origin corrected: modified_at > created_at; created_by unchanged'
+    '(airtable_load,t,discovery_worker)',
+    'A manual origin corrected: modified_at > created_at; created_by unchanged (discovery_worker, written by postgres)'
 );
 SELECT throws_ok(
     $$SELECT pg_temp.at_commit($s$

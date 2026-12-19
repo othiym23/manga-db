@@ -205,7 +205,11 @@ CREATE TEMPORARY TABLE fd_exemption (
 INSERT INTO fd_exemption (table_name, dependency, reason) VALUES
 ('関連', '著作_id, 表現形_id, 体現形_id -> level', 'composite-FK discriminator column, as 統制語.role (ADR-006 §7; owner decision 2026-12-05: declarative constraints over triggers)'),
 ('売場_統制語', '統制語_id -> role', 'composite-FK discriminator column, as 統制語.role (ADR-006 §7; owner decision 2026-12-05: declarative constraints over triggers)'),
-('統制語', 'vocabulary_id -> role', 'ADR-006 exception (owner-approved 2026-12-05): role is copied from vocabulary so a composite FK can admit only terms of one role (内容細目 contents types), and the FK keeps the copy consistent');
+('統制語', 'vocabulary_id -> role', 'ADR-006 exception (owner-approved 2026-12-05): role is copied from vocabulary so a composite FK can admit only terms of one role (内容細目 contents types), and the FK keeps the copy consistent'),
+('purchase_line', '購入_id -> currency', 'composite-FK discriminator column: the 購入''s receipt currency, so a CHECK can require whole yen (ADR-006 §7, amended by the owner 2026-12-16; receipt-details D19)'),
+('purchase_line_discount', 'purchase_line_id -> currency', 'composite-FK discriminator column: the line''s currency, which is its 購入''s, so a CHECK can require whole yen (ADR-006 §7, amended by the owner 2026-12-16; receipt-details D19)'),
+('purchase_tax', '購入_id -> currency', 'composite-FK discriminator column: the 購入''s receipt currency, so a CHECK can require whole yen (ADR-006 §7, amended by the owner 2026-12-16; receipt-details D19)'),
+('purchase_tax_base', '購入_id -> currency', 'composite-FK discriminator column: the tax row''s currency, which is its 購入''s, so a CHECK can require whole yen (ADR-006 §7, amended by the owner 2026-12-16; receipt-details D19)');
 
 -- True when unique index idx is a key: non-partial, on plain columns, whose
 -- key columns are all NOT NULL or (NULLS NOT DISTINCT) include a NOT NULL one.
