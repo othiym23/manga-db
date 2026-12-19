@@ -127,6 +127,11 @@ def test_round_trip(tmp_path, monkeypatch, capsys):
     argv = ["record", str(path), "--dir", str(FIXTURES), "--out", str(tmp_path)]
     assert cli.main(argv) == 1
     assert "Leave copies" in capsys.readouterr().err
+    wb = load_workbook(path)
+    wb["Receipts"].delete_rows(1, wb["Receipts"].max_row)
+    wb.save(path)
+    with pytest.raises(workbook.WorkbookError, match="Receipts sheet is empty"):
+        workbook.read_review(path)
 
 
 def test_store_clock_gap_and_overlap_raise():

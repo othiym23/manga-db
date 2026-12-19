@@ -54,6 +54,11 @@ def report(conn: psycopg.Connection) -> None:
             "   WHERE s.purchase_line_id = l.id)"
             " AND NOT EXISTS (SELECT 1 FROM purchase_line_prior_kind AS k"
             "   WHERE k.purchase_line_id = l.id)"
+            # An Airtable-loaded purchase has a ledger row and no prior fact by
+            # design; only board and receipt purchases are listed.
+            " AND NOT EXISTS (SELECT 1 FROM ingest.load_target AS t"
+            "   WHERE t.target_table = '購入'"
+            "   AND t.target_key = jsonb_build_object('id', l.購入_id))"
             " ORDER BY l.id"
         ),
         lambda r: f"purchase_line {r[0]}",

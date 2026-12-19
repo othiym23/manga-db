@@ -222,7 +222,10 @@ def _rows(ws, required: tuple[str, ...]) -> list[tuple[int, dict[str, Any]]]:
     """(sheet row number, row by header) for each non-empty row. A required
     column missing (a workbook from an older review) is a WorkbookError."""
     rows = ws.iter_rows(values_only=True)
-    header = [str(h) for h in next(rows)]
+    first = next(rows, None)
+    if first is None:
+        raise WorkbookError(f"the {ws.title} sheet is empty: run the review again")
+    header = [str(h) for h in first]
     if missing := [c for c in required if c not in header]:
         raise WorkbookError(
             f"{ws.title} sheet has no column {', '.join(missing)}: run the review again"

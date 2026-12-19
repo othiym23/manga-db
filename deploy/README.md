@@ -701,9 +701,11 @@ means that guard will not fire).
    ```
 
    It lists the stores whose `english_name` has kana or kanji (the owner gives
-   each an English name in Studio); the purchase lines with no prior fact (trip
-   purchases made before the deploy, carried over) and the lines awaiting an
-   add; the origin counts per source for 体現形 and 個別資料; the 体現形 and
+   each an English name in Studio); the purchase lines with no prior fact, of
+   purchases with no ingest ledger row (trip purchases made before the deploy,
+   carried over; Airtable-loaded lines have none by design) and the lines
+   awaiting an add; the origin counts per source for 体現形 and 個別資料;
+   the 体現形 and
    個別資料 with no origin (the owner may give each an origin in Studio, see
    "Repairing an origin"); the value of `discovery_began_at()`; `manual` origins
    written by a role other than `postgres` or `migration` (expected none; a
@@ -727,7 +729,9 @@ means that guard will not fire).
    Studio, then enters the receipts on the board.
 8. Reconciliation, once the transcriptions are in `data/receipts`: the review
    workbook, then the owner fills it in, then a dry run, then the real run. Each
-   recorded receipt replaces the loaded purchase it matches.
+   recorded receipt replaces the loaded purchase it matches. When two receipts
+   replace one loaded purchase, recording the first makes the second skip with
+   "run the review again": re-run the review and record it.
 
    ```sh
    env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:review

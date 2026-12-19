@@ -80,6 +80,26 @@ def test_report_names_each_kind(migrated_db, monkeypatch, capsys):
             ).fetchone()[0]
             for n in (1, 2)
         ]
+        # an Airtable-loaded purchase's line has no prior fact, and is not listed
+        loaded = conn.execute(
+            "INSERT INTO 購入 (小売店_id, purchased_at, currency)"
+            " VALUES (%s, now() - interval '1 day', 'jpy') RETURNING id",
+            (store,),
+        ).fetchone()[0]
+        (loaded_line,) = conn.execute(
+            "INSERT INTO purchase_line (購入_id, currency, line_number)"
+            " VALUES (%s, 'jpy', 1) RETURNING id",
+            (loaded,),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO purchase_item (purchase_line_id, 個別資料_id) VALUES (%s, %s)",
+            (loaded_line, c2),
+        )
+        conn.execute(
+            "INSERT INTO ingest.load_target (target_table, target_key, from_source, written)"
+            " VALUES ('購入', jsonb_build_object('id', %s::integer), '{}', '{}')",
+            (loaded,),
+        )
         conn.execute(
             "INSERT INTO purchase_item (purchase_line_id, 個別資料_id) VALUES (%s, %s)",
             (lines[0], c1),

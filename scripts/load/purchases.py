@@ -450,7 +450,10 @@ def _report_unheld_links(
     conn: psycopg.Connection, record: str, wanted: list[int], report: Report
 ) -> None:
     """A record a receipt replaced: its links to copies that are on no
-    purchase line (the receipt holds the others, or another purchase does)."""
+    purchase line (the receipt holds the others, or another purchase does).
+    Copies the owner chose to leave off a replaced purchase are reported on
+    every run until they are unlinked in Airtable (the same noise class as
+    #304)."""
     held = {
         c
         for (c,) in conn.execute(
