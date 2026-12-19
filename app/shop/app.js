@@ -19,27 +19,31 @@ import {
 } from "./cache.js";
 import {
   addBoardIsbn,
+  addBoardOther,
   addLocalStore,
   boardIsbns,
   boardLineKeys,
+  boardMemoryRead,
+  boardOthers,
   chooseBoardStore,
+  discountEveryLine,
   dropLocalStores,
   IN_CART,
+  labelOf,
   localStores,
   NEW_STORE,
-  formatYen,
-  labelOf,
-  localTime,
   prefillBoard,
   readBoard,
   recordPurchase,
   refreshBoard,
   removeBoardIsbn,
-  restoreLocalCart,
   renderBoard,
   resetBoard,
   restoreBoard,
+  restoreLocalCart,
   showBoardNotice,
+  storeZone,
+  tidyAllMoney,
   tidyMoney,
   toggleCart,
 } from "./cart.js";
@@ -59,6 +63,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
+import { formatMoney, instantToWallTime } from "./receipt.js";
 import {
   pauseCamera,
   refreshResult,
@@ -73,6 +78,7 @@ import {
   COPY_SOURCES,
   dismissAttention,
   pendingCount,
+  pendingPurchases,
   syncNow,
 } from "./sync.js";
 
@@ -199,7 +205,7 @@ let preset = "want";
 let filter = emptyFilter();
 
 async function renderList() {
-  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles] =
+  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles, programs] =
     await Promise.all(
       [
         "shop_copy",
@@ -210,6 +216,7 @@ async function renderList() {
         "シリーズ",
         "doujinshi_purchase_list",
         "サークル",
+        "discount_program_store",
       ].map(snapshot),
     );
   // The 小売店 rows and the stores added on this device (D16). One whose row
@@ -230,7 +237,11 @@ async function renderList() {
   $("#list").replaceChildren(listNodes(preset, rows, books));
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
-  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced);
+  await boardMemoryRead();
+  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced, {
+    others: await boardOthers(),
+    programs,
+  });
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
@@ -317,49 +328,59 @@ $("#app").addEventListener("click", async (event) => {
   await sync();
 });
 
-// The 会計 board. The store and time, once set by the owner, are kept until
-// the purchase is recorded; a money field is tidied as ¥1,430 when left.
+// The 会計 board. The store, time, currency, tax rate and 「価格は税抜」,
+// once set by the owner, are kept until the purchase is recorded (choosing
+// 「新しい店…」 sets nothing until the store is added); a money field is
+// tidied as ¥1,430 or $87.93 when left, and all of them when the currency is
+// switched.
+const setsBoard = (el) =>
+  el.matches("select, input[type=datetime-local], [data-touch]") &&
+  !(el.id === "board-store" && el.value === NEW_STORE);
+
 $("#board").addEventListener("input", (event) => {
-  if (event.target.matches("select, input[type=datetime-local]")) {
-    event.target.dataset.touched = "1";
-  }
+  if (setsBoard(event.target)) event.target.dataset.touched = "1";
   refreshBoard();
 });
 $("#board").addEventListener("change", (event) => {
   if (event.target.matches("input.money")) tidyMoney(event.target);
-  if (event.target.matches("select, input[type=datetime-local]")) {
-    event.target.dataset.touched = "1";
-  }
+  if (setsBoard(event.target)) event.target.dataset.touched = "1";
+  if (event.target.id === "board-currency") tidyAllMoney();
   refreshBoard();
 });
 
-// 「新しい店…」 (design D16): choosing it opens the name and branch fields;
-// 「追加」 keeps the store on this device and chooses it on the board, and
-// 「キャンセル」 puts back the store chosen before.
-let boardStoreBefore = "";
-$("#board-store").addEventListener("focus", (event) => {
-  if (event.target.value !== NEW_STORE) boardStoreBefore = event.target.value;
-});
+// 「新しい店…」 (design D16, receipt-details D9): choosing it opens the
+// fields for the English name, Japanese name, branch and country; 「追加」
+// keeps the store on this device and chooses it on the board, and
+// 「キャンセル」 puts back the store chosen before, as it was (#244).
 $("#board-store").addEventListener("change", (event) => {
   const adding = event.target.value === NEW_STORE;
   $("#new-store").hidden = !adding;
-  if (adding) $("#new-store input[name=new_store_title]").focus();
-  else boardStoreBefore = event.target.value;
+  if (adding) $("#new-store input[name=new_store_english_name]").focus();
+  else event.target.dataset.before = event.target.value;
 });
 
 async function addStoreFromBoard() {
-  const title = $("#new-store input[name=new_store_title]");
-  const branch = $("#new-store input[name=new_store_location]");
-  const id = await addLocalStore(title.value, branch.value, await snapshot("小売店"));
-  title.setAttribute("aria-invalid", String(id === null));
+  const field = (name) => $(`#new-store [name=${name}]`);
+  const english = field("new_store_english_name");
+  const id = await addLocalStore(
+    {
+      english_name: english.value,
+      japanese_name: field("new_store_japanese_name").value,
+      store_location: field("new_store_location").value,
+      country: field("new_store_country").value,
+    },
+    await snapshot("小売店"),
+  );
+  english.setAttribute("aria-invalid", String(id === null));
   if (id === null) {
-    title.focus();
+    english.focus();
     return;
   }
-  title.value = "";
-  branch.value = "";
+  for (const name of ["new_store_english_name", "new_store_japanese_name", "new_store_location"]) {
+    field(name).value = "";
+  }
+  field("new_store_country").value = "jp";
   $("#new-store").hidden = true;
-  boardStoreBefore = String(id);
   chooseBoardStore(id);
   await renderList();
 }
@@ -372,10 +393,24 @@ $("#new-store").addEventListener("keydown", (event) => {
   addStoreFromBoard();
 });
 $("#cancel-store").addEventListener("click", () => {
+  const select = $("#board-store");
   $("#new-store").hidden = true;
-  $("#board-store").value = boardStoreBefore;
+  select.value = select.dataset.before ?? "";
   refreshBoard();
 });
+
+// 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a
+// 同人誌 with no record), its label to be typed.
+$("#add-other").addEventListener("click", async () => {
+  const key = await addBoardOther();
+  await renderList();
+  document
+    .querySelector(`#board-lines li[data-line-key="${key}"] [data-field="label"]`)
+    ?.focus();
+});
+
+// 「割引を全明細に」 (D13).
+$("#apply-discount").addEventListener("click", () => discountEveryLine());
 
 // 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
 // ISBN-only line, its price blank, and the board is shown again. A second
@@ -773,22 +808,43 @@ function attentionText(item) {
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
-// One line of a refused purchase as 「title ¥price」: the copy's name from the
-// entry's meta, else the snapshot, else its id; an ISBN-only line's ISBN.
+// One line of a purchase as 「title ¥price」, in the purchase's currency:
+// the copy's name from the entry's meta, else the snapshot, else its id; an
+// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows.
 async function lineText(item, line) {
+  const { currency } = item.payload;
   const id = line["個別資料_id"];
-  let name = line.isbn;
+  let name = line.isbn ?? line.uncatalogued?.label;
   if (id != null) {
     const row = await findCopy(id);
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
   }
-  const price = line.price_jpy == null ? t("unpriced") : formatYen(line.price_jpy);
-  return `${name} ${price}`;
+  const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
+  const off = (line.discounts ?? []).map((d) => ` ${d.name} −${formatMoney(d.amount, currency)}`);
+  return `${name} ${price}${off.join("")}`;
 }
 
-// A refused purchase's receipt, so it can be read and re-entered: the store
-// and time, then each line's title (or ISBN) and price. Names come from the
-// entry's meta (as the board showed them), else the snapshot, else the id.
+// A purchase's store, as {label, zone}: its 小売店 row, or the new store it
+// names (receipt-details D9, D10).
+async function purchaseStore(payload) {
+  const storeId = payload?.["小売店_id"];
+  if (storeId == null) {
+    const store = {
+      english_name: payload?.new_store_english_name,
+      japanese_name: payload?.new_store_japanese_name,
+      store_location: payload?.new_store_location,
+      country: payload?.new_store_country ?? "jp",
+    };
+    return { label: storeLabel(store), zone: storeZone(store) };
+  }
+  const row = (await snapshot("小売店")).find((r) => r.id === storeId);
+  return { label: row ? storeLabel(row) : `#${storeId}`, zone: storeZone(row) };
+}
+
+// A purchase's receipt, so it can be read and re-entered: the store and time
+// (on the store's clock), then each line's title (or ISBN, or label) and
+// price, then the receipt total. Names come from the entry's meta (as the
+// board showed them), else the snapshot, else the id.
 async function receiptNodes(item) {
   const { payload, meta } = item;
   const p = (text) => {
@@ -796,13 +852,12 @@ async function receiptNodes(item) {
     el.textContent = text;
     return el;
   };
-  const storeId = payload?.["小売店_id"];
-  const store = (await snapshot("小売店")).find((row) => row.id === storeId);
-  const where = meta?.store || (store ? storeLabel(store) : `#${storeId}`);
+  const store = await purchaseStore(payload);
+  const where = meta?.store || store.label;
   const when = new Date(payload?.purchased_at);
   const time = Number.isNaN(when.getTime())
     ? ""
-    : localTime(when).slice(0, 16).replace("T", " ");
+    : instantToWallTime(when, store.zone).replace("T", " ");
   const lines = document.createElement("ul");
   for (const line of payload?.lines ?? []) {
     const li = document.createElement("li");
@@ -813,20 +868,34 @@ async function receiptNodes(item) {
   const box = document.createElement("div");
   box.className = "receipt";
   box.append(p(`${where} ${time}`), lines);
-  if (payload?.total_jpy != null) {
-    box.append(p(`${t("receiptTotal")} ${formatYen(payload.total_jpy)}`));
+  if (payload?.total != null) {
+    box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
   }
   return box;
 }
 
-// #pending: the writes waiting to be sent; #unsent-adds: the adds; and
-// #attention: the refused ones, each with a button to dismiss it, and a
-// refused purchase with its receipt and 「ボードに戻す」. The search view,
-// when shown, is redrawn too: it lists the adds' states.
+// #pending: the writes waiting to be sent, and #pending-purchases their
+// receipts; #unsent-adds: the adds; and #attention: the refused ones, each
+// with a button to dismiss it, and a refused purchase with its receipt and
+// 「ボードに戻す」. The search view, when shown, is redrawn too: it lists the
+// adds' states.
 async function renderQueue() {
-  const [{ writes, adds }, refused] = await Promise.all([pendingCount(), attentionList()]);
+  const [{ writes, adds }, refused, pending] = await Promise.all([
+    pendingCount(),
+    attentionList(),
+    pendingPurchases(),
+  ]);
   $("#pending .count").textContent = String(writes);
   $("#unsent-adds").textContent = String(adds);
+  const waiting = [];
+  for (const entry of pending) {
+    const li = document.createElement("li");
+    li.dataset.opId = entry.op_id;
+    li.append(await receiptNodes(entry));
+    waiting.push(li);
+  }
+  $("#pending-purchases").replaceChildren(...waiting);
+  $("#pending-purchases").hidden = waiting.length === 0;
   const button = (className, key) => {
     const el = document.createElement("button");
     el.type = "button";
@@ -856,18 +925,20 @@ async function renderQueue() {
 document.addEventListener("shop:queue", () => renderQueue());
 
 // 「ボードに戻す」: a refused purchase's lines go back on the 会計 board with
-// its prices, store, time and totals. Never loses a line:
+// their prices and discounts, and its store, time, currency, totals and tax.
+// Never loses a line:
 // - a copy still listed goes back in the cart (a status write, when it left
 //   it); one shown `purchased` only because of this refused receipt (its
 //   refusal came, but the snapshot refresh after it didn't) goes back to `in
 //   cart` locally, as the server still has it;
-// - an ISBN-only line becomes an ISBN-only line keyed by this receipt and its
-//   place, so a second tap adds nothing twice;
+// - an ISBN-only or uncatalogued line becomes one keyed by this receipt and
+//   its place, so a second tap adds nothing twice;
 // - a copy no longer listed, or bought by another queued purchase, or with a
 //   toggle already running, can't: the item stays, and the board names each
 //   such line. The item goes only when every line went back.
 // A receipt being typed on the board (store or time set by the owner, or a
-// total or tax) is replaced only after a confirm.
+// total or tax) is replaced only after a confirm. The payload is in
+// record_purchase's shape: sync.js translates one queued by the earlier app.
 async function backToBoard(opId) {
   const item = (await attentionList()).find((entry) => entry.op_id === opId);
   if (item?.kind !== "purchase") return;
@@ -886,15 +957,18 @@ async function backToBoard(opId) {
       .map((line) => line["個別資料_id"])
       .filter((id) => id != null),
   );
-  const prices = [];
+  const fields = [];
   const skipped = [];
   const unmark = [];
   let queued = false;
   for (const [index, line] of (payload.lines ?? []).entries()) {
     const id = line["個別資料_id"];
+    if (line.uncatalogued) {
+      fields.push([await addBoardOther(`other:${opId}:${index}`), line]);
+      continue;
+    }
     if (id == null) {
-      const key = await addBoardIsbn(line.isbn, `isbn:${line.isbn}:${opId}:${index}`);
-      prices.push([key, line.price_jpy]);
+      fields.push([await addBoardIsbn(line.isbn, `isbn:${line.isbn}:${opId}:${index}`), line]);
       continue;
     }
     const row = await findCopy(id);
@@ -911,19 +985,23 @@ async function backToBoard(opId) {
       }
       queued = true;
     }
-    prices.push([`copy:${id}`, line.price_jpy]);
+    fields.push([`copy:${id}`, line]);
   }
   await restoreLocalCart(unmark);
   // A purchase at a store added on the device: the store is listed again,
   // unless its 小売店 row has arrived (D16).
-  if (payload.小売店_id == null && payload.new_store_title != null) {
+  if (payload.小売店_id == null && payload.new_store_english_name != null) {
     await addLocalStore(
-      payload.new_store_title,
-      payload.new_store_location,
+      {
+        english_name: payload.new_store_english_name,
+        japanese_name: payload.new_store_japanese_name,
+        store_location: payload.new_store_location,
+        country: payload.new_store_country ?? "jp",
+      },
       await snapshot("小売店"),
     );
   }
-  restoreBoard(payload, prices);
+  restoreBoard(payload, fields, (await purchaseStore(payload)).zone);
   if (skipped.length === 0) await dismissAttention(opId);
   await renderList();
   showPanel("checkout");

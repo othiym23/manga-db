@@ -63,8 +63,35 @@ export const LABELS = {
     chooseStore: "小売店を選んでください",
     newStore: "新しい店…",
     newStoreLegend: "新しい店",
-    storeName: "店名",
+    storeEnglishName: "店名（英語）",
+    storeJapaneseName: "店名（日本語・任意）",
     storeLocation: "支店・場所（任意）",
+    country: "国",
+    "country.jp": "日本",
+    "country.us": "アメリカ",
+    currency: "通貨",
+    "currency.jpy": "¥ 円",
+    "currency.usd": "$ ドル",
+    otherLine: "＋ その他の明細",
+    kind: "種類",
+    "kind.magazine": "雑誌",
+    "kind.doujinshi": "同人誌",
+    "kind.goods": "グッズ",
+    "kind.bag": "袋",
+    "kind.unknown": "その他",
+    itemLabel: "品名",
+    code: "コード（任意）",
+    quantity: "数量",
+    discount: "割引",
+    discountName: "割引名",
+    discountEveryLine: "割引を全明細に",
+    percent: "割合（%）",
+    apply: "適用",
+    tax: "消費税",
+    taxRate: "税率（%）",
+    pricesExcludeTax: "価格は税抜",
+    taxFree: "免税",
+    taxUnentered: "税 未入力",
     addStore: "追加",
     cancel: "キャンセル",
     boardEmpty: "カゴは空です",
@@ -188,8 +215,35 @@ export const LABELS = {
     chooseStore: "Choose a store",
     newStore: "New store…",
     newStoreLegend: "New store",
-    storeName: "Name",
+    storeEnglishName: "Name in English",
+    storeJapaneseName: "Name in Japanese (optional)",
     storeLocation: "Branch or location (optional)",
+    country: "Country",
+    "country.jp": "Japan",
+    "country.us": "United States",
+    currency: "Currency",
+    "currency.jpy": "¥ yen",
+    "currency.usd": "$ dollars",
+    otherLine: "+ Other line",
+    kind: "Kind",
+    "kind.magazine": "Magazine",
+    "kind.doujinshi": "Doujinshi",
+    "kind.goods": "Goods",
+    "kind.bag": "Bag",
+    "kind.unknown": "Other",
+    itemLabel: "Label",
+    code: "Code (optional)",
+    quantity: "Quantity",
+    discount: "Discount",
+    discountName: "Discount name",
+    discountEveryLine: "Discount every line",
+    percent: "Percentage (%)",
+    apply: "Apply",
+    tax: "Tax",
+    taxRate: "Tax rate (%)",
+    pricesExcludeTax: "Prices exclude tax",
+    taxFree: "Tax-free",
+    taxUnentered: "tax not entered",
     addStore: "Add",
     cancel: "Cancel",
     boardEmpty: "The cart is empty",
@@ -268,9 +322,10 @@ export function t(key) {
   return LABELS[lang][key] ?? key;
 }
 
-// Fills [data-i18n] (text), [data-i18n-label] (aria-label) and
-// [data-error-key] (an error line holding a label) under root; for the whole
-// document also the page language, title and the language button.
+// Fills [data-i18n] (text), [data-i18n-label] (aria-label),
+// [data-i18n-placeholder] (placeholder) and [data-error-key] (an error line
+// holding a label) under root; for the whole document also the page language,
+// title and the language button.
 export function applyLabels(root = document) {
   if (root === document) {
     document.documentElement.lang = lang;
@@ -286,5 +341,8 @@ export function applyLabels(root = document) {
   }
   for (const el of root.querySelectorAll("[data-i18n-label]")) {
     el.setAttribute("aria-label", t(el.dataset.i18nLabel));
+  }
+  for (const el of root.querySelectorAll("[data-i18n-placeholder]")) {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
   }
 }
