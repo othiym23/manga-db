@@ -196,7 +196,9 @@ Each card SHALL have a 「カゴに入れる」 button. It SHALL set the copy to
 SHALL then show 「カゴの中 ✓」 as pressed. Tapping it again SHALL return the
 copy to that earlier status, under the same condition. Both SHALL work offline,
 through the write queue. A copy whose status changed elsewhere SHALL be reported
-as needing attention, and SHALL NOT be changed.
+as needing attention, and SHALL NOT be changed. A `pending` copy SHALL be able
+to go in the cart like any other uncommitted copy (#278): its scan result SHALL
+show its card with 「カゴに入れる」 when the lookup is answered online.
 
 #### Scenario: Into the cart
 
@@ -207,6 +209,13 @@ as needing attention, and SHALL NOT be changed.
 
 - **WHEN** the owner taps 「カゴの中 ✓」 on a copy that was `queued` before
 - **THEN** the copy's status is `queued` again
+
+#### Scenario: Pending copy into the cart
+
+- **WHEN** the owner scans or types the ISBN of a 体現形 whose copy is
+  `pending`, online, and taps 「カゴに入れる」 on the result
+- **THEN** the copy's status is `in cart`, and the result and the list both
+  show 「カゴの中 ✓」
 
 #### Scenario: Changed elsewhere
 
@@ -309,6 +318,13 @@ online, from the cached data when offline. For a volume not tracked, the app
 SHALL offer to add it. A listed copy's result SHALL be its card, as the lists
 show it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
 
+The camera SHALL be asked for at most once per launch while the app stays in the
+foreground (#277): leaving the scan view SHALL turn the camera off without
+giving it up, and scanning again SHALL reuse it. The ISBN field SHALL start as
+`9784` with the caret after it, SHALL be back at `9784` after each lookup, and
+SHALL have a clear button (×) that empties it, so a 979 ISBN or a magazine code
+can be typed whole (#279).
+
 #### Scenario: Wanted volume scanned online
 
 - **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy, online
@@ -337,6 +353,20 @@ show it, with 「カゴに入れる」 (#268): one card per listed copy of the v
   「カゴに入れる」 on the result
 - **THEN** the copy is `in cart`, and the result and the list both show
   「カゴの中 ✓」
+
+#### Scenario: Camera asked for once
+
+- **WHEN** the owner opens the scan view, goes to another view, and opens the
+  scan view again
+- **THEN** the camera is asked for once, and is off while the other view is
+  shown
+
+#### Scenario: ISBN field ready for the next ISBN
+
+- **WHEN** the owner opens the scan view and types an ISBN after the `9784`
+  already in the field
+- **THEN** the result is shown, and the field reads `9784` again with the caret
+  after it; the clear button empties it
 
 #### Scenario: Owned volume scanned
 

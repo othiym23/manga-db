@@ -409,11 +409,12 @@ The client filters these offline:
   - drop `^192` and `^491`;
   - when both codes are in frame, take the 978 one;
   - a 192 code alone shows 「上段のバーコードをスキャンしてください」.
-- **Camera lifetime:** start it when the scan view opens (the スキャン tap), and
-  stop every track when the scan view is left, as well as on
-  `visibilitychange`/`pagehide` (WebKit bug 280394: a stream kept in the
-  background stops delivering frames). Back in the foreground on the scan view,
-  the camera is asked for again. Typing the ISBN is always available.
+- **Camera lifetime (replaced by D17, #277, after the first shopping trip):**
+  start it when the scan view opens (the スキャン tap), and stop every track
+  when the scan view is left, as well as on `visibilitychange`/`pagehide`
+  (WebKit bug 280394: a stream kept in the background stops delivering frames).
+  Back in the foreground on the scan view, the camera is asked for again. Typing
+  the ISBN is always available.
   - The owner ruled this on 2026-12-14, replacing the earlier plan of one stream
     kept for the whole session: a live stream drains the battery and keeps the
     camera light on while the owner browses the lists. The cost is a possible
@@ -579,6 +580,46 @@ is on #83 (comment of 2026-12-14).
   which would need its own queue entry ordered before the purchases, and a grant
   on 小売店 for the app.
 
+### D17. Fixes from the first shopping trip (owner, Kinokuniya SF, 2026-12-18)
+
+- **One camera grant per launch (#277).** iOS home-screen apps don't keep a
+  camera grant: each `getUserMedia` call after the stream was stopped can ask
+  again, and the owner was asked at every scan. This replaces D11's camera
+  lifetime, and the owner's 2026-12-14 ruling it records, with:
+  - the stream is asked for at the first スキャン tap and kept for the launch;
+  - leaving the scan view sets every track's `enabled` to `false` and stops the
+    frame loop: the camera light should go out and frames stop, but the grant
+    and the stream are kept. Opening the scan view again sets `enabled` back and
+    plays the video, with no new `getUserMedia` call;
+  - in the background the tracks are disabled the same way. After 5 minutes
+    hidden they are stopped (a long absence is a new visit, and WebKit bug
+    280394 makes a stream kept there unreliable). Back in the foreground, an
+    ended track, or a video that doesn't move within 2 s, is replaced by a new
+    stream, which may ask again;
+  - `pagehide` stops every track.
+  - **Unverified on the device:** whether disabling the tracks turns the iOS
+    camera light off, and whether one grant really covers a launch. On-device
+    checklist item 4 checks both; the browser test checks only that
+    `getUserMedia` is called once across two visits to the scan view.
+- **A pending copy can go in the cart (#278).** The database already allows it:
+  D5's compare-and-set has no status guard, and `record_purchase` takes a
+  `pending` copy. The app could not, because `shop_copy` leaves `pending` out,
+  so the copy had no card. Now an online lookup's `isbn_lookup` rows give the
+  `pending` copies (`個別資料_id` and `item_statuses`) as cards on the result,
+  next to the snapshot's listed copies. Putting one in the cart also adds it to
+  the device's `shop_copy` snapshot as `in cart`, so the list and the 会計 board
+  show it at once, offline too, until the next refresh brings the real row.
+  - **Limit:** offline, `isbn_holding` has no copy ids, so a `pending` copy's
+    result stays text, with no cart button. Adding `pending` to `shop_copy`
+    would lift that, but is a migration; not done here (owner to decide).
+- **The ISBN field (#279).** It starts as `9784` with the caret after it (on
+  focus, a field reading `9784` puts the caret at the end). After a lookup it is
+  reset to `9784`, not selected: the ISBN looked up stays on the result, and the
+  next Japanese ISBN needs only its last nine digits. A typed code that is
+  refused (a 192 price code, an invalid ISBN) stays in the field to be fixed. A
+  clear button (×, `aria-label` 「ISBNを消す」 / "Clear ISBN") empties it and
+  focuses it, for a 979 ISBN or a 491 magazine code.
+
 ## Scenario → test plan
 
 Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
@@ -611,6 +652,7 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Nothing to save shows nothing (#259)                                            | `py: tests/app/test_shop_cache.py::test_nothing_to_save_reports_nothing`                    |
 | Into the cart                                                                   | `wk: test_cart_add`                                                                         |
 | Out of the cart again                                                           | `wk: test_cart_undo_restores_status`                                                        |
+| Pending copy into the cart (#278)                                               | `wk: test_pending_copy_into_cart_from_scan`                                                 |
 | Changed elsewhere                                                               | `wk: test_cart_conflict_needs_attention`                                                    |
 | Recording with blank prices                                                     | `wk: test_checkout_blank_prices`                                                            |
 | Totals compared                                                                 | `wk: test_checkout_totals`                                                                  |
@@ -626,6 +668,8 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Untracked volume                                                                | `wk: test_untracked_offers_add`                                                             |
 | Wanted volume put in the cart from a scan (#268)                                | `wk: test_scan_wanted_online` (its last steps)                                              |
 | Owned volume scanned (#268)                                                     | `wk: test_typed_isbn_owned_offline` (no cart button)                                        |
+| Camera asked for once (#277)                                                    | `wk: test_camera_asked_once_per_launch`                                                     |
+| ISBN field ready for the next ISBN (#279)                                       | `wk: test_untracked_offers_add` (its field steps)                                           |
 | Title found                                                                     | `wk: test_title_search_found`                                                               |
 | Wanted copy put in the cart from a title search (#268)                          | `wk: test_title_search_found` (its last steps)                                              |
 | Nothing found (search)                                                          | `wk: test_title_search_offers_add`                                                          |

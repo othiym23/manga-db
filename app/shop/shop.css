@@ -542,7 +542,7 @@ select {
 
 #isbn-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.5rem;
   align-items: end;
   margin: 0.75rem 0;

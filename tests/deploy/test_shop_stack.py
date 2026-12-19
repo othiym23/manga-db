@@ -1479,6 +1479,13 @@ def _set_isbn(stack, copy_id: int, isbn: str) -> str:
     return isbn
 
 
+# The ISBN field's selection, as [start, end].
+CARET = """() => {
+  const el = document.getElementById("isbn-input");
+  return [el.selectionStart, el.selectionEnd];
+}"""
+
+
 def _type_isbn(page, text: str) -> None:
     page.fill("#isbn-input", text)
     page.press("#isbn-input", "Enter")
@@ -1546,10 +1553,40 @@ def test_price_barcode_hint(shop_signed_in):
 def test_untracked_offers_add(shop_signed_in):
     page = shop_signed_in
     _open_scan(page)
-    _type_isbn(page, UNTRACKED)
+    field = page.locator("#isbn-input")
+    # #279: the field starts as 9784, the caret after it.
+    expect(field).to_have_value("9784")
+    field.focus()
+    assert page.evaluate(CARET) == [4, 4]
+    assert UNTRACKED.startswith("9784")
+    field.press_sequentially(UNTRACKED[4:])
+    field.press("Enter")
     result = page.locator("#scan-result")
     expect(result).to_have_attribute("data-kind", "untracked")
     expect(result.get_by_role("button", name="追加", exact=True)).to_be_visible()
+    # Ready for the next ISBN: 9784 again, the caret after it.
+    expect(field).to_have_value("9784")
+    assert page.evaluate(CARET) == [4, 4]
+    # The × empties it, for a 979 ISBN or a magazine code.
+    page.get_by_role("button", name="ISBNを消す").click()
+    expect(field).to_have_value("")
+    expect(field).to_be_focused()
+
+
+def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
+    # #278: a pending copy (not in shop_copy) is shown as a card on its scan
+    # result and can be put in the cart; the list then shows it there.
+    page = shop_signed_in
+    pending = world["e"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (pending,))
+    _fresh(page)
+    _shows(page, [world["d"]], [pending])  # pending is on no list
+    _open_scan(page)
+    _type_isbn(page, _isbn_of(stack, pending))
+    result = page.locator("#scan-result")
+    expect(result).to_have_attribute("data-status", "pending")
+    _cart_from_result(page, stack, result, pending)
 
 
 def test_checkout_scan_adds_line(stack, world, shop_signed_in):
@@ -1645,15 +1682,22 @@ FAKE_CAMERA = """(() => {
 })()"""
 
 
-def test_leaving_scan_stops_camera(shop_signed_in):
+LIVE_ENABLED = (
+    "() => window.__tracks.length > 0 && window.__tracks.every("
+    "(t) => t.readyState === 'live' && t.enabled)"
+)
+
+
+def test_camera_asked_once_per_launch(shop_signed_in):
+    # #277: one stream per launch, so iOS asks at most once. Leaving the scan
+    # view disables the tracks (the camera light goes out) without stopping
+    # them; scanning again re-enables them, with no new getUserMedia call.
     page = shop_signed_in
     page.add_init_script(FAKE_CAMERA)
     page.reload()
     _app_shown(page)
     _open_scan(page)
-    page.wait_for_function(
-        "() => window.__tracks.length > 0 && window.__tracks.every((t) => t.readyState === 'live')"
-    )
+    page.wait_for_function(LIVE_ENABLED)
     expect(page.locator("#camera-note")).to_be_hidden()
     # The fallback asked for the rear camera alone, with no width.
     asked = page.evaluate("() => window.__asked")
@@ -1661,8 +1705,11 @@ def test_leaving_scan_stops_camera(shop_signed_in):
     assert "min" not in json.dumps(asked)
     page.click('#bar button[data-view="checkout"]')
     page.wait_for_function(
-        "() => window.__tracks.every((t) => t.readyState === 'ended')"
+        "() => window.__tracks.every((t) => t.readyState === 'live' && !t.enabled)"
     )
+    _open_scan(page)
+    page.wait_for_function(LIVE_ENABLED)
+    assert page.evaluate("() => window.__asked.length") == 2
 
 
 # Title search and adds (plan Task 12) -------------------------------------

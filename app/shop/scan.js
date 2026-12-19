@@ -117,31 +117,45 @@ const stopTracks = (media) => {
   for (const track of media?.getTracks() ?? []) track.stop();
 };
 
-// Starts the camera for the scan view. The owner's decision (2026-12-14,
-// overriding D11's one stream for the session): the stream lives only while
-// the scan view is shown, so the camera light goes out elsewhere, at the
-// cost of a possible permission prompt on the next スキャン tap. When it
-// can't be had (refused, no camera), the view says so and typing remains.
+const setTracks = (media, enabled) => {
+  for (const track of media?.getTracks() ?? []) track.enabled = enabled;
+};
+
+const ended = (media) => media.getTracks().some((track) => track.readyState === "ended");
+
+// How long the page may stay hidden before the stream is given up (D17).
+const HIDDEN_STOP_MS = 5 * 60 * 1000;
+// How long a video back from the background may stand still before its
+// stream is replaced (WebKit bug 280394).
+const STALL_CHECK_MS = 2000;
+let hiddenTimer = null;
+
+// The camera for the scan view (design D17, #277): one stream for the launch,
+// since iOS home-screen apps may ask again at every getUserMedia call. The
+// first スキャン tap asks for it; leaving the scan view only disables its
+// tracks (pauseCamera), and coming back enables them again. When it can't be
+// had (refused, no camera), the view says so and typing remains.
 export function startCamera() {
-  if (stream || starting) return starting ?? Promise.resolve();
+  if (stream && ended(stream)) stopCamera();
+  if (stream) {
+    resumeStream();
+    return Promise.resolve();
+  }
+  if (starting) return starting;
   if (!navigator.mediaDevices?.getUserMedia) {
     showCameraNote(true);
     return Promise.resolve();
   }
   starting = getCamera()
-    .then(async (media) => {
-      // The page went to the background, or the owner left the scan view,
-      // while the camera was being asked for.
-      if (document.visibilityState === "hidden" || !scanShown()) {
-        stopTracks(media);
-        return;
-      }
+    .then((media) => {
       stream = media;
       showCameraNote(false);
-      const el = video();
-      el.srcObject = media;
-      await el.play().catch(() => {});
-      nextFrame();
+      video().srcObject = media;
+      // The owner left the scan view, or the page went to the background,
+      // while the camera was being asked for: keep the stream, disabled (the
+      // hidden timer gives it up after HIDDEN_STOP_MS).
+      if (scanShown() && document.visibilityState !== "hidden") resumeStream();
+      else setTracks(media, false);
     })
     .catch(() => showCameraNote(true))
     .finally(() => {
@@ -150,10 +164,27 @@ export function startCamera() {
   return starting;
 }
 
-// Stops every track: on leaving the scan view (app.js), and in the
-// background (WebKit bug 280394: a stream kept there stops delivering
-// frames). Back in the foreground on the scan view, or at the next スキャン
-// tap, the camera is asked for again.
+// The scan view is shown again: the tracks back on, the video playing, the
+// frame loop running.
+function resumeStream() {
+  setTracks(stream, true);
+  showCameraNote(false);
+  video().play().catch(() => {});
+  if (timer === null) nextFrame();
+}
+
+// Leaves the stream and its grant in place, with its tracks disabled (the
+// camera light should go out) and no frames read: on leaving the scan view
+// (app.js), and in the background.
+export function pauseCamera() {
+  clearTimeout(timer);
+  timer = null;
+  setTracks(stream, false);
+  video()?.pause();
+}
+
+// Gives the stream up: on pagehide, and after HIDDEN_STOP_MS in the
+// background. The next スキャン tap asks for the camera again.
 export function stopCamera() {
   clearTimeout(timer);
   timer = null;
@@ -163,9 +194,33 @@ export function stopCamera() {
   if (el) el.srcObject = null;
 }
 
+// Back from the background on the scan view: a video that stands still is
+// fed a new stream (WebKit bug 280394), which may ask again.
+function checkStall() {
+  const el = video();
+  const kept = stream;
+  const at = el.currentTime;
+  setTimeout(() => {
+    if (stream === kept && kept && scanShown() && el.currentTime === at) {
+      stopCamera();
+      startCamera();
+    }
+  }, STALL_CHECK_MS);
+}
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") stopCamera();
-  else if (scanShown()) startCamera();
+  if (document.visibilityState === "hidden") {
+    pauseCamera();
+    clearTimeout(hiddenTimer);
+    hiddenTimer = setTimeout(stopCamera, HIDDEN_STOP_MS);
+    return;
+  }
+  clearTimeout(hiddenTimer);
+  hiddenTimer = null;
+  if (!scanShown()) return;
+  const kept = stream && !ended(stream);
+  startCamera();
+  if (kept) checkStall();
 });
 window.addEventListener("pagehide", stopCamera);
 
@@ -217,6 +272,42 @@ async function withTimeout(build) {
   }
 }
 
+// An isbn_lookup row's pending copies, as shop_copy-shaped rows marked
+// `unlisted` (shop_copy leaves pending out): their cards let the owner put
+// them in the cart (design D17, #278).
+function pendingCopies(row) {
+  const ids = row["個別資料_id"] ?? [];
+  return ids.flatMap((id, i) =>
+    row.item_statuses?.[i] === "pending"
+      ? [
+          {
+            "個別資料_id": id,
+            status: "pending",
+            "体現形_id": row["体現形_id"],
+            isbn: row.normalized_isbn,
+            "巻次": row["巻次"],
+            "版表示": row["版表示"],
+            edition_type: row.edition_type,
+            language: row.language,
+            "著作_id": row["著作_id"],
+            "著作の優先タイトル": row["著作の優先タイトル"],
+            "シリーズ_id": null,
+            "シリーズ": row["シリーズ"],
+            "シリーズ内番号": row["シリーズ内番号"],
+            "出版社_id": null,
+            "出版社": row["出版社"],
+            "出版者": row["出版者"],
+            "キャリア種別": row["キャリア種別"],
+            "成年コミック": row["成年コミック"],
+            term_ids: [],
+            series_ids: [],
+            unlisted: true,
+          },
+        ]
+      : [],
+  );
+}
+
 async function lookupOnline(isbn) {
   const [found, adds] = await Promise.all([
     withTimeout((signal) => db.rpc("isbn_lookup", { isbn }).abortSignal(signal)),
@@ -237,6 +328,7 @@ async function lookupOnline(isbn) {
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
     title: rows[0] ? titleOf(rows[0]) : null,
+    pending: rows.flatMap(pendingCopies),
   };
 }
 
@@ -316,8 +408,11 @@ function line(className, text, key) {
 // the result as it does the list. Otherwise (owned, known only, waiting,
 // untracked, or a listing the snapshot hasn't caught up with) the result is
 // its lines: the ISBN, title, kind and status.
-function renderResult(isbn, { kind, status: found, title }, copies) {
-  const cards = kind === "listed" ? copies : [];
+function renderResult(isbn, { kind, status: found, title, pending = [] }, copies) {
+  // The snapshot's row wins: a pending copy put in the cart is in it then.
+  const listed = new Set(copies.map((row) => row["個別資料_id"]));
+  const extra = pending.filter((row) => !listed.has(row["個別資料_id"]));
+  const cards = kind === "listed" ? [...copies, ...extra] : [];
   const status =
     cards.length > 0 ? classify(cards.map((row) => row.status), true, false).status : found;
   const result = document.createElement("div");
@@ -371,6 +466,11 @@ async function accept(isbn) {
   renderResult(isbn, result, copies);
 }
 
+// A pending copy on the result on show, by id, for the cart (app.js).
+export function resultCopy(id) {
+  return current?.result.pending?.find((row) => row["個別資料_id"] === id);
+}
+
 // Redraws the result on show from the snapshot's copies, with no new lookup:
 // after a cart toggle (app.js), the result's cards and the list agree.
 export async function refreshResult() {
@@ -402,18 +502,20 @@ export function handleCodes(codes) {
 
 // A typed ISBN: any form isbn_normalize takes (full-width, hyphenated,
 // ISBN-10). A 192 code asks for the upper barcode, as a scanned one does.
+// Returns whether the ISBN was taken (app.js then readies the field).
 export function submitTyped(raw) {
   const isbn = normalizeIsbn(raw);
   if (isbn?.startsWith("192")) {
     clearResult();
     showHint("scanUpper");
-    return;
+    return false;
   }
   if (!isbn || !ISBN_CODE.test(isbn)) {
     clearResult();
     showHint("invalidIsbn");
-    return;
+    return false;
   }
   shown = isbn;
   accept(isbn);
+  return true;
 }

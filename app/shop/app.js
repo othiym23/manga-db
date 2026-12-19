@@ -59,7 +59,14 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { refreshResult, scanInto, startCamera, stopCamera, submitTyped } from "./scan.js";
+import {
+  pauseCamera,
+  refreshResult,
+  resultCopy,
+  scanInto,
+  startCamera,
+  submitTyped,
+} from "./scan.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
 import {
   attentionList,
@@ -132,10 +139,10 @@ function showView(view, message = "") {
 // Inside the app: the list, or one of the bottom bar's views. Tapping the
 // shown view's button again goes back to the list. The 会計 board takes the
 // store filter's 小売店 and the time as it opens; the scan view starts the
-// camera, and leaving it stops every track (the owner's decision, 2026-12-14).
+// camera, and leaving it disables the tracks, kept for the launch (D17, #277).
 function showPanel(name) {
   if (name === "checkout") prefillBoard(filter);
-  if (name !== "scan") stopCamera();
+  if (name !== "scan") pauseCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
@@ -207,7 +214,8 @@ async function findCopy(id) {
     const row = (await snapshot(name)).find((r) => r["個別資料_id"] === id);
     if (row) return row;
   }
-  return undefined;
+  // A pending copy shown on a scan result (D17, #278).
+  return resultCopy(id);
 }
 
 async function setFilter(next) {
@@ -354,14 +362,49 @@ $("#scan-to-board").addEventListener("click", () => {
       inCart + onBoard + 1,
     );
   });
-  $("#isbn-input").value = "";
+  resetIsbnField();
   showPanel("scan");
+});
+
+// The ISBN field (design D17, #279): it starts as 9784 (most of what the
+// owner types is a Japanese ISBN), the caret after it, and is back at 9784
+// after each ISBN taken; a refused code stays to be fixed. × empties it, for
+// a 979 ISBN or a magazine code.
+const ISBN_START = "9784";
+
+function caretToEnd(field) {
+  const end = field.value.length;
+  field.setSelectionRange(end, end);
+}
+
+function resetIsbnField() {
+  const field = $("#isbn-input");
+  field.value = ISBN_START;
+  if (document.activeElement === field) caretToEnd(field);
+}
+
+$("#isbn-input").addEventListener("focus", (event) => {
+  const field = event.currentTarget;
+  if (field.value !== ISBN_START) return;
+  caretToEnd(field);
+  // iOS places the caret where the field was tapped, after focus. A
+  // selection made meanwhile (select-all, to replace the text) is kept.
+  setTimeout(() => {
+    const collapsed = field.selectionStart === field.selectionEnd;
+    if (field.value === ISBN_START && collapsed) caretToEnd(field);
+  });
+});
+
+$("#isbn-clear").addEventListener("click", () => {
+  const field = $("#isbn-input");
+  field.value = "";
+  field.focus();
 });
 
 // A typed ISBN, in any form isbn_normalize takes (scan.js).
 $("#isbn-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  submitTyped(event.currentTarget.isbn.value);
+  if (submitTyped(event.currentTarget.isbn.value)) resetIsbnField();
 });
 
 // 「カゴから外す」: the copy goes back to the status it had (cart.js); an
