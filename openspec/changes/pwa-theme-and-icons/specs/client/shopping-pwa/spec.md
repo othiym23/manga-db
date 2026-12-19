@@ -84,17 +84,18 @@ use the primary style.
 Text and outlines drawn in an accent colour (the レーベル headings, status
 chips, the オフライン badge, 所蔵済み, pressed preset and filter buttons) SHALL
 use, in the dark theme, the exact accent (`#5BCEFA` or `#F5A9B8`), and in the
-light theme that accent's text shade (`#357892` or `#92646D`). In both themes
+light theme that accent's text shade (`#4CADD2` or `#D3919E`). In the dark theme
 such text SHALL have a contrast ratio of at least 4.5:1 against the surface
-behind it.
+behind it; in the light theme at least 2.5:1 against `#ffffff` and 2.3:1 against
+`#f6f5f2` (the owner's choice, below WCAG AA).
 
 #### Scenario: Accent text in the light theme
 
 - **WHEN** the app is opened with `prefers-color-scheme: light`, shows the want
   list with a レーベル heading and a status chip, and is offline
 - **THEN** the heading, the chip and the オフライン badge are each drawn in
-  `#357892` or `#92646D`, with a contrast ratio of at least 4.5:1 against the
-  surface behind them
+  `#4CADD2` or `#D3919E`, with a contrast ratio of at least 2.5:1 against a card
+  (`#ffffff`) and 2.3:1 against the page (`#f6f5f2`)
 
 #### Scenario: Accent text in the dark theme
 

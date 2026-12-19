@@ -143,7 +143,24 @@ None.
 - A service worker or offline support for the triage page.
 - Splash screens (`apple-touch-startup-image`).
 
-## Open questions for the owner
+## Open questions for the owner (answered at Gate 1, owner, 2026-12-18)
+
+The owner's answers, which the spec deltas follow:
+
+1. **Accent text in the light theme:** lighter than recommended below, by the
+   owner's choice: each accent darkened just far enough for 2.5:1 on `#ffffff`
+   and 2.3:1 on `#f6f5f2` (the owner reads 10% darker comfortably; this is the
+   compromise). Blue `#4CADD2` (16% darker than `#5BCEFA`; 2.56:1 and 2.34:1),
+   pink `#D3919E` (14% darker than `#F5A9B8`; 2.53:1 and 2.32:1). This is below
+   WCAG AA (4.5:1) on purpose. The dark theme keeps the exact colours.
+2. **Pink only for 「カゴの中 ✓」**, as recommended, for the first iteration;
+   the owner may refine it after use.
+3. **Icon sources** in `app/icon-sources/`, as recommended.
+4. **`#111113`** in both manifests, as recommended; the owner will judge it in
+   practice.
+5. **「新刊候補」** for the triage page, as recommended.
+
+The questions as asked:
 
 1. **Text drawn in an accent colour** (レーベル headings, status chips, the
    オフライン badge, 所蔵済み, pressed filter buttons). On the dark background
