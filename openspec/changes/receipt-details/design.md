@@ -1595,8 +1595,10 @@ lookup) are not loaded.
   not insert a second 購入 (a test pins it). The step writes the review report
   (`data/review/…`, as every step) with: `skipped` (no store, a copy already on
   another purchase), `merged` (a repeated order id), the collision offsets
-  (`moved`), links not loaded (`issues`, `電子の巻`), unmapped shipping methods,
-  shipping in yen on a dollar receipt, any non-empty `fees`, and the name check.
+  (`moved`, only in the run that first writes the purchase: `purchased_at` is
+  sticky, so a later run's offset changes nothing; issue #304), links not loaded
+  (`issues`, `電子の巻`), unmapped shipping methods, shipping in yen on a dollar
+  receipt, any non-empty `fees`, and the name check.
 - **Before it runs** (an implementation task, not a design question, CLAUDE.md
   goal 2): re-export the Airtable schema, diff it against
   `airtable_schema.json`, and adapt the step to any new field on 購入 or the

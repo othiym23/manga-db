@@ -76,6 +76,11 @@ def test_collision_offsets():
         "03:02",
     ]
     assert [i.kind for i in report.items] == [Kind.MOVED, Kind.MOVED]
+    # a rerun keeps the minutes, and reports MOVED only for a purchase not yet
+    # written (#304): C, not A
+    rerun, _, report = plan(a, b, c, loaded=frozenset({a["id"], b["id"]}))
+    assert times(rerun) == t
+    assert [(i.kind, i.source_record) for i in report.items] == [(Kind.MOVED, c["id"])]
     # a board purchase at 12:00 and 12:02 holds those minutes
     taken = {(1, NOON), (1, NOON.replace(minute=2))}
     desired, _, _ = plan(a, b, c, taken=taken)

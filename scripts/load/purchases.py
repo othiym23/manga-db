@@ -227,6 +227,7 @@ def plan(
     *,
     shipping_methods: frozenset[str] | None = None,
     replaced: frozenset[str] = frozenset(),
+    loaded: frozenset[str] = frozenset(),
 ) -> tuple[list[Desired], dict[str, list[int]]]:
     """The 購入 rows (in record id order), and each purchase's copy ids in
     個別資料 id order.
@@ -236,7 +237,9 @@ def plan(
     table already holds, which an offset skips; shipping_methods: the names in
     shipping_methods, or None to accept any; replaced: records a receipt
     replaced (D21), which keep their minutes but claim no copy, so a copy
-    later linked to its real purchase goes there."""
+    later linked to its real purchase goes there; loaded: records whose 購入
+    the ledger already holds, whose minute is sticky, so an offset is reported
+    as MOVED only for a 購入 not yet written (#304)."""
     parsed = [
         p
         for r in sorted(records, key=lambda r: r["id"])
@@ -279,6 +282,7 @@ def plan(
         used[(p.store.id, p.day)] = minutes + 1
         if minutes:
             p.purchased_at = noon + timedelta(minutes=minutes)
+        if minutes and p.record not in loaded:
             report.add(
                 Kind.MOVED,
                 SOURCE,
@@ -452,8 +456,9 @@ def _report_unheld_links(
     """A record a receipt replaced: its links to copies that are on no
     purchase line (the receipt holds the others, or another purchase does).
     Copies the owner chose to leave off a replaced purchase are reported on
-    every run until they are unlinked in Airtable (the same noise class as
-    #304)."""
+    every run until they are unlinked in Airtable: unlike a minute offset,
+    which is reported only when its 購入 is first written, the link is
+    something the owner should still act on."""
     held = {
         c
         for (c,) in conn.execute(
@@ -517,6 +522,7 @@ def load(
         report,
         shipping_methods=methods,
         replaced=frozenset(replaced),
+        loaded=frozenset(before),
     )
     desired = [d for d in desired if d.source_record not in replaced]
     replaced_lines = {r: lines.pop(r) for r in sorted(replaced & lines.keys())}

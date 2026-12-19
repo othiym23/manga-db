@@ -294,7 +294,8 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     ) == [(a["id"],), (b["id"],)]
 
     # "The loader runs again", PB now linking Y too: nothing written; PC keeps
-    # 12:01; of PB's links, X and Y, on no purchase line, are reported
+    # 12:01, unreported (#304); of PB's links, X and Y, on no purchase line,
+    # are reported
     b["fields"]["volumes"] = volume[20:42]
 
     def state():
@@ -308,24 +309,23 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     before = state()
     items = _load(migrated_db, a, b, c).items
     assert [(i.kind, i.source_record) for i in items] == [
-        (Kind.MOVED, c["id"]),
         (Kind.SUMMARY, b["id"]),
         (Kind.SUMMARY, b["id"]),
     ]
     assert [
         f"copy {copies[k]} is on no purchase line" in i.detail
-        for i, k in zip(items[1:], (x, y))
+        for i, k in zip(items, (x, y))
     ] == [True, True]
     assert state() == before
 
     # A new same-day purchase takes 12:02 (PB, replaced, still holds its
-    # minute), and X linked to its real purchase PE goes there, not to PB
+    # minute) and is reported as moved, the first time it is written; X linked
+    # to its real purchase PE goes there, not to PB
     pd = _loaded("Shosen Book Tower", "PD", [], Created="2025-12-25T13:00:00.000Z")
     pe = rec("PE", date="2025-12-26", 販売店=[STORES["Shosen Book Tower"]["id"]],
              name="2025-12-26 Shosen Book Tower", volumes=[volume[40]])  # fmt: skip
     items = _load(migrated_db, a, b, c, pd, pe).items
     assert [(i.kind, i.source_record) for i in items] == [
-        (Kind.MOVED, c["id"]),
         (Kind.MOVED, pd["id"]),
         (Kind.SUMMARY, b["id"]),  # Y only: X is on PE's line
     ]
