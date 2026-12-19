@@ -126,7 +126,26 @@ def _clear_world(stack) -> None:
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
     circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
+    copies = (
+        f"SELECT id FROM 個別資料 WHERE 体現形_id IN ({manifestations}) "
+        f"OR 同人誌_id IN ({doujinshi})"
+    )
     statements = [
+        # Origins first (design D22): their side rows refer to the adds.
+        *(
+            f"DELETE FROM {table} WHERE 個別資料_id IN ({copies})"
+            for table in ("item_origin_shop_add", "item_origin_airtable", "item_origin")
+        ),
+        *(
+            f"DELETE FROM {table} WHERE 体現形_id IN ({manifestations})"
+            for table in (
+                "release_origin_shop_add",
+                "release_origin_airtable",
+                "release_origin_harvest",
+                "release_origin_search",
+                "release_origin",
+            )
+        ),
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
         f"OR 購入_id IN ({purchases})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",

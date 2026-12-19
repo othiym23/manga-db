@@ -742,13 +742,17 @@ def _add_candidate(stack, volume: str, isbn: str, age: str = "0 seconds") -> int
 
 def _clear_candidates(stack) -> None:
     """Delete every copy the triage tests made, so each starts from none."""
+    copies = (
+        "SELECT c.id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
+        "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
+        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s"
+    )
     with psycopg.connect(stack["dsn"]) as conn:
+        # Each copy's origin first (design D22).
         conn.execute(
-            "DELETE FROM 個別資料 WHERE 体現形_id IN (SELECT t.id FROM 体現形 AS t "
-            "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
-            "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s)",
-            (TRIAGE_TITLE,),
+            f"DELETE FROM item_origin WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)
         )
+        conn.execute(f"DELETE FROM 個別資料 WHERE id IN ({copies})", (TRIAGE_TITLE,))
 
 
 def _copy_status(stack, copy_id: int) -> str | None:

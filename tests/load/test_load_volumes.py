@@ -114,6 +114,24 @@ def execute(dsn, query, params=()):
         conn.commit()
 
 
+def delete_item_origins(dsn):
+    """Every copy's origin, before its copy is deleted (RESTRICT; design D22)."""
+    for table in ("item_origin_airtable", "item_origin_shop_add", "item_origin"):
+        execute(dsn, f"DELETE FROM {table}")
+
+
+def delete_release_origins(dsn):
+    """Every 体現形's origin, before its 体現形 is deleted (design D22)."""
+    for table in (
+        "release_origin_airtable",
+        "release_origin_harvest",
+        "release_origin_search",
+        "release_origin_shop_add",
+        "release_origin",
+    ):
+        execute(dsn, f"DELETE FROM {table}")
+
+
 def kinds(report, kind):
     return [i for i in report.items if i.kind == kind]
 
@@ -662,6 +680,7 @@ def test_deleted_copy_stays_deleted(migrated_db):
     w = work("W1", "A")
     v = manga("V1", w, 1, "A1")
     run(migrated_db, records([w], [v]))
+    delete_item_origins(migrated_db)
     execute(migrated_db, 'DELETE FROM "個別資料"')
     report = run(migrated_db, records([w], [v]))
     assert rows(migrated_db, 'SELECT count(*) FROM "個別資料"') == [(0,)]
@@ -834,7 +853,9 @@ def test_deleted_manifestation_is_only_kept_deleted(migrated_db):
     v = manga("V1", w, 1, "A1")
     run(migrated_db, records([w], [v]))
     execute(migrated_db, 'DELETE FROM "体現形_シリーズ"')
+    delete_item_origins(migrated_db)
     execute(migrated_db, 'DELETE FROM "個別資料"')
+    delete_release_origins(migrated_db)
     execute(migrated_db, 'DELETE FROM "体現形"')
     for _ in range(2):
         report = run(migrated_db, records([w], [v]))

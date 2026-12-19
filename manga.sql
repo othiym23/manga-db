@@ -170,6 +170,29 @@ A person''s preferred name and its reading; ADR-009 §2)';
 
 
 --
+-- Name: origin_source; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.origin_source AS ENUM (
+    'airtable_load',
+    'discovery',
+    'shop_add',
+    'checkout',
+    'reconciliation',
+    'manual'
+);
+
+
+--
+-- Name: TYPE origin_source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.origin_source IS 'What created a 体現形 or 個別資料: the Airtable loaders, the discovery worker, a shop add settled by
+apply_add, record_purchase at checkout or for a past receipt (copies only), or anything else
+(manual: Studio, SQL by hand) (spec catalog/provenance; design D22)';
+
+
+--
 -- Name: purchase_status; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -732,6 +755,134 @@ $$;
 COMMENT ON FUNCTION public.check_circle_links() IS 'Constraint trigger, deferred to commit: each 同人誌 touched that still exists has
 at least one サークル link, and a stand-in link only alone (catalog/doujinshi:
 Every 同人誌 links at least one サークル; ADR-010 §2)';
+
+
+--
+-- Name: check_origin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_origin() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_release integer;
+    v_item integer;
+    v_created timestamptz;
+    v_parent integer;
+    v_source origin_source;
+    v_airtable integer;
+    v_shop_add integer;
+    v_lanes integer;
+BEGIN
+    CASE TG_TABLE_NAME
+        WHEN '体現形' THEN
+            v_release := NEW.id;
+        WHEN '個別資料' THEN
+            v_item := NEW.id;
+        WHEN 'item_origin', 'item_origin_airtable', 'item_origin_shop_add' THEN
+            v_item := NEW.個別資料_id;
+        ELSE
+            v_release := NEW.体現形_id;
+    END CASE;
+
+    IF v_release IS NOT NULL THEN
+        -- A row deleted later in the transaction (a dismissal) needs nothing.
+        SELECT t.created_at INTO v_created FROM 体現形 AS t WHERE t.id = v_release;
+        IF NOT FOUND THEN
+            RETURN NULL;
+        END IF;
+        SELECT o.source INTO v_source FROM release_origin AS o WHERE o.体現形_id = v_release;
+        IF NOT FOUND THEN
+            -- No origin written: manual, at the row's created_at, by the
+            -- caller's role (SECURITY DEFINER changes current_user, not the
+            -- role setting the default reads). Its own trigger checks it.
+            INSERT INTO release_origin (体現形_id, source, originated_at)
+            VALUES (v_release, 'manual', v_created);
+            RETURN NULL;
+        END IF;
+
+        SELECT count(*) INTO v_airtable FROM release_origin_airtable AS a WHERE a.体現形_id = v_release;
+        SELECT count(*) INTO v_shop_add FROM release_origin_shop_add AS s WHERE s.体現形_id = v_release;
+        SELECT
+            (SELECT count(*) FROM release_origin_harvest AS h WHERE h.体現形_id = v_release)
+            + (SELECT count(*) FROM release_origin_search AS s WHERE s.体現形_id = v_release)
+        INTO v_lanes;
+
+        IF v_source = 'airtable_load' AND v_airtable = 0 THEN
+            RAISE EXCEPTION '体現形 %: an airtable_load origin needs a release_origin_airtable row', v_release
+                USING ERRCODE = '23514';
+        ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
+            RAISE EXCEPTION '体現形 %: a shop_add origin needs its release_origin_shop_add row', v_release
+                USING ERRCODE = '23514';
+        ELSIF v_source <> 'airtable_load' AND v_airtable > 0
+            OR v_source <> 'shop_add' AND v_shop_add > 0
+            OR v_source <> 'discovery' AND v_lanes > 0
+        THEN
+            RAISE EXCEPTION '体現形 %: a side row does not match its origin''s source %', v_release, v_source
+                USING ERRCODE = '23514';
+        ELSIF v_lanes > 1 THEN
+            RAISE EXCEPTION '体現形 %: a discovery origin has one lane, harvest or search', v_release
+                USING ERRCODE = '23514';
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    SELECT c.created_at, c.体現形_id INTO v_created, v_parent FROM 個別資料 AS c WHERE c.id = v_item;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    SELECT o.source INTO v_source FROM item_origin AS o WHERE o.個別資料_id = v_item;
+    IF NOT FOUND THEN
+        INSERT INTO item_origin (個別資料_id, source, originated_at)
+        VALUES (v_item, 'manual', v_created);
+        RETURN NULL;
+    END IF;
+
+    SELECT count(*) INTO v_airtable FROM item_origin_airtable AS a WHERE a.個別資料_id = v_item;
+    SELECT count(*) INTO v_shop_add FROM item_origin_shop_add AS s WHERE s.個別資料_id = v_item;
+
+    IF v_source = 'airtable_load' AND v_airtable = 0 THEN
+        RAISE EXCEPTION '個別資料 %: an airtable_load origin needs an item_origin_airtable row', v_item
+            USING ERRCODE = '23514';
+    ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
+        RAISE EXCEPTION '個別資料 %: a shop_add origin needs its item_origin_shop_add row', v_item
+            USING ERRCODE = '23514';
+    ELSIF v_source <> 'airtable_load' AND v_airtable > 0
+        OR v_source <> 'shop_add' AND v_shop_add > 0
+    THEN
+        RAISE EXCEPTION '個別資料 %: a side row does not match its origin''s source %', v_item, v_source
+            USING ERRCODE = '23514';
+    ELSIF v_source = 'discovery'
+        AND NOT EXISTS (
+            SELECT 1 FROM release_origin AS o
+            WHERE o.体現形_id = v_parent AND o.source = 'discovery'
+        )
+    THEN
+        RAISE EXCEPTION '個別資料 %: a discovery copy''s 体現形 must have origin discovery', v_item
+            USING ERRCODE = '23514';
+    ELSIF v_source IN ('checkout', 'reconciliation')
+        AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_item)
+    THEN
+        RAISE EXCEPTION '個別資料 %: a % copy needs its purchase_item row', v_item, v_source
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_origin(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_origin() IS 'Deferred check, at commit, of the row a trigger names: a 体現形 or 個別資料 inserted with no
+origin gets manual at its created_at; an airtable_load origin has an Airtable side row, a shop_add
+origin its shop-add side row, and no side row is under another source; a discovery 体現形 has at
+most one lane row (harvest or search); a discovery copy''s 体現形 has origin discovery; a checkout
+or reconciliation copy has its purchase_item row. Fails with 23514 naming the row. A row deleted
+before commit is skipped. SECURITY DEFINER, so the writer''s grants do not matter (spec
+catalog/provenance; design D22)';
 
 
 --
@@ -1379,12 +1530,14 @@ BEGIN
 
     SELECT t.巻_id INTO v_volume_id FROM 体現形 AS t WHERE t.id = v_manifestation_id;
 
-    -- 2. The copy. Its own rows (physical_item_details, digital_item_details,
-    -- purchase_item) are RESTRICT keys: a copy that has any was acted on after
-    -- discovery, so it is refused with 55000, not left as a raw
-    -- foreign_key_violation (23503). The HINT has_records tells the page this
-    -- case from a copy that is simply no longer pending.
+    -- 2. The copy, and its origin. Its own rows (physical_item_details,
+    -- digital_item_details, purchase_item, an origin side row) are RESTRICT
+    -- keys: a copy that has any was acted on after discovery, so it is refused
+    -- with 55000, not left as a raw foreign_key_violation (23503). The HINT
+    -- has_records tells the page this case from a copy that is simply no
+    -- longer pending.
     BEGIN
+        DELETE FROM item_origin WHERE 個別資料_id = p_copy_id;
         DELETE FROM 個別資料 WHERE id = p_copy_id;
     EXCEPTION
         WHEN foreign_key_violation THEN
@@ -1392,12 +1545,16 @@ BEGIN
                 USING ERRCODE = '55000', HINT = 'has_records';
     END;
 
-    -- 3. The 体現形, when no other copy holds it. Anything else that refers to
-    -- it (a cover, a credit, a lookup attempt) raises foreign_key_violation,
-    -- and a 結合商標 mark of its シリーズ makes the series-link delete trigger
-    -- raise SQLSTATE 23514: either undoes this block, series links included.
+    -- 3. The 体現形 and its origin, when no other copy holds it. Anything else
+    -- that refers to it (a cover, a credit, a lookup attempt, an origin side
+    -- row other than a lane) raises foreign_key_violation, and a 結合商標 mark
+    -- of its シリーズ makes the series-link delete trigger raise SQLSTATE
+    -- 23514: either undoes this block, series links and origin included.
     IF NOT EXISTS (SELECT 1 FROM 個別資料 AS c WHERE c.体現形_id = v_manifestation_id) THEN
         BEGIN
+            DELETE FROM release_origin_harvest WHERE 体現形_id = v_manifestation_id;
+            DELETE FROM release_origin_search WHERE 体現形_id = v_manifestation_id;
+            DELETE FROM release_origin WHERE 体現形_id = v_manifestation_id;
             DELETE FROM 体現形_シリーズ WHERE 体現形_id = v_manifestation_id;
             DELETE FROM 体現形 WHERE id = v_manifestation_id;
             v_manifestation_gone := true;
@@ -1431,13 +1588,13 @@ $$;
 -- Name: FUNCTION dismiss_discovered(p_copy_id integer); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.dismiss_discovered(p_copy_id integer) IS 'Dismisses a discovered copy: deletes the pending 個別資料, then its 体現形 and
-the 体現形''s 巻 when nothing else refers to them (RESTRICT keys decide) and the
-ledger has no source for them. Refuses a missing copy (P0002), and with 55000 a
-copy that is not pending or is loaded, or that has purchase or details rows
-(that refusal carries HINT has_records). Leaves seen_identifier alone, so the ISBN
-stays seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted}
-(spec platform/api-access; design D5)';
+COMMENT ON FUNCTION public.dismiss_discovered(p_copy_id integer) IS 'Dismisses a discovered copy: deletes the pending 個別資料 and its item_origin, then its 体現形,
+with the 体現形''s lane row and release_origin, and the 体現形''s 巻 when nothing else refers to
+them (RESTRICT keys decide) and the ledger has no source for them. Refuses a missing copy (P0002),
+and with 55000 a copy that is not pending or is loaded, or that has purchase, details or origin
+side rows (that refusal carries HINT has_records). Leaves seen_identifier alone, so the ISBN stays
+seen. Runs as the caller; returns {"体現形": deleted, "巻": deleted} (spec platform/api-access,
+catalog/provenance; design D5, D22)';
 
 
 --
@@ -4108,6 +4265,325 @@ ingestion/discovery)';
 
 
 --
+-- Name: item_origin; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin (
+    "個別資料_id" integer NOT NULL,
+    source public.origin_source NOT NULL,
+    originated_at timestamp with time zone NOT NULL,
+    created_by text DEFAULT COALESCE(NULLIF(current_setting('role'::text), 'none'::text), (SESSION_USER)::text) NOT NULL,
+    created_via text DEFAULT current_setting('application_name'::text) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE item_origin; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin IS 'What created a 個別資料, and when: one row per copy created since origins began. Its source
+record: item_origin_airtable or item_origin_shop_add; a discovery copy shares its 体現形''s run
+and record; a checkout or reconciliation copy''s is its purchase_item row. Written once by the
+creating transaction; check_origin fills manual for a copy inserted with none (spec
+catalog/provenance; design D22)
+FD: 個別資料_id -> source, originated_at, created_by, created_via';
+
+
+--
+-- Name: COLUMN item_origin.originated_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.originated_at IS 'When the source created the row: the creating transaction''s now(), its created_at; a backfilled
+row copies the 個別資料''s created_at (design D22)';
+
+
+--
+-- Name: COLUMN item_origin.created_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.created_by IS 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
+discovery_worker for the worker), else the session user (postgres for Studio and scripts);
+migration for a backfilled row (design D22)';
+
+
+--
+-- Name: COLUMN item_origin.created_via; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_origin.created_via IS 'The connection''s application_name, a client-set label that tells Studio from a script running
+as the same role; migration for a backfilled row (design D22)';
+
+
+--
+-- Name: item_origin_airtable; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin_airtable (
+    "個別資料_id" integer NOT NULL,
+    source_table text NOT NULL,
+    airtable_record text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT item_origin_airtable_airtable_record_check CHECK ((airtable_record ~ '^rec[A-Za-z0-9]{14}$'::text)),
+    CONSTRAINT item_origin_airtable_source_table_check CHECK ((btrim(source_table) <> ''::text))
+);
+
+
+--
+-- Name: TABLE item_origin_airtable; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin_airtable IS 'The Airtable record an airtable_load 個別資料 was loaded from: its table and record id. Several
+only for twin records loaded into one copy before origins began (spec catalog/provenance;
+design D22)';
+
+
+--
+-- Name: item_origin_shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_origin_shop_add (
+    "個別資料_id" integer NOT NULL,
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE item_origin_shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.item_origin_shop_add IS 'The add whose settlement created a shop_add 個別資料. Stored, not read off shop_add_added, which
+also holds adds that matched an existing copy; the FK says the add was added onto this copy
+(spec catalog/provenance; design D22, pre-flight C10)
+FD: 個別資料_id -> shop_add_id';
+
+
+--
+-- Name: purchase_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_item (
+    "購入_id" integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    price_jpy numeric(10,0),
+    price_usd numeric(10,2),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_item; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
+
+
+--
+-- Name: release_origin; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin (
+    "体現形_id" integer NOT NULL,
+    source public.origin_source NOT NULL,
+    originated_at timestamp with time zone NOT NULL,
+    created_by text DEFAULT COALESCE(NULLIF(current_setting('role'::text), 'none'::text), (SESSION_USER)::text) NOT NULL,
+    created_via text DEFAULT current_setting('application_name'::text) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_source_check CHECK ((source <> ALL (ARRAY['checkout'::public.origin_source, 'reconciliation'::public.origin_source])))
+);
+
+
+--
+-- Name: TABLE release_origin; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin IS 'What created a 体現形, and when: one row per 体現形 created since origins began, with its source
+record in a side table (release_origin_airtable, _harvest, _search, _shop_add). record_purchase
+never creates a 体現形, so checkout and reconciliation are refused. Written once by the creating
+transaction; check_origin fills manual for a 体現形 inserted with none (spec catalog/provenance;
+design D22)
+FD: 体現形_id -> source, originated_at, created_by, created_via';
+
+
+--
+-- Name: COLUMN release_origin.originated_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.originated_at IS 'When the source created the row: the creating transaction''s now(), its created_at; a backfilled
+row copies the 体現形''s created_at (design D22)';
+
+
+--
+-- Name: COLUMN release_origin.created_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.created_by IS 'The role the writing statement ran as: the role setting (authenticated under PostgREST,
+discovery_worker for the worker), else the session user (postgres for Studio and scripts);
+migration for a backfilled row (design D22)';
+
+
+--
+-- Name: COLUMN release_origin.created_via; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.release_origin.created_via IS 'The connection''s application_name, a client-set label that tells Studio from a script running
+as the same role; migration for a backfilled row (design D22)';
+
+
+--
+-- Name: release_origin_airtable; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_airtable (
+    "体現形_id" integer NOT NULL,
+    source_table text NOT NULL,
+    airtable_record text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_airtable_airtable_record_check CHECK ((airtable_record ~ '^rec[A-Za-z0-9]{14}$'::text)),
+    CONSTRAINT release_origin_airtable_source_table_check CHECK ((btrim(source_table) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_airtable; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_airtable IS 'The Airtable record an airtable_load 体現形 was loaded from: its table (紙単行本, 書籍, 同人誌,
+…) and record id. Several only for twin records loaded into one 体現形 before origins began
+(spec catalog/provenance; design D22)';
+
+
+--
+-- Name: release_origin_harvest; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_harvest (
+    "体現形_id" integer NOT NULL,
+    ndl_run_id integer NOT NULL,
+    record_identifier text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_harvest_record_identifier_check CHECK ((btrim(record_identifier) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_harvest; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_harvest IS 'The JPRO harvest lane of a discovery 体現形: the run, and the OAI header identifier of the record
+when the reply gave one (such as oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755). A
+backfilled discovery 体現形 has no lane row: it was never kept (spec catalog/provenance; design
+D22, pre-flight G2)
+FD: 体現形_id -> ndl_run_id, record_identifier';
+
+
+--
+-- Name: release_origin_search; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_search (
+    "体現形_id" integer NOT NULL,
+    ndl_run_id integer NOT NULL,
+    discovery_source_id integer NOT NULL,
+    record_identifier text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT release_origin_search_record_identifier_check CHECK ((btrim(record_identifier) <> ''::text))
+);
+
+
+--
+-- Name: TABLE release_origin_search; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_search IS 'The monthly NDL search lane of a discovery 体現形: the run, the ndl_search source searched, and
+the OpenSearch item''s guid when the reply gave one (such as
+https://ndlsearch.ndl.go.jp/books/R100000002-I034383003) (spec catalog/provenance; design D22,
+pre-flight G2)
+FD: 体現形_id -> ndl_run_id, discovery_source_id, record_identifier';
+
+
+--
+-- Name: release_origin_shop_add; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.release_origin_shop_add (
+    "体現形_id" integer NOT NULL,
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE release_origin_shop_add; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.release_origin_shop_add IS 'The add whose settlement created a shop_add 体現形; an add creates at most one, and only an added
+add creates one (spec catalog/provenance; design D22)
+FD: 体現形_id -> shop_add_id';
+
+
+--
+-- Name: item_provenance; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.item_provenance WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    io.source AS item_source,
+    io.originated_at AS item_originated_at,
+    io.created_by AS item_created_by,
+    p."購入_id",
+    ios.shop_add_id AS item_shop_add_id,
+    c."体現形_id",
+    ro.source AS release_source,
+    ro.originated_at AS release_originated_at,
+    COALESCE(h.ndl_run_id, s.ndl_run_id) AS ndl_run_id,
+    COALESCE(h.record_identifier, s.record_identifier) AS record_identifier,
+        CASE
+            WHEN (h."体現形_id" IS NOT NULL) THEN 'harvest'::text
+            WHEN (s."体現形_id" IS NOT NULL) THEN 'search'::text
+            ELSE NULL::text
+        END AS lane,
+    s.discovery_source_id,
+    ros.shop_add_id AS release_shop_add_id,
+    ARRAY( SELECT ((a.source_table || ':'::text) || a.airtable_record)
+           FROM public.item_origin_airtable a
+          WHERE (a."個別資料_id" = c.id)
+        UNION ALL
+         SELECT ((a.source_table || ':'::text) || a.airtable_record)
+           FROM public.release_origin_airtable a
+          WHERE (a."体現形_id" = c."体現形_id")) AS airtable_records
+   FROM (((((((public."個別資料" c
+     LEFT JOIN public.item_origin io ON ((c.id = io."個別資料_id")))
+     LEFT JOIN public.purchase_item p ON (((c.id = p."個別資料_id") AND (io.source = ANY (ARRAY['checkout'::public.origin_source, 'reconciliation'::public.origin_source])))))
+     LEFT JOIN public.item_origin_shop_add ios ON ((c.id = ios."個別資料_id")))
+     LEFT JOIN public.release_origin ro ON ((c."体現形_id" = ro."体現形_id")))
+     LEFT JOIN public.release_origin_harvest h ON ((c."体現形_id" = h."体現形_id")))
+     LEFT JOIN public.release_origin_search s ON ((c."体現形_id" = s."体現形_id")))
+     LEFT JOIN public.release_origin_shop_add ros ON ((c."体現形_id" = ros."体現形_id")));
+
+
+--
+-- Name: VIEW item_provenance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.item_provenance IS 'Each 個別資料 with its origin and its 体現形''s, and the source records they name: the 購入 of a
+checkout or reconciliation copy''s purchase line, the add, the discovery run, NDL record and lane
+(harvest or search, with the discovery_source searched), and the Airtable records of both levels
+as source_table:record. NULL sources: a row created before origins that the backfill could not
+attribute. Runs with the caller''s rights (spec catalog/provenance; design D22)';
+
+
+--
 -- Name: magazine_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4517,27 +4993,6 @@ CREATE TABLE public.publisher_relationships (
 --
 
 COMMENT ON TABLE public.publisher_relationships IS 'An edge of the publisher graph: joint ventures, mergers, ownership. relationship is free text until the taxonomy is understood (ADR-001 §8)';
-
-
---
--- Name: purchase_item; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_item (
-    "購入_id" integer NOT NULL,
-    "個別資料_id" integer NOT NULL,
-    price_jpy numeric(10,0),
-    price_usd numeric(10,2),
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE purchase_item; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.purchase_item IS 'A 個別資料 bought in a 購入, at its price';
 
 
 --
@@ -7189,6 +7644,38 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 
 --
+-- Name: item_origin_airtable item_origin_airtable_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_airtable
+    ADD CONSTRAINT item_origin_airtable_pkey PRIMARY KEY ("個別資料_id", source_table, airtable_record);
+
+
+--
+-- Name: item_origin item_origin_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin
+    ADD CONSTRAINT item_origin_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_pkey PRIMARY KEY ("個別資料_id");
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_shop_add_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_shop_add_id_key UNIQUE (shop_add_id);
+
+
+--
 -- Name: magazine_details magazine_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7293,6 +7780,54 @@ ALTER TABLE ONLY public.purchase_op
 
 
 --
+-- Name: release_origin_airtable release_origin_airtable_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_airtable
+    ADD CONSTRAINT release_origin_airtable_pkey PRIMARY KEY ("体現形_id", source_table, airtable_record);
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT release_origin_harvest_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin release_origin_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin
+    ADD CONSTRAINT release_origin_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_search release_origin_search_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_pkey PRIMARY KEY ("体現形_id");
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_shop_add_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_shop_add_id_key UNIQUE (shop_add_id);
+
+
+--
 -- Name: seen_identifier seen_identifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7333,11 +7868,11 @@ ALTER TABLE ONLY public.shop_add_added
 
 
 --
--- Name: shop_add_added shop_add_added_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: shop_add_added shop_add_added_shop_add_id_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.shop_add_added
-    ADD CONSTRAINT "shop_add_added_個別資料_id_key" UNIQUE ("個別資料_id");
+    ADD CONSTRAINT "shop_add_added_shop_add_id_個別資料_id_key" UNIQUE (shop_add_id, "個別資料_id");
 
 
 --
@@ -8180,6 +8715,13 @@ CREATE INDEX digital_item_details_device_name_idx ON public.digital_item_details
 
 
 --
+-- Name: item_origin_shop_add_shop_add_id_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "item_origin_shop_add_shop_add_id_個別資料_id_idx" ON public.item_origin_shop_add USING btree (shop_add_id, "個別資料_id");
+
+
+--
 -- Name: ndl_holder_run_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8208,10 +8750,38 @@ CREATE INDEX "purchase_item_個別資料_id_idx" ON public.purchase_item USING b
 
 
 --
+-- Name: release_origin_harvest_ndl_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_harvest_ndl_run_id_idx ON public.release_origin_harvest USING btree (ndl_run_id);
+
+
+--
+-- Name: release_origin_search_discovery_source_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_search_discovery_source_id_idx ON public.release_origin_search USING btree (discovery_source_id);
+
+
+--
+-- Name: release_origin_search_ndl_run_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX release_origin_search_ndl_run_id_idx ON public.release_origin_search USING btree (ndl_run_id);
+
+
+--
 -- Name: series_scanlations_title_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX series_scanlations_title_idx ON public.series_scanlations USING btree ("著作_id", title_language, title);
+
+
+--
+-- Name: shop_add_added_個別資料_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "shop_add_added_個別資料_id_idx" ON public.shop_add_added USING btree ("個別資料_id");
 
 
 --
@@ -8613,6 +9183,76 @@ CREATE TRIGGER clear_unchecked_rating AFTER UPDATE OF "成人指定" ON public."
 
 
 --
+-- Name: item_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.item_origin DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: item_origin_airtable origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.item_origin_airtable DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: item_origin_shop_add origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.item_origin_shop_add DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_airtable origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin_airtable DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_harvest origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin_harvest DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_search origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin_search DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: release_origin_shop_add origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON public.release_origin_shop_add DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: 体現形 origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT ON public."体現形" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
+-- Name: 個別資料 origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT ON public."個別資料" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
 -- Name: 体現形 printed_name_credit_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8739,6 +9379,27 @@ CREATE TRIGGER set_isbn_lookup_attempt_modified_at BEFORE UPDATE ON public.isbn_
 
 
 --
+-- Name: item_origin_airtable set_item_origin_airtable_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_airtable_modified_at BEFORE UPDATE ON public.item_origin_airtable FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: item_origin set_item_origin_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_modified_at BEFORE UPDATE ON public.item_origin FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: item_origin_shop_add set_item_origin_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_item_origin_shop_add_modified_at BEFORE UPDATE ON public.item_origin_shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: magazine_details set_magazine_details_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8813,6 +9474,41 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 --
 
 CREATE TRIGGER set_purchase_op_modified_at BEFORE UPDATE ON public.purchase_op FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_airtable set_release_origin_airtable_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_airtable_modified_at BEFORE UPDATE ON public.release_origin_airtable FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_harvest set_release_origin_harvest_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_harvest_modified_at BEFORE UPDATE ON public.release_origin_harvest FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin set_release_origin_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_modified_at BEFORE UPDATE ON public.release_origin FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_search set_release_origin_search_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_search_modified_at BEFORE UPDATE ON public.release_origin_search FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: release_origin_shop_add set_release_origin_shop_add_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_release_origin_shop_add_modified_at BEFORE UPDATE ON public.release_origin_shop_add FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -9414,6 +10110,38 @@ ALTER TABLE ONLY public.isbn_lookup_attempt
 
 
 --
+-- Name: item_origin_airtable item_origin_airtable_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_airtable
+    ADD CONSTRAINT "item_origin_airtable_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public.item_origin("個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_shop_add_added_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT item_origin_shop_add_shop_add_added_fkey FOREIGN KEY (shop_add_id, "個別資料_id") REFERENCES public.shop_add_added(shop_add_id, "個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin_shop_add item_origin_shop_add_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin_shop_add
+    ADD CONSTRAINT "item_origin_shop_add_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public.item_origin("個別資料_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: item_origin item_origin_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_origin
+    ADD CONSTRAINT "item_origin_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: magazine_details magazine_details_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9507,6 +10235,78 @@ ALTER TABLE ONLY public.purchase_item
 
 ALTER TABLE ONLY public.purchase_op
     ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_airtable release_origin_airtable_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_airtable
+    ADD CONSTRAINT "release_origin_airtable_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_ndl_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT release_origin_harvest_ndl_run_id_fkey FOREIGN KEY (ndl_run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_harvest release_origin_harvest_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_harvest
+    ADD CONSTRAINT "release_origin_harvest_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_discovery_source_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_discovery_source_id_fkey FOREIGN KEY (discovery_source_id) REFERENCES public.discovery_source(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_ndl_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT release_origin_search_ndl_run_id_fkey FOREIGN KEY (ndl_run_id) REFERENCES public.ndl_run(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_search release_origin_search_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_search
+    ADD CONSTRAINT "release_origin_search_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT release_origin_shop_add_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add_added(shop_add_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin_shop_add release_origin_shop_add_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin_shop_add
+    ADD CONSTRAINT "release_origin_shop_add_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public.release_origin("体現形_id") ON DELETE RESTRICT;
+
+
+--
+-- Name: release_origin release_origin_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.release_origin
+    ADD CONSTRAINT "release_origin_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --

@@ -199,6 +199,8 @@ def test_ensure_sources_skips_series_without_manifestation(env):
     db, conn, _ = env
     with psycopg.connect(db, autocommit=True) as c:
         c.execute('DELETE FROM "体現形_シリーズ"')
+        # The 体現形's origin first (RESTRICT; design D22).
+        c.execute("DELETE FROM release_origin")
         c.execute('DELETE FROM "体現形"')
     report = Report()
     assert search.ensure_sources(conn, report) == 0

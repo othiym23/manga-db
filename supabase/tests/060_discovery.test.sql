@@ -403,7 +403,11 @@ SELECT set_eq(
         'ndl_pause:SELECT', 'ndl_pause:UPDATE',
         'ndl_holder:SELECT', 'ndl_holder:INSERT', 'ndl_holder:UPDATE',
         'ndl_run:SELECT', 'ndl_run:INSERT', 'ndl_run_id_seq:USAGE',
-        'ndl_turn:INSERT', 'ndl_run_end:INSERT'
+        'ndl_turn:INSERT', 'ndl_run_end:INSERT',
+        -- receipt-details (20261219000100) lets it write the origins
+        -- create_volume writes; 340 tests it.
+        'release_origin:INSERT', 'item_origin:INSERT',
+        'release_origin_harvest:INSERT', 'release_origin_search:INSERT'
     ],
     'discovery_worker holds exactly its table, view and sequence grants'
 );

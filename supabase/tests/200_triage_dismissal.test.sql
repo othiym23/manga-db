@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(40);
+SELECT plan(41);
 
 -- dismiss_discovered and is_loaded_volume (migration 20261213000400; change
 -- triage-page, design D5; spec platform/api-access, The owner can dismiss a
@@ -120,6 +120,12 @@ INSERT INTO 結合商標 (id, シリーズ_id, image_path, image_mime)
 VALUES (20060, 20001, 'marks/20060.png', 'image/png');
 INSERT INTO 体現形_結合商標 (体現形_id, 結合商標_id) VALUES (20046, 20060);
 INSERT INTO seen_identifier (source_kind, identifier) VALUES ('ndl_search', '9784065460009');
+-- 20040 and its copy were harvested: their origins (design D22).
+INSERT INTO ndl_run (id, client, started_at, options) VALUES (20080, 'discover', now(), '{}');
+INSERT INTO release_origin (体現形_id, source, originated_at) VALUES (20040, 'discovery', now());
+INSERT INTO release_origin_harvest (体現形_id, ndl_run_id, record_identifier)
+VALUES (20040, 20080, 'oai:ndlsearch.ndl.go.jp:R100000137-I9784065460009');
+INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (20050, 'discovery', now());
 INSERT INTO 書影 (体現形_id, image_path, image_mime) VALUES (20042, 'covers/20042.jpg', 'image/jpeg');
 INSERT INTO ingest.load_target (target_table, target_key, from_source, written) VALUES
 ('巻', '{"id": 20033}', '{}', '{}'),
@@ -152,6 +158,13 @@ SELECT is(
 SELECT is(
     (SELECT count(*)::integer FROM 体現形_シリーズ WHERE 体現形_id = 20040), 0,
     'The 体現形_シリーズ row is gone'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM item_origin WHERE 個別資料_id = 20050)
+    + (SELECT count(*)::integer FROM release_origin WHERE 体現形_id = 20040)
+    + (SELECT count(*)::integer FROM release_origin_harvest WHERE 体現形_id = 20040),
+    0,
+    'A dismissed candidate: the copy, the 体現形 and both origins are gone'
 );
 SELECT is(
     (SELECT count(*)::integer FROM seen_identifier WHERE identifier = '9784065460009'),
