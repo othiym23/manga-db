@@ -41,6 +41,16 @@ UNKNOWN_2 = _isbn("978404000006")
 STORE_CASES = json.loads((REPO / "tests" / "store_name_cases.json").read_text())
 
 
+def _store_record(case: dict) -> dict:
+    """The Airtable record the old loader read the store's title from."""
+    digest = f"{STORE_CASES.index(case):09d}"
+    country = "USA" if case["title"] == "Kinokuniya SF" else "日本"
+    return {
+        "id": "recSTORE" + digest,
+        "fields": {"name": case["title"], "country": country},
+    }
+
+
 def _discover(conn: psycopg.Connection, volume: str, isbn: str) -> tuple[int, int]:
     """create_volume's inserts, in one transaction; returns (体現形, 個別資料)."""
     with conn.transaction():
@@ -224,6 +234,12 @@ def _seed_old_world(conn: psycopg.Connection) -> dict[str, int]:
                 "(target_table, target_key, from_source, written) "
                 "VALUES ('小売店', %s::jsonb, %s::jsonb, %s::jsonb)",
                 (json.dumps({"id": sid}), record, record),
+            )
+            conn.execute(
+                "INSERT INTO ingest.load_source "
+                "(source_table, source_record, target_table, part, target_key) "
+                "VALUES ('stores', %s, '小売店', '', %s::jsonb)",
+                (_store_record(case)["id"], json.dumps({"id": sid})),
             )
 
     # A purchase with both totals (yen, settled in dollars), and one in
@@ -521,6 +537,28 @@ def test_old_rows_carried_over(tmp_path, capsys):
                     english,
                     japanese,
                 )
+
+        # Re-run after the split: the loader reads the same records and
+        # changes nothing (no row updated, none reported KEPT_EDITED)
+        import stores
+        from report import Report
+
+        with psycopg.connect(dsn) as conn:
+            before = conn.execute(
+                "SELECT t.*, l.written_at FROM 小売店 t "
+                "JOIN ingest.load_target l ON l.target_key = jsonb_build_object('id', t.id) "
+                "AND l.target_table = '小売店' ORDER BY t.id"
+            ).fetchall()
+            report = Report()
+            stores.load(conn, [_store_record(c) for c in STORE_CASES], report)
+            conn.commit()
+            after = conn.execute(
+                "SELECT t.*, l.written_at FROM 小売店 t "
+                "JOIN ingest.load_target l ON l.target_key = jsonb_build_object('id', t.id) "
+                "AND l.target_table = '小売店' ORDER BY t.id"
+            ).fetchall()
+        assert report.items == []
+        assert after == before
 
         twins_release = ["紙単行本:recTWINRELEASE001", "紙単行本:recTWINRELEASE002"]
         twins_item = ["紙単行本:recTWINITEM000001", "紙単行本:recTWINITEM000002"]

@@ -22,6 +22,10 @@
 # applied, it does nothing). Without it, the edited section is a new row and the
 # old one stays. A section the file doesn't name keeps its display_order; the
 # seed stops and names it if the file wants that position.
+#
+# A store is named by `english_name` (with `store_location`) and may give
+# `japanese_name`, `country` and `time_zone` (the database fills the zone from
+# the country).
 
 # ---------------------------------------------------------------------------
 # 書泉ブックタワー (秋葉原). Floor guide: https://www.shosen.co.jp/tower/
@@ -33,7 +37,8 @@
 [[store]]
 # The row euterpe already has (loaded from Airtable, no store_location), so
 # the layout attaches to the store purchases already reference.
-title = "Shosen Book Tower (書泉ブックタワー)"
+english_name = "Shosen Book Tower"
+japanese_name = "書泉ブックタワー"
 homepage_url = "https://www.shosen.co.jp/tower/"
 
 [[store.section]]
@@ -113,7 +118,8 @@ series = [
 # 百合 is shelved on 2F (owner, 2026-12-15).
 [[store]]
 # The row euterpe already has (loaded from Airtable, no store_location).
-title = "animate Ikebukuro (アニメイト 池袋本店)"
+english_name = "animate Ikebukuro"
+japanese_name = "アニメイト 池袋本店"
 homepage_url = "https://www.animate.co.jp/shop/ikebukuro/"
 
 [[store.section]]
@@ -138,7 +144,8 @@ terms = ["少女", "女性", "BL"]
 # novels and 百合 are shelved.
 [[store]]
 # The row euterpe already has (loaded from Airtable, no store_location).
-title = "Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)"
+english_name = "Kinokuniya Shinjuku Main Store"
+japanese_name = "紀伊國屋書店 新宿本店"
 homepage_url = "https://store.kinokuniya.co.jp/store/shinjuku-main-store/"
 
 [[store.section]]
@@ -156,7 +163,8 @@ terms = ["少年", "青年", "少女", "女性"]
 # in store: the floor and the sign wording. Books from every floor are paid
 # for at the 1F central register (集中レジ).
 [[store]]
-title = "Junkudo Ikebukuro Main Store (ジュンク堂書店 池袋本店)"
+english_name = "Junkudo Ikebukuro Main Store"
+japanese_name = "ジュンク堂書店 池袋本店"
 homepage_url = "https://honto.jp/store/detail_1570019_14HB320.html"
 
 [[store.section]]
@@ -169,8 +177,10 @@ terms = ["少年", "青年", "少女", "女性"]
 # 即売会: stores with no sections, for the 会計 board's store choice.
 [[store]]
 # owner, 2026-12-14
-title = "Comiket (コミケット)"
+english_name = "Comiket"
+japanese_name = "コミケット"
 
 [[store]]
 # owner, 2026-12-14
-title = "COMITIA (コミティア)"
+english_name = "COMITIA"
+japanese_name = "コミティア"

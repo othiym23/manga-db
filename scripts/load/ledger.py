@@ -171,7 +171,37 @@ def _insert(conn: psycopg.Connection, d: Desired, source: dict[str, Any]) -> Key
         (d.target_table, Jsonb(key), Jsonb(source), Jsonb(written)),
     )
     _add_source(conn, d, key)
+    _write_origin(conn, d, key)
     return key
+
+
+# target table -> (origin table, its Airtable side table, the id column)
+_ORIGINS = {
+    "体現形": ("release_origin", "release_origin_airtable", "体現形_id"),
+    "個別資料": ("item_origin", "item_origin_airtable", "個別資料_id"),
+}
+
+
+def _write_origin(conn: psycopg.Connection, d: Desired, key: Key) -> None:
+    """A row the loader creates records what created it (design D22): the
+    origin and the Airtable record, in the row's transaction. Adopting or
+    updating a row writes none: it keeps the origin it has."""
+    if d.target_table not in _ORIGINS:
+        return
+    origin, side, column = _ORIGINS[d.target_table]
+    conn.execute(
+        sql.SQL(
+            "INSERT INTO {} ({}, source, originated_at) "
+            "VALUES (%s, 'airtable_load', now())"
+        ).format(sql.Identifier(origin), sql.Identifier(column)),
+        (key["id"],),
+    )
+    conn.execute(
+        sql.SQL(
+            "INSERT INTO {} ({}, source_table, airtable_record) VALUES (%s, %s, %s)"
+        ).format(sql.Identifier(side), sql.Identifier(column)),
+        (key["id"], d.source_table, d.source_record),
+    )
 
 
 def _twin_disagrees(d: Desired, key: Key, report: Report, detail: str) -> None:

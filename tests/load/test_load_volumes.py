@@ -233,6 +233,18 @@ def test_japanese_volume_all_five_levels(migrated_db):
     assert rows(migrated_db, CREDIT_QUERY) == [
         ("山田太郎", "unknown", "著作", "宝石の国", None)
     ]
+    # The 体現形 and its copy record where they came from (D22)
+    assert rows(
+        migrated_db,
+        "SELECT 'release', o.source::text, a.source_table, a.airtable_record "
+        "FROM release_origin o JOIN release_origin_airtable a USING (体現形_id) "
+        "UNION ALL SELECT 'item', o.source::text, a.source_table, a.airtable_record "
+        "FROM item_origin o JOIN item_origin_airtable a USING (個別資料_id) "
+        "ORDER BY 1",
+    ) == [
+        ("item", "airtable_load", "紙単行本", v["id"]),
+        ("release", "airtable_load", "紙単行本", v["id"]),
+    ]
 
 
 def test_english_volume_under_english_expression(migrated_db):

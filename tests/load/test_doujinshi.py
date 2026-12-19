@@ -357,6 +357,12 @@ def test_record_loads_as_one_owned_copy(migrated_db):
     assert books(migrated_db) == [("夏の本", AP, "指定なし")]
     assert copies(migrated_db) == [("夏の本", "shelved", "unread", 1)]
     assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
+    # The copy's origin names the record it was loaded from (D22)
+    assert rows(
+        migrated_db,
+        "SELECT o.source::text, a.source_table, a.airtable_record "
+        "FROM item_origin o JOIN item_origin_airtable a USING (個別資料_id)",
+    ) == [("airtable_load", "同人誌", rec("A")["id"])]
 
 
 @pytest.mark.docker

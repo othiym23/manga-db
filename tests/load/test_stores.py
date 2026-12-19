@@ -4,6 +4,7 @@ import psycopg
 import pytest
 
 import importlib.util
+import json
 
 import stores
 from tests.load.conftest import REPO, rec
@@ -20,15 +21,32 @@ def test_store_row_uses_小売店_columns():
         name="アニメイト", URL="https://animate.co.jp", country="日本", Notes="n"
     )
     assert (d.source_table, d.target_table, d.part) == ("stores", "小売店", "")
-    assert d.natural == {"title": "アニメイト", "store_location": None}
+    assert d.natural == {"english_name": "アニメイト", "store_location": None}
     assert d.values == {
-        "title": "アニメイト",
+        "english_name": "アニメイト",
+        "japanese_name": "アニメイト",
         "store_location": None,
         "homepage_url": "https://animate.co.jp",
         "country": "jp",
         "notes": "n",
     }
     assert report.items == []
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads((REPO / "tests" / "store_name_cases.json").read_text()),
+    ids=lambda c: c["title"],
+)
+def test_split_name(case):
+    # The cases the migration test reads too (D9; "A combined name loaded")
+    assert stores.split_name(case["title"]) == (
+        case["english_name"],
+        case["japanese_name"],
+    )
+    (d,), _ = plan_one(name=f"  {case['title']}  ")
+    assert d.natural["english_name"] == case["english_name"]
+    assert d.values["japanese_name"] == case["japanese_name"]
 
 
 @pytest.mark.parametrize("fields", [{"URL": "https://x"}, {"name": "  "}])
@@ -86,11 +104,27 @@ def test_load_writes_stores(migrated_db):
     assert report.items == []
     with psycopg.connect(migrated_db) as conn:
         assert conn.execute(
-            "SELECT title, store_location, country FROM 小売店 WHERE id = %s",
+            "SELECT english_name, japanese_name, store_location, country, time_zone"
+            " FROM 小売店 WHERE id = %s",
             (ids[a["id"]],),
-        ).fetchone() == ("アニメイト", None, "jp")
+        ).fetchone() == ("アニメイト", "アニメイト", None, "jp", "Asia/Tokyo")
     ids2, _ = run(migrated_db, [a])
     assert ids2 == ids
+
+
+@pytest.mark.docker
+def test_store_without_default_zone_is_skipped(migrated_db):
+    # Canada has no default zone: the store is reported, not loaded (the list
+    # of such countries is the database's, D7)
+    ok = rec("1", name="Kinokuniya SF", country="USA")
+    toronto = rec("2", name="Toronto Books", country="Canada")
+    ids, report = run(migrated_db, [ok, toronto])
+    assert set(ids) == {ok["id"]}
+    (item,) = report.items
+    assert (item.kind, item.source_record) == (Kind.SKIPPED, toronto["id"])
+    assert "'ca'" in item.detail
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute("SELECT count(*) FROM 小売店").fetchone() == (1,)
 
 
 @pytest.mark.docker
