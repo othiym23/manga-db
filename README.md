@@ -16,7 +16,7 @@ without a visit, and Home Screen web apps are exempt.
   board, and adds of untracked volumes for the worker to settle. Setup:
   `deploy/README.md`, step 15.
 - **Triage page**, `https://manga-megami.<tailnet>.ts.net/triage`: decide what
-  to do with newly discovered releases (欲しい, later, research or dismiss).
+  to do with newly discovered releases (買いたい, later, research or dismiss).
   Setup: `deploy/README.md`, step 13.
 
 ## Platform

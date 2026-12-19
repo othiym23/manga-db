@@ -1167,7 +1167,7 @@ def test_triage_message_follows_language_toggle(stack, signed_in):
         expect(signed_in.locator("#signout")).to_have_text("Sign out")
         signed_in.click("#lang")
         expect(signed_in.locator("#lang")).to_have_text("EN")
-        expect(card.locator("button[data-action=want]")).to_have_text("欲しい")
+        expect(card.locator("button[data-action=want]")).to_have_text("買いたい")
         # A message shown across the toggle: provoke one, then switch language.
         signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
         stale = _add_candidate(stack, "14", _isbn13("978400000014"))

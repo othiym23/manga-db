@@ -49,7 +49,7 @@ const LABELS = {
     release: "発売日",
     publisher: "出版社",
     isbn: "ISBN",
-    want: "欲しい",
+    want: "買いたい",
     queued: "後で",
     research: "調べる",
     dismiss: "見送り",
