@@ -1266,21 +1266,28 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                 {"id": -1, "from": "want", "to": "in cart", "label": "x"},
             ),
             _refused(purchase, "purchase", {"lines": []}),
-            _refused(
-                receipt,
-                "purchase",
-                {
-                    "小売店_id": store,
-                    "purchased_at": "2026-12-14T03:04:00.000Z",
-                    "lines": [
-                        {"個別資料_id": in_cart, "price_jpy": 660},
-                        {"個別資料_id": want, "price_jpy": None},
-                        {"isbn": UNTRACKED, "price_jpy": 770},
-                    ],
-                    "total_jpy": 1430,
-                    "tax_jpy": None,
+            {
+                **_refused(
+                    receipt,
+                    "purchase",
+                    {
+                        "小売店_id": store,
+                        "purchased_at": "2026-12-14T03:04:00.000Z",
+                        "lines": [
+                            {"個別資料_id": in_cart, "price_jpy": 660},
+                            {"個別資料_id": want, "price_jpy": None},
+                            {"isbn": UNTRACKED, "price_jpy": 770},
+                        ],
+                        "total_jpy": 1430,
+                        "tax_jpy": None,
+                    },
+                ),
+                # Another receipt at this store and time is recorded (#307).
+                "reason": {
+                    "code": "23505",
+                    "message": 'duplicate key value violates unique constraint "購入_natural_key"',
                 },
-            ),
+            },
             {
                 **_refused(
                     gone,
@@ -1300,6 +1307,9 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, receipt).locator(".receipt")).to_contain_text(STORE)
     expect(lines).to_have_text(
         [f"{TITLE}C 7 ¥660", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+    )
+    expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
+        "同じ店・同じ日時"
     )
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
@@ -1324,6 +1334,16 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#receipt")).to_have_value("¥1,430")
     expect(page.locator("#board-store option:checked")).to_have_text(STORE)
     _await_status(page, stack, want, "in cart")
+    # The refused time comes back, but can't be sent again until changed
+    # (#307): the board names the clash, and a second later can be recorded.
+    when = page.locator("#board input[name=purchased_at]")
+    submit = page.locator("#board button[type=submit]")
+    expect(when).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#board-notice")).to_contain_text("同じ店・同じ日時")
+    expect(submit).to_be_disabled()
+    when.fill(when.input_value()[:-2] + "01")
+    expect(when).to_have_attribute("aria-invalid", "false")
+    expect(submit).to_be_enabled()
 
     page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
     _attention_item(page, gone).locator("button.back").click()  # the board is set
