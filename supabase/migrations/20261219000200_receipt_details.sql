@@ -156,7 +156,7 @@ BEGIN
     FROM 小売店 AS s
     WHERE default_time_zone(s.country) IS NULL;
     IF v_rows IS NOT NULL THEN
-        RAISE EXCEPTION 'no default time zone for these stores'' countries (design D10); set the country to one with a default, or apply after adding the zone by hand: %', v_rows
+        RAISE EXCEPTION 'no default time zone for these stores'' countries (design D10); change each store''s country to one with a default zone (ca and mx have none: ask for the zone to be added), then apply again: %', v_rows
             USING ERRCODE = '55000';
     END IF;
 END;

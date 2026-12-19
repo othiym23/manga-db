@@ -643,13 +643,37 @@ Do it in one sitting, away from the worker's daily run at 03:30 JST (10:30 PST):
 the old worker writes volumes with no origin between the migration and its
 rebuild, and the database then calls them `manual`. Every command is one line.
 
-**Before deploying, the owner fixes two kinds of row in Studio**, because the
-migration stops and names them (the whole migration rolls back; fix the rows and
-run it again):
+**Before deploying, check for the three rows the migration refuses.** It stops
+at the first guard that finds rows, naming them, and rolls back; each guard has
+a read-only query below (tunnel from step 5 up; an empty result, `(0 rows)`,
+means that guard will not fire).
 
-- A purchase with a yen fee in `fees_jpy`, which the new shape has no place for.
-- A store whose country has no default time zone: `ca` and `mx` (the zone
-  guard). Give each a time zone, or change its country, in Studio.
+- **`fees_jpy` set on a purchase** (the new shape has no place for it, D5).
+  Clear the value in Studio first.
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, fees_jpy FROM 購入 WHERE fees_jpy IS NOT NULL ORDER BY id"
+  ```
+
+- **An amount in a currency its purchase is not in** (D1). A purchase becomes
+  usd when only `total_usd` is set, else jpy, so a usd purchase with a yen tax,
+  shipping or price, or a yen purchase with a dollar price, is refused rather
+  than dropped. Move or clear the stray amount in Studio first (error code
+  55000, "move or clear them first").
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "WITH p AS (SELECT id, total_usd IS NOT NULL AND total_jpy IS NULL AS usd, tax_jpy, shipping_jpy FROM 購入) SELECT p.id, 'tax or shipping' AS what FROM p WHERE p.usd AND (p.tax_jpy IS NOT NULL OR p.shipping_jpy IS NOT NULL) UNION ALL SELECT p.id, 'copy price' FROM p JOIN purchase_item i ON i.購入_id = p.id WHERE (p.usd AND i.price_jpy IS NOT NULL) OR (NOT p.usd AND i.price_usd IS NOT NULL) UNION ALL SELECT p.id, 'add price' FROM p JOIN shop_add_purchase a ON a.購入_id = p.id WHERE p.usd AND a.price_jpy IS NOT NULL UNION ALL SELECT p.id, 'processed add' FROM p JOIN purchase_item i ON i.購入_id = p.id JOIN shop_add_added d ON d.個別資料_id = i.個別資料_id JOIN shop_add_purchase a ON a.shop_add_id = d.shop_add_id AND a.購入_id = p.id WHERE (p.usd AND i.price_usd IS NOT NULL) OR (NOT p.usd AND i.price_jpy IS DISTINCT FROM a.price_jpy) ORDER BY 1"
+  ```
+
+- **A store whose country has no default time zone** (the zone guard): `ca` and
+  `mx`, or no country at all. The zone column is created by this same migration,
+  so it can't be set beforehand. Change the store's country in Studio to one
+  with a default zone (`jp`, `us`, `kr`, `tw`, `cn`, `uk`, `de`, `fr`, `es`); if
+  none fits, tell Claude, and the zone is added in a follow-up.
+
+  ```sh
+  env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, title, country FROM 小売店 WHERE country IS NULL OR country NOT IN ('jp', 'us', 'kr', 'tw', 'cn', 'uk', 'de', 'fr', 'es') ORDER BY id"
+  ```
 
 1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
    another, a dry run, which lists the new files and applies nothing:

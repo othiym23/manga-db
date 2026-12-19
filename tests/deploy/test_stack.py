@@ -353,11 +353,11 @@ def _drill_isbn(stem: str) -> str:
     return stem + str((10 - total % 10) % 10)
 
 
-def _drill_rows(dsn: str) -> list[int]:
+def _drill_rows(dsn: str) -> dict[str, int]:
     """Two 体現形 with a copy each, as the stack's empty database lacks them
     (empty origin counts would be 0 = 0 and the drill could not fail, D3): one
     with a non-manual origin, one with an Airtable side row. Returns the ids to
-    delete again."""
+    delete again, by name."""
     ids: dict[str, int] = {}
     with psycopg.connect(dsn) as c:
         ids["publisher"] = c.execute(
