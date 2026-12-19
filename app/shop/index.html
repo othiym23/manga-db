@@ -89,18 +89,21 @@
              同期 button, and the writes refused for a reason (needing
              attention). -->
         <div id="queue">
-          <p id="pending" role="status">
-            <span data-i18n="pending">送信待ち</span>
-            <span class="count">0</span>
-          </p>
+          <!-- The pending count opens to the queued receipts, each with its
+               total (receipt-details D13); closed by default. -->
+          <details id="pending">
+            <summary>
+              <span data-i18n="pending">送信待ち</span>
+              <span class="count" role="status">0</span>
+            </summary>
+            <ul id="pending-purchases" hidden></ul>
+          </details>
           <p id="unsent" role="status">
             <span data-i18n="unsentAdds">未送信の追加</span>
             <span id="unsent-adds">0</span>
           </p>
           <button type="button" id="send" data-i18n="send">同期</button>
         </div>
-        <!-- The purchases waiting to be sent, each as its receipt. -->
-        <ul id="pending-purchases" hidden></ul>
         <section id="attention" hidden>
           <h2 data-i18n="attention">要確認</h2>
           <ul></ul>

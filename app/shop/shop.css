@@ -470,9 +470,9 @@ select {
   gap: 0.5rem;
 }
 
-/* The receipts waiting to be sent, under the outbox line. */
+/* The receipts waiting to be sent, under the pending count once opened. */
 #pending-purchases {
-  margin: 0 0 0.75rem;
+  margin: 0.25rem 0 0;
   padding-left: 1.25rem;
   color: var(--muted);
 }

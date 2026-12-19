@@ -1517,6 +1517,8 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         )
         page.evaluate("document.dispatchEvent(new CustomEvent('shop:queue'))")
         expect(_pending(page)).to_have_text("3")
+        expect(page.locator("#pending-purchases")).not_to_be_visible()  # closed
+        page.click("#pending summary")
         expect(page.locator("#pending-purchases")).to_contain_text(
             "レシートの合計 ¥1,430"
         )
@@ -1602,9 +1604,14 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         assert zone == "Asia/Tokyo"
         expect(_card(page, world["a1"])).to_have_attribute("data-status", "in cart")
         _open_board(page)
+        # A total typed in yen is re-read when the store makes it dollars.
+        page.fill("#receipt", "1430")
+        page.locator("#receipt").blur()
+        expect(page.locator("#receipt")).to_have_value("¥1,430")
         page.select_option("#board-store", label=US_STORE)
         currency = page.locator("#board-currency")
         expect(currency).to_have_value("usd")
+        expect(page.locator("#receipt")).to_have_value("$1,430.00")
         for copy in five:
             expect(_price(page, copy)).to_have_attribute("placeholder", "$")
         for field in ("#receipt", "#tax"):
@@ -1695,6 +1702,9 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         bag.locator('[data-field="kind"]').select_option("bag")
         bag.locator('[data-field="label"]').fill("レジ袋（中）")
         bag.locator("input.price").fill("11")
+        # Its own time: the board's "now" is to the second, and these steps can
+        # run within the second of the last purchase here (購入_natural_key).
+        page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
         expect(lines_sum).to_have_text("¥671")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["f"], "purchased")

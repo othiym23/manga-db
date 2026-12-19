@@ -177,6 +177,8 @@ const memoryRead = get("prefs", MEMORY).then(
 export const boardMemoryRead = () => memoryRead;
 
 // Keeps a recorded board's dollar tax rate and discount name for its store.
+// A convenience: a failed write is ignored, so a purchase already queued
+// always goes on to reset the board.
 export async function rememberBoard(board, store) {
   if (!store) return;
   if (board.currency === "usd" && board.taxes.length > 0) {
@@ -184,7 +186,11 @@ export async function rememberBoard(board, store) {
   }
   const named = board.lines.flatMap((line) => line.discounts ?? []).find((d) => d.name);
   if (named) memory.discountNames[store] = named.name;
-  await put("prefs", memory, MEMORY);
+  try {
+    await put("prefs", memory, MEMORY);
+  } catch {
+    // kept in memory for this page only
+  }
 }
 
 // The 会計 board -------------------------------------------------------------
@@ -305,9 +311,13 @@ function applyStoreDefaults() {
   const discountName = form.querySelector("#discount-all input[name=discount_all_name]");
   if (!touched(discountName)) discountName.value = memory.discountNames[value] ?? "";
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
+  // A store that changes the currency re-reads the money typed, as the
+  // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
+  const before = form.dataset.currency;
+  form.dataset.currency = currency;
+  if (before !== undefined && before !== currency) tidyAllMoney();
   const sign = currencySign(currency);
   for (const input of form.querySelectorAll("input.money")) input.placeholder = sign;
-  form.dataset.currency = currency;
   document.getElementById("tax-label").dataset.i18n = form.prices_exclude_tax.checked
     ? "tax"
     : "taxIncluded";
@@ -567,6 +577,8 @@ function readLine(li, currency, program) {
       price,
     };
   }
+  // A discount's name with no amount can't be recorded: the amount is asked.
+  if (!amount && name !== "") invalid.push(field("discount"));
   if (amount) {
     // A discount is taken off a price, and printed under a name.
     if (price === null || amount > price) invalid.push(field("discount"));

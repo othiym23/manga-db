@@ -67,7 +67,8 @@ function byReplayOrder(a, b) {
 // app before receipt-details is translated to record_purchase's new shape
 // here, where entries leave their store, so the pending list, 「ボードに戻す」
 // and the replay all see one shape (receipt-details D13, pre-flight C8). The
-// stored entry is left as it was until it is settled.
+// stored entry keeps its old shape until its first attempt: a pass that keeps
+// it (stop, auth, or 40001 past its retries) writes it back in the new shape.
 function inNewShape(entry) {
   return entry.kind === "purchase"
     ? { ...entry, payload: translateQueuedPurchase(entry.payload) }

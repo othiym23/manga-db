@@ -1226,7 +1226,8 @@ with WebKit stack tests (`tests/deploy/test_shop_stack.py`).
   one `taxes` row at rate 10 for `tax_jpy`, `price` per line, and
   `new_store_english_name` from the title by D9's split. So a purchase queued
   offline on the old version still records after the update. 「ボードに戻す」
-  restores the new shape: currency, discounts, uncatalogued lines and taxes.
+  restores the new shape: currency, discounts, uncatalogued lines and taxes. The
+  pending count opens to the queued receipts, each with its total.
 - **i18n:** new keys for each label above, Japanese first, English beside.
 
 ### D14. Reconciliation: the transcriptions (Q10: owner, 2026-12-18)

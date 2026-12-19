@@ -814,7 +814,8 @@ function attentionText(item) {
 async function lineText(item, line) {
   const { currency } = item.payload;
   const id = line["個別資料_id"];
-  let name = line.isbn ?? line.uncatalogued?.label;
+  const other = line.uncatalogued;
+  let name = line.isbn ?? (other ? `「${other.label}」×${other.quantity ?? 1}` : undefined);
   if (id != null) {
     const row = await findCopy(id);
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
@@ -936,18 +937,25 @@ document.addEventListener("shop:queue", () => renderQueue());
 // - a copy no longer listed, or bought by another queued purchase, or with a
 //   toggle already running, can't: the item stays, and the board names each
 //   such line. The item goes only when every line went back.
-// A receipt being typed on the board (store or time set by the owner, or a
-// total or tax) is replaced only after a confirm. The payload is in
+// A receipt being typed on the board (store, time or currency set by the
+// owner, a total or tax, a discount, or an uncatalogued line) is replaced only
+// after a confirm. The payload is in
 // record_purchase's shape: sync.js translates one queued by the earlier app.
 async function backToBoard(opId) {
   const item = (await attentionList()).find((entry) => entry.op_id === opId);
   if (item?.kind !== "purchase") return;
   const form = $("#board");
+  const typedDiscount = [
+    ...form.querySelectorAll('#board-lines [data-field="discount"], #board-lines [data-field="discount_name"]'),
+  ].some((input) => input.value.trim() !== "");
   const typing =
     form.store.dataset.touched ||
     form.purchased_at.dataset.touched ||
+    form.currency.dataset.touched ||
     form.total.value !== "" ||
-    form.tax.value !== "";
+    form.tax.value !== "" ||
+    typedDiscount ||
+    form.querySelector("#board-lines li[data-other]") !== null;
   if (typing && !window.confirm(t("confirmReplaceBoard"))) return;
   const { payload } = item;
   const otherPurchases = new Set(
