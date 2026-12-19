@@ -15,6 +15,8 @@ AIRTABLE_TABLES = {
     "作品": "tblXcd6NK8KeiblbU",
     "紙単行本": "tblQ9IrSgJvGaxBdW",
     "書籍": "tblRFkA38JTMTPbrs",
+    # After stores and both volume tables: its step reads their ledger rows.
+    "購入": "tblUYSZt2peIFw2Xa",
     # After 作品 and サークル: its step reads both through the ledger.
     "同人誌": "tbl4DSHrNW2op1SfF",
 }
@@ -30,6 +32,7 @@ PRIMARY_FIELD = {
     "作品": "原題",
     "紙単行本": "単行本のタイトル",
     "書籍": "単行本のタイトル",
+    "購入": "name",
     "同人誌": "同人誌名",
 }
 
