@@ -11,12 +11,17 @@ catalog/purchases). When it is processed and added, its copy SHALL be
 `purchased` rather than `want`, and the add's line on the purchase SHALL become
 that copy's line, keeping its price and discounts and still recording "unknown
 ISBN" as what was known before the purchase. Processing SHALL also record
-whether the add went to a 著作 that already existed or to one the processor
-created for it, and that record SHALL NOT change afterwards. When the
-ISBN's 体現形 already exists by the time the add is processed, the line SHALL go
-to that 体現形's copy in a want-list status, which becomes `purchased`; if it
-has none, a new `purchased` copy SHALL be created for the line. A bought add is
-never kept as "already tracked".
+whether the add went to a 著作 the processor created for it, or to an existing
+著作 that discovery follows (a Japanese 表現形 with
+a 体現形 whose 著作's 連載状況 is neither 完結 nor 打ち切り), as it stands at
+that moment; an add to any other existing 著作 records neither. Those records
+SHALL NOT change afterwards. A bought add's copy SHALL be `duplicate`, not
+`purchased`, when an earlier line of the same purchase is a copy of
+that 体現形 or an add of the same ISBN. When the ISBN's 体現形 already exists by
+the time the add is processed, the line SHALL go to that 体現形's copy in a
+want-list status, which becomes `purchased`; if it has none, a new `purchased`
+copy SHALL be created for the line. A bought add is never kept as "already
+tracked".
 
 #### Scenario: Bought add processed
 
@@ -40,9 +45,15 @@ never kept as "already tracked".
   discount, in dollars, recording "unknown ISBN" as what was known before the
   purchase
 
-#### Scenario: A processed add records whether its work existed
+#### Scenario: A processed add records where its work stands
 
-- **WHEN** one bought add is added to an existing 著作, and another to
-  a 著作 the processor creates for it
-- **THEN** the first is recorded as going to an existing 著作 and the second as
-  to a new one
+- **WHEN** three bought adds are added: one to an existing 連載中 著作, one to
+  an existing 完結 著作, and one to a 著作 the processor creates for it
+- **THEN** the first is recorded as going to a followed 著作, the second as
+  going to neither a followed nor a new 著作, and the third as to a new one
+
+#### Scenario: Two bought adds of one ISBN
+
+- **WHEN** one purchase has two lines of one unknown ISBN, and the processor
+  then finds it
+- **THEN** the first line's copy is `purchased` and the second's is `duplicate`

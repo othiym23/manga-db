@@ -29,7 +29,14 @@ discounts, plus the tax when the prices exclude it. 「購入を記録」 SHALL 
 possible with any money field blank. It SHALL record one purchase (spec
 catalog/purchases), and work offline through the write queue. A line SHALL be
 removable from the board with 「カゴから外す」, which returns the copy to its
-earlier status.
+earlier status. An ISBN SHALL be able to go on the board more than once, to buy
+several copies of one volume (owner, 2026-12-18): the first time it is added the
+board SHALL ask nothing, and each time it is added after that, whether scanned
+or typed, and whether the first is an ISBN line or an `in cart` copy, the board
+SHALL ask for confirmation, saying how many are already in the purchase, that
+the owner wants to record multiple copies in this purchase. Cancelling SHALL add
+nothing. Each confirmed line SHALL be a copy of its own, with its own price and
+discount (spec catalog/purchases).
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes an English name (required), a Japanese name (optional), a branch or
@@ -108,6 +115,20 @@ store is listed once. The app SHALL NOT rename or delete stores.
 - **WHEN** a purchase in yen was queued offline by the earlier version of the
   app, and the app is updated before the network returns
 - **THEN** the purchase is recorded once, in yen, after the network returns
+
+#### Scenario: A second copy of an ISBN asks first
+
+- **WHEN** the owner scans an ISBN, adds it to the board, scans it again and
+  cancels the confirmation, then scans it a third time and confirms
+- **THEN** the first add asked nothing, the second added no line, the third
+  asked "already in this purchase (1)" and added a second line, and recording
+  the purchase makes the first copy `purchased` and the second `duplicate`
+
+#### Scenario: A carted copy counts
+
+- **WHEN** a copy of an ISBN is `in cart` and the owner types that ISBN to add
+  it to the board
+- **THEN** the board asks for confirmation before adding the line
 
 #### Scenario: Checkout offline
 

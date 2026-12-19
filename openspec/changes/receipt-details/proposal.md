@@ -79,7 +79,8 @@ must be a copy, and a copy that is already `purchased` is refused.
     the purchase's currency; owner, 2026-12-16), and `price_jpy`/`price_usd` on
     `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
     `purchase_item` rows yet (read-only check, 2026-12-16), so no data migrates;
-    the Airtable purchases loader (#14) must write the new shape.
+    the Airtable purchases loader (#14) is built in this change and writes the
+    new shape.
   - This change amends `.claude/rules/schema.md`'s currency rule and ADR-006
     §7's list of discriminator columns accordingly (owner approval 2026-12-16).
 - **Price and discounts per line.** Each line records its price as printed and
@@ -122,10 +123,12 @@ must be a copy, and a copy that is already `purchased` is refused.
     already owned, so nothing is known about the plan;
   - **unknown ISBN:** the line queued an add, or its `pending` copy was created
     after the purchase's time (a receipt entered late). Once the add is
-    processed, it splits into **missed new volume of a followed series** and
-    **impulse (not a followed series)**, by whether the add processor matched an
-    existing 著作 or created one, recorded when it processes the add (owner,
-    2026-12-18). An add that is kept stays **unknown ISBN**;
+    processed, it splits three ways, recorded when the add processor processes
+    the add (owner, 2026-12-18): **missed volume of a followed series** (it
+    matched an existing 著作 that discovery follows), **known work, not
+    followed** (it matched an existing 著作 that discovery does not follow: a
+    finished series, an older volume, another edition), and **impulse** (it
+    created the 著作). An add that is kept stays **unknown ISBN**;
   - **not recorded:** a line recorded before this change, whose status before
     the purchase nobody kept.
 - **A purchase's label** (owner, 2026-12-18):
@@ -164,14 +167,34 @@ must be a copy, and a copy that is already `purchased` is refused.
     design D14–D16). Receipts run to 52 lines, so not on the phone; a desktop
     page is a follow-up issue.
 
+- **Several copies of one ISBN in one purchase** (owner, 2026-12-18). The board
+  lets the same ISBN go on a purchase more than once, to buy a copy for a
+  friend; each add after the first asks for confirmation, and cancelling adds
+  nothing. Each copy is its own line and its own 個別資料. The first is
+  `purchased` and every further one `duplicate`; the owner changes the status of
+  a copy they keep. A receipt line with a quantity above 1 becomes that many
+  lines.
+- **Loading the Airtable purchases** (owner, 2026-12-18; fixes #14). The loaders
+  never loaded Airtable's 購入 table, so euterpe has no purchases. A new loader
+  step reads each Airtable purchase and its linked copies into the new shape:
+  currency from the totals present or the store's country, one line per copy
+  with no price, the date at 12:00 in the store's zone with #14's one-minute
+  offsets for same-store, same-day purchases, and what was known before the
+  purchase recorded as not recorded. The owner-typed name is only checked
+  against the date and store. A reconciled receipt replaces the loaded purchase
+  it matches.
+
 ### Where "following a series" lives today
 
 There is no follow flag. The discovery worker treats a series as followed when
 it is a Japanese 表現形 whose 著作 has a `連載状況` other than `完結` or
 `打ち切り` (`scripts/discover/series.py`, design D2 of `discovery-workers`; the
 view `due_discovery_source` applies the same filter to `discovery_source`). An
-unknown-ISBN line is split instead by what the add processor did: matched an
-existing 著作, or created one (owner, 2026-12-18; design D8).
+unknown-ISBN line is split instead by what the add processor did: created a
+著作, matched an existing one that discovery follows, or matched one it does not
+(owner, 2026-12-18; design D8). The test is also written as the SQL function
+`is_followed`, which `apply_add` calls and a parity test checks against
+`series.py`.
 
 ### The smoke-test receipts
 
@@ -214,7 +237,8 @@ existing 著作, or created one (owner, 2026-12-18; design D8).
   tax and whether the sale was 免税, an editable date and time read on the
   store's clock, and a new store's English and Japanese names and country.
 - `ingestion/airtable-loaders`: the store loader splits a store's name into its
-  English and Japanese names.
+  English and Japanese names; a new step loads Airtable's purchases with their
+  copies.
 
 ## Impact
 
@@ -227,8 +251,12 @@ existing 著作, or created one (owner, 2026-12-18; design D8).
   views; pgTAP tests and a regenerated `manga.sql`. Existing purchases are
   carried over.
 - **The add processor:** `apply_add` (SQL) attaches a bought add's existing line
-  to its copy and records whether it created the 著作; `scripts/discover/`
+  to its copy, records whether it created the 著作 or matched one discovery
+  follows, and makes a further copy of an ISBN `duplicate`; `scripts/discover/`
   doesn't change.
+- **Airtable purchases:** `scripts/load/purchases.py`, the `購入` entry in
+  `config.AIRTABLE_TABLES`, `--only 購入`, and its review report; the Airtable
+  schema is re-exported and diffed before it runs (design D21).
 - **Store readers:** the stores loader, the seed and `seed/store-layouts.toml`
   read the new name columns.
 - **App:** `app/shop/cart.js`, `app.js`, `i18n.js` (labels), and WebKit tests.
@@ -255,8 +283,8 @@ existing 著作, or created one (owner, 2026-12-18; design D8).
   records a magazine line without cataloguing it.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
   followed-series definition); `catalog/collection-model` (the owned statuses).
-- **Issues:** #83, #220, #228, #14 (the purchases loader writes the new shape),
-  #229 (online orders rely on shipping and fees in the receipt's currency).
+- **Issues:** #83, #220, #228, #14 (the purchases loader, fixed here), #229
+  (online orders rely on shipping and fees in the receipt's currency).
 - **Rules:** `.claude/rules/schema.md` (Currency), amended here.
 
 ## Non-goals
@@ -275,4 +303,3 @@ existing 著作, or created one (owner, 2026-12-18; design D8).
   and fees in the receipt's currency.
 - Reconstructing a late receipt's statuses as they stood on its date (beyond the
   view's late-entry rule, design D7).
-- Changing the Airtable loaders' purchase data.

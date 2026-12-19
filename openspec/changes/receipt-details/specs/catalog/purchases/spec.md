@@ -124,8 +124,9 @@ Japanese name or location SHALL count as none. In one transaction it SHALL:
 - create one 購入 with that 小売店, time, total and tax, and status
   `in luggage`, or `brought home` for a past receipt;
 - for each 個別資料 line, record the line with its price and discounts, and what
-  was known before the purchase, and set the copy's status to `purchased` and
-  its purchase date to the purchase's time.
+  was known before the purchase, and set the copy's status to `purchased` (or
+  `duplicate`, for a further copy of an ISBN already on this purchase: see
+  "ISBN-only lines") and its purchase date to the purchase's time.
 
 A 個別資料 line SHALL be accepted only when the copy is `pending`, `research`,
 `queued`, `want`, `in cart` or `out of print`, except on a past receipt (see "A
@@ -200,6 +201,16 @@ Then:
   購入 at the line's price and discounts, in the purchase's currency (spec
   catalog/volume-drafts).
 
+A purchase MAY hold several lines of one ISBN, each its own 個別資料 with its
+own price and discounts (owner, 2026-12-18). Lines that name a copy SHALL take
+their copies first; each ISBN line then SHALL take the lowest-numbered copy that
+the rules above accept and that no earlier line of the call has taken, or else a
+new
+個別資料. Of the lines of one 体現形, the first (by line number) that sets a
+status SHALL make its copy `purchased`, and every further one SHALL make its
+copy `duplicate`; on a past receipt, a copy in an owned status keeps its status.
+A client that wants more than one copy kept changes the status later.
+
 #### Scenario: ISBN of a wanted volume
 
 - **WHEN** a line gives the ISBN of a 体現形 with a `want` copy
@@ -228,6 +239,20 @@ Then:
 
 - **WHEN** a line gives a code starting 192
 - **THEN** the call is refused, and nothing is written
+
+#### Scenario: Two copies of one ISBN in one purchase
+
+- **WHEN** a purchase has two lines giving the ISBN of a 体現形 whose only copy
+  is `shelved`, priced ¥660 and ¥660
+- **THEN** two new copies are created, the first `purchased` and the second
+  `duplicate`, each with its own line and price
+
+#### Scenario: A carted copy and a second copy of its ISBN
+
+- **WHEN** a purchase names an `in cart` copy and also gives its ISBN in a
+  second line
+- **THEN** the carted copy is `purchased`, the second line gets a new copy that
+  is `duplicate`, and the carted copy is not given to both lines
 
 ## ADDED Requirements
 
@@ -421,7 +446,12 @@ the purchase:
   receipt entered late, when the ISBN was not yet known at the time on the
   receipt);
 - **missed volume of a followed series:** "unknown ISBN", and the add was
-  `added` to a 著作 that existed when the add was processed, as recorded then;
+  `added` to an existing 著作 that discovery follows (a Japanese 表現形 whose
+  著作's 連載状況 is neither 完結 nor 打ち切り) when the add was processed, as
+  recorded then (owner, 2026-12-18);
+- **known work, not followed:** "unknown ISBN", and the add was `added` to an
+  existing 著作 that discovery does not follow (a finished series, an older
+  volume, another edition), as recorded then;
 - **impulse:** "unknown ISBN", and the add was `added` to a 著作 the processor
   created for it, as recorded then;
 - **not recorded:** the line was recorded before this fact was kept.
@@ -448,10 +478,24 @@ Lines that are not catalogued SHALL NOT appear in the view.
 
 #### Scenario: A processed add splits
 
-- **WHEN** two unknown-ISBN adds from those receipts are then added, one to an
-  existing 著作 and one to a 著作 the processor created
-- **THEN** the view gives the first as a missed volume of a followed series and
-  the second as impulse
+- **WHEN** three unknown-ISBN adds from those receipts are then added: one to an
+  existing 著作 with 連載状況 連載中, one to an
+  existing 著作 with 連載状況 完結, and one to a 著作 the processor created
+- **THEN** the view gives the first as a missed volume of a followed series, the
+  second as known work, not followed, and the third as impulse
+
+#### Scenario: Known work later followed
+
+- **WHEN** an add was processed into a 完結 著作, and the 著作's 連載状況 is
+  then changed to 連載中
+- **THEN** the view still gives its line as known work, not followed
+
+#### Scenario: A further copy keeps its own reason
+
+- **WHEN** a purchase has two lines of one ISBN whose 体現形 existed with no
+  copy on a list, so the second copy is `duplicate`
+- **THEN** the view gives both lines as known volume, not on a list, each from
+  what was known before its own line
 
 #### Scenario: A kept add stays unknown
 

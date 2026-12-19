@@ -69,7 +69,8 @@ The reconciliation SHALL propose, for each line of a receipt, a copy or none:
   unmatched SHALL become an uncatalogued line of unknown kind, so the receipt's
   lines still add up to its total;
 - a line printed with a quantity above 1 SHALL become that many lines, each with
-  an equal part of the price.
+  an equal part of the price; the lines of one ISBN are several copies of it, as
+  recorded by spec catalog/purchases, with no further confirmation.
 
 #### Scenario: Half-width title with a volume notation (BOOK-OFF 秋葉原駅前店)
 
@@ -98,7 +99,7 @@ The reconciliation SHALL propose, for each line of a receipt, a copy or none:
 #### Scenario: Two of one book
 
 - **WHEN** a line prints an ISBN with quantity 2 at ¥1,320
-- **THEN** it becomes two lines at ¥660 each
+- **THEN** it becomes two lines at ¥660 each, for two copies of that ISBN
 
 #### Scenario: ISBN line
 
@@ -149,3 +150,38 @@ and lines SHALL be those of the receipt.
 - **WHEN** the owner confirms the アニメイト梅田店 receipt, and then confirms it
   again
 - **THEN** one 購入 exists for it, with three lines
+
+### Requirement: A receipt replaces the loaded purchase it matches
+
+Where a purchase loaded from Airtable (spec ingestion/airtable-loaders) is at
+the receipt's store on the receipt's local day and shares a copy with one of the
+receipt's lines, the review SHALL show it with the receipt, and recording the
+receipt SHALL replace it, in the same transaction: the loaded purchase's lines,
+tax rows and 購入 are removed, the receipt is recorded, the replaced purchase's
+store order id, order URL, shipping method and notes are kept on the new 購入,
+and the loaded records' ledger entries point at the new 購入, so that the next
+load of purchases changes nothing. The receipt's time SHALL replace the loaded
+time. A loaded purchase at the same store and day that shares no copy with the
+receipt SHALL be left as it is, and listed. A receipt may replace several loaded
+purchases.
+
+#### Scenario: A receipt replaces the loaded purchase
+
+- **WHEN** a loaded purchase at 書泉ブックタワー on 2025-12-25 at 12:00 has 40
+  copies, and the receipt for that store and day has 47 lines matching those 40
+  copies and 7 others
+- **THEN** after recording, one 購入 exists for that store and day, at the
+  receipt's time, with 47 lines, the loaded purchase's order id carried over,
+  and no 購入 at 12:00
+
+#### Scenario: Same day, no shared copy
+
+- **WHEN** a loaded purchase at the same store and day shares no copy with the
+  receipt
+- **THEN** it is left as it is, and the review lists it
+
+#### Scenario: The loader runs again
+
+- **WHEN** after a receipt replaced a loaded purchase, the purchases are loaded
+  again with no Airtable change
+- **THEN** no 購入 or line is written, and none is reported edited

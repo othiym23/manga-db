@@ -39,10 +39,11 @@ The table at the end maps each question to its decision.
   `storeLabel`/`storeKey`/`sameStore`, `cart.js`, `app.js`) and tests. No view
   reads it.
 - euterpe has no 購入 or `purchase_item` rows (read-only check, 2026-12-16): the
-  Airtable 購入 table was never loaded (#14 is the purchases loader, open). This
-  change may deploy after the trip, though, when the 会計 board will have
-  written trip purchases in the old shape, so the migration carries rows over
-  (D1).
+  Airtable 購入 table was never loaded (the loaders read only each volume's
+  `購入日 (from purchase)`; #14 is the purchases loader, open, and D21 builds
+  it). This change may deploy after the trip, though, when the 会計 board will
+  have written trip purchases in the old shape, so the migration carries rows
+  over (D1).
 - The 会計 board (`app/shop/cart.js`) reads every money field as whole yen
   (`parseYen`), reads the `datetime-local` input in the device's zone
   (`new Date(form.purchased_at.value)`), and sends
@@ -69,7 +70,11 @@ reconciliation script, so that:
 - the seven Japanese receipts in `receipt-examples.md` can be reconciled from
   CSV transcriptions through an xlsx the owner fills in, and recorded once each;
 - a purchase has a readable label, `YYYY-MM-DD HH:MM <English store name>`, in
-  the store's local time.
+  the store's local time;
+- the purchases already in Airtable are loaded into the new shape, one 購入 per
+  Airtable purchase with a line per linked copy (D21; fixes #14);
+- one purchase can hold several copies of one ISBN, after a confirmation on the
+  board, the first `purchased` and the others `duplicate` (D12, D13).
 
 **Non-goals:** those in the proposal (a report screen, exchange rates, points,
 cataloguing magazines, goods and in-store-coded 同人誌, online orders #229,
@@ -121,6 +126,7 @@ Names in **bold** are new.
 | **`purchase_line_prior_kind`**                     | side     | `purchase_line_id`                                                     | `known_volume`, `unknown_isbn` or `not_recorded` (D6)                                                                                                       |
 | **`prior_kind`**                                   | enum     |                                                                        | those three values (D6)                                                                                                                                     |
 | **`shop_add_new_work`**                            | side     | `shop_add_id`                                                          | the processor created the 著作 for this add (D8)                                                                                                            |
+| **`shop_add_followed_work`**                       | side     | `shop_add_id`                                                          | the add went to a 著作 that discovery follows (D8)                                                                                                          |
 | `小売店`                                           | table    | `id`; **UNIQUE NULLS NOT DISTINCT (`english_name`, `store_location`)** | `title` replaced by **`english_name`**, **`japanese_name`**; **`time_zone`** (D9, D10)                                                                      |
 | **`net_price(purchase_line)`**                     | function |                                                                        | price less discounts (D4)                                                                                                                                   |
 | **`tax(購入)`**                                    | function |                                                                        | the sum of its tax rows (D5)                                                                                                                                |
@@ -129,10 +135,11 @@ Names in **bold** are new.
 | **`local_purchased_at(購入)`**                     | function |                                                                        | the time on the store's clock (D11)                                                                                                                         |
 | **`label(購入)`**                                  | function |                                                                        | `YYYY-MM-DD HH:MM <english_name>` (D11)                                                                                                                     |
 | **`default_time_zone(territory)`**                 | function |                                                                        | a country's default zone (D10)                                                                                                                              |
+| **`is_followed(著作)`**                            | function |                                                                        | discovery's followed-series test, in SQL (D8)                                                                                                               |
 | **`fill_store_time_zone`**                         | trigger  | BEFORE INSERT OR UPDATE OF `time_zone` on `小売店`                     | defaults and checks the zone (D10)                                                                                                                          |
 | **`check_purchase_line`**                          | trigger  | deferred constraint trigger                                            | each line's shape, prior fact and discounts (D3, D4, D6)                                                                                                    |
-| `record_purchase`                                  | function |                                                                        | new signature (D12)                                                                                                                                         |
-| `apply_add`                                        | function |                                                                        | links the add's existing line; records `shop_add_new_work` (D3, D8)                                                                                         |
+| `record_purchase`                                  | function |                                                                        | new signature; a further copy of an ISBN in one purchase is `duplicate` (D12)                                                                               |
+| `apply_add`                                        | function |                                                                        | links the add's existing line; records `shop_add_new_work` or `shop_add_followed_work`; a further copy of an ISBN is `duplicate` (D3, D8, D12)              |
 | **`purchase_reason`**                              | view     |                                                                        | why each line was bought (D7)                                                                                                                               |
 | **`purchase_summary`**                             | view     |                                                                        | one row per 購入: label, totals, checks (D11)                                                                                                               |
 | **`discount_program_savings`**                     | view     |                                                                        | per program, year and currency: discounts and fees (D4)                                                                                                     |
@@ -246,7 +253,10 @@ supertype keeps those facts in one place.
   a copy or an add (or both), never neither and never uncatalogued and another;
   and D4's and D6's rules. Fails with 23514 naming the line.
 - A line on the board or a receipt with quantity 2 of one ISBN becomes two
-  lines, one per copy (the reconciliation splits it, D15).
+  lines, one per copy (the reconciliation splits it, D15; the board adds each
+  after a confirmation, D13). Several lines of one ISBN in one 購入 are allowed
+  (owner, 2026-12-18): each is its own 個別資料, so `UNIQUE (個別資料_id)`
+  holds; D12 says which copy each takes and what status it gets.
 - **Rejected:** a price and currency on each of three line tables, with a
   discount table per kind or an exclusive FK from one discount table to three
   (repeats every rule three times); copying a bought add's price and discounts
@@ -370,7 +380,8 @@ any), the add (if any), and `reason`, one of:
 | `known_volume`   | prior kind `known_volume`                                                                                                                                     |
 | `after_the_fact` | prior status owned (`is_owned`): a past receipt attached to a copy already owned                                                                              |
 | `unknown_isbn`   | prior kind `unknown_isbn` while the add is not added (queued or kept); or prior status `pending` with the copy created after the purchase's time (late entry) |
-| `missed_volume`  | prior kind `unknown_isbn`, the add `added`, and no `shop_add_new_work` row                                                                                    |
+| `missed_volume`  | prior kind `unknown_isbn`, the add `added`, and a `shop_add_followed_work` row: the matched 著作 is one discovery follows (D8)                                |
+| `known_work`     | prior kind `unknown_isbn`, the add `added`, and neither a `shop_add_followed_work` nor a `shop_add_new_work` row: an existing 著作 discovery does not follow  |
 | `impulse`        | prior kind `unknown_isbn`, the add `added`, with a `shop_add_new_work` row                                                                                    |
 | `not_recorded`   | prior kind `not_recorded` (D1)                                                                                                                                |
 
@@ -382,22 +393,66 @@ any), the add (if any), and `reason`, one of:
   (2026-12-04) and every past receipt's `queued` line into "unknown ISBN".
   Receipts A and B's two `pending` copies (created 2026-12-15) count as
   `unknown_isbn`.
+- **A `duplicate` line** (a further copy of an ISBN in one purchase, D12) gets
+  its reason like any other line, from what was known before the purchase, and
+  not from the status it ends in: the view reads `purchase_line_prior_status`
+  and `purchase_line_prior_kind`, never the copy's current status. A further
+  copy that is a new 個別資料 reads `known_volume` (its ISBN's 体現形 existed
+  with no copy on a list); one that took a `want` copy reads `planned`; a
+  further copy of an unknown ISBN reads like its add (`unknown_isbn`,
+  `missed_volume`, `known_work` or `impulse`).
 - Uncatalogued lines are not in the view.
 - Values are English snake case, as the view's other names (ADR-008).
 
-### D8. The followed-series signal: `shop_add_new_work` (Q7: owner, 2026-12-18)
+### D8. The follow signal, recorded when an add is processed (Q7: owner, 2026-12-18; split of `missed_volume`: owner, 2026-12-18)
 
-`apply_add` records, when it settles an add, whether it created the 著作:
-`shop_add_new_work (shop_add_id integer PRIMARY KEY REFERENCES shop_add_added)`,
-inserted in the branch where `volume` has no `著作_id` and the function inserts
-a 著作. No row means the add went to an existing 著作, including when its
-体現形 already existed by the time it was processed (discovery found it first,
-so the series was followed). Fixed at processing time; a later change to
-`連載状況` doesn't move it.
+The add processor matches a 著作 on its title alone (`scripts/discover/adds.py`,
+`_one_work`), so an add that goes to an existing 著作 is not always a new volume
+of a series the owner follows: it may fill a gap in an older volume of a
+finished series, or be another edition (特装版, 新装版). `apply_add` therefore
+records two facts, both at processing time and never changed afterwards (a later
+change to `連載状況` doesn't move them):
 
+- **`shop_add_new_work (shop_add_id integer PRIMARY KEY REFERENCES shop_add_added)`**,
+  inserted in the branch where `volume` has no `著作_id` and the function
+  inserts a 著作 (as before): the add created the 著作.
+- **`shop_add_followed_work (shop_add_id integer PRIMARY KEY REFERENCES shop_add_added)`**,
+  inserted when the add went to an existing 著作 for which `is_followed` holds
+  at that moment: discovery follows it, so "discovery should have found it". A
+  missing relationship is a row in a side table (ADR-006 §3), not a NULL or a
+  nullable boolean.
+
+No row in either table means the add went to an existing 著作 that discovery
+does not follow: `known_work` in D7. The tables are exclusive, because
+`apply_add` writes one or the other.
+
+**The predicate, `is_followed(著作)`** (STABLE SQL, over the row type, as
+ADR-006 §6 wants), is read off `scripts/discover/series.py`, where it is the
+inline SQL `_LATEST` that `load_runs` runs (design D2 of `discovery-workers`): a
+著作 is followed when it has a Japanese 表現形 (`language = 'ja'`) with at least
+one 体現形 under it (a Run exists only then), and its `連載状況` is neither
+`完結` nor `打ち切り`. The migration adds the function and grants `EXECUTE` to
+`authenticated`, `discovery_worker` and `service_role`. `series.py` is not
+changed in this change (no worker rebuild, D12): a parity test pins that
+`is_followed` and `_LATEST` agree on an ongoing work, a finished work, a
+cancelled work, a work with no `ja` 表現形 and a work with no 体現形. A later
+change may make `_LATEST` call the function, so that the worker and `apply_add`
+share one definition.
+
+- **When it is evaluated:** for an add that creates a new 体現形, before the
+  add's own 体現形 is inserted (a 著作 with a `ja` 表現形 and no 体現形 yet is
+  not one discovery follows); for an add whose 体現形 already exists by the time
+  it is processed (discovery found it first), on that 体現形's 著作, which is
+  followed by construction.
+- **An edge, accepted:** two bought adds of one unknown ISBN in one purchase
+  (D12) are processed one after the other. The second finds the 体現形 the first
+  created, in a 著作 the first created, which is `連載中` and so followed: the
+  second reads `missed_volume` and the first `impulse`. The first is the fact
+  that matters; the second is a further copy (`duplicate`).
 - **Rejected:** discovery's definition read live (Q7 (a): changes with
   `連載状況`, and misses a finished series the owner is still collecting); a
-  follow flag on 著作 (Q7 (c): a new owner-maintained fact, for one view).
+  follow flag on 著作 (Q7 (c): a new owner-maintained fact, for one view); a
+  nullable boolean on `shop_add_added` (a NULL for a missing fact, ADR-006 §3).
 
 ### D9. Store names: `english_name` and `japanese_name` replace `title` (owner, 2026-12-18)
 
@@ -500,10 +555,10 @@ so the series was followed). Fixed at processing time; a later change to
   the list for Studio and SQL, and the check the reconciliation reads back
   (D16).
 - **The Airtable 購入 `name`** (owner-typed `YYYY-MM-DD <English store name>`)
-  is replaced by the label. The purchases loader (#14) needs it only to
-  cross-check its store link and date; its date-only times become local midnight
-  in the store's zone plus #14's one-minute offsets, so their labels read
-  `00:00`, `00:01`, … until corrected from receipts.
+  is replaced by the label. The purchases loader (D21) uses it only to
+  cross-check its store link and date. Its date-only times become 12:00 in the
+  store's zone plus #14's one-minute offsets, so their labels read `12:00`,
+  `12:01`, … until corrected from receipts.
 
 ### D12. `record_purchase`'s new signature
 
@@ -564,9 +619,34 @@ record_purchase(
   40001, retried (fixes #245's comment half).
 - **The old signature is dropped** in the same migration. A board payload queued
   before the update is translated by the app (D13).
+- **Several copies of one ISBN in one purchase** (owner, 2026-12-18): a call may
+  hold more than one line of one ISBN, and a line that names a copy may share a
+  体現形 with an ISBN line (the board's carted copy plus a scanned second copy).
+  - **Which copy each takes:** lines that name a copy reserve those copies
+    first. Then each ISBN line, in line order, takes the lowest-numbered copy of
+    its 体現形 that the call accepts (D12's past-receipt rules) and that no
+    earlier line of the call has taken; with none left, it creates a new
+    個別資料. So a carted copy plus a scanned ISBN line gives the scan a new
+    copy, never the carted one a second time. Each line has its own price and
+    discounts, and its own prior fact (D6).
+  - **Status** (owner, 2026-12-18): for each 体現形, the lowest-numbered line of
+    the call that sets a status gives its copy `purchased`, and every further
+    line of that 体現形 gives its copy `duplicate` (glossary 複本). A new copy
+    created for a further line is inserted as `duplicate`. If the owner wants to
+    keep more than one copy, they change the status afterwards. On a past
+    receipt, a copy in an owned status keeps its status (as for any line); only
+    a new copy made for a further line is `duplicate`.
+  - `duplicate` is not owned (`is_owned`) and not buyable (`is_buyable`), so
+    owned counts leave a `duplicate` copy out until the owner changes it, and a
+    past receipt can't attach to one.
+  - **`purchase_reason`** is unaffected: it reads the prior status and kind, not
+    the status the call set (D7).
 - **`apply_add`:** for a bought add, instead of inserting a `purchase_item` at
   the add's price, it inserts `purchase_item (purchase_line_id, 個別資料_id)`
-  for the add's existing line; and D8's `shop_add_new_work` row.
+  for the add's existing line; and D8's `shop_add_new_work` or
+  `shop_add_followed_work` row. The add's copy is `purchased`, or `duplicate`
+  when an earlier line of the same purchase is a copy of that 体現形 or an add
+  of the same ISBN (by line number, not by the order the adds are processed).
 
 ### D13. The 会計 board
 
@@ -602,6 +682,29 @@ with WebKit stack tests (`tests/deploy/test_shop_stack.py`).
 - **Uncatalogued lines:** 「＋ その他の明細」 (en "Other line") adds a line with
   a kind (雑誌, 同人誌, グッズ, 袋, その他), a label, an optional code, a
   quantity (default 1) and a price.
+- **A further copy of an ISBN asks first** (owner, 2026-12-18: "sometimes I want
+  to buy multiple copies of the same volume to get a copy for a friend"). An
+  ISBN can go on the board more than once. The first time it is added, nothing
+  is asked. Each time it is added after that, the board asks with
+  `window.confirm`, as its other confirmations do (`confirmReplaceBoard`,
+  `confirmDismissPurchase`): 「このISBNは、この購入にすでに{n}冊あります。同じ購入に複数冊を記録しますか？」
+  (en "This ISBN is already in this purchase ({n}). Record multiple copies in
+  this purchase?"), key `confirmAnotherCopy` in both languages of `i18n.js`.
+  - **When:** the ISBN is already on the board as an ISBN line, or a copy of it
+    is `in cart` in the snapshot (which the board lists as a copy line); `{n}`
+    counts both. It covers a scan and a typed ISBN alike, since both end in the
+    `#scan-to-board` handler (`app.js`), which asks before `addBoardIsbn`.
+  - **Cancel** adds nothing: no line, no notice, the board as it was.
+  - **Confirm** adds a line under its own key (`addBoardIsbn` already makes one
+    per call), with its own price and discount. The two notices
+    (`sameIsbnOnBoard`, `sameIsbnInCart`) that said so without asking are
+    replaced by the dialog and removed if nothing else uses them.
+  - **What is sent:** the board's copy lines and ISBN lines as now.
+    `record_purchase` (D12) gives the extra line a new copy, since the carted
+    copy is taken by its own line, and sets the further copy `duplicate`.
+  - A WebKit stack test scans one ISBN twice (the dialog appears on the second
+    only; cancel adds nothing, confirm adds a second line), and one asserts the
+    recorded statuses (`purchased`, `duplicate`).
 - **Tax:** the tax field gains a rate (prefilled 10 in yen; in dollars, the last
   rate used at this store, kept on the device; required when a tax is entered),
   and two switches: 「価格は税抜」 ("prices exclude tax": off in yen, on in
@@ -671,7 +774,11 @@ The module is what a later `/receipts/` page would reuse.
   as 「大人コミック」; the transcription's `kind` blank and `title` empty, or
   the category in `title` with `volume` blank and no candidate): no proposal.
 - **Quantity above 1** on a book line becomes that many lines, the price split
-  evenly; a price that doesn't split evenly is listed.
+  evenly; a price that doesn't split evenly is listed. Several lines of one ISBN
+  are several copies (D12): the first takes the copy a past receipt's ISBN line
+  would take, and each further line the next such copy, else a new `duplicate`
+  copy. The receipt is the confirmation, so no dialog; the review's Notes column
+  says "quantity 2: two copies".
 - **Listed disagreements**, with the reason: ISBN in no 体現形; copy in a status
   that says it was not bought (`queued`, `want`, …: it will become `purchased`);
   every candidate already has a purchase line; no title match or several; the
@@ -723,6 +830,9 @@ environment (set from `op` at call time, never on the command line) over
   4. Report each receipt (recorded, replayed, skipped, refused) and the
      `purchase_summary` row it produced to
      `data/review/receipts-record-<UTC timestamp>.csv`.
+- **A loaded purchase of the same store and day** (D21) is replaced by the
+  receipt: the review shows it in the Receipts row, and the record step retires
+  it in the same transaction (D21).
 - The record step sends no NDL request. A bought add it queues is looked up
   later by the worker's add processor, as any add is.
 - **Rejected:** TSV (owner, 2026-12-18); the shop app's board with a
@@ -739,11 +849,12 @@ All new names are English (ADR-008): `currency`, `purchase_line`, `price`,
 `purchase_tax_base`, `base`, `base_includes_tax`, `prices_exclude_tax`,
 `tax_free`, `total`, `shipping`, `fees`, `settled_amount`, `settled_currency`,
 `purchase_line_prior_status`, `purchase_line_prior_kind`, `prior_kind`,
-`shop_add_new_work`, `english_name`, `japanese_name`, `time_zone`,
-`default_time_zone`, `fill_store_time_zone`, `check_purchase_line`, `net_price`,
-`derived_total`, `amount_paid`, `local_purchased_at`, `purchase_reason`,
-`purchase_summary`, `discount_program_savings`. A US receipt's terms don't map
-onto Japanese retail terms, and #228 owns the receipt-vocabulary research
+`shop_add_new_work`, `shop_add_followed_work`, `is_followed`, `english_name`,
+`japanese_name`, `time_zone`, `default_time_zone`, `fill_store_time_zone`,
+`check_purchase_line`, `net_price`, `derived_total`, `amount_paid`,
+`local_purchased_at`, `purchase_reason`, `purchase_summary`,
+`discount_program_savings`. A US receipt's terms don't map onto Japanese retail
+terms, and #228 owns the receipt-vocabulary research
 (消費税等, 内税, 課税対象額, 免税, 定価, 割引).
 
 ### D18. Out of scope, by question
@@ -774,6 +885,120 @@ line supertype is a pattern within this change's tables, not a policy.
   changes with this design. #114 (default EXECUTE on new functions): every new
   function here grants explicitly.
 
+### D21. Loading the Airtable purchases (owner, 2026-12-18; fixes #14)
+
+The Airtable 購入 table was never loaded: the loaders read only each volume's
+`購入日 (from purchase)`. This change loads it (owner, 2026-12-18), so the
+purchases the owner recorded in Airtable exist in the new shape, with their
+copies attached. The fields below are read from `airtable_schema.json` in the
+repository (refreshed 2026-12-04), not from the Airtable API.
+
+**The source table** (`tblUYSZt2peIFw2Xa`): `name` (text; the owner types
+`YYYY-MM-DD <English store name>`), `store order ID`, `date` (a date, no time),
+`status` (`cart`, `placed`, `shipped`, `arrived`, `in luggage`, `brought home`,
+`shelved`: the values of `purchase_status`), `販売店` (a link to one store),
+`shipping method` (eight choices, the rows of `shipping_methods`), `shipping`,
+`fees`, `total ¥` (all yen, whole) and `total $` (dollars), `order page`,
+`notes`, and four links: `volumes` (→ 紙単行本), `LN volumes` (→ 書籍), `issues`
+(→ 号) and `電子の巻` (→ 電子単行本). `Created` (a created-time field) and
+`cover (from volumes)` (a lookup) are not loaded.
+
+**The mapping:**
+
+| Airtable                    | 購入 or line                                                                                                               |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `販売店`                    | `小売店_id`, through the stores step's ledger rows. No store: the record is skipped and reported (`小売店_id` is NOT NULL) |
+| `date`                      | `purchased_at`, below                                                                                                      |
+| `store order ID`            | `store_transaction_id`                                                                                                     |
+| `order page`, `notes`       | `order_url`, `notes`                                                                                                       |
+| `status`, `shipping method` | `status`, `shipping_method` (a choice with no row in `shipping_methods` is reported and left empty)                        |
+| `total ¥` and `total $`     | `currency`, `total`, and the settled amount, below                                                                         |
+| `shipping`, `fees`          | `shipping`, `fees`, in yen                                                                                                 |
+| `volumes`, `LN volumes`     | one `purchase_line` per linked copy, with a `purchase_item`, a `not_recorded` prior kind and no price                      |
+| `issues`, `電子の巻`        | not loaded (no 個別資料 is loaded for them); the count per purchase is reported                                            |
+
+- **Currency** (D2): when only `total $` is set, `usd`; when only `total ¥`,
+  `shipping` or `fees` is set, `jpy`; when both totals are set, the store's
+  country gives the receipt currency (`us` → `usd`, any other → `jpy`), the
+  other total becomes the settled amount in its own currency (what the card was
+  charged), as D1 does for old rows; when neither is set, the store's country.
+  Airtable's `shipping` and `fees` are yen: on a `usd` receipt they are not
+  loaded, and are appended to the notes and reported.
+- **Lines, and prices as printed (Q1):** Airtable has no price per line, so each
+  line's `price` is NULL and `total` is the printed total; `derived_total` is
+  then NULL and `total_differs` is false (D11). Lines are numbered in 個別資料
+  id order (deterministic). Each linked record gives its copy through the ledger
+  (`target_keys` of the volumes step for `個別資料`); a link whose copy is not
+  in the ledger is reported. A copy can be on only one purchase line (D3): when
+  two Airtable purchases link one copy (a rebought volume, or two twin records
+  merged into one copy), the earlier purchase (by `date`, then record id) keeps
+  the line and the other is reported as `skipped`. The line's prior fact is
+  `not_recorded` (D6), so `purchase_reason` reads `not_recorded`; the loader
+  never changes a copy's status.
+- **Time** (Q6, D10): `date` becomes **12:00 on that day in the store's time
+  zone**. Noon is never ambiguous (no zone's daylight-saving switch falls at
+  midday, and Japan has none), and it is half a day from either midnight, so a
+  store whose zone is a few hours wrong, or a date the owner typed on another
+  clock, still reads as the same calendar day in the label; midnight would flip
+  the day. #14's rule then applies: within one store and local day, the
+  purchases with no `store order ID` take 12:00, 12:01, 12:02, … in order of
+  `Created` and then record id, because the natural key (`小売店_id`,
+  `purchased_at`, `store_transaction_id`) would otherwise collide; a purchase
+  with a `store order ID` keeps 12:00 (the order id tells it apart), and two of
+  them with the same order id on the same day are one purchase, reported
+  `merged`, like twin stores. A minute taken by a row already in the table (a
+  board purchase typed at exactly that time) is skipped to the next. The owner
+  corrects the times from receipts, which the reconciliation does (below).
+- **The name check:** the owner-typed `name` is not stored (D11). The loader
+  compares its date with `date` and its store part, folded as the store title
+  split does (NFKC, white space and case), with the store's `english_name` or
+  its Airtable title, and reports a disagreement (`twin-disagrees` is the
+  nearest existing kind; the plan names a new one, `name-mismatch`) with both
+  values. It never changes a loaded value because of it.
+- **How it fits `scripts/load/`:** a new step module `purchases.py`, source
+  table `購入` (id `tblUYSZt2peIFw2Xa` added to `config.AIRTABLE_TABLES`, after
+  the stores and the two volume tables, because it reads their ledger rows, as
+  `works` reads `出版社`'s). `mise run load -- --only 購入` runs it alone (it
+  needs the ledger rows of the stores and copies, and stops with a message when
+  they are absent). Rows go through `ledger.apply` as
+  `Desired(source_table="購入", target_table="購入", natural={小売店_id, purchased_at, store_transaction_id})`,
+  with `purchased_at` **sticky** (written once, then the owner's: a correction
+  from a receipt is not "edited in Postgres" on every run) and the lines written
+  after their parent's key is known, as the volumes step writes 個別資料 under
+  体現形. Lines are written **when the purchase is first inserted**; later runs
+  report a link added or removed in Airtable and change no line. The ledger
+  finds a row by the primary key it recorded, so a corrected `purchased_at` does
+  not insert a second 購入 (a test pins it). The step writes the review report
+  (`data/review/…`, as every step) with: `skipped` (no store, a copy already on
+  another purchase), `merged` (a repeated order id), the collision offsets
+  (`moved`), links not loaded (`issues`, `電子の巻`), unmapped shipping methods,
+  shipping or fees in yen on a dollar receipt, and the name check.
+- **Before it runs** (an implementation task, not a design question, CLAUDE.md
+  goal 2): re-export the Airtable schema, diff it against
+  `airtable_schema.json`, and adapt the step to any new field on 購入 or the
+  tables it links.
+- **With the receipt reconciliation (D14–D16):** a receipt and a loaded purchase
+  can be one event. For a receipt marked `yes`, the review finds the loaded
+  purchases (those with a ledger row from `購入`) at the same store whose local
+  day is the receipt's. Of those, the ones that share a copy with a line of the
+  receipt are **replaced** by it: a receipt can replace several (an Airtable
+  purchase split in two), and one that shares no copy is left alone and listed
+  ("same store and day, no shared copy"). The record step, in the one
+  SERIALIZABLE transaction in which it records the receipt: deletes the replaced
+  purchase's prior facts, items, lines, tax rows and the 購入 (children first;
+  every FK is RESTRICT); calls `record_purchase` with `past_receipt` (its lines
+  attach to the same copies, now with no purchase line, or to the owner's other
+  choices); copies the replaced purchase's Airtable-only facts onto the new 購入
+  (`store_transaction_id`, `order_url`, `shipping_method`, `notes`, and `status`
+  unless the past receipt's `brought home` is later) with an `UPDATE`; and
+  repoints every replaced record's ledger rows (`ingest.load_source`) to the new
+  購入, so the next `load --only 購入` finds its row, plans no lines (they are
+  written at first insert only) and reports no change. The receipt's time
+  replaces the loaded 12:00, which is how reconciliation corrects it. The new
+  購入's natural key is the receipt's (store, time, no transaction id unless the
+  copy-over sets one), so it cannot collide with the row it replaced. A receipt
+  that matches no loaded purchase is recorded as before.
+
 ## Sizing
 
 By the real work:
@@ -784,7 +1009,8 @@ By the real work:
 | Store-name readers: loader, seed and TOML, ledger rewrite, test updates                    | 0.25 day      |
 | Board (D13), with stack tests                                                              | 0.75 day      |
 | Reconciliation (D14–D16), with fixtures from the seven receipts; converting the TSVs       | 0.75 day      |
-| **Total**                                                                                  | **2.75 days** |
+| Airtable purchases loader (D21), with the schema re-export and the replace step            | 0.5 day       |
+| **Total**                                                                                  | **3.25 days** |
 
 The reconciliation is the part to move after the trip if time runs short: the
 board and the schema are what the dollar smoke test and trip purchases need.
@@ -807,6 +1033,11 @@ board and the schema are what the dollar smoke test and trip purchases need.
   the owner wants that case, the key becomes a check in `record_purchase`.
 - [Late-entry `pending` lines read "unknown ISBN" although discovery only finds
   followed series] → see "Calls for the owner".
+- [A loaded purchase and its receipt disagree on which copies it held] → the
+  review lists both sets, the receipt wins, and a loaded purchase with no shared
+  copy is left alone (D21).
+- [A `duplicate` copy drops out of owned counts] → by design (owner,
+  2026-12-18); the owner changes the status of a copy they keep.
 - [Lines recorded before this change read `not_recorded`] → only trip purchases
   made before the deploy; their copies' statuses before purchase are gone.
 
@@ -819,36 +1050,42 @@ board and the schema are what the dollar smoke test and trip purchases need.
 3. Read-only check: stores whose `english_name` has kana or kanji; any
    `purchase_line_prior_kind` `not_recorded` rows (trip purchases carried over).
    The owner fixes store names in Studio.
-4. The owner records the Kinokuniya member program, its stores and fee in
+4. Airtable purchases: re-export the Airtable schema and diff it against
+   `airtable_schema.json`; then `mise run load -- --only 購入` (the owner's
+   Airtable credentials), and read its review report (D21).
+5. The owner records the Kinokuniya member program, its stores and fee in
    Studio, then enters receipts A and B on the board (the smoke test).
-5. Reconciliation: `receipts:review`, the owner fills in the xlsx,
-   `receipts:record` (dry run), then `receipts:record -- --apply`.
+6. Reconciliation: `receipts:review`, the owner fills in the xlsx,
+   `receipts:record` (dry run), then `receipts:record -- --apply`; each receipt
+   replaces the loaded purchase it matches (D21).
 
-Rollback before step 4 is a new migration; after it, the new tables hold data
+Rollback before step 5 is a new migration; after it, the new tables hold data
 that the old shape can't (dollars, discounts, past receipts).
 
 ## Questions → decisions
 
-| Q   | Subject                       | Decision                                                           | Decided by                                                      |
-| --- | ----------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Q1  | Price semantics               | price as printed, net derived (D3, D4)                             | owner, 2026-12-16                                               |
-| Q2  | Programs and fees             | program and fee tables (D4)                                        | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q3  | Japanese names                | English now; #228 researches (D17)                                 | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q4  | Uncatalogued lines            | kind vocabulary; 同人誌 copy may be named; 491 board an issue (D3) | owner, 2026-12-18                                               |
-| Q5  | Per-line taxable flag         | out of scope                                                       | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q6  | Old receipts: zone            | a zone per 小売店 (D10)                                            | owner, 2026-12-18                                               |
-| Q6  | Old receipts: late entry      | late `pending` counts as unknown ISBN in the view (D7)             | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q6  | Old receipts: purchase status | board stays `in luggage` (D12)                                     | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q7  | Followed-series signal        | recorded by the add processor (D8)                                 | owner, 2026-12-18                                               |
-| Q8  | Lines from the cart           | record `in cart` (D6)                                              | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q9  | Percentage discount helper    | on the board (D13)                                                 | owner, 2026-12-18 (loyalty-card discount entry)                 |
-| Q10 | Where reconciliation happens  | script + xlsx review, CSV transcriptions (D14–D16)                 | owner, 2026-12-18                                               |
-| Q11 | 本体価格 from the 192 bar     | out of scope; an issue                                             | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q12 | Points                        | out of scope                                                       | recommendation, not objected to at Gate 2 prep 2026-12-18       |
-| Q13 | Per-rate tax                  | rate rows, `tax_jpy` dropped (D5)                                  | owner, 2026-12-16                                               |
-| —   | Store names                   | `english_name`, `japanese_name`; `title` dropped (D9)              | owner, 2026-12-18 (split); Claude, Gate 2 (drop, key, required) |
-| —   | Purchase label                | derived, store's local time, sort order (D11)                      | owner, 2026-12-18                                               |
-| —   | Board currency                | from the store's country, switchable (D13)                         | owner, 2026-12-18                                               |
+| Q   | Subject                       | Decision                                                                                                                          | Decided by                                                      |
+| --- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Q1  | Price semantics               | price as printed, net derived (D3, D4)                                                                                            | owner, 2026-12-16                                               |
+| Q2  | Programs and fees             | program and fee tables (D4)                                                                                                       | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q3  | Japanese names                | English now; #228 researches (D17)                                                                                                | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q4  | Uncatalogued lines            | kind vocabulary; 同人誌 copy may be named; 491 board an issue (D3)                                                                | owner, 2026-12-18                                               |
+| Q5  | Per-line taxable flag         | out of scope                                                                                                                      | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q6  | Old receipts: zone            | a zone per 小売店 (D10)                                                                                                           | owner, 2026-12-18                                               |
+| Q6  | Old receipts: late entry      | late `pending` counts as unknown ISBN in the view (D7)                                                                            | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q6  | Old receipts: purchase status | board stays `in luggage` (D12)                                                                                                    | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q7  | Followed-series signal        | `shop_add_new_work` and `shop_add_followed_work`, recorded by the add processor; `missed_volume` split from `known_work` (D7, D8) | owner, 2026-12-18                                               |
+| Q8  | Lines from the cart           | record `in cart` (D6)                                                                                                             | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q9  | Percentage discount helper    | on the board (D13)                                                                                                                | owner, 2026-12-18 (loyalty-card discount entry)                 |
+| Q10 | Where reconciliation happens  | script + xlsx review, CSV transcriptions (D14–D16)                                                                                | owner, 2026-12-18                                               |
+| Q11 | 本体価格 from the 192 bar     | out of scope; an issue                                                                                                            | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q12 | Points                        | out of scope                                                                                                                      | recommendation, not objected to at Gate 2 prep 2026-12-18       |
+| Q13 | Per-rate tax                  | rate rows, `tax_jpy` dropped (D5)                                                                                                 | owner, 2026-12-16                                               |
+| —   | Store names                   | `english_name`, `japanese_name`; `title` dropped (D9)                                                                             | owner, 2026-12-18 (split); Claude, Gate 2 (drop, key, required) |
+| —   | Purchase label                | derived, store's local time, sort order (D11)                                                                                     | owner, 2026-12-18                                               |
+| —   | Board currency                | from the store's country, switchable (D13)                                                                                        | owner, 2026-12-18                                               |
+| —   | Several copies of one ISBN    | confirm on every further add; first `purchased`, further `duplicate` (D3, D12, D13)                                               | owner, 2026-12-18                                               |
+| —   | Airtable purchases            | loaded in this change, 12:00 local plus offsets, lines at first insert (D21)                                                      | owner, 2026-12-18 (scope); Claude, Gate 2 (the mapping details) |
 
 ## Calls for the owner
 
@@ -861,10 +1098,14 @@ Made while writing this design; none has been seen by the owner.
    the board's new-store form; a Japanese-only store gets its Japanese name as a
    placeholder English name until fixed.
 3. **The late-entry rule looks at `pending` copies only** (D7), because loaded
-   rows' `created_at` is the load date. And: a late `pending` line could instead
-   count as **missed volume of a followed series**, since discovery only finds
-   followed series; the stub's recommendation says "unknown ISBN", which this
-   design keeps. Which does the owner want?
+   rows' `created_at` is the load date. And an open question the owner has not
+   ruled on: a late `pending` line (a receipt entered after discovery found the
+   ISBN) can be read as **`tracked_series`** (my recommendation: discovery only
+   finds followed series, so the copy was already tracked when the owner entered
+   the receipt, and the receipt's time says nothing about what the owner knew at
+   the shop) or as **`unknown_isbn`** (as designed: at the time on the receipt
+   the ISBN was not in the database). The design keeps `unknown_isbn` until the
+   owner chooses.
 4. **One purchase line per copy, ever** (`UNIQUE (個別資料_id)`, D3).
 5. **A past receipt's 購入 is `brought home`** (D12).
 6. **The migration carries existing purchases over** rather than refusing (D1);
@@ -874,3 +1115,28 @@ Made while writing this design; none has been seen by the owner.
 8. **`derived_total` adds shipping and fees** (D5).
 9. **Default zones for countries other than `jp` and `us`** (D10).
 10. **A 同人誌 copy line drops its in-store code** (D3).
+11. **`is_followed` requires a 体現形 and a `ja` 表現形,** as discovery's
+    `_LATEST` does, and is evaluated before the add's own 体現形 is inserted
+    (D8). It is a SQL copy of `series.py`'s rule with a parity test, and
+    `series.py` is not changed; a second add of one new ISBN in one purchase
+    reads `missed_volume` (D8's edge).
+12. **The Airtable loader (D21):**
+    - noon (12:00 local) as the loaded time;
+    - lines written only when the purchase is first inserted, with later link
+      changes reported;
+    - `issues` and `電子の巻` links not loaded (no 個別資料 exist for them),
+      only counted in the report;
+    - `shipping` and `fees` (yen only in Airtable) on a dollar receipt put in
+      the notes rather than loaded;
+    - lines have no price (Airtable has none per line);
+    - a receipt replaces the loaded purchases it shares a copy with, and keeps
+      their order id, URL, shipping method and notes.
+13. **Airtable fields only the owner can explain:**
+    - `status` on a purchase (`placed`, `shipped`, …): is it the order's state
+      when last edited, or does it still mean anything for old purchases? It
+      loads as written.
+    - `fees`: card or import fees? It loads into `fees` as yen.
+    - `total $` on a store in Japan, or `total ¥` on a store in the United
+      States: what the card was charged (a settled amount, as designed), or the
+      receipt's own total in a second currency?
+    - `Created`: not loaded; it only orders same-day collisions.
