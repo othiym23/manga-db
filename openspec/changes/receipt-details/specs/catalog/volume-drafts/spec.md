@@ -11,18 +11,21 @@ purchase (spec catalog/purchases). When it is processed and added, its copy
 SHALL be `purchased` rather than `want`, and the add's line on the purchase
 SHALL become that copy's line, keeping its price and discounts and still
 recording "ISBN not in the database" as what was known before the purchase.
-Processing SHALL also record exactly one of: the add went to a 著作 the
-processor created for it; to an existing 著作 that discovery follows (a
-Japanese 表現形 with a 体現形 whose
-著作's 連載状況 is neither 完結 nor 打ち切り), as it stands at that moment; or
-to any other existing 著作. That record SHALL NOT change afterwards, and an add
-not yet processed has none (spec catalog/purchases). A bought add's copy SHALL
-be `duplicate`, not `purchased`, when an earlier line of the same purchase is a
-copy of that 体現形 or an add of the same ISBN. When the ISBN's 体現形 already
-exists by the time the add is processed, the line SHALL go to that 体現形's copy
-in a want-list status, which becomes `purchased`; if it has none, a new
-`purchased` copy SHALL be created for the line. A bought add is never kept as
-"already tracked".
+Processing a bought add SHALL also record its line's work, exactly one of: the
+add went to a 著作 the processor created for it (`new_work`); to an existing
+著作 that discovery follows (a Japanese 表現形 with a 体現形 whose 著作's
+連載状況 is neither 完結 nor 打ち切り), as it stands at that moment
+(`followed_series`); or to any other existing 著作 (`collected_work`). That
+record SHALL NOT change afterwards, and an add not yet processed has none (spec
+catalog/purchases). Processing any add, bought or not, SHALL record the add as
+the origin of each 体現形 and 個別資料 it creates, and SHALL leave the origin of
+one it only matches as it is (spec catalog/provenance). A bought add's copy
+SHALL be `duplicate`, not `purchased`, when an earlier line of the same purchase
+is a copy of that 体現形 or an add of the same ISBN. When the
+ISBN's 体現形 already exists by the time the add is processed, the line SHALL go
+to that 体現形's copy in a want-list status, which becomes `purchased`; if it
+has none, a new `purchased` copy SHALL be created for the line. A bought add is
+never kept as "already tracked".
 
 #### Scenario: Bought add processed
 
@@ -50,14 +53,28 @@ in a want-list status, which becomes `purchased`; if it has none, a new
 
 - **WHEN** three bought adds are added: one to an existing 連載中 著作, one to
   an existing 完結 著作, and one to a 著作 the processor creates for it
-- **THEN** the first is recorded as going to a followed 著作, the second as
-  going to an existing 著作 that is not followed, and the third as to a new one
+- **THEN** their lines' work is `followed_series`, `collected_work` and
+  `new_work` in that order
 
 #### Scenario: A queued add has no work record
 
 - **WHEN** a bought add is still `queued`
-- **THEN** it has none of the three records, and its line appears in the view of
-  lines awaiting resolution (spec catalog/purchases)
+- **THEN** its line has no work fact, is already `not_on_list` and
+  `not_found_before_purchase`, and appears in the view of lines awaiting
+  resolution (spec catalog/purchases)
+
+#### Scenario: An add that is not bought records no work
+
+- **WHEN** an add queued from the shop app without a purchase is processed into
+  a new 体現形 and a `want` copy
+- **THEN** no work fact is recorded, and the 体現形 and the copy record the add
+  as their origin
+
+#### Scenario: A matched copy keeps its origin
+
+- **WHEN** a bought add is processed after discovery created its 体現形 and a
+  `pending` copy
+- **THEN** that copy becomes `purchased` and keeps discovery as its origin
 
 #### Scenario: Two bought adds of one ISBN
 

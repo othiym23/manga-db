@@ -104,3 +104,21 @@ a receipt replaced a loaded purchase (spec ingestion/receipt-reconciliation).
 
 - **WHEN** the purchases are loaded again with no Airtable change
 - **THEN** nothing is written, and no 購入 is reported edited
+
+### Requirement: Loaded rows record their origin
+
+When a loader step inserts a 体現形 or a 個別資料 for an Airtable record, it
+SHALL record in the same transaction that the row was loaded from Airtable,
+naming the step's source table and the record (spec catalog/provenance). A row
+it only updates, and a discovered row it adopts, SHALL keep its origin.
+
+#### Scenario: A new volume loaded
+
+- **WHEN** a 紙単行本 record with no 体現形 yet is loaded
+- **THEN** its 体現形 and copy record that they were loaded from that 紙単行本
+  record
+
+#### Scenario: An adopted volume keeps discovery
+
+- **WHEN** a 紙単行本 record adopts a discovered 体現形 and its `pending` copy
+- **THEN** both keep discovery as their origin

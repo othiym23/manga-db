@@ -99,6 +99,11 @@ must be a copy, and a copy that is already `purchased` is refused.
     the tax and charges the tax-exclusive amount.
   - A function derives the receipt's total and the amount paid from these, so
     both can be checked against the receipt.
+  - **Customs duties** (owner, 2026-12-18: tariffs are now a requirement for
+    overseas purchases): a purchase records the duties charged to import it, in
+    the receipt's currency, and the derived total includes them. Entered in
+    Studio, like shipping and fees; the board, used at a store's till, doesn't
+    show them (design D5).
 - **Lines that are not catalogued:** bags, goods and 同人誌 with in-store codes,
   magazines with 491 codes, and category-only lines. Each records its code,
   label, quantity and price, and a kind (`magazine`, `doujinshi`, `goods`,
@@ -115,8 +120,8 @@ must be a copy, and a copy that is already `purchased` is refused.
   no row, and nothing reads that as a value. A receipt entered after the fact
   gets the status at entry time, not at the time on the receipt.
 - **Why each line was bought, as three facts** (owner, 2026-12-18), each in a
-  view with a row only once the fact is established (a missing fact is a missing
-  row, ADR-006 §3):
+  relation with a row only once the fact is established (a missing fact is a
+  missing row, ADR-006 §3):
   - **Was it on a list?** `on_list` (prior status `research`, `queued`, `want`,
     `in cart`, `out of print`) or `not_on_list` (prior status `pending`, a new
     copy with no copy to attach to, or an ISBN not in the database). No row when
@@ -125,17 +130,33 @@ must be a copy, and a copy that is already `purchased` is refused.
   - **Its work in the collection:** `followed_series` (the 著作 discovery
     follows), `collected_work` (an existing 著作 it doesn't follow: a finished
     series, an older volume, another edition) or `new_work` (the add processor
-    created it). For an add, recorded when it is processed; for a copy, when the
-    line is recorded;
+    created it). Stored in one table, `purchase_line_work` (owner, 2026-12-18),
+    written by `record_purchase` for a copy line when it is recorded, by the add
+    processor for a bought add when it is processed, and by the Airtable loader
+    and the migration for their lines;
   - **Had discovery found it before the purchase?** `found_before_purchase` or
-    `not_found_before_purchase`, for a `pending` copy by its creation time
-    against the purchase's, and for an ISBN not in the database (not found). No
-    row for a listed copy, whose origin nothing records.
+    `not_found_before_purchase`, read from the origin of the line's 体現形
+    (below) against the purchase's time, so a listed copy has the fact too, and
+    for an ISBN not in the database, not found.
 
-  A summary view joins the three for reading. A bought add not yet processed
-  (queued or kept) is in a separate view of lines awaiting resolution, and in
-  none of the three; the kept-add path is the separate change
-  `add-status-and-pending-release` (#280/#281).
+  A summary view, `purchase_line_why`, joins the three for reading and stores
+  nothing (kept by the owner, 2026-12-18). A bought add not yet processed
+  (queued or kept) already has the two facts true at purchase, `not_on_list` and
+  `not_found_before_purchase`, and waits only for its work fact, in a separate
+  view of lines awaiting resolution (owner, 2026-12-18); the kept-add path is
+  the separate change `add-status-and-pending-release` (#280/#281).
+
+- **Origin records** (owner, 2026-12-18: "Provenance is interesting to me, and
+  there is value when refining the design of the platform to being able to trace
+  the existence of a volume in the collection all the way back to its origin").
+  Every 体現形 and 個別資料 records who or what created it, when, and the source
+  record: loaded from Airtable (the table and record), discovery (the run, the
+  NDL record, and whether the JPRO harvest or the monthly search found it), a
+  shop add (the add), checkout or reconciliation (the purchase line), or by
+  hand. Each writer records it in the transaction that creates the row,
+  including the discovery worker, which is changed and rebuilt; existing rows
+  get the origin the database can show, and none where it shows none (design
+  D22).
 
 - **A purchase's label** (owner, 2026-12-18):
   `YYYY-MM-DD HH:MM <store's English name>`, the Airtable naming pattern
@@ -185,10 +206,10 @@ must be a copy, and a copy that is already `purchased` is refused.
   step reads each Airtable purchase and its linked copies into the new shape:
   currency from the totals present or the store's country, one line per copy
   with no price, the date at 12:00 in the store's zone with #14's one-minute
-  offsets for same-store, same-day purchases, and what was known before the
-  purchase recorded as not recorded. The owner-typed name is only checked
-  against the date and store. A reconciled receipt replaces the loaded purchase
-  it matches.
+  offsets for same-store, same-day purchases, no fact of what was known before
+  the purchase (it was never captured), and `status` mapped one to one. The
+  owner-typed name is only checked against the date and store. A reconciled
+  receipt replaces the loaded purchase it matches.
 
 ### Where "following a series" lives today
 
@@ -215,7 +236,9 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - Entered now, the two `pending` copies record `pending` as their status before
   the purchase. They read `not_on_list` and `followed_series`, and, as they were
   created after both receipts' times, `not_found_before_purchase`; the 11 absent
-  ISBNs wait in the unresolved view until their adds are processed (design D7).
+  ISBNs are `not_on_list` and `not_found_before_purchase` at once, and wait in
+  the unresolved view for their work fact until their adds are processed (design
+  D7).
 - The seven Japanese receipts in `receipt-examples.md` are the reconciliation's
   test cases.
 
@@ -226,19 +249,23 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - `ingestion/receipt-reconciliation`: matching a past receipt's lines to copies
   already in the catalogue, listing the lines that disagree, and recording the
   confirmed receipt once.
+- `catalog/provenance`: the origin of every 体現形 and 個別資料 (its source,
+  time and source record), the origins given to existing rows, and tracing a
+  copy back to them.
 
 ### Modified Capabilities
 
 - `catalog/purchases` (from `shopping-pwa`): amounts in dollars, per-line
   discounts, tax as the receipt prints it with derived totals, uncatalogued
   lines, past receipts attaching to owned copies, the status recorded before the
-  purchase, the three facts of why each line was bought, discount programs with
-  their fees, a store's English and Japanese names and time zone, and a
-  purchase's label.
+  purchase, the three facts of why each line was bought (the discovery fact read
+  from origins), customs duties, discount programs with their fees, a store's
+  English and Japanese names and time zone, and a purchase's label.
 - `catalog/volume-drafts` (from `shopping-pwa`): a bought add keeps its line's
   amounts in either currency, with its discounts, and its line keeps "ISBN not
   in the database" as its kind before the purchase once processed, and records
-  where its work stands.
+  where its work stands; any add records itself as the origin of what it
+  creates.
 - `client/shopping-pwa` (from `shopping-pwa`): the 会計 board takes yen or
   dollars (from the store's country, switchable), a discount per line with a
   percentage helper, uncatalogued lines, the tax rate, whether prices exclude
@@ -246,7 +273,9 @@ which `apply_add` calls and a parity test checks against `series.py`.
   store's clock, and a new store's English and Japanese names and country.
 - `ingestion/airtable-loaders`: the store loader splits a store's name into its
   English and Japanese names; a new step loads Airtable's purchases with their
-  copies.
+  copies; loaded rows record their origin.
+- `ingestion/discovery`: a discovered volume records its origin: the run, the
+  NDL record and the lane.
 
 ## Impact
 
@@ -254,14 +283,19 @@ which `apply_add` calls and a parity test checks against `series.py`.
   discriminators, replacing the `_jpy`/`_usd` receipt columns; one
   `purchase_line` per receipt line, with the per-line discounts, uncatalogued
   lines and the status-before-purchase fact; the per-rate tax and the receipt's
-  basis; past receipts in `record_purchase`; the discount program and fee
-  tables; the store's names and time zone; the derived totals, the label and the
-  views; pgTAP tests and a regenerated `manga.sql`. Existing purchases are
-  carried over.
+  basis and customs duties; past receipts in `record_purchase`; the discount
+  program and fee tables; the store's names and time zone; the derived totals,
+  the label and the views; one work table; the origin tables, their trigger and
+  their backfill (design D22); pgTAP tests and a regenerated `manga.sql`.
+  Existing purchases are carried over.
 - **The add processor:** `apply_add` (SQL) attaches a bought add's existing line
-  to its copy, records whether it created the 著作 or matched one discovery
-  follows, and makes a further copy of an ISBN `duplicate`; `scripts/discover/`
-  doesn't change.
+  to its copy, records the line's work, records the origin of what it creates,
+  and makes a further copy of an ISBN `duplicate`; `adds.py` doesn't change.
+- **The discovery worker** (`scripts/discover/`): the NDL record's identifier is
+  read from both parsers, and `create_volume` writes the origin with the run,
+  record and lane; `dismiss_discovered` deletes a dismissed row's origin.
+- **Loaders:** `volumes.py` and `doujinshi.py` record the origin of each row
+  they insert.
 - **Airtable purchases:** `scripts/load/purchases.py`, the `購入` entry in
   `config.AIRTABLE_TABLES`, `--only 購入`, and its review report; the Airtable
   schema is re-exported and diffed before it runs (design D21).
@@ -273,7 +307,9 @@ which `apply_add` calls and a parity test checks against `series.py`.
   transcriptions in `data/receipts/` are gitignored; test fixtures are cut down
   from them, without staff names or payment references.
 - **Deploy:** `deploy:sync` and `deploy:migrate`, after `shopping-pwa`'s own
-  deploy; no worker rebuild.
+  deploy, then the owner rebuilds and restarts the worker (`build worker`,
+  `up -d worker`, `deploy/README.md` step 12) in the same sitting, away from its
+  daily run.
 - **Owner:** enters the two dollar receipts as the smoke test, records the
   membership fee in Studio, and confirms the past receipts' matches.
 
@@ -282,7 +318,8 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - **ADR-006:** §7 gains the lines' `currency` discriminator; the net price, the
   derived totals and the kinds are computed, not stored; a missing relationship
   (a line with no discount, a discount with no program, a line with no copy) is
-  a side table, never a NULL.
+  a side table, never a NULL; each origin source's record is a side table of its
+  own, checked by a trigger (design D22).
 - **ADR-007:** `record_purchase` stays SERIALIZABLE and idempotent by op id.
 - **ADR-008:** new names are English (design D17); related to #228 (`tax_jpy`'s
   Japanese name), for which the receipts
@@ -310,6 +347,8 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - Online orders and e-commerce (#229), which will rely on this change's shipping
   and fees in the receipt's currency.
 - Reconstructing a late receipt's statuses as they stood on its date (beyond the
-  discovery fact's creation-time rule, design D7).
-- Recording who created a copy (discovery or the owner), which would give a
-  listed copy a discovery fact: an issue (design D7).
+  discovery fact, which compares the origin's time with the purchase's, design
+  D7).
+- Origin records for 著作, 表現形 and 巻 (design D22 records them for 体現形
+  and 個別資料).
+- Entering duties, shipping or fees on the 会計 board (design D5).
