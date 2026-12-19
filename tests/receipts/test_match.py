@@ -81,6 +81,13 @@ def test_half_width_title_with_volume():
     assert normalize_title("オタクに優しいギャルに私はなる!") == normalize_title(
         "オタクに優しいギャルに私はなる！"
     )
+    # two of it, one copy: the second part says why it has none
+    two = match_receipt(
+        receipt(line(title="ｳｨｷｯﾄﾞｽﾎﾟｯﾄ(VOLUME1)", qty=2, price=Decimal(1320))),
+        catalogue(c, other),
+    )
+    assert [p.copy_id for p in two] == [c.id, None]
+    assert two[1].reasons == ["taken by an earlier part of this line"]
 
 
 def test_volume_in_hiragana():
@@ -103,6 +110,16 @@ def test_category_only_line_has_no_proposal():
         receipt(line(title="大人コミック", price=Decimal(440))), catalogue(c)
     )
     assert (p.kind, p.copy_id, p.candidates) == ("category", None, [])
+    assert p.reasons[0].startswith("a category only: the owner picks a copy")
+    # a 著作's title with no volume (SHIBUYA TSUTAYA): its copies to pick from
+    v1 = copy(2, title="その着せ替え人形は恋をする", volume="1")
+    v2 = copy(3, title="その着せ替え人形は恋をする", volume="2", status="want")
+    bought = copy(4, title="その着せ替え人形は恋をする", volume="3", has_line=True)
+    [p] = match_receipt(
+        receipt(line(title="その着せ替え人形は恋をする")), catalogue(c, v1, v2, bought)
+    )
+    assert (p.kind, p.copy_id, p.candidates) == ("title", None, [v1, v2])
+    assert p.reasons == ["no volume on the receipt: pick the copy"]
 
 
 def test_isbn_line_needs_no_confirmation():
@@ -132,9 +149,11 @@ def test_quantity_two_is_two_copies():
 
 def test_uneven_split_listed():
     parts = match_receipt(
-        receipt(line(code=ISBN, qty=3, price=Decimal(1000))), catalogue()
+        receipt(line(code=ISBN, qty=3, price=Decimal(1000), discount=Decimal(10))),
+        catalogue(),
     )
     assert [p.price for p in parts] == [334, 333, 333]
+    assert [p.discount for p in parts] == [4, 3, 3]  # split like the price
     assert all("does not split evenly" in p.reasons[-1] for p in parts)
 
 
@@ -225,3 +244,18 @@ def test_malformed_transcript_names_the_row(tmp_path):
         transcripts.read(d)
     assert (e.value.file, e.value.row) == ("2026-01-08-animate-umeda.csv", 3)
     assert "price" in e.value.reason
+    # a repeated line number, and a repeated receipt id
+    rows[2] = rows[1]
+    f.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    with pytest.raises(TranscriptError, match="row 3: line 1 repeats row 2"):
+        transcripts.read(d)
+    shutil.copy(FIXTURES / f.name, f)
+    index = d / "receipts.csv"
+    index.write_text(
+        index.read_text(encoding="utf-8")
+        + index.read_text(encoding="utf-8").splitlines()[1]
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(TranscriptError, match="receipts.csv, row 9: .* repeats row 2"):
+        transcripts.read(d)

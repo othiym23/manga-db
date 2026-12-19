@@ -96,6 +96,9 @@ def test_order_id_keeps_noon():
     assert set(times(desired).values()) == {NOON}
     assert report.items == []
     assert {d.natural["store_transaction_id"] for d in desired} == {"X-1", "X-2", None}
+    # a blank order id is none, so two blank ones are not merged
+    desired, _, _ = plan(c, purchase("D", **{"store order ID": " "}))
+    assert [d.natural["store_transaction_id"] for d in desired] == [None, None]
 
 
 def test_same_order_id_same_day_merged():

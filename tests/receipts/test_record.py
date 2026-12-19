@@ -1,0 +1,309 @@
+"""The record run (design D16, D21): dry runs, replays, skips, refusals, and a
+receipt replacing the loaded purchases it matches. Docker; no NDL, no network."""
+
+import shutil
+from datetime import UTC, datetime
+
+import psycopg
+import pytest
+
+import purchases
+import transcripts
+from report import Report
+from tests.load.conftest import rec
+from tests.receipts.world import (
+    FIXTURES,
+    STORES,
+    build,
+    counts,
+    fill,
+    record,
+    review,
+    sql,
+)
+
+pytestmark = pytest.mark.docker
+
+RECEIPTS = {r.id: r for r in transcripts.read(FIXTURES)}
+ANIMATE = "2026-01-08-animate-umeda"
+MARUZEN = "2026-01-08-maruzen-junkudo-umeda"
+SHOSEN = "2025-12-25-shosen-book-tower"
+BOOKOFF = "2025-12-27-bookoff-akihabara"
+
+
+def isbns(rid):
+    return [
+        ln.code for ln in RECEIPTS[rid].lines if ln.code and ln.code.startswith("978")
+    ]
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    d = tmp_path / "receipts"
+    shutil.copytree(FIXTURES, d)
+    return d, tmp_path / "out"
+
+
+def accept_all(rid):
+    return {
+        (rid, ln.line, 1): ("accept", None, None)
+        for ln in RECEIPTS[rid].lines
+        if not ln.kind
+    }
+
+
+def purchase_rows(dsn):
+    return sql(
+        dsn,
+        "SELECT label, line_count, total_differs FROM purchase_summary ORDER BY label",
+    )
+
+
+def test_dry_run_writes_nothing(migrated_db, dirs, monkeypatch):
+    # "A record run without apply"
+    d, out = dirs
+    build(migrated_db, isbns(ANIMATE))
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [ANIMATE])
+    before = counts(migrated_db)
+    o = record(migrated_db, path, d, out, apply=False)[ANIMATE]
+    assert (o.status, o.applied, o.summary["line_count"]) == ("recorded", False, 3)
+    assert o.summary["label"] == "2026-01-08 16:29 animate Umeda"
+    assert counts(migrated_db) == before
+
+
+def test_confirmed_twice_records_once(migrated_db, dirs, monkeypatch):
+    # "Confirmed twice": one 購入, three lines; the second run is a replay
+    d, out = dirs
+    copies = build(migrated_db, isbns(ANIMATE))
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [ANIMATE])
+    first = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert (first.status, first.applied) == ("recorded", True)
+    again = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert again.status == "replayed" and again.summary["id"] == first.summary["id"]
+    assert purchase_rows(migrated_db) == [("2026-01-08 16:29 animate Umeda", 3, False)]
+    # a past receipt: brought home, each owned copy keeps its status
+    assert sql(
+        migrated_db,
+        'SELECT b.status::text, array_agg(i."個別資料_id" ORDER BY l.line_number),'
+        " array_agg(c.status::text) FROM 購入 AS b JOIN purchase_line AS l ON l.購入_id = b.id"
+        ' JOIN purchase_item AS i ON i.purchase_line_id = l.id JOIN "個別資料" AS c'
+        ' ON c.id = i."個別資料_id" GROUP BY b.status',
+    ) == [("brought home", [copies[i] for i in isbns(ANIMATE)], ["shelved"] * 3)]
+
+
+def test_changed_catalogue_skips_the_receipt(migrated_db, dirs, monkeypatch):
+    # "The catalogue changed since the review": the board buys line 2's copy
+    d, out = dirs
+    copies = build(migrated_db, isbns(ANIMATE))
+    wanted = copies[isbns(ANIMATE)[1]]
+    sql(migrated_db, "UPDATE \"個別資料\" SET status = 'want' WHERE id = %s", (wanted,))
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [ANIMATE], accept_all(ANIMATE))
+    (store,) = sql(
+        migrated_db, "SELECT id FROM 小売店 WHERE english_name = 'animate Umeda'"
+    )[0]
+    sql(
+        migrated_db,
+        "SELECT record_purchase(gen_random_uuid(), %s, now(), 'jpy',"
+        " jsonb_build_array(jsonb_build_object('個別資料_id', %s::integer, 'price', 616)))",
+        (store, wanted),
+    )
+    o = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert o.status == "skipped"
+    assert o.reason == "line 2: the proposal changed since the review"
+    assert sql(migrated_db, "SELECT count(*) FROM 購入") == [(1,)]  # the board's
+
+
+def test_undecided_title_line_skips(migrated_db, dirs, monkeypatch):
+    # "A title line left undecided"
+    d, out = dirs
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [BOOKOFF], {(BOOKOFF, 1, 1): ("leave unmatched", None, None)})
+    o = record(migrated_db, path, d, out, apply=True)[BOOKOFF]
+    assert o.status == "skipped"
+    assert o.reason.startswith("line 2: no decision; line 3: no decision")
+    assert sql(migrated_db, "SELECT count(*) FROM 購入") == [(0,)]
+
+
+def test_doujinshi_copy_named(migrated_db, dirs, monkeypatch):
+    # "A 同人誌 picked by the owner": line 1, code 258…, ¥2,750
+    d, out = dirs
+    f = d / f"{SHOSEN}.csv"
+    rows = f.read_text(encoding="utf-8").splitlines()
+    f.write_text("\n".join([rows[0], rows[1], rows[-1]]) + "\n", encoding="utf-8")
+    build(migrated_db, [])
+    (copy,) = sql(
+        migrated_db,
+        "WITH d AS (INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定)"
+        " VALUES ('試験の同人誌', '試験. 試験の同人誌', '指定なし') RETURNING id),"
+        " s AS (INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント)"
+        " VALUES ('試験', 'シケン', '試験') RETURNING id),"
+        " l AS (INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order)"
+        " SELECT d.id, s.id, 1 FROM d, s)"
+        ' INSERT INTO "個別資料" ("同人誌_id", status) SELECT id, \'purchased\' FROM d'
+        " RETURNING id",
+    )[0]
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [SHOSEN], {(SHOSEN, 1, 1): ("use copy", copy, None)})
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert o.status == "recorded", o.reason
+    assert sql(
+        migrated_db,
+        'SELECT l.line_number, i."個別資料_id", l.price, c.status::text,'
+        " EXISTS (SELECT 1 FROM purchase_line_work AS w WHERE w.purchase_line_id = l.id)"
+        " FROM purchase_line AS l JOIN purchase_item AS i ON i.purchase_line_id = l.id"
+        ' JOIN "個別資料" AS c ON c.id = i."個別資料_id"',
+    ) == [(1, copy, 2750, "purchased", False)]
+    assert sql(
+        migrated_db,
+        "SELECT kind::text, label, code, quantity FROM purchase_line_uncatalogued",
+    ) == [("bag", "その他内税", "2570000015079", 1)]
+
+
+def _loaded(store, suffix, volumes, **fields):
+    return rec(
+        suffix,
+        date="2025-12-25",
+        販売店=[STORES[store]["id"]],
+        name=f"2025-12-25 {store}",
+        volumes=volumes,
+        **fields,
+    )
+
+
+def _load(dsn, *records):
+    report = Report()
+    with psycopg.connect(dsn) as conn:
+        purchases.load(conn, list(records), report)
+        conn.commit()
+    return report
+
+
+def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
+    # "A receipt replaces the loaded purchase" (an Airtable purchase split in
+    # two, C9), then "The loader runs again"
+    d, out = dirs
+    codes = isbns(SHOSEN)
+    assert len(codes) == 47
+    copies = build(migrated_db, codes[:40])
+    volume = [rec(f"M{n}")["id"] for n in range(1, 41)]
+    a = _loaded(
+        "Shosen Book Tower", "PA", volume[:20],
+        **{"store order ID": "ORD-1", "order page": "https://example.com/o/1",
+           "notes": "first half", "status": "brought home", "total ¥": 30000,
+           "Created": "2025-12-25T10:00:00.000Z"},
+    )  # fmt: skip
+    b = _loaded(
+        "Shosen Book Tower", "PB", volume[20:],
+        **{"notes": "second half", "status": "shelved", "total ¥": 26815,
+           "Created": "2025-12-25T11:00:00.000Z"},
+    )  # fmt: skip
+    assert _load(migrated_db, a, b).items == []
+    loaded = sql(migrated_db, "SELECT id FROM 購入 ORDER BY id")
+    assert len(loaded) == 2
+
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [SHOSEN], accept_all(SHOSEN))
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert o.status == "recorded", o.reason
+    assert o.replaced == ["2025-12-25 12:00 Shosen Book Tower"] * 2
+    assert purchase_rows(migrated_db) == [
+        ("2025-12-25 17:03 Shosen Book Tower", 52, False)
+    ]
+    (new,) = sql(migrated_db, "SELECT id FROM 購入")[0]
+    assert sql(
+        migrated_db,
+        "SELECT store_transaction_id, order_url, notes, status::text FROM 購入",
+    ) == [("ORD-1", "https://example.com/o/1", "first half\nsecond half", "shelved")]
+    # the loaded copies are on the receipt's lines; the 7 others are bought adds
+    assert sql(
+        migrated_db,
+        'SELECT array_agg(i."個別資料_id" ORDER BY i."個別資料_id") FROM purchase_item AS i',
+    ) == [(sorted(copies.values()),)]
+    assert sql(migrated_db, "SELECT count(*) FROM shop_add_purchase") == [(7,)]
+    # one ledger target, both records pointing at it, written refreshed
+    assert sql(
+        migrated_db,
+        "SELECT target_key, written->>'store_transaction_id' FROM ingest.load_target"
+        " WHERE target_table = '購入'",
+    ) == [({"id": new}, "ORD-1")]
+    assert sql(
+        migrated_db,
+        "SELECT source_record, target_key FROM ingest.load_source"
+        " WHERE target_table = '購入' ORDER BY 1",
+    ) == [(a["id"], {"id": new}), (b["id"], {"id": new})]
+
+    # "The loader runs again": nothing written, nothing reported
+    def state():
+        return counts(migrated_db), sql(migrated_db, "SELECT modified_at FROM 購入")
+
+    before = state()
+    assert _load(migrated_db, a, b).items == []
+    assert state() == before
+
+
+def test_same_day_no_shared_copy_left(migrated_db, dirs, monkeypatch):
+    # "Same day, no shared copy": listed, left as it is
+    d, out = dirs
+    other = "9784088820798"
+    copies = build(migrated_db, isbns(ANIMATE) + [other])
+    elsewhere = rec("PX", date="2026-01-08", 販売店=[STORES["animate Umeda"]["id"]],
+                    name="2026-01-08 animate Umeda", volumes=[rec("M4")["id"]])  # fmt: skip
+    assert _load(migrated_db, elsewhere).items == []
+    path = review(migrated_db, monkeypatch, d, out)
+    receipts = {
+        r[0].value: r
+        for r in __import__("openpyxl")
+        .load_workbook(path)["Receipts"]
+        .iter_rows(min_row=2)
+    }
+    assert receipts[ANIMATE][10].value == "2026-01-08 12:00 animate Umeda"
+    assert not receipts[ANIMATE][9].value
+    fill(path, [ANIMATE])
+    o = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert (o.status, o.replaced) == ("recorded", [])
+    assert purchase_rows(migrated_db) == [
+        ("2026-01-08 12:00 animate Umeda", 1, False),
+        ("2026-01-08 16:29 animate Umeda", 3, False),
+    ]
+    assert sql(
+        migrated_db,
+        'SELECT i."個別資料_id" FROM purchase_item AS i JOIN purchase_line AS l'
+        " ON l.id = i.purchase_line_id JOIN purchase_summary AS s ON s.id = l.購入_id"
+        " WHERE s.label LIKE '%%12:00%%'",
+    ) == [(copies[other],)]
+
+
+def test_same_store_and_minute_refused(migrated_db, dirs, monkeypatch):
+    # Review Focus 4: an unreplaced 購入 holds the receipt's store and minute;
+    # the receipt is refused with its label, and the run goes on
+    d, out = dirs
+    copies = build(migrated_db, isbns(ANIMATE) + isbns(MARUZEN)[3:])
+    (store,) = sql(
+        migrated_db, "SELECT id FROM 小売店 WHERE english_name = 'animate Umeda'"
+    )[0]
+    sql(
+        migrated_db,
+        "INSERT INTO 購入 (\"小売店_id\", purchased_at, currency) VALUES (%s, %s, 'jpy')",
+        (store, datetime(2026, 1, 8, 7, 29, tzinfo=UTC)),
+    )
+    path = review(migrated_db, monkeypatch, d, out)
+    fill(path, [ANIMATE, MARUZEN], accept_all(MARUZEN))
+    outcomes = record(migrated_db, path, d, out, apply=True)
+    assert outcomes[ANIMATE].status == "refused"
+    assert (
+        outcomes[ANIMATE].reason
+        == "same store and minute as 2026-01-08 16:29 animate Umeda"
+    )
+    assert outcomes[MARUZEN].status == "recorded", outcomes[MARUZEN].reason
+    assert sql(
+        migrated_db,
+        'SELECT count(*) FROM purchase_item WHERE "個別資料_id" = ANY(%s)',
+        ([copies[i] for i in isbns(ANIMATE)],),
+    ) == [(0,)]
+    assert [r[0] for r in purchase_rows(migrated_db)] == [
+        "2026-01-08 16:29 animate Umeda",
+        "2026-01-08 17:23 Maruzen & Junkudo Umeda",
+    ]

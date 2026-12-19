@@ -106,7 +106,8 @@ class Proposal:
     notes: list[str]  # said, but they stop nothing
     candidates: list[Copy]
     price: Decimal | None = None  # this part's share of the line's price
-    # (an addition to D15's fields: the record step needs it per part)
+    discount: Decimal | None = None  # and of its discount, split the same way
+    # (additions to D15's fields: the record step needs them per part)
 
 
 def _isbn_ok(code: str | None) -> bool:
@@ -174,6 +175,7 @@ class _State:
     catalogue: Catalogue
     taken: set[int] = field(default_factory=set)  # copies an earlier part has
     touched: set[int] = field(default_factory=set)  # 体現形 an earlier part has
+    line_taken: set[int] = field(default_factory=set)  # copies this line's parts have
 
 
 def _isbn_part(st: _State, ln: Line, part: int, base: dict) -> Proposal:
@@ -250,6 +252,17 @@ def _title_part(st: _State, ln: Line, part: int, base: dict) -> Proposal:
         and c.id not in st.taken
     ]
     open_ = [c for c in usable if c.status != "in cart"]
+    if ln.title and volume is None and not matched and len(norm) >= MIN_TITLE:
+        # A title with no volume: the 著作's copies of any volume, to pick from.
+        any_volume = sorted(
+            (c for c in st.catalogue.copies
+             if _title_matches(c, norm) and not c.has_line
+             and (c.status in OWNED or c.status in BUYABLE) and c.id not in st.taken),
+            key=lambda c: c.id,
+        )  # fmt: skip
+        if any_volume:
+            return Proposal(**base, kind="title", copy_id=None, candidates=any_volume,
+                            reasons=["no volume on the receipt: pick the copy"], notes=[])  # fmt: skip
     if not ln.title or (volume is None and not matched):
         # Category-only: no code, and nothing a title could match.
         return Proposal(**base, kind="category", copy_id=None, candidates=[],
@@ -267,10 +280,13 @@ def _title_part(st: _State, ln: Line, part: int, base: dict) -> Proposal:
                 f"copy {chosen.id}'s purchase date {chosen.purchase_date} differs from the receipt's {d}"
             )
         st.taken.add(chosen.id)
+        st.line_taken.add(chosen.id)
     elif len(open_) > 1:
         reasons.append(f"the title matches {len(open_)} copies")
     elif usable:
         notes.append(NOTE_CART)
+    elif part > 1 and any(c.id in st.line_taken for c in matched):
+        reasons.append("taken by an earlier part of this line")
     elif matched:
         reasons.append("its only candidate copies already have a purchase line")
     else:
@@ -287,13 +303,19 @@ def match_receipt(receipt: Receipt, catalogue: Catalogue) -> list[Proposal]:
     for ln in receipt.lines:
         if ln.kind:  # the transcription says it is not a book
             out.append(Proposal(receipt=receipt.id, line=ln.line, part=1, kind="uncatalogued", copy_id=None,
-                                reasons=[], notes=[], candidates=[], price=ln.price))  # fmt: skip
+                                reasons=[], notes=[], candidates=[], price=ln.price, discount=ln.discount))  # fmt: skip
             continue
+        st.line_taken = set()
         prices, even = _split(ln.price, ln.qty, receipt.currency)
+        discounts, _ = _split(ln.discount, ln.qty, receipt.currency)
         expected = _expected_price(ln, receipt)
         for part in range(1, ln.qty + 1):
             base = dict(
-                receipt=receipt.id, line=ln.line, part=part, price=prices[part - 1]
+                receipt=receipt.id,
+                line=ln.line,
+                part=part,
+                price=prices[part - 1],
+                discount=discounts[part - 1],
             )
             if _isbn_ok(ln.code):
                 p = _isbn_part(st, ln, part, base)

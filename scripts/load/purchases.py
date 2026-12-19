@@ -7,7 +7,8 @@ and day that has no order id. Its currency, total and settled amount follow the
 rules in `_money`. Lines are written once, when the purchase is first inserted:
 one per linked copy, with no price, no prior fact and the copy's work fact as of
 the load. A later run reports a link added or removed in Airtable and changes no
-line. `fees` is not loaded, and links to magazine issues and digital volumes are
+line. A purchase a reconciled receipt replaced is the receipt's: a later run
+leaves it, and its records, alone. `fees` is not loaded, and links to magazine issues and digital volumes are
 only counted.
 """
 
@@ -174,6 +175,8 @@ def _parse(
             Kind.SUMMARY, SOURCE, rid, TARGET, f"fees {fees} is not loaded (owner)"
         )
 
+    # A blank order id is none: two blank ones must not merge as one order.
+    order_id = (fields.get("store order ID") or "").strip() or None
     money, stray = _money(fields, store)
     notes = fields.get("notes")
     if stray is not None:
@@ -195,11 +198,11 @@ def _parse(
         fields.get("Created") or "",
         store,
         day,
-        fields.get("store order ID"),
+        order_id,
         sorted(linked),
         {
             "小売店_id": store.id,
-            "store_transaction_id": fields.get("store order ID"),
+            "store_transaction_id": order_id,
             "order_url": fields.get("order page"),
             "status": fields.get("status"),
             "shipping_method": method,
@@ -449,12 +452,24 @@ def load(
             " 紙単行本 and 書籍 steps (a full load, or --only stores 紙単行本 書籍)"
         )
     before = {r: k["id"] for r, k in ledger.target_keys(conn, SOURCE, TARGET).items()}
+    # A record whose 購入 a receipt replaced (D21: its ledger rows were
+    # repointed to the receipt's 購入, which record_purchase wrote under an
+    # op id) is the receipt's now: planned, written and reported no more.
+    recorded = {
+        i
+        for (i,) in conn.execute(
+            "SELECT 購入_id FROM purchase_op WHERE 購入_id = ANY(%s)",
+            (list(before.values()),),
+        )
+    }
+    seen = {r["id"] for r in records}
+    records = [r for r in records if before.get(r["id"]) not in recorded]
     taken = {
         (store, at)
         for store, at in conn.execute(
             "SELECT 小売店_id, purchased_at FROM 購入"
             " WHERE purchased_at IS NOT NULL AND id <> ALL(%s)",
-            (list(before.values()),),
+            ([i for i in before.values() if i not in recorded],),
         )
     }
     methods = frozenset(
@@ -478,7 +493,7 @@ def load(
             _write_lines(
                 conn, after[record], currency[record], record, copies_of, report
             )
-    ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
+    ledger.report_gone(conn, SOURCE, seen, report)
     return after
 
 

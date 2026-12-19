@@ -120,6 +120,14 @@ run = "uv run --locked python scripts/load isbn"
 description = "Link NDL 典拠ID for loaded people (LOAD_DSN)"
 run = "uv run --locked python scripts/load authority"
 
+[tasks."receipts:review"]
+description = "Match the receipt transcriptions in data/receipts and write a review workbook to data/review; reads only (LOAD_DSN; --dir, --out after --)"
+run = "uv run --locked python scripts/receipts review"
+
+[tasks."receipts:record"]
+description = "Record the receipts marked yes in a filled-in review workbook; a dry run without --apply (LOAD_DSN; <review.xlsx> [--apply] after --)"
+run = "uv run --locked python scripts/receipts record"
+
 [tasks.seed]
 description = "Apply seed/classification.toml and seed/store-layouts.toml (LOAD_DSN; --dry-run after -- rolls back)"
 run = "uv run --locked python scripts/seed"

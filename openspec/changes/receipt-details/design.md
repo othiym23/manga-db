@@ -1280,8 +1280,19 @@ The module is what a later `/receipts/` page would reuse.
 - **A category-only line** (no code and a title that is only a category, such
   as 「大人コミック」; the transcription's `kind` blank and `title` empty, or
   the category in `title` with `volume` blank and no candidate): no proposal.
+- **A title with no volume** whose normalized title (at least four characters)
+  starts a 著作's title or 読み (SHIBUYA TSUTAYA prints manga titles with no
+  volume): no proposal, and that 著作's copies of any volume with no purchase
+  line, owned or buyable, are its candidates, listed as "no volume on the
+  receipt: pick the copy". "A category only" is kept for a title no 著作
+  matches (Task 10 review).
 - **Quantity above 1** on a book line becomes that many lines, the price split
-  evenly; a price that doesn't split evenly is listed. Several lines of one ISBN
+  evenly; a price that doesn't split evenly is listed. A discount on such a line
+  is split the same way, each part taking its share (a remainder to the first
+  parts, as for the price; a part whose share is 0 has no discount), so each
+  line's net price is its share of the printed net (Claude, Task 11). A title
+  line's later part whose only candidate an earlier part of the line took is
+  listed as "taken by an earlier part of this line". Several lines of one ISBN
   are several copies (D12): the first takes the copy a past receipt's ISBN line
   would take, and each further line the next such copy, else a new copy, which
   is `duplicate` when the 体現形 has an owned copy by then, including one bought
@@ -1294,13 +1305,17 @@ The module is what a later `/receipts/` page would reuse.
   don't add up to its printed total (D5's `derived_total` computed in Python);
   and, as a warning only, a 税込 price that isn't floor(本体価格 × 1.1) for the
   `addon`'s 本体価格.
-- **Two notes, listed but not stops** (owner, 2026-12-18, after Gate 2), so the
-  owner sees what the record step will do: "owned copy bought on another
-  purchase: a new `duplicate` copy will be made" for an ISBN line whose 体現形
-  has an owned copy and no copy for the line to take (the owner's 2312 case);
-  and "copy in the cart left for the board" when the only candidate is in the
-  cart. The Receipts sheet counts them apart from the lines that disagree. A
-  swap of which copy is the `duplicate` is a Studio edit after recording.
+- **Three notes, listed but not stops** (owner, 2026-12-18, after Gate 2; the
+  further-copy note added at Task 10's review), so the owner sees what the
+  record step will do: "owned copy bought on another purchase: a new `duplicate`
+  copy will be made" for an ISBN line whose 体現形
+  has an owned copy and no copy for the line to take (the owner's 2312 case); "a
+  further copy of one ISBN: a new `duplicate` copy will be made" for a further
+  line of an ISBN an earlier line of the receipt has taken a copy of, with none
+  left to take (D12's several copies of one ISBN); and "copy in the cart left
+  for the board" when the only candidate is in the cart. The Receipts sheet
+  counts them apart from the lines that disagree. A swap of which copy is the
+  `duplicate` is a Studio edit after recording.
 - **Store:** found by `(english_name, store_location)`; a store not in the
   database is listed as "new store", created when the receipt is recorded.
 
@@ -1325,7 +1340,11 @@ environment (set from `op` at call time, never on the command line) over
     **Decision** (a fixed list: `accept`, `use copy`, `not a book`,
     `leave unmatched`), **copy id** (for `use copy`, including a 同人誌 copy),
     **kind** (for `not a book`), Notes. ISBN lines with nothing listed come with
-    `accept` filled in; title and category lines come blank.
+    `accept` filled in; title and category lines come blank. A line the
+    transcription marks as not a book comes with `not a book` and its kind. In
+    the record run a blank Decision is `accept` on an ISBN line with nothing
+    listed and on a line marked not a book; on any other line it stops the
+    receipt (Claude, Task 11).
   - A hidden column holds each line's proposal as the review saw it, to detect a
     change before recording.
 - **`mise run receipts:record -- <review.xlsx>`** is a dry run unless given
@@ -1589,7 +1608,12 @@ lookup) are not loaded.
   replaces the loaded 12:00, which is how reconciliation corrects it. The new
   購入's natural key is the receipt's (store, time, no transaction id unless the
   copy-over sets one), so it cannot collide with the row it replaced. A receipt
-  that matches no loaded purchase is recorded as before.
+  that matches no loaded purchase is recorded as before. The purchases step
+  knows a replaced record by its 購入 having a `purchase_op` row (only
+  `record_purchase` writes one) and leaves it alone: no plan, and no report of
+  links added or removed, since the receipt's lines differ from Airtable's links
+  by design (Claude, Task 11). When several records are repointed to one
+  購入, `ledger.repoint` keeps one `load_target` row for it (C9).
 
 ### D22. Origin records for every 体現形 and 個別資料 (owner, 2026-12-18)
 

@@ -136,9 +136,15 @@ def _taxes(directory: Path, ids: set[str]) -> dict[str, list[Tax]]:
 def _lines(directory: Path, receipt_id: str) -> list[Line]:
     file = f"{receipt_id}.csv"
     lines: list[Line] = []
+    seen: dict[int, int] = {}
     for n, r in _rows(directory / file, LINE_COLUMNS):
         if not r["line"].isdigit():
             raise TranscriptError(file, n, f"line {r['line']!r} is not a number")
+        if int(r["line"]) in seen:
+            raise TranscriptError(
+                file, n, f"line {r['line']} repeats row {seen[int(r['line'])]}"
+            )
+        seen[int(r["line"])] = n
         if r["qty"] and not (r["qty"].isdigit() and int(r["qty"]) >= 1):
             raise TranscriptError(
                 file, n, f"qty {r['qty']!r} is not a whole number from 1"
@@ -169,7 +175,14 @@ def read(directory: Path) -> list[Receipt]:
     """Every receipt in receipts.csv, in file order, with its taxes and lines."""
     file = "receipts.csv"
     rows = _rows(directory / file, RECEIPT_COLUMNS)
-    ids = {r["receipt"] for _, r in rows}
+    first: dict[str, int] = {}
+    for n, r in rows:
+        if r["receipt"] in first:
+            raise TranscriptError(
+                file, n, f"receipt {r['receipt']!r} repeats row {first[r['receipt']]}"
+            )
+        first[r["receipt"]] = n
+    ids = set(first)
     taxes = _taxes(directory, ids)
     receipts: list[Receipt] = []
     for n, r in rows:
