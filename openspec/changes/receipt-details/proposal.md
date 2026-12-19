@@ -52,7 +52,10 @@ must be a copy, and a copy that is already `purchased` is refused.
   dollars. The board picks the currency from the store's country
   (`小売店.country`: a `us` store gives dollars, a `jp` store yen), and labels
   every price field with it; the owner can switch it for a receipt (owner,
-  2026-12-18, after the first trip's checkout).
+  2026-12-18, after the first trip's checkout). The board reads its date and
+  time on the store's clock, not the device's, and can apply a named percentage
+  discount (a loyalty card's) to every line at once, each line still editable
+  (owner, 2026-12-18).
 - **One receipt currency per purchase** (owner, 2026-12-16). 購入 gets a
   `currency` enum (`jpy`, `usd`). Every amount the receipt prints (total,
   per-rate tax, line prices, discounts) is one `numeric(10, 2)` value in that
@@ -97,8 +100,10 @@ must be a copy, and a copy that is already `purchased` is refused.
     both can be checked against the receipt.
 - **Lines that are not catalogued:** bags, goods and 同人誌 with in-store codes,
   magazines with 491 codes, and category-only lines. Each records its code,
-  label, quantity and price, and counts in the totals; none creates a copy.
-  Leaving them out would leave a gap on most receipts.
+  label, quantity and price, and a kind (`magazine`, `doujinshi`, `goods`,
+  `bag`, `unknown`; owner, 2026-12-18), and counts in the totals; none creates a
+  copy. Leaving them out would leave a gap on most receipts. A 同人誌 line may
+  instead name a 同人誌 copy the owner picks.
 - **What the owner knew at purchase time.** For each line, `record_purchase`
   records the copy's status just before the purchase (`want`, `queued`,
   `in cart`, `pending`, …), or that the ISBN named a known volume with no copy
@@ -110,25 +115,33 @@ must be a copy, and a copy that is already `purchased` is refused.
   - **planned:** the copy was on a list (`research`, `queued`, `want`,
     `in cart`, `out of print`);
   - **tracked series, not yet on the list:** the copy was `pending`, found by
-    the discovery worker and not yet triaged;
+    the discovery worker before the purchase and not yet triaged;
   - **known volume, not on a list:** the ISBN's 体現形 existed with no copy on a
     list (a second copy, say);
   - **recorded after the fact:** a past receipt attached the line to a copy
     already owned, so nothing is known about the plan;
-  - **unknown ISBN:** the line queued an add. Once the add is processed, it
-    splits into **missed new volume of a followed series** and **impulse (not a
-    followed series)**. An add that is kept stays **unknown ISBN**.
+  - **unknown ISBN:** the line queued an add, or its `pending` copy was created
+    after the purchase's time (a receipt entered late). Once the add is
+    processed, it splits into **missed new volume of a followed series** and
+    **impulse (not a followed series)**, by whether the add processor matched an
+    existing 著作 or created one, recorded when it processes the add (owner,
+    2026-12-18). An add that is kept stays **unknown ISBN**;
+  - **not recorded:** a line recorded before this change, whose status before
+    the purchase nobody kept.
 - **A purchase's label** (owner, 2026-12-18):
   `YYYY-MM-DD HH:MM <store's English name>`, the Airtable naming pattern
   extended with the time, for scanning the list and as its sort order. Derived,
   never stored (ADR-006 §6): a function over 購入 and its 小売店. The time is
   the store's local time, so a store needs its time zone (Beaverton and New York
   differ, so the country is not enough): a new `小売店` column, an IANA zone
-  such as `America/Los_Angeles`, defaulting from the country. Online stores take
-  the owner's zone at purchase. The English name is today the part of
-  `小売店.title` before the parenthesised Japanese
-  (`Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)`); whether it becomes
-  its own column is for Gate 2.
+  such as `America/Los_Angeles`, defaulting from the country (`jp` →
+  `Asia/Tokyo`, `us` → `America/Los_Angeles`, the owner's home) and editable. An
+  online store has the zone its own order records use (design D10).
+- **Store names** (owner, 2026-12-18): `小売店.title` is split into an English
+  name and a Japanese name, two columns that replace it
+  (`Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)` →
+  `Kinokuniya Shinjuku Main Store` and `紀伊國屋書店 新宿本店`). The English
+  name is required, and with the location is the store's key.
 - **The membership fee.** A discount program (such as the Kinokuniya member
   card) records the fee paid and the period it covers, so a year's discounts can
   be set against the year's fees in one view.
@@ -146,17 +159,19 @@ must be a copy, and a copy that is already `purchased` is refused.
     and とんがり帽子のアトリエ 2 on the 蔦屋 receipt would); a copy whose status
     says it was not bought (a `queued` copy on the 蔦屋 receipt); a copy already
     on another receipt; a title with no match or several.
-  - Where this runs (the shop app, a desktop page, or a script over the
-    transcriptions) is open: receipts run to 52 lines, so a phone may be the
-    wrong tool (design.md, Q10).
+  - It runs as a script over CSV transcriptions, writing an xlsx review file the
+    owner fills in, then recording each confirmed receipt (owner, 2026-12-18;
+    design D14–D16). Receipts run to 52 lines, so not on the phone; a desktop
+    page is a follow-up issue.
 
 ### Where "following a series" lives today
 
 There is no follow flag. The discovery worker treats a series as followed when
 it is a Japanese 表現形 whose 著作 has a `連載状況` other than `完結` or
 `打ち切り` (`scripts/discover/series.py`, design D2 of `discovery-workers`; the
-view `due_discovery_source` applies the same filter to `discovery_source`).
-Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
+view `due_discovery_source` applies the same filter to `discovery_source`). An
+unknown-ISBN line is split instead by what the add processor did: matched an
+existing 著作, or created one (owner, 2026-12-18; design D8).
 
 ### The smoke-test receipts
 
@@ -168,9 +183,9 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
   copies (found by the discovery worker on 2026-12-15, after both receipts), and
   11 are absent. One is a 979-8 ISBN (an English-language book); the rest are
   978-4.
-- Entered now, the two `pending` copies count as "tracked series, not yet on the
-  list", although on the receipts' dates their ISBNs were unknown. That is the
-  late-entry rule above.
+- Entered now, the two `pending` copies record `pending` as their status before
+  the purchase, but the view counts them as "unknown ISBN": they were created
+  after both receipts' times, when their ISBNs were unknown (design D7).
 - The seven Japanese receipts in `receipt-examples.md` are the reconciliation's
   test cases.
 
@@ -187,33 +202,42 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
 - `catalog/purchases` (from `shopping-pwa`): amounts in dollars, per-line
   discounts, tax as the receipt prints it with derived totals, uncatalogued
   lines, past receipts attaching to owned copies, the status recorded before the
-  purchase, the view of why each line was bought, and discount programs with
-  their fees.
+  purchase, the view of why each line was bought, discount programs with their
+  fees, a store's English and Japanese names and time zone, and a purchase's
+  label.
 - `catalog/volume-drafts` (from `shopping-pwa`): a bought add keeps its line's
   amounts in either currency, with its discounts, and its line keeps "unknown
   ISBN" as its status before the purchase once processed.
 - `client/shopping-pwa` (from `shopping-pwa`): the 会計 board takes yen or
-  dollars, a discount per line, uncatalogued lines, whether prices include tax
-  and whether the sale was 免税, and an editable date and time for a receipt
-  entered later.
+  dollars (from the store's country, switchable), a discount per line with a
+  percentage helper, uncatalogued lines, the tax rate, whether prices exclude
+  tax and whether the sale was 免税, an editable date and time read on the
+  store's clock, and a new store's English and Japanese names and country.
+- `ingestion/airtable-loaders`: the store loader splits a store's name into its
+  English and Japanese names.
 
 ## Impact
 
-- **Schema:** one migration: the `currency` enum and discriminators, replacing
-  the `_jpy`/`_usd` receipt columns; the per-rate tax and the receipt's basis;
-  per-line discounts; uncatalogued lines; the status-before-purchase fact for
-  `purchase_item` lines and for bought adds; past receipts in `record_purchase`;
-  the discount program and fee tables; the derived totals and the views (shapes
-  at Gate 2); pgTAP tests and a regenerated `manga.sql`.
-- **The add processor** (`scripts/discover/`): writes the dollar amounts and
-  discounts of a bought add's line, and keeps its status-before fact.
+- **Schema:** one migration (design D1–D12): the `currency` enum and
+  discriminators, replacing the `_jpy`/`_usd` receipt columns; one
+  `purchase_line` per receipt line, with the per-line discounts, uncatalogued
+  lines and the status-before-purchase fact; the per-rate tax and the receipt's
+  basis; past receipts in `record_purchase`; the discount program and fee
+  tables; the store's names and time zone; the derived totals, the label and the
+  views; pgTAP tests and a regenerated `manga.sql`. Existing purchases are
+  carried over.
+- **The add processor:** `apply_add` (SQL) attaches a bought add's existing line
+  to its copy and records whether it created the 著作; `scripts/discover/`
+  doesn't change.
+- **Store readers:** the stores loader, the seed and `seed/store-layouts.toml`
+  read the new name columns.
 - **App:** `app/shop/cart.js`, `app.js`, `i18n.js` (labels), and WebKit tests.
-- **Reconciliation:** new code wherever Q10 puts it, with tests built from the
-  seven Japanese receipts. The transcriptions in `data/receipts/` are
-  gitignored; test fixtures are cut down from them, without staff names or
-  payment references.
-- **Deploy:** `deploy:migrate`, `deploy:sync`, and a worker rebuild, after
-  `shopping-pwa`'s own deploy.
+- **Reconciliation:** `scripts/receipts/` and two `mise` tasks, with openpyxl as
+  a new dependency, and tests built from the seven Japanese receipts. The
+  transcriptions in `data/receipts/` are gitignored; test fixtures are cut down
+  from them, without staff names or payment references.
+- **Deploy:** `deploy:sync` and `deploy:migrate`, after `shopping-pwa`'s own
+  deploy; no worker rebuild.
 - **Owner:** enters the two dollar receipts as the smoke test, records the
   membership fee in Studio, and confirms the past receipts' matches.
 
@@ -224,9 +248,9 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
   (a line with no discount, a discount with no program, a line with no copy) is
   a side table, never a NULL.
 - **ADR-007:** `record_purchase` stays SERIALIZABLE and idempotent by op id.
-- **ADR-008:** new names stay English unless a sourced glossary row backs a
-  Japanese one (design.md, Q3); related to #228 (`tax_jpy`'s Japanese name), for
-  which the receipts give 消費税等, 内税, 課税対象額 and 免税 as input.
+- **ADR-008:** new names are English (design D17); related to #228 (`tax_jpy`'s
+  Japanese name), for which the receipts
+  give 消費税等, 内税, 課税対象額 and 免税 as input.
 - **ADR-001 §14:** magazines are 著作 with `edition_type = '雑誌'`; this change
   records a magazine line without cataloguing it.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
@@ -242,10 +266,13 @@ Which signal splits an unknown-ISBN line is open for Gate 2 (design.md, Q7).
   rate for the whole receipt (design.md, Q5).
 - Exchange rates, or converting a dollar receipt to yen.
 - Points (none used on any receipt so far; design.md, Q12).
-- Recording a 体現形's 本体価格 from the 192 bar (design.md, Q11).
+- Recording a 体現形's 本体価格 from the 192 bar (design.md, Q11): an issue.
+- A desktop `/receipts/` page for reconciliation: a follow-up issue.
+- Scanning a magazine's 491 code onto the 会計 board: an issue after the trip.
+- A time zone per purchase, or for where the owner was.
 - Cataloguing magazines, goods or in-store-coded 同人誌.
 - Online orders and e-commerce (#229), which will rely on this change's shipping
   and fees in the receipt's currency.
-- Reconstructing a late receipt's statuses as they stood on its date (beyond
-  what design.md Q6 may derive).
+- Reconstructing a late receipt's statuses as they stood on its date (beyond the
+  view's late-entry rule, design D7).
 - Changing the Airtable loaders' purchase data.

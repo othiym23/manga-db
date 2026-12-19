@@ -6,30 +6,44 @@
 
 The 会計 board SHALL list the copies `in cart` and any ISBN-only lines, with the
 store (prefilled from the store filter, if one is chosen) and the date and time
-(prefilled with now, and editable, so a receipt can be entered later). The board
-SHALL take the receipt's currency, yen (the default) or dollars, and every
-amount on it SHALL be in that currency. Each line SHALL take an optional price,
-as on the receipt, and an optional discount with its name as printed. The board
-SHALL let the owner add an uncatalogued line (a bag, goods, a magazine) with a
-label, a quantity and a price (spec catalog/purchases). The board SHALL take an
-optional receipt total, an optional tax amount, whether the line prices include
-tax (yes by default in yen, no in dollars), and whether the sale was tax-free
-(免税). Beside the receipt total it SHALL show 明細の合計: the sum of the
-entered line prices less their discounts, plus the tax when the prices exclude
-it. 「購入を記録」 SHALL be possible with any money field blank. It SHALL record
-one purchase (spec catalog/purchases), and work offline through the write queue.
-A line SHALL be removable from the board with 「カゴから外す」, which returns
-the copy to its earlier status.
+(prefilled with now, and editable, so a receipt can be entered later). The date
+and time SHALL be read on the chosen store's clock (its time zone), not the
+device's, and the prefilled now SHALL be shown on that clock; with no store
+chosen, the device's clock. The board SHALL take the receipt's currency, yen or
+dollars: when a store is chosen, dollars for a store in the United States and
+yen for any other, unless the owner has switched it for this receipt. Every
+amount on the board SHALL be in that currency, and every price field SHALL be
+labelled with it. Each line SHALL take an optional price, as on the receipt, and
+an optional discount with its name as printed. The board SHALL offer to apply a
+named percentage discount to every priced line at once, rounding each amount
+half up to the currency's unit, after which each line's discount stays editable.
+A discount SHALL be recorded under the store's discount program when exactly one
+program covers the store. The board SHALL let the owner add an uncatalogued line
+with a kind (a magazine, a 同人誌, goods, a bag, or other), a label, an optional
+code, a quantity and a price (spec catalog/purchases). The board SHALL take an
+optional receipt total, an optional tax amount with its rate (required when a
+tax is entered), whether the line prices exclude tax (no by default in yen, yes
+in dollars), and whether the sale was tax-free (免税). Beside the receipt total
+it SHALL show 明細の合計: the sum of the entered line prices less their
+discounts, plus the tax when the prices exclude it. 「購入を記録」 SHALL be
+possible with any money field blank. It SHALL record one purchase (spec
+catalog/purchases), and work offline through the write queue. A line SHALL be
+removable from the board with 「カゴから外す」, which returns the copy to its
+earlier status.
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
-takes a name (required) and a branch or location (optional). The new store SHALL
-be kept on the device and SHALL appear at once in the board's store menu and in
-the store filter, online or offline, with no floor sections (so the filter
-offers its free filter, as for any store without a layout). The purchase SHALL
-carry the new store, and the 小売店 SHALL be created when the purchase is
-recorded (spec catalog/purchases). Once the purchase is recorded and the cached
-data is refreshed, the device's store SHALL give way to the recorded 小売店, so
-the store is listed once. The app SHALL NOT rename or delete stores.
+takes an English name (required), a Japanese name (optional), a branch or
+location (optional) and a country (Japan by default). The store menus SHALL show
+a store as its English name, its Japanese name in brackets when it has one, and
+its location. A purchase queued by an earlier version of the app SHALL still be
+recorded after the app is updated. The new store SHALL be kept on the device and
+SHALL appear at once in the board's store menu and in the store filter, online
+or offline, with no floor sections (so the filter offers its free filter, as for
+any store without a layout). The purchase SHALL carry the new store, and
+the 小売店 SHALL be created when the purchase is recorded (spec
+catalog/purchases). Once the purchase is recorded and the cached data is
+refreshed, the device's store SHALL give way to the recorded 小売店, so the
+store is listed once. The app SHALL NOT rename or delete stores.
 
 #### Scenario: Recording with blank prices
 
@@ -47,8 +61,9 @@ the store is listed once. The app SHALL NOT rename or delete stores.
 
 #### Scenario: Dollar receipt totals compared
 
-- **WHEN** the owner chooses dollars, enters receipt A's five line prices and
-  discounts ($89.95 less $9.00), a tax of $6.98 and a total of $87.93
+- **WHEN** the owner chooses Kinokuniya SF, enters receipt A's five line prices
+  and discounts ($89.95 less $9.00), a tax of $6.98 at 8.625% and a total of
+  $87.93
 - **THEN** the board shows 明細の合計 $87.93 beside レシートの合計 $87.93
 
 #### Scenario: A bag on the board
@@ -63,6 +78,37 @@ the store is listed once. The app SHALL NOT rename or delete stores.
   「購入を記録」
 - **THEN** the purchase's time is 2026-12-04 13:00, not the time of entry
 
+#### Scenario: Time on the store's clock
+
+- **WHEN** on a phone set to Japan time, the owner chooses Kinokuniya SF (time
+  zone `America/Los_Angeles`) and sets the date and time to 2026-12-04 13:00
+- **THEN** the purchase's time is 2026-12-04 13:00 in San Francisco (21:00 UTC),
+  and its label is `2026-12-04 13:00 Kinokuniya SF`
+
+#### Scenario: Currency follows the store
+
+- **WHEN** the owner chooses a store in the United States on the 会計 board
+- **THEN** the board is in dollars, and each price field is labelled with $
+
+#### Scenario: Currency switched for one receipt
+
+- **WHEN** the owner chooses a store in Japan and switches the board to dollars
+- **THEN** the board stays in dollars for that receipt, and is in yen again
+  after the purchase is recorded
+
+#### Scenario: Discount on every line
+
+- **WHEN** the owner applies "PROM DISC. 10%" at 10% to lines priced $44.99 and
+  $13.99
+- **THEN** the lines' discounts are $4.50 and $1.40, named "PROM DISC. 10%", and
+  either can still be changed
+
+#### Scenario: An old queued purchase
+
+- **WHEN** a purchase in yen was queued offline by the earlier version of the
+  app, and the app is updated before the network returns
+- **THEN** the purchase is recorded once, in yen, after the network returns
+
 #### Scenario: Checkout offline
 
 - **WHEN** the owner taps 「購入を記録」 with no network, and the network
@@ -71,8 +117,9 @@ the store is listed once. The app SHALL NOT rename or delete stores.
 
 #### Scenario: New store at checkout, offline
 
-- **WHEN** the owner, with no network, adds 「新しい店…」 まんが新店 on the 会計
-  board, records two purchases there, and the network returns later
+- **WHEN** the owner, with no network, adds 「新しい店…」 Manga Shinten
+  (まんが新店) on the 会計 board, records two purchases there, and the network
+  returns later
 - **THEN** the new store is in the store menu at once; after the network
-  returns, one 小売店 まんが新店 exists with both purchases at it, and the store
-  menu lists it once
+  returns, one 小売店 Manga Shinten exists with both purchases at it, and the
+  store menu lists it once

@@ -94,14 +94,18 @@ tables and reopen approved design decisions.
      `contents_type_role` and `story_creator.level` have no `FD:` line, because
      the harness cannot express an empty determinant; their column comments cite
      this section.
-   - `currency` on each line of a 購入 (`purchase_item`, `shop_add_purchase`,
-     and the per-rate tax, discount and uncatalogued-line tables that
-     `receipt-details` adds) repeats its 購入's receipt `currency`, so that a
-     composite foreign key `(購入_id, currency)` to `購入 (id, currency)` keeps
-     them equal and a CHECK can require whole yen when it is `jpy`: owner
-     decision 2026-12-16 (`receipt-details`). Its `FD:` line is
-     `購入_id -> currency`. The 購入's settled currency is its own column, not a
-     discriminator: nothing else is in it.
+   - `currency` on the tables that hold a 購入's receipt amounts
+     (`purchase_line`, `purchase_tax` and `purchase_tax_base`, from
+     `receipt-details`) repeats its 購入's receipt `currency`, so that a
+     composite foreign key to `購入 (id, currency)` (through `purchase_tax`, for
+     the base) keeps them equal and a CHECK can require whole yen when it is
+     `jpy`: owner decision 2026-12-16 (`receipt-details`). Their `FD:` line is
+     `購入_id -> currency`. `purchase_line_discount` carries it from its line
+     the same way, by `(purchase_line_id, currency)` to
+     `purchase_line (id, currency)`, with the `FD:` line
+     `purchase_line_id -> currency` (`receipt-details` design D19). The 購入's
+     settled currency, and a discount program fee's currency, are their own
+     columns, not discriminators: nothing else is in them.
    - Decomposing these tables instead remains an option for the post-trip rework
      (rule 5).
 
