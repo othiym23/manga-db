@@ -357,6 +357,11 @@ and 破損本 are the owner's wording, and 調査中, 注文済み, 長期品切
 only a dictionary source and no NDL, NCR2018 or JPRO standard. No standard term
 for a proxy-buying status was found.
 
+An add the worker could not settle (`kept`: ISBN not found, or several matching
+著作) is labelled **要確認** ("needs checking"), not 保留, by the owner's choice
+(2026-12-18): it waits on the owner, not on time, and 保留 had only a dictionary
+source. It is an add's state, not a copy status, so it has no row below.
+
 | 用語       | 読み                     | Gloss                                 | Definition                                                                                                                                                                                                                                                      | Source                                                                       | Kind     | Schema                                    | Status   |
 | ---------- | ------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------- | ----------------------------------------- | -------- |
 | 未定       | ミテイ                   | pending                               | Not yet decided. The owner's choice: 保留 was rejected because it had only a dictionary source (デジタル大辞泉) and no NDL, NCR2018 or JPRO standard. No source opened for 未定.                                                                                |                                                                              |          | `app/shop/i18n.js` `status.pending`       | verified |

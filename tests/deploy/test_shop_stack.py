@@ -1914,7 +1914,7 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
     expect(item).to_have_attribute("data-reason", "not_found")
-    expect(item).to_contain_text("保留")
+    expect(item).to_contain_text("要確認")
     expect(item).to_contain_text("該当なし")
     expect(item.locator("button")).to_have_count(0)  # no 取り下げる
 
