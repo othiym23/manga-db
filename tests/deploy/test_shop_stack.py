@@ -1775,8 +1775,13 @@ def _add_scanned(page, isbn: str) -> None:
 
 def test_title_search_found(stack, world, shop_signed_in):
     page = shop_signed_in
+    # A pending copy (on no list) is found too, from the shop_pending_copy
+    # snapshot, as a card that can go in the cart (D17).
+    pending = world["c"]["research"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (pending,))
     _fresh(page)
-    _shows(page, [world["c"]["want"]])  # the snapshot holds this world
+    _shows(page, [world["c"]["want"]], [pending])  # the snapshot holds this world
     _open_search(page)
     page.fill("#search-input", "試験Ｃ")  # full-width, upper case: NFKC, folded
     queued = page.locator(f'#search-results li[data-copy-id="{world["c"]["queued"]}"]')
@@ -1784,6 +1789,21 @@ def test_title_search_found(stack, world, shop_signed_in):
     expect(queued).to_contain_text("購入予定")
     expect(page.locator("#add-form")).to_be_hidden()
     _cart_from_result(page, stack, queued, world["c"]["queued"])
+    # Offline, as in a shop with no signal: the copy is in the cart on the
+    # device, shown once (its pending row is still in the snapshot).
+    found = page.locator(f'#search-results li[data-copy-id="{pending}"]')
+    expect(found).to_have_attribute("data-status", "pending")
+    page.context.set_offline(True)
+    try:
+        button = found.locator("button.cart")
+        expect(button).to_have_text("カゴに入れる")
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(found).to_have_count(1)
+        expect(_cart_button(page, pending)).to_have_attribute("aria-pressed", "true")
+    finally:
+        page.context.set_offline(False)
+    _await_status(page, stack, pending, "in cart")
 
 
 def test_title_search_offers_add(stack, world, shop_signed_in):

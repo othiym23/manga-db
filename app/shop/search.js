@@ -1,10 +1,11 @@
 // Title search (spec client/shopping-pwa: Search by title; design D8), and
 // circle search and browsing (Browse circles). Title search reads only what
-// is on the device: the snapshot's listed copies (shop_copy), owned volumes
-// (isbn_holding), 同人誌 (同人誌_一覧) and the adds (adds.js). Circle search
-// mirrors circle_or_title_lookup's circle match over the cached サークル, so
-// it works offline. Results are built with textContent only; a listed copy is
-// shown as the list's card, with its cart button (#268).
+// is on the device: the snapshot's listed copies (shop_copy), pending copies
+// (shop_pending_copy, D17), owned volumes (isbn_holding), 同人誌 (同人誌_一覧)
+// and the adds (adds.js). Circle search mirrors circle_or_title_lookup's
+// circle match over the cached サークル, so it works offline. Results are
+// built with textContent only; a listed or pending copy is shown as the
+// list's card, with its cart button (#268).
 import { applyLabels, currentLang } from "./i18n.js";
 import { renderCard } from "./lists.js";
 
@@ -30,24 +31,32 @@ function byResult(a, b) {
 }
 
 // Match = {source: "copy" | "owned" | "doujinshi" | "add", key, title,
-// volume, isbn, status, reason, row}; `row` is a copy's shop_copy row. `status` is the copy's status, "owned", a
+// volume, isbn, status, reason, row}; `row` is a copy's shop_copy row (a
+// pending copy's is marked `unlisted`, as scan.js marks its own, so the cart
+// adds it to the device's shop_copy). `status` is the copy's status, "owned", a
 // 同人誌's (doujinshiState: "owned", its wanted status, or "none"), or the
 // add's state (adds.js: unsent, queued, added, kept, refused); `reason` is a
 // kept add's reason.
 //
-// sources: {copies: shop_copy rows, holdings: isbn_holding rows, books:
-// 同人誌_一覧 rows, wanted: doujinshi_purchase_list rows, adds: as adds.js
-// knownAdds()}. A holding is a match only when one of its copies is owned:
-// its listed copies are already among `copies`.
+// sources: {copies: shop_copy rows, pending: shop_pending_copy rows,
+// holdings: isbn_holding rows, books: 同人誌_一覧 rows, wanted:
+// doujinshi_purchase_list rows, adds: as adds.js knownAdds()}. A pending copy
+// also in `copies` (put in the cart on this device) is shown from there,
+// once. A holding is a match only when one of its copies is owned: its listed
+// and pending copies are already among the others.
 export function searchTitles(
   query,
-  { copies = [], holdings = [], books = [], wanted = [], adds = [] },
+  { copies = [], pending = [], holdings = [], books = [], wanted = [], adds = [] },
 ) {
   const needle = fold(query).trim();
   if (needle === "") return [];
   const hit = (title) => fold(title).includes(needle);
   const matches = [];
-  for (const row of copies) {
+  const listed = new Set(copies.map((row) => row["個別資料_id"]));
+  const unlisted = pending
+    .filter((row) => !listed.has(row["個別資料_id"]))
+    .map((row) => ({ ...row, unlisted: true }));
+  for (const row of [...copies, ...unlisted]) {
     if (!hit(row["著作の優先タイトル"])) continue;
     matches.push({
       source: "copy",

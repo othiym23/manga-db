@@ -14,7 +14,10 @@ bought, scans and searches, and queues untracked volumes to be added (ADR-003
 
 The app SHALL ask for the owner's password and then a TOTP code, and SHALL show
 collection data only once the session is at `aal2`. After one online session,
-the app SHALL open and show its cached lists with no network.
+the app SHALL open and show its cached lists with no network. After a new
+version is deployed, the app SHALL run one version: the first launch online, or
+return to the foreground, that finds the new version SHALL reload into it, so
+its page and its scripts are the same version (D17).
 
 #### Scenario: Password alone shows nothing
 
@@ -26,6 +29,12 @@ the app SHALL open and show its cached lists with no network.
 - **WHEN** the app has been used online at `aal2`, and is then opened with every
   request failing
 - **THEN** it shows the cached want list, and says it is offline
+
+#### Scenario: One version after an update
+
+- **WHEN** a new version is deployed while the app holds the old one, and the
+  app is launched online, or brought back to the foreground with no new launch
+- **THEN** it reloads into the new version, whose page and scripts are both new
 
 ### Requirement: Presets per kind of shopping
 
@@ -383,10 +392,12 @@ can be typed whole (#279).
 
 ### Requirement: Search by title
 
-The app SHALL search the cached titles of listed copies, owned copies, 同人誌
-and adds, and SHALL show each match's status. A listed copy's result SHALL be
-its card, as the lists show it, with 「カゴに入れる」 (#268). With no match, it
-SHALL offer to add a volume with the searched title.
+The app SHALL search the cached titles of listed copies, pending copies, owned
+copies, 同人誌 and adds, and SHALL show each match's status. A listed or pending
+copy's result SHALL be its card, as the lists show it, with
+「カゴに入れる」 (#268; pending copies D17); a pending copy put in the cart
+SHALL be shown once. With no match, it SHALL offer to add a volume with the
+searched title.
 
 #### Scenario: Title found
 
@@ -399,6 +410,13 @@ SHALL offer to add a volume with the searched title.
   taps 「カゴに入れる」 on that copy's result
 - **THEN** the copy is `in cart`, and the result and the list both show
   「カゴの中 ✓」
+
+#### Scenario: Pending copy put in the cart from a title search
+
+- **WHEN** the owner searches part of the title of a 著作 with a `pending` copy
+  and, with no network, taps 「カゴに入れる」 on that copy's result
+- **THEN** the result shows that copy once, as 「カゴの中 ✓」, the list shows it
+  in the cart, and once online the copy is `in cart`
 
 #### Scenario: Nothing found
 
