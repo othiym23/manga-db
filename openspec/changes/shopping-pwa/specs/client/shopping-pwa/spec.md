@@ -198,7 +198,8 @@ copy to that earlier status, under the same condition. Both SHALL work offline,
 through the write queue. A copy whose status changed elsewhere SHALL be reported
 as needing attention, and SHALL NOT be changed. A `pending` copy SHALL be able
 to go in the cart like any other uncommitted copy (#278): its scan result SHALL
-show its card with 「カゴに入れる」 when the lookup is answered online.
+show its card with 「カゴに入れる」, online and offline, while the copy stays on
+no list until it is put in the cart.
 
 #### Scenario: Into the cart
 
@@ -216,6 +217,13 @@ show its card with 「カゴに入れる」 when the lookup is answered online.
   `pending`, online, and taps 「カゴに入れる」 on the result
 - **THEN** the copy's status is `in cart`, and the result and the list both
   show 「カゴの中 ✓」
+
+#### Scenario: Pending copy into the cart offline
+
+- **WHEN** the owner, offline, scans or types the ISBN of a 体現形 whose copy is
+  `pending` and taps 「カゴに入れる」 on the result
+- **THEN** the result and the list both show 「カゴの中 ✓」, the write waits in
+  the queue, and the copy's status is `in cart` once the queue is sent
 
 #### Scenario: Changed elsewhere
 

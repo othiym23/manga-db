@@ -12,6 +12,9 @@ const PAGE = 1000;
 export const SNAPSHOT_SOURCES = [
   { name: "shop_copy", select: "*", order: "個別資料_id" },
   { name: "isbn_holding", select: "*", order: "体現形_id" },
+  // The pending copies with an ISBN, on no list: an offline scan result's
+  // cards for them (design D17, #278).
+  { name: "shop_pending_copy", select: "*", order: "個別資料_id" },
   {
     name: "統制語",
     select: "*",

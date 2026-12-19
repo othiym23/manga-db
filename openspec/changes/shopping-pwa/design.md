@@ -359,6 +359,9 @@ lock in time, it skips the tick. Then, for each add, oldest first:
 - **`isbn_holding`:** one row per 体現形 with an ISBN or any copy (`isbn` is
   NULL for a copy with no ISBN): `isbn`, `体現形_id`, title, 巻次, 版表示 and
   `item_statuses[]`. It is the offline answer to a scan.
+- **`shop_pending_copy`** (added by D17, #278): `shop_copy`'s columns for the
+  `pending` copies with an ISBN. No list reads it; an offline scan result shows
+  its rows as cards.
 
 The client filters these offline:
 
@@ -609,9 +612,24 @@ is on #83 (comment of 2026-12-14).
   next to the snapshot's listed copies. Putting one in the cart also adds it to
   the device's `shop_copy` snapshot as `in cart`, so the list and the 会計 board
   show it at once, offline too, until the next refresh brings the real row.
-  - **Limit:** offline, `isbn_holding` has no copy ids, so a `pending` copy's
-    result stays text, with no cart button. Adding `pending` to `shop_copy`
-    would lift that, but is a migration; not done here (owner to decide).
+  - **Offline too (owner, 2026-12-18).** `isbn_holding` has no copy ids, so at
+    first an offline result for a `pending` copy stayed text. A new view,
+    `shop_pending_copy` (migration `20261218000100_shop_pending_copy.sql`), is
+    `shop_copy`'s body with its filter changed to `status = 'pending'` and an
+    ISBN present, so its columns are `shop_copy`'s, in order (a pgTAP test pins
+    that). The app syncs it as one more snapshot source, and an offline lookup
+    takes the scanned ISBN's rows from it as the result's pending cards, the
+    same `unlisted` rows the online path builds from `isbn_lookup`; putting one
+    in the cart adds the whole row to the device's `shop_copy`.
+  - **Why a view of its own, not `pending` in `shop_copy`:** every reader of
+    `shop_copy` (the presets, the store filter, the counts, the 会計 board,
+    title search, and the image cache of #266) would have to leave `pending` out
+    again, and the image pass would fetch covers for every pending copy
+    (hundreds live, from discovery) that no list shows. Nor columns on
+    `isbn_holding`: it has a row per 体現形 with an ISBN (thousands), and a card
+    needs most of `shop_copy`'s columns. The new view holds only the pending
+    copies, and only the scan reads it. Its cost is a copied view body, to be
+    kept in step with `shop_copy`.
 - **The ISBN field (#279).** It starts as `9784` with the caret after it (on
   focus, a field reading `9784` puts the caret at the end). After a lookup it is
   reset to `9784`, not selected: the ISBN looked up stays on the result, and the
@@ -653,6 +671,7 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | Into the cart                                                                   | `wk: test_cart_add`                                                                         |
 | Out of the cart again                                                           | `wk: test_cart_undo_restores_status`                                                        |
 | Pending copy into the cart (#278)                                               | `wk: test_pending_copy_into_cart_from_scan`                                                 |
+| Pending copy into the cart offline (#278)                                       | `wk: test_pending_copy_into_cart_from_scan` (its offline leg); `pg: shop_pending_copy`      |
 | Changed elsewhere                                                               | `wk: test_cart_conflict_needs_attention`                                                    |
 | Recording with blank prices                                                     | `wk: test_checkout_blank_prices`                                                            |
 | Totals compared                                                                 | `wk: test_checkout_totals`                                                                  |

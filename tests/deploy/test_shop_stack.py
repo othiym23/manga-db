@@ -1575,18 +1575,39 @@ def test_untracked_offers_add(shop_signed_in):
 
 def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
     # #278: a pending copy (not in shop_copy) is shown as a card on its scan
-    # result and can be put in the cart; the list then shows it there.
+    # result and can be put in the cart; the list then shows it there. Online
+    # the card comes from isbn_lookup; offline from the shop_pending_copy
+    # snapshot (D17), and the write waits in the outbox.
     page = shop_signed_in
-    pending = world["e"]
+    pending, offline = world["e"], world["f"]
     with psycopg.connect(stack["dsn"]) as conn:
-        conn.execute("UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (pending,))
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'pending' WHERE id = ANY(%s)",
+            ([pending, offline],),
+        )
     _fresh(page)
-    _shows(page, [world["d"]], [pending])  # pending is on no list
+    _shows(page, [world["d"]], [pending, offline])  # pending is on no list
     _open_scan(page)
     _type_isbn(page, _isbn_of(stack, pending))
     result = page.locator("#scan-result")
     expect(result).to_have_attribute("data-status", "pending")
     _cart_from_result(page, stack, result, pending)
+    isbn = _isbn_of(stack, offline)
+    page.context.set_offline(True)
+    try:
+        _type_isbn(page, isbn)
+        expect(result).to_have_attribute("data-isbn", isbn)
+        expect(result).to_have_attribute("data-status", "pending")
+        button = result.locator(f'article.card[data-copy-id="{offline}"] button.cart')
+        expect(button).to_have_text("カゴに入れる")
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(_cart_button(page, offline)).to_have_attribute("aria-pressed", "true")
+        expect(_pending(page)).to_have_text("1")
+        assert _status(stack, offline) == "pending"
+    finally:
+        page.context.set_offline(False)
+    _await_status(page, stack, offline, "in cart")
 
 
 def test_checkout_scan_adds_line(stack, world, shop_signed_in):

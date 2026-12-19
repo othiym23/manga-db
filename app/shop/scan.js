@@ -7,7 +7,8 @@
 // 192 code alone asks for the upper barcode. The answer comes from
 // isbn_lookup online, and from the snapshot and the local adds offline. A
 // listed volume's result shows its listed copies as the list's cards, with
-// their cart buttons (#268).
+// their cart buttons (#268), and its pending copies too (#278): from
+// isbn_lookup online, from the shop_pending_copy snapshot offline.
 import { db } from "./auth.js";
 import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
@@ -332,8 +333,14 @@ async function lookupOnline(isbn) {
   };
 }
 
+const plainIsbn = (code) => String(code ?? "").replace(/-/g, "");
+
 async function lookupOffline(isbn) {
-  const [holdings, adds] = await Promise.all([snapshot("isbn_holding"), snapshot("shop_add_state")]);
+  const [holdings, adds, pending] = await Promise.all([
+    snapshot("isbn_holding"),
+    snapshot("shop_add_state"),
+    snapshot("shop_pending_copy"),
+  ]);
   const rows = holdings.filter((row) => row.isbn === isbn);
   const waiting =
     adds.some((add) => add.isbn === isbn && add.state === "queued") ||
@@ -341,6 +348,11 @@ async function lookupOffline(isbn) {
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
     title: rows[0] ? titleOf(rows[0]) : null,
+    // The pending copies' cards (D17, #278): shop_copy rows of their own,
+    // marked unlisted as the online ones are.
+    pending: pending
+      .filter((row) => plainIsbn(row.isbn) === isbn)
+      .map((row) => ({ ...row, unlisted: true })),
   };
 }
 
@@ -354,9 +366,8 @@ export async function lookupIsbn(isbn) {
 // The listed copies (shop_copy rows) of an ISBN, in copy id order: one card
 // each on a listed volume's result (#268).
 async function listedCopies(isbn) {
-  const plain = (code) => String(code ?? "").replace(/-/g, "");
   return (await snapshot("shop_copy"))
-    .filter((row) => plain(row.isbn) === isbn)
+    .filter((row) => plainIsbn(row.isbn) === isbn)
     .sort((a, b) => a["個別資料_id"] - b["個別資料_id"]);
 }
 
