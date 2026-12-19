@@ -209,6 +209,14 @@ must be a copy, and a copy that is already `purchased` is refused.
   `purchased` and every further one `duplicate`; the owner changes the status of
   a copy they keep. A receipt line with a quantity above 1 becomes that many
   lines.
+- **A volume already owned is a `duplicate` too, and can be carted again**
+  (owner, 2026-12-18, after Gate 2; found with a volume bought on a 2026-12-11
+  receipt and again on 2026-12-18). A line whose 体現形 already has an owned
+  copy, from an earlier purchase or the catalogue, gets a `duplicate` copy, so
+  whichever purchase is recorded later holds it. The lookup's owned result gets
+  「カゴに入れる」, after one confirmation, which puts an ISBN line on the 会計
+  board; the board marks lines of owned volumes 複本. A late receipt doesn't
+  take a copy that is `in cart`.
 - **Loading the Airtable purchases** (owner, 2026-12-18; fixes #14). The loaders
   never loaded Airtable's 購入 table, so euterpe has no purchases. A new loader
   step reads each Airtable purchase and its linked copies into the new shape:
@@ -269,17 +277,20 @@ which `apply_add` calls and a parity test checks against `series.py`.
   lines, past receipts attaching to owned copies, the status recorded before the
   purchase, the three facts of why each line was bought (the discovery fact read
   from origins), customs duties, discount programs with their fees, a store's
-  English and Japanese names and time zone, and a purchase's label.
+  English and Japanese names and time zone, a purchase's label, and a copy of a
+  volume already owned recorded as `duplicate`.
 - `catalog/volume-drafts` (from `shopping-pwa`): a bought add keeps its line's
   amounts in either currency, with its discounts, and its line keeps "ISBN not
   in the database" as its kind before the purchase once processed, and records
   where its work stands; any add records itself as the origin of what it
-  creates.
+  creates; a bought add of an owned volume is a `duplicate`.
 - `client/shopping-pwa` (from `shopping-pwa`): the 会計 board takes yen or
   dollars (from the store's country, switchable), a discount per line with a
   percentage helper, uncatalogued lines, the tax rate, whether prices exclude
   tax and whether the sale was 免税, an editable date and time read on the
-  store's clock, and a new store's English and Japanese names and country.
+  store's clock, and a new store's English and Japanese names and country; a
+  line of an owned volume is marked 複本, and an owned lookup result can be put
+  in the cart after a confirmation.
 - `ingestion/airtable-loaders`: the store loader splits a store's name into its
   English and Japanese names; a new step loads Airtable's purchases with their
   copies; loaded rows record their origin.

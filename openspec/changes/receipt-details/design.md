@@ -33,6 +33,14 @@ mitigations under Risks (D22); a past receipt keeps its work fact, dated by
 `purchase_line_work.created_at` (D7, D8); and `fees` is dropped from the new
 schema (D1, D5, D21).
 
+**After Gate 2, the owner's two requirements of 2026-12-18** (found
+with 魔法少女ダンデライオン 6, ISBN 9784098735730, copy 2312, bought on
+Kinokuniya SF receipt B on 2026-12-11 and again on 2026-12-18): a volume the
+owner already has is recorded as `duplicate` also across purchases (D12, D15,
+D21), and the lookup can put an owned volume in the cart after a confirmation
+(D13). Each is marked **(owner, 2026-12-18, after Gate 2)**, and Claude's
+choices inside them are under Calls for the owner, 17 to 19.
+
 ## Context
 
 - `shopping-pwa` (#83) put `購入`, `purchase_item`, `purchase_op`, `shop_add`,
@@ -116,7 +124,11 @@ reconciliation script, so that:
 - the purchases already in Airtable are loaded into the new shape, one 購入 per
   Airtable purchase with a line per linked copy (D21; fixes #14);
 - one purchase can hold several copies of one ISBN, after a confirmation on the
-  board, the first `purchased` and the others `duplicate` (D12, D13);
+  board, the first `purchased` and the others `duplicate` (D12, D13); and a
+  volume the owner already has, from an earlier purchase or the catalogue, is
+  recorded as `duplicate` too, whichever purchase is recorded later (owner,
+  2026-12-18, after Gate 2; D12), with a lookup that carts an owned volume after
+  a confirmation (D13);
 - every 体現形 and 個別資料 created from now on records its origin (who or what
   created it, when, and the source record), existing rows get one where it can
   be told, and a volume in the collection can be traced back to it (D22; owner,
@@ -199,8 +211,8 @@ Names in **bold** are new.
 | **`discovery_began_at()`**                                | function |                                                                        | the earliest `discover` `ndl_run`: when discovery began running (D7)                                                                                                                      |
 | **`fill_store_time_zone`**                                | trigger  | BEFORE INSERT OR UPDATE OF `time_zone` on `小売店`                     | defaults and checks the zone (D10)                                                                                                                                                        |
 | **`check_purchase_line`**                                 | trigger  | deferred constraint trigger                                            | each line's shape, prior fact, work fact and discounts (D3, D4, D6, D8)                                                                                                                   |
-| `record_purchase`                                         | function |                                                                        | new signature; a further copy of an ISBN in one purchase is `duplicate`; writes the work row and a new copy's origin (D12, D22)                                                           |
-| `apply_add`                                               | function |                                                                        | links the add's existing line; writes its `purchase_line_work` row and the origin of what it creates; a further copy of an ISBN is `duplicate` (D3, D8, D12, D22)                         |
+| `record_purchase`                                         | function |                                                                        | new signature; a further copy of an ISBN, or a copy of one the owner already has, is `duplicate`; writes the work row and a new copy's origin (D12, D22)                                  |
+| `apply_add`                                               | function |                                                                        | links the add's existing line; writes its `purchase_line_work` row and the origin of what it creates; a further copy of an ISBN, or of an owned one, is `duplicate` (D3, D8, D12, D22)    |
 | **`purchase_line_listing`**                               | view     |                                                                        | was the line on a list: a row only when established (D7)                                                                                                                                  |
 | **`purchase_line_discovery`**                             | view     |                                                                        | a row only where origin or the start of discovery supports it (D7)                                                                                                                        |
 | **`purchase_line_why`**                                   | view     |                                                                        | the listing and discovery views and the work table, joined onto the line for reading, with the work fact's `created_at` as `work_recorded_at`; not materialized (D7)                      |
@@ -312,7 +324,10 @@ supertype keeps those facts in one place.
   purchase line per copy, ever** (Claude, Gate 2): a copy is one physical
   object, bought once; a copy that is resold and bought back is a new
   個別資料. This makes "a copy already on another receipt" a key, not only a
-  check in `record_purchase`.
+  check in `record_purchase`. It is also what keeps an older receipt reconciled
+  late from taking a copy a newer purchase has already bought: that copy has its
+  line, so the older receipt's line for the same ISBN gets a new copy (owner,
+  2026-12-18, after Gate 2; D12).
 - **`shop_add_purchase`** becomes `shop_add_id integer PRIMARY KEY` →
   `shop_add`, `purchase_line_id integer NOT NULL UNIQUE` → `purchase_line`. When
   `apply_add` settles a bought add, it inserts the `purchase_item` row for **the
@@ -660,6 +675,16 @@ add ever resolves.
   fact, if any, from its 体現形's origin, as the first copy's); one that took a
   `want` copy is `on_list`; a further copy of an unknown ISBN is an unresolved
   add like the first.
+- **A `duplicate` of a volume the owner already has** (owner, 2026-12-18, after
+  Gate 2; D12) is the same: its facts come from what the call found for its own
+  line, never from the other copy being owned or from the status it ends in. A
+  new copy is `no_copy_to_attach`, so `not_on_list`; a carted copy that ends
+  `duplicate` because another copy is owned keeps its prior status `in cart`, so
+  `on_list`. Neither line gets a "prior status is owned" outcome, because an
+  owned copy is taken only by a past receipt's line, which keeps its status and
+  so is not a `duplicate`; that case is the one already ruled above (no listing
+  row). That the 体現形 was owned elsewhere is not a fact about the line, and no
+  view reads it.
 - Values are English snake case, as the views' other names (ADR-008).
 
 **The two dollar receipts (A and B), recorded on 2026-12-16** with 15 book
@@ -964,7 +989,12 @@ record_purchase(
     `purchase_item` row; its status and purchase date stay, except that a NULL
     purchase date takes the purchase's time;
   - an ISBN line first takes the 体現形's lowest-numbered owned copy with no
-    purchase line, then a buyable one, then makes a new copy, as the spec says;
+    purchase line, then a buyable copy that is not `in cart`, then makes a new
+    copy, as the spec says. A copy `in cart` is the board's, waiting for the
+    next purchase (owner, 2026-12-18, after Gate 2; Claude's call, 18 under
+    Calls for the owner): a receipt reconciled late must not take it, or the
+    board's line for it would be refused as already bought. A line that names
+    the copy (`use copy`) still takes it;
   - a copy that already has a purchase line is refused with 55000, DETAIL
     `個別資料_id=N has a purchase line`, before the UNIQUE key would raise
     23505;
@@ -995,16 +1025,54 @@ record_purchase(
     個別資料. So a carted copy plus a scanned ISBN line gives the scan a new
     copy, never the carted one a second time. Each line has its own price and
     discounts, and its own prior fact (D6).
-  - **Status** (owner, 2026-12-18): for each 体現形, the lowest-numbered line of
-    the call that sets a status gives its copy `purchased`, and every further
-    line of that 体現形 gives its copy `duplicate` (glossary 複本). A new copy
-    created for a further line is inserted as `duplicate`. If the owner wants to
-    keep more than one copy, they change the status afterwards. On a past
-    receipt, a copy in an owned status keeps its status (as for any line); only
-    a new copy made for a further line is `duplicate`.
+  - **Status** (owner, 2026-12-18; extended across purchases by the owner,
+    2026-12-18, after Gate 2): the call reads, for each 体現形 it touches,
+    whether any copy of it is owned (`is_owned`) **before the call changes
+    anything**, in the same read that locks the copies (D6). Then, for
+    each 体現形: if a copy was owned, every line of the call that sets a status
+    gives its copy `duplicate` (glossary 複本); if none was, the lowest-numbered
+    such line gives its copy `purchased` and every further line `duplicate`. A
+    new copy created for a line that sets a status is inserted with that status.
+    The owned copy may come from an earlier purchase or from the catalogue (an
+    Airtable copy with no purchase line). A `duplicate` is not itself owned, so
+    it never makes a later line a duplicate. If the owner wants to keep more
+    than one copy, they change the status afterwards. On a past receipt, a copy
+    in an owned status keeps its status (as for any line), and counts as the
+    owned copy: only a copy the call sets, or creates, for a further line is
+    `duplicate`.
+  - **Which copy is the original** (owner, 2026-12-18, after Gate 2; Claude's
+    call, 17 under Calls for the owner): the one **recorded first** keeps
+    `purchased`, and whichever purchase is recorded later gets the `duplicate`,
+    whatever the receipts' dates. Recording an older receipt after a newer
+    purchase therefore makes the older line the `duplicate`, and the owner swaps
+    the two statuses in Studio if the other copy is the one they keep.
+    Reordering by purchase time was rejected: the call would have to rewrite the
+    status of a copy an earlier call (or the owner) already settled, perhaps
+    shelved since, which a status that is a fact about the copy now shouldn't
+    have done to it; the two copies are identical, so which one is called the
+    duplicate says nothing about the books; and a call's result would depend on
+    rows it never reads (every other purchase's date), where "owned when the
+    call ran" is one read under the lock. The date of each purchase stays on its
+    line, so a swap loses nothing.
+  - **The owner's case** (魔法少女ダンデライオン 6, copy 2312): today's purchase
+    is recorded first with 2312 `in cart`, so 2312 becomes `purchased`, with its
+    line. Receipt B is reconciled afterwards: its ISBN line finds 2312 owned but
+    with a purchase line (so not "an owned copy with no purchase line"), and not
+    buyable, so it takes nothing, creates a new copy and, the 体現形 having an
+    owned copy, makes it `duplicate`. If B is reconciled first while 2312 is
+    still `in cart`, B's line skips it (above) and creates a copy, which is
+    `purchased`; today's purchase then records 2312 as `duplicate`. If 2312 is
+    `pending` and not carted, whichever is recorded first takes it and the other
+    makes a new copy, `duplicate`. In every order, the one-line-per-copy key
+    (D3) means no copy is on two receipts, and no call is refused.
   - `duplicate` is not owned (`is_owned`) and not buyable (`is_buyable`), so
     owned counts leave a `duplicate` copy out until the owner changes it, and a
     past receipt can't attach to one.
+  - **Concurrent calls:** two purchases recording different copies of one 体現形
+    at once each read "no owned copy" and each write a status: a write skew,
+    which SERIALIZABLE (ADR-007) detects, so one call fails with 40001 and is
+    retried, and finds the other's copy owned. No lock beyond the copy locks is
+    added, and no test pins the race (the existing retry paths cover it).
   - **The why-bought views** are unaffected: they read the prior status and
     kind, and the work rows, not the status the call set (D7).
 - **`apply_add`:** for a bought add, instead of inserting a `purchase_item` at
@@ -1016,7 +1084,12 @@ record_purchase(
   row (D22). A copy or 体現形 it only matches keeps its own origin. The add's
   copy is `purchased`, or `duplicate` when an earlier line of the same purchase
   is a copy of that 体現形 or an add of the same ISBN (by line number, not by
-  the order the adds are processed).
+  the order the adds are processed), **or when the 体現形 has an owned copy that
+  is not this line's own** (owner, 2026-12-18, after Gate 2): the add processed
+  later is the duplicate, as the call recorded later is for `record_purchase`.
+  Two bought adds of one ISBN from two purchases are the case: the second
+  processed finds the first's `purchased` copy. A copy that is `in cart` is not
+  taken by a bought add, for the reason a past receipt doesn't take it (above).
 
 ### D13. The 会計 board
 
@@ -1075,6 +1148,51 @@ with WebKit stack tests (`tests/deploy/test_shop_stack.py`).
   - A WebKit stack test scans one ISBN twice (the dialog appears on the second
     only; cancel adds nothing, confirm adds a second line), and one asserts the
     recorded statuses (`purchased`, `duplicate`).
+- **A line the board marks 「複本」** (owner, 2026-12-18, after Gate 2; Claude's
+  call, 19 under Calls for the owner): a board line, a copy or an ISBN line,
+  shows the mark (the existing `status.duplicate` label, 複本 / Duplicate) when
+  the snapshot shows an owned copy of its ISBN (`shop_copy` and `isbn_holding`
+  rows with an `is_owned` status, the set `scan.js` already holds as `OWNED`),
+  or when it is a further line of an ISBN already on the board. It is a hint,
+  with no dialog: the owner is standing at the till with the receipt, so the
+  books are bought, and the cart step below has already confirmed an owned
+  volume. The server decides the status (D12), so a stale snapshot can only make
+  the mark wrong, never the record. 同人誌 lines have no ISBN and no mark.
+- **Carting an owned volume from the lookup** (owner, 2026-12-18, after Gate 2):
+  in `scan.js`, `renderResult` gives a result of kind `owned` a
+  「カゴに入れる」 button (`button.cart-owned`, dispatching `shop:cart-owned`
+  with the ISBN, as 「追加」 dispatches `shop:add`). `app.js` handles it by
+  asking `window.confirm` with
+  `confirmCartOwned`: 「この巻はすでに持っています。もう一冊カゴに入れますか？」
+  (en "You already own this volume. Put another copy in the cart?"), in both
+  languages of `i18n.js`. Cancel does nothing: no line, no notice, the result as
+  it was. OK calls `addBoardIsbn(isbn)` and shows the board,
+  as 「＋ スキャンして追加」
+  does.
+  - **The cart path is an ISBN line on the board,** not a new 個別資料 made at
+    once (Claude's call, 19). The board already holds ISBN lines offline, as
+    `cart`-store entries; `record_purchase` already makes the copy for one and,
+    by D12, makes it `duplicate` because the volume is owned. Making a copy
+    `in cart` at the tap would need a new function, a queued op and its refusal
+    path, and an abandoned tap would leave a stray `in cart` 個別資料
+    to remove. The line has the cart's visible behaviour: it is on the board,
+    survives a restart, and 「カゴから外す」 takes it off.
+  - **One dialog per action.** A tap that finds the ISBN already in this
+    purchase (an ISBN line, or a copy `in cart`) would also meet
+    `confirmAnotherCopy`. It doesn't: the tap asks one `window.confirm` whose
+    text is `confirmCartOwned`, followed on a new line by `confirmAnotherCopy`'s
+    sentence (with its `{n}`) when the count is above zero. Cancel anywhere adds
+    nothing. `confirmAnotherCopy` still guards the board's own
+    「＋ スキャンして追加」 path, where an owned volume asks nothing more: the
+    line is marked 複本 (above).
+  - **Where it shows:** only a result of kind `owned`. A listed volume already
+    has 「カゴに入れる」 on its card (the list), and an untracked one
+    has 「追加」. The lookup works offline, from the snapshot, so does the
+    button.
+  - Two WebKit stack tests, no more: one taps 「カゴに入れる」 on an owned
+    volume, cancels (nothing on the board), taps again and confirms (an ISBN
+    line, the board shown, one dialog each time); the recorded-status check of
+    the stack test above gets a second purchase of an owned ISBN, `duplicate`.
 - **Tax:** the tax field gains a rate (prefilled 10 in yen; in dollars, the last
   rate used at this store, kept on the device; required when a tax is entered),
   and two switches: 「価格は税抜」 ("prices exclude tax": off in yen, on in
@@ -1127,8 +1245,10 @@ Pure functions, tested without a database; the catalogue is passed in as rows.
 The module is what a later `/receipts/` page would reuse.
 
 - **A line with an ISBN** (13 digits, 978/979, valid check digit): the copy a
-  past receipt's ISBN line would take (D12), with no confirmation needed. An
-  ISBN in no 体現形 is listed as "will become a bought add".
+  past receipt's ISBN line would take (D12), with no confirmation needed: an
+  owned copy with no purchase line, else a buyable copy that is not `in cart`,
+  else none, and the record step makes a new copy. An ISBN in no 体現形 is
+  listed as "will become a bought add".
 - **A line with a title and no ISBN:**
   - Normalize both sides the same way: NFKC (half-width katakana and ASCII
     punctuation to full width), then drop white space and fold case.
@@ -1146,9 +1266,10 @@ The module is what a later `/receipts/` page would reuse.
 - **Quantity above 1** on a book line becomes that many lines, the price split
   evenly; a price that doesn't split evenly is listed. Several lines of one ISBN
   are several copies (D12): the first takes the copy a past receipt's ISBN line
-  would take, and each further line the next such copy, else a new `duplicate`
-  copy. The receipt is the confirmation, so no dialog; the review's Notes column
-  says "quantity 2: two copies".
+  would take, and each further line the next such copy, else a new copy, which
+  is `duplicate` when the 体現形 has an owned copy by then, including one bought
+  on a newer purchase (D12). The receipt is the confirmation, so no dialog; the
+  review's Notes column says "quantity 2: two copies".
 - **Listed disagreements**, with the reason: ISBN in no 体現形; copy in a status
   that says it was not bought (`queued`, `want`, …: it will become `purchased`);
   every candidate already has a purchase line; no title match or several; the
@@ -1156,6 +1277,13 @@ The module is what a later `/receipts/` page would reuse.
   don't add up to its printed total (D5's `derived_total` computed in Python);
   and, as a warning only, a 税込 price that isn't floor(本体価格 × 1.1) for the
   `addon`'s 本体価格.
+- **Two notes, listed but not stops** (owner, 2026-12-18, after Gate 2), so the
+  owner sees what the record step will do: "owned copy bought on another
+  purchase: a new `duplicate` copy will be made" for an ISBN line whose 体現形
+  has an owned copy and no copy for the line to take (the owner's 2312 case);
+  and "copy in the cart left for the board" when the only candidate is in the
+  cart. The Receipts sheet counts them apart from the lines that disagree. A
+  swap of which copy is the `duplicate` is a Studio edit after recording.
 - **Store:** found by `(english_name, store_location)`; a store not in the
   database is listed as "new store", created when the receipt is recorded.
 
@@ -1334,7 +1462,11 @@ lookup) are not loaded.
   体現形 (D7): an Airtable-origin 体現形 has none, however late the purchase. It
   gets a `purchase_line_work` row, from `is_followed` on the copy's 著作 when
   the loader runs (D8): `followed_series` or `collected_work`. The loader never
-  changes a copy's status, and creates no copy, so it writes no origin.
+  changes a copy's status, and creates no copy, so it writes no origin. It makes
+  no `duplicate` either (owner, 2026-12-18, after Gate 2): a volume the owner
+  recorded twice in Airtable is two copies, each linked as Airtable has it and
+  each with the status it already has, so the duplicate rule (D12) applies to
+  `record_purchase` and `apply_add` only.
 - **Time** (Q6, D10): `date` becomes **12:00 on that day in the store's time
   zone**. Noon is never ambiguous (no zone's daylight-saving switch falls at
   midday, and Japan has none), and it is half a day from either midnight, so a
@@ -1702,6 +1834,16 @@ can't be split off the schema without losing the discovery fact (D7).
   copy is left alone (D21).
 - [A `duplicate` copy drops out of owned counts] → by design (owner,
   2026-12-18); the owner changes the status of a copy they keep.
+- [The older receipt's copy is the `duplicate`, when it is reconciled after a
+  newer purchase] → by design (D12): the later-recorded copy is the duplicate,
+  and a swap is two status edits in Studio; the reconciliation lists the case
+  before recording (D15).
+- [A stale snapshot marks a board line 複本 wrongly, or misses it] → the mark is
+  a hint; the status is decided in the database when the purchase is recorded
+  (D12, D13).
+- [A bought copy of an owned volume that is also a real first copy, such as a
+  copy bought for a friend] → it is a `duplicate` until the owner changes it, as
+  for several copies in one purchase.
 - [Lines recorded before this change, and loaded lines, have no listing or
   discovery fact] → only trip purchases made before the deploy and Airtable
   purchases; their copies' statuses before purchase are gone, and the views
@@ -1848,6 +1990,8 @@ receipts).
 | —   | Purchase label                            | derived, store's local time, sort order (D11)                                                                                                                                                                      | owner, 2026-12-18                                                                   |
 | —   | Board currency                            | from the store's country, switchable (D13)                                                                                                                                                                         | owner, 2026-12-18                                                                   |
 | —   | Several copies of one ISBN                | confirm on every further add; first `purchased`, further `duplicate` (D3, D12, D13)                                                                                                                                | owner, 2026-12-18                                                                   |
+| —   | A volume already owned                    | a line's copy is `duplicate` when the 体現形 has an owned copy before the call, from any purchase or the catalogue; the one recorded later is the duplicate (D12, D15)                                             | owner, 2026-12-18, after Gate 2 (rule); Claude (which copy, the skip of `in cart`)  |
+| —   | Cart an owned volume from the lookup      | 「カゴに入れる」 on an owned result, one confirm, an ISBN line on the board; the board marks owned lines 複本 (D13)                                                                                                | owner, 2026-12-18, after Gate 2 (requirement); Claude (the path, the mark)          |
 | —   | Airtable purchases                        | loaded in this change, 12:00 local plus offsets, lines at first insert (D21)                                                                                                                                       | owner, 2026-12-18 (scope); Claude, Gate 2 (the mapping details)                     |
 | —   | Airtable 購入 `status`, `fees`, `total $` | `status` one to one; `fees` is not loaded (reported when non-empty); a total in the other currency is the settled amount (D21)                                                                                     | owner, 2026-12-18                                                                   |
 | —   | Tariffs                                   | `duties` on 購入, in `derived_total`; not on the board (D5)                                                                                                                                                        | owner, 2026-12-18 (requirement); Claude, Gate 2 (name, board)                       |
@@ -1956,3 +2100,17 @@ The owner's rulings of 2026-12-18 removed the calls they settled: the Airtable
       duty billed by the carrier in dollars, so entering it means converting it
       to yen by hand (or the owner rules that duties carry their own currency,
       as the settled amount does).
+17. **The later-recorded copy is the `duplicate`** (D12; the owner's rule of
+    2026-12-18 for owned volumes, after Gate 2): when an older receipt is
+    reconciled after a newer purchase, the older line gets the `duplicate`, and
+    the owner swaps statuses in Studio if they keep the other. The alternative,
+    reordering by purchase time, is rejected in D12.
+18. **A past receipt, and a bought add, never take a copy `in cart`** (D12): the
+    cart is the board's, and a late receipt that took the carted copy would make
+    the board's purchase of it fail. A line that names the copy still takes it.
+    Without this, the owner's 2312 case fails if B is reconciled while 2312 is
+    still in the cart.
+19. **Carting an owned volume is an ISBN line on the board,** not a new copy at
+    the tap (D13), and **the board marks owned lines 複本 with no dialog**
+    (D13). One `window.confirm` per tap, with the within-purchase sentence added
+    to it when the ISBN is already in this purchase.

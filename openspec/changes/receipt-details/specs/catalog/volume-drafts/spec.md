@@ -21,11 +21,14 @@ catalog/purchases). Processing any add, bought or not, SHALL record the add as
 the origin of each 体現形 and 個別資料 it creates, and SHALL leave the origin of
 one it only matches as it is (spec catalog/provenance). A bought add's copy
 SHALL be `duplicate`, not `purchased`, when an earlier line of the same purchase
-is a copy of that 体現形 or an add of the same ISBN. When the
-ISBN's 体現形 already exists by the time the add is processed, the line SHALL go
-to that 体現形's copy in a want-list status, which becomes `purchased`; if it
-has none, a new `purchased` copy SHALL be created for the line. A bought add is
-never kept as "already tracked".
+is a copy of that 体現形 or an add of the same ISBN, or when the 体現形 has an
+owned copy that is not this line's own (owner, 2026-12-18, after Gate 2), so the
+add processed later is the duplicate. When the ISBN's 体現形 already exists by
+the time the add is processed, the line SHALL go to that 体現形's copy in a
+want-list status other than `in cart`, which becomes `purchased` (or
+`duplicate`, as above); if it has none, a new copy SHALL be created for the
+line, `purchased` or `duplicate`. A bought add is never kept as "already
+tracked".
 
 #### Scenario: Bought add processed
 
@@ -81,3 +84,11 @@ never kept as "already tracked".
 - **WHEN** one purchase has two lines of one unknown ISBN, and the processor
   then finds it
 - **THEN** the first line's copy is `purchased` and the second's is `duplicate`
+
+#### Scenario: A bought add of a volume already owned
+
+- **WHEN** a purchase records an unknown ISBN, and before the processor reaches
+  the add, another purchase's add of the same ISBN is processed into a
+  `purchased` copy
+- **THEN** this purchase's add is processed into a new copy that is `duplicate`,
+  and its line is that copy's line

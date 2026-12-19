@@ -120,6 +120,12 @@ disagrees with the catalogue, with the reason:
 - its copy's purchase date differs from the receipt's date;
 - the receipt's lines don't add up to its printed total.
 
+Two things SHALL also be listed, which are not disagreements and stop nothing
+(owner, 2026-12-18, after Gate 2): an ISBN line whose 体現形 has an owned copy
+and no copy for the line to take, which will be recorded as a new `duplicate`
+copy; and a line whose only candidate copy is `in cart`, which a past receipt
+leaves for the board.
+
 Nothing SHALL be written until the owner confirms the receipt.
 
 #### Scenario: 代官山 蔦屋書店

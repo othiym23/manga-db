@@ -32,8 +32,9 @@ URL, status, shipping method and notes, and a line for each linked copy of
 a 紙単行本
 or 書籍 record, each with no price, no status or kind before the purchase (that
 was never captured), and the work fact of its copy's 著作 (followed or
-collected) as of the load. The loader SHALL NOT change a copy's status. A
-purchase with no store link SHALL be skipped and reported.
+collected) as of the load. The loader SHALL NOT change a copy's status, and
+SHALL NOT make a `duplicate`: two owned copies of one volume stay as Airtable
+has them. A purchase with no store link SHALL be skipped and reported.
 
 The receipt currency SHALL be dollars when only a dollar total is set, yen when
 only a yen total or shipping is set, and otherwise the store's country's

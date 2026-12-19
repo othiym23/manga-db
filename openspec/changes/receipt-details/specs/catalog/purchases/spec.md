@@ -136,8 +136,9 @@ Japanese name or location SHALL count as none. In one transaction it SHALL:
   `in luggage`, or `brought home` for a past receipt;
 - for each 個別資料 line, record the line with its price and discounts, and what
   was known before the purchase, and set the copy's status to `purchased` (or
-  `duplicate`, for a further copy of an ISBN already on this purchase: see
-  "ISBN-only lines") and its purchase date to the purchase's time.
+  `duplicate`, for a further copy of an ISBN already on this purchase, or a copy
+  of a volume the owner already has: see "ISBN-only lines") and its purchase
+  date to the purchase's time.
 
 A copy the call creates SHALL record its origin as created at checkout, or by
 reconciliation for a past receipt (spec catalog/provenance).
@@ -208,9 +209,12 @@ Then:
   with no purchase line, the line SHALL be recorded for that copy (the lowest
   copy number first), as "A past receipt attaches to copies already owned" says;
 - otherwise, if a 体現形 has that ISBN and a copy in an accepted status, the
-  line SHALL be recorded for that copy (the lowest copy number first);
+  line SHALL be recorded for that copy (the lowest copy number first); on a past
+  receipt a copy that is `in cart` SHALL NOT be taken this way, because the cart
+  belongs to the next purchase on the board (a line that names the copy still
+  takes it);
 - if a 体現形 has that ISBN but no such copy, a new 個別資料 SHALL be created,
-  `purchased`, and the line recorded for it;
+  `purchased` or `duplicate` as below, and the line recorded for it;
 - if no 体現形 has that ISBN, an add SHALL be queued for it, linked to this
   購入 at the line's price and discounts, in the purchase's currency (spec
   catalog/volume-drafts).
@@ -223,7 +227,13 @@ new
 個別資料. Of the lines of one 体現形, the first (by line number) that sets a
 status SHALL make its copy `purchased`, and every further one SHALL make its
 copy `duplicate`; on a past receipt, a copy in an owned status keeps its status.
-A client that wants more than one copy kept changes the status later.
+When the 体現形 already had an owned copy before the call, whether from an
+earlier purchase or from the catalogue, every line of it that sets a status
+SHALL make its copy `duplicate` (owner, 2026-12-18, after Gate 2), so whichever
+purchase is recorded later holds the `duplicate`, whatever the receipts' dates.
+A line's why-bought facts SHALL be those of what the call found for that line,
+as for any line, and not of the other copy being owned. A client that wants more
+than one copy kept changes the status later.
 
 #### Scenario: ISBN of a wanted volume
 
@@ -260,6 +270,36 @@ A client that wants more than one copy kept changes the status later.
   is `shelved`, priced ¥660 and ¥660
 - **THEN** two new copies are created, the first `purchased` and the second
   `duplicate`, each with its own line and price
+
+#### Scenario: A volume already owned is recorded as 複本
+
+- **WHEN** a purchase is recorded with an ISBN line for a 体現形 whose only copy
+  is `shelved`, bought on an earlier purchase
+- **THEN** the line gets a new copy that is `duplicate`, the line is
+  `not_on_list` (no copy to attach), and the `shelved` copy is unchanged
+
+#### Scenario: An owned volume's carted copy is a duplicate
+
+- **WHEN** a purchase names an `in cart` copy of a 体現形 that also has a
+  `shelved` copy
+- **THEN** the carted copy is `duplicate`, its line is `on_list` from the prior
+  status `in cart`, and the `shelved` copy is unchanged
+
+#### Scenario: A later-reconciled receipt doesn't take a copy bought on a newer purchase
+
+- **WHEN** a purchase recorded on 2026-12-18 makes its `in cart` copy
+  `purchased`, and a past receipt dated 2026-12-11 is then recorded with a line
+  for the same ISBN, whose 体現形 has no other copy
+- **THEN** the past receipt's line does not take the first copy, which keeps its
+  one purchase line and its status; a new copy is created for the past receipt's
+  line, as `duplicate`, and nothing is refused
+
+#### Scenario: A past receipt leaves a carted copy for the board
+
+- **WHEN** a past receipt gives the ISBN of a 体現形 whose only copy is
+  `in cart`
+- **THEN** a new copy is created for the line, `purchased`, and the carted copy
+  is still `in cart`
 
 #### Scenario: A carted copy and a second copy of its ISBN
 
@@ -369,7 +409,8 @@ line. Such a copy's status SHALL NOT change; its purchase date SHALL be set to
 the purchase's time when it has none, and SHALL otherwise be kept. A copy that
 already has a purchase line SHALL be refused, naming it; a copy SHALL never have
 more than one purchase line. A copy in an accepted status SHALL be handled as on
-any receipt, becoming `purchased`. A past receipt's 購入 SHALL be
+any receipt, becoming `purchased`, or `duplicate` when the 体現形 has another
+owned copy (spec "ISBN-only lines"). A past receipt's 購入 SHALL be
 `brought home`.
 
 #### Scenario: Copies already marked purchased (アニメイト梅田店)

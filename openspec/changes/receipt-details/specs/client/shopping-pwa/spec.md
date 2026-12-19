@@ -36,7 +36,10 @@ or typed, and whether the first is an ISBN line or an `in cart` copy, the board
 SHALL ask for confirmation, saying how many are already in the purchase, that
 the owner wants to record multiple copies in this purchase. Cancelling SHALL add
 nothing. Each confirmed line SHALL be a copy of its own, with its own price and
-discount (spec catalog/purchases).
+discount (spec catalog/purchases). A line SHALL be marked 「複本」 when the
+device's data shows an owned copy of its ISBN, or when it is a further line of
+an ISBN already on the board, with no dialog: the purchase records it as a
+`duplicate` (spec catalog/purchases), and the mark is only a hint.
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes an English name (required), a Japanese name (optional), a branch or
@@ -130,6 +133,13 @@ store is listed once. The app SHALL NOT rename or delete stores.
   it to the board
 - **THEN** the board asks for confirmation before adding the line
 
+#### Scenario: An owned volume is marked 複本
+
+- **WHEN** the owner adds an ISBN-only line for a volume the device's data shows
+  as owned
+- **THEN** the board marks the line 「複本」 and asks nothing, and recording the
+  purchase makes its copy `duplicate`
+
 #### Scenario: Checkout offline
 
 - **WHEN** the owner taps 「購入を記録」 with no network, and the network
@@ -144,3 +154,40 @@ store is listed once. The app SHALL NOT rename or delete stores.
 - **THEN** the new store is in the store menu at once; after the network
   returns, one 小売店 Manga Shinten exists with both purchases at it, and the
   store menu lists it once
+
+## ADDED Requirements
+
+### Requirement: An owned volume can be put in the cart again
+
+A lookup result for a volume the owner already has SHALL offer 「カゴに入れる」
+(owner, 2026-12-18, after Gate 2). Tapping it SHALL ask for confirmation, saying
+that the volume is already owned and asking whether to put another copy in the
+cart, in one dialog, which SHALL also say how many of the ISBN are already in
+this purchase when there are any. Only on confirmation SHALL the volume go on
+the
+会計 board as an ISBN-only line, working offline, and the board SHALL be shown;
+cancelling SHALL change nothing. A volume that is not owned SHALL NOT offer it.
+The line SHALL be recorded like any ISBN-only line, so its copy is a `duplicate`
+(spec catalog/purchases).
+
+#### Scenario: Cart an owned volume from the lookup, confirmed
+
+- **WHEN** the lookup shows an owned volume, and the owner taps 「カゴに入れる」
+  and confirms 「この巻はすでに持っています。もう一冊カゴに入れますか？」
+- **THEN** the 会計 board is shown with an ISBN-only line for that volume,
+  marked
+  「複本」, and recording the purchase makes a new copy `duplicate`, with the
+  owned copy unchanged
+
+#### Scenario: Cart an owned volume from the lookup, cancelled
+
+- **WHEN** the lookup shows an owned volume, and the owner taps 「カゴに入れる」
+  and cancels the confirmation
+- **THEN** the board has no new line, the lookup result is as it was, and
+  nothing is queued
+
+#### Scenario: One dialog when the volume is already in this purchase
+
+- **WHEN** the volume is already on the board as an ISBN-only line, and the
+  owner taps 「カゴに入れる」 on its lookup and confirms
+- **THEN** the owner was asked once, and the board has two lines of it
