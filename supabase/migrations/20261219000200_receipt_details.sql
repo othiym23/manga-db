@@ -145,7 +145,9 @@ REVOKE EXECUTE ON FUNCTION default_time_zone(territory) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION default_time_zone(territory) TO authenticated, discovery_worker, service_role;
 
 -- Every store gets its country's zone below; a country with none stops the
--- migration, naming each store, for the owner to give it a zone first
+-- migration, naming each store. The zone column is created by this migration,
+-- so the owner can't set it beforehand: they change the store's country to one
+-- with a default zone, or ask for the zone to be added in a follow-up
 -- (pre-flight C11).
 DO $$
 DECLARE
