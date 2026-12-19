@@ -161,6 +161,41 @@ CREATE TYPE public.language AS ENUM (
 
 
 --
+-- Name: line_discovery; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.line_discovery AS ENUM (
+    'found_before_purchase',
+    'not_found_before_purchase'
+);
+
+
+--
+-- Name: TYPE line_discovery; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.line_discovery IS 'Whether discovery had found a purchase line''s volume before it was bought (spec
+catalog/purchases; design D7)';
+
+
+--
+-- Name: line_listing; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.line_listing AS ENUM (
+    'on_list',
+    'not_on_list'
+);
+
+
+--
+-- Name: TYPE line_listing; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.line_listing IS 'Whether a purchase line was on a list before it was bought (spec catalog/purchases; design D7)';
+
+
+--
 -- Name: line_work; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -480,6 +515,158 @@ labels; no row when the ledger has no source for it (spec ingestion/discovery;
 design D5)';
 
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: 購入; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."購入" (
+    id integer NOT NULL,
+    "小売店_id" integer NOT NULL,
+    purchased_at timestamp with time zone,
+    store_transaction_id text,
+    order_url text,
+    status public.purchase_status,
+    shipping_method text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency public.currency NOT NULL,
+    total numeric(10,2),
+    shipping numeric(10,2),
+    duties numeric(10,2),
+    settled_amount numeric(10,2),
+    settled_currency public.currency,
+    prices_exclude_tax boolean DEFAULT false NOT NULL,
+    tax_free boolean DEFAULT false NOT NULL,
+    CONSTRAINT "購入_duties_check" CHECK (((duties >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (duties = trunc(duties))))),
+    CONSTRAINT "購入_settled_amount_check" CHECK (((settled_amount >= (0)::numeric) AND ((settled_currency <> 'jpy'::public.currency) OR (settled_amount = trunc(settled_amount))))),
+    CONSTRAINT "購入_settled_check" CHECK ((num_nonnulls(settled_amount, settled_currency) = ANY (ARRAY[0, 2]))),
+    CONSTRAINT "購入_shipping_check" CHECK (((shipping >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (shipping = trunc(shipping))))),
+    CONSTRAINT "購入_total_check" CHECK (((total >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (total = trunc(total)))))
+);
+
+
+--
+-- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has dates only may offset purchased_at by one minute per collision within one store and day, to be corrected later from receipts (owner decision 2026-12-05)';
+
+
+--
+-- Name: COLUMN "購入".purchased_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".purchased_at IS 'When the purchase was made, to the time on the receipt: one shopping day can visit several stores. NULL while the purchase is an open cart';
+
+
+--
+-- Name: COLUMN "購入".store_transaction_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
+
+
+--
+-- Name: COLUMN "購入".order_url; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
+
+
+--
+-- Name: COLUMN "購入".currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".currency IS 'The receipt''s currency: every amount it prints (total, tax, shipping, duties, line prices and
+discounts) is in it. Lines and tax rows carry it as a composite-FK discriminator (ADR-006 §7), so it
+cannot change while they exist (spec catalog/purchases; design D2)';
+
+
+--
+-- Name: COLUMN "購入".total; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".total IS 'The total the receipt prints, in its currency; NULL when not entered (design D2)';
+
+
+--
+-- Name: COLUMN "購入".shipping; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".shipping IS 'Shipping and handling, in the receipt''s currency; NULL when none or not entered (design D5)';
+
+
+--
+-- Name: COLUMN "購入".duties; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".duties IS 'Customs duties charged to import the purchase, in the receipt''s currency; one amount per
+purchase, as a carrier''s bill gives it (design D5)';
+
+
+--
+-- Name: COLUMN "購入".settled_amount; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".settled_amount IS 'The amount as settled (on a card statement, or as paid), in settled_currency; set with it or not
+at all (design D2)';
+
+
+--
+-- Name: COLUMN "購入".settled_currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".settled_currency IS 'The settled amount''s own currency, a fact of its own and not a discriminator (ADR-006 §7;
+design D2)';
+
+
+--
+-- Name: COLUMN "購入".prices_exclude_tax; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".prices_exclude_tax IS 'The receipt''s line prices exclude tax, which is added to them (紀伊國屋書店 新宿本店, US stores)
+(design D5)';
+
+
+--
+-- Name: COLUMN "購入".tax_free; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."購入".tax_free IS '免税: the tax is printed, not charged (design D5)';
+
+
+--
+-- Name: CONSTRAINT "購入_settled_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "購入_settled_check" ON public."購入" IS 'The settled amount and its currency are set together or not at all (spec catalog/purchases)';
+
+
+--
+-- Name: amount_paid(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.amount_paid(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT derived_total($1) - CASE WHEN $1.tax_free THEN tax($1) ELSE 0 END
+$_$;
+
+
+--
+-- Name: FUNCTION amount_paid(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.amount_paid(public."購入") IS 'What was paid: derived_total, less the tax when the sale was tax-free (免税: printed, not
+charged); NULL when derived_total is, or when a tax-free receipt has no tax rows (ADR-006 §6; spec
+catalog/purchases; design D5)';
+
+
 --
 -- Name: apply_add(integer, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -756,10 +943,6 @@ does (22P02, 22007/22008, 23502, 23503, 23505, 23514). SECURITY DEFINER, for dis
 (spec catalog/volume-drafts, catalog/purchases, catalog/provenance; design D6 of shopping-pwa, D3,
 D8, D12, D22 of receipt-details)';
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: 内容細目; Type: TABLE; Schema: public; Owner: -
@@ -1795,6 +1978,57 @@ a store there names its own (spec catalog/purchases; design D10)';
 
 
 --
+-- Name: derived_total(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.derived_total(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT CASE
+        WHEN count(*) = 0 OR count(l.price) < count(*) THEN NULL
+        WHEN $1.prices_exclude_tax AND tax($1) IS NULL THEN NULL
+        ELSE sum(net_price(l))
+            + CASE WHEN $1.prices_exclude_tax THEN tax($1) ELSE 0 END
+            + coalesce($1.shipping, 0)
+            + coalesce($1.duties, 0)
+    END
+    FROM purchase_line AS l
+    WHERE l.購入_id = $1.id
+$_$;
+
+
+--
+-- Name: FUNCTION derived_total(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.derived_total(public."購入") IS 'The receipt''s total from its parts: the lines'' net prices, plus the tax when the prices
+exclude it, plus shipping and duties when set. NULL when it has no lines, a line has no price, or
+the prices exclude tax and it has none, so it can be compared with the printed total (ADR-006 §6;
+spec catalog/purchases; design D5)';
+
+
+--
+-- Name: discovery_began_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.discovery_began_at() RETURNS timestamp with time zone
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT min(r.started_at) FROM ndl_run AS r WHERE r.client = 'discover'
+$$;
+
+
+--
+-- Name: FUNCTION discovery_began_at(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.discovery_began_at() IS 'The start of the discovery worker''s earliest run on record (the earliest discover ndl_run), or
+NULL when there is none: a purchase after it, of an ISBN no 体現形 had, was not found by discovery
+first. A clean-up of ndl_run must keep the earliest discover row, or this moves later and lines
+lose their discovery fact (spec catalog/purchases; design D7)';
+
+
+--
 -- Name: dismiss_discovered(integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1971,134 +2205,6 @@ $$;
 --
 
 COMMENT ON FUNCTION public.duplicate_content("体現形_id" integer) IS 'For a scanned 体現形: each contents entry of its 巻, in position order, and whether OTHER owned 個別資料 in the same language already cover it: copies of this 体現形 itself never count, while copies of another 体現形 of the same 巻 do. A chapter range is owned when wholly inside the owned chapters of its 著作; a whole work when owned whole through any 巻; a unique-content extra when matched by (著作_id, title). Apparatus is never content, so already_owned is NULL for it. A 巻 with no entries returns no rows (spec catalog/contents)';
-
-
---
--- Name: 購入; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."購入" (
-    id integer NOT NULL,
-    "小売店_id" integer NOT NULL,
-    purchased_at timestamp with time zone,
-    store_transaction_id text,
-    order_url text,
-    status public.purchase_status,
-    shipping_method text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    currency public.currency NOT NULL,
-    total numeric(10,2),
-    shipping numeric(10,2),
-    duties numeric(10,2),
-    settled_amount numeric(10,2),
-    settled_currency public.currency,
-    prices_exclude_tax boolean DEFAULT false NOT NULL,
-    tax_free boolean DEFAULT false NOT NULL,
-    CONSTRAINT "購入_duties_check" CHECK (((duties >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (duties = trunc(duties))))),
-    CONSTRAINT "購入_settled_amount_check" CHECK (((settled_amount >= (0)::numeric) AND ((settled_currency <> 'jpy'::public.currency) OR (settled_amount = trunc(settled_amount))))),
-    CONSTRAINT "購入_settled_check" CHECK ((num_nonnulls(settled_amount, settled_currency) = ANY (ARRAY[0, 2]))),
-    CONSTRAINT "購入_shipping_check" CHECK (((shipping >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (shipping = trunc(shipping))))),
-    CONSTRAINT "購入_total_check" CHECK (((total >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (total = trunc(total)))))
-);
-
-
---
--- Name: TABLE "購入"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."購入" IS 'One purchase from a 小売店 (手引き2025 購入); renamed from purchases. Loaders whose source has dates only may offset purchased_at by one minute per collision within one store and day, to be corrected later from receipts (owner decision 2026-12-05)';
-
-
---
--- Name: COLUMN "購入".purchased_at; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".purchased_at IS 'When the purchase was made, to the time on the receipt: one shopping day can visit several stores. NULL while the purchase is an open cart';
-
-
---
--- Name: COLUMN "購入".store_transaction_id; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".store_transaction_id IS 'The store''s opaque transaction id, copied from the receipt';
-
-
---
--- Name: COLUMN "購入".order_url; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".order_url IS 'The order''s page, where the store keeps past orders';
-
-
---
--- Name: COLUMN "購入".currency; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".currency IS 'The receipt''s currency: every amount it prints (total, tax, shipping, duties, line prices and
-discounts) is in it. Lines and tax rows carry it as a composite-FK discriminator (ADR-006 §7), so it
-cannot change while they exist (spec catalog/purchases; design D2)';
-
-
---
--- Name: COLUMN "購入".total; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".total IS 'The total the receipt prints, in its currency; NULL when not entered (design D2)';
-
-
---
--- Name: COLUMN "購入".shipping; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".shipping IS 'Shipping and handling, in the receipt''s currency; NULL when none or not entered (design D5)';
-
-
---
--- Name: COLUMN "購入".duties; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".duties IS 'Customs duties charged to import the purchase, in the receipt''s currency; one amount per
-purchase, as a carrier''s bill gives it (design D5)';
-
-
---
--- Name: COLUMN "購入".settled_amount; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".settled_amount IS 'The amount as settled (on a card statement, or as paid), in settled_currency; set with it or not
-at all (design D2)';
-
-
---
--- Name: COLUMN "購入".settled_currency; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".settled_currency IS 'The settled amount''s own currency, a fact of its own and not a discriminator (ADR-006 §7;
-design D2)';
-
-
---
--- Name: COLUMN "購入".prices_exclude_tax; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".prices_exclude_tax IS 'The receipt''s line prices exclude tax, which is added to them (紀伊國屋書店 新宿本店, US stores)
-(design D5)';
-
-
---
--- Name: COLUMN "購入".tax_free; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."購入".tax_free IS '免税: the tax is printed, not charged (design D5)';
-
-
---
--- Name: CONSTRAINT "購入_settled_check" ON "購入"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON CONSTRAINT "購入_settled_check" ON public."購入" IS 'The settled amount and its currency are set together or not at all (spec catalog/purchases)';
 
 
 --
@@ -2494,6 +2600,107 @@ COMMENT ON FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_
 modified_at, which dates the weekly retry of a not_found add. Errors: P0002 (no such add), 55000
 (the add is added). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts;
 design D6)';
+
+
+--
+-- Name: label(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.label(public."購入") RETURNS text
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT to_char(local_purchased_at($1), 'YYYY-MM-DD HH24:MI') || ' ' || s.english_name
+    FROM 小売店 AS s
+    WHERE s.id = $1.小売店_id
+$_$;
+
+
+--
+-- Name: FUNCTION label(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.label(public."購入") IS 'YYYY-MM-DD HH:MM on the store''s clock and the store''s English name, such as 2026-12-11 12:20
+Kinokuniya SF; NULL when the purchase has no time (an open cart). It sorts as the purchase list
+should: by local date and time, then store. Derived, never stored (ADR-006 §6; spec
+catalog/purchases; design D11)';
+
+
+--
+-- Name: local_purchased_at(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.local_purchased_at(public."購入") RETURNS timestamp without time zone
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT $1.purchased_at AT TIME ZONE s.time_zone FROM 小売店 AS s WHERE s.id = $1.小売店_id
+$_$;
+
+
+--
+-- Name: FUNCTION local_purchased_at(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.local_purchased_at(public."購入") IS 'The purchase''s time on its store''s clock (the store''s time_zone); NULL when it has no time.
+Editing the store''s zone moves it (ADR-006 §6; spec catalog/purchases; design D11)';
+
+
+--
+-- Name: purchase_line; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line (
+    id integer NOT NULL,
+    "購入_id" integer NOT NULL,
+    currency public.currency NOT NULL,
+    line_number integer NOT NULL,
+    price numeric(10,2),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_line_line_number_check CHECK ((line_number > 0)),
+    CONSTRAINT purchase_line_price_check CHECK (((price >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (price = trunc(price)))))
+);
+
+
+--
+-- Name: TABLE purchase_line; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line IS 'One line of a receipt, at its price as printed in the 購入''s currency (NULL when not entered). A
+line is a copy (purchase_item), a bought add (shop_add_purchase), both once the add is processed, or
+not catalogued (purchase_line_uncatalogued); check_purchase_line holds that at commit (spec
+catalog/purchases; design D3)
+FD: id -> 購入_id, currency, line_number, price
+FD: 購入_id, line_number -> id
+FD: 購入_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_line.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_line.currency IS 'The 購入''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: net_price(public.purchase_line); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.net_price(public.purchase_line) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT $1.price - coalesce(
+        (SELECT sum(d.amount) FROM purchase_line_discount AS d WHERE d.purchase_line_id = $1.id),
+        0
+    )
+$_$;
+
+
+--
+-- Name: FUNCTION net_price(public.purchase_line); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.net_price(public.purchase_line) IS 'The line''s price less its discounts, in its currency; NULL when it has no price. Computed, not
+stored (ADR-006 §6; spec catalog/purchases; design D4)';
 
 
 --
@@ -3200,6 +3407,25 @@ $$;
 
 COMMENT ON FUNCTION public.shop_add_outcome_exclusive() IS 'Deferred check that an add is not in both shop_add_added and shop_add_kept; fails with 23514
 (spec catalog/volume-drafts)';
+
+
+--
+-- Name: tax(public."購入"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.tax(public."購入") RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $_$
+    SELECT sum(t.tax) FROM purchase_tax AS t WHERE t.購入_id = $1.id
+$_$;
+
+
+--
+-- Name: FUNCTION tax(public."購入"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.tax(public."購入") IS 'The sum of the receipt''s tax rows, in its currency; NULL when it has none (ADR-006 §6; spec
+catalog/purchases; design D5)';
 
 
 --
@@ -4613,6 +4839,109 @@ ALTER SEQUENCE public.discount_program_id_seq OWNED BY public.discount_program.i
 
 
 --
+-- Name: purchase_line_discount; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_discount (
+    id integer NOT NULL,
+    purchase_line_id integer NOT NULL,
+    "position" smallint NOT NULL,
+    currency public.currency NOT NULL,
+    amount numeric(10,2) NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_line_discount_amount_check CHECK (((amount > (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (amount = trunc(amount))))),
+    CONSTRAINT purchase_line_discount_name_check CHECK ((btrim(name, (' 	
+'::text || chr(12288))) <> ''::text)),
+    CONSTRAINT purchase_line_discount_position_check CHECK (("position" > 0))
+);
+
+
+--
+-- Name: TABLE purchase_line_discount; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_discount IS 'A discount printed against a receipt line, in the line''s currency, with its name as printed (such
+as PROM DISC. 10%). A line with a discount has a price, and its discounts do not exceed it
+(check_purchase_line) (spec catalog/purchases; design D4)
+FD: id -> purchase_line_id, position, currency, amount, name
+FD: purchase_line_id, position -> id
+FD: purchase_line_id -> currency';
+
+
+--
+-- Name: COLUMN purchase_line_discount.currency; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_line_discount.currency IS 'The line''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: purchase_line_discount_program; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_line_discount_program (
+    purchase_line_discount_id integer NOT NULL,
+    discount_program_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_line_discount_program; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_line_discount_program IS 'The program a discount was given under; a discount outside any program has no row (ADR-006 §3;
+design D4)
+FD: purchase_line_discount_id -> discount_program_id';
+
+
+--
+-- Name: discount_program_savings; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.discount_program_savings WITH (security_invoker='true') AS
+ WITH given AS (
+         SELECT dp.discount_program_id,
+            (EXTRACT(year FROM public.local_purchased_at(b.*)))::integer AS year,
+            d.currency,
+            sum(d.amount) AS discounts
+           FROM (((public.purchase_line_discount_program dp
+             JOIN public.purchase_line_discount d ON ((dp.purchase_line_discount_id = d.id)))
+             JOIN public.purchase_line l ON ((d.purchase_line_id = l.id)))
+             JOIN public."購入" b ON ((l."購入_id" = b.id)))
+          WHERE (b.purchased_at IS NOT NULL)
+          GROUP BY dp.discount_program_id, (EXTRACT(year FROM public.local_purchased_at(b.*))), d.currency
+        ), paid AS (
+         SELECT f.discount_program_id,
+            (EXTRACT(year FROM f.period_start))::integer AS year,
+            f.currency,
+            sum(f.amount) AS fees
+           FROM public.discount_program_fee f
+          GROUP BY f.discount_program_id, (EXTRACT(year FROM f.period_start)), f.currency
+        )
+ SELECT COALESCE(g.discount_program_id, p.discount_program_id) AS discount_program_id,
+    COALESCE(g.year, p.year) AS year,
+    COALESCE(g.currency, p.currency) AS currency,
+    COALESCE(g.discounts, (0)::numeric) AS discounts,
+    COALESCE(p.fees, (0)::numeric) AS fees
+   FROM (given g
+     FULL JOIN paid p ON (((g.discount_program_id = p.discount_program_id) AND (g.year = p.year) AND (g.currency = p.currency))));
+
+
+--
+-- Name: VIEW discount_program_savings; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.discount_program_savings IS 'Per discount program, calendar year and currency: the sum of its discounts on lines bought that
+year (the year of local_purchased_at) and the sum of its fees whose period starts that year; 0
+where there are none, so a year with fees and no discounts shows. A discount outside any program
+is in no row (spec catalog/purchases; design D4)';
+
+
+--
 -- Name: discount_program_store; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5189,43 +5518,6 @@ COMMENT ON TABLE public.purchase_item IS 'A purchase line that is a 個別資料
 once (spec catalog/purchases; design D3)
 FD: purchase_line_id -> 個別資料_id
 FD: 個別資料_id -> purchase_line_id';
-
-
---
--- Name: purchase_line; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_line (
-    id integer NOT NULL,
-    "購入_id" integer NOT NULL,
-    currency public.currency NOT NULL,
-    line_number integer NOT NULL,
-    price numeric(10,2),
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT purchase_line_line_number_check CHECK ((line_number > 0)),
-    CONSTRAINT purchase_line_price_check CHECK (((price >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (price = trunc(price)))))
-);
-
-
---
--- Name: TABLE purchase_line; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.purchase_line IS 'One line of a receipt, at its price as printed in the 購入''s currency (NULL when not entered). A
-line is a copy (purchase_item), a bought add (shop_add_purchase), both once the add is processed, or
-not catalogued (purchase_line_uncatalogued); check_purchase_line holds that at commit (spec
-catalog/purchases; design D3)
-FD: id -> 購入_id, currency, line_number, price
-FD: 購入_id, line_number -> id
-FD: 購入_id -> currency';
-
-
---
--- Name: COLUMN purchase_line.currency; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.purchase_line.currency IS 'The 購入''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
 
 
 --
@@ -5845,45 +6137,6 @@ COMMENT ON TABLE public.publisher_relationships IS 'An edge of the publisher gra
 
 
 --
--- Name: purchase_line_discount; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_line_discount (
-    id integer NOT NULL,
-    purchase_line_id integer NOT NULL,
-    "position" smallint NOT NULL,
-    currency public.currency NOT NULL,
-    amount numeric(10,2) NOT NULL,
-    name text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT purchase_line_discount_amount_check CHECK (((amount > (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (amount = trunc(amount))))),
-    CONSTRAINT purchase_line_discount_name_check CHECK ((btrim(name, (' 	
-'::text || chr(12288))) <> ''::text)),
-    CONSTRAINT purchase_line_discount_position_check CHECK (("position" > 0))
-);
-
-
---
--- Name: TABLE purchase_line_discount; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.purchase_line_discount IS 'A discount printed against a receipt line, in the line''s currency, with its name as printed (such
-as PROM DISC. 10%). A line with a discount has a price, and its discounts do not exceed it
-(check_purchase_line) (spec catalog/purchases; design D4)
-FD: id -> purchase_line_id, position, currency, amount, name
-FD: purchase_line_id, position -> id
-FD: purchase_line_id -> currency';
-
-
---
--- Name: COLUMN purchase_line_discount.currency; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.purchase_line_discount.currency IS 'The line''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
-
-
---
 -- Name: purchase_line_discount_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -5901,47 +6154,6 @@ CREATE SEQUENCE public.purchase_line_discount_id_seq
 --
 
 ALTER SEQUENCE public.purchase_line_discount_id_seq OWNED BY public.purchase_line_discount.id;
-
-
---
--- Name: purchase_line_discount_program; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_line_discount_program (
-    purchase_line_discount_id integer NOT NULL,
-    discount_program_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE purchase_line_discount_program; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.purchase_line_discount_program IS 'The program a discount was given under; a discount outside any program has no row (ADR-006 §3;
-design D4)
-FD: purchase_line_discount_id -> discount_program_id';
-
-
---
--- Name: purchase_line_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.purchase_line_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: purchase_line_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.purchase_line_id_seq OWNED BY public.purchase_line.id;
 
 
 --
@@ -5967,6 +6179,75 @@ FD: purchase_line_id -> kind';
 
 
 --
+-- Name: purchase_line_discovery; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_discovery WITH (security_invoker='true') AS
+ WITH by_origin AS (
+         SELECT l.id AS purchase_line_id,
+            l."購入_id",
+            (
+                CASE
+                    WHEN (o.originated_at < b.purchased_at) THEN 'found_before_purchase'::text
+                    ELSE 'not_found_before_purchase'::text
+                END)::public.line_discovery AS discovery
+           FROM ((((public.purchase_line l
+             JOIN public."購入" b ON ((l."購入_id" = b.id)))
+             JOIN public.purchase_item i ON ((l.id = i.purchase_line_id)))
+             JOIN public."個別資料" c ON ((i."個別資料_id" = c.id)))
+             JOIN public.release_origin o ON ((c."体現形_id" = o."体現形_id")))
+          WHERE ((o.source = 'discovery'::public.origin_source) AND (b.purchased_at IS NOT NULL))
+        )
+ SELECT r.purchase_line_id,
+    r."購入_id",
+    r.discovery
+   FROM by_origin r
+UNION ALL
+ SELECT k.purchase_line_id,
+    l."購入_id",
+    'not_found_before_purchase'::public.line_discovery AS discovery
+   FROM ((public.purchase_line_prior_kind k
+     JOIN public.purchase_line l ON ((k.purchase_line_id = l.id)))
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+  WHERE ((k.kind = 'isbn_not_in_database'::public.prior_kind) AND (b.purchased_at > public.discovery_began_at()) AND (NOT (EXISTS ( SELECT 1
+           FROM by_origin r
+          WHERE (r.purchase_line_id = k.purchase_line_id)))));
+
+
+--
+-- Name: VIEW purchase_line_discovery; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_discovery IS 'Had discovery found the line''s volume before it was bought? A row only where provenance
+supports it. found_before_purchase when the copy''s 体現形 has origin discovery from before the
+purchase''s time; not_found_before_purchase when from at or after it (a receipt entered late), or,
+for a line the origin gives no row, when its prior kind is isbn_not_in_database (processed or not)
+and the purchase was after discovery_began_at(). No row for any other line: a 体現形 loaded from
+Airtable, entered by hand, made by a shop add or with no origin; an unknown ISBN bought before
+discovery began; a 同人誌 copy (spec catalog/purchases, catalog/provenance; design D7, D22)';
+
+
+--
+-- Name: purchase_line_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.purchase_line_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: purchase_line_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.purchase_line_id_seq OWNED BY public.purchase_line.id;
+
+
+--
 -- Name: purchase_line_prior_status; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5986,6 +6267,41 @@ COMMENT ON TABLE public.purchase_line_prior_status IS 'The status of the copy a 
 captured (a line from before this change, or loaded from Airtable). Never changed afterwards (spec
 catalog/purchases; design D6)
 FD: purchase_line_id -> status';
+
+
+--
+-- Name: purchase_line_listing; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_listing WITH (security_invoker='true') AS
+ SELECT s.purchase_line_id,
+    l."購入_id",
+    (
+        CASE
+            WHEN (s.status = 'pending'::public.item_status) THEN 'not_on_list'::text
+            ELSE 'on_list'::text
+        END)::public.line_listing AS listing
+   FROM (public.purchase_line_prior_status s
+     JOIN public.purchase_line l ON ((s.purchase_line_id = l.id)))
+  WHERE (s.status = ANY (ARRAY['research'::public.item_status, 'queued'::public.item_status, 'want'::public.item_status, 'in cart'::public.item_status, 'out of print'::public.item_status, 'pending'::public.item_status]))
+UNION ALL
+ SELECT k.purchase_line_id,
+    l."購入_id",
+    'not_on_list'::public.line_listing AS listing
+   FROM (public.purchase_line_prior_kind k
+     JOIN public.purchase_line l ON ((k.purchase_line_id = l.id)));
+
+
+--
+-- Name: VIEW purchase_line_listing; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_listing IS 'Was the line on a list before it was bought? on_list when the copy''s prior status was research,
+queued, want, in cart or out of print; not_on_list when it was pending, or the line''s prior kind
+is no_copy_to_attach or isbn_not_in_database (processed or not). No row when the line has no prior
+fact (not captured) or its prior status is an owned one (a past receipt on a copy already owned).
+Read from what was known before the line, never from the copy''s current status (spec
+catalog/purchases; design D7)';
 
 
 --
@@ -6018,6 +6334,104 @@ FD: purchase_line_id -> kind, label, code, quantity';
 
 
 --
+-- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_added (
+    shop_add_id integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
+FD: shop_add_id -> 個別資料_id';
+
+
+--
+-- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_kept (
+    shop_add_id integer NOT NULL,
+    reason public.shop_add_kept_reason NOT NULL,
+    detail text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
+FD: shop_add_id -> reason, detail';
+
+
+--
+-- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_purchase (
+    shop_add_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    purchase_line_id integer NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_purchase IS 'The purchase line an add was bought on: an ISBN line of record_purchase that no 体現形 has queues
+an add and links it here. apply_add later links the copy to the same line, so its price, discounts
+and prior fact stay where they are (spec catalog/purchases: Unknown ISBN; design D3)
+FD: shop_add_id -> purchase_line_id
+FD: purchase_line_id -> shop_add_id';
+
+
+--
+-- Name: purchase_line_unresolved; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_unresolved WITH (security_invoker='true') AS
+ SELECT l.id AS purchase_line_id,
+    l."購入_id",
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    a.shop_add_id,
+        CASE
+            WHEN (k.shop_add_id IS NOT NULL) THEN 'kept'::text
+            ELSE 'queued'::text
+        END AS add_status
+   FROM (((public.shop_add_purchase a
+     JOIN public.purchase_line l ON ((a.purchase_line_id = l.id)))
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+     LEFT JOIN public.shop_add_kept k ON ((a.shop_add_id = k.shop_add_id)))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.shop_add_added d
+          WHERE (d.shop_add_id = a.shop_add_id))));
+
+
+--
+-- Name: VIEW purchase_line_unresolved; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_unresolved IS 'The lines awaiting resolution: each bought add still queued or kept, with its 購入, label, time,
+store and the add''s status. Its listing and discovery facts are already in the other views; its
+work fact waits for the add processor, and the line leaves this view once the add is added (spec
+catalog/purchases, catalog/volume-drafts; design D7)';
+
+
+--
 -- Name: purchase_line_work; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6045,6 +6459,47 @@ FD: purchase_line_id -> work';
 
 COMMENT ON COLUMN public.purchase_line_work.created_at IS 'When the fact was evaluated: for a receipt entered late or reconciled, that day, not the
 purchase''s (design D8)';
+
+
+--
+-- Name: purchase_line_why; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_line_why WITH (security_invoker='true') AS
+ SELECT l.id AS purchase_line_id,
+    l."購入_id",
+    l.line_number,
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    i."個別資料_id",
+    a.shop_add_id,
+    li.listing,
+    w.work,
+    w.created_at AS work_recorded_at,
+    d.discovery,
+    o.source AS release_source
+   FROM ((((((((public.purchase_line l
+     JOIN public."購入" b ON ((l."購入_id" = b.id)))
+     LEFT JOIN public.purchase_item i ON ((l.id = i.purchase_line_id)))
+     LEFT JOIN public.shop_add_purchase a ON ((l.id = a.purchase_line_id)))
+     LEFT JOIN public."個別資料" c ON ((i."個別資料_id" = c.id)))
+     LEFT JOIN public.release_origin o ON ((c."体現形_id" = o."体現形_id")))
+     LEFT JOIN public.purchase_line_listing li ON ((l.id = li.purchase_line_id)))
+     LEFT JOIN public.purchase_line_work w ON ((l.id = w.purchase_line_id)))
+     LEFT JOIN public.purchase_line_discovery d ON ((l.id = d.purchase_line_id)))
+  WHERE ((i.purchase_line_id IS NOT NULL) OR (a.purchase_line_id IS NOT NULL));
+
+
+--
+-- Name: VIEW purchase_line_why; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_line_why IS 'Each catalogued purchase line (a copy, or a bought add processed or not) with its three facts
+left-joined for reading: listing (purchase_line_listing), work and work_recorded_at, the day the
+work fact was evaluated (purchase_line_work), and discovery (purchase_line_discovery), and the
+origin source of its copy''s 体現形. A NULL means no row for that fact. Not materialized; stores
+nothing (spec catalog/purchases; design D7)';
 
 
 --
@@ -6320,6 +6775,50 @@ CREATE TABLE public.purchase_op (
 COMMENT ON TABLE public.purchase_op IS 'The client operation id of the call that made a 購入, so a replayed record_purchase returns
 that 購入 and writes nothing (spec catalog/purchases: Repeating a purchase is harmless)
 FD: op_id -> 購入_id';
+
+
+--
+-- Name: purchase_summary; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.purchase_summary WITH (security_invoker='true') AS
+ SELECT b.id,
+    public.label(b.*) AS label,
+    public.local_purchased_at(b.*) AS local_purchased_at,
+    b."小売店_id",
+    b.status,
+    b.currency,
+    b.total,
+    t.derived_total,
+    public.amount_paid(b.*) AS amount_paid,
+    public.tax(b.*) AS tax,
+    ( SELECT COALESCE(sum(d.amount), (0)::numeric) AS "coalesce"
+           FROM (public.purchase_line_discount d
+             JOIN public.purchase_line l ON ((d.purchase_line_id = l.id)))
+          WHERE (l."購入_id" = b.id)) AS discounts,
+    b.settled_amount,
+    b.settled_currency,
+    public.effective_rate(b.*) AS effective_rate,
+    (( SELECT count(*) AS count
+           FROM public.purchase_line l
+          WHERE (l."購入_id" = b.id)))::integer AS line_count,
+    (( SELECT count(*) AS count
+           FROM public.purchase_line l
+          WHERE ((l."購入_id" = b.id) AND (l.price IS NULL))))::integer AS unpriced_line_count,
+    COALESCE((b.total <> t.derived_total), false) AS total_differs
+   FROM (public."購入" b
+     CROSS JOIN LATERAL ( SELECT public.derived_total(b.*) AS derived_total) t);
+
+
+--
+-- Name: VIEW purchase_summary; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.purchase_summary IS 'One row per 購入, for Studio, SQL and the reconciliation''s read-back: its label, time on the
+store''s clock, store, status and currency; the printed total beside derived_total and
+amount_paid; the tax, the sum of its discounts, the settled amount and the effective rate; how many
+lines it has and how many have no price; and total_differs, true when total and derived_total are
+both set and differ. Read it ORDER BY label (spec catalog/purchases; design D11)';
 
 
 --
@@ -6710,26 +7209,6 @@ COMMENT ON CONSTRAINT shop_add_target_check ON public.shop_add IS 'An add names 
 
 
 --
--- Name: shop_add_added; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_added (
-    shop_add_id integer NOT NULL,
-    "個別資料_id" integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE shop_add_added; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_added IS 'An add that became a copy: the 個別資料 it created or matched (spec catalog/volume-drafts)
-FD: shop_add_id -> 個別資料_id';
-
-
---
 -- Name: shop_add_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -6747,50 +7226,6 @@ CREATE SEQUENCE public.shop_add_id_seq
 --
 
 ALTER SEQUENCE public.shop_add_id_seq OWNED BY public.shop_add.id;
-
-
---
--- Name: shop_add_kept; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_kept (
-    shop_add_id integer NOT NULL,
-    reason public.shop_add_kept_reason NOT NULL,
-    detail text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE shop_add_kept; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_kept IS 'An add left for the owner to settle, and why (spec catalog/volume-drafts)
-FD: shop_add_id -> reason, detail';
-
-
---
--- Name: shop_add_purchase; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.shop_add_purchase (
-    shop_add_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    purchase_line_id integer NOT NULL
-);
-
-
---
--- Name: TABLE shop_add_purchase; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.shop_add_purchase IS 'The purchase line an add was bought on: an ISBN line of record_purchase that no 体現形 has queues
-an add and links it here. apply_add later links the copy to the same line, so its price, discounts
-and prior fact stay where they are (spec catalog/purchases: Unknown ISBN; design D3)
-FD: shop_add_id -> purchase_line_id
-FD: purchase_line_id -> shop_add_id';
 
 
 --

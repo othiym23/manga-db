@@ -380,6 +380,13 @@ def test_old_rows_carried_over(tmp_path, capsys):
         assert "fees_jpy" in out and f"購入 {ids['board']} (fees_jpy 100" in out
         with psycopg.connect(dsn, autocommit=True) as conn:
             conn.execute("UPDATE 購入 SET fees_jpy = NULL")
+            # And the moved add processed into the dollar line's copy, whose
+            # price_usd is set: arm 5 on a usd 購入. Written now, after the
+            # origins backfill (0100) has committed, so it reads no add here.
+            conn.execute(
+                "INSERT INTO shop_add_added (shop_add_id, 個別資料_id) VALUES (%s, %s)",
+                (ids["add_1"], ids["dollar_item"]),
+            )
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
         out = capsys.readouterr().out
         for label in (
@@ -393,9 +400,14 @@ def test_old_rows_carried_over(tmp_path, capsys):
             "(usd, price_jpy 500)",
             f"purchase_item 購入 {ids['board']} 個別資料 {ids['add_2_item']} "
             f"(bought by shop_add {ids['add_2']} at 800, priced 801)",
+            f"purchase_item 購入 {ids['dollars']} 個別資料 {ids['dollar_item']} "
+            f"(bought by shop_add {ids['add_1']} at 500, priced 13.99)",
         ):
             assert label in out
         with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "DELETE FROM shop_add_added WHERE shop_add_id = %s", (ids["add_1"],)
+            )
             conn.execute(
                 "UPDATE 購入 SET tax_jpy = NULL, shipping_jpy = NULL WHERE id = %s",
                 (ids["dollars"],),
