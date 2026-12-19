@@ -1387,6 +1387,15 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     context.set_offline(True)
     try:
         page.select_option("#board-store", label="新しい店…")
+        # Enter on キャンセル cancels: it must not add the typed name (#243).
+        page.fill("#new-store input[name=new_store_title]", "取消した店")
+        page.focus("#cancel-store")
+        page.keyboard.press("Enter")
+        expect(page.locator("#new-store")).to_be_hidden()
+        expect(
+            page.locator("#board-store option", has_text="取消した店")
+        ).to_have_count(0)
+        page.select_option("#board-store", label="新しい店…")
         page.fill("#new-store input[name=new_store_title]", f" {NEW_STORE} ")
         page.fill("#new-store input[name=new_store_location]", "神保町")
         page.click("#add-store")

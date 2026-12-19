@@ -336,6 +336,7 @@ async function addStoreFromBoard() {
 $("#add-store").addEventListener("click", addStoreFromBoard);
 $("#new-store").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;
+  if (event.target.tagName !== "INPUT") return; // キャンセル's Enter is its own
   event.preventDefault(); // not the board's submit
   addStoreFromBoard();
 });
