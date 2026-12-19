@@ -226,8 +226,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    v_release integer;
-    v_item integer;
+    v_keys integer[];
+    v_key integer;
+    v_is_item boolean;
     v_created timestamptz;
     v_parent integer;
     v_source origin_source;
@@ -235,98 +236,111 @@ DECLARE
     v_shop_add integer;
     v_lanes integer;
 BEGIN
-    CASE TG_TABLE_NAME
-        WHEN '体現形' THEN
-            v_release := NEW.id;
-        WHEN '個別資料' THEN
-            v_item := NEW.id;
-        WHEN 'item_origin', 'item_origin_airtable', 'item_origin_shop_add' THEN
-            v_item := NEW.個別資料_id;
+    -- The rows to check: an inserted 体現形 or 個別資料, an origin's row, or
+    -- a side row's parent; for a side row deleted, the parent it had, and
+    -- for one moved to another parent, both (issue #302).
+    v_is_item := TG_TABLE_NAME IN ('個別資料', 'item_origin', 'item_origin_airtable', 'item_origin_shop_add');
+    IF TG_TABLE_NAME IN ('体現形', '個別資料') THEN
+        v_keys := ARRAY[NEW.id];
+    ELSIF TG_TABLE_NAME IN ('release_origin', 'item_origin') OR TG_OP = 'INSERT' THEN
+        IF v_is_item THEN
+            v_keys := ARRAY[NEW.個別資料_id];
         ELSE
-            v_release := NEW.体現形_id;
-    END CASE;
-
-    IF v_release IS NOT NULL THEN
-        -- A row deleted later in the transaction (a dismissal) needs nothing.
-        SELECT t.created_at INTO v_created FROM 体現形 AS t WHERE t.id = v_release;
-        IF NOT FOUND THEN
-            RETURN NULL;
+            v_keys := ARRAY[NEW.体現形_id];
         END IF;
-        SELECT o.source INTO v_source FROM release_origin AS o WHERE o.体現形_id = v_release;
-        IF NOT FOUND THEN
-            -- No origin written: manual, at the row's created_at, by the
-            -- caller's role (SECURITY DEFINER changes current_user, not the
-            -- role setting the default reads). Its own trigger checks it.
-            INSERT INTO release_origin (体現形_id, source, originated_at)
-            VALUES (v_release, 'manual', v_created);
-            RETURN NULL;
+    ELSIF TG_OP = 'DELETE' THEN
+        IF v_is_item THEN
+            v_keys := ARRAY[OLD.個別資料_id];
+        ELSE
+            v_keys := ARRAY[OLD.体現形_id];
+        END IF;
+    ELSIF v_is_item THEN
+        v_keys := ARRAY[NEW.個別資料_id, OLD.個別資料_id];
+    ELSE
+        v_keys := ARRAY[NEW.体現形_id, OLD.体現形_id];
+    END IF;
+
+    FOREACH v_key IN ARRAY v_keys LOOP
+        IF NOT v_is_item THEN
+            -- A row deleted later in the transaction (a dismissal) needs
+            -- nothing.
+            SELECT t.created_at INTO v_created FROM 体現形 AS t WHERE t.id = v_key;
+            CONTINUE WHEN NOT FOUND;
+            SELECT o.source INTO v_source FROM release_origin AS o WHERE o.体現形_id = v_key;
+            IF NOT FOUND THEN
+                -- No origin written: manual, at the row's created_at, by the
+                -- caller's role (SECURITY DEFINER changes current_user, not
+                -- the role setting the default reads). Its own trigger checks
+                -- it.
+                INSERT INTO release_origin (体現形_id, source, originated_at)
+                VALUES (v_key, 'manual', v_created);
+                CONTINUE;
+            END IF;
+
+            SELECT count(*) INTO v_airtable FROM release_origin_airtable AS a WHERE a.体現形_id = v_key;
+            SELECT count(*) INTO v_shop_add FROM release_origin_shop_add AS s WHERE s.体現形_id = v_key;
+            SELECT
+                (SELECT count(*) FROM release_origin_harvest AS h WHERE h.体現形_id = v_key)
+                + (SELECT count(*) FROM release_origin_search AS s WHERE s.体現形_id = v_key)
+            INTO v_lanes;
+
+            IF v_source = 'airtable_load' AND v_airtable = 0 THEN
+                RAISE EXCEPTION '体現形 %: an airtable_load origin needs a release_origin_airtable row', v_key
+                    USING ERRCODE = '23514';
+            ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
+                RAISE EXCEPTION '体現形 %: a shop_add origin needs its release_origin_shop_add row', v_key
+                    USING ERRCODE = '23514';
+            ELSIF v_source <> 'airtable_load' AND v_airtable > 0
+                OR v_source <> 'shop_add' AND v_shop_add > 0
+                OR v_source <> 'discovery' AND v_lanes > 0
+            THEN
+                RAISE EXCEPTION '体現形 %: a side row does not match its origin''s source %', v_key, v_source
+                    USING ERRCODE = '23514';
+            ELSIF v_lanes > 1 THEN
+                RAISE EXCEPTION '体現形 %: a discovery origin has one lane, harvest or search', v_key
+                    USING ERRCODE = '23514';
+            END IF;
+            CONTINUE;
         END IF;
 
-        SELECT count(*) INTO v_airtable FROM release_origin_airtable AS a WHERE a.体現形_id = v_release;
-        SELECT count(*) INTO v_shop_add FROM release_origin_shop_add AS s WHERE s.体現形_id = v_release;
-        SELECT
-            (SELECT count(*) FROM release_origin_harvest AS h WHERE h.体現形_id = v_release)
-            + (SELECT count(*) FROM release_origin_search AS s WHERE s.体現形_id = v_release)
-        INTO v_lanes;
+        SELECT c.created_at, c.体現形_id INTO v_created, v_parent FROM 個別資料 AS c WHERE c.id = v_key;
+        CONTINUE WHEN NOT FOUND;
+        SELECT o.source INTO v_source FROM item_origin AS o WHERE o.個別資料_id = v_key;
+        IF NOT FOUND THEN
+            INSERT INTO item_origin (個別資料_id, source, originated_at)
+            VALUES (v_key, 'manual', v_created);
+            CONTINUE;
+        END IF;
+
+        SELECT count(*) INTO v_airtable FROM item_origin_airtable AS a WHERE a.個別資料_id = v_key;
+        SELECT count(*) INTO v_shop_add FROM item_origin_shop_add AS s WHERE s.個別資料_id = v_key;
 
         IF v_source = 'airtable_load' AND v_airtable = 0 THEN
-            RAISE EXCEPTION '体現形 %: an airtable_load origin needs a release_origin_airtable row', v_release
+            RAISE EXCEPTION '個別資料 %: an airtable_load origin needs an item_origin_airtable row', v_key
                 USING ERRCODE = '23514';
         ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
-            RAISE EXCEPTION '体現形 %: a shop_add origin needs its release_origin_shop_add row', v_release
+            RAISE EXCEPTION '個別資料 %: a shop_add origin needs its item_origin_shop_add row', v_key
                 USING ERRCODE = '23514';
         ELSIF v_source <> 'airtable_load' AND v_airtable > 0
             OR v_source <> 'shop_add' AND v_shop_add > 0
-            OR v_source <> 'discovery' AND v_lanes > 0
         THEN
-            RAISE EXCEPTION '体現形 %: a side row does not match its origin''s source %', v_release, v_source
+            RAISE EXCEPTION '個別資料 %: a side row does not match its origin''s source %', v_key, v_source
                 USING ERRCODE = '23514';
-        ELSIF v_lanes > 1 THEN
-            RAISE EXCEPTION '体現形 %: a discovery origin has one lane, harvest or search', v_release
+        ELSIF v_source = 'discovery'
+            AND NOT EXISTS (
+                SELECT 1 FROM release_origin AS o
+                WHERE o.体現形_id = v_parent AND o.source = 'discovery'
+            )
+        THEN
+            RAISE EXCEPTION '個別資料 %: a discovery copy''s 体現形 must have origin discovery', v_key
+                USING ERRCODE = '23514';
+        ELSIF v_source IN ('checkout', 'reconciliation')
+            AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_key)
+        THEN
+            RAISE EXCEPTION '個別資料 %: a % copy needs its purchase_item row', v_key, v_source
                 USING ERRCODE = '23514';
         END IF;
-        RETURN NULL;
-    END IF;
-
-    SELECT c.created_at, c.体現形_id INTO v_created, v_parent FROM 個別資料 AS c WHERE c.id = v_item;
-    IF NOT FOUND THEN
-        RETURN NULL;
-    END IF;
-    SELECT o.source INTO v_source FROM item_origin AS o WHERE o.個別資料_id = v_item;
-    IF NOT FOUND THEN
-        INSERT INTO item_origin (個別資料_id, source, originated_at)
-        VALUES (v_item, 'manual', v_created);
-        RETURN NULL;
-    END IF;
-
-    SELECT count(*) INTO v_airtable FROM item_origin_airtable AS a WHERE a.個別資料_id = v_item;
-    SELECT count(*) INTO v_shop_add FROM item_origin_shop_add AS s WHERE s.個別資料_id = v_item;
-
-    IF v_source = 'airtable_load' AND v_airtable = 0 THEN
-        RAISE EXCEPTION '個別資料 %: an airtable_load origin needs an item_origin_airtable row', v_item
-            USING ERRCODE = '23514';
-    ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
-        RAISE EXCEPTION '個別資料 %: a shop_add origin needs its item_origin_shop_add row', v_item
-            USING ERRCODE = '23514';
-    ELSIF v_source <> 'airtable_load' AND v_airtable > 0
-        OR v_source <> 'shop_add' AND v_shop_add > 0
-    THEN
-        RAISE EXCEPTION '個別資料 %: a side row does not match its origin''s source %', v_item, v_source
-            USING ERRCODE = '23514';
-    ELSIF v_source = 'discovery'
-        AND NOT EXISTS (
-            SELECT 1 FROM release_origin AS o
-            WHERE o.体現形_id = v_parent AND o.source = 'discovery'
-        )
-    THEN
-        RAISE EXCEPTION '個別資料 %: a discovery copy''s 体現形 must have origin discovery', v_item
-            USING ERRCODE = '23514';
-    ELSIF v_source IN ('checkout', 'reconciliation')
-        AND NOT EXISTS (SELECT 1 FROM purchase_item AS p WHERE p.個別資料_id = v_item)
-    THEN
-        RAISE EXCEPTION '個別資料 %: a % copy needs its purchase_item row', v_item, v_source
-            USING ERRCODE = '23514';
-    END IF;
+    END LOOP;
     RETURN NULL;
 END;
 $$;
@@ -338,9 +352,11 @@ COMMENT ON FUNCTION check_origin() IS
 origin gets manual at its created_at; an airtable_load origin has an Airtable side row, a shop_add
 origin its shop-add side row, and no side row is under another source; a discovery 体現形 has at
 most one lane row (harvest or search); a discovery copy''s 体現形 has origin discovery; a checkout
-or reconciliation copy has its purchase_item row. Fails with 23514 naming the row. A row deleted
-before commit is skipped. SECURITY DEFINER, so the writer''s grants do not matter (spec
-catalog/provenance; design D22)';
+or reconciliation copy has its purchase_item row. Runs for an inserted 体現形 or 個別資料, an
+inserted or updated origin, and a side row inserted, updated or deleted: a deleted side row''s
+parent is checked, and a moved one''s old parent as well as its new one. Fails with 23514 naming
+the row. A row deleted before commit is skipped. SECURITY DEFINER, so the writer''s grants do not
+matter (spec catalog/provenance; design D22)';
 
 REVOKE EXECUTE ON FUNCTION check_origin()
 FROM public, anon, authenticated, discovery_worker, service_role;
@@ -357,22 +373,22 @@ FOR EACH ROW EXECUTE FUNCTION check_origin();
 CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON item_origin
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON release_origin_airtable
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON release_origin_airtable
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON item_origin_airtable
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON item_origin_airtable
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON release_origin_harvest
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON release_origin_harvest
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON release_origin_search
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON release_origin_search
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON release_origin_shop_add
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON release_origin_shop_add
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
-CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE ON item_origin_shop_add
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR UPDATE OR DELETE ON item_origin_shop_add
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION check_origin();
 

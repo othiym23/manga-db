@@ -1771,9 +1771,12 @@ under "Calls for the owner".
 
 **One origin per row, enforced:** the primary keys give at most one; the
 deferred constraint trigger **`check_origin`** (SECURITY DEFINER, so the
-worker's narrow grants don't matter; AFTER INSERT on 体現形 and 個別資料, and
-AFTER INSERT OR UPDATE on the origin tables) gives exactly one for every row
-inserted from now on, and checks the side rows. At commit, for each row touched:
+worker's narrow grants don't matter; AFTER INSERT on 体現形 and 個別資料, AFTER
+INSERT OR UPDATE on `release_origin` and `item_origin`, and AFTER INSERT, UPDATE
+OR DELETE on the side tables) gives exactly one for every row inserted from now
+on, and checks the side rows. A deleted side row's parent is checked, and a side
+row moved to another parent is checked under both (issue #302). At commit, for
+each row touched:
 
 - a 体現形 or 個別資料 inserted in the transaction with no origin row gets one,
   `manual`, at its `created_at` (owner, 2026-12-18: keep this, and list the

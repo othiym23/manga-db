@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(23);
+SELECT plan(25);
 
 -- Origin records for 体現形 and 個別資料 (migration 20261219000100; change
 -- receipt-details, design D22; spec catalog/provenance). check_origin runs
@@ -262,6 +262,25 @@ SELECT throws_ok(
     '23514',
     NULL,
     'A correction missing its side row: the same UPDATE alone is 23514 at commit'
+);
+-- A side row's old parent is checked too (issue #302): deleting it, or
+-- moving it to another parent that accepts it, leaves 34044's airtable_load
+-- origin with no Airtable row.
+SELECT throws_ok(
+    $$SELECT pg_temp.at_commit($s$
+        DELETE FROM release_origin_airtable WHERE 体現形_id = 34044
+    $s$)$$,
+    '23514',
+    NULL,
+    'An Airtable side row deleted under an airtable_load origin is 23514 at commit'
+);
+SELECT throws_ok(
+    $$SELECT pg_temp.at_commit($s$
+        UPDATE release_origin_airtable SET 体現形_id = 34041 WHERE 体現形_id = 34044
+    $s$)$$,
+    '23514',
+    NULL,
+    'An Airtable side row moved to another airtable_load 体現形 is 23514 at commit for the one it left'
 );
 
 --
