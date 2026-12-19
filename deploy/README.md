@@ -488,8 +488,9 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    Safari may serve a cached `triage.js` after a redeploy: reload with the cache
    cleared, or close the tab and reopen it.
 5. On the iPad, over the tailnet: open `/triage`, sign in, enter the TOTP code
-   from 1Password, and mark one real candidate 欲しい. Check that it appears on
-   the purchase list. 後で, 調べる and 見送り (dismiss) are the other buttons.
+   from 1Password, and mark one real candidate 買いたい. Check that it appears
+   on the purchase list. 後で, 調べる and 見送り (dismiss) are the other
+   buttons.
 6. Add `/triage` to the Home Screen (Safari's Share menu, Add to Home Screen).
    Safari deletes a website's stored data after seven days without a visit,
    which signs the owner out (password and code again); Home Screen web apps are

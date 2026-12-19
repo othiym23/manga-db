@@ -40,7 +40,7 @@ Executors read the deltas and the design beside this plan.
   `CHECK (tax_jpy >= 0)`. A COMMENT cites #228." (D2).
 - **Japanese first:** "The app's labels SHALL be Japanese, using the glossary's
   terms where it has them, with English available on the same screen." Preset
-  labels: "欲しい物 / 古本屋 / 即売会 (English: Want list / Used bookstore /
+  labels: "買いたい本 / 古本屋 / 即売会 (English: Want list / Used bookstore /
   Market)" (Gate 2, decision 4).
 - **ISBN whole:** "No value SHALL be truncated or elided at any screen width;
   the ISBN MAY be hyphenated."
@@ -603,7 +603,7 @@ Size: 3 h.
     `fetchedAt(): Promise<Date|null>`.
   - `i18n.js`: `LABELS = {ja, en}`, `t(key)`, `setLang("ja"|"en")`,
     `applyLabels(root)`. Pinned labels: `scan` スキャン/Scan, `search`
-    検索/Search, `checkout` 会計/Checkout, `presetWant` 欲しい物/Want list,
+    検索/Search, `checkout` 会計/Checkout, `presetWant` 買いたい本/Want list,
     `presetUsed`
     古本屋/Used bookstore, `presetMarket` 即売会/Market, `offline`
     オフライン/Offline.
@@ -1030,7 +1030,7 @@ Size: 1½ h.
   - `test_market_lists_doujinshi_by_circle`: the `want` 同人誌 under its
     サークル heading in the market preset, absent from the want list
   - `test_circle_books`: search `shiken` → both 同人誌, one 「所蔵」 (owned),
-    one 「欲しい」 (wanted)
+    one 「買いたい」 (wanted)
   - `test_circle_placement`: shows `2026-12-30` (as 12月30日) and `め-01a`
   - `test_circles_offline`: offline, search the cached サークル → its 同人誌
     listed

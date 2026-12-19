@@ -769,5 +769,5 @@ The owner approved this design with these answers:
 2. **No readable volume number, new 著作:** created as 巻次 `1`.
 3. **Kept adds in the app:** listed with their reason. No 取り下げる button in
    the MVP; clean-up is in Studio.
-4. **Preset labels:** 欲しい物 / 古本屋 / 即売会 (English: Want list / Used
+4. **Preset labels:** 買いたい本 / 古本屋 / 即売会 (English: Want list / Used
    bookstore / Market).

@@ -822,7 +822,7 @@ def test_cart_add(stack, world, shop_signed_in):
     button = _cart_button(page, world["a1"])
     expect(button).to_have_text("カゴの中 ✓")
     expect(button).to_have_attribute("aria-pressed", "true")
-    expect(_card(page, world["a1"]).locator(".status")).to_have_text("カート")
+    expect(_card(page, world["a1"]).locator(".status")).to_have_text("カゴの中")
     expect(_pending(page)).to_have_text("0")
 
 
@@ -857,7 +857,7 @@ def test_cart_conflict_needs_attention(stack, world, shop_signed_in):
         conn.execute("UPDATE 個別資料 SET status = 'purchased' WHERE id = %s", (a1,))
     _cart_button(page, a1).click()
     item = page.locator("#attention li", has_text=f"{TITLE}A")
-    expect(item).to_contain_text("欲しい → カート")
+    expect(item).to_contain_text("買いたい → カゴの中")
     expect(item).to_contain_text("購入済み")
     assert _status(stack, a1) == "purchased"
     expect(_pending(page)).to_have_text("0")
@@ -1800,7 +1800,7 @@ def test_title_search_found(stack, world, shop_signed_in):
     page.fill("#search-input", "試験Ｃ")  # full-width, upper case: NFKC, folded
     queued = page.locator(f'#search-results li[data-copy-id="{world["c"]["queued"]}"]')
     expect(queued).to_have_attribute("data-status", "queued")
-    expect(queued).to_contain_text("購入予定")
+    expect(queued).to_contain_text("購入保留中")
     expect(page.locator("#add-form")).to_be_hidden()
     _cart_from_result(page, stack, queued, world["c"]["queued"])
     # Offline, as in a shop with no signal: the copy is in the cart on the
@@ -2060,7 +2060,7 @@ def test_circle_books(stack, world, doujinshi, shop_signed_in):
     expect(owned).to_contain_text("所蔵")
     wanted = _circle_book(page, circle, doujinshi["want_book"])
     expect(wanted).to_have_attribute("data-state", "wanted")
-    expect(wanted).to_contain_text("欲しい")
+    expect(wanted).to_contain_text("買いたい")
     # Title search finds 同人誌 too.
     page.fill("#search-input", DOUJINSHI_WANT)
     result = page.locator(
