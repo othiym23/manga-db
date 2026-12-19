@@ -52,3 +52,5 @@ implemented and its tests pass.
 - [x] 5.7 Pending copies in title search, and one version after an update (D17):
       the search reads `shop_pending_copy`; the app reloads into a new worker's
       build and looks for one on return to the foreground; no plan task
+- [x] 5.8 A storage line above the footer credit: persistent or not, MB used
+      (D15 item 6); no plan task

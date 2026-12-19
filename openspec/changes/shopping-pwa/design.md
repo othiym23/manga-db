@@ -326,7 +326,7 @@ lock in time, it skips the tick. Then, for each add, oldest first:
   - 600 px serves as both the thumbnail and the full-size view. At about 60–100
     KB each, that is about 40–60 MB for about 600 covers plus about 30 marks.
   - `navigator.storage.persist()` is called at startup. Settings show
-    `persisted()` and `estimate()`.
+    `persisted()` and `estimate()` (a line above the footer, below).
   - Paths no longer in the snapshot are pruned after each refresh.
   - **Saving is shown (#259,** found at the Gate 4 on-device check, approved
     2026-12-17). `cacheImages` takes an `onProgress({saved, total})` callback,
@@ -338,7 +338,11 @@ lock in time, it skips the tick. Then, for each add, oldest first:
     done; 「容量不足：画像
     300 / 840 を保存」 when storage ran out, or 「画像 830 / 840
     を保存（残りは次の同期で）」 when some downloads failed, both until the next
-    refresh. One image run at a time: a sync during a run leaves it to finish.
+    refresh. A line `#storage` above the footer credit shows `persisted()` and
+    the estimate's usage (「保存領域: 永続 · 使用 123 MB」; 「永続でない」 in a
+    warning colour), refreshed after `persist()` resolves, when an image run
+    ends, and on return to the foreground. One image run at a time: a sync
+    during a run leaves it to finish.
 - **Rejected:**
   - signed URLs, which expire offline;
   - full-size originals (the Airtable attachments' sizes are unknown);
@@ -538,7 +542,9 @@ The client filters these offline:
   4. Camera prompt behaviour on launch and resume.
   5. Wait more than an hour, then send a write: does the refreshed session keep
      `aal2`? (research §2, unverified).
-  6. Check `persisted()`, and storage use after the image cache fills.
+  6. Check `persisted()`, and storage use after the image cache fills: read the
+     storage line above the credit (「保存領域: 永続 · 使用 … MB」), no Web
+     Inspector needed.
   7. One real checkout and one add, end to end.
 
 ### D16. Stores added at checkout (owner decision, 2026-12-14)
@@ -695,6 +701,8 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | No cover                                                                        | `wk: test_no_cover_no_placeholder`                                                          |
 | Progress while saving (#259)                                                    | `py: tests/app/test_shop_cache.py::test_progress_counts_up_to_total`                        |
 | Done, then hidden (#259)                                                        | `wk: test_cover_and_mark` (the line's setup)                                                |
+| Storage line: persistent and used, not persistent                               | `wk: test_cover_and_mark` (the line's shape)                                                |
+| Storage line: no storage API                                                    | none: a one-line guard, checked on the phone                                                |
 | Storage full stays (#259)                                                       | `py: tests/app/test_shop_cache.py::test_storage_full_stops_and_says_so`                     |
 | Some images not downloaded (#259)                                               | `py: tests/app/test_shop_cache.py::test_failed_download_is_not_counted`                     |
 | Nothing to save shows nothing (#259)                                            | `py: tests/app/test_shop_cache.py::test_nothing_to_save_reports_nothing`                    |
