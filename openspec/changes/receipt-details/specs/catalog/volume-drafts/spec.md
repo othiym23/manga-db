@@ -59,9 +59,9 @@ never kept as "already tracked".
 #### Scenario: A queued add has no work record
 
 - **WHEN** a bought add is still `queued`
-- **THEN** its line has no work fact, is already `not_on_list` and
-  `not_found_before_purchase`, and appears in the view of lines awaiting
-  resolution (spec catalog/purchases)
+- **THEN** its line has no work fact, is already `not_on_list`, has the
+  discovery fact the purchase's time gives it, and appears in the view of lines
+  awaiting resolution (spec catalog/purchases)
 
 #### Scenario: An add that is not bought records no work
 

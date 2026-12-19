@@ -5,25 +5,25 @@
 ### Requirement: A purchase records its receipt amounts when known
 
 A 購入 SHALL have one receipt currency, yen or dollars. Every amount the receipt
-prints or charges (its total, its tax, its shipping and fees, the customs duties
-charged to import it, each line's price and each discount) SHALL be recorded as
-one value in that currency, never as a pair of yen and dollar values; a line
-SHALL NOT be in a currency other than its 購入's, and a yen amount SHALL be a
-whole number of yen. Apart from the receipt, a 購入 SHALL be able to record the
-amount as settled (on a card statement, or as paid) in its own currency, yen or
+prints or charges (its total, its tax, its shipping, the customs duties charged
+to import it, each line's price and each discount) SHALL be recorded as one
+value in that currency, never as a pair of yen and dollar values; a line SHALL
+NOT be in a currency other than its 購入's, and a yen amount SHALL be a whole
+number of yen. Apart from the receipt, a 購入 SHALL be able to record the amount
+as settled (on a card statement, or as paid) in its own currency, yen or
 dollars: the settled amount and the settled currency SHALL be set together or
 not at all, and a settled amount in yen SHALL be whole. A
 購入 SHALL give its effective rate, settled units per receipt unit, only when
 the two currencies differ and both amounts are positive, and none otherwise.
 Sums across purchases SHALL be given per currency. The total, the tax, the
-shipping, the fees, the duties and the settled amount SHALL be optional, and
-none SHALL be negative. Each line SHALL be able to record its price as printed
-on the receipt, or none, and zero or more discounts printed against it, each
-with its amount and its name as printed. A discount's amount SHALL be positive;
-a line with a discount SHALL have a price, and its discounts SHALL NOT exceed
-it. A line's net price SHALL be derived as its price less its discounts, and
-SHALL NOT be stored. A line with no discount, such as a used copy's, SHALL have
-its price as its net price.
+shipping, the duties and the settled amount SHALL be optional, and none SHALL be
+negative. Each line SHALL be able to record its price as printed on the receipt,
+or none, and zero or more discounts printed against it, each with its amount and
+its name as printed. A discount's amount SHALL be positive; a line with a
+discount SHALL have a price, and its discounts SHALL NOT exceed it. A line's net
+price SHALL be derived as its price less its discounts, and SHALL NOT be stored.
+A line with no discount, such as a used copy's, SHALL have its price as its net
+price.
 
 #### Scenario: Purchase with no amounts
 
@@ -67,10 +67,10 @@ its price as its net price.
 
 #### Scenario: An online order's shipping in the receipt's currency
 
-- **WHEN** a 購入 in dollars is recorded with shipping of $15.00 and fees of
-  $3.50
-- **THEN** its shipping and fees are recorded in dollars, its currency, and no
-  yen amount is recorded
+- **WHEN** a 購入 in dollars is recorded with shipping (shipping and handling)
+  of $15.00
+- **THEN** its shipping is recorded in dollars, its currency, and no yen amount
+  is recorded
 
 #### Scenario: Duties on an overseas order
 
@@ -277,10 +277,10 @@ the amount the receipt gives as that rate's base, whether that base includes the
 tax, and the tax; whether the receipt's line prices include tax; and whether the
 tax was charged, or only shown because the sale was tax-free (免税). From these
 and the lines, a function SHALL derive the receipt's total (the lines' net
-prices, plus the tax when the line prices exclude it, plus any shipping, fees
-and duties) and the amount paid (the total, less the tax when it was not
-charged), so each can be compared with the receipt. The derived total SHALL be
-none while a line has no price.
+prices, plus the tax when the line prices exclude it, plus any shipping and
+duties) and the amount paid (the total, less the tax when it was not charged),
+so each can be compared with the receipt. The derived total SHALL be none while
+a line has no price.
 
 #### Scenario: Tax-inclusive prices and base (書泉ブックタワー)
 
@@ -474,37 +474,44 @@ the line, not about what the database knew.
   edition); `new_work` when the add processor created the 著作 for it. For a
   bought add, recorded when the add is processed; for a copy bought with no add,
   when its line is recorded. No row for an add not yet processed, or for a
-  同人誌 copy.
-- **Had discovery found it before the purchase?** Read from the origin of the
-  line's 体現形 (spec catalog/provenance): `found_before_purchase` when
-  discovery created that 体現形 before the purchase's time;
-  `not_found_before_purchase` when the line's kind before the purchase was "ISBN
-  not in the database", or discovery created the 体現形 at or after the
-  purchase's time (a receipt entered late), or the 体現形 was created by
-  anything other than discovery. No row for a 同人誌 copy, or a copy whose
-  体現形 has no origin.
+  同人誌 copy. The fact SHALL be kept on a past receipt, and the date it was
+  recorded SHALL be readable with it: for a past receipt, the date the receipt
+  was reconciled, not the purchase's (owner, 2026-12-18).
+- **Had discovery found it before the purchase?** A row only where provenance
+  supports it (owner, 2026-12-18). `found_before_purchase` when discovery
+  created the line's 体現形 (spec catalog/provenance) before the purchase's
+  time. `not_found_before_purchase` when discovery created it at or after the
+  purchase's time (a receipt entered late), or when the line's kind before the
+  purchase was "ISBN not in the database" and the purchase was made after
+  discovery began running (the start of the earliest discovery run on record).
+  No row for any other line: a 体現形 loaded from Airtable, entered by hand,
+  created by a shop add or with no origin, whatever the purchase's date; an ISBN
+  not in the database before discovery began; or a 同人誌 copy.
 
-A bought add that is `queued` or `kept` SHALL have its listing and discovery
-facts from the moment it is bought (`not_on_list`, `not_found_before_purchase`)
-and SHALL appear in a separate view of lines awaiting resolution, with its 購入,
+A bought add that is `queued` or `kept` SHALL have its listing fact, and its
+discovery fact where the rule above gives one, from the moment it is bought
+(`not_on_list`, and `not_found_before_purchase` after discovery began) and SHALL
+appear in a separate view of lines awaiting resolution, with its 購入,
 time, 小売店 and the add's status, until it is processed; only its work fact
 SHALL wait for processing (owner, 2026-12-18). A summary view, not stored, SHALL
 join the three facts onto each line for reading, with the origin source of the
-line's 体現形. A line's facts SHALL come from what was known before its own line
-and from its own copy's 体現形, not from the status it ends in.
+line's 体現形 and the date its work fact was recorded. A line's facts SHALL come
+from what was known before its own line and from its own copy's 体現形, not from
+the status it ends in.
 
 #### Scenario: The two dollar receipts
 
-- **WHEN** receipts A and B are recorded on 2026-12-16 with 15 book lines, where
-  2 ISBNs have `want` copies whose 体現形 were loaded from Airtable, 2 have
-  `pending` copies whose 体現形 discovery created on 2026-12-15 (after both
-  receipts' times, in followed series) and 11 are unknown, and no add has been
-  processed yet
-- **THEN** the two `want` lines are `on_list`, have a work fact, and are
-  `not_found_before_purchase`; the two `pending` lines are `not_on_list`,
-  `followed_series` and `not_found_before_purchase`; and the 11 unknown lines
-  are `not_on_list` and `not_found_before_purchase`, have no work fact, and
-  appear in the view of lines awaiting resolution
+- **WHEN** receipts A (2026-12-11) and B (2026-12-04) are recorded on 2026-12-16
+  with 15 book lines, where 2 ISBNs have `want` copies whose 体現形 were loaded
+  from Airtable, 2 have `pending` copies whose 体現形 discovery created on
+  2026-12-15 (after both receipts' times, in followed series) and 11 are
+  unknown, discovery's earliest run on record is after both receipts, and no add
+  has been processed yet
+- **THEN** the two `want` lines are `on_list`, have a work fact and have no
+  discovery fact; the two `pending` lines are `not_on_list`, `followed_series`
+  and `not_found_before_purchase`; and the 11 unknown lines are `not_on_list`,
+  have no work fact and no discovery fact, and appear in the view of lines
+  awaiting resolution
 
 #### Scenario: A discovered copy bought after it was found
 
@@ -521,7 +528,31 @@ and from its own copy's 体現形, not from the status it ends in.
 #### Scenario: A listed copy the owner entered
 
 - **WHEN** a `want` copy whose 体現形 was loaded from Airtable is bought
-- **THEN** the line is `on_list` and `not_found_before_purchase`
+- **THEN** the line is `on_list` and has no discovery fact
+
+#### Scenario: An Airtable-origin volume bought in 2019
+
+- **WHEN** a past receipt dated 2019-05-03 is attached to a copy whose 体現形
+  was loaded from Airtable
+- **THEN** the line has a work fact and no discovery fact
+
+#### Scenario: An Airtable-origin want copy bought after discovery began
+
+- **WHEN** a `want` copy whose 体現形 was loaded from Airtable is bought on
+  2026-12-20, after discovery's earliest run on record
+- **THEN** the line is `on_list` and has no discovery fact
+
+#### Scenario: An unknown ISBN bought after discovery began
+
+- **WHEN** a line gives a valid ISBN that no 体現形 has, on a purchase made
+  after discovery's earliest run on record
+- **THEN** the line is `not_on_list` and `not_found_before_purchase`
+
+#### Scenario: An unknown ISBN bought before discovery began
+
+- **WHEN** a line gives a valid ISBN that no 体現形 has, on a purchase made
+  before discovery's earliest run on record
+- **THEN** the line is `not_on_list` and has no discovery fact
 
 #### Scenario: A volume with no known origin
 
@@ -539,9 +570,9 @@ and from its own copy's 体現形, not from the status it ends in.
   existing 著作 with 連載状況 連載中, one to an
   existing 著作 with 連載状況 完結, and one to a 著作 the processor created for
   it
-- **THEN** each line leaves the view of lines awaiting resolution, is still
-  `not_on_list` and `not_found_before_purchase`, and its work is
-  `followed_series`, `collected_work` and `new_work` in that order
+- **THEN** each line leaves the view of lines awaiting resolution, keeps the
+  listing and discovery facts it had, and its work is `followed_series`,
+  `collected_work` and `new_work` in that order
 
 #### Scenario: Collected work later followed
 
@@ -560,20 +591,26 @@ and from its own copy's 体現形, not from the status it ends in.
 
 - **WHEN** the add for the 979-8 ISBN is kept with reason "not found"
 - **THEN** its line appears in the view of lines awaiting resolution with the
-  add's status, is `not_on_list` and `not_found_before_purchase`, and has no
-  work fact
+  add's status, is `not_on_list`, and has no work fact
 
 #### Scenario: A reconciled line
 
 - **WHEN** a past receipt's line is attached to a copy that was `purchased`,
   whose 体現形 was loaded from Airtable
-- **THEN** the line has a work fact, is `not_found_before_purchase`, and has no
-  listing fact
+- **THEN** the line has a work fact, and has no listing fact and no discovery
+  fact
 
 #### Scenario: A bought copy records its work
 
 - **WHEN** a purchase line names a copy of a 著作 with 連載状況 連載中
 - **THEN** its work is `followed_series`, as at the moment the line was recorded
+
+#### Scenario: A past receipt keeps its work fact, dated
+
+- **WHEN** on 2026-12-20 a past receipt dated 2025-12-25 is recorded for a copy
+  of a 著作 with 連載状況 連載中
+- **THEN** the line's work is `followed_series`, and its recorded date is
+  2026-12-20, not 2025-12-25
 
 #### Scenario: One work fact per line
 

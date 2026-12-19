@@ -1,7 +1,8 @@
 # Spec Delta: catalog/provenance
 
 New capability (owner, 2026-12-18): where each 体現形 and 個別資料 came from, so
-a volume in the collection can be traced back to its origin.
+a volume in the collection can be traced back to its origin. Origin for 著作 is
+a later change (issue #293).
 
 ## ADDED Requirements
 
@@ -26,10 +27,13 @@ source SHALL be one of:
 
 A 体現形 SHALL NOT have checkout or reconciliation as its source. A row SHALL
 NOT have two origins, and an origin's source record SHALL match its source. A
-row created with no origin written SHALL be given the source manual. The origin
-SHALL be recorded when the row is created and SHALL NOT be changed by any
-platform writer afterwards, including when a loader adopts a discovered row or
-the add processor matches an existing copy.
+row created with no origin written SHALL be given the source manual. Every
+origin SHALL also record the database role that wrote it and the connection's
+application name, so that a manual origin written by a platform writer's role
+can be told from one a person made. The origin SHALL be recorded when the row is
+created and SHALL NOT be changed by any platform writer afterwards, including
+when a loader adopts a discovered row or the add processor matches an existing
+copy.
 
 #### Scenario: A harvested volume
 
@@ -76,7 +80,15 @@ the add processor matches an existing copy.
 #### Scenario: A row made by hand
 
 - **WHEN** a 個別資料 is inserted in Studio with no origin
-- **THEN** it has the source manual at the time it was created
+- **THEN** it has the source manual at the time it was created, and records the
+  role that created it
+
+#### Scenario: A forgotten writer can be found
+
+- **WHEN** a 個別資料 is inserted under the discovery worker's role with no
+  origin written
+- **THEN** it has the source manual, recording that role, so a check can list it
+  apart from rows made under the owner's own role
 
 #### Scenario: Two origins rejected
 
@@ -118,6 +130,39 @@ the owner.
 
 - **WHEN** a 体現形 was inserted by hand before origins existed
 - **THEN** it has no origin, and is listed for the owner
+
+### Requirement: A restored backup adds no origins
+
+Restoring a backup SHALL leave every origin as it was backed up, SHALL NOT give
+a restored 体現形 or 個別資料 a manual origin or a second origin, and SHALL
+complete.
+
+#### Scenario: A nightly backup restored
+
+- **WHEN** a nightly backup is restored into a fresh database
+- **THEN** each 体現形 and 個別資料 has the origin it had, and no origin of
+  source manual exists that the backup lacked
+
+### Requirement: An origin can be corrected
+
+A wrong origin, such as a manual one written by mistake, SHALL be correctable in
+one transaction that changes its source and writes the side rows the new source
+needs, subject to the same checks as a new origin. The origin's modified time
+SHALL show that it was corrected, and its recorded role SHALL stay that of the
+first writer.
+
+#### Scenario: A manual origin corrected
+
+- **WHEN** a 体現形 with the source manual is corrected to "loaded from
+  Airtable" naming a 紙単行本 record, in one transaction
+- **THEN** the origin names that record, and its modified time is later than its
+  created time
+
+#### Scenario: A correction missing its side row
+
+- **WHEN** a manual origin is changed to "loaded from Airtable" with no Airtable
+  record named
+- **THEN** the transaction is rejected
 
 ### Requirement: A volume can be traced to its origin
 

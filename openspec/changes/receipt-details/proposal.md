@@ -75,12 +75,14 @@ must be a copy, and a copy that is already `purchased` is refused.
     differ (NULL otherwise, such as a yen receipt paid in cash). The owner wants
     nothing settled per line.
   - This replaces `購入.total_jpy`, `購入.total_usd`, `shopping-pwa`'s
-    `購入.tax_jpy`, `購入.shipping_jpy` and `fees_jpy` (now receipt amounts in
-    the purchase's currency; owner, 2026-12-16), and `price_jpy`/`price_usd` on
-    `purchase_item` and `shop_add_purchase`. euterpe has no 購入 or
-    `purchase_item` rows yet (read-only check, 2026-12-16), so no data migrates;
-    the Airtable purchases loader (#14) is built in this change and writes the
-    new shape.
+    `購入.tax_jpy` and `購入.shipping_jpy` (now receipt amounts in the
+    purchase's currency; owner, 2026-12-16), drops `購入.fees_jpy` with no
+    replacement (owner, 2026-12-18: it was meant for packaging and assembly fees
+    charged by US services, and nothing populates it), and
+    `price_jpy`/`price_usd` on `purchase_item` and `shop_add_purchase`. euterpe
+    has no 購入 or `purchase_item` rows yet (read-only check, 2026-12-16), so no
+    data migrates; the Airtable purchases loader (#14) is built in this change
+    and writes the new shape.
   - This change amends `.claude/rules/schema.md`'s currency rule and ADR-006
     §7's list of discriminator columns accordingly (owner approval 2026-12-16).
 - **Price and discounts per line.** Each line records its price as printed and
@@ -102,8 +104,8 @@ must be a copy, and a copy that is already `purchased` is refused.
   - **Customs duties** (owner, 2026-12-18: tariffs are now a requirement for
     overseas purchases): a purchase records the duties charged to import it, in
     the receipt's currency, and the derived total includes them. Entered in
-    Studio, like shipping and fees; the board, used at a store's till, doesn't
-    show them (design D5).
+    Studio, like shipping; the board, used at a store's till, doesn't show them
+    (design D5).
 - **Lines that are not catalogued:** bags, goods and 同人誌 with in-store codes,
   magazines with 491 codes, and category-only lines. Each records its code,
   label, quantity and price, and a kind (`magazine`, `doujinshi`, `goods`,
@@ -135,16 +137,20 @@ must be a copy, and a copy that is already `purchased` is refused.
     processor for a bought add when it is processed, and by the Airtable loader
     and the migration for their lines;
   - **Had discovery found it before the purchase?** `found_before_purchase` or
-    `not_found_before_purchase`, read from the origin of the line's 体現形
-    (below) against the purchase's time, so a listed copy has the fact too, and
-    for an ISBN not in the database, not found.
+    `not_found_before_purchase`, only where provenance supports it (owner,
+    2026-12-18): read from the origin of the line's 体現形 (below) against the
+    purchase's time when discovery created it, and for an ISBN not in the
+    database, not found, when the purchase was after discovery began running.
+    Every other line (Airtable-origin, manual, no origin, a purchase from before
+    discovery existed) has no row.
 
   A summary view, `purchase_line_why`, joins the three for reading and stores
   nothing (kept by the owner, 2026-12-18). A bought add not yet processed
-  (queued or kept) already has the two facts true at purchase, `not_on_list` and
-  `not_found_before_purchase`, and waits only for its work fact, in a separate
-  view of lines awaiting resolution (owner, 2026-12-18); the kept-add path is
-  the separate change `add-status-and-pending-release` (#280/#281).
+  (queued or kept) already has the facts true at purchase, `not_on_list` and,
+  after discovery began, `not_found_before_purchase`, and waits only for its
+  work fact, in a separate view of lines awaiting resolution (owner,
+  2026-12-18); the kept-add path is the separate change
+  `add-status-and-pending-release` (#280/#281).
 
 - **Origin records** (owner, 2026-12-18: "Provenance is interesting to me, and
   there is value when refining the design of the platform to being able to trace
@@ -156,7 +162,9 @@ must be a copy, and a copy that is already `purchased` is refused.
   hand. Each writer records it in the transaction that creates the row,
   including the discovery worker, which is changed and rebuilt; existing rows
   get the origin the database can show, and none where it shows none (design
-  D22).
+  D22). Origin for 著作 is a future goal (owner, 2026-12-18; issue #293). A row
+  inserted with no origin becomes `manual` at commit, recording the role that
+  wrote it, so a mistaken `manual` can be found (design Risks).
 
 - **A purchase's label** (owner, 2026-12-18):
   `YYYY-MM-DD HH:MM <store's English name>`, the Airtable naming pattern
@@ -235,10 +243,11 @@ which `apply_add` calls and a parity test checks against `series.py`.
   978-4.
 - Entered now, the two `pending` copies record `pending` as their status before
   the purchase. They read `not_on_list` and `followed_series`, and, as they were
-  created after both receipts' times, `not_found_before_purchase`; the 11 absent
-  ISBNs are `not_on_list` and `not_found_before_purchase` at once, and wait in
-  the unresolved view for their work fact until their adds are processed (design
-  D7).
+  created after both receipts' times, `not_found_before_purchase`; the 2 `want`
+  copies' 体現形 came from Airtable, so they have no discovery fact; the 11
+  absent ISBNs are `not_on_list`, with no discovery fact either (both receipts
+  precede discovery's earliest run on record), and wait in the unresolved view
+  for their work fact until their adds are processed (design D7).
 - The seven Japanese receipts in `receipt-examples.md` are the reconciliation's
   test cases.
 
@@ -329,7 +338,7 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - **Specs:** `ingestion/discovery` (where `pending` copies come from, and the
   followed-series definition); `catalog/collection-model` (the owned statuses).
 - **Issues:** #83, #220, #228, #14 (the purchases loader, fixed here), #229
-  (online orders rely on shipping and fees in the receipt's currency).
+  (online orders rely on shipping in the receipt's currency).
 - **Rules:** `.claude/rules/schema.md` (Currency), amended here.
 
 ## Non-goals
@@ -345,10 +354,14 @@ which `apply_add` calls and a parity test checks against `series.py`.
 - A time zone per purchase, or for where the owner was.
 - Cataloguing magazines, goods or in-store-coded 同人誌.
 - Online orders and e-commerce (#229), which will rely on this change's shipping
-  and fees in the receipt's currency.
+  in the receipt's currency.
+- A `fees` amount on 購入 (owner, 2026-12-18): it was meant for packaging and
+  assembly fees charged by US services such as Manga Republic, and no Airtable
+  purchase has one. A later migration can add it if use cases justify.
 - Reconstructing a late receipt's statuses as they stood on its date (beyond the
   discovery fact, which compares the origin's time with the purchase's, design
   D7).
 - Origin records for 著作, 表現形 and 巻 (design D22 records them for 体現形
-  and 個別資料).
-- Entering duties, shipping or fees on the 会計 board (design D5).
+  and 個別資料). Origin for 著作 is a future goal, a later change (owner,
+  2026-12-18; issue #293).
+- Entering duties or shipping on the 会計 board (design D5).

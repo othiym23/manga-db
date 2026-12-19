@@ -36,7 +36,7 @@ collected) as of the load. The loader SHALL NOT change a copy's status. A
 purchase with no store link SHALL be skipped and reported.
 
 The receipt currency SHALL be dollars when only a dollar total is set, yen when
-only a yen total, shipping or fees is set, and otherwise the store's country's
+only a yen total or shipping is set, and otherwise the store's country's
 currency (dollars for the United States); a total in the other currency SHALL be
 the settled amount. Its time SHALL be 12:00 on the Airtable date in the store's
 time zone; when several purchases at one store on one day have no order id, each
@@ -49,6 +49,10 @@ earlier purchase keeps it, and the other is reported. Links to magazine issues
 and digital volumes SHALL be counted in the report and not loaded. A second run
 with no Airtable change SHALL write nothing and report no edit, including after
 a receipt replaced a loaded purchase (spec ingestion/receipt-reconciliation).
+The Airtable `fees` field SHALL NOT be loaded, and a purchase where it is not
+empty SHALL be reported (owner, 2026-12-18). A loaded line SHALL have no
+discovery fact unless discovery created its copy's 体現形 (spec
+catalog/purchases).
 
 #### Scenario: A purchase with its copies
 
@@ -56,8 +60,8 @@ a receipt replaced a loaded purchase (spec ingestion/receipt-reconciliation).
   2025-12-27, links three 紙単行本 records
 - **THEN** a 購入 exists at that store at 2025-12-27 12:00 Tokyo time (03:00
   UTC) with three lines, no prices, no status or kind before the purchase, and
-  each recording its copy's work fact (followed or collected) as of the load,
-  and no copy's status changes
+  each recording its copy's work fact (followed or collected) as of the load, no
+  discovery fact, and no copy's status changes
 
 #### Scenario: Collision offsets
 
@@ -99,6 +103,12 @@ a receipt replaced a loaded purchase (spec ingestion/receipt-reconciliation).
 - **WHEN** an Airtable purchase links two magazine issues
 - **THEN** the purchase is loaded with no line for them, and the report counts
   two links not loaded
+
+#### Scenario: Fees are not loaded
+
+- **WHEN** an Airtable purchase has a `fees` value
+- **THEN** the purchase is loaded with no amount from it, and the report names
+  the purchase and the value
 
 #### Scenario: Re-run
 
