@@ -342,12 +342,29 @@ def test_old_rows_carried_over(tmp_path, capsys):
             conn.execute(
                 "UPDATE 購入 SET fees_jpy = 100 WHERE id = %s", (ids["board"],)
             )
-            # Amounts in the other currency: a tax in yen on the dollar
-            # purchase, and a dollar price on a yen one's line.
-            conn.execute("UPDATE 購入 SET tax_jpy = 5 WHERE id = %s", (ids["dollars"],))
+            # Amounts in the other currency: a tax and shipping in yen on
+            # the dollar purchase, a yen price on its line, a dollar price on
+            # a yen one's line, and an add moved onto it with its yen price;
+            # and a processed add whose copy's price differs from the add's.
+            conn.execute(
+                "UPDATE 購入 SET tax_jpy = 5, shipping_jpy = 3 WHERE id = %s",
+                (ids["dollars"],),
+            )
+            conn.execute(
+                "UPDATE purchase_item SET price_jpy = 1400 WHERE 個別資料_id = %s",
+                (ids["dollar_item"],),
+            )
             conn.execute(
                 "UPDATE purchase_item SET price_usd = 4.40 WHERE 個別資料_id = %s",
                 (ids["discovered_item"],),
+            )
+            conn.execute(
+                "UPDATE shop_add_purchase SET 購入_id = %s WHERE shop_add_id = %s",
+                (ids["dollars"], ids["add_1"]),
+            )
+            conn.execute(
+                "UPDATE purchase_item SET price_jpy = 801 WHERE 個別資料_id = %s",
+                (ids["add_2_item"],),
             )
             ids["toronto"] = conn.execute(
                 "INSERT INTO 小売店 (title, country) VALUES ('Toronto Books', 'ca') "
@@ -365,18 +382,39 @@ def test_old_rows_carried_over(tmp_path, capsys):
             conn.execute("UPDATE 購入 SET fees_jpy = NULL")
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
         out = capsys.readouterr().out
-        assert f"購入 {ids['dollars']} (usd, tax_jpy 5)" in out
-        assert (
+        for label in (
+            f"購入 {ids['dollars']} (usd, tax_jpy 5)",
+            f"購入 {ids['dollars']} (usd, shipping_jpy 3)",
+            f"purchase_item 購入 {ids['dollars']} 個別資料 {ids['dollar_item']} "
+            "(usd, price_jpy 1400)",
             f"purchase_item 購入 {ids['board']} 個別資料 {ids['discovered_item']} "
-            "(jpy, price_usd 4.40)"
-        ) in out
+            "(jpy, price_usd 4.40)",
+            f"shop_add_purchase 購入 {ids['dollars']} shop_add {ids['add_1']} "
+            "(usd, price_jpy 500)",
+            f"purchase_item 購入 {ids['board']} 個別資料 {ids['add_2_item']} "
+            f"(bought by shop_add {ids['add_2']} at 800, priced 801)",
+        ):
+            assert label in out
         with psycopg.connect(dsn, autocommit=True) as conn:
             conn.execute(
-                "UPDATE 購入 SET tax_jpy = NULL WHERE id = %s", (ids["dollars"],)
+                "UPDATE 購入 SET tax_jpy = NULL, shipping_jpy = NULL WHERE id = %s",
+                (ids["dollars"],),
+            )
+            conn.execute(
+                "UPDATE purchase_item SET price_jpy = NULL WHERE 個別資料_id = %s",
+                (ids["dollar_item"],),
             )
             conn.execute(
                 "UPDATE purchase_item SET price_usd = NULL WHERE 個別資料_id = %s",
                 (ids["discovered_item"],),
+            )
+            conn.execute(
+                "UPDATE shop_add_purchase SET 購入_id = %s WHERE shop_add_id = %s",
+                (ids["board"], ids["add_1"]),
+            )
+            conn.execute(
+                "UPDATE purchase_item SET price_jpy = 800 WHERE 個別資料_id = %s",
+                (ids["add_2_item"],),
             )
         assert migrate.main(["--dsn", dsn, "--dir", str(mig)]) == 1
         out = capsys.readouterr().out

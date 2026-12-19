@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(105);
+SELECT plan(108);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -86,6 +86,9 @@ CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
 --   30147: one in cart copy, 30158 (bought, then reconciled late)
 --   30148: one in cart copy, 30159 (left for the board)
 --   30149: one in cart copy, 30160 (carted, and its ISBN scanned again)
+--   30150 (ISBN 9784065310106): one in cart copy, 30161 (its ISBN scanned
+--                   first, then the carted copy)
+-- and 同人誌 30170 with a want copy, 30171.
 -- ISBN C, D and U belong to no 体現形.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (30000, '講談社', 'Kodansha');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (30010, '購入試験', '購入試験');
@@ -100,7 +103,7 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (30036, 30020, '単行本', '6'),
 (30037, 30020, '単行本', '7');
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次)
-SELECT 30130 + n, 30020, '単行本'::edition_type, (8 + n)::text FROM generate_series(0, 9) AS n
+SELECT 30130 + n, 30020, '単行本'::edition_type, (8 + n)::text FROM generate_series(0, 10) AS n
 UNION ALL
 SELECT 30200 + n, 30020, '単行本', (100 + n)::text FROM generate_series(0, 24) AS n;
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示) VALUES
@@ -122,7 +125,8 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版�
 (30146, 30136, '冊子', NULL, 30000, '通常版'),
 (30147, 30137, '冊子', '9784065310076', 30000, '通常版'),
 (30148, 30138, '冊子', '9784065310083', 30000, '通常版'),
-(30149, 30139, '冊子', '9784065310090', 30000, '通常版');
+(30149, 30139, '冊子', '9784065310090', 30000, '通常版'),
+(30150, 30140, '冊子', '9784065310106', 30000, '通常版');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (30050, 30040, 'damaged'),
 (30052, 30040, 'want'),
@@ -166,7 +170,11 @@ INSERT INTO 個別資料 (id, 体現形_id, status, purchase_date) VALUES
 (30157, 30146, 'in cart', NULL),
 (30158, 30147, 'in cart', NULL),
 (30159, 30148, 'in cart', NULL),
-(30160, 30149, 'in cart', NULL);
+(30160, 30149, 'in cart', NULL),
+(30161, 30150, 'in cart', NULL);
+INSERT INTO 同人誌 (id, title, 典拠形アクセス・ポイント, 成人指定)
+VALUES (30170, '購入試験の同人誌', '購入試験. 購入試験の同人誌', '指定なし');
+INSERT INTO 個別資料 (id, 同人誌_id, status) VALUES (30171, 30170, 'want');
 INSERT INTO 小売店 (id, english_name) VALUES (30090, '試験書店');
 INSERT INTO 小売店 (id, english_name, country) VALUES (30091, 'Kinokuniya SF', 'us');
 INSERT INTO discount_program (id, name) VALUES (30095, 'Kinokuniya Rewards');
@@ -753,7 +761,8 @@ INSERT INTO r
 SELECT 'daikanyama', record_purchase(
     op_id => '30000000-0000-4000-8000-000000000311', 小売店_id => 30090,
     purchased_at => '2026-12-06 15:00+09', currency => 'jpy', past_receipt => true,
-    lines => '[{"isbn": "9784065310038", "price": 1650}, {"isbn": "9784065310045", "price": 1320}]'
+    lines => '[{"isbn": "9784065310038", "price": 1650}, {"isbn": "9784065310045", "price": 1320},
+               {"個別資料_id": 30062, "price": 660}, {"個別資料_id": 30171, "price": 500}]'
 );
 SELECT results_eq(
     $$ SELECT i.個別資料_id, c.status::text, (SELECT count(*)::integer FROM 個別資料 AS o WHERE o.体現形_id = 30143)
@@ -773,6 +782,18 @@ SELECT results_eq(
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'daikanyama') AND l.line_number = 2 $$,
     $$ VALUES (30154, 'purchased', 'queued') $$,
     'A queued copy that was bought: purchased, prior status queued'
+);
+SELECT results_eq(
+    $$ SELECT l.line_number, c.status::text, s.status::text,
+           (SELECT count(*)::integer FROM purchase_line_work AS w WHERE w.purchase_line_id = l.id)
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'daikanyama') AND l.line_number IN (3, 4)
+       ORDER BY l.line_number $$,
+    $$ VALUES (3, 'purchased', 'in cart', 1), (4, 'purchased', 'want', 0) $$,
+    'record_purchase on a past receipt: a named in cart copy is taken (purchased, prior in cart); a 同人誌 copy line gets no work row'
 );
 
 DROP TABLE snap;
@@ -875,6 +896,32 @@ SELECT results_eq(
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'carted_and_scanned') ORDER BY l.line_number $$,
     $$ VALUES (1, true, 'purchased'), (2, false, 'duplicate') $$,
     'A carted copy and a second copy of its ISBN: carted purchased, second new copy duplicate'
+);
+
+-- The other order: the ISBN line first. The carted copy is reserved for its
+-- own line, so the ISBN line makes a new copy, the first of the 体現形
+-- (D12).
+INSERT INTO r
+SELECT 'scanned_then_carted', record_purchase(
+    op_id => '30000000-0000-4000-8000-000000000325', 小売店_id => 30090,
+    purchased_at => '2026-12-20 17:30+09', currency => 'jpy',
+    lines => '[{"isbn": "9784065310106", "price": 660}, {"個別資料_id": 30161, "price": 660}]'
+);
+SELECT results_eq(
+    $$ SELECT l.line_number, c.id = 30161, c.status::text, s.status::text, k.kind::text
+       FROM purchase_line AS l
+       JOIN purchase_item AS i ON i.purchase_line_id = l.id
+       JOIN 個別資料 AS c ON c.id = i.個別資料_id
+       LEFT JOIN purchase_line_prior_status AS s ON s.purchase_line_id = l.id
+       LEFT JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
+       WHERE l.購入_id = (SELECT v FROM r WHERE k = 'scanned_then_carted') ORDER BY l.line_number $$,
+    $$ VALUES (1, false, 'purchased', NULL::text, 'no_copy_to_attach'), (2, true, 'duplicate', 'in cart', NULL) $$,
+    'Lines that name a copy take it first: ISBN line first gets a new copy, purchased; the carted copy, line 2, duplicate with prior in cart'
+);
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000326', 小売店_id => 30090, purchased_at => '2026-12-20 17:40+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}, {"個別資料_id": 30067}]') $$),
+    '22023 個別資料_id=30067 | line 2: copy 30067 is on an earlier line of this purchase',
+    'a copy named on two lines of one purchase is refused: 22023'
 );
 
 --

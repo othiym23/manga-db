@@ -87,6 +87,25 @@ BEGIN
             format('shop_add_purchase 購入 %s shop_add %s (usd, price_jpy %s)', p.id, a.shop_add_id, a.price_jpy)
         FROM p INNER JOIN shop_add_purchase AS a ON p.id = a.購入_id
         WHERE p.usd AND a.price_jpy IS NOT NULL
+        UNION ALL
+        -- A bought add the old apply_add processed is one line, priced from
+        -- the add (below): its copy's own price must say the same.
+        SELECT
+            p.id,
+            5,
+            i.個別資料_id,
+            format(
+                'purchase_item 購入 %s 個別資料 %s (bought by shop_add %s at %s, priced %s)',
+                p.id, i.個別資料_id, a.shop_add_id, a.price_jpy,
+                CASE WHEN p.usd THEN i.price_usd ELSE i.price_jpy END
+            )
+        FROM p
+        INNER JOIN purchase_item AS i ON p.id = i.購入_id
+        INNER JOIN shop_add_added AS d ON i.個別資料_id = d.個別資料_id
+        INNER JOIN shop_add_purchase AS a ON d.shop_add_id = a.shop_add_id AND p.id = a.購入_id
+        WHERE
+            p.usd AND i.price_usd IS NOT NULL
+            OR NOT p.usd AND i.price_jpy IS DISTINCT FROM a.price_jpy
     )
 
     SELECT string_agg(s.label, ', ' ORDER BY s.id, s.part, s.tie)
@@ -1028,6 +1047,12 @@ LEFT JOIN purchase_line AS l ON p.purchase_line_id = l.id;
 -- record_purchase's new signature (D12)
 --
 
+-- record_purchase writes the operation id before its 購入 (so a concurrent
+-- replay meets the key it read, #245); the FK waits for the 購入 there only,
+-- by SET CONSTRAINTS, and stays immediate for every other writer.
+ALTER TABLE purchase_op
+ALTER CONSTRAINT purchase_op_購入_id_fkey DEFERRABLE INITIALLY IMMEDIATE;
+
 DROP FUNCTION record_purchase(uuid, integer, timestamptz, jsonb, numeric, numeric, text, text);
 
 CREATE FUNCTION record_purchase(
@@ -1156,14 +1181,22 @@ BEGIN
         END IF;
     END IF;
 
-    -- 3. The 購入 and its operation id: brought home for a past receipt,
-    -- whose books are home already, else in luggage. An unknown 小売店 is
-    -- 23503, a negative or fractional-yen total 23514, and the same store and
-    -- time under another op_id 23505 on 購入_natural_key.
+    -- 3. The operation id first, then the 購入: brought home for a past
+    -- receipt, whose books are home already, else in luggage. A concurrent
+    -- replay so collides on purchase_op_pkey, the key step 1 read, which
+    -- SERIALIZABLE reports as 40001 (retried), not on 購入_natural_key, which
+    -- neither call read (#245). The op's FK to 購入 waits for the 購入 row.
+    -- An unknown 小売店 is 23503, a negative or fractional-yen total 23514,
+    -- and the same store and time under another op_id 23505 on
+    -- 購入_natural_key.
+    v_purchase_id := nextval(pg_get_serial_sequence('public.購入', 'id'));
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" DEFERRED;
+    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
     INSERT INTO 購入 (
-        小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
+        id, 小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
     )
     VALUES (
+        v_purchase_id,
         v_store_id,
         record_purchase.purchased_at,
         CASE WHEN v_past THEN 'brought home' ELSE 'in luggage' END::purchase_status,
@@ -1171,10 +1204,8 @@ BEGIN
         record_purchase.total,
         coalesce(record_purchase.prices_exclude_tax, false),
         coalesce(record_purchase.tax_free, false)
-    )
-    RETURNING id INTO v_purchase_id;
-
-    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+    );
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" IMMEDIATE;
 
     -- 4. The tax per rate, with its base when given. A negative or
     -- fractional-yen tax is the CHECK's 23514.

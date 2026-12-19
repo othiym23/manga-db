@@ -277,7 +277,10 @@ will have written purchases in the old shape.
   naming each, for an amount in the currency a 購入 is not carried into:
   `tax_jpy` or `shipping_jpy` on a `usd` 購入, `price_jpy` on a line of one
   (`purchase_item` or `shop_add_purchase`), or `price_usd` on a line of a `jpy`
-  購入 (receipt-details Task 2 review).
+  購入; and for a bought add the old `apply_add` processed, whose one line takes
+  the add's price, a copy priced otherwise (`price_jpy` differing from the add's
+  on a `jpy` 購入, any `price_usd` on a `usd` one) (receipt-details Task 2 and 3
+  reviews).
 - **Tested** by applying the migrations up to `20261215000300`, inserting a
   board-shaped purchase with an ISBN line, a copy line and tax, and a store
   titled `X (Y)`, then this migration, and checking the result (`db:test`'s
@@ -1002,7 +1005,8 @@ record_purchase(
     the copy (`use copy`) still takes it;
   - a copy that already has a purchase line is refused with 55000, DETAIL
     `個別資料_id=N has a purchase line`, before the UNIQUE key would raise
-    23505;
+    23505; this holds on any receipt, not only a past one (a copy put back in a
+    buyable status after its purchase is refused the same way);
   - **the 購入's status is `brought home`**, not `in luggage` (Claude, Gate 2: a
     past receipt's books are home already; `in luggage` stays for the board, per
     Q6's recommendation, not objected to at Gate 2 prep 2026-12-18).
@@ -1017,7 +1021,12 @@ record_purchase(
 - **Idempotent by op id,** SERIALIZABLE, SECURITY INVOKER, granted to
   `authenticated` (the board) only, as today; the reconciliation runs as
   `postgres` over `LOAD_DSN` (D16). The COMMENT ON says a concurrent replay is
-  40001, retried (fixes #245's comment half).
+  40001, retried (fixes #245's comment half). To make that true, the call writes
+  its `purchase_op` row before its 購入 (the FK to 購入 deferred for that
+  statement), so a concurrent replay collides on the key its replay check read,
+  which SERIALIZABLE reports as 40001; written after the 購入, the replay met
+  `購入_natural_key` first, a plain 23505 (Task 3 review, checked with two
+  sessions).
 - **The old signature is dropped** in the same migration. A board payload queued
   before the update is translated by the app (D13).
 - **Several copies of one ISBN in one purchase** (owner, 2026-12-18): a call may

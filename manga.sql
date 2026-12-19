@@ -2609,14 +2609,22 @@ BEGIN
         END IF;
     END IF;
 
-    -- 3. The 購入 and its operation id: brought home for a past receipt,
-    -- whose books are home already, else in luggage. An unknown 小売店 is
-    -- 23503, a negative or fractional-yen total 23514, and the same store and
-    -- time under another op_id 23505 on 購入_natural_key.
+    -- 3. The operation id first, then the 購入: brought home for a past
+    -- receipt, whose books are home already, else in luggage. A concurrent
+    -- replay so collides on purchase_op_pkey, the key step 1 read, which
+    -- SERIALIZABLE reports as 40001 (retried), not on 購入_natural_key, which
+    -- neither call read (#245). The op's FK to 購入 waits for the 購入 row.
+    -- An unknown 小売店 is 23503, a negative or fractional-yen total 23514,
+    -- and the same store and time under another op_id 23505 on
+    -- 購入_natural_key.
+    v_purchase_id := nextval(pg_get_serial_sequence('public.購入', 'id'));
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" DEFERRED;
+    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
     INSERT INTO 購入 (
-        小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
+        id, 小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
     )
     VALUES (
+        v_purchase_id,
         v_store_id,
         record_purchase.purchased_at,
         CASE WHEN v_past THEN 'brought home' ELSE 'in luggage' END::purchase_status,
@@ -2624,10 +2632,8 @@ BEGIN
         record_purchase.total,
         coalesce(record_purchase.prices_exclude_tax, false),
         coalesce(record_purchase.tax_free, false)
-    )
-    RETURNING id INTO v_purchase_id;
-
-    INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
+    );
+    SET CONSTRAINTS "purchase_op_購入_id_fkey" IMMEDIATE;
 
     -- 4. The tax per rate, with its base when given. A negative or
     -- fractional-yen tax is the CHECK's 23514.
@@ -11830,7 +11836,7 @@ ALTER TABLE ONLY public.purchase_line
 --
 
 ALTER TABLE ONLY public.purchase_op
-    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT "purchase_op_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT DEFERRABLE;
 
 
 --
