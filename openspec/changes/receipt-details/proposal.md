@@ -118,6 +118,17 @@ must be a copy, and a copy that is already `purchased` is refused.
   - **unknown ISBN:** the line queued an add. Once the add is processed, it
     splits into **missed new volume of a followed series** and **impulse (not a
     followed series)**. An add that is kept stays **unknown ISBN**.
+- **A purchase's label** (owner, 2026-12-18):
+  `YYYY-MM-DD HH:MM <store's English name>`, the Airtable naming pattern
+  extended with the time, for scanning the list and as its sort order. Derived,
+  never stored (ADR-006 §6): a function over 購入 and its 小売店. The time is
+  the store's local time, so a store needs its time zone (Beaverton and New York
+  differ, so the country is not enough): a new `小売店` column, an IANA zone
+  such as `America/Los_Angeles`, defaulting from the country. Online stores take
+  the owner's zone at purchase. The English name is today the part of
+  `小売店.title` before the parenthesised Japanese
+  (`Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)`); whether it becomes
+  its own column is for Gate 2.
 - **The membership fee.** A discount program (such as the Kinokuniya member
   card) records the fee paid and the period it covers, so a year's discounts can
   be set against the year's fees in one view.
