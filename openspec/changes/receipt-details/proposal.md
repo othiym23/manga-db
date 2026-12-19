@@ -49,7 +49,10 @@ must be a copy, and a copy that is already `purchased` is refused.
 
 - **Dollar receipts on the 会計 board.** The board takes a receipt in yen or in
   dollars. In dollars, the line prices, the receipt total and the tax are
-  dollars.
+  dollars. The board picks the currency from the store's country
+  (`小売店.country`: a `us` store gives dollars, a `jp` store yen), and labels
+  every price field with it; the owner can switch it for a receipt (owner,
+  2026-12-18, after the first trip's checkout).
 - **One receipt currency per purchase** (owner, 2026-12-16). 購入 gets a
   `currency` enum (`jpy`, `usd`). Every amount the receipt prints (total,
   per-rate tax, line prices, discounts) is one `numeric(10, 2)` value in that
