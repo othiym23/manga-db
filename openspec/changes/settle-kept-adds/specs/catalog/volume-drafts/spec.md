@@ -1,0 +1,182 @@
+# Spec Delta: catalog/volume-drafts
+
+## MODIFIED Requirements
+
+### Requirement: An add records an untracked volume
+
+An add SHALL record an ISBN, a title, or both, and an optional note, under the
+client's operation id. An add with neither ISBN nor title SHALL be rejected. Its
+ISBN SHALL be normalized and validated as every ISBN is. Adding again with the
+same operation id SHALL write nothing. Each add SHALL have an outcome: `queued`,
+then `added`, `kept` or `withdrawn`, and a kept add SHALL carry its reason. An
+add SHALL have one outcome at a time.
+
+#### Scenario: ISBN-only add
+
+- **WHEN** an add is recorded with a valid ISBN and nothing else
+- **THEN** it is accepted, `queued`, with the ISBN in its 13-digit form
+
+#### Scenario: Empty add rejected
+
+- **WHEN** an add is recorded with neither ISBN nor title
+- **THEN** the write is rejected
+
+#### Scenario: Price barcode rejected
+
+- **WHEN** an add is recorded with a code starting 192
+- **THEN** the write is rejected
+
+#### Scenario: Replayed add
+
+- **WHEN** the same add, with the same operation id, is recorded twice
+- **THEN** one add exists
+
+#### Scenario: One outcome at a time
+
+- **WHEN** a withdrawn add is also recorded as kept in the same transaction
+- **THEN** the transaction is rejected
+
+### Requirement: Adds that cannot be settled are kept
+
+The processor SHALL set an add's outcome to `kept`, and create nothing, when:
+
+- the lookup finds no record ("not found");
+- it finds records that still differ after records agreeing on title, volume
+  and 出版社 are merged into one (the NDL and JPRO records of one book), or the
+  record's 出版社 or title matches more than one row ("ambiguous");
+- the record's title matches one existing 著作 but gives no readable volume
+  number ("ambiguous");
+- the matching 巻 already exists without an ISBN ("ambiguous");
+- the record's 出版社 matches none ("unknown publisher");
+- the add has no ISBN ("title only").
+
+A kept add SHALL stay readable, with its reason, until the owner deals with it.
+An add kept because its record's 出版社 matched more than one 出版社 SHALL name
+each of those 出版社.
+
+An add kept as "not found" SHALL be looked up again at most once a day, and only
+until 30 days after the add was recorded. After that it SHALL NOT be looked up
+again unless the owner retries it, and it SHALL read as no longer retried; until
+then it SHALL read as retried, with the last day it will be. No add kept for any
+other reason SHALL be looked up again unless the owner retries it.
+
+#### Scenario: Nothing found
+
+- **WHEN** the NDL stub has no record for a queued add's ISBN
+- **THEN** the add is `kept` with reason "not found", and nothing else is
+  written
+
+#### Scenario: A not-found add is retried the next day
+
+- **WHEN** an add recorded 3 days ago was last kept as "not found" 25 hours ago
+- **THEN** the processor looks its ISBN up again
+
+#### Scenario: A not-found add is not retried twice in a day
+
+- **WHEN** an add was kept as "not found" 2 hours ago
+- **THEN** the processor sends no request for it, and the add reads as retried
+
+#### Scenario: A not-found add stops being retried
+
+- **WHEN** an add recorded 31 days ago was last kept as "not found" 2 days ago
+- **THEN** the processor sends no request for it, and the add reads as no longer
+  retried
+
+#### Scenario: Other kept adds are not retried
+
+- **WHEN** an add was kept as "ambiguous" 8 days ago
+- **THEN** the processor sends no request for it
+
+#### Scenario: Ambiguous match
+
+- **WHEN** the stub's record has a title that two 著作 share
+- **THEN** the add is `kept` with reason "ambiguous", and nothing else is
+  written
+
+#### Scenario: Several matching 出版社 are named
+
+- **WHEN** the stub's record names a 出版社 that two 出版社 rows match
+- **THEN** the add is `kept` with reason "ambiguous", and the kept add names
+  both 出版社
+
+#### Scenario: Duplicate records of one book are merged
+
+- **WHEN** the stub returns an NDL record and a JPRO record with the same title,
+  volume and 出版社 for a queued add's ISBN
+- **THEN** the add is processed as one match, not kept as "ambiguous"
+
+#### Scenario: Existing 著作 without a volume number
+
+- **WHEN** the stub's record matches one existing 著作 by title and has no
+  readable volume number
+- **THEN** the add is `kept` with reason "ambiguous", and nothing else is
+  written
+
+#### Scenario: Existing 巻 without an ISBN
+
+- **WHEN** the stub's record matches a 巻 of an existing 著作 that has no ISBN
+- **THEN** the add is `kept` with reason "ambiguous", and nothing else is
+  written
+
+#### Scenario: Title-only add
+
+- **WHEN** a queued add has a title and no ISBN
+- **THEN** no lookup is sent, and the add is `kept` with reason "title only"
+
+## ADDED Requirements
+
+### Requirement: The owner settles a kept add
+
+The owner SHALL be able, for a kept add, to:
+
+- **retry** it: the add SHALL become `queued`, and the processor SHALL take it
+  on its next pass as it takes any queued add, whatever its earlier reason; a
+  retried "not found" add SHALL be retried daily again for 30 days from the
+  retry;
+- **choose a 出版社**, for an add kept because several 出版社 matched: the
+  choice SHALL be one of the 出版社 the add names, the add SHALL become
+  `queued`, and when its record is next read the processor SHALL use the chosen
+  出版社 instead of matching the record's 出版社 name;
+- **withdraw** it: the add SHALL become `withdrawn`, and the processor SHALL
+  never take it again.
+
+Only the owner's session SHALL be able to do these, and none SHALL apply to an
+add that is `queued`, `added` or `withdrawn`. Each SHALL be safe to repeat: the
+same request sent twice SHALL leave the add as one request would.
+
+#### Scenario: A kept ambiguous add is retried
+
+- **WHEN** the owner retries an add kept as "ambiguous"
+- **THEN** the add is `queued`, and the processor's next pass looks its ISBN up
+
+#### Scenario: A 出版社 is chosen
+
+- **WHEN** an add is kept naming two 出版社, the owner chooses the first, and
+  the stub answers the add's ISBN with the same record as before
+- **THEN** the add is `added`, and its new 体現形's 出版社 is the chosen one
+
+#### Scenario: A 出版社 the add does not name is refused
+
+- **WHEN** the owner chooses, for a kept add, a 出版社 it does not name
+- **THEN** the write is rejected, and the add is still kept
+
+#### Scenario: A withdrawn add is not looked up
+
+- **WHEN** the owner withdraws an add kept as "not found", and the processor
+  runs 8 days later
+- **THEN** the add is `withdrawn`, and no request is sent for it
+
+#### Scenario: An added add cannot be withdrawn
+
+- **WHEN** the owner withdraws an add that is `added`
+- **THEN** the write is rejected, and the add is still `added`
+
+#### Scenario: Withdrawing twice
+
+- **WHEN** the owner's withdrawal of a kept add is sent twice
+- **THEN** the add is `withdrawn`, and the second request writes nothing
+
+#### Scenario: The worker cannot withdraw
+
+- **WHEN** the worker's database role withdraws a kept add
+- **THEN** the write is rejected
