@@ -212,6 +212,12 @@ class WorkbookError(ValueError):
     """A filled-in workbook that can't be read: names the sheet and row."""
 
 
+def _need_sheet(wb, name: str):
+    if name not in wb.sheetnames:
+        raise WorkbookError(f"the workbook has no {name} sheet: run the review again")
+    return wb[name]
+
+
 def _rows(ws, required: tuple[str, ...]) -> list[tuple[int, dict[str, Any]]]:
     """(sheet row number, row by header) for each non-empty row. A required
     column missing (a workbook from an older review) is a WorkbookError."""
@@ -265,7 +271,8 @@ def read_review(path: Path) -> Review:
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
         receipts = _rows(
-            wb["Receipts"], ("receipt", "Record", "Leave copies", "left (review)")
+            _need_sheet(wb, "Receipts"),
+            ("receipt", "Record", "Leave copies", "left (review)"),
         )
         record = {str(row["receipt"]): _yes(row["Record"]) for _, row in receipts}
         leave = {str(row["receipt"]): _yes(row["Leave copies"]) for _, row in receipts}
@@ -273,7 +280,7 @@ def read_review(path: Path) -> Review:
         lines = dict(
             _line(n, row)
             for n, row in _rows(
-                wb["Lines"],
+                _need_sheet(wb, "Lines"),
                 ("receipt", "line", "part", "Decision", "copy id", "kind", "proposal"),
             )
         )

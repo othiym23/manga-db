@@ -634,6 +634,115 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    once, with the password and the TOTP code: a Home Screen app keeps its own
    sign-in, apart from Safari's.
 
+### 16. Receipt details
+
+The `receipt-details` change adds three migrations (`20261219000100`, `0200` and
+`0300`): an origin record for every 体現形 and 個別資料, receipt lines with
+discounts, tax and dollars, store names and time zones, and the views on them.
+Do it in one sitting, away from the worker's daily run at 03:30 JST (10:30 PST):
+the old worker writes volumes with no origin between the migration and its
+rebuild, and the database then calls them `manual`. Every command is one line.
+
+**Before deploying, the owner fixes two kinds of row in Studio**, because the
+migration stops and names them (the whole migration rolls back; fix the rows and
+run it again):
+
+- A purchase with a yen fee in `fees_jpy`, which the new shape has no place for.
+- A store whose country has no default time zone: `ca` and `mx` (the zone
+  guard). Give each a time zone, or change its country, in Studio.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run, which lists the new files and applies nothing:
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied` for each of the three
+   files.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`. Then the owner, as in step 12:
+   `sudo /usr/local/bin/docker compose build worker`, then
+   `sudo /usr/local/bin/docker compose up -d worker`. The shop app updates
+   through its version check.
+4. Mac: the provenance check, read-only (it sets `SET TRANSACTION READ ONLY` and
+   exits 0 whatever it finds):
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:provenance-check
+   ```
+
+   It lists the stores whose `english_name` has kana or kanji (the owner gives
+   each an English name in Studio); the purchase lines with no prior fact (trip
+   purchases made before the deploy, carried over) and the lines awaiting an
+   add; the origin counts per source for 体現形 and 個別資料; the 体現形 and
+   個別資料 with no origin (the owner may give each an origin in Studio, see
+   "Repairing an origin"); the value of `discovery_began_at()`; `manual` origins
+   written by a role other than `postgres` or `migration` (expected none; a
+   `discovery_worker` one is the old worker's deploy window); origin rows edited
+   after creation; and rows with no origin created after the migration (expected
+   none: a script that ran with triggers off).
+
+5. After the worker's next daily run, run the check again: each `discovered`
+   line of the worker's report has a `discovery` origin with a harvest or search
+   row.
+6. Mac: the Airtable purchases. Re-export the Airtable schema and diff it
+   against `airtable_schema.json`; then load only the purchases step with the
+   loader environment of step 11, and read its review report. A purchase a
+   receipt has already replaced is not written again.
+
+   ```sh
+   mise run load -- --only 購入
+   ```
+
+7. The owner records the Kinokuniya member program, its stores and its fee in
+   Studio, then enters the receipts on the board.
+8. Reconciliation, once the transcriptions are in `data/receipts`: the review
+   workbook, then the owner fills it in, then a dry run, then the real run. Each
+   recorded receipt replaces the loaded purchase it matches.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:review
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:record -- data/review/<workbook>.xlsx
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run receipts:record -- data/review/<workbook>.xlsx --apply
+   ```
+
+Rolling back before step 7 is a new migration and the previous worker image;
+after it, the new tables hold data the old shape cannot.
+
+#### Repairing an origin
+
+A row with the wrong origin (a `manual` the check lists that a writer should
+have labelled, or a row with no origin) is repaired in Studio's SQL editor, in
+one transaction, because `check_origin` runs at commit over the origin row and
+its side rows together. Update the origin row's `source` (and `originated_at` if
+you know it), then insert the side row the new source needs:
+`release_origin_airtable` or `item_origin_airtable` for `airtable_load`, a
+`release_origin_harvest` or `release_origin_search` row for `discovery` (a
+backfilled one has none), or the shop-add row for `shop_add`. A row with no
+origin at all is repaired by inserting the origin row first. Deleting the origin
+row and inserting a new one in the same transaction works too. `created_by`
+keeps the first writer, and `modified_at` records the repair, which the
+provenance check lists as an edit. Any delete of a 体現形 or 個別資料 deletes
+its origin rows first: every key is `ON DELETE RESTRICT`.
+
+```sql
+BEGIN;
+UPDATE release_origin SET source = 'airtable_load' WHERE 体現形_id = 123;
+INSERT INTO release_origin_airtable (体現形_id, source_table, airtable_record) VALUES (123, '紙単行本', 'recXXXXXXXXXXXXXX');
+COMMIT;
+```
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
@@ -680,6 +789,16 @@ mkdir -p volumes/db/data
 bash restore.sh backups/manga-YYYYMMDD
 /usr/local/bin/docker compose up -d
 ```
+
+The dump is custom-format (`pg_dump -Fc`), and `restore.sh` runs
+`pg_restore --single-transaction`. **Keep `--single-transaction`.** Without it,
+a table's rows commit before the origin tables are restored, and the deferred
+`check_origin` trigger can add `manual` origin rows that collide with the
+restored ones and fail the restore. A full restore creates triggers after the
+data, so none fires during the load. A **data-only** restore (a single table,
+say) must also pass `--disable-triggers`. `test_restore_drill` compares the
+origin counts per source before and after, and fails on a `manual` origin the
+dump lacked.
 
 Expected: `restore: restored backups/manga-YYYYMMDD (1 users, N migrations)`.
 Then run the smoke test (step 7). Images come back from HyperBackup's copy of

@@ -241,6 +241,10 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     fill(path, [SHOSEN], {line2: ("use copy", copies[x], None)})
     o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
     assert (o.status, o.left) == ("skipped", [copies[codes[0]]])
+    # Leave copies was marked for the review's list, not for this one
+    fill(path, [SHOSEN], leave=[SHOSEN])
+    o = record(migrated_db, path, d, out, apply=True)[SHOSEN]
+    assert o.status == "skipped" and "different set" in o.reason
     fill(path, [SHOSEN], {line2: ("accept", None, None)})
     # the review's list is held: a list that changed since stops the receipt
     set_receipt_cell(path, SHOSEN, "left (review)", "[]")

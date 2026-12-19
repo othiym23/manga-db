@@ -110,7 +110,13 @@ def test_round_trip(tmp_path, monkeypatch, capsys):
         wb.save(path)
         with pytest.raises(workbook.WorkbookError, match=message):
             workbook.read_review(path)
-    # a workbook from before a column existed: named, not a KeyError
+    # a workbook missing a sheet, or from before a column existed: named, not
+    # a KeyError
+    wb = load_workbook(path)
+    del wb["Lines"]
+    wb.save(path)
+    with pytest.raises(workbook.WorkbookError, match="no Lines sheet"):
+        workbook.read_review(path)
     wb = load_workbook(path)
     receipts = wb["Receipts"]
     receipts.delete_cols([c.value for c in receipts[1]].index("Leave copies") + 1)

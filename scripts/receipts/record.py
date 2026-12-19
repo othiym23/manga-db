@@ -664,6 +664,14 @@ def run(
             )  # fmt: skip
             continue
         left = left_out(proposals, loaded, filled)
+        if filled.leave.get(rid) and set(left) - set(filled.left_seen.get(rid, [])):
+            outcomes.append(
+                Outcome(rid, "skipped",
+                        "Leave copies was given for a different set"
+                        f" ({_copies(left)} is not in the review's list): run"
+                        " the review again", left=left)
+            )  # fmt: skip
+            continue
         if left and not filled.leave.get(rid):
             outcomes.append(
                 Outcome(rid, "skipped",

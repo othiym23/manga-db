@@ -100,6 +100,10 @@ run = "uv run --locked python scripts/deploy/migrate.py"
 description = "List image paths with no Storage object and objects no row names (DSN from --dsn or STORAGE_CHECK_DSN)"
 run = "uv run --locked python scripts/deploy/storage_check.py"
 
+[tasks."deploy:provenance-check"]
+description = "Read-only report of origins and receipt-detail facts to check after a deploy (LOAD_DSN; always exits 0, 2 on a connection error)"
+run = "uv run --locked python scripts/deploy/provenance_check.py"
+
 [tasks."deploy:smoke"]
 description = "Smoke-test the deployed stack (needs the tunnel, SMOKE_PASSWORD and 1Password's op; see deploy/README.md)"
 run = "uv run --locked python scripts/deploy/smoke.py"
