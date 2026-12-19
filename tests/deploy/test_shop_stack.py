@@ -1840,6 +1840,7 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
         result = page.locator("#scan-result")
         expect(result).to_have_attribute("data-kind", "owned")
         expect(result.locator("button.cart")).to_have_count(0)
+        expect(result.locator("button.cart-owned")).to_have_count(1)
     finally:
         page.context.set_offline(False)
 
@@ -1930,13 +1931,6 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
     assert {"isbn": UNTRACKED, "price": None} in board["lines"]
     expect(page.locator("#board-notice")).to_be_hidden()
-    # A copy of this ISBN is already in the cart: added, with a notice.
-    in_cart = _isbn_of(stack, world["c"]["in cart"])
-    _scan_to_board(page, in_cart)
-    expect(page.locator(f'#board-lines li[data-isbn="{in_cart}"]')).to_have_count(1)
-    expect(page.locator("#board-notice")).to_have_text(
-        "このISBNの資料はもうカゴにあります（2冊目）"
-    )
 
 
 def _isbn_of(stack, copy_id: int) -> str:
@@ -1955,33 +1949,140 @@ def _scan_to_board(page, isbn: str) -> None:
     expect(page.locator("#board")).to_be_visible()
 
 
+def _answering(page, accept: bool) -> list[str]:
+    """Answers the next dialog; the list gains its message."""
+    seen: list[str] = []
+
+    def answer(dialog):
+        seen.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.once("dialog", answer)
+    return seen
+
+
+def _no_dialog(page):
+    """Collects every dialog message from here on, dismissing each; returns
+    the messages and the handler, for `page.remove_listener`."""
+    seen: list[str] = []
+    handler = lambda d: (seen.append(d.message), d.dismiss())  # noqa: E731
+    page.on("dialog", handler)
+    return seen, handler
+
+
 def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
-    # Two copies of one ISBN on one receipt: both lines are kept and sent,
-    # and the second is pointed out in case it is a mistake.
+    # A second copy of an ISBN on one receipt asks first (D13): the first
+    # time nothing, then a dialog naming the count; cancel adds nothing.
     page = shop_signed_in
     wanted = world["e"]
     isbn = _isbn_of(stack, wanted)
     _fresh(page)
-    _shows(page, [wanted])
+    _shows(page, [wanted, world["c"]["in cart"]])
     _open_board(page)
+    seen, handler = _no_dialog(page)
     _scan_to_board(page, isbn)
+    assert seen == []  # A first copy of an ISBN asks nothing
+    lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+    expect(lines).to_have_count(1)
+    expect(lines.locator(".mark")).to_be_hidden()
     expect(page.locator("#board-notice")).to_be_hidden()
+    page.remove_listener("dialog", handler)
+    asked = "このISBNは、この購入にすでに1冊あります。同じ購入に複数冊を記録しますか？"
+    cancelled = _answering(page, accept=False)
     _scan_to_board(page, isbn)
-    expect(page.locator(f'#board-lines li[data-isbn="{isbn}"]')).to_have_count(2)
-    expect(page.locator("#board-notice")).to_have_text(
-        "同じISBNがもう明細にあります（2冊目）"
-    )
+    assert cancelled == [asked]  # A second copy of an ISBN asks first
+    expect(lines).to_have_count(1)
+    confirmed = _answering(page, accept=True)
+    _scan_to_board(page, isbn)
+    assert confirmed == [asked]
+    expect(lines).to_have_count(2)
+    expect(lines.locator(".mark").nth(0)).to_be_hidden()
+    expect(lines.locator(".mark").nth(1)).to_be_visible()
+    # A carted copy counts: this copy of 著作 C is `in cart`, so its ISBN asks.
+    in_cart = _isbn_of(stack, world["c"]["in cart"])
+    carted = _answering(page, accept=False)
+    _scan_to_board(page, in_cart)
+    assert carted == [asked]
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    expect(page.locator("#board-notice")).to_be_hidden()
     # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
-    # new copy made for the second.
+    # new copy made for the second, which is the duplicate.
     ((_, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
     assert len(items) == 3
     assert {wanted, world["c"]["in cart"]} <= set(items)
+    assert _statuses(stack, items) == {
+        wanted: "purchased",
+        world["c"]["in cart"]: "purchased",
+    } | {copy: "duplicate" for copy in set(items) - {wanted, world["c"]["in cart"]}}
+
+
+def _statuses(stack, ids) -> dict[int, str]:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return dict(
+            conn.execute(
+                "SELECT id, status::text FROM 個別資料 WHERE id = ANY (%s)",
+                (list(ids),),
+            ).fetchall()
+        )
+
+
+def test_cart_owned_from_lookup(stack, world, shop_signed_in):
+    # An owned volume is carted from the lookup after one dialog (D13), and a
+    # second purchase of it records `duplicate`; the owned copy is untouched.
+    page = shop_signed_in
+    shelved = world["d"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (shelved,))
+    isbn = _isbn_of(stack, shelved)
+    _fresh(page)
+    _shows(page, [world["e"]], [shelved])
+    _open_board(page)
+    seen, handler = _no_dialog(page)
+    _scan_to_board(page, isbn)  # An owned volume is marked 複本, with no dialog
+    assert seen == []
+    page.remove_listener("dialog", handler)
+    lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+    expect(lines).to_have_count(1)
+    expect(lines.locator(".mark")).to_be_visible()
+    _open_scan(page)
+    _type_isbn(page, isbn)
+    cart = page.locator("#scan-result button.cart-owned")
+    expect(page.locator("#scan-result")).to_have_attribute("data-kind", "owned")
+    cancelled = _answering(page, accept=False)
+    cart.click()
+    page.wait_for_timeout(300)
+    assert cancelled == [
+        "この巻はすでに持っています。もう一冊カゴに入れますか？\n"
+        "このISBNは、この購入にすでに1冊あります。同じ購入に複数冊を記録しますか？"
+    ]
+    expect(page.locator("#scan-result")).to_be_visible()  # the lookup, unchanged
+    assert _board_isbns(page) == [isbn]
+    confirmed = _answering(page, accept=True)
+    cart.click()
+    expect(page.locator("#board")).to_be_visible()
+    assert confirmed == cancelled
+    expect(lines).to_have_count(2)
+    page.select_option("#board-store", label=STORE)
+    page.click("#board button[type=submit]")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#board-lines li').length === 0"
+    )
+    carted = world["c"]["in cart"]
+    _await_status(page, stack, carted, "purchased")
+    ((_, _total, _tax, _ops, items),) = _purchases(stack)
+    copies = sorted(set(items) - {carted})
+    assert len(copies) == 2
+    assert set(_statuses(stack, copies).values()) == {"duplicate"}
+    assert _statuses(stack, [shelved]) == {shelved: "shelved"}
+
+
+def _board_isbns(page) -> list[str]:
+    return page.eval_on_selector_all(
+        "#board-lines li[data-isbn]", "els => els.map(e => e.dataset.isbn)"
+    )
 
 
 # A camera for WebKit: getUserMedia refuses the first (ideal) constraints as

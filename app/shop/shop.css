@@ -510,6 +510,13 @@ select {
   line-height: 1.35;
 }
 
+/* 「複本」: a hint that this volume is owned or already on the receipt. */
+#board-lines .mark {
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 #board-lines .isbn,
 #board input.money,
 #lines-sum {

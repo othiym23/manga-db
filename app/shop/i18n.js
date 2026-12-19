@@ -117,8 +117,9 @@ export const LABELS = {
     waiting: "追加待ち",
     untracked: "未登録",
     add: "追加",
-    sameIsbnOnBoard: "同じISBNがもう明細にあります（{n}冊目）",
-    sameIsbnInCart: "このISBNの資料はもうカゴにあります（{n}冊目）",
+    confirmAnotherCopy:
+      "このISBNは、この購入にすでに{n}冊あります。同じ購入に複数冊を記録しますか？",
+    confirmCartOwned: "この巻はすでに持っています。もう一冊カゴに入れますか？",
     addFailed: "追加できませんでした",
     knownOnly: "記録あり（リスト外）",
     unsentAdds: "未送信の追加",
@@ -269,8 +270,9 @@ export const LABELS = {
     waiting: "Waiting to be added",
     untracked: "Not tracked",
     add: "Add",
-    sameIsbnOnBoard: "This ISBN is already on the receipt (copy {n})",
-    sameIsbnInCart: "A copy of this ISBN is already in the cart (copy {n})",
+    confirmAnotherCopy:
+      "This ISBN is already in this purchase ({n}). Record multiple copies in this purchase?",
+    confirmCartOwned: "You already own this volume. Put another copy in the cart?",
     addFailed: "Could not add it",
     knownOnly: "In the database, not on a list",
     unsentAdds: "Unsent adds",

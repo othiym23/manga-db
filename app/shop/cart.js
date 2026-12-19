@@ -25,6 +25,7 @@
 // The board is in the receipt's currency, yen or dollars (D13): the store's
 // (dollars in the United States) unless the owner switched it, and its time
 // is read on the store's clock (receipt.js).
+import { snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
 import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
@@ -220,6 +221,17 @@ export async function addBoardIsbn(isbn, key = `isbn:${isbn}:${crypto.randomUUID
   return key;
 }
 
+// How many copies of an ISBN this purchase holds already: its ISBN lines plus
+// the copies of it `in cart` in the snapshot (the board lists those as copy
+// lines). A further copy asks first when this is above zero (D13).
+export async function confirmCount(isbn) {
+  const plain = (code) => String(code ?? "").replace(/-/g, "");
+  const inCart = (await snapshot("shop_copy")).filter(
+    (row) => row.status === IN_CART && plain(row.isbn) === isbn,
+  ).length;
+  return inCart + (await boardIsbns()).filter((line) => line.isbn === isbn).length;
+}
+
 // Adds an uncatalogued line (「＋ その他の明細」), under `key` when given.
 export async function addBoardOther(key = `other:${crypto.randomUUID()}`) {
   if (await get("cart", key)) return key;
@@ -269,6 +281,18 @@ function renderNotice() {
   const notice = document.getElementById("board-notice");
   const key = notice.dataset.noticeKey;
   notice.textContent = key ? t(key).replace("{n}", notice.dataset.n) : "";
+}
+
+// 「複本」 on a line whose ISBN the snapshot shows owned, or that is a further
+// line of an ISBN already on the board: a hint only, with no dialog (D13).
+function markDuplicates(lines, owned) {
+  const seen = new Set();
+  for (const li of lines) {
+    const isbn = li.querySelector(".isbn")?.textContent ?? "";
+    const further = isbn !== "" && seen.has(isbn);
+    if (isbn !== "") seen.add(isbn);
+    li.querySelector(".mark").hidden = !(further || owned.has(isbn));
+  }
 }
 
 const boardForm = () => document.getElementById("board");
@@ -430,7 +454,7 @@ export function renderBoard(
   isbnLines = [],
   doujinshi = [],
   replaced = new Map(),
-  { others = [], programs = [] } = {},
+  { others = [], programs = [], owned = new Set() } = {},
 ) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
@@ -500,6 +524,7 @@ export function renderBoard(
     }
     restoredFields.delete(key);
   }
+  markDuplicates(lines, owned);
   applyLabels(list);
   renderNotice();
   document.getElementById("board-empty").hidden = lines.length > 0;

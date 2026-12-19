@@ -26,6 +26,7 @@ import {
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
+  confirmCount,
   discountEveryLine,
   dropLocalStores,
   IN_CART,
@@ -65,6 +66,7 @@ import {
 } from "./lists.js";
 import { formatMoney, instantToWallTime } from "./receipt.js";
 import {
+  ownedIsbns,
   pauseCamera,
   refreshResult,
   resultCopy,
@@ -241,6 +243,7 @@ async function renderList() {
   renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
     programs,
+    owned: await ownedIsbns(),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
@@ -413,27 +416,39 @@ $("#add-other").addEventListener("click", async () => {
 $("#apply-discount").addEventListener("click", () => discountEveryLine());
 
 // 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
-// ISBN-only line, its price blank, and the board is shown again. A second
-// copy of an ISBN is allowed (two on one receipt), but the board says so, as
-// it does when a copy of that ISBN is already in the cart: either may be a
-// mistake, and 「カゴから外す」 takes the line off.
+// ISBN-only line, its price blank, and the board is shown again. A further
+// copy of an ISBN (a line of it on the board, or a copy of it in the cart)
+// asks first, with `confirmAnotherCopy`; cancel adds nothing. The board marks
+// a line 複本 for an owned volume, with no dialog (D13).
 $("#scan-to-board").addEventListener("click", () => {
   scanInto(async (isbn) => {
-    const plain = (code) => String(code ?? "").replace(/-/g, "");
-    const inCart = (await snapshot("shop_copy")).filter(
-      (row) => row.status === IN_CART && plain(row.isbn) === isbn,
-    ).length;
-    const onBoard = (await boardIsbns()).filter((line) => line.isbn === isbn).length;
+    const held = await confirmCount(isbn);
+    if (held > 0 && !window.confirm(t("confirmAnotherCopy").replace("{n}", held))) {
+      showPanel("checkout");
+      return;
+    }
     await addBoardIsbn(isbn);
     await renderList();
     showPanel("checkout");
-    showBoardNotice(
-      onBoard > 0 ? "sameIsbnOnBoard" : inCart > 0 ? "sameIsbnInCart" : null,
-      inCart + onBoard + 1,
-    );
+    showBoardNotice(null);
   });
   resetIsbnField();
   showPanel("scan");
+});
+
+// 「カゴに入れる」 on an owned volume's lookup result: one dialog, whatever
+// else it would ask, then an ISBN line and the board (D13).
+document.addEventListener("shop:cart-owned", async (event) => {
+  const { isbn } = event.detail;
+  const held = await confirmCount(isbn);
+  const ask =
+    t("confirmCartOwned") +
+    (held > 0 ? `\n${t("confirmAnotherCopy").replace("{n}", held)}` : "");
+  if (!window.confirm(ask)) return;
+  await addBoardIsbn(isbn);
+  await renderList();
+  showPanel("checkout");
+  showBoardNotice(null);
 });
 
 // The ISBN field (design D17, #279): it starts as 9784 (most of what the
