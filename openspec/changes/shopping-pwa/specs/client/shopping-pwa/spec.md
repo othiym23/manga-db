@@ -198,6 +198,33 @@ shown (#259).
 - **WHEN** a refresh finds every listed image already saved
 - **THEN** no image status line is shown
 
+### Requirement: Storage status is shown
+
+A line above the footer credit SHALL show a status line saying whether the
+device's storage is persistent and how much of it the app uses, in MB (one
+decimal under 10 MB):
+「保存領域: 永続 · 使用 123 MB」, or 「保存領域: 永続でない · 使用 123 MB」 in a
+warning colour when the browser has not granted persistence. The line SHALL
+refresh after the persistence request resolves at launch, when an image run
+ends, and on return to the foreground. When the browser has no storage API, the
+line SHALL be hidden.
+
+#### Scenario: Persistent and used
+
+- **WHEN** the app has launched and the browser reports persistent storage with
+  123 MB in use
+- **THEN** the line shows 「保存領域: 永続 · 使用 123 MB」
+
+#### Scenario: Not persistent
+
+- **WHEN** the browser reports storage that is not persistent
+- **THEN** the line shows 「保存領域: 永続でない · 使用 …」 in a warning colour
+
+#### Scenario: No storage API
+
+- **WHEN** the browser has no `navigator.storage`
+- **THEN** no storage line is shown
+
 ### Requirement: Putting a copy in the cart
 
 Each card SHALL have a 「カゴに入れる」 button. It SHALL set the copy to

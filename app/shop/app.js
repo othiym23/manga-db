@@ -117,6 +117,37 @@ function relabel() {
   applyLabels();
   renderMessage();
   renderImages();
+  renderStorage();
+}
+
+// The footer's storage line (D15 item 6): persisted() and the estimate's
+// usage, in MB (one decimal under 10). Hidden when the API is missing.
+let storageShown = null; // {persisted, usage}, or null
+
+const formatMB = (bytes) => {
+  const mb = bytes / 1024 / 1024;
+  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+};
+
+function renderStorage() {
+  const line = $("#storage");
+  line.hidden = !storageShown;
+  if (!storageShown) return;
+  line.classList.toggle("warn", !storageShown.persisted);
+  line.textContent = t(
+    storageShown.persisted ? "storagePersistent" : "storageTransient",
+  ).replace("{used}", formatMB(storageShown.usage));
+}
+
+async function refreshStorage() {
+  try {
+    const persisted = await navigator.storage.persisted();
+    const { usage } = await navigator.storage.estimate();
+    storageShown = { persisted: !!persisted, usage: usage ?? 0 };
+  } catch {
+    storageShown = null; // API missing or refused
+  }
+  renderStorage();
 }
 
 // Views ------------------------------------------------------------------
@@ -528,6 +559,7 @@ async function saveImages() {
   else if (added > 0) setImages({ key: "imagesSaved", saved, total });
   else setImages(null); // nothing needed saving
   await pruneImages(images.map(imageKey));
+  refreshStorage();
   if (added > 0) await renderList();
 }
 
@@ -927,6 +959,7 @@ $("#attention").addEventListener("click", async (event) => {
 // foreground, the network back, and 同期. Only while the app view is up.
 const appShown = () => !$("#app").hidden && storedSession();
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshStorage();
   if (document.visibilityState === "visible" && appShown()) sync();
 });
 window.addEventListener("online", () => {
@@ -1063,7 +1096,9 @@ async function boot() {
   relabel();
   setMessage("loading");
   registerServiceWorker();
-  navigator.storage?.persist?.().catch(() => {});
+  Promise.resolve(navigator.storage?.persist?.())
+    .catch(() => {})
+    .finally(refreshStorage);
   // D12: what is cached shows at once; route() then follows the session.
   // With no stored session (signed out) nothing shows before sign-in; the
   // stores themselves are kept, since the outbox may hold unsent writes.

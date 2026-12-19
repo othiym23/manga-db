@@ -320,8 +320,18 @@ select {
   background: #000;
 }
 
+#storage {
+  margin: 2rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+#storage.warn {
+  color: var(--accent);
+}
+
 #credit {
-  margin: 2rem 0 1rem;
+  margin: 0.5rem 0 1rem;
   color: var(--muted);
   font-size: 0.8rem;
 }

@@ -714,6 +714,11 @@ def test_cover_and_mark(stack, world, shop_signed_in):
     expect(images).to_have_text(re.compile(r"^\s*画像をすべて保存しました（\d+）\s*$"))
     expect(images.locator("progress")).to_be_hidden()
     expect(images).to_be_hidden(timeout=10_000)
+    # The footer's storage line has a persistence word and a used-MB value
+    # (WebKit headless may say either; the shape is what is pinned).
+    expect(page.locator("#storage")).to_have_text(
+        re.compile(r"^保存領域: 永続(でない)? · 使用 \d+(\.\d)? MB$")
+    )
     card = _card(page, world["a1"])
     expect(card.locator("img.cover")).to_have_count(1)
     expect(card.locator("img.mark")).to_have_count(1)
