@@ -47,3 +47,5 @@ implemented and its tests pass.
 - [x] 5.5 Fixes from the first shopping trip (D17): one camera grant per launch
       (#277), a pending copy in the cart (#278), the ISBN field ready for the
       next ISBN with a clear button and `9784` to start (#279); no plan task
+- [x] 5.6 A pending copy in the cart offline too (D17, #278): the
+      `shop_pending_copy` view and snapshot source; no plan task

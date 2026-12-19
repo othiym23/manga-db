@@ -1,10 +1,11 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(15);
+SELECT plan(17);
 
 -- shop_copy and isbn_holding, the shopping PWA's read views (migration
--- 20261215000300; change shopping-pwa D10; spec client/shopping-pwa).
+-- 20261215000300; change shopping-pwa D10; spec client/shopping-pwa), and
+-- shop_pending_copy (migration 20261218000100; D17, #278).
 
 -- book() makes the original ja 表現形, run and 巻 of a 著作 if needed, plus one
 -- 体現形 (isbn optional), and records its シリーズ when one is given.
@@ -88,6 +89,10 @@ WHERE c.id = 4014;
 
 -- A copy whose 出版社 and シリーズ have no mark.
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (4011, pg_temp.book(1943, '1', 1902), 'want');
+
+-- A pending copy with an ISBN (4003 is one with none).
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
+(4015, pg_temp.book(1940, '8', 1900, 1910, '9784758013109'), 'pending');
 
 -- A 体現形 with no ISBN and one shelved copy, and one with an ISBN and no copy.
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (4010, pg_temp.book(1942, '3', 1901), 'shelved');
@@ -220,13 +225,27 @@ SELECT is(
 );
 
 SELECT is(
+    (SELECT array_agg(個別資料_id ORDER BY 個別資料_id) FROM shop_pending_copy WHERE 個別資料_id BETWEEN 4000 AND 4015),
+    ARRAY[4015],
+    'shop_pending_copy holds the pending copies with an ISBN, and no other status'
+);
+
+SELECT results_eq(
+    $$ SELECT column_name::text, data_type::text FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'shop_pending_copy' ORDER BY ordinal_position $$,
+    $$ SELECT column_name::text, data_type::text FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'shop_copy' ORDER BY ordinal_position $$,
+    'shop_pending_copy has shop_copy''s columns, in order'
+);
+
+SELECT is(
     (
-        SELECT count(*) FROM unnest(ARRAY['shop_copy', 'isbn_holding']) AS v (name)
+        SELECT count(*) FROM unnest(ARRAY['shop_copy', 'isbn_holding', 'shop_pending_copy']) AS v (name)
         CROSS JOIN unnest(ARRAY['anon', 'discovery_worker']) AS r (name)
         CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p (priv)
         WHERE has_table_privilege(r.name, v.name, p.priv)
     ) + (
-        SELECT count(*) FROM unnest(ARRAY['shop_copy', 'isbn_holding']) AS v (name)
+        SELECT count(*) FROM unnest(ARRAY['shop_copy', 'isbn_holding', 'shop_pending_copy']) AS v (name)
         CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) AS p (priv)
         WHERE has_table_privilege('authenticated', v.name, p.priv)
     ),

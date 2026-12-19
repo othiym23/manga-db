@@ -5470,6 +5470,71 @@ COMMENT ON COLUMN public.shop_copy.series_ids IS 'シリーズ ids of every 体�
 
 
 --
+-- Name: shop_pending_copy; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_pending_copy WITH (security_invoker='true') AS
+ SELECT c.id AS "個別資料_id",
+    c.status,
+    c.notes,
+    s."体現形_id",
+    s.isbn,
+    s."巻次",
+    s."版表示",
+    s.edition_type,
+    s.language,
+    s."著作_id",
+    s."著作の優先タイトル",
+    s."シリーズ_id",
+    s."シリーズ",
+    s."シリーズ内番号",
+    s."出版社_id",
+    s."出版社",
+    s."出版者",
+    s."キャリア種別",
+    s."成年コミック",
+    w."読み" AS work_reading,
+    sr."読み" AS series_reading,
+    cv.image_path AS cover_path,
+    COALESCE(mk.image_path, pm.image_path) AS mark_path,
+    COALESCE(mk.image_mime, pm.image_mime) AS mark_mime,
+    COALESCE(tm.term_ids, '{}'::integer[]) AS term_ids,
+    ARRAY( SELECT DISTINCT ts."シリーズ_id"
+           FROM (public."体現形" b
+             JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
+          WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
+          ORDER BY ts."シリーズ_id") AS series_ids
+   FROM ((((((((public."個別資料" c
+     JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."著作" w ON ((s."著作_id" = w.id)))
+     LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
+     LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
+     LEFT JOIN ( SELECT e."巻_id",
+            array_agg(DISTINCT e."統制語_id" ORDER BY e."統制語_id") AS term_ids
+           FROM public."巻_実効_統制語" e
+          GROUP BY e."巻_id") tm ON ((s."巻_id" = tm."巻_id")))
+     LEFT JOIN public."体現形_実効_結合商標" em ON ((s."体現形_id" = em."体現形_id")))
+     LEFT JOIN public."結合商標" mk ON ((em."結合商標_id" = mk.id)))
+     LEFT JOIN LATERAL ( SELECT k.image_path,
+            k.image_mime
+           FROM public."結合商標" k
+          WHERE (k."出版社_id" = s."出版社_id")
+          ORDER BY k.display_order, k.id
+         LIMIT 1) pm ON (true))
+  WHERE ((c.status = 'pending'::public.item_status) AND (s.isbn IS NOT NULL));
+
+
+--
+-- Name: VIEW shop_pending_copy; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_pending_copy IS 'The pending copies that have an ISBN, with shop_copy''s columns in shop_copy''s order. shop_copy
+leaves pending out, so they are on no list; the PWA reads this view only to show a scanned
+ISBN''s pending copies as cards offline, so one can go in the cart (change shopping-pwa D17).
+Keep its body in step with shop_copy. Runs with the caller''s rights (change shopping-pwa D10)';
+
+
+--
 -- Name: stand_in_circle; Type: TABLE; Schema: public; Owner: -
 --
 
