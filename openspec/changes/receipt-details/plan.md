@@ -69,14 +69,33 @@ plan. Where this plan and a delta disagree, the delta wins: stop and say so.
   different branches.
 - **Red checks** (`~/.claude/rules/red-check-disables-only-the-fix.md`): show a
   new test failing by disabling only the mechanism (marked
-  `-- DISABLED FOR RED CHECK` or `# DISABLED FOR RED CHECK`), never by stashing
-  or reverting files; grep for the marker after restoring.
+  `-- DISABLED FOR RED CHECK` in SQL, `# DISABLED FOR RED CHECK` in Python and
+  `// DISABLED FOR RED CHECK` in JavaScript), never by stashing or reverting
+  files; grep for the marker after restoring, in the directory that holds it. A
+  red check must be able to fail: say which case fails and why the disabled form
+  gives a different answer.
+- **A red tree between tasks (pre-flight C3).** Task 2's schema change makes
+  `tests/load/test_stores.py` and `tests/seed/test_seed.py` fail until Task 6,
+  and the checkout tests in `tests/deploy/test_shop_stack.py` (run only by
+  `mise run check:stack`) until Task 8. Each of those tasks says so. Task 2
+  fixes `tests/discover/test_adds.py` itself.
+- **Shared name cases (pre-flight D7).** The three cases of D9's name split live
+  once, in `tests/store_name_cases.json` (a list of
+  `{"title", "english_name", "japanese_name"}`). The migration test (the SQL
+  split), `test_stores.py::test_split_name` (Python) and
+  `tests/app/test_shop_receipt.py` (which passes the file's cases to bun for
+  `splitStoreName`) all read it; none repeats the cases inline.
 
 ## Review Focus
 
-1. **A discount at half a cent.** 10% of $44.95 is $4.495; float arithmetic
-   gives $4.49 or $4.50 by accident. Expected: $4.50 (half up, in minor units),
-   ¥64 for 10% of ¥635. Test: `bun: discountFor half-up` (Task 8).
+1. **A discount at half a cent.** 10% of $44.95 is $4.495, and in IEEE doubles
+   `44.95 * 10` is exactly 449.5, so the float form
+   `Math.round(price * percent) / 100` also gives $4.50 (checked: no two-decimal
+   price at 10% fails). Where floats do fail is 15% of $4.10, which is $0.615:
+   half up gives $0.62, the float form $0.61. Expected: $4.50 for 10% of $44.95,
+   $0.62 for 15% of $4.10, $1.40 for 10% of $13.99, ¥64 for 10% of ¥635. Test:
+   `bun: discountFor half-up`, whose 4.10-at-15 case is the one the red check
+   fails (Task 8).
 2. **An Airtable store in Canada.** `config.COUNTRY_MAP` maps `Canada` to `ca`,
    which has no default zone (D10), so the fill trigger raises and would fail
    the whole stores step. Expected: that store is reported `SKIPPED` ("no
@@ -112,15 +131,21 @@ plan. Where this plan and a delta disagree, the delta wins: stop and say so.
 | `supabase/tests/310_add_processing.test.sql`                                                                 | `apply_add`: line link, work fact, duplicates, origins                                           | 2, 3    |
 | `supabase/tests/350_purchase_facts.test.sql`                                                                 | derived totals, labels, the why-bought views, savings                                            | 4       |
 | `tests/load/test_receipt_details_migration.py`                                                               | the backfill and the carry-over of old rows (one world)                                          | 1, 2, 6 |
+| `tests/store_name_cases.json`                                                                                | D9's three name-split cases, read by the migration test, `test_split_name` and the bun test (D7) | 2, 6, 8 |
+| `tests/discover/test_adds.py`                                                                                | the line shape and the store's names, fixed with the schema change (C3)                          | 2       |
+| `tests/discover/test_runner.py`                                                                              | the run id the runner passes down (C2)                                                           | 5       |
+| `tests/receipts/conftest.py`                                                                                 | `migrated_db` and the `sys.path` for `scripts/load` and `scripts/receipts` (C6)                  | 10      |
+| `tests/load/test_provenance_check.py`                                                                        | the deploy check's test (under `tests/load/`, where `migrated_db` is, C6)                        | 12      |
 | `scripts/load/ndl.py`, `scripts/discover/*.py`                                                               | record ids, lane and run passed to `create_volume`, origin rows                                  | 5       |
-| `scripts/load/ledger.py`, `stores.py`, `config.py`                                                           | origin on insert; the name split; `repoint`                                                      | 6, 11   |
-| `scripts/load/purchases.py`, `__main__.py`, `report.py`                                                      | the Airtable purchases step (D21)                                                                | 7       |
+| `scripts/load/ledger.py`, `stores.py`                                                                        | origin on insert; the name split; `repoint`                                                      | 6, 11   |
+| `scripts/load/purchases.py`, `__main__.py`, `report.py`, `config.py`                                         | the Airtable purchases step (D21); `config.py` gains the 購入 table and its primary field        | 7       |
 | `scripts/seed/seed.py`, `seed/store-layouts.toml`                                                            | the new store columns                                                                            | 6       |
 | `app/shop/receipt.js` (new)                                                                                  | pure: money, discounts, store-clock times, name split, old-payload translation                   | 8       |
 | `app/shop/cart.js`, `app.js`, `lists.js`, `scan.js`, `i18n.js`, `index.html`, `cache.js`, `sync.js`, `sw.js` | the board (D13)                                                                                  | 8, 9    |
 | `scripts/receipts/` (new)                                                                                    | `transcripts.py`, `match.py`, `workbook.py`, `record.py`, `__main__.py`                          | 10, 11  |
 | `scripts/deploy/provenance_check.py` (new)                                                                   | the read-only deploy check (Migration plan step 3, Risks 1, 7, 9)                                | 12      |
-| `deploy/README.md`, `mise.toml`, `pyproject.toml`, `uv.lock`                                                 | step 16, restore note, repair recipe; tasks; openpyxl                                            | 10–12   |
+| `deploy/README.md`, `mise.toml`                                                                              | step 16, restore note, repair recipe; the `receipts:*` and `deploy:provenance-check` tasks       | 11, 12  |
+| `pyproject.toml`, `uv.lock`                                                                                  | `openpyxl` (dev group)                                                                           | 11      |
 
 **Plan choices beyond the design** (each small; each listed for the owner at
 Gate 3):
@@ -169,22 +194,33 @@ Size: 3 h.
     `created_via` default `current_setting('application_name')`.
   - `release_origin_airtable`, `item_origin_airtable` (row id, `source_table`
     not blank, `airtable_record` CHECK `^rec[A-Za-z0-9]{14}$`; PK all three).
-  - `release_origin_harvest (体現形_id PK → release_origin, ndl_run_id → ndl_run, record_identifier)`;
-    `release_origin_search` adds `discovery_source_id → discovery_source`;
+  - `release_origin_harvest (体現形_id PK → release_origin, ndl_run_id → ndl_run, record_identifier)`
+    with `record_identifier text` nullable, not blank when given (G2: every
+    discovery origin has its run and lane; the record id is kept where the
+    source gives one); `release_origin_search` adds
+    `discovery_source_id → discovery_source`;
     `release_origin_shop_add (体現形_id PK, shop_add_id UNIQUE → shop_add_added)`;
     `item_origin_shop_add (個別資料_id PK → item_origin, shop_add_id UNIQUE, FK (shop_add_id, 個別資料_id) → shop_add_added)`,
-    with `shop_add_added` gaining `UNIQUE (shop_add_id, 個別資料_id)`.
+    with `shop_add_added` replacing its `UNIQUE (個別資料_id)`
+    (`shop_add_added_個別資料_id_key`, from 20261215000100) by
+    `UNIQUE (shop_add_id, 個別資料_id)` in this migration (C10): two adds can be
+    added onto one copy, a non-bought add's `want` copy and a later bought add
+    that takes it (D12, D22). Before dropping the old key, grep the migrations
+    and `scripts/` for an `ON CONFLICT (個別資料_id)` that names it.
   - `check_origin()`: SECURITY DEFINER,
     `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED`, AFTER INSERT
     on 体現形 and 個別資料 and AFTER INSERT OR UPDATE on each origin table; the
     rules of D22 "One origin per row, enforced"; 23514 naming the row.
   - `item_provenance` (security_invoker): `個別資料_id`, `item_source`,
-    `item_originated_at`, `item_created_by`, `purchase_line_id` (through
-    `purchase_item`; Task 2 reshapes it, so Task 2 redefines this view),
-    `購入_id`, `item_shop_add_id`, `体現形_id`, `release_source`,
+    `item_originated_at`, `item_created_by`, `購入_id` (through the old
+    `purchase_item (購入_id, 個別資料_id, …)`; it has no `purchase_line_id` yet,
+    C1), `item_shop_add_id`, `体現形_id`, `release_source`,
     `release_originated_at`, `ndl_run_id`, `record_identifier`, `lane`
     (`harvest`|`search`|NULL), `discovery_source_id`, `release_shop_add_id`,
-    `airtable_records text[]` (`source_table:record`, both levels).
+    `airtable_records text[]` (`source_table:record`, both levels). Task 2
+    begins with `DROP VIEW item_provenance` (a view over `purchase_item` blocks
+    its `ALTER`) and recreates it over the new shape with `purchase_line_id`
+    added. This task's test touches no purchase column.
   - `dismiss_discovered(integer)` (still SECURITY INVOKER) deletes
     `item_origin`, and with the 体現形 its lane row and `release_origin`, before
     the rows. `authenticated` gets DELETE on `item_origin`, `release_origin`,
@@ -205,8 +241,16 @@ Size: 3 h.
   - `Two origins rejected: a second release_origin for one 体現形 is 23505`
   - `A shop-add origin without its add rejected: item_origin shop_add with no side row is 23514 at commit`
   - `side row under another source rejected: a harvest row under airtable_load is 23514`
+  - `A lane row without a record id: a release_origin_harvest row with NULL record_identifier commits (run kept); a blank one is 23514`
+    (G2)
+  - `shop_add_added key: two adds on one copy are two rows; the same add and copy twice is 23505`
+    (C10: with the old UNIQUE (個別資料_id) the second add is 23505)
   - `discovery copy needs a discovery 体現形: 23514`
   - `A manual origin corrected: UPDATE to airtable_load plus a release_origin_airtable row commits; modified_at > created_at; created_by unchanged`
+    (D1: `update_modified_at()` uses `now()`, the transaction's start, so the
+    test inserts the manual origin with an explicit
+    `created_at = now() - interval '1 day'` before the `UPDATE`; with the
+    default `created_at` both stamps are equal and the assertion cannot pass)
   - `A correction missing its side row: the same UPDATE alone is 23514 at commit`
   - `item_provenance: a hand-made copy of a harvested 体現形 shows both origins, the run, the record and lane harvest`
     (the checkout half of "A copy bought at checkout of a discovered volume" is
@@ -263,12 +307,16 @@ Size: 4 h.
   `090_deferred_domains`, `095_read_surfaces`, `110_apply_naming_rule`,
   `320_shop_views`
 - Modify: `tests/load/test_receipt_details_migration.py`
+- Modify: `tests/discover/test_adds.py` (C3, below),
+  `tests/store_name_cases.json` (create; D7)
 - Modify: `manga.sql` (db:dump)
 
 **Interfaces:**
 
-- Consumes: Task 1's tables (`item_provenance` is redefined here for the new
-  `purchase_item`).
+- Consumes: Task 1's tables. The migration's first statement is
+  `DROP VIEW item_provenance` (C1), and the view is recreated at its end over
+  the new `purchase_item` with the full column list, `purchase_line_id`
+  included.
 - Produces (design D1–D6, D8 table, D9, D10, D12 signature):
   - `CREATE TYPE currency AS ENUM ('jpy', 'usd')`;
     `uncatalogued_kind ('magazine', 'doujinshi', 'goods', 'bag', 'unknown')`;
@@ -297,6 +345,17 @@ Size: 4 h.
     `pg_temp` function inside the migration, so the schema keeps no copy of it.
   - The ledger rewrite: `ingest.load_target` rows for `小売店`: `title` replaced
     by the two names in `from_source` and `written`.
+  - The zone guard (C11): before it fills any zone, the migration raises, naming
+    each store, when a store's country has no default zone (`ca`, `mx`), as the
+    `fees_jpy` guard does; the trigger's 23502 stays for new rows (the scenario
+    "A country with several zones").
+  - `tests/discover/test_adds.py` (C3, the file this change's schema breaks):
+    its setup's `INSERT INTO "小売店" (title)` (line 399) becomes
+    `english_name`; its
+    `INSERT INTO shop_add_purchase (shop_add_id, 購入_id, price_jpy)` (line 409)
+    first inserts a `purchase_line` for the 購入 and then
+    `shop_add_purchase (shop_add_id, purchase_line_id)`, and its reads of
+    `price_jpy` read the line's `price`.
   - `record_purchase(op_id uuid, 小売店_id integer, purchased_at timestamptz, currency currency, lines jsonb, total numeric DEFAULT NULL, taxes jsonb DEFAULT '[]', prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL, new_store_japanese_name text DEFAULT NULL, new_store_location text DEFAULT NULL, new_store_country territory DEFAULT NULL) RETURNS integer`
     (D12), the old signature dropped. This task: lines of all three kinds,
     discounts with `program_id`, taxes with bases, the new store, the prior
@@ -339,8 +398,10 @@ Size: 4 h.
     copy created
   - Prior facts: `A wanted copy: want`; `A discovered copy: pending`;
     `A copy from the cart: in cart`;
-    `A second copy of an owned volume: no_copy_to_attach`;
-    `An unknown ISBN: isbn_not_in_database`;
+    `A volume already owned is recorded as 複本: prior no_copy_to_attach` (one
+    block, built here: a volume with one `shelved` copy plus an ISBN line; Task
+    3 adds the new copy's status and "shelved copy unchanged" to this same
+    block, D6); `An unknown ISBN: isbn_not_in_database`;
     `Receipt entered after the fact: pending, the status at the call`;
     `one prior fact per copy or ISBN line, none on an uncatalogued line`
   - Stores:
@@ -360,11 +421,14 @@ Size: 4 h.
       (country `us`) and `まんが新店`, with ledger `load_target` rows. Before
       applying the new files, also insert a 購入 with `fees_jpy = 100` and
       assert `migrate.main` fails naming `fees_jpy`; delete it and apply again.
-      Assert: currencies and totals; one `purchase_tax` at rate 10; the lines
-      numbered by `created_at` then copy id, adds after; prior kind
-      `isbn_not_in_database` only on add lines; a work row on the copy lines
-      only; the split names and zones; the ledger rows carry the names and no
-      `title`.
+      Likewise insert a store with country `ca` and assert `migrate.main` fails
+      naming that store (C11); delete it and apply again. Seed the split stores
+      from `tests/store_name_cases.json` (the combined, English-alone and
+      Japanese-alone titles; D7) beside `Kinokuniya SF`. Assert: currencies and
+      totals; one `purchase_tax` at rate 10; the lines numbered by `created_at`
+      then copy id, adds after; prior kind `isbn_not_in_database` only on add
+      lines; a work row on the copy lines only; the split names and zones; the
+      ledger rows carry the names and no `title`.
 - [ ] **Step 3: Run** `mise run db:test` and the migration test — FAIL.
 - [ ] **Step 4: Write the migration** in D1's order (types, new columns, new
       tables, carry-over, stores, functions, old columns last), and redefine
@@ -374,8 +438,11 @@ Size: 4 h.
       `purchase_line_id -> currency`), each citing ADR-006 §7 and D19.
 - [ ] **Step 5: Run** `mise run db:test`, the migration test and
       `uv run --locked pytest tests/tooling/test_db_tasks.py -q` (its pre-naming
-      fixture inserts a 小売店 by `title`, which the split must carry) — PASS
-      after `mise run db:dump`. `mise run check:sql` passes.
+      fixture inserts a 小売店 by `title`, which the split must carry) and
+      `uv run --locked pytest tests/discover/test_adds.py -q` — PASS after
+      `mise run db:dump`. `mise run check:sql` passes. The tree stays red for
+      `tests/load/test_stores.py` and `tests/seed/test_seed.py` until Task 6 and
+      for the checkout tests of `test_shop_stack.py` until Task 8.
 - [ ] **Step 6: Red check:** make `check_purchase_line` return before the
       discount rule (`-- DISABLED FOR RED CHECK`): "Discount larger than the
       price rejected" fails; restore and grep.
@@ -392,7 +459,7 @@ Size: 3 h.
   undeployed)
 - Modify: `supabase/tests/300_purchases.test.sql`,
   `310_add_processing.test.sql`, `340_provenance.test.sql`
-- Modify: `tests/discover/test_adds.py` (the line shape), `manga.sql`
+- Modify: `manga.sql` (`tests/discover/test_adds.py` was fixed in Task 2)
 
 **Interfaces:**
 
@@ -425,7 +492,12 @@ Size: 3 h.
     (existing `isbn line new copy` block, changed from `shelved`)
   - `Two copies of one ISBN in one purchase: damaged only copy, two new copies, purchased then duplicate`
   - `A volume already owned is recorded as 複本: new copy duplicate, no_copy_to_attach, shelved copy unchanged`
+    (Task 2's block, extended: add the new copy's status `duplicate` and the
+    shelved copy unchanged to the world Task 2 built; no second world, D6. The
+    scenarios' `not_on_list` and `on_list` lines are view facts, asserted in
+    Task 4, D8)
   - `An owned volume's carted copy is a duplicate: in cart copy duplicate, prior in cart`
+    (its line reads `on_list` in Task 4's `A further copy keeps its own facts`)
   - `A later-reconciled receipt doesn't take a copy bought on a newer purchase: new copy duplicate, the first copy keeps its line`
   - `A past receipt leaves a carted copy for the board: new copy purchased, carted copy still in cart`
   - `A carted copy and a second copy of its ISBN: carted purchased, second new copy duplicate`
@@ -444,6 +516,9 @@ Size: 3 h.
     `An add that is not bought records no work: no work row; origins shop_add`;
     `A matched copy keeps its origin: the pending copy keeps discovery`;
     `Two bought adds of one ISBN: purchased then duplicate`;
+    `A bought add takes the want copy an earlier add made: two shop_add_added rows for one copy, one purchase line`
+    (C10; Task 1's `UNIQUE (shop_add_id, 個別資料_id)` allows it, the old key
+    raised 23505);
     `A bought add of a volume already owned: new copy duplicate, the line is that copy's`;
     `One work fact per line: one row, written by apply_add`.
   - In `340_provenance.test.sql`:
@@ -452,8 +527,7 @@ Size: 3 h.
 - [ ] **Step 3: Implement** in the migration file. `record_purchase` order:
       replay check; store; 購入; lock every named copy and every copy of every
       ISBN line's 体現形 (`FOR UPDATE`, by id); read owned-before per
-      体現形; then lines in order. `tests/discover/test_adds.py`: replace its
-      `price_jpy` reads with the line's `price`.
+      体現形; then lines in order.
 - [ ] **Step 4: Run** `mise run db:test`, `mise run db:dump`, rerun; and
       `uv run --locked pytest tests/discover/test_adds.py -q` — PASS.
 - [ ] **Step 5: Red check:** in `record_purchase`, skip the owned-before read
@@ -495,18 +569,27 @@ Size: 2 h.
       Kinokuniya SF (`us`) and Kinokuniya Shinjuku Main Store; a `discover`
       `ndl_run` started 2026-12-16; receipts A and B recorded with the two
       `want` lines (体現形 origin `airtable_load`), two `pending` lines
-      (体現形 origin `discovery` 2026-12-15) and unknown ISBNs. Assertions, by
+      (体現形 origin `discovery` 2026-12-15) and unknown ISBNs. The world also
+      holds (C13) a `discount_program` (Kinokuniya member), its
+      `discount_program_store` link to Kinokuniya SF, a `discount_program_fee`
+      of 20.00 for 2026, and `purchase_line_discount_program` rows putting
+      receipt A's five discounts under it; receipt B has none; and one discount
+      on a Kinokuniya Shinjuku line outside any program. For D8 it also holds a
+      second copy of a volume the owner already has (`shelved`) and one of a
+      volume with a carted copy (`in cart`), both `duplicate`. Assertions, by
       description:
   - The derived totals, one `results_eq` per scenario:
     `Tax-inclusive prices and base (書泉ブックタワー)`,
     `Tax-inclusive prices, tax-exclusive base (代官山 蔦屋書店)`,
     `Prices before tax (紀伊國屋書店 新宿本店)`,
     `Tax-free sale (SHIBUYA TSUTAYA)`, `Dollar receipt with tax added`,
+    `Line with a member discount: net price 12.59` (13.99 less 1.40, C12),
     `Shipping counts in the total`, `Duties count in the total`,
     `A line with no price`, `A bag on the receipt: derived total 671`,
     `A magazine by its code: net 8.09 in the total`
   - `Yen receipt settled in dollars: effective rate 0.0064`;
     `Dollar receipt settled in dollars` and `Yen receipt settled in yen`: NULL
+    (the table cites these descriptions, C12)
   - Labels: `A San Francisco receipt`, `A Tokyo receipt`, `The zone corrected`
     (UPDATE the zone, label three hours later), `The list in label order`
     (`purchase_summary ORDER BY label`, with `total_differs`)
@@ -518,8 +601,10 @@ Size: 2 h.
     `An unknown ISBN bought after discovery began`,
     `An unknown ISBN bought before discovery began`,
     `A volume with no known origin`, `A bag is not covered`,
-    `A further copy keeps its own facts`,
-    `A reconciled line: work, no listing, no discovery`,
+    `A further copy keeps its own facts` (D8: the shelved-copy 複本's line reads
+    `not_on_list`, the carted copy's `on_list`; these are the facts of "A volume
+    already owned is recorded as 複本" and "An owned volume's carted copy is a
+    duplicate"), `A reconciled line: work, no listing, no discovery`,
     `A kept add awaits resolution` (`keep_add(…, 'not_found')`),
     `A processed add of each work kind` and `A queued add has no work record`
     (lines leave `purchase_line_unresolved` after `apply_add`, keep their
@@ -551,20 +636,31 @@ Size: 2 h.
   `scripts/discover/search.py`, `scripts/discover/runner.py`,
   `scripts/discover/create.py`
 - Test: `tests/discover/test_oai.py`, `test_ndl_isbn.py`, `test_create.py`,
-  `test_search.py`, `test_harvest.py`
+  `test_search.py`, `test_harvest.py`, `test_runner.py` (C2)
 
 **Interfaces:**
 
 - Produces:
-  - `@dataclass(frozen=True) class Origin: run_id: int; record_id: str | None; lane: Literal["harvest", "search"]; source_id: int | None = None`
-    in `create.py`.
-  - `create_volume(conn, run: Run, volume: str, isbn: str, issued: str | None, origin: Origin) -> int`:
-    after the copy, `release_origin` and `item_origin` (`discovery`, `now()`),
-    and the harvest or search row when `record_id` is set; a record with no id
-    gets no lane row and the caller reports it.
-  - `harvest.handle(…, *, source=SOURCE, origin: Origin)`;
-    `search.check_sources(…, run_id: int)`; `harvest.harvest(…, run_id: int)`;
-    `runner.run` passes `client.gate.run.id`.
+  - `@dataclass(frozen=True) class Origin: run_id: int; lane: Literal["harvest", "search"]; source_id: int | None = None`
+    in `create.py`. It has no record id: `Candidate.record_id` is the one place
+    the parsers put it (D7).
+  - `create_volume(conn, run: Run, volume: str, isbn: str, issued: str | None, origin: Origin, record_id: str | None = None) -> int`:
+    after the copy, `release_origin` and `item_origin` (`discovery`, `now()`)
+    and always the lane row (`release_origin_harvest` or `_search`) with the run
+    and, for search, the source; `record_identifier` is `record_id`, NULL when
+    the source gave none, and the caller reports that record. The discovery
+    delta wins over D22's "no lane row" (G2): a discovery origin always has its
+    run and lane. If a case truly cannot carry them, the implementer stops and
+    reports.
+  - `harvest.handle(…, *, source=SOURCE, origin: Origin)` passes the candidate's
+    `record_id`; `search.check_sources(…, run_id: int)`;
+    `harvest.harvest(…, run_id: int)`.
+  - `runner.run` takes the id with `client.gate.run.ensure()` when the gate has
+    a `run` (the discover CLI's `locks.Gate`; `NdlRun.id` is `None` until
+    `ensure()`, so "exists before the first request", D22, was wrong), and
+    passes it to `harvest` and `check_sources`. `LocalGate` has no `run`:
+    `tests/discover/test_runner.py` gives its gate a stub `run` whose `ensure()`
+    returns the id of an `ndl_run` row the test inserted.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_oai.py::test_parse_first_page`: extend, the first record's `record_id`
@@ -572,11 +668,16 @@ Size: 2 h.
   - `test_ndl_isbn.py::test_parse_reads_creator_reading_series_issued`: extend,
     `record_id` is the item's `guid` from `ndl-isbn-wanted.xml`.
   - `test_create.py::test_creates_volume_manifestation_copy`: extend with an
-    `Origin(run_id, record_id, "harvest")`: `release_origin` and `item_origin`
-    are `discovery`, `created_by = 'discovery_worker'` (the fixture connects as
-    that role), one `release_origin_harvest` row naming the run and record ("A
-    harvested volume", "A harvested record becomes a candidate with its
-    origin").
+    `Origin(run_id, "harvest")` and a record id: `release_origin` and
+    `item_origin` are `discovery`, `created_by = 'discovery_worker'` (the
+    fixture connects as that role), one `release_origin_harvest` row naming the
+    run and record ("A harvested volume", "A harvested record becomes a
+    candidate with its origin"); a second volume created in the same test with
+    `Origin(run_id, "search", source_id)` and `record_id=None` has a
+    `release_origin_search` row with the run, the source and NULL
+    `record_identifier` (G2).
+  - `test_runner.py` (the existing run test): extend, with the stub `run`, the
+    run id reaches `harvest` and `check_sources` (C2).
   - `test_create.py::test_refused_insert_rolls_back`: extend, no origin row ("A
     refused creation leaves no origin").
   - `test_search.py::test_search_volume_records_its_source` (new; the stub
@@ -614,20 +715,21 @@ Size: 3½ h.
     (bracket with kana or kanji, no Japanese, Japanese only), on the NFC trimmed
     title. Natural key `{"english_name", "store_location"}`; values
     `english_name`, `japanese_name`, `store_location`, `homepage_url`,
-    `country`, `notes` (no `time_zone`). A country in
-    `stores.NO_DEFAULT_ZONE = {"ca", "mx"}` is reported `SKIPPED` (Review Focus
-    2).
+    `country`, `notes` (no `time_zone`). A country for which
+    `SELECT default_time_zone(%s)` returns NULL is reported `SKIPPED` (Review
+    Focus 2); the list of countries lives only in the database (D7).
   - `ledger._insert`: when `d.target_table` is `体現形` or `個別資料`, also
     inserts `release_origin`/`item_origin` (`airtable_load`, `now()`) and one
     `*_origin_airtable` row (`d.source_table`, `d.source_record`), in the same
     transaction. `_adopt` and updates write none.
   - Seed TOML: `english_name =`, `japanese_name =`, optional `country`,
-    `time_zone`; `seed.py` matches on `(english_name, store_location)`.
+    `time_zone`; `seed.py` matches on `(english_name, store_location)` (the
+    `title` uses at its lines 209, 289 and 295 change too).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_stores.py::test_store_row_uses_小売店_columns`: the new columns.
-  - `test_stores.py::test_split_name` parametrized over `Comiket (コミケット)`,
-    `Kinokuniya SF`, `まんが新店` ("A combined name loaded").
+  - `test_stores.py::test_split_name` parametrized over the cases of
+    `tests/store_name_cases.json` (D7; "A combined name loaded").
   - `test_stores.py::test_store_without_default_zone_is_skipped` (Review Focus
     2).
   - `test_receipt_details_migration.py::test_old_rows_carried_over`: after the
@@ -643,9 +745,13 @@ Size: 3½ h.
     `同人誌` and the record.
   - `tests/seed/test_seed.py`: its `title` inserts and reads become
     `english_name`.
-- [ ] **Step 2: Run** `uv run --locked pytest tests/load tests/seed -q` — FAIL.
-- [ ] **Step 3: Implement.** Rewrite `seed/store-layouts.toml`'s five `title =`
-      lines by D9's split (for example `english_name = "Shosen Book Tower"` and
+- [ ] **Step 2: Run** `uv run --locked pytest tests/load tests/seed -q` — FAIL
+      (`test_stores.py` and `tests/seed` have been red since Task 2, C3).
+- [ ] **Step 3: Implement.** Rewrite `seed/store-layouts.toml`'s six `title =`
+      lines (lines 36, 116, 141, 159, 172, 176: Shosen Book Tower, animate
+      Ikebukuro, Kinokuniya Shinjuku Main Store, Junkudo Ikebukuro Main Store,
+      Comiket, COMITIA; C7) by D9's split (for example
+      `english_name = "Shosen Book Tower"` and
       `japanese_name = "書泉ブックタワー"`).
 - [ ] **Step 4: Run** `uv run --locked pytest tests/load tests/seed -q` and
       `mise run check:py` — PASS.
@@ -673,7 +779,10 @@ Size: 4 h.
 - Produces:
   - `purchases.plan(records: list[dict], stores: dict[str, StoreRow], copies: dict[str, int], taken: set[tuple[int, datetime]], report: Report) -> tuple[list[Desired], dict[str, list[int]]]`
     (the 購入 rows, and each record's copy ids in 個別資料 id order).
-    `StoreRow(id: int, country: str, time_zone: str, english_name: str, airtable_title: str)`.
+    `StoreRow(id: int, country: str, time_zone: str, english_name: str, japanese_name: str | None)`
+    (C4: there is no Airtable title once `title` leaves the ledger; the name
+    check compares the store part of the purchase's `name` with `english_name`
+    or `japanese_name`).
     `Desired(source_table="購入", target_table="購入", natural={小売店_id, purchased_at, store_transaction_id}, sticky=frozenset({"purchased_at"}))`.
   - `purchases.load(conn, records, report) -> dict[str, int]`: reads the ledger,
     plans, asserts the natural keys are distinct (#137), applies, then writes
@@ -729,8 +838,10 @@ Size: 4 h.
   `test_shop_isbn.py`)
 - Modify: `app/shop/cart.js`, `app.js`, `lists.js`, `i18n.js`, `index.html`,
   `cache.js` (snapshot gains `discount_program`, `discount_program_store`),
-  `sync.js` (translates a queued old payload before sending), `sw.js` and the
-  content version (`mise run shop:version`)
+  `sync.js` (translates a queued old payload where entries leave the outbox, in
+  `queued()`, so the pending list, the restore of a queued purchase to the board
+  and the replay all see the new shape, C8), `sw.js` and the content version
+  (`mise run shop:version`)
 - Test: `tests/deploy/test_shop_stack.py`
 
 **Interfaces:**
@@ -759,17 +870,22 @@ Size: 4 h.
       `test_shop_isbn.py`, one bun process):
   - `parseMoney`: `"1,430"` jpy → 1430; `"12.50"` jpy → NaN; `"12.50"` usd →
     12.5; `"123456789"` jpy → NaN; blank → null
-  - `discountFor half-up`: 44.99 at 10 → 4.5; 44.95 at 10 → 4.5; 638 jpy at 10 →
-    64; 635 jpy at 10 → 64 (Review Focus 1)
+  - `discountFor half-up`: 44.99 at 10 → 4.5; 44.95 at 10 → 4.5; 13.99 at 10 →
+    1.40; 4.10 at 15 → 0.62; 638 jpy at 10 → 64; 635 jpy at 10 → 64 (Review
+    Focus 1). Only 4.10 at 15 separates integer minor-unit arithmetic from the
+    float form (D2).
   - `wallTimeToInstant`: `2026-12-04T13:00` in `America/Los_Angeles` →
     `2026-12-04T21:00:00Z`; `wallTimeToInstant DST gap`: `2026-03-08T02:30` →
     `2026-03-08T10:30:00Z` (Review Focus 5)
   - `splitStoreName`: the three D9 cases
   - `translateQueuedPurchase`: an old yen payload with `tax_jpy` 130 and
     `new_store_title` `Manga Shinten (まんが新店)` gives `currency: "jpy"`, one
-    `taxes` row at rate 10, `price` per line and the split names
+    `taxes` row at rate 10, `price` per line and the split names; and the same
+    for the payload of a restored queued board (C8). The split names come from
+    `tests/store_name_cases.json`, which the test passes to bun (D7)
 - [ ] **Step 2: Write the failing WebKit tests** in `test_shop_stack.py` (the
-      `STORE` fixture gains `english_name`; its `小売店` SQL uses it):
+      `STORE` fixture gains `english_name`; its `小売店` SQL uses it; these
+      tests have been red since Task 2, C3). Two new worlds, not three (G1):
   - `test_checkout_dollar_receipt` (new): a device clock in `Asia/Tokyo`
     (`timezone_id`), Kinokuniya SF (`us`), price fields labelled `$`, receipt
     A's five prices, 「割引を全明細に」 PROM DISC. 10% at 10 (discounts $1.40,
@@ -777,21 +893,22 @@ Size: 4 h.
     8.625, total $87.93, time 2026-12-04 13:00: 明細の合計 $87.93; the record is
     usd, `purchased_at` 21:00 UTC, label `2026-12-04 13:00 <store>` ("Dollar
     receipt totals compared", "Currency follows the store", "Discount on every
-    line", "A receipt entered later", "Time on the store's clock")
-  - `test_checkout_currency_switch_and_bag` (new): a `jp` store switched to `$`
-    keeps `$` until recorded, then the board is `¥`; then a book at ¥660
-    and 「＋ その他の明細」 袋 「レジ袋（中）」 ¥11: 明細の合計 ¥671, two lines
-    recorded, no copy for the bag ("Currency switched for one receipt", "A bag
-    on the board")
-  - `test_old_queued_purchase_records` (new): an old-shape `record_purchase`
-    entry written into the outbox store offline; online: one 購入, `jpy` ("An
-    old queued purchase")
+    line", "A receipt entered later", "Time on the store's clock"); then, in the
+    same test, afterwards (G1): switch to a `jp` store, whose board is `¥`;
+    switch it to `$` and it keeps `$` until recorded, then the board is `¥`;
+    then a book at ¥660
+    and 「＋ その他の明細」 袋 「レジ袋（中）」 ¥11: 明細の合計
+    ¥671, two lines recorded, no copy for the bag ("Currency switched for one
+    receipt", "A bag on the board")
   - `test_checkout_blank_prices`, `test_checkout_totals`: adjust to the new
     payload; unchanged assertions
   - `test_checkout_offline_once`: the new store is `Manga Shinten` (まんが新店);
     add: choosing 「新しい店…」 then キャンセル restores the previous store and
-    its untouched state (#244); the #243 Enter assertion keeps passing
-    ("Checkout offline", "New store at checkout, offline")
+    its untouched state (#244); the #243 Enter assertion keeps passing; and (G1,
+    C8) an old-shape `record_purchase` entry written into the outbox store while
+    offline: the pending list shows its yen total, and online it becomes
+    one 購入, `jpy` ("Checkout offline", "New store at checkout, offline", "An
+    old queued purchase")
 - [ ] **Step 3: Run** `uv run --locked pytest tests/app -q` and
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -q -k "checkout or queued"`
       — FAIL.
@@ -802,7 +919,8 @@ Size: 4 h.
       version) — PASS.
 - [ ] **Step 6: Red check:** make `discountFor` use
       `Math.round(price * percent) / 100` (`// DISABLED FOR RED CHECK`): the
-      44.95 case fails; restore and grep.
+      4.10-at-15 case fails (0.61 for 0.62); the 44.95 case does not, so do not
+      name it (D2); restore and `grep -rn "DISABLED FOR RED CHECK" app`.
 - [ ] **Step 7: Commit**
       `feat(shop): the 会計 board takes dollars, discounts, tax rates and the store's clock (#253, fixes #244)`.
 
@@ -858,9 +976,11 @@ Size: 3 h.
 **Files:**
 
 - Create: `scripts/receipts/__init__.py`, `transcripts.py`, `match.py`
-- Create: `tests/receipts/__init__.py`, `tests/receipts/test_match.py`,
-  `tests/receipts/fixtures/` (cut down from the seven receipts: no staff names,
-  no payment references)
+- Create: `tests/receipts/__init__.py`, `tests/receipts/conftest.py` (C6: like
+  `tests/discover/conftest.py`, it loads `migrated_db` from
+  `tests/load/conftest.py` and puts `scripts/load` and `scripts/receipts` on
+  `sys.path`), `tests/receipts/test_match.py`, `tests/receipts/fixtures/` (cut
+  down from the seven receipts: no staff names, no payment references)
 - Data (gitignored, main checkout): `data/receipts/receipts.csv`, `taxes.csv`,
   one `<receipt>.csv` per receipt, converted from the seven TSVs; the headers
   (store, time, total, tax) from `receipt-examples.md`
@@ -937,9 +1057,16 @@ Size: 3 h.
   - `workbook.read_review(path: Path) -> Review` (per receipt `record: bool`;
     per line `decision`, `copy_id`, `kind`, `seen: dict`).
   - `record.catalogue(conn) -> match.Catalogue` (read-only transaction).
-  - `record.call_for(receipt, proposals, review) -> dict` (`record_purchase`'s
-    named arguments, `past_receipt` true,
-    `op_id = uuid5(RECEIPT_NAMESPACE, receipt.id)`).
+  - `record.stores(conn) -> dict[tuple[str, str | None], StoreInfo]` (read-only;
+    key `(english_name, store_location)`), `StoreInfo(id: int, time_zone: str)`
+    (C5).
+  - `record.call_for(receipt, proposals, review, stores) -> dict`
+    (`record_purchase`'s named arguments, `past_receipt` true,
+    `op_id = uuid5(RECEIPT_NAMESPACE, receipt.id)`): a known store gives
+    `小売店_id`; a new one gives `new_store_*` and takes its zone from
+    `SELECT default_time_zone(country)`. The store-clock `purchased_at` is
+    converted with `zoneinfo`; an ambiguous or nonexistent local time raises
+    `TranscriptError` (D14, D16 step 2).
   - `record.record(conn, receipt, call, replaced: list[int], *, apply: bool) -> Outcome`
     (`recorded`, `replayed`, `skipped`, `refused`, with the reason and the
     `purchase_summary` row); in one SERIALIZABLE transaction, retried on 40001:
@@ -947,9 +1074,12 @@ Size: 3 h.
     uncatalogued rows, lines, tax rows and the 購入; call; copy
     `store_transaction_id`, `order_url`, `shipping_method`, `notes` and a later
     `status` onto the new 購入; `ledger.repoint`.
-  - `ledger.repoint(conn, target_table: str, old_key: dict, new_key: dict) -> None`:
-    moves `load_source` and `load_target` to the new key and refreshes `written`
-    from the row.
+  - `ledger.repoint(conn, target_table: str, old_keys: list[dict], new_key: dict) -> None`:
+    moves each old key's `load_source` rows to the new key, keeps one
+    `load_target` row for it (the others are deleted once their sources have
+    moved, since two old keys collapsing onto one new key would collide on
+    `load_target`'s primary key), and refreshes `written` from the row (C9: "A
+    receipt may replace several loaded purchases").
   - CLI: `review [--dir data/receipts] [--out data/review]`,
     `record <review.xlsx> [--dir data/receipts] [--apply]`; reports to
     `data/review/receipts-record-<UTC timestamp>.csv`. `LOAD_DSN` from the
@@ -957,9 +1087,10 @@ Size: 3 h.
 
 - [ ] **Step 1: Write the failing tests** (`migrated_db`; the fixtures of Task
       10 loaded as copies; no NDL, no network):
-  - `test_review.py::test_review_writes_nothing` (row counts and `pg_stat_xact`
-    writes unchanged; the workbook has a row per receipt and per line; "A review
-    writes nothing to the database")
+  - `test_review.py::test_review_writes_nothing` (row counts of every table
+    unchanged; no `pg_stat_xact` clause, which sees only its own backend, D5;
+    the workbook has a row per receipt and per line; "A review writes nothing to
+    the database")
   - `test_review.py::test_round_trip` (write, fill a Decision with openpyxl,
     read back)
   - `test_record.py::test_dry_run_writes_nothing` ("A record run without apply")
@@ -972,11 +1103,12 @@ Size: 3 h.
     undecided")
   - `test_record.py::test_doujinshi_copy_named` (`use copy` on a 同人誌 copy at
     ¥2,750; "A 同人誌 picked by the owner")
-  - `test_record.py::test_receipt_replaces_loaded_purchase` (a loaded 購入 at
-    12:00 with 40 of the receipt's copies, one store order id: after apply,
-    one 購入 at the receipt's time with all lines and the order id; then
-    `purchases.load` with the same records writes nothing and reports no edit;
-    "A receipt replaces the loaded purchase", "The loader runs again")
+  - `test_record.py::test_receipt_replaces_loaded_purchase` (two loaded 購入
+    at 12:00 and 12:01, an Airtable purchase split in two, with 40 of the
+    receipt's copies between them, one store order id: after apply, one 購入 at
+    the receipt's time with all lines and the order id, one `load_target` row
+    (C9); then `purchases.load` with the same records writes nothing and reports
+    no edit; "A receipt replaces the loaded purchase", "The loader runs again")
   - `test_record.py::test_same_day_no_shared_copy_left` ("Same day, no shared
     copy")
   - `test_record.py::test_same_store_and_minute_refused` (Review Focus 4)
@@ -987,7 +1119,7 @@ Size: 3 h.
       `mise run check` — PASS.
 - [ ] **Step 5: Red check:** skip `ledger.repoint` (`# DISABLED FOR RED CHECK`):
       the loader rerun in `test_receipt_replaces_loaded_purchase` inserts a
-      second 購入; restore and grep.
+      second 購入 (the new key has no ledger row); restore and grep.
 - [ ] **Step 6: Commit**
       `feat(receipts): review workbook and the record step, replacing loaded purchases (#253)`.
 
@@ -998,7 +1130,8 @@ Size: 1½ h.
 **Files:**
 
 - Create: `scripts/deploy/provenance_check.py`,
-  `tests/deploy/test_provenance_check.py`
+  `tests/load/test_provenance_check.py` (C6: `migrated_db` is in
+  `tests/load/conftest.py`; the test puts `scripts/deploy` on `sys.path`)
 - Modify: `mise.toml` (`deploy:provenance-check`), `tests/deploy/test_stack.py`
   (`test_restore_drill`), `deploy/README.md`
 
@@ -1015,15 +1148,20 @@ Size: 1½ h.
 
 - [ ] **Step 1: Write the failing tests:** `test_provenance_check.py` (one
       `migrated_db` world with one row per listed kind; the output names each);
-      `test_restore_drill`: before the backup and after the restore,
-      `SELECT source, count(*) FROM release_origin` and `item_origin` are equal,
-      and no `manual` origin exists that the dump lacked ("A nightly backup
-      restored").
+      `test_restore_drill`: before the backup it inserts one 体現形 and copy
+      with a non-manual origin and one with an Airtable side row (the stack's
+      database holds none, so empty counts would be 0 = 0 and the test could not
+      fail, D3), asserts those counts are non-zero, and after the restore
+      `SELECT source, count(*) FROM release_origin` and `item_origin` are equal
+      to the counts before, and no `manual` origin exists that the dump lacked
+      ("A nightly backup restored").
 - [ ] **Step 2: Run**
-      `uv run --locked pytest tests/deploy/test_provenance_check.py -q` — FAIL.
+      `uv run --locked pytest tests/load/test_provenance_check.py -q` — FAIL.
 - [ ] **Step 3: Implement**, and write `deploy/README.md`:
   - **Step 16, receipt details**, every command one line; the owner's steps are
-    those under "Owner steps on euterpe" below.
+    those under "Owner steps on euterpe" below. It lists the zone guard (C11):
+    the migration stops, naming each store whose country has no default zone
+    (`ca`, `mx`), and the owner fixes those rows before deploying.
   - **Restore a backup:** the dump is custom-format (`pg_dump -Fc`);
     `restore.sh`'s `--single-transaction` must stay; a data-only restore needs
     `--disable-triggers` (Risks 5).
@@ -1050,7 +1188,10 @@ Size: 1 h, plus the owner's Gate 4.
       bookmark `rei/receipt-details`, push, open the PR with "Part of #253",
       `Fixes #14`, `Fixes #244`, `Fixes #245`, `Fixes #246`; check CI with
       `gh run list --branch rei/receipt-details --limit 1` and
-      `gh run watch <id> --exit-status`.
+      `gh run watch <id> --exit-status`. The PR body says that D22's sentence
+      about the run id and its "no lane row" were corrected (C2, G2), that
+      `shop_add_added`'s key changed (C10), and that the squash message is
+      written by hand.
 
 ## Owner steps on euterpe
 
@@ -1096,188 +1237,188 @@ pytest test; `bun:` a case in `tests/app/test_shop_receipt.py`; `wk:`
 `tests/deploy/test_shop_stack.py`; `mig:`
 `tests/load/test_receipt_details_migration.py::test_old_rows_carried_over`.
 
-| Spec                             | Scenario                                                                  | Test                                                                                            | Task  |
-| -------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----- |
-| catalog/provenance               | A harvested volume                                                        | `py: tests/discover/test_create.py::test_creates_volume_manifestation_copy`                     | 5     |
-| catalog/provenance               | A volume from the monthly search                                          | `py: tests/discover/test_search.py::test_search_volume_records_its_source`                      | 5     |
-| catalog/provenance               | A loaded volume                                                           | `py: tests/load/test_load_volumes.py::test_japanese_volume_all_five_levels`                     | 6     |
-| catalog/provenance               | A discovered volume adopted by the loaders                                | `py: tests/load/test_discovered_adoption.py::test_record_with_same_isbn_adopts_discovered_copy` | 6     |
-| catalog/provenance               | An add creates a volume                                                   | `pg (310): apply_add new work: … origin shop_add naming the add`                                | 3     |
-| catalog/provenance               | A second copy at checkout                                                 | `pg (300): A second copy at checkout`                                                           | 3     |
-| catalog/provenance               | A copy made by reconciliation                                             | `pg (300): A copy made by reconciliation`                                                       | 3     |
-| catalog/provenance               | A row made by hand                                                        | `pg (340): A row made by hand`                                                                  | 1     |
-| catalog/provenance               | A forgotten writer can be found                                           | `pg (340): A forgotten writer can be found`                                                     | 1     |
-| catalog/provenance               | Two origins rejected                                                      | `pg (340): Two origins rejected`                                                                | 1     |
-| catalog/provenance               | A shop-add origin without its add rejected                                | `pg (340): A shop-add origin without its add rejected`                                          | 1     |
-| catalog/provenance               | A discovered volume before origins                                        | `mig`                                                                                           | 1     |
-| catalog/provenance               | Twin records                                                              | `mig`                                                                                           | 1     |
-| catalog/provenance               | A row nothing accounts for                                                | `mig`; `py: tests/deploy/test_provenance_check.py` (listed)                                     | 1, 12 |
-| catalog/provenance               | A nightly backup restored                                                 | `py: tests/deploy/test_stack.py::test_restore_drill`                                            | 12    |
-| catalog/provenance               | A manual origin corrected                                                 | `pg (340): A manual origin corrected`                                                           | 1     |
-| catalog/provenance               | A correction missing its side row                                         | `pg (340): A correction missing its side row`                                                   | 1     |
-| catalog/provenance               | A copy bought at checkout of a discovered volume                          | `pg (340): A copy bought at checkout of a discovered volume`                                    | 3     |
-| catalog/provenance               | A dismissed candidate                                                     | `pg (200): A dismissed candidate`                                                               | 1     |
-| catalog/purchases                | Purchase with no amounts                                                  | `pg (300): purchase amounts optional`                                                           | 2     |
-| catalog/purchases                | Negative tax rejected                                                     | `pg (300): negative tax rejected`                                                               | 2     |
-| catalog/purchases                | Dollar receipt with tax apart                                             | `pg (300): Dollar receipt with tax apart`                                                       | 2     |
-| catalog/purchases                | Yen receipt settled in dollars                                            | `pg (300): settled amounts`; `pg (350): Yen receipt settled in dollars`                         | 2, 4  |
-| catalog/purchases                | Dollar receipt settled in dollars                                         | `pg (300): settled amounts`; `pg (350): no effective rate`                                      | 2, 4  |
-| catalog/purchases                | Yen receipt settled in yen                                                | `pg (300): settled amounts`; `pg (350): no effective rate`                                      | 2, 4  |
-| catalog/purchases                | Settled currency without an amount rejected                               | `pg (300): Settled currency without an amount rejected`                                         | 2     |
-| catalog/purchases                | An online order's shipping in the receipt's currency                      | `pg (300): An online order's shipping in the receipt's currency`                                | 2     |
-| catalog/purchases                | Duties on an overseas order                                               | `pg (300): Duties on an overseas order`                                                         | 2     |
-| catalog/purchases                | Negative duties rejected                                                  | `pg (300): Negative duties rejected`                                                            | 2     |
-| catalog/purchases                | Fractional yen rejected                                                   | `pg (300): Fractional yen rejected`                                                             | 2     |
-| catalog/purchases                | A line in another currency rejected                                       | `pg (300): A line in another currency rejected`                                                 | 2     |
-| catalog/purchases                | Line with a member discount                                               | `pg (300): Line with a member discount`; `pg (350)`: net price 12.59                            | 2, 4  |
-| catalog/purchases                | Used copy with a price only                                               | `pg (300): Used copy with a price only`                                                         | 2     |
-| catalog/purchases                | Discount larger than the price rejected                                   | `pg (300): Discount larger than the price rejected`                                             | 2     |
-| catalog/purchases                | Discount on a line with no price rejected                                 | `pg (300): Discount on a line with no price rejected`                                           | 2     |
-| catalog/purchases                | Two copies bought                                                         | `pg (300): record_purchase two copies`                                                          | 2     |
-| catalog/purchases                | Dollar receipt recorded                                                   | `pg (300): Dollar receipt recorded`                                                             | 2     |
-| catalog/purchases                | Currency given once                                                       | `pg (300): Currency given once`                                                                 | 2     |
-| catalog/purchases                | New store created with the purchase                                       | `pg (300): New store created with the purchase`                                                 | 2     |
-| catalog/purchases                | Same new store twice reuses the row                                       | `pg (300): Same new store twice reuses the row`                                                 | 2     |
-| catalog/purchases                | New store name of full-width spaces                                       | `pg (300): New store name of full-width spaces`                                                 | 2     |
-| catalog/purchases                | Store given twice or not at all                                           | `pg (300): new store: neither … / both …`                                                       | 2     |
-| catalog/purchases                | A copy already bought                                                     | `pg (300): record_purchase refuses bought copy`                                                 | 3     |
-| catalog/purchases                | ISBN of a wanted volume                                                   | `pg (300): isbn line wanted`                                                                    | 2     |
-| catalog/purchases                | ISBN of a known volume with no wanted copy                                | `pg (300): ISBN of a known volume with no wanted copy`                                          | 3     |
-| catalog/purchases                | Unknown ISBN                                                              | `pg (300): isbn line queues add`                                                                | 2     |
-| catalog/purchases                | Unknown ISBN on a dollar receipt                                          | `pg (300): Unknown ISBN on a dollar receipt`                                                    | 2     |
-| catalog/purchases                | Price barcode in a line                                                   | `pg (300): isbn line 192 refused`                                                               | 2     |
-| catalog/purchases                | Two copies of one ISBN in one purchase                                    | `pg (300): Two copies of one ISBN in one purchase`                                              | 3     |
-| catalog/purchases                | A volume already owned is recorded as 複本                                | `pg (300): A volume already owned is recorded as 複本`                                          | 3     |
-| catalog/purchases                | An owned volume's carted copy is a duplicate                              | `pg (300): An owned volume's carted copy is a duplicate`                                        | 3     |
-| catalog/purchases                | A later-reconciled receipt doesn't take a copy bought on a newer purchase | `pg (300): A later-reconciled receipt …`                                                        | 3     |
-| catalog/purchases                | A past receipt leaves a carted copy for the board                         | `pg (300): A past receipt leaves a carted copy for the board`                                   | 3     |
-| catalog/purchases                | A carted copy and a second copy of its ISBN                               | `pg (300): A carted copy and a second copy of its ISBN`                                         | 3     |
-| catalog/purchases                | Tax-inclusive prices and base (書泉ブックタワー)                          | `pg (350): Tax-inclusive prices and base`                                                       | 4     |
-| catalog/purchases                | Tax-inclusive prices, tax-exclusive base (代官山 蔦屋書店)                | `pg (350): Tax-inclusive prices, tax-exclusive base`                                            | 4     |
-| catalog/purchases                | Prices before tax (紀伊國屋書店 新宿本店)                                 | `pg (350): Prices before tax`                                                                   | 4     |
-| catalog/purchases                | Tax-free sale (SHIBUYA TSUTAYA)                                           | `pg (350): Tax-free sale`                                                                       | 4     |
-| catalog/purchases                | Dollar receipt with tax added                                             | `pg (350): Dollar receipt with tax added`                                                       | 4     |
-| catalog/purchases                | Shipping counts in the total                                              | `pg (350): Shipping counts in the total`                                                        | 4     |
-| catalog/purchases                | Duties count in the total                                                 | `pg (350): Duties count in the total`                                                           | 4     |
-| catalog/purchases                | A line with no price                                                      | `pg (350): A line with no price`                                                                | 4     |
-| catalog/purchases                | A bag on the receipt                                                      | `pg (300): A bag on the receipt`; `pg (350): derived total 671`                                 | 2, 4  |
-| catalog/purchases                | Several of one item                                                       | `pg (300): Several of one item`                                                                 | 2     |
-| catalog/purchases                | A magazine by its code                                                    | `pg (300): A magazine by its code`; `pg (350): net 8.09 in the total`                           | 2, 4  |
-| catalog/purchases                | Copies already marked purchased (アニメイト梅田店)                        | `pg (300): Copies already marked purchased`                                                     | 3     |
-| catalog/purchases                | A shelved copy keeps its status (代官山 蔦屋書店)                         | `pg (300): A shelved copy keeps its status`                                                     | 3     |
-| catalog/purchases                | A queued copy that was bought                                             | `pg (300): A queued copy that was bought`                                                       | 3     |
-| catalog/purchases                | A copy already on another receipt                                         | `pg (300): A copy already on another receipt`                                                   | 3     |
-| catalog/purchases                | A wanted copy                                                             | `pg (300): A wanted copy`                                                                       | 2     |
-| catalog/purchases                | A discovered copy                                                         | `pg (300): A discovered copy`                                                                   | 2     |
-| catalog/purchases                | A copy from the cart                                                      | `pg (300): A copy from the cart`                                                                | 2     |
-| catalog/purchases                | A second copy of an owned volume                                          | `pg (300): A second copy of an owned volume`                                                    | 2     |
-| catalog/purchases                | An unknown ISBN                                                           | `pg (300): An unknown ISBN`                                                                     | 2     |
-| catalog/purchases                | Receipt entered after the fact                                            | `pg (300): Receipt entered after the fact`                                                      | 2     |
-| catalog/purchases                | A line from before the fact was kept                                      | `mig` (carried-over lines); `pg (350): A line from before the fact was kept`                    | 2, 4  |
-| catalog/purchases                | The two dollar receipts                                                   | `pg (350): The two dollar receipts`                                                             | 4     |
-| catalog/purchases                | A discovered copy bought after it was found                               | `pg (350): A discovered copy bought after it was found`                                         | 4     |
-| catalog/purchases                | A listed copy discovery found first                                       | `pg (350): A listed copy discovery found first`                                                 | 4     |
-| catalog/purchases                | A listed copy the owner entered                                           | `pg (350): A listed copy the owner entered`                                                     | 4     |
-| catalog/purchases                | An Airtable-origin volume bought in 2019                                  | `pg (350): An Airtable-origin volume bought in 2019`                                            | 4     |
-| catalog/purchases                | An Airtable-origin want copy bought after discovery began                 | `pg (350): An Airtable-origin want copy bought after discovery began`                           | 4     |
-| catalog/purchases                | An unknown ISBN bought after discovery began                              | `pg (350): An unknown ISBN bought after discovery began`                                        | 4     |
-| catalog/purchases                | An unknown ISBN bought before discovery began                             | `pg (350): An unknown ISBN bought before discovery began`                                       | 4     |
-| catalog/purchases                | A volume with no known origin                                             | `pg (350): A volume with no known origin`                                                       | 4     |
-| catalog/purchases                | A bag is not covered                                                      | `pg (350): A bag is not covered`                                                                | 4     |
-| catalog/purchases                | A processed add of each work kind                                         | `pg (350): A processed add of each work kind`                                                   | 4     |
-| catalog/purchases                | Collected work later followed                                             | `pg (350): Collected work later followed`                                                       | 4     |
-| catalog/purchases                | A further copy keeps its own facts                                        | `pg (350): A further copy keeps its own facts`                                                  | 4     |
-| catalog/purchases                | A kept add awaits resolution                                              | `pg (350): A kept add awaits resolution`                                                        | 4     |
-| catalog/purchases                | A reconciled line                                                         | `pg (350): A reconciled line`                                                                   | 4     |
-| catalog/purchases                | A bought copy records its work                                            | `pg (300): A bought copy records its work`                                                      | 3     |
-| catalog/purchases                | A past receipt keeps its work fact, dated                                 | `pg (300): A past receipt keeps its work fact, dated`                                           | 3     |
-| catalog/purchases                | One work fact per line                                                    | `pg (310): One work fact per line`                                                              | 3     |
-| catalog/purchases                | A year's savings against the fee                                          | `pg (350): A year's savings against the fee`                                                    | 4     |
-| catalog/purchases                | Discount outside any program                                              | `pg (350): Discount outside any program`                                                        | 4     |
-| catalog/purchases                | A combined name split                                                     | `mig`                                                                                           | 2     |
-| catalog/purchases                | An English name alone                                                     | `mig`                                                                                           | 2     |
-| catalog/purchases                | A Japanese name alone                                                     | `mig`; `py: tests/deploy/test_provenance_check.py` (listed)                                     | 2, 12 |
-| catalog/purchases                | Same English name and location rejected                                   | `pg (300): Same English name and location rejected`                                             | 2     |
-| catalog/purchases                | Japanese store                                                            | `pg (300): Japanese store`                                                                      | 2     |
-| catalog/purchases                | American store                                                            | `pg (300): American store`                                                                      | 2     |
-| catalog/purchases                | Zone set by hand                                                          | `pg (300): Zone set by hand`                                                                    | 2     |
-| catalog/purchases                | Not a time zone                                                           | `pg (300): Not a time zone`                                                                     | 2     |
-| catalog/purchases                | A country with several zones                                              | `pg (300): A country with several zones`                                                        | 2     |
-| catalog/purchases                | A San Francisco receipt                                                   | `pg (350): A San Francisco receipt`                                                             | 4     |
-| catalog/purchases                | A Tokyo receipt                                                           | `pg (350): A Tokyo receipt`                                                                     | 4     |
-| catalog/purchases                | The zone corrected                                                        | `pg (350): The zone corrected`                                                                  | 4     |
-| catalog/purchases                | The list in label order                                                   | `pg (350): The list in label order`                                                             | 4     |
-| catalog/volume-drafts            | Unknown work added                                                        | `pg (310): apply_add new work`; `py: tests/discover/test_adds.py::test_adds_new_work`           | 3     |
-| catalog/volume-drafts            | Another volume of a known work                                            | `pg (310): apply_add known work`; `py: test_adds.py::test_adds_known_work` (existing)           | —     |
-| catalog/volume-drafts            | Already tracked                                                           | `pg (310): apply_add already tracked` (existing)                                                | —     |
-| catalog/volume-drafts            | Bought add processed                                                      | `pg (310): apply_add purchased with line`                                                       | 2     |
-| catalog/volume-drafts            | Bought add whose volume arrived first                                     | `pg (310): apply_add: bought add with a known ISBN records the line`                            | 2     |
-| catalog/volume-drafts            | Bought add on a dollar receipt processed                                  | `pg (310): Bought add on a dollar receipt processed`                                            | 3     |
-| catalog/volume-drafts            | A processed add records where its work stands                             | `pg (310): A processed add records where its work stands`                                       | 3     |
-| catalog/volume-drafts            | A queued add has no work record                                           | `pg (350): A queued add has no work record`                                                     | 4     |
-| catalog/volume-drafts            | An add that is not bought records no work                                 | `pg (310): An add that is not bought records no work`                                           | 3     |
-| catalog/volume-drafts            | A matched copy keeps its origin                                           | `pg (310): A matched copy keeps its origin`                                                     | 3     |
-| catalog/volume-drafts            | Two bought adds of one ISBN                                               | `pg (310): Two bought adds of one ISBN`                                                         | 3     |
-| catalog/volume-drafts            | A bought add of a volume already owned                                    | `pg (310): A bought add of a volume already owned`                                              | 3     |
-| client/shopping-pwa              | Recording with blank prices                                               | `wk: test_checkout_blank_prices`                                                                | 8     |
-| client/shopping-pwa              | Totals compared                                                           | `wk: test_checkout_totals`                                                                      | 8     |
-| client/shopping-pwa              | Dollar receipt totals compared                                            | `wk: test_checkout_dollar_receipt`                                                              | 8     |
-| client/shopping-pwa              | A bag on the board                                                        | `wk: test_checkout_currency_switch_and_bag`                                                     | 8     |
-| client/shopping-pwa              | A receipt entered later                                                   | `wk: test_checkout_dollar_receipt`                                                              | 8     |
-| client/shopping-pwa              | Time on the store's clock                                                 | `wk: test_checkout_dollar_receipt`; `bun: wallTimeToInstant`                                    | 8     |
-| client/shopping-pwa              | Currency follows the store                                                | `wk: test_checkout_dollar_receipt`                                                              | 8     |
-| client/shopping-pwa              | Currency switched for one receipt                                         | `wk: test_checkout_currency_switch_and_bag`                                                     | 8     |
-| client/shopping-pwa              | Discount on every line                                                    | `wk: test_checkout_dollar_receipt`; `bun: discountFor half-up`                                  | 8     |
-| client/shopping-pwa              | An old queued purchase                                                    | `wk: test_old_queued_purchase_records`; `bun: translateQueuedPurchase`                          | 8     |
-| client/shopping-pwa              | A second copy of an ISBN asks first                                       | `wk: test_checkout_same_isbn_twice`                                                             | 9     |
-| client/shopping-pwa              | A carted copy counts                                                      | `wk: test_checkout_same_isbn_twice`                                                             | 9     |
-| client/shopping-pwa              | An owned volume is marked 複本                                            | `wk: test_cart_owned_from_lookup`                                                               | 9     |
-| client/shopping-pwa              | Checkout offline                                                          | `wk: test_checkout_offline_once`                                                                | 8     |
-| client/shopping-pwa              | New store at checkout, offline                                            | `wk: test_checkout_offline_once`                                                                | 8     |
-| client/shopping-pwa              | Wanted volume scanned online                                              | `wk: test_scan_wanted_online` (existing)                                                        | —     |
-| client/shopping-pwa              | Owned volume checked offline                                              | `wk: test_typed_isbn_owned_offline`                                                             | 9     |
-| client/shopping-pwa              | Price barcode                                                             | `wk: test_price_barcode_hint` (existing)                                                        | —     |
-| client/shopping-pwa              | Untracked volume                                                          | `wk: test_untracked_offers_add` (existing)                                                      | —     |
-| client/shopping-pwa              | Wanted volume put in the cart from a scan                                 | `wk: test_scan_wanted_online` (existing, `_cart_from_result`)                                   | —     |
-| client/shopping-pwa              | Camera asked for once                                                     | `wk: test_camera_asked_once_per_launch` (existing)                                              | —     |
-| client/shopping-pwa              | ISBN field ready for the next ISBN                                        | `wk: test_untracked_offers_add` (existing, #279 block)                                          | —     |
-| client/shopping-pwa              | Owned volume scanned                                                      | `wk: test_typed_isbn_owned_offline`; `wk: test_cart_owned_from_lookup`                          | 9     |
-| client/shopping-pwa              | Cart an owned volume from the lookup, confirmed                           | `wk: test_cart_owned_from_lookup`                                                               | 9     |
-| client/shopping-pwa              | Cart an owned volume from the lookup, cancelled                           | `wk: test_cart_owned_from_lookup`                                                               | 9     |
-| client/shopping-pwa              | One dialog when the volume is already in this purchase                    | `wk: test_cart_owned_from_lookup`                                                               | 9     |
-| ingestion/airtable-loaders       | A combined name loaded                                                    | `py: tests/load/test_stores.py::test_split_name`                                                | 6     |
-| ingestion/airtable-loaders       | Re-run after the split                                                    | `mig` (stores rerun after the migration)                                                        | 6     |
-| ingestion/airtable-loaders       | A purchase with its copies                                                | `py: test_purchases.py::test_load_purchase_with_copies`, `::test_plan_noon_in_the_store_zone`   | 7     |
-| ingestion/airtable-loaders       | Collision offsets                                                         | `py: test_purchases.py::test_collision_offsets`                                                 | 7     |
-| ingestion/airtable-loaders       | An order id tells purchases apart                                         | `py: test_purchases.py::test_order_id_keeps_noon`                                               | 7     |
-| ingestion/airtable-loaders       | A dollar purchase                                                         | `py: test_purchases.py::test_currency_rules`                                                    | 7     |
-| ingestion/airtable-loaders       | The name disagrees                                                        | `py: test_purchases.py::test_name_mismatch_reported`                                            | 7     |
-| ingestion/airtable-loaders       | A copy on two purchases                                                   | `py: test_purchases.py::test_copy_on_two_purchases_earlier_keeps_it`                            | 7     |
-| ingestion/airtable-loaders       | No store                                                                  | `py: test_purchases.py::test_no_store_skipped`                                                  | 7     |
-| ingestion/airtable-loaders       | Linked issues are counted                                                 | `py: test_purchases.py::test_issues_and_digital_counted`                                        | 7     |
-| ingestion/airtable-loaders       | Fees are not loaded                                                       | `py: test_purchases.py::test_fees_reported`                                                     | 7     |
-| ingestion/airtable-loaders       | Re-run                                                                    | `py: test_purchases.py::test_load_purchase_with_copies` (second load)                           | 7     |
-| ingestion/airtable-loaders       | A new volume loaded                                                       | `py: tests/load/test_load_volumes.py::test_japanese_volume_all_five_levels`                     | 6     |
-| ingestion/airtable-loaders       | An adopted volume keeps discovery                                         | `py: tests/load/test_discovered_adoption.py::test_record_with_same_isbn_adopts_discovered_copy` | 6     |
-| ingestion/discovery              | A harvested record becomes a candidate with its origin                    | `py: tests/discover/test_create.py::test_creates_volume_manifestation_copy`                     | 5     |
-| ingestion/discovery              | A search result becomes a candidate with its origin                       | `py: tests/discover/test_search.py::test_search_volume_records_its_source`                      | 5     |
-| ingestion/discovery              | A refused creation leaves no origin                                       | `py: tests/discover/test_create.py::test_refused_insert_rolls_back`                             | 5     |
-| ingestion/receipt-reconciliation | A review writes nothing to the database                                   | `py: tests/receipts/test_review.py::test_review_writes_nothing`                                 | 11    |
-| ingestion/receipt-reconciliation | A record run without apply                                                | `py: tests/receipts/test_record.py::test_dry_run_writes_nothing`                                | 11    |
-| ingestion/receipt-reconciliation | The catalogue changed since the review                                    | `py: test_record.py::test_changed_catalogue_skips_the_receipt`                                  | 11    |
-| ingestion/receipt-reconciliation | A title line left undecided                                               | `py: test_record.py::test_undecided_title_line_skips`                                           | 11    |
-| ingestion/receipt-reconciliation | Half-width title with a volume notation (BOOK-OFF 秋葉原駅前店)           | `py: tests/receipts/test_match.py::test_half_width_title_with_volume`                           | 10    |
-| ingestion/receipt-reconciliation | Volume in hiragana                                                        | `py: test_match.py::test_volume_in_hiragana`                                                    | 10    |
-| ingestion/receipt-reconciliation | Category-only line                                                        | `py: test_match.py::test_category_only_line_has_no_proposal`                                    | 10    |
-| ingestion/receipt-reconciliation | A 同人誌 picked by the owner                                              | `py: test_record.py::test_doujinshi_copy_named`                                                 | 11    |
-| ingestion/receipt-reconciliation | Two of one book                                                           | `py: test_match.py::test_quantity_two_is_two_copies`                                            | 10    |
-| ingestion/receipt-reconciliation | ISBN line                                                                 | `py: test_match.py::test_isbn_line_needs_no_confirmation`                                       | 10    |
-| ingestion/receipt-reconciliation | 代官山 蔦屋書店                                                           | `py: test_match.py::test_daikanyama_tsutaya_listed`                                             | 10    |
-| ingestion/receipt-reconciliation | 丸善ジュンク堂書店 梅田店                                                 | `py: test_match.py::test_maruzen_junkudo_future_adds`                                           | 10    |
-| ingestion/receipt-reconciliation | Confirmed twice                                                           | `py: test_record.py::test_confirmed_twice_records_once`                                         | 11    |
-| ingestion/receipt-reconciliation | A receipt replaces the loaded purchase                                    | `py: test_record.py::test_receipt_replaces_loaded_purchase`                                     | 11    |
-| ingestion/receipt-reconciliation | Same day, no shared copy                                                  | `py: test_record.py::test_same_day_no_shared_copy_left`                                         | 11    |
-| ingestion/receipt-reconciliation | The loader runs again                                                     | `py: test_record.py::test_receipt_replaces_loaded_purchase` (loader rerun)                      | 11    |
+| Spec                             | Scenario                                                                  | Test                                                                                                                                                         | Task    |
+| -------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| catalog/provenance               | A harvested volume                                                        | `py: tests/discover/test_create.py::test_creates_volume_manifestation_copy`                                                                                  | 5       |
+| catalog/provenance               | A volume from the monthly search                                          | `py: tests/discover/test_search.py::test_search_volume_records_its_source`                                                                                   | 5       |
+| catalog/provenance               | A loaded volume                                                           | `py: tests/load/test_load_volumes.py::test_japanese_volume_all_five_levels`                                                                                  | 6       |
+| catalog/provenance               | A discovered volume adopted by the loaders                                | `py: tests/load/test_discovered_adoption.py::test_record_with_same_isbn_adopts_discovered_copy`                                                              | 6       |
+| catalog/provenance               | An add creates a volume                                                   | `pg (310): apply_add new work: … origin shop_add naming the add`                                                                                             | 3       |
+| catalog/provenance               | A second copy at checkout                                                 | `pg (300): A second copy at checkout`                                                                                                                        | 3       |
+| catalog/provenance               | A copy made by reconciliation                                             | `pg (300): A copy made by reconciliation`                                                                                                                    | 3       |
+| catalog/provenance               | A row made by hand                                                        | `pg (340): A row made by hand`                                                                                                                               | 1       |
+| catalog/provenance               | A forgotten writer can be found                                           | `pg (340): A forgotten writer can be found`                                                                                                                  | 1       |
+| catalog/provenance               | Two origins rejected                                                      | `pg (340): Two origins rejected`                                                                                                                             | 1       |
+| catalog/provenance               | A shop-add origin without its add rejected                                | `pg (340): A shop-add origin without its add rejected`                                                                                                       | 1       |
+| catalog/provenance               | A discovered volume before origins                                        | `mig`                                                                                                                                                        | 1       |
+| catalog/provenance               | Twin records                                                              | `mig`                                                                                                                                                        | 1       |
+| catalog/provenance               | A row nothing accounts for                                                | `mig`; `py: tests/load/test_provenance_check.py` (listed)                                                                                                    | 1, 12   |
+| catalog/provenance               | A nightly backup restored                                                 | `py: tests/deploy/test_stack.py::test_restore_drill`                                                                                                         | 12      |
+| catalog/provenance               | A manual origin corrected                                                 | `pg (340): A manual origin corrected`                                                                                                                        | 1       |
+| catalog/provenance               | A correction missing its side row                                         | `pg (340): A correction missing its side row`                                                                                                                | 1       |
+| catalog/provenance               | A copy bought at checkout of a discovered volume                          | `pg (340): A copy bought at checkout of a discovered volume`                                                                                                 | 3       |
+| catalog/provenance               | A dismissed candidate                                                     | `pg (200): A dismissed candidate`                                                                                                                            | 1       |
+| catalog/purchases                | Purchase with no amounts                                                  | `pg (300): purchase amounts optional`                                                                                                                        | 2       |
+| catalog/purchases                | Negative tax rejected                                                     | `pg (300): negative tax rejected`                                                                                                                            | 2       |
+| catalog/purchases                | Dollar receipt with tax apart                                             | `pg (300): Dollar receipt with tax apart`                                                                                                                    | 2       |
+| catalog/purchases                | Yen receipt settled in dollars                                            | `pg (300): Yen receipt settled in dollars / Dollar … / Yen …: settled amount and currency stored`; `pg (350): Yen receipt settled in dollars`                | 2, 4    |
+| catalog/purchases                | Dollar receipt settled in dollars                                         | `pg (300): Yen receipt settled in dollars / Dollar … / Yen …: settled amount and currency stored`; `pg (350): Dollar receipt settled in dollars`             | 2, 4    |
+| catalog/purchases                | Yen receipt settled in yen                                                | `pg (300): Yen receipt settled in dollars / Dollar … / Yen …: settled amount and currency stored`; `pg (350): Yen receipt settled in yen`                    | 2, 4    |
+| catalog/purchases                | Settled currency without an amount rejected                               | `pg (300): Settled currency without an amount rejected`                                                                                                      | 2       |
+| catalog/purchases                | An online order's shipping in the receipt's currency                      | `pg (300): An online order's shipping in the receipt's currency`                                                                                             | 2       |
+| catalog/purchases                | Duties on an overseas order                                               | `pg (300): Duties on an overseas order`                                                                                                                      | 2       |
+| catalog/purchases                | Negative duties rejected                                                  | `pg (300): Negative duties rejected`                                                                                                                         | 2       |
+| catalog/purchases                | Fractional yen rejected                                                   | `pg (300): Fractional yen rejected`                                                                                                                          | 2       |
+| catalog/purchases                | A line in another currency rejected                                       | `pg (300): A line in another currency rejected`                                                                                                              | 2       |
+| catalog/purchases                | Line with a member discount                                               | `pg (300): Line with a member discount`; `pg (350): Line with a member discount: net price 12.59`                                                            | 2, 4    |
+| catalog/purchases                | Used copy with a price only                                               | `pg (300): Used copy with a price only`                                                                                                                      | 2       |
+| catalog/purchases                | Discount larger than the price rejected                                   | `pg (300): Discount larger than the price rejected`                                                                                                          | 2       |
+| catalog/purchases                | Discount on a line with no price rejected                                 | `pg (300): Discount on a line with no price rejected`                                                                                                        | 2       |
+| catalog/purchases                | Two copies bought                                                         | `pg (300): record_purchase two copies`                                                                                                                       | 2       |
+| catalog/purchases                | Dollar receipt recorded                                                   | `pg (300): Dollar receipt recorded`                                                                                                                          | 2       |
+| catalog/purchases                | Currency given once                                                       | `pg (300): Currency given once`                                                                                                                              | 2       |
+| catalog/purchases                | New store created with the purchase                                       | `pg (300): New store created with the purchase`                                                                                                              | 2       |
+| catalog/purchases                | Same new store twice reuses the row                                       | `pg (300): Same new store twice reuses the row`                                                                                                              | 2       |
+| catalog/purchases                | New store name of full-width spaces                                       | `pg (300): New store name of full-width spaces`                                                                                                              | 2       |
+| catalog/purchases                | Store given twice or not at all                                           | `pg (300): new store: neither … / both …`                                                                                                                    | 2       |
+| catalog/purchases                | A copy already bought                                                     | `pg (300): record_purchase refuses bought copy`                                                                                                              | 3       |
+| catalog/purchases                | ISBN of a wanted volume                                                   | `pg (300): isbn line wanted`                                                                                                                                 | 2       |
+| catalog/purchases                | ISBN of a known volume with no wanted copy                                | `pg (300): ISBN of a known volume with no wanted copy`                                                                                                       | 3       |
+| catalog/purchases                | Unknown ISBN                                                              | `pg (300): isbn line queues add`                                                                                                                             | 2       |
+| catalog/purchases                | Unknown ISBN on a dollar receipt                                          | `pg (300): Unknown ISBN on a dollar receipt`                                                                                                                 | 2       |
+| catalog/purchases                | Price barcode in a line                                                   | `pg (300): isbn line 192 refused`                                                                                                                            | 2       |
+| catalog/purchases                | Two copies of one ISBN in one purchase                                    | `pg (300): Two copies of one ISBN in one purchase`                                                                                                           | 3       |
+| catalog/purchases                | A volume already owned is recorded as 複本                                | `pg (300): A volume already owned is recorded as 複本` (built in Task 2, extended in Task 3); `pg (350): A further copy keeps its own facts` (`not_on_list`) | 2, 3, 4 |
+| catalog/purchases                | An owned volume's carted copy is a duplicate                              | `pg (300): An owned volume's carted copy is a duplicate`; `pg (350): A further copy keeps its own facts` (`on_list`)                                         | 3, 4    |
+| catalog/purchases                | A later-reconciled receipt doesn't take a copy bought on a newer purchase | `pg (300): A later-reconciled receipt …`                                                                                                                     | 3       |
+| catalog/purchases                | A past receipt leaves a carted copy for the board                         | `pg (300): A past receipt leaves a carted copy for the board`                                                                                                | 3       |
+| catalog/purchases                | A carted copy and a second copy of its ISBN                               | `pg (300): A carted copy and a second copy of its ISBN`                                                                                                      | 3       |
+| catalog/purchases                | Tax-inclusive prices and base (書泉ブックタワー)                          | `pg (350): Tax-inclusive prices and base`                                                                                                                    | 4       |
+| catalog/purchases                | Tax-inclusive prices, tax-exclusive base (代官山 蔦屋書店)                | `pg (350): Tax-inclusive prices, tax-exclusive base`                                                                                                         | 4       |
+| catalog/purchases                | Prices before tax (紀伊國屋書店 新宿本店)                                 | `pg (350): Prices before tax`                                                                                                                                | 4       |
+| catalog/purchases                | Tax-free sale (SHIBUYA TSUTAYA)                                           | `pg (350): Tax-free sale`                                                                                                                                    | 4       |
+| catalog/purchases                | Dollar receipt with tax added                                             | `pg (350): Dollar receipt with tax added`                                                                                                                    | 4       |
+| catalog/purchases                | Shipping counts in the total                                              | `pg (350): Shipping counts in the total`                                                                                                                     | 4       |
+| catalog/purchases                | Duties count in the total                                                 | `pg (350): Duties count in the total`                                                                                                                        | 4       |
+| catalog/purchases                | A line with no price                                                      | `pg (350): A line with no price`                                                                                                                             | 4       |
+| catalog/purchases                | A bag on the receipt                                                      | `pg (300): A bag on the receipt`; `pg (350): derived total 671`                                                                                              | 2, 4    |
+| catalog/purchases                | Several of one item                                                       | `pg (300): Several of one item`                                                                                                                              | 2       |
+| catalog/purchases                | A magazine by its code                                                    | `pg (300): A magazine by its code`; `pg (350): net 8.09 in the total`                                                                                        | 2, 4    |
+| catalog/purchases                | Copies already marked purchased (アニメイト梅田店)                        | `pg (300): Copies already marked purchased`                                                                                                                  | 3       |
+| catalog/purchases                | A shelved copy keeps its status (代官山 蔦屋書店)                         | `pg (300): A shelved copy keeps its status`                                                                                                                  | 3       |
+| catalog/purchases                | A queued copy that was bought                                             | `pg (300): A queued copy that was bought`                                                                                                                    | 3       |
+| catalog/purchases                | A copy already on another receipt                                         | `pg (300): A copy already on another receipt`                                                                                                                | 3       |
+| catalog/purchases                | A wanted copy                                                             | `pg (300): A wanted copy`                                                                                                                                    | 2       |
+| catalog/purchases                | A discovered copy                                                         | `pg (300): A discovered copy`                                                                                                                                | 2       |
+| catalog/purchases                | A copy from the cart                                                      | `pg (300): A copy from the cart`                                                                                                                             | 2       |
+| catalog/purchases                | A second copy of an owned volume                                          | `pg (300): A volume already owned is recorded as 複本` (the prior `no_copy_to_attach`)                                                                       | 2       |
+| catalog/purchases                | An unknown ISBN                                                           | `pg (300): An unknown ISBN`                                                                                                                                  | 2       |
+| catalog/purchases                | Receipt entered after the fact                                            | `pg (300): Receipt entered after the fact`                                                                                                                   | 2       |
+| catalog/purchases                | A line from before the fact was kept                                      | `mig` (carried-over lines); `pg (350): A line from before the fact was kept`                                                                                 | 2, 4    |
+| catalog/purchases                | The two dollar receipts                                                   | `pg (350): The two dollar receipts`                                                                                                                          | 4       |
+| catalog/purchases                | A discovered copy bought after it was found                               | `pg (350): A discovered copy bought after it was found`                                                                                                      | 4       |
+| catalog/purchases                | A listed copy discovery found first                                       | `pg (350): A listed copy discovery found first`                                                                                                              | 4       |
+| catalog/purchases                | A listed copy the owner entered                                           | `pg (350): A listed copy the owner entered`                                                                                                                  | 4       |
+| catalog/purchases                | An Airtable-origin volume bought in 2019                                  | `pg (350): An Airtable-origin volume bought in 2019`                                                                                                         | 4       |
+| catalog/purchases                | An Airtable-origin want copy bought after discovery began                 | `pg (350): An Airtable-origin want copy bought after discovery began`                                                                                        | 4       |
+| catalog/purchases                | An unknown ISBN bought after discovery began                              | `pg (350): An unknown ISBN bought after discovery began`                                                                                                     | 4       |
+| catalog/purchases                | An unknown ISBN bought before discovery began                             | `pg (350): An unknown ISBN bought before discovery began`                                                                                                    | 4       |
+| catalog/purchases                | A volume with no known origin                                             | `pg (350): A volume with no known origin`                                                                                                                    | 4       |
+| catalog/purchases                | A bag is not covered                                                      | `pg (350): A bag is not covered`                                                                                                                             | 4       |
+| catalog/purchases                | A processed add of each work kind                                         | `pg (350): A processed add of each work kind`                                                                                                                | 4       |
+| catalog/purchases                | Collected work later followed                                             | `pg (350): Collected work later followed`                                                                                                                    | 4       |
+| catalog/purchases                | A further copy keeps its own facts                                        | `pg (350): A further copy keeps its own facts`                                                                                                               | 4       |
+| catalog/purchases                | A kept add awaits resolution                                              | `pg (350): A kept add awaits resolution`                                                                                                                     | 4       |
+| catalog/purchases                | A reconciled line                                                         | `pg (350): A reconciled line`                                                                                                                                | 4       |
+| catalog/purchases                | A bought copy records its work                                            | `pg (300): A bought copy records its work`                                                                                                                   | 3       |
+| catalog/purchases                | A past receipt keeps its work fact, dated                                 | `pg (300): A past receipt keeps its work fact, dated`                                                                                                        | 3       |
+| catalog/purchases                | One work fact per line                                                    | `pg (310): One work fact per line`                                                                                                                           | 3       |
+| catalog/purchases                | A year's savings against the fee                                          | `pg (350): A year's savings against the fee`                                                                                                                 | 4       |
+| catalog/purchases                | Discount outside any program                                              | `pg (350): Discount outside any program`                                                                                                                     | 4       |
+| catalog/purchases                | A combined name split                                                     | `mig`                                                                                                                                                        | 2       |
+| catalog/purchases                | An English name alone                                                     | `mig`                                                                                                                                                        | 2       |
+| catalog/purchases                | A Japanese name alone                                                     | `mig`; `py: tests/load/test_provenance_check.py` (listed)                                                                                                    | 2, 12   |
+| catalog/purchases                | Same English name and location rejected                                   | `pg (300): Same English name and location rejected`                                                                                                          | 2       |
+| catalog/purchases                | Japanese store                                                            | `pg (300): Japanese store`                                                                                                                                   | 2       |
+| catalog/purchases                | American store                                                            | `pg (300): American store`                                                                                                                                   | 2       |
+| catalog/purchases                | Zone set by hand                                                          | `pg (300): Zone set by hand`                                                                                                                                 | 2       |
+| catalog/purchases                | Not a time zone                                                           | `pg (300): Not a time zone`                                                                                                                                  | 2       |
+| catalog/purchases                | A country with several zones                                              | `pg (300): A country with several zones`                                                                                                                     | 2       |
+| catalog/purchases                | A San Francisco receipt                                                   | `pg (350): A San Francisco receipt`                                                                                                                          | 4       |
+| catalog/purchases                | A Tokyo receipt                                                           | `pg (350): A Tokyo receipt`                                                                                                                                  | 4       |
+| catalog/purchases                | The zone corrected                                                        | `pg (350): The zone corrected`                                                                                                                               | 4       |
+| catalog/purchases                | The list in label order                                                   | `pg (350): The list in label order`                                                                                                                          | 4       |
+| catalog/volume-drafts            | Unknown work added                                                        | `pg (310): apply_add new work`; `py: tests/discover/test_adds.py::test_adds_new_work`                                                                        | 3       |
+| catalog/volume-drafts            | Another volume of a known work                                            | `pg (310): apply_add known work`; `py: test_adds.py::test_adds_known_work` (existing)                                                                        | —       |
+| catalog/volume-drafts            | Already tracked                                                           | `pg (310): apply_add already tracked` (existing)                                                                                                             | —       |
+| catalog/volume-drafts            | Bought add processed                                                      | `pg (310): apply_add purchased with line`                                                                                                                    | 2       |
+| catalog/volume-drafts            | Bought add whose volume arrived first                                     | `pg (310): apply_add: bought add with a known ISBN records the line`                                                                                         | 2       |
+| catalog/volume-drafts            | Bought add on a dollar receipt processed                                  | `pg (310): Bought add on a dollar receipt processed`                                                                                                         | 3       |
+| catalog/volume-drafts            | A processed add records where its work stands                             | `pg (310): A processed add records where its work stands`                                                                                                    | 3       |
+| catalog/volume-drafts            | A queued add has no work record                                           | `pg (350): A queued add has no work record`                                                                                                                  | 4       |
+| catalog/volume-drafts            | An add that is not bought records no work                                 | `pg (310): An add that is not bought records no work`                                                                                                        | 3       |
+| catalog/volume-drafts            | A matched copy keeps its origin                                           | `pg (310): A matched copy keeps its origin`                                                                                                                  | 3       |
+| catalog/volume-drafts            | Two bought adds of one ISBN                                               | `pg (310): Two bought adds of one ISBN`                                                                                                                      | 3       |
+| catalog/volume-drafts            | A bought add of a volume already owned                                    | `pg (310): A bought add of a volume already owned`                                                                                                           | 3       |
+| client/shopping-pwa              | Recording with blank prices                                               | `wk: test_checkout_blank_prices`                                                                                                                             | 8       |
+| client/shopping-pwa              | Totals compared                                                           | `wk: test_checkout_totals`                                                                                                                                   | 8       |
+| client/shopping-pwa              | Dollar receipt totals compared                                            | `wk: test_checkout_dollar_receipt`                                                                                                                           | 8       |
+| client/shopping-pwa              | A bag on the board                                                        | `wk: test_checkout_dollar_receipt`                                                                                                                           | 8       |
+| client/shopping-pwa              | A receipt entered later                                                   | `wk: test_checkout_dollar_receipt`                                                                                                                           | 8       |
+| client/shopping-pwa              | Time on the store's clock                                                 | `wk: test_checkout_dollar_receipt`; `bun: wallTimeToInstant`                                                                                                 | 8       |
+| client/shopping-pwa              | Currency follows the store                                                | `wk: test_checkout_dollar_receipt`                                                                                                                           | 8       |
+| client/shopping-pwa              | Currency switched for one receipt                                         | `wk: test_checkout_dollar_receipt`                                                                                                                           | 8       |
+| client/shopping-pwa              | Discount on every line                                                    | `wk: test_checkout_dollar_receipt`; `bun: discountFor half-up`                                                                                               | 8       |
+| client/shopping-pwa              | An old queued purchase                                                    | `wk: test_checkout_offline_once`; `bun: translateQueuedPurchase`                                                                                             | 8       |
+| client/shopping-pwa              | A second copy of an ISBN asks first                                       | `wk: test_checkout_same_isbn_twice`                                                                                                                          | 9       |
+| client/shopping-pwa              | A carted copy counts                                                      | `wk: test_checkout_same_isbn_twice`                                                                                                                          | 9       |
+| client/shopping-pwa              | An owned volume is marked 複本                                            | `wk: test_cart_owned_from_lookup`                                                                                                                            | 9       |
+| client/shopping-pwa              | Checkout offline                                                          | `wk: test_checkout_offline_once`                                                                                                                             | 8       |
+| client/shopping-pwa              | New store at checkout, offline                                            | `wk: test_checkout_offline_once`                                                                                                                             | 8       |
+| client/shopping-pwa              | Wanted volume scanned online                                              | `wk: test_scan_wanted_online` (existing)                                                                                                                     | —       |
+| client/shopping-pwa              | Owned volume checked offline                                              | `wk: test_typed_isbn_owned_offline`                                                                                                                          | 9       |
+| client/shopping-pwa              | Price barcode                                                             | `wk: test_price_barcode_hint` (existing)                                                                                                                     | —       |
+| client/shopping-pwa              | Untracked volume                                                          | `wk: test_untracked_offers_add` (existing)                                                                                                                   | —       |
+| client/shopping-pwa              | Wanted volume put in the cart from a scan                                 | `wk: test_scan_wanted_online` (existing, `_cart_from_result`)                                                                                                | —       |
+| client/shopping-pwa              | Camera asked for once                                                     | `wk: test_camera_asked_once_per_launch` (existing)                                                                                                           | —       |
+| client/shopping-pwa              | ISBN field ready for the next ISBN                                        | `wk: test_untracked_offers_add` (existing, #279 block)                                                                                                       | —       |
+| client/shopping-pwa              | Owned volume scanned                                                      | `wk: test_typed_isbn_owned_offline`; `wk: test_cart_owned_from_lookup`                                                                                       | 9       |
+| client/shopping-pwa              | Cart an owned volume from the lookup, confirmed                           | `wk: test_cart_owned_from_lookup`                                                                                                                            | 9       |
+| client/shopping-pwa              | Cart an owned volume from the lookup, cancelled                           | `wk: test_cart_owned_from_lookup`                                                                                                                            | 9       |
+| client/shopping-pwa              | One dialog when the volume is already in this purchase                    | `wk: test_cart_owned_from_lookup`                                                                                                                            | 9       |
+| ingestion/airtable-loaders       | A combined name loaded                                                    | `py: tests/load/test_stores.py::test_split_name`                                                                                                             | 6       |
+| ingestion/airtable-loaders       | Re-run after the split                                                    | `mig` (stores rerun after the migration)                                                                                                                     | 6       |
+| ingestion/airtable-loaders       | A purchase with its copies                                                | `py: test_purchases.py::test_load_purchase_with_copies`, `::test_plan_noon_in_the_store_zone`                                                                | 7       |
+| ingestion/airtable-loaders       | Collision offsets                                                         | `py: test_purchases.py::test_collision_offsets`                                                                                                              | 7       |
+| ingestion/airtable-loaders       | An order id tells purchases apart                                         | `py: test_purchases.py::test_order_id_keeps_noon`                                                                                                            | 7       |
+| ingestion/airtable-loaders       | A dollar purchase                                                         | `py: test_purchases.py::test_currency_rules`                                                                                                                 | 7       |
+| ingestion/airtable-loaders       | The name disagrees                                                        | `py: test_purchases.py::test_name_mismatch_reported`                                                                                                         | 7       |
+| ingestion/airtable-loaders       | A copy on two purchases                                                   | `py: test_purchases.py::test_copy_on_two_purchases_earlier_keeps_it`                                                                                         | 7       |
+| ingestion/airtable-loaders       | No store                                                                  | `py: test_purchases.py::test_no_store_skipped`                                                                                                               | 7       |
+| ingestion/airtable-loaders       | Linked issues are counted                                                 | `py: test_purchases.py::test_issues_and_digital_counted`                                                                                                     | 7       |
+| ingestion/airtable-loaders       | Fees are not loaded                                                       | `py: test_purchases.py::test_fees_reported`                                                                                                                  | 7       |
+| ingestion/airtable-loaders       | Re-run                                                                    | `py: test_purchases.py::test_load_purchase_with_copies` (second load)                                                                                        | 7       |
+| ingestion/airtable-loaders       | A new volume loaded                                                       | `py: tests/load/test_load_volumes.py::test_japanese_volume_all_five_levels`                                                                                  | 6       |
+| ingestion/airtable-loaders       | An adopted volume keeps discovery                                         | `py: tests/load/test_discovered_adoption.py::test_record_with_same_isbn_adopts_discovered_copy`                                                              | 6       |
+| ingestion/discovery              | A harvested record becomes a candidate with its origin                    | `py: tests/discover/test_create.py::test_creates_volume_manifestation_copy`                                                                                  | 5       |
+| ingestion/discovery              | A search result becomes a candidate with its origin                       | `py: tests/discover/test_search.py::test_search_volume_records_its_source`                                                                                   | 5       |
+| ingestion/discovery              | A refused creation leaves no origin                                       | `py: tests/discover/test_create.py::test_refused_insert_rolls_back`                                                                                          | 5       |
+| ingestion/receipt-reconciliation | A review writes nothing to the database                                   | `py: tests/receipts/test_review.py::test_review_writes_nothing`                                                                                              | 11      |
+| ingestion/receipt-reconciliation | A record run without apply                                                | `py: tests/receipts/test_record.py::test_dry_run_writes_nothing`                                                                                             | 11      |
+| ingestion/receipt-reconciliation | The catalogue changed since the review                                    | `py: test_record.py::test_changed_catalogue_skips_the_receipt`                                                                                               | 11      |
+| ingestion/receipt-reconciliation | A title line left undecided                                               | `py: test_record.py::test_undecided_title_line_skips`                                                                                                        | 11      |
+| ingestion/receipt-reconciliation | Half-width title with a volume notation (BOOK-OFF 秋葉原駅前店)           | `py: tests/receipts/test_match.py::test_half_width_title_with_volume`                                                                                        | 10      |
+| ingestion/receipt-reconciliation | Volume in hiragana                                                        | `py: test_match.py::test_volume_in_hiragana`                                                                                                                 | 10      |
+| ingestion/receipt-reconciliation | Category-only line                                                        | `py: test_match.py::test_category_only_line_has_no_proposal`                                                                                                 | 10      |
+| ingestion/receipt-reconciliation | A 同人誌 picked by the owner                                              | `py: test_record.py::test_doujinshi_copy_named`                                                                                                              | 11      |
+| ingestion/receipt-reconciliation | Two of one book                                                           | `py: test_match.py::test_quantity_two_is_two_copies`                                                                                                         | 10      |
+| ingestion/receipt-reconciliation | ISBN line                                                                 | `py: test_match.py::test_isbn_line_needs_no_confirmation`                                                                                                    | 10      |
+| ingestion/receipt-reconciliation | 代官山 蔦屋書店                                                           | `py: test_match.py::test_daikanyama_tsutaya_listed`                                                                                                          | 10      |
+| ingestion/receipt-reconciliation | 丸善ジュンク堂書店 梅田店                                                 | `py: test_match.py::test_maruzen_junkudo_future_adds`                                                                                                        | 10      |
+| ingestion/receipt-reconciliation | Confirmed twice                                                           | `py: test_record.py::test_confirmed_twice_records_once`                                                                                                      | 11      |
+| ingestion/receipt-reconciliation | A receipt replaces the loaded purchase                                    | `py: test_record.py::test_receipt_replaces_loaded_purchase`                                                                                                  | 11      |
+| ingestion/receipt-reconciliation | Same day, no shared copy                                                  | `py: test_record.py::test_same_day_no_shared_copy_left`                                                                                                      | 11      |
+| ingestion/receipt-reconciliation | The loader runs again                                                     | `py: test_record.py::test_receipt_replaces_loaded_purchase` (loader rerun)                                                                                   | 11      |
 
 180 scenarios, every one with a test. A `—` in the Task column is an unchanged
 scenario whose existing test this change must keep passing.

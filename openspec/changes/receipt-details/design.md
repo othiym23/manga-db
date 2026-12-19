@@ -1639,17 +1639,17 @@ natural-key exemption; every FK `ON DELETE RESTRICT`; audit columns and
   created the row. All-key tables: no `FD:` line.
 - **`release_origin_harvest`**:
   `体現形_id integer PRIMARY KEY REFERENCES release_origin`,
-  `ndl_run_id integer NOT NULL REFERENCES ndl_run`,
-  `record_identifier text NOT NULL` (not blank): the OAI header's identifier,
-  such as `oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755` (the recorded live
-  reply in `tests/discover/fixtures/oai-jpro-book-page.xml`).
+  `ndl_run_id integer NOT NULL REFERENCES ndl_run`, `record_identifier text`
+  (not blank when given, G2): the OAI header's identifier, such as
+  `oai:ndlsearch.ndl.go.jp:R100000137-I9784049525755` (the recorded live reply
+  in `tests/discover/fixtures/oai-jpro-book-page.xml`).
   `FD: 体現形_id -> ndl_run_id, record_identifier`.
 - **`release_origin_search`**:
   `体現形_id integer PRIMARY KEY REFERENCES release_origin`,
   `ndl_run_id integer NOT NULL REFERENCES ndl_run`,
   `discovery_source_id integer NOT NULL REFERENCES discovery_source` (the
-  `ndl_search` source searched), `record_identifier text NOT NULL`: the
-  OpenSearch item's `guid`, such as
+  `ndl_search` source searched), `record_identifier text` (not blank when given,
+  G2): the OpenSearch item's `guid`, such as
   `https://ndlsearch.ndl.go.jp/books/R100000002-I034383003` (recorded live reply
   `tests/discover/fixtures/ndl-isbn-wanted.xml`).
   `FD: 体現形_id -> ndl_run_id, discovery_source_id, record_identifier`.
@@ -1663,11 +1663,12 @@ natural-key exemption; every FK `ON DELETE RESTRICT`; audit columns and
   `shop_add_id integer NOT NULL UNIQUE`, and
   `FOREIGN KEY (shop_add_id, 個別資料_id) REFERENCES shop_add_added (shop_add_id, 個別資料_id)`,
   for which `shop_add_added` gains `UNIQUE (shop_add_id, 個別資料_id)` (a
-  superkey; its key is `shop_add_id`). The FK says the creating add was added
-  onto this copy. The add is stored, not read off `shop_add_added`, because
-  `shop_add_added` also records adds that matched an existing copy, and two adds
-  can be added onto one copy: a non-bought add creates a `want` copy, and a
-  later bought add of that ISBN takes it (D12).
+  superkey; its key is `shop_add_id`) and gives up its `UNIQUE (個別資料_id)`,
+  which would refuse the second add onto one copy (pre-flight C10). The FK says
+  the creating add was added onto this copy. The add is stored, not read off
+  `shop_add_added`, because `shop_add_added` also records adds that matched an
+  existing copy, and two adds can be added onto one copy: a non-bought add
+  creates a `want` copy, and a later bought add of that ISBN takes it (D12).
   `FD: 個別資料_id -> shop_add_id`.
 - **No side table for a discovered copy** (Claude, Gate 2): `create_volume`
   creates a copy only with its 体現形, so the run and NDL record of a copy with
@@ -1740,13 +1741,15 @@ correct one, and no trigger forbids it.
     new NDL request is needed to build or test this.
   - `harvest.handle` gains the lane: the harvest passes `harvest`, and
     `search.check_sources` passes `search` and the source's id. The run id is
-    the worker's `NdlRun.id` (`client.gate.run`), which exists before the first
-    request and so before any record; `runner.run` passes it down.
+    the worker's `NdlRun.id`, which `client.gate.run.ensure()` creates (it is
+    `None` until then, so the earlier "exists before the first request" was
+    wrong, pre-flight C2); `runner.run` calls `ensure()` and passes it down.
   - `create.create_volume` takes the origin and, after the copy, inserts
     `release_origin` (`discovery`, `now()`), the harvest or search row, and
     `item_origin` (`discovery`, `now()`), before its commit. A record with no
-    identifier (none seen) gets the origin without a lane row, and a report
-    line.
+    identifier (none seen) gets the lane row with a NULL `record_identifier`,
+    and a report line: the discovery delta governs this decision, and every
+    discovery origin records its run and lane (pre-flight G2).
   - Grants: `discovery_worker` gets INSERT on `release_origin`, `item_origin`,
     `release_origin_harvest` and `release_origin_search`, and nothing else new.
   - Tests: the harvest and the search each create a volume and read its three
