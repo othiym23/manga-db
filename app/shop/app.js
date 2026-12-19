@@ -214,7 +214,10 @@ async function findCopy(id) {
     const row = (await snapshot(name)).find((r) => r["個別資料_id"] === id);
     if (row) return row;
   }
-  // A pending copy shown on a scan result (D17, #278).
+  // A pending copy, on no list (D17, #278): from the snapshot (a title search
+  // result, or an offline scan), else from an online scan's isbn_lookup.
+  const pending = (await snapshot("shop_pending_copy")).find((r) => r["個別資料_id"] === id);
+  if (pending) return { ...pending, unlisted: true };
   return resultCopy(id);
 }
 
@@ -568,9 +571,10 @@ function scheduleLookup(needle) {
 async function renderSearch({ lookup = true } = {}) {
   const run = ++searchRuns;
   const query = $("#search-input").value;
-  const [copies, holdings, books, wanted, circles, placements, standIns, adds] =
+  const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds] =
     await Promise.all([
       snapshot("shop_copy"),
+      snapshot("shop_pending_copy"),
       snapshot("isbn_holding"),
       snapshot("同人誌_一覧"),
       snapshot("doujinshi_purchase_list"),
@@ -580,7 +584,7 @@ async function renderSearch({ lookup = true } = {}) {
       knownAdds(),
     ]);
   if (run !== searchRuns) return; // a later search is drawing
-  const matches = searchTitles(query, { copies, holdings, books, wanted, adds });
+  const matches = searchTitles(query, { copies, pending, holdings, books, wanted, adds });
   $("#search-results").replaceChildren(...renderResults(matches));
   const found = searchCircles(query, circles, standIns);
   const needle = fold(query).trim();
@@ -1016,11 +1020,39 @@ $("#lang").addEventListener("click", async () => {
 
 // Boot -------------------------------------------------------------------
 
+// One version per launch (design D17): a launch loads the cached build
+// first, and the new worker it finds (skipWaiting and clients.claim in sw.js)
+// takes over a page still running the old files. The page then reloads into
+// the new build at once, so the HTML and the scripts are one build. A first
+// install (no worker before) changes nothing on screen and isn't reloaded.
+// Queued writes, the cart and the board's ISBN lines are in IndexedDB; the
+// reload comes seconds after a launch or a return, before much is typed.
+let reloading = false;
+
 function registerServiceWorker() {
+  const sw = navigator.serviceWorker;
   // Blocked or unsupported (a private window, a test context): the app still
   // works online, and the precache is only an offline convenience.
-  navigator.serviceWorker?.register("./sw.js").catch(() => {});
+  if (!sw) return;
+  const updating = sw.controller !== null;
+  sw.addEventListener("controllerchange", () => {
+    if (!updating || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+  sw.register("./sw.js").catch(() => {});
 }
+
+// An iOS home-screen app is often resumed, not launched: with no navigation
+// the browser never looks for a new sw.js, so the app looks each time it
+// comes back to the foreground (a failed look is retried at the next return).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  navigator.serviceWorker
+    ?.getRegistration()
+    .then((registration) => registration?.update())
+    .catch(() => {});
+});
 
 async function boot() {
   setLang(await get("prefs", "lang"));

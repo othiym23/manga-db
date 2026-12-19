@@ -630,6 +630,35 @@ is on #83 (comment of 2026-12-14).
     needs most of `shop_copy`'s columns. The new view holds only the pending
     copies, and only the scan reads it. Its cost is a copied view body, to be
     kept in step with `shop_copy`.
+- **Pending copies in title search (owner, 2026-12-18).** A title search finds
+  the pending copies too, from the `shop_pending_copy` snapshot, as cards with
+  「カゴに入れる」: the same `unlisted` rows an offline scan shows, so putting
+  one in the cart takes the same path (the cart handler's copy lookup reads
+  `shop_pending_copy` after `shop_copy` and the 同人誌 list). A pending copy
+  already in the device's `shop_copy` (put in the cart, not yet refreshed) is
+  shown from there, once.
+- **One version after an update (owner, 2026-12-18).** After #287 and #288 were
+  deployed, the owner's phone kept showing a pending copy's scan result as text,
+  with an empty ISBN field: both the pre-#287 build. Closing and reopening the
+  app twice brought the new build. The cause is the update's timing, not a mixed
+  precache: a launch loads the cached (old) build first, and only then does the
+  browser find the new `sw.js`, which installs, takes over (`skipWaiting`,
+  `clients.claim`) and deletes the old cache while the page goes on running the
+  old files. Only the next launch runs the new build, and an iOS home-screen app
+  that is resumed rather than launched makes no navigation, so the browser
+  doesn't look for a new `sw.js` at all. Now:
+  - on `controllerchange`, a page that had a worker when it loaded reloads once,
+    into the new build (a first install doesn't reload);
+  - on return to the foreground, the app calls `registration.update()`.
+
+  So one launch, or one return, after a deploy ends in the new build. A reload
+  keeps the outbox, the cart and the board's ISBN lines (IndexedDB); board
+  fields being typed at that moment would be lost, which is why it happens only
+  as a launch or return finds an update. Still open: `deploy:sync` copies
+  `sw.js` before `sync.js` and `vendor/`, so a worker that installs during the
+  copy could cache a mix under the new `VERSION` until the next deploy; not
+  seen, and not fixed here.
+
 - **The ISBN field (#279).** It starts as `9784` with the caret after it (on
   focus, a field reading `9784` puts the caret at the end). After a lookup it is
   reset to `9784`, not selected: the ISBN looked up stays on the result, and the
@@ -649,6 +678,7 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | **client/shopping-pwa**                                                         |                                                                                             |
 | Password alone shows nothing                                                    | `wk: test_password_alone_shows_nothing`                                                     |
 | Launch with no network                                                          | `wk: test_launch_offline_shows_cache`                                                       |
+| One version after an update (D17)                                               | `wk: tests/deploy/test_shop_update.py::test_one_version_after_update`                       |
 | Committed copies never listed                                                   | `wk: test_presets_hide_committed`; `pg: shop_copy excludes proxy/ordered`                   |
 | Want list in shelf order                                                        | `wk: test_want_list_order`                                                                  |
 | Out of print only at the market                                                 | `wk: test_out_of_print_market_only`                                                         |
@@ -691,6 +721,7 @@ Finalized in `plan.md`. The names below are the targets. Key: `pg:` is
 | ISBN field ready for the next ISBN (#279)                                       | `wk: test_untracked_offers_add` (its field steps)                                           |
 | Title found                                                                     | `wk: test_title_search_found`                                                               |
 | Wanted copy put in the cart from a title search (#268)                          | `wk: test_title_search_found` (its last steps)                                              |
+| Pending copy put in the cart from a title search (D17)                          | `wk: test_title_search_found` (its offline steps)                                           |
 | Nothing found (search)                                                          | `wk: test_title_search_offers_add`                                                          |
 | Add saved offline, sent when back online                                        | `wk: test_add_offline_sent_online`                                                          |
 | Add made online is sent at once                                                 | `wk: test_add_online_sent`                                                                  |

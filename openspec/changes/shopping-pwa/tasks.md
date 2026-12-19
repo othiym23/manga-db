@@ -49,3 +49,6 @@ implemented and its tests pass.
       next ISBN with a clear button and `9784` to start (#279); no plan task
 - [x] 5.6 A pending copy in the cart offline too (D17, #278): the
       `shop_pending_copy` view and snapshot source; no plan task
+- [x] 5.7 Pending copies in title search, and one version after an update (D17):
+      the search reads `shop_pending_copy`; the app reloads into a new worker's
+      build and looks for one on return to the foreground; no plan task
