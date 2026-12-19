@@ -38,7 +38,10 @@ implemented and its tests pass.
 ## 5. Deploy, verify
 
 - [x] 5.1 Deploy wiring and the stack check (plan Task 16)
-- [ ] 5.2 Verify, PR and the on-device checklist (plan Task 17)
+- [x] 5.2 Verify, PR and the on-device checklist (plan Task 17): PR #242;
+      on-device checklist complete and Gate 4 approved by the owner on
+      2026-12-18 (#83; item 2 not applicable, item 7's checkout half moved to
+      receipt-details #253)
 - [x] 5.3 Image saving shown in the header: progress, done, storage full (#259,
       from the Gate 4 on-device check; no plan task)
 - [x] 5.4 Scan and title-search results put a listed copy in the cart: its card,
