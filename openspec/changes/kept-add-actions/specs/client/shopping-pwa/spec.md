@@ -15,8 +15,7 @@ repeats the owner's title SHALL NOT be shown twice. Each kept add SHALL show its
 reason, the 出版社 it names when several matched, and, for a "not found" add,
 the date of its next lookup. It SHALL show the processor's detail, except when
 the add names several 出版社: then the detail SHALL NOT be shown. An added add
-whose
-体現形 awaits NDL SHALL say so.
+whose 体現形 awaits NDL SHALL say so.
 
 For each kept add the owner SHALL be able to retry it, withdraw it unless it was
 bought, and, when it names several 出版社, to choose one of them (spec
@@ -28,16 +27,16 @@ drawn as choices. The owner SHALL also be able:
   any 出版社 the app holds, in one tap, or to create a 出版社 for it with its
   native name, prefilled with the printed name, and its English name, both
   required;
-- for an add kept as "ambiguous" for several 著作, no volume number or a
-  spin-off subtitle, to choose a separate work;
+- for an add kept as "ambiguous" for several 著作, no volume number, an
+  unconfirmed 著作 or a spin-off subtitle, to choose a separate work;
 - for an add kept as "ambiguous" for an edition marker, to choose a 著作 and
   file the add under its run of the marker's edition type: the card SHALL offer
   "add to the existing run" when the chosen 著作 has that run, and "start a new
   run" when it has none, with an optional 巻次;
 - for an add with an ISBN beginning 9784 kept as "not found", or as "ambiguous"
-  for several 著作, no volume number, an unclear volume or several records, to
-  make it from the book (requirement "A kept add is made from the book in the
-  app").
+  for several 著作, no volume number, an unconfirmed 著作, an unclear volume or
+  several records, to make it from the book (requirement "A kept add is made
+  from the book in the app").
 
 These writes SHALL go through the offline write queue, and the add SHALL show
 the owner's action until the server's state replaces it.

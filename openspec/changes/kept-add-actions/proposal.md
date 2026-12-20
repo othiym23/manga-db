@@ -10,7 +10,10 @@ The owner leaves for Japan around 2026-12-25. This change covers the kept adds
 that will happen while shopping there, and defers the rest (see Non-goals).
 Revised on 2026-12-20 to the owner's Gate 1 answers (section "Gate 1 answers
 (2026-12-20)"): 出版社 name variants are now in scope, and edition markers and
-`volume exists without ISBN` are handled.
+`volume exists without ISBN` are handled. Revised again on 2026-12-20 to the
+owner's Gate 2–3 answers (section "Gate 2–3 answers (2026-12-20)"): making from
+the book reuses an ISBN-less 体現形, and #292 (a same-titled work matched by
+title alone) is in scope.
 
 ## Why
 
@@ -141,19 +144,22 @@ mistake on the same trip.
 Each goes through the offline write queue, like the existing three (Q3).
 
 - **Make it from the book** (for `not_found` and `ambiguous` with
-  `several works`, `no volume`, `volume unclear` or `N records`; add 10). The
-  owner chooses the 著作, from their followed series first or by searching the
-  titles the app holds, and types the 巻次. The 出版社 is the 著作's latest
-  volume's, which the owner may change. The server creates the 巻 (unless it
-  exists) and the 体現形 with the add's ISBN, and settles the add as `apply_add`
-  would; the copy's status is the one `apply_add` gives today (Q4).
-  The 体現形 is marked **awaiting NDL** (Q1); the processor looks its ISBN up,
-  then at most weekly, fills only what is empty, and ends the mark. Offered only
-  for an ISBN beginning 978-4 (add 7 is #366).
+  `several works`, `no volume`, `work unconfirmed` (#292), `volume unclear` or
+  `N records`; add 10). The owner chooses the 著作, from their followed series
+  first or by searching the titles the app holds, and types the 巻次.
+  The 出版社 is the 著作's latest volume's, which the owner may change. The
+  server creates the 巻 (unless it exists) and the 体現形 with the add's ISBN,
+  and settles the add as `apply_add` would; the copy's status is the one
+  `apply_add` gives today (Q4). When the
+  巻 already has one 通常版 体現形 without an ISBN, the ISBN is written onto it
+  and no second 体現形 is made (Gate 2–3 answer a). The 体現形 is marked
+  **awaiting NDL** (Q1); the processor looks its ISBN up, then at most weekly,
+  fills only what is empty, and ends the mark. Offered only for an ISBN
+  beginning 978-4 (add 7 is #366).
 - **Link the printed 出版社 name** (for `unknown_publisher`; add 11), as above.
-- **A separate work** (for `ambiguous` with `several works`, `no volume` or a
-  spin-off subtitle): the add is queued again with "separate work" chosen, and
-  the processor creates a new 著作 from the record.
+- **A separate work** (for `ambiguous` with `several works`, `no volume`,
+  `work unconfirmed` or a spin-off subtitle): the add is queued again with
+  "separate work" chosen, and the processor creates a new 著作 from the record.
 - **File it under an edition run** (for `ambiguous` with an edition marker, Gate
   1 Q6). The owner chooses the 著作; the card offers "add to the existing run"
   of the marker's edition type when that 著作 has one, otherwise "start a new
@@ -162,6 +168,17 @@ Each goes through the offline write queue, like the existing three (Q3).
   owner typed, or else the record's.
 - **`title_only` gets nothing new.** It keeps 取り下げる; in Japan the owner
   scans.
+
+### A title match must be confirmed (#292, Gate 2–3 answer c)
+
+Today a record whose title matches exactly one 著作 is filed under it, whatever
+else the record says, so the light novel of a manga (薬屋のひとりごと) would be
+catalogued as a volume of the manga. The known-series 出版社 shortcut above
+makes this worse: an unknown 出版者 would be filed under the manga's 出版社 too.
+A title match now needs one more signal to agree, the record's label
+(seriesTitle) or its 出版社, against the 著作's existing volumes, and none to
+disagree; otherwise the add is kept as "ambiguous" for the owner, who can make
+it from the book under the right 著作 or choose a separate work.
 
 ### `volume exists without ISBN` is settled by the processor (Gate 1 Q6)
 
@@ -214,8 +231,10 @@ None.
   - modified "Adds that cannot be settled are kept": "unknown publisher" only
     for a new 著作, naming its variant; `volume exists without ISBN` no longer
     kept;
-  - modified "The owner settles a kept add": link the printed name (or create
-    the 出版社), make the volume from the book, a separate work, an edition run;
+    - modified "The owner settles a kept add": link the printed name (or create
+      the 出版社), make the volume from the book (reusing an ISBN-less 体現形),
+      a separate work, an edition run;
+  - added "A title match is confirmed by the label or the 出版社" (#292);
   - added "A volume made from the book awaits NDL";
   - added "A volume known without its ISBN takes the scanned ISBN".
 - `ingestion/discovery`:
@@ -227,12 +246,15 @@ None.
   - added "A kept add is made from the book in the app";
   - added "Unlinked 出版社 names ask for the owner".
 
-**No conflict with active changes.** `receipt-details` is archived (#371); the
-MODIFIED blocks here carry main's text as of c633eb5. `discount-plan` (active)
-modifies `client/shopping-pwa` "Checkout records the purchase" and adds
-"Discount plans are managed in the app"; this change touches neither. A volume
-made from the book, or a copy added by the processor, records the add as its
-origin, as every add's does, so no `catalog/provenance` delta is needed.
+**No conflict with active changes.** `receipt-details` (#371) and
+`discount-plan` (#380) are archived; the MODIFIED blocks here carry main's text
+as of 0ec9f741 (checked after the rebase, 2026-12-20).
+`purchase-transaction-number` (active) modifies `catalog/purchases`,
+`ingestion/receipt-reconciliation` and three `client/shopping-pwa` requirements
+about the 会計 board and plans' member numbers; this change touches none of
+them. A volume made from the book, or a copy added by the processor, records the
+add as its origin, as every add's does, so no `catalog/provenance` delta is
+needed.
 
 ## Gate 1 answers (2026-12-20)
 
@@ -260,7 +282,7 @@ The owner answered all six questions on #309.
    ISBN is written onto the existing 体現形; nothing more if its copy is on a
    list; a `duplicate` copy, on a waiting purchase line if any, if it is owned.
 
-**Readings of the answers, to confirm at Gate 2:**
+**Readings of the answers, confirmed at Gate 2 (2026-12-20):**
 
 - Edition markers re-queue the add with the chosen 著作 and run, so the
   processor reads the record again (release date, 出版者 and シリーズ come from
@@ -271,12 +293,24 @@ The owner answered all six questions on #309.
   followed series, and creates nothing until the variant is linked (it does not
   proceed with the series' 出版社 as an add does).
 
+## Gate 2–3 answers (2026-12-20)
+
+The owner approved the design and plan, with these answers:
+
+- **a.** Making from the book where the 巻 already has a 体現形 without an ISBN
+  reuses that record: the ISBN is written onto it, and no second 体現形 is made.
+- **b.** The series search under variant names is filed as #381 (post-trip).
+- **c.** #292 is in scope: the same-title wrong-work match is fixed here, since
+  the known-series 出版社 shortcut depends on it.
+- The design's confirmations (a)–(d) stand as recommended.
+
 ## Open findings on the files this change touches (workflow rule 6)
 
 To search at Gate 2: open issues naming `adds.py`, `series.py`, `apply_add`,
-`choose_add_publisher`, `adds.js`, `cache.js` or `shop_add`. #366 touches
-`adds.py` too (skipping NDL for non-Japanese ISBNs); this change leaves that to
-#366. #238 (シリーズ names are spine-logo spellings) is about シリーズ, not
+`choose_add_publisher`, `adds.js`, `cache.js` or `shop_add`. #292 (same-titled
+work) is now fixed here. #366 touches `adds.py` too (skipping NDL for
+non-Japanese ISBNs); this change leaves that to #366. #238 (シリーズ names are
+spine-logo spellings) is about シリーズ, not
 出版社, and is unaffected.
 
 ## Impact
@@ -300,8 +334,9 @@ To search at Gate 2: open issues naming `adds.py`, `series.py`, `apply_add`,
 - **Worker:** `scripts/discover/adds.py`: names from the view; the 著作 matched
   before the 出版社 when the 出版者 is unknown; variants recorded; the work
   choice; `_existing_volume` by edition type; the awaiting-NDL lookup, in the
-  add tick. `scripts/discover/series.py`: names from the view; variants
-  recorded. No new NDL client (ADR-012).
+  add tick; a title match confirmed by the label or the 出版社 (#292).
+  `scripts/discover/series.py`: names from the view; variants recorded. No new
+  NDL client (ADR-012).
 - **Shop app:** `adds.js` (the actions, the forms, the variant list), `cache.js`
   (著作 and variants), `sync.js` (new outbox kinds), `i18n.js`, `index.html`,
   with WebKit tests.
@@ -337,3 +372,5 @@ Each is filed as a sub-issue of #309 (2026-12-20), except #366.
 - **Creators (credits) from NDL**, which no add writes today: #377.
 - **`title_only`**: giving an ISBN to a title-only add: #378.
 - **Actions on the triage page**: #379.
+- **The followed-series search under a 出版社's variant names** (NDL's
+  `publisher=` filter misses a series printed under another name): #381.

@@ -8,21 +8,24 @@
 **Goal:** The owner settles the kept adds of a shopping trip from the shop app,
 offline: link a printed 出版社 name (or create the 出版社), make a volume from
 the book, choose a separate work or an edition run. The processor settles
-`volume exists without ISBN` itself.
+`volume exists without ISBN` itself, and keeps a title match no label or
+出版社 confirms (#292).
 
 **Architecture:** One migration adds 出版社 name variants (a table, link and
 suggestion side tables, and a name view), the work-choice and awaiting-NDL side
 tables, and SECURITY DEFINER owner functions. `apply_add` gains edition types,
 the without-ISBN branch and the awaiting mark. The add worker and discovery
 match 出版社 through the view and record unlinked variants. The shop app draws
-the actions from `shop_add_state.offers` and queues each as an outbox kind.
+the actions from `shop_add_state.offers` and queues each as an outbox kind. The
+add processor confirms a title match by the record's label or 出版社 before it
+files a record under an existing 著作 (#292, D16).
 
 **Tech Stack:** PostgreSQL 17 (supabase/postgres 17.12.0.006), pgTAP, Python
 3.14 with psycopg 3 and pytest, vanilla JS PWA (bun for unit runs, WebKit
 through Playwright for the stack).
 
 **Spec:** `openspec/changes/kept-add-actions/proposal.md`, the spec deltas under
-`openspec/changes/kept-add-actions/specs/`, and `design.md` (D1 to D15). The
+`openspec/changes/kept-add-actions/specs/`, and `design.md` (D1 to D16). The
 deltas are the authority.
 
 ## Global Constraints
@@ -31,11 +34,12 @@ deltas are the authority.
   `../manga-db-workspaces/kept-add-actions` (made from main). Never use git
   write commands.
 - **No NDL requests** from tests or by hand. Every NDL reply in tests is a stub,
-  or a fixture already in `tests/discover/fixtures/`. The hook
-  `.claude/hooks/ndl-ask.sh` gates any real request.
+  or a stored live reply already in `tests/discover/fixtures/` or
+  `tests/load/fixtures/ndl/`. The hook `.claude/hooks/ndl-ask.sh` gates any real
+  request.
 - **The migration:** `supabase/migrations/20261221000600_kept_add_actions.sql`.
-  Number it one after main's latest at the time; rebase onto #370 first. Never
-  edit a deployed migration.
+  Number it one after main's latest at the time (main's latest is `000400`,
+  #370). Never edit a deployed migration.
 - **`manga.sql`** comes only from `mise run db:dump`.
 - **SQL.**
   - sqlfluff (`mise run check:sql`).
@@ -74,11 +78,19 @@ deltas are the authority.
 3. **Printed 出版者 with several names, one a linked variant and one another
    house's native name** (「ＫＡＤＯＫＡＷＡ / 講談社」). Expected: two 出版社
    match, so the add is `ambiguous` with `2 publishers`, never silently filed
-   (Task 4, `test_adds_variant_and_other_house_ambiguous`).
+   (Task 5, `test_adds_variant_and_other_house_ambiguous`).
 4. **A 巻次 typed with full-width digits or spaces** (「 ２ 」 for an existing
    巻 「2」). Expected: the existing 巻 is used, not a new 巻 「２」 (Task 3,
    `make: full-width 巻次 finds 巻 2`).
-5. **A variant whose normalized key equals an existing 出版社's native name.**
+5. **A light novel printed by an unknown 出版者, titled like a followed manga.**
+   The known-series shortcut (D4 step 5) must not file it under the manga's
+   出版社. Expected: kept `ambiguous`/`work unconfirmed`, the variant recorded
+   with no suggestion, nothing created (Task 5,
+   `test_adds_title_match_unconfirmed[unknown_publisher]`).
+6. **Make from the book on a 巻 known without its ISBN.** Expected: the ISBN is
+   written onto that 体現形, which keeps its 出版社 and シリーズ, and no second
+   体現形 (Task 3, `make: ISBN-less 体現形 takes the ISBN`).
+7. **A variant whose normalized key equals an existing 出版社's native name.**
    It can't arise from the worker, but `create_publisher_for_variant` with the
    variant's own name equal to an existing 出版社 must link, not duplicate (Task
    1, `create: existing native name links`, covers it).
@@ -185,8 +197,10 @@ deltas are the authority.
     a subset of `{choose, link, make, separate, run}`.
     - `make` is included only with an ISBN check done by the caller.
     - `kept_add_offers` gives `make` for `not_found`, and for `ambiguous` with
-      `several works`, `no volume`, `volume unclear` or `^\d+ records$`.
-    - `separate` is for `several works`, `no volume` or `^spin-off:`.
+      `several works`, `no volume`, `work unconfirmed`, `volume unclear` or
+      `^\d+ records$`.
+    - `separate` is for `several works`, `no volume`, `work unconfirmed` or
+      `^spin-off:`.
     - `run` is for `^edition (新装版|文庫版|完全版|愛蔵版)$`.
     - `link` is for `unknown_publisher`.
     - `choose` is for `^\d+ publishers$`.
@@ -252,7 +266,8 @@ deltas are the authority.
     volume now takes:
     - `edition_type` (default `単行本`);
     - `体現形_id`, the without-ISBN branch;
-    - `awaiting_ndl` (boolean).
+    - `awaiting_ndl` (boolean), honoured by both the new-体現形 path and the
+      without-ISBN branch (D7 step 3, D8).
   - **Table:** `release_awaiting_ndl(体現形_id, next_lookup_at)`.
   - **Worker functions:**
     `note_release_unconfirmed(体現形_id integer) RETURNS void` and
@@ -297,6 +312,14 @@ deltas are the authority.
     - `make: replay after the worker added` — the add is added by `apply_add`
       first, then `make_add_from_book` is called: `added`, still one 体現形.
     - `make: full-width 巻次 finds 巻 2` — 「 ２ 」 uses the existing 巻 2.
+    - `make: ISBN-less 体現形 takes the ISBN` — a bought add kept `not_found`,
+      and 巻 2 has one 通常版 体現形 with no ISBN and a `want` copy, of
+      another 出版社 than the one passed: the 体現形 count is unchanged; that
+      体現形 has the ISBN and keeps its 出版社; the want copy is `purchased` on
+      the line; `release_awaiting_ndl` has its row; the ISBN is not in
+      `seen_identifier`; and the add is `added`.
+    - `make: several ISBN-less 体現形` — two such 体現形 on 巻 2: 22023, the add
+      still kept.
     - `make: series from latest of that 出版社` — the 体現形_シリーズ is the
       latest 体現形's シリーズ; with another 出版社 it is 未確認.
     - `make: worker refused` — as discovery_worker: 42501.
@@ -318,6 +341,8 @@ deltas are the authority.
 - [ ] **Step 3: Write migration part 3.** Follow design D6 to D9 and D11. The
       bought branch's owned test becomes
       `is_owned(c.status) OR c.status = 'duplicate'` in both bought paths.
+      `make_add_from_book` looks for the ISBN-less 体現形 (D7 step 3) after its
+      checks, and before it picks the シリーズ.
 - [ ] **Step 4: Run it and see it pass.** Run `mise run db:test`, then
       `mise run db:dump`, then `mise run db:test` again (the snapshot check
       included). Expected: PASS.
@@ -325,7 +350,58 @@ deltas are the authority.
 - [ ] **Step 6: Commit.**
       `jj commit -m "feat(schema): make from the book, awaiting NDL, edition runs and the ISBN-less 体現形 (#309)"`
 
-### Task 4: The add processor (`scripts/discover/adds.py`)
+### Task 4: A title match is confirmed (#292)
+
+**Files:**
+
+- Modify: `scripts/discover/adds.py`
+- Modify: `tests/discover/test_adds.py`
+
+**Interfaces:**
+
+- Consumes: `体現形_シリーズ`, `シリーズ`, and `_one_publisher`'s 出版社 (the
+  owner's choice or the one match; Task 5 widens it to a set that may be empty).
+- Produces:
+  - `_confirmed(conn, work_id: int, c: Candidate, publisher_ids: frozenset[int]) -> bool`;
+  - the keep detail `work unconfirmed`, already in `kept_add_offers` (Task 2).
+
+- [ ] **Step 1: Write the failing test.** The record is the stored live reply
+      `tests/load/fixtures/ndl/kusuriya-lightnovel.xml` (captured 2026-12-08,
+      README in that folder). The stub answers the light novel's ISBN
+      9784074108213 with the whole reply: 「薬屋のひとりごと 2」, label
+      ヒーロー文庫, 出版者 主婦の友社, NDC 913.6. `distinct_records` keeps the
+      one record that holds the ISBN. No NDL request is needed or made.
+  - `test_adds_title_match_unconfirmed`, parametrized over the branches that
+    differ. In both, the 著作 「薬屋のひとりごと」 has 巻 1, a 体現形 in the
+    シリーズ ビッグガンガンコミックス.
+    - `other_publisher`: that 体現形 is of スクウェア・エニックス, and
+      主婦の友社 is a 出版社. The 出版社 signal disagrees.
+    - `same_publisher_other_label`: that 体現形 is of 主婦の友社, which also has
+      a シリーズ ヒーロー文庫. The label disagrees, though the 出版社 agrees.
+
+    Each: kept `ambiguous`/`work unconfirmed`, and `counts` unchanged.
+
+  - Give the worlds of `test_adds_known_work`, `test_adds_volume_in_title` and
+    `test_adds_known_work_no_volume_kept` a volume of the record's 出版社, of
+    another number than the record's and with an ISBN of its own (the `volume`
+    helper), since a 著作 with no 体現形 is never confirmed. Their expected
+    outcomes do not change. `test_adds_known_work` then covers "The
+    出版社 confirms" (its record's label YKコミックス is no シリーズ: unknown).
+- [ ] **Step 2: Run it and see it fail.** Run
+      `uv run --locked pytest tests/discover/test_adds.py -q`. Expected: both
+      cases FAIL with `added` (today's title-only match). The three reworked
+      worlds pass already.
+- [ ] **Step 3: Implement.** Follow design D16. Call `_confirmed` in `describe`
+      right after `_one_work` returns a 著作, before the no-volume check. The
+      one query reads the 著作's ja 体現形 with their `出版社_id` and シリーズ
+      names; the other reads every シリーズ name once.
+- [ ] **Step 4: Run it and see it pass.** Run
+      `uv run --locked pytest tests/discover -q`. Expected: PASS, including
+      every existing test.
+- [ ] **Step 5: Commit.**
+      `jj commit -m "fix(discovery): a title match needs the label or the 出版社 to agree (#292)"`
+
+### Task 5: The add processor (`scripts/discover/adds.py`)
 
 **Files:**
 
@@ -335,6 +411,8 @@ deltas are the authority.
 **Interfaces:**
 
 - Consumes:
+  - `_confirmed` (Task 4), now given D4 step 1's set, which is empty for an
+    unknown 出版者;
   - `publisher_name`;
   - `record_publisher_variant`;
   - `keep_add(…, variant)`;
@@ -356,9 +434,14 @@ deltas are the authority.
     「ＫＡＤＯＫＡＷＡ」 and 「ＫＡＤＯＫＡＷＡ / 角川書店」 (two names of one
     出版社) — a linked 「ＫＡＤＯＫＡＷＡ」 on 出版社 P (native 角川書店): the
     add is `added`, and its 体現形 has 出版社 P and the printed 出版者.
-  - `test_adds_unknown_publisher_known_work` — volume 1 of P, the record is
-    volume 2 printed 「ＫＡＤＯＫＡＷＡ」: `added`, 出版社 P, 出版社 count
-    unchanged, and the variant is unlinked with suggestion P.
+  - `test_adds_unknown_publisher_known_work` — volume 1 of P in P's シリーズ
+    「カドコミ」, and the record is volume 2 labelled 「カドコミ」 and printed
+    「ＫＡＤＯＫＡＷＡ」: `added`, 出版社 P, 出版社 count unchanged, and the
+    variant is unlinked with suggestion P.
+  - Add the case `unknown_publisher` to Task 4's
+    `test_adds_title_match_unconfirmed`: no 出版社 matches 主婦の友社, so
+    nothing agrees. Kept `ambiguous`/`work unconfirmed`, nothing created, and an
+    unlinked variant 「主婦の友社」 with no suggestion.
   - `test_adds_unknown_publisher_new_work` — 「管狐のモナカ ２」 printed
     「ＫＡＤＯＫＡＷＡ」, no 著作: kept `unknown_publisher`, the kept variant
     row names 「ＫＡＤＯＫＡＷＡ」, and there is no suggestion.
@@ -394,7 +477,7 @@ deltas are the authority.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(discovery): adds match 出版社 through variants, take the owner's work choice (#309)"`
 
-### Task 5: The awaiting-NDL lookup in the add tick
+### Task 6: The awaiting-NDL lookup in the add tick
 
 **Files:**
 
@@ -431,7 +514,7 @@ deltas are the authority.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(discovery): a volume made from the book is confirmed by NDL (#309)"`
 
-### Task 6: Discovery classifies through the names and records variants
+### Task 7: Discovery classifies through the names and records variants
 
 **Files:**
 
@@ -474,7 +557,7 @@ deltas are the authority.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(discovery): followed-series matching through 出版社 variants (#309)"`
 
-### Task 7: The shop app — actions, forms, variant list, outbox kinds
+### Task 8: The shop app — actions, forms, variant list, outbox kinds
 
 **Files:**
 
@@ -535,7 +618,7 @@ deltas are the authority.
 - [ ] **Step 5: Commit.**
       `jj commit -m "feat(app): kept-add actions and 出版社 variants in the shop app (#309)"`
 
-### Task 8: Stack tests, deploy step, and the scenario map
+### Task 9: Stack tests, deploy step, and the scenario map
 
 **Files:**
 
@@ -593,16 +676,20 @@ deltas are the authority.
 
 ## Sizes (real work, no padding)
 
-| Task | What                                      | Size                                                        |
-| ---- | ----------------------------------------- | ----------------------------------------------------------- |
-| 1    | variants, view, link/create, backfill     | ~250 lines SQL, ~16 pgTAP cases; about 2 h                  |
-| 2    | work choices, offers, view columns        | ~150 lines SQL, ~10 cases, one pytest; about 1.5 h          |
-| 3    | apply_add branches, make, awaiting, views | ~300 lines SQL (most of it apply_add), ~25 cases; about 3 h |
-| 4    | add processor                             | ~150 lines Python, ~13 tests; about 2.5 h                   |
-| 5    | awaiting-NDL lookup                       | ~80 lines, 4 tests; about 1 h                               |
-| 6    | discovery classify and harvest            | ~60 lines, 5 tests; about 1 h                               |
-| 7    | shop app                                  | ~400 lines JS/HTML/CSS, 6 bun tests; about 3.5 h            |
-| 8    | two stack tests, README                   | ~250 lines of test; about 2 h, plus stack runs              |
+About 18 h in all: the Gate 3 plan's 16.5 h, plus 0.5 h for reusing the
+ISBN-less 体現形 (Task 3) and 1 h for #292 (Task 4).
+
+| Task | What                                      | Size                                                          |
+| ---- | ----------------------------------------- | ------------------------------------------------------------- |
+| 1    | variants, view, link/create, backfill     | ~250 lines SQL, ~16 pgTAP cases; about 2 h                    |
+| 2    | work choices, offers, view columns        | ~150 lines SQL, ~10 cases, one pytest; about 1.5 h            |
+| 3    | apply_add branches, make, awaiting, views | ~330 lines SQL (most of it apply_add), ~27 cases; about 3.5 h |
+| 4    | title match confirmed (#292)              | ~50 lines Python, 1 test (2 cases), 3 worlds; about 1 h       |
+| 5    | add processor                             | ~150 lines Python, ~14 tests; about 2.5 h                     |
+| 6    | awaiting-NDL lookup                       | ~80 lines, 4 tests; about 1 h                                 |
+| 7    | discovery classify and harvest            | ~60 lines, 5 tests; about 1 h                                 |
+| 8    | shop app                                  | ~400 lines JS/HTML/CSS, 6 bun tests; about 3.5 h              |
+| 9    | two stack tests, README                   | ~250 lines of test; about 2 h, plus stack runs                |
 
 ## Scenario → test map
 
@@ -627,54 +714,58 @@ unchanged scenario.
 
 ### catalog/volume-drafts
 
-| Scenario                                         | Test                                                                               |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Unknown work added                               | existing `test_adds_new_work`                                                      |
-| The add's status is the copy's                   | existing 310 `apply_add known work: the copy takes the add's status (research)`    |
-| Another volume of a known work                   | existing `test_adds_known_work`                                                    |
-| Already tracked                                  | existing 310 `apply_add: the ISBN is on a 体現形 already`                          |
-| A linked variant matches                         | `test_adds_linked_variant_matches`                                                 |
-| An unknown 出版者 on a known work                | `test_adds_unknown_publisher_known_work`                                           |
-| Nothing found                                    | existing `test_adds_not_found`                                                     |
-| A not-found add is retried after a week          | existing `test_adds_not_found_retried_after_a_week`                                |
-| A not-found add waits for its next retry         | existing `test_adds_not_found_retried_after_a_week`                                |
-| Other kept adds are not retried                  | existing `test_adds_not_found_retried_after_a_week`                                |
-| Ambiguous match                                  | existing `test_adds_ambiguous`                                                     |
-| Several matching 出版社 are named                | existing `test_adds_publishers_named`                                              |
-| Duplicate records of one book are merged         | existing `test_adds_duplicate_records_merged`                                      |
-| Existing 著作 without a volume number            | existing `test_adds_known_work_no_volume_kept`                                     |
-| Existing 巻 without an ISBN                      | `test_adds_volume_without_isbn_takes_isbn[want]`                                   |
-| An unknown 出版者 on a new work                  | `test_adds_unknown_publisher_new_work`                                             |
-| Title-only add                                   | existing `test_adds_title_only_no_request`                                         |
-| A kept ambiguous add is retried                  | existing 310 `retry_add`                                                           |
-| A 出版社 is chosen                               | existing 310 `choose_add_publisher`; existing `test_adds_publishers_named`         |
-| A 出版社 the add does not name is refused        | existing 310 `choose_add_publisher`                                                |
-| Linking the printed name queues the waiting adds | pgTAP `link queues waiting adds`; `test_adds_linked_then_requeued_added`           |
-| A 出版社 created for the printed name            | pgTAP `create and link`                                                            |
-| Linking twice                                    | pgTAP `link twice`                                                                 |
-| A separate work                                  | `test_adds_separate_work`                                                          |
-| A separate work for a spin-off                   | `test_adds_separate_work_spinoff_title`                                            |
-| Filed under an existing edition run              | `test_adds_run_existing`; pgTAP `edition run: existing`                            |
-| A new edition run                                | `test_adds_run_new`; pgTAP `edition run: new`                                      |
-| An edition run with a typed 巻次                 | `test_adds_run_typed_volume`                                                       |
-| A bought volume made from the book               | pgTAP `make: bought`                                                               |
-| A volume made from the book for the want list    | pgTAP `make: research`                                                             |
-| A non-Japanese ISBN is not made from the book    | pgTAP `make: 9798`                                                                 |
-| Making from the book twice                       | pgTAP `make twice`                                                                 |
-| A withdrawn add is not looked up                 | existing `test_adds_withdrawn_not_looked_up`                                       |
-| An added add cannot be withdrawn                 | existing 310 `withdraw_add`                                                        |
-| A bought add cannot be withdrawn                 | existing 310 `withdraw_add`                                                        |
-| Withdrawing twice                                | existing 310 `withdraw_add`                                                        |
-| The worker cannot withdraw                       | existing 310 `Who may call them`                                                   |
-| The worker cannot make a volume from the book    | pgTAP `make: worker refused`                                                       |
-| Confirmed by a later lookup                      | `test_release_confirmed`; pgTAP `confirm fills only empty`                         |
-| Still not catalogued                             | `test_release_still_missing_waits`; pgTAP `unconfirmed waits a week`               |
-| The owner's values stand                         | `test_release_differs_reported`                                                    |
-| Only the processor confirms                      | pgTAP `owner cannot end the wait`                                                  |
-| The volume is on the want list                   | pgTAP `without ISBN: want`; `test_adds_volume_without_isbn_takes_isbn[want]`       |
-| The volume is owned                              | pgTAP `without ISBN: shelved`; `test_adds_volume_without_isbn_takes_isbn[shelved]` |
-| A bought add of an owned volume                  | pgTAP `without ISBN: bought, boxed`                                                |
-| A bought add of a wanted volume                  | pgTAP `without ISBN: bought, want`                                                 |
+| Scenario                                           | Test                                                                               |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Unknown work added                                 | existing `test_adds_new_work`                                                      |
+| The add's status is the copy's                     | existing 310 `apply_add known work: the copy takes the add's status (research)`    |
+| Another volume of a known work                     | existing `test_adds_known_work` (its world gains a volume, Task 4)                 |
+| Already tracked                                    | existing 310 `apply_add: the ISBN is on a 体現形 already`                          |
+| A linked variant matches                           | `test_adds_linked_variant_matches`                                                 |
+| An unknown 出版者 on a known work                  | `test_adds_unknown_publisher_known_work`                                           |
+| Nothing found                                      | existing `test_adds_not_found`                                                     |
+| A not-found add is retried after a week            | existing `test_adds_not_found_retried_after_a_week`                                |
+| A not-found add waits for its next retry           | existing `test_adds_not_found_retried_after_a_week`                                |
+| Other kept adds are not retried                    | existing `test_adds_not_found_retried_after_a_week`                                |
+| Ambiguous match                                    | existing `test_adds_ambiguous`                                                     |
+| Several matching 出版社 are named                  | existing `test_adds_publishers_named`                                              |
+| Duplicate records of one book are merged           | existing `test_adds_duplicate_records_merged`                                      |
+| Existing 著作 without a volume number              | existing `test_adds_known_work_no_volume_kept`                                     |
+| Existing 巻 without an ISBN                        | `test_adds_volume_without_isbn_takes_isbn[want]`                                   |
+| An unknown 出版者 on a new work                    | `test_adds_unknown_publisher_new_work`                                             |
+| Title-only add                                     | existing `test_adds_title_only_no_request`                                         |
+| A kept ambiguous add is retried                    | existing 310 `retry_add`                                                           |
+| A 出版社 is chosen                                 | existing 310 `choose_add_publisher`; existing `test_adds_publishers_named`         |
+| A 出版社 the add does not name is refused          | existing 310 `choose_add_publisher`                                                |
+| Linking the printed name queues the waiting adds   | pgTAP `link queues waiting adds`; `test_adds_linked_then_requeued_added`           |
+| A 出版社 created for the printed name              | pgTAP `create and link`                                                            |
+| Linking twice                                      | pgTAP `link twice`                                                                 |
+| A separate work                                    | `test_adds_separate_work`                                                          |
+| A separate work for a spin-off                     | `test_adds_separate_work_spinoff_title`                                            |
+| Filed under an existing edition run                | `test_adds_run_existing`; pgTAP `edition run: existing`                            |
+| A new edition run                                  | `test_adds_run_new`; pgTAP `edition run: new`                                      |
+| An edition run with a typed 巻次                   | `test_adds_run_typed_volume`                                                       |
+| A bought volume made from the book                 | pgTAP `make: bought`                                                               |
+| A volume made from the book for the want list      | pgTAP `make: research`                                                             |
+| A non-Japanese ISBN is not made from the book      | pgTAP `make: 9798`                                                                 |
+| A volume known without its ISBN made from the book | pgTAP `make: ISBN-less 体現形 takes the ISBN`                                      |
+| Making from the book twice                         | pgTAP `make twice`                                                                 |
+| A withdrawn add is not looked up                   | existing `test_adds_withdrawn_not_looked_up`                                       |
+| An added add cannot be withdrawn                   | existing 310 `withdraw_add`                                                        |
+| A bought add cannot be withdrawn                   | existing 310 `withdraw_add`                                                        |
+| Withdrawing twice                                  | existing 310 `withdraw_add`                                                        |
+| The worker cannot withdraw                         | existing 310 `Who may call them`                                                   |
+| The worker cannot make a volume from the book      | pgTAP `make: worker refused`                                                       |
+| Confirmed by a later lookup                        | `test_release_confirmed`; pgTAP `confirm fills only empty`                         |
+| Still not catalogued                               | `test_release_still_missing_waits`; pgTAP `unconfirmed waits a week`               |
+| The owner's values stand                           | `test_release_differs_reported`                                                    |
+| Only the processor confirms                        | pgTAP `owner cannot end the wait`                                                  |
+| The light novel of a manga is not filed under it   | `test_adds_title_match_unconfirmed[other_publisher]`                               |
+| An unknown 出版者 on a same-titled work            | `test_adds_title_match_unconfirmed[unknown_publisher]`                             |
+| A contradicting label outweighs the 出版社         | `test_adds_title_match_unconfirmed[same_publisher_other_label]`                    |
+| The volume is on the want list                     | pgTAP `without ISBN: want`; `test_adds_volume_without_isbn_takes_isbn[want]`       |
+| The volume is owned                                | pgTAP `without ISBN: shelved`; `test_adds_volume_without_isbn_takes_isbn[shelved]` |
+| A bought add of an owned volume                    | pgTAP `without ISBN: bought, boxed`                                                |
+| A bought add of a wanted volume                    | pgTAP `without ISBN: bought, want`                                                 |
 
 ### ingestion/discovery
 

@@ -1,13 +1,19 @@
 # Design: kept-add-actions
 
 Change issue: #309. Proposal and spec deltas approved at Gate 1, 2026-12-20.
-Light path: this design (Gate 2) and `plan.md` (Gate 3) go to the owner
-together.
+Light path: this design (Gate 2) and `plan.md` (Gate 3) were approved together
+on 2026-12-20, with three answers folded in here:
 
-## To confirm at Gate 2
+- **a.** Making from the book under a 巻 that has a 体現形 without an ISBN
+  reuses that 体現形 (D7, now a decision).
+- **b.** The series search under variant names is #381, a non-goal (D10).
+- **c.** #292 is in scope: a title match must be confirmed (D16), before the
+  known-series 出版社 shortcut (D4 step 5) relies on it.
 
-The design takes the recommended reading of each; what changes otherwise is
-noted.
+## Confirmed at Gate 2
+
+The owner confirmed each reading as recommended (2026-12-20). The "If not" notes
+are kept as the record of what was weighed.
 
 - **(a) An edition-run add goes back to the worker** with the chosen 著作 and
   run, and the processor reads the record again, so NDL supplies the release
@@ -49,10 +55,10 @@ edition and without-ISBN cases the worker keeps. Success: each such kept add is
 settled from its card in one or two taps, and a later record printed with the
 same name matches without a tap.
 
-**Non-goals** are in the proposal, filed as #366 and #372–#379. **Anti-goals:**
-the worker creating a 出版社; a 体現形 with no 出版社; a hand-made volume
-silently overwritten by NDL; any new path that writes the catalogue from the app
-other than through an owner function.
+**Non-goals** are in the proposal, filed as #366, #372–#379 and #381.
+**Anti-goals:** the worker creating a 出版社; a 体現形 with no 出版社; a
+hand-made volume silently overwritten by NDL; any new path that writes the
+catalogue from the app other than through an owner function.
 
 ## Approaches
 
@@ -166,27 +172,28 @@ be re-proved through a new seam).
    `<title proper> : <subtitle>` (spec "A separate work for a spin-off");
    otherwise keep (as today).
 4. **著作:** separate-work choice: new (skip `_one_work`); run choice: the
-   chosen
-   著作, its 巻次 the typed one, else the record's, else keep `ambiguous`,
-   `no volume`; otherwise `_one_work` as today.
-5. **Unknown 出版社:** if the 著作 is an existing one (matched or chosen), the
-   出版社 is that 著作's latest ja 体現形's, in `_LATEST`'s order (release date
-   desc nulls last, 巻次 desc, id desc); the add proceeds and the variant is
-   recorded with that 出版社 suggested (spec "An unknown 出版者 on a known
-   work"). A 著作 with no 体現形 counts as new. If the 著作 is new: keep
-   `unknown_publisher` with the variant's id, the variant recorded with no
-   suggestion (spec "An unknown 出版者 on a new work").
+   chosen 著作, its 巻次 the typed one, else the record's, else keep
+   `ambiguous`, `no volume`; otherwise `_one_work` as today, and then **the
+   match is confirmed (D16)** with step 1's 出版社 set: unconfirmed keeps
+   `ambiguous`, `work unconfirmed`. When step 1 found no 出版社, the variant is
+   still recorded, with no suggestion (the 著作 is in doubt).
+5. **Unknown 出版社:** if the 著作 is an existing one (matched and confirmed,
+   which with no 出版社 means confirmed by its label; or chosen), the 出版社 is
+   that 著作's latest ja 体現形's, in `_LATEST`'s order (release date desc nulls
+   last, 巻次 desc, id desc); the add proceeds and the variant is recorded with
+   that 出版社 suggested (spec "An unknown 出版者 on a known work"). If
+   the 著作 is new: keep `unknown_publisher` with the variant's id, the variant
+   recorded with no suggestion (spec "An unknown 出版者 on a new work").
 
 `describe` stays read-only: it returns the volume plus an optional
 `Variant(name, suggested)`, and `_Keep` gains a `variant` name. `_write` calls
 `record_publisher_variant` in the same transaction before `apply_add` or
 `keep_add`.
 
-**Known risk (#292):** step 5's unknown-出版者 path trusts `_one_work`'s title
-match. A light novel by an unknown house titled like a manga 著作 would be filed
-under the manga's 出版社, with a suggestion pointing there. #292 is the fix and
-stays open; the variant's suggestion is only a suggestion, so a wrong one is
-visible in the variant list.
+**#292 and step 5.** Step 5 files an unknown 出版者 under the matched 著作's
+出版社, so a wrong title match would be filed and suggested there. D16 closes
+that: with no 出版社, only the label can confirm the match, and an unconfirmed
+match keeps the add before step 5 runs.
 
 **`_existing_volume(conn, work_id, number, edition, edition_type)`** reads
 the 巻
@@ -209,10 +216,10 @@ or keeps `ambiguous`, `volume exists without ISBN` when several have none.
 - They outlive the kept row, like `shop_add_publisher_choice`: the processor
   reads them on the next pass.
 - **`choose_add_separate_work(add_op_id uuid) RETURNS text`**: for an add kept
-  `ambiguous` with detail `several works`, `no volume` or `spin-off: …`; inserts
-  the row, deletes any run choice, `clear_kept`, returns `queued`. A queued add
-  already having the row returns `queued` without writing; otherwise 55000; a
-  reason/detail it doesn't apply to is 22023.
+  `ambiguous` with detail `several works`, `no volume`, `work unconfirmed` or
+  `spin-off: …`; inserts the row, deletes any run choice, `clear_kept`, returns
+  `queued`. A queued add already having the row returns `queued` without
+  writing; otherwise 55000; a reason/detail it doesn't apply to is 22023.
 - **`file_add_under_run(add_op_id uuid, 著作_id integer, edition_type edition_type, 巻次 text DEFAULT NULL) RETURNS text`**:
   for an add kept `ambiguous` with detail `edition <type>`; `edition_type` must
   be that detail's type (22023); the 著作 must have a ja 表現形 (22023); upserts
@@ -268,9 +275,17 @@ or keeps `ambiguous`, `volume exists without ISBN` when several have none.
    message, so the outbox lists it as needing attention (spec "Refused when
    sent"); 巻次 trimmed and NFKC-normalized, non-empty (22023); the 著作 must
    have a ja 表現形 (22023); the 出版社 must exist (23503 from the insert).
-3. The シリーズ: the one シリーズ of the 著作's latest 体現形 of that 出版社
+3. **An ISBN-less 体現形 is reused (Gate 2–3 answer a).** If the 著作's ja
+   表現形 has a 単行本 巻 of that exact 巻次 whose 通常版 体現形 without an ISBN
+   is exactly one, `clear_kept`, then `apply_add(add_id, volume)` with
+   `{体現形_id, awaiting_ndl: true}`: D8's branch writes the ISBN onto it and
+   settles the copies; the 体現形 keeps its 出版社, シリーズ and other fields,
+   so the 出版社 argument is not used. Several such 体現形: 22023, named in the
+   message (the processor keeps the same case `ambiguous`, D4). None: steps 4
+   and 5.
+4. The シリーズ: the one シリーズ of the 著作's latest 体現形 of that 出版社
    (`_LATEST`'s order), if that 体現形 has exactly one; else NULL (未確認).
-4. `clear_kept`, then `apply_add(add_id, volume)` with
+5. `clear_kept`, then `apply_add(add_id, volume)` with
    `{著作_id, 巻次, 出版社_id, 出版者: null, release_date: null, シリーズ_id, 版表示: '通常版', edition_type: '単行本', awaiting_ndl: true}`.
    `apply_add` runs as postgres inside this SECURITY DEFINER function, finds or
    creates the 単行本 巻 by exact
@@ -278,14 +293,12 @@ or keeps `ambiguous`, `volume exists without ISBN` when several have none.
    `shop_add_added` as for any add (Gate 1 answer 4). With `awaiting_ndl` it
    inserts the `release_awaiting_ndl` row and does **not** record the ISBN as
    seen (`confirm_release` does).
-5. Returns `added`. No NDL request: it is a database function.
+6. Returns `added`. No NDL request: it is a database function.
 
-**The spec, as written:** a new 体現形 is created even when that 巻 has a 体現形
-without an ISBN (the spec delta's text: "the 巻 (unless the 表現形 has
-that 単行本
-巻次) and a 体現形 … SHALL be created"); the without-ISBN rule (D8) belongs to
-the processor. Flagged under "Left to the builder": if the owner wants
-make-from-book to take an ISBN-less 体現形 too, that is a spec edit.
+Step 3 is the owner's answer a (2026-12-20): the book in hand is the volume the
+catalogue already knows, so a second 体現形 would be a duplicate. The volume
+then awaits NDL like any volume made from the book, and NDL fills only what is
+empty (D6). The owner expects review to surface any issue with it.
 
 ### D8. The scanned ISBN onto a 体現形 known without one (`apply_add`)
 
@@ -303,7 +316,9 @@ step 2 (the ISBN is on a 体現形) and step 3 (a new 体現形):
 - **not bought, none owned:** the lowest-numbered copy, unchanged, or a new copy
   with the add's status when there is none;
 - record the ISBN as seen, insert `shop_add_added`. The 体現形 keeps its own
-  origin (`v_new_release` false).
+  origin (`v_new_release` false). With `awaiting_ndl` (from make-from-book, D7
+  step 3) it inserts the `release_awaiting_ndl` row instead of recording the
+  ISBN as seen, as D7's own path does.
 
 The wider owned set is used in the existing bought branch too, so a
 duplicate-only 体現形 also makes a bought copy `duplicate`. This changes the
@@ -338,8 +353,7 @@ new edition run").
 - The followed-series search passes the record's 出版者 unchanged; its locator
   still names the native name (`search.py`). A known limit: NDL's `publisher=`
   filter on 角川書店 may not return records printed ＫＡＤＯＫＡＷＡ; the
-  harvest still sees them. Proposed to the owner as a follow-up issue, not filed
-  here.
+  harvest still sees them. Filed as #381 (post-trip).
 
 ### D11. Synced data for the forms
 
@@ -367,8 +381,8 @@ new edition run").
     when it suggests one; 「出版社を選ぶ」 opens the 出版社 picker (the synced
     出版社, searchable) with 「新しい出版社」: native name prefilled from the
     variant, English name, both required;
-  - `make` (9784…, not_found or the four ambiguous
-    details): 「本から作成」 opens the form;
+    - `make` (9784…, not_found or the five ambiguous details, `work unconfirmed`
+      among them): 「本から作成」 opens the form;
   - `separate`: 「別の作品」, one tap;
   - `run`: 「版に追加」 opens the 著作 picker; once a 著作 is chosen, it reads
     「既存の〇〇に追加」 or 「〇〇を新しく始める」 from the 著作's
@@ -447,27 +461,111 @@ with the same choice returns `queued`). This matches settle-kept-adds D6. The
 outbox entry's own `op_id` is not passed to the server: as for `retry_add`, the
 state is the idempotency key, so a lost response replays harmlessly.
 
+### D16. A title match is confirmed (#292)
+
+**The rule** (spec "A title match is confirmed by the label or the 出版社").
+After `_one_work` returns one 著作 (its title rules unchanged), and when the
+owner chose no 著作, `_confirmed(conn, work_id, c, publisher_ids)` reads two
+signals against the 著作's ja 体現形. Each signal agrees, disagrees or is
+unknown.
+
+- **Label.** `c.series_title` after `_norm`:
+  - agrees when it equals the name of a シリーズ joined to one of those 体現形
+    through `体現形_シリーズ`;
+  - disagrees when it equals the name of some シリーズ in the catalogue, of any
+    出版社, but of none of those;
+  - is unknown when the record has no label, or its label is no シリーズ.
+
+  The disagreement needs a known シリーズ because a spelling the catalogue
+  doesn't hold proves nothing: #238 notes that シリーズ names are spine-logo
+  spellings, which may not be NDL's.
+
+- **出版社.** The set from D4 step 1 (the owner's chosen 出版社, or the ids the
+  record's 出版者 matches through `publisher_name`):
+  - agrees when one of those 体現形 has one of its ids;
+  - disagrees when the set is not empty and none has any;
+  - is unknown when the set is empty (the unknown-出版者 path).
+
+The match stands when one signal agrees and neither disagrees. Otherwise
+`describe` raises `_Keep("ambiguous", "work unconfirmed")`, with the variant
+when step 1 found no 出版社. One query reads both signals: the 著作's
+ja 体現形 with their `出版社_id` and シリーズ names. A second reads the set of
+every シリーズ name.
+
+**The 薬屋のひとりごと case.** The manga 著作 has
+a スクウェア・エニックス volume in ビッグガンガンコミックス. The light novel's
+record is labelled ヒーロー文庫 and printed 主婦の友社.
+
+- With 主婦の友社 a known 出版社, the 出版社 signal disagrees.
+- With 主婦の友社 unknown, nothing agrees.
+
+Either way the add is kept. **The KADOKAWA case:** a novel and a manga of one
+出版社 (105), labelled 角川スニーカー文庫 and カドコミ. The 出版社 agrees, but
+the label disagrees, so the add is kept.
+
+**What is used, and why.** Both signals are fields the code already parses:
+`Candidate.series_title` (`dcndl:seriesTitle`) and `Candidate.publisher` (every
+`dc:publisher`). Both are in the stored live replies:
+
+- seriesTitle is in the forthcoming, JPRO-sourced record ダンダダン 27
+  (ジャンプコミックス, `tests/load/fixtures/ndl/dandadan-shueisha.xml`), in the
+  JPRO OAI fixture, and in the manga isbn= fixtures (YKコミックス,
+  マーガレットコミックス);
+- it is in 21 of the 25 records of `kusuriya-lightnovel.xml` (ヒーロー文庫, Ray
+  Books). It is missing from 「薬屋のひとりごと [1]」 and from the forthcoming
+  「小説 薬屋のひとりごと 亡妃の秘宝」.
+
+**Not used:**
+
+- **Creators.** `Candidate.creators` is `dc:creator`, names with no role.
+  - An adaptation's 原作者 is the novel's author (日向夏 on both), so a name
+    agrees falsely.
+  - The role is only in `<author>` (責任表示). Pre-publication records give the
+    generic 「著・文・その他」 there (ダンダダン 27, 小説 薬屋), which cannot
+    tell 原作 from 著.
+  - Adds write no credits (#377), so add-made 著作 have none to compare with.
+- **NDC.** It is not parsed. It is missing from the forthcoming records above
+  and from every JPRO OAI record, which are exactly the trip's new releases. The
+  catalogue also holds no NDC or form per 著作 to compare with.
+
+**Costs, said plainly:**
+
+- A known-work add whose 著作 has no ja 体現形 is now kept. A 著作 the processor
+  makes always has one, so this is a 著作 made by hand or loaded without
+  volumes.
+- A series that moved 出版社 (移籍) with no shared label is kept. The owner
+  settles it with 本から作成 under the right 著作 (D7).
+- Residual risk: a same-出版社 novel and manga where neither record nor
+  catalogue has a label still match on the 出版社 alone.
+
+**To verify live** (each fails safe, keeping the add, if wrong):
+
+- that a manga adaptation's isbn= record carries its コミックス label (no stored
+  reply has the 薬屋 manga);
+- how often the real catalogue's シリーズ names equal NDL's seriesTitle (#238).
+
+**Outside the processor:** `series.classify` (discovery) is unchanged. It
+already requires the run's 出版社 as well as the title.
+
 ## The migration, and its order
 
 - **One file:** `supabase/migrations/20261221000600_kept_add_actions.sql`. #370
-  (purchase-transaction-number) adds
-  `20261221000400_purchase_transaction_number.sql`; #344 (discount-plan fees,
-  pre-trip, not yet proposed) comes before this change on the board and is left
-  `000500`. At implementation the number is one after main's latest; rename if
-  #344 took another.
-- **No object overlap with #370's migration**: it touches `購入`,
+  (purchase-transaction-number, merged) added
+  `20261221000400_purchase_transaction_number.sql`, main's latest; #344
+  (discount-plan fees, pre-trip, not yet proposed) comes before this change on
+  the board and is left `000500`. At implementation the number is one after
+  main's latest; rename if #344 took another.
+- **No object overlap with #370's migration** (now on main): it touches `購入`,
   `record_purchase`, `clean_printed_number`, `discount_program_member_number`
-  and `save_discount_program`; this change touches none of them. **File
-  overlap** with #370: `manga.sql` (regenerated; rebase and re-run `db:dump`),
-  `app/shop/cache.js` (both add `SNAPSHOT_SOURCES` entries; textual),
-  `app/shop/i18n.js`, `app/shop/index.html`, `app/shop/sw.js` (cache version),
-  `app/shop/app.js`, `deploy/README.md` (a new step each) and
-  `tests/deploy/test_shop_stack.py`. Each is a keep-both-sides conflict.
-- **deploy/README step:** main's latest is step 20; #370 adds 21; #344 will
-  likely add 22. This change adds **step 23, "Kept-add actions"** (renumbered at
-  rebase): `deploy:migrate`, `deploy:stage-apps` then `deploy:sync`, the worker
-  rebuild (step 12), a check that add 11 lists ＫＡＤＯＫＡＷＡ, and the owner's
-  one tap to link it to 角川書店.
+  and `save_discount_program`; this change touches none of them. The files both
+  change (`manga.sql`, `app/shop/cache.js`, `i18n.js`, `index.html`, `sw.js`,
+  `app.js`, `deploy/README.md`, `tests/deploy/test_shop_stack.py`) no longer
+  conflict: #370 is on main, and the implementation workspace starts from main.
+- **deploy/README step:** main's latest is step 21 (#370, "Receipt numbers");
+  #344 will likely add 22. This change adds **step 23, "Kept-add actions"**
+  (renumbered at rebase): `deploy:migrate`, `deploy:stage-apps` then
+  `deploy:sync`, the worker rebuild (step 12), a check that add 11
+  lists ＫＡＤＯＫＡＷＡ, and the owner's one tap to link it to 角川書店.
 
 ## Open findings on the touched files (workflow rule 6)
 
@@ -478,29 +576,29 @@ Searched 2026-12-20 (`gh issue list --state open --search "<file> in:body"` for
 
 | Issue | What                                                       | Here                                                                                            |
 | ----- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| #292  | a same-titled work matches the wrong 著作 (`adds.py`)      | **left open**: D4's unknown-出版者 path depends on it; noted as a known risk                    |
+| #292  | a same-titled work matches the wrong 著作 (`adds.py`)      | **fixed here** (D16, Gate 2–3 answer c): D4's unknown-出版者 path depends on it                 |
 | #366  | English editions; non-Japanese ISBNs out of NDL lookups    | **left open**: make-from-book refuses non-978-4, the boundary #366 will use                     |
 | #254  | in-person NDL priority; add passes queue (`adds.py`)       | **left open**: D6's lookups take the add tick's existing turns, so nothing new to queue         |
 | #240  | edition-marker checks match inside words, miss glued forms | **left open**: D4 reuses `_strip_marker`; no new marker parsing                                 |
-| #362  | flaky `test_kept_adds_ask_for_owner` (cover box None)      | **left open**: the new stack test is separate; it must not lean on the cover box (Task 8 note)  |
+| #362  | flaky `test_kept_adds_ask_for_owner` (cover box None)      | **left open**: the new stack test is separate; it must not lean on the cover box (Task 9 note)  |
 | #350  | check on the phone: a kept add shows its found record      | **left open**: an owner check, unaffected                                                       |
 | #335  | shop polish pass (wrapping, long labels)                   | **left open**: the new labels follow its rules (short, no mid-word wraps); checked in the stack |
 
-None is fixed here.
+Only #292 is fixed here.
 
 ## Left to the builder
 
 - Exact Japanese and English label wording (short; #335).
 - Whether the 著作 picker is a list or a `<datalist>`.
-- **Edge (D7):** make-from-book on a 巻 with an ISBN-less 通常版 体現形 creates
-  a second 体現形, per the spec; say so to the owner at Gate 4 if it shows in
-  testing. Changing it is a spec edit.
+
 - Ordering due marks within the add tick's `LIMIT` (adds first, then marks).
 
 ## Testing
 
 pgTAP (a new `supabase/tests/370_kept_add_actions.test.sql`, plus harness lists
-if a check names the new tables), pytest (`tests/discover/test_adds.py`,
+if a check names the new tables), pytest (`tests/discover/test_adds.py`, whose
+#292 test reuses the stored live reply
+`tests/load/fixtures/ndl/kusuriya-lightnovel.xml`, so no NDL request is needed;
 `test_series.py`, `test_harvest.py` one case, and a new
 `tests/discover/test_offers.py` for the detail strings against
 `kept_add_offers`), bun (a new `tests/app/test_shop_adds.py` running `adds.js`'s
