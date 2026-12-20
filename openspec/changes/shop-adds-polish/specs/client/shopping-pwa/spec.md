@@ -1,0 +1,232 @@
+# Spec Delta: client/shopping-pwa
+
+## ADDED Requirements
+
+### Requirement: Sync repeats while an add waits for the worker
+
+While the app is shown and visible, and at least one add the server has is
+waiting for the processor (処理待ち), the app SHALL sync again by itself every
+30 seconds, in the same way as 同期. It SHALL stop when no add waits, when the
+app is hidden, or when the app leaves its signed-in view. It SHALL start again
+on the next sync that finds an add waiting.
+
+#### Scenario: Answer shown without 同期
+
+- **WHEN** an add has been sent and reads 処理待ち, the server then keeps it as
+  "not found", and 30 seconds pass with the app visible
+- **THEN** the add reads 要確認 with reason 該当なし, and the owner tapped
+  nothing
+
+#### Scenario: Nothing waits, nothing repeats
+
+- **WHEN** no add reads 処理待ち and 60 seconds pass with the app visible
+- **THEN** the app sends no request in that time
+
+#### Scenario: Hidden, no repeat
+
+- **WHEN** an add reads 処理待ち and the app is hidden for 60 seconds
+- **THEN** the app sends no request in that time
+
+### Requirement: Pull down to sync
+
+Pulling the page down from its top, past a threshold, and letting go SHALL run
+the same sync as 同期. While pulling, an indicator SHALL show at the top saying
+whether letting go will sync. The gesture SHALL do nothing while the scan view
+is shown, while a dialog is open, or when the page is not scrolled to its top.
+
+#### Scenario: Pulled on the list
+
+- **WHEN** an add is unsent after a failed send, and the owner pulls the list
+  down past the threshold and lets go, with a network
+- **THEN** the add is sent, and the app shows no unsent adds
+
+#### Scenario: Not on the scan view
+
+- **WHEN** an add is unsent after a failed send, and the owner makes the same
+  pull on the scan view
+- **THEN** nothing is sent, and the app still shows one unsent add
+
+### Requirement: The outbox row fits a phone
+
+The row above every view that
+shows 送信待ち, 未送信の追加, 要確認の追加 and 同期
+SHALL keep each label on one line with its count, and SHALL show 同期 on one
+line, at a viewport 320 px wide; it MAY wrap between its items.
+
+#### Scenario: Outbox row at 320 px
+
+- **WHEN** the app is shown 320 px wide with a kept add
+- **THEN** each of the row's labels is on one line with its count, and 同期 is
+  on one line
+
+### Requirement: Buttons share one size; statuses are labels
+
+Buttons that share a row SHALL have the same height, padding and corner radius,
+across the app. A copy's status shown on a card SHALL read as text, with no
+border or background of its own, so that it does not look like a button.
+
+#### Scenario: A card's status and its cart button
+
+- **WHEN** the scan result shows a card for a `want` copy
+- **THEN** its status 買いたい has no border and no background, and
+  「カゴに入れる」 is a button
+
+#### Scenario: One height per row
+
+- **WHEN** the header, the outbox row, the ISBN row of the scan view and a kept
+  add's rows are shown
+- **THEN** the buttons within each row all have the same height
+
+## MODIFIED Requirements
+
+### Requirement: Kept adds ask for the owner
+
+The app SHALL show, beside the unsent count, how many adds are kept for a reason
+other than "already tracked", and the list of adds SHALL show those adds first.
+Each add SHALL show what its record said when the server has it (spec
+`catalog/volume-drafts`, "A kept add carries what its record said"): the title
+with its volume, the creators and the 出版者, below the add's own ISBN, title
+and note, which stay as the owner gave them. Each kept add SHALL show its
+reason, the 出版社 it names when several matched, and, for a "not found" add,
+the date of its next lookup. It SHALL show the processor's detail, except when
+the add names several 出版社: then the detail SHALL NOT be shown.
+
+For each kept add the owner SHALL be able to retry it, withdraw it unless it was
+bought, and, when it names several 出版社, to choose one of them (spec
+`catalog/volume-drafts`). The 出版社 to choose from SHALL be in a row of their
+own under 「出版社を選ぶ」, and retrying and withdrawing in a separate row, not
+drawn as choices. These writes SHALL go through the offline write queue, and the
+add SHALL show the owner's action until the server's state replaces it.
+
+#### Scenario: Kept adds counted and listed first
+
+- **WHEN** the server has an add kept as "not found", an add kept as
+  "ambiguous", an add kept as "already tracked" and an added add, the added one
+  the oldest
+- **THEN** the app shows two kept adds, and lists those two before the others
+
+#### Scenario: Next retry shown
+
+- **WHEN** an add was kept as "not found" 2 days ago
+- **THEN** the app shows it with the date of its next lookup, 5 days from now
+
+#### Scenario: Retry from the app
+
+- **WHEN** the owner retries a kept "ambiguous" add while online
+- **THEN** the add is `queued` on the server, and the app shows one kept add
+  fewer
+
+#### Scenario: 出版社 chosen from the app
+
+- **WHEN** a kept add names two 出版社 and the owner chooses one
+- **THEN** the server's add is `queued` with that 出版社 chosen
+
+#### Scenario: Withdrawn offline
+
+- **WHEN** the owner withdraws a kept add with no network, and later returns to
+  the app with a network
+- **THEN** the add is `withdrawn` on the server, and the app no longer counts it
+  as kept
+
+#### Scenario: The record decides the 出版社
+
+- **WHEN** an add is kept as "ambiguous" with the detail "2 publishers", naming
+  two 出版社, and with a record titled 「試験 2」 by 「試験, 太郎」 whose 出版者
+  names both publishers
+- **THEN** its card shows the title, the creator and the 出版者, does not show
+  "2 publishers", and shows the two 出版社 in one row and 再照会 and 取り下げる
+  in another, 再照会 not drawn as a 出版社 is
+
+### Requirement: Scan a barcode
+
+The app SHALL read an ISBN from the camera, accepting EAN-13 codes starting 978
+or 979, and SHALL ignore codes starting 192 or 491. When only a 192 code is
+read, it SHALL show 「上段のバーコードをスキャンしてください」. The ISBN SHALL
+also be typeable. The result SHALL say whether the volume is owned, on a list
+(with its status), waiting to be added, or not tracked: from the API when
+online, from the cached data when offline. For a volume not tracked, the app
+SHALL offer to add it. For an owned volume, it SHALL offer to put another copy
+in the cart, behind a confirmation (requirement "An owned volume can be put in
+the cart again"). A listed copy's result SHALL be its card, as the lists show
+it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
+
+Leaving the scan view SHALL stop reading frames and disable the camera at once,
+and SHALL release it 30 seconds later unless the scan view is shown again
+(#332). Opening the scan view again before then SHALL reuse the camera without
+asking for it again (#277). The ISBN field SHALL start as `9784` with the caret
+after it, SHALL be back at `9784` after each lookup, and SHALL have a clear
+button (×) that empties it, so a 979 ISBN or a magazine code can be typed whole
+(#279).
+
+#### Scenario: Wanted volume scanned online
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy, online
+- **THEN** the app reports it as on the want list
+
+#### Scenario: Owned volume checked offline
+
+- **WHEN** the owner types the ISBN of a 体現形 with a `shelved` copy, with no
+  network
+- **THEN** the app reports it as owned, from the cached data
+
+#### Scenario: Price barcode
+
+- **WHEN** only a code starting 192 is read
+- **THEN** the app shows 「上段のバーコードをスキャンしてください」 and reports
+  no volume
+
+#### Scenario: Untracked volume
+
+- **WHEN** the owner scans an ISBN that no 体現形 or add has
+- **THEN** the app reports it as not tracked and offers to add it
+
+#### Scenario: Wanted volume put in the cart from a scan
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy and taps
+  「カゴに入れる」 on the result
+- **THEN** the copy is `in cart`, and the result and the list both show
+  「カゴの中 ✓」
+
+#### Scenario: Camera asked for once
+
+- **WHEN** the owner opens the scan view, goes to another view, and opens the
+  scan view again within 30 seconds
+- **THEN** the camera is asked for once, and is disabled while the other view is
+  shown
+
+#### Scenario: Camera released off the scan view
+
+- **WHEN** the owner opens the scan view, goes to another view, and 30 seconds
+  pass
+- **THEN** the camera is released (its tracks have ended), and opening the scan
+  view again asks for it again
+
+#### Scenario: ISBN field ready for the next ISBN
+
+- **WHEN** the owner opens the scan view and types an ISBN after the `9784`
+  already in the field
+- **THEN** the result is shown, and the field reads `9784` again with the caret
+  after it; the clear button empties it
+
+#### Scenario: Owned volume scanned
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `shelved` copy
+- **THEN** the result reports it as owned, with 「カゴに入れる」, which asks for
+  confirmation before anything goes on the board
+
+### Requirement: Japanese first
+
+The app's labels SHALL be Japanese, using the glossary's terms where it has
+them, with English available on the same screen. In either language, an add's
+state SHALL NOT share its label with a copy status.
+
+#### Scenario: Language toggle
+
+- **WHEN** the owner switches the language to English
+- **THEN** the bottom bar's labels スキャン, 検索 and 会計 are shown in English
+
+#### Scenario: An add waiting for the worker, in English
+
+- **WHEN** the language is English and a sent add waits for the processor
+- **THEN** the add reads "Waiting for lookup", and its status choice reads
+  "Want", "Queued" and "Research"
