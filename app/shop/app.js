@@ -851,7 +851,10 @@ async function sync() {
   try {
     result = await syncNow();
   } catch (error) {
+    // The repeat re-arms on every exit: a pass that threw still left the add
+    // waiting (shop-adds-polish D6).
     setMessage({ text: String(error?.message ?? error) });
+    await scheduleRepeat();
     return;
   }
   await renderQueue();
@@ -1170,13 +1173,19 @@ function showPull(distance) {
   strip.hidden = distance <= 0;
   const ready = distance >= PULL_SYNC_PX;
   strip.classList.toggle("ready", ready);
-  strip.textContent = t(ready ? "releaseToSync" : "pullToSync");
+  // #pull is aria-live: its text changes only when the state does.
+  const key = ready ? "releaseToSync" : "pullToSync";
+  if (strip.dataset.state !== key) {
+    strip.dataset.state = key;
+    strip.textContent = t(key);
+  }
   strip.style.height = `${Math.min(distance, PULL_MAX_PX) / 2}px`;
 }
 
 function endPull() {
   pullFrom = null;
   showPull(0);
+  delete $("#pull").dataset.state; // the next pull writes its text afresh
 }
 
 document.addEventListener(

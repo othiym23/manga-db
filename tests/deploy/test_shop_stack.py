@@ -2664,6 +2664,26 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
     expect(item).to_contain_text("処理待ち")
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
+    # A pass that throws (a data-error code on the snapshot read) must not end
+    # the repeat: the next 30 s pass still shows the answer.
+    failed = []
+
+    def fail_once(route):
+        path = unquote(urlparse(route.request.url).path)
+        if not failed and route.request.method == "GET" and path.endswith("/小売店"):
+            failed.append(path)
+            route.fulfill(status=400, json={"code": "22P02", "message": "bad input"})
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, fail_once)
+    page.clock.run_for(30_000)
+    deadline = time.monotonic() + 15
+    while not failed:
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(500)
+    expect(item).to_have_attribute("data-state", "queued")
     # Answer shown without 同期: 30 s on, with no tap, the add is kept.
     page.clock.run_for(30_000)
     expect(item).to_have_attribute("data-state", "kept")

@@ -176,7 +176,8 @@ whatever its label, and no per-control size remains. The audit removes local
 sizes from `#lang`, `#signout`, `#isbn-clear`, the lookup button, `.add-status`,
 `.choices` and `.actions`. The one exception is `#board-lines button.remove`, a
 lone text link at 32 px, alone on its row. That is allowed, because the spec
-speaks of buttons sharing a row. Colours stay the theme's tokens
+speaks of buttons sharing a row. Filter chips (36 px, wrapping) are excluded in
+the spec too, pending the design audit (#335). Colours stay the theme's tokens
 (`pwa-theme-and-icons`).
 
 `.card .status` becomes text: no border, no padding, no background,

@@ -62,8 +62,10 @@ line, at a viewport 320 px wide; it MAY wrap between its items.
 ### Requirement: Buttons share one size; statuses are labels
 
 Buttons that share a row SHALL have the same height, padding and corner radius,
-across the app. A copy's status shown on a card SHALL read as text, with no
-border or background of its own, so that it does not look like a button.
+across the app. Filter chips are excluded: they wrap so that long terms are not
+cut off, so a chip can be taller than its neighbours. A copy's status shown on a
+card SHALL read as text, with no border or background of its own, so that it
+does not look like a button.
 
 #### Scenario: A card's status and its cart button
 
