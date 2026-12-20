@@ -28,6 +28,16 @@ import requests
 import smoke
 from playwright.sync_api import expect
 
+from tests.colour import (
+    ON_PASTEL,
+    PRIMARY,
+    SCHEMES,
+    SECONDARY,
+    THEME,
+    contrast,
+    rgb,
+    style,
+)
 from tests.deploy.conftest import (
     API,
     EMAIL,
@@ -558,6 +568,29 @@ EXPIRE_SESSION = """() => {
 RESTORE_SESSION = """(saved) => localStorage.setItem("manga-megami-shop", saved)"""
 
 
+def _schemes(page):
+    """Each colour scheme in turn, set on the test's own page."""
+    for scheme in SCHEMES:
+        page.emulate_media(color_scheme=scheme)
+        yield scheme, THEME[scheme]
+
+
+def _paints(locator, **expected) -> None:
+    """The element's computed colours (style's keys) equal `expected`."""
+    got = style(locator)
+    for key, want in expected.items():
+        assert rgb(got[key]) == rgb(want), (key, got[key], want)
+
+
+def _shadow(locator) -> tuple[str, str]:
+    """The element's box-shadow as (colour, the rest), or ("none", "")."""
+    text = style(locator)["shadow"]
+    if text == "none":
+        return "none", ""
+    colour, rest = re.match(r"(rgba?\([^)]*\))\s*(.*)", text).groups()
+    return colour, rest
+
+
 def test_launch_offline_shows_cache(stack, world, shop_signed_in):
     page = shop_signed_in
     page.reload()  # the world was made after the fixture's first load
@@ -571,6 +604,7 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
         for copy_id in world["want"]:
             expect(_card(page, copy_id)).to_be_visible()
         expect(page.locator("#offline")).to_be_visible()
+        _check_theme_offline(page, world)
         # An hour after the last online use the access token has expired:
         # still the cache and #offline, never the sign-in form (review C1).
         saved = page.evaluate(EXPIRE_SESSION)
@@ -583,6 +617,34 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
         page.context.set_offline(False)
         if saved is not None:
             page.evaluate(RESTORE_SESSION, saved)
+
+
+def _check_theme_offline(page, world) -> None:
+    """The cached list, the offline badge and a pressed bar button follow the
+    scheme (pwa-theme-and-icons D1, D3)."""
+    card = _card(page, world["want"][0])
+    heading = page.locator("#list h3").first
+    expect(heading).to_be_visible()
+    shown = (heading, card.locator(".status"), page.locator("#offline"))
+    for scheme, t in _schemes(page):
+        _paints(page.locator("body"), surface=t["bg"])  # painted on :root
+        _paints(card, background=t["card"])
+        _paints(card.locator(".title"), color=t["text"])
+        for element in shown:
+            _paints(element, color=t["accent-text"])
+            if scheme == "light":
+                colour = style(element)["color"]
+                assert contrast(colour, "#ffffff") >= 2.5
+                assert contrast(colour, "#f6f5f2") >= 2.3
+    page.click('#bar button[data-view="search"]')
+    pressed = page.locator('#bar button[aria-pressed="true"]')
+    expect(pressed).to_have_count(1)
+    for scheme, t in _schemes(page):
+        _paints(pressed, border=t["accent-text"])
+        colour, rest = _shadow(pressed)
+        assert rgb(colour) == rgb(t["accent-text"]) and rest.endswith("1px inset")
+    page.click('#bar button[data-view="search"]')  # back to the list
+    page.emulate_media(color_scheme="no-preference")
 
 
 def test_language_toggle(shop_signed_in):
@@ -869,11 +931,17 @@ def test_cart_add(stack, world, shop_signed_in):
     button = _cart_button(page, world["a1"])
     expect(button).to_have_text("カゴに入れる")
     expect(button).to_have_attribute("aria-pressed", "false")
+    for _, _t in _schemes(page):  # the primary button: blue fill, dark text
+        _paints(button, background=PRIMARY, color=ON_PASTEL)
     button.click()
     _await_status(page, stack, world["a1"], "in cart")
     button = _cart_button(page, world["a1"])
     expect(button).to_have_text("カゴの中 ✓")
     expect(button).to_have_attribute("aria-pressed", "true")
+    for _, _t in _schemes(page):  # pressed: pink fill, no outline shadow
+        _paints(button, background=SECONDARY, color=ON_PASTEL)
+        assert _shadow(button) == ("none", "")
+    page.emulate_media(color_scheme="no-preference")
     expect(_card(page, world["a1"]).locator(".status")).to_have_text("カゴの中")
     expect(_pending(page)).to_have_text("0")
 
@@ -1068,6 +1136,14 @@ def test_refused_write_attention(stack, world, shop_signed_in):
         _cart_button(page, a1).click()
         item = page.locator("#attention li", has_text=f"{TITLE}A")
         expect(item).to_contain_text(message)
+        for _, _t in _schemes(page):  # the heading and the muted imprint line
+            for text in (
+                page.locator("#attention h2"),
+                _card(page, a1).locator(".imprint"),
+            ):
+                got = style(text)
+                assert contrast(got["color"], got["surface"]) >= 4.5, got
+        page.emulate_media(color_scheme="no-preference")
         expect(_pending(page)).to_have_text("0")
         assert page.evaluate(READ_OUTBOX) == []
         assert _status(stack, a1) == "want"
@@ -1444,6 +1520,13 @@ def test_checkout_totals(stack, world, shop_signed_in):
     page.locator("#tax").fill("123456789")  # past numeric(10,2)
     expect(page.locator("#tax")).to_have_attribute("aria-invalid", "true")
     page.locator("#tax").fill("１３０")
+    for _, _t in _schemes(page):
+        _paints(
+            page.locator("#board button[type=submit]"),
+            background=PRIMARY,
+            color=ON_PASTEL,
+        )
+    page.emulate_media(color_scheme="no-preference")
     page.click("#board button[type=submit]")  # the store came from the filter
     _await_status(page, stack, first, "purchased")
     ((_, total, tax, _ops, items),) = _purchases(stack)
@@ -1861,6 +1944,9 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
         expect(result).to_have_attribute("data-kind", "owned")
         expect(result.locator("button.cart")).to_have_count(0)
         expect(result.locator("button.cart-owned")).to_have_count(1)
+        for _, t in _schemes(page):  # a plain button, not a primary one
+            _paints(result.locator("button.cart-owned"), background=t["card"])
+        page.emulate_media(color_scheme="no-preference")
     finally:
         page.context.set_offline(False)
 

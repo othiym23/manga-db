@@ -6,13 +6,23 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#111113" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#f6f5f2"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#111113"
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="漫画女神" />
     <title>漫画女神</title>
     <link rel="manifest" href="manifest.json" />
-    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
     <link rel="stylesheet" href="shop.css" />
     <!-- Design D8, as triage's D2: the UMD bundle defines window.supabase;
          config.js (not in git) exports the anon key; app.js is the app.
@@ -62,7 +72,7 @@
           />
         </label>
         <p class="error" role="alert"></p>
-        <button type="submit" data-i18n="signin">サインイン</button>
+        <button type="submit" class="primary" data-i18n="signin">サインイン</button>
       </form>
 
       <form id="otp" hidden>
@@ -79,7 +89,7 @@
           />
         </label>
         <p class="error" role="alert"></p>
-        <button type="submit" data-i18n="verify">確認</button>
+        <button type="submit" class="primary" data-i18n="verify">確認</button>
       </form>
 
       <!-- The app's views; app.js shows one at a time by toggling `hidden`
@@ -370,7 +380,7 @@
                 <span data-i18n="taxFree">免税</span>
               </label>
             </div>
-            <button type="submit" data-i18n="recordPurchase" disabled>
+            <button type="submit" class="primary" data-i18n="recordPurchase" disabled>
               購入を記録
             </button>
           </form>
@@ -410,7 +420,7 @@
           </p>
           <p class="isbn" data-field="isbn"></p>
           <p class="status"></p>
-          <button type="button" class="cart" data-i18n="addToCart">
+          <button type="button" class="cart primary" data-i18n="addToCart">
             カゴに入れる
           </button>
         </div>
@@ -425,7 +435,7 @@
           <p class="imprint" data-field="circles"></p>
           <p class="edition" data-field="event"></p>
           <p class="status"></p>
-          <button type="button" class="cart" data-i18n="addToCart">
+          <button type="button" class="cart primary" data-i18n="addToCart">
             カゴに入れる
           </button>
         </div>

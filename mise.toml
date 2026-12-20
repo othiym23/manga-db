@@ -70,6 +70,10 @@ run = "scripts/db/dump.sh"
 description = "Write the content hash of app/shop/'s precached files into sw.js's VERSION (design D9)"
 run = "uv run --locked python scripts/app/shop_files.py --write-version"
 
+[tasks.icons]
+description = "Make both apps' icons from app/icon-sources/ with sips (macOS; pwa-theme-and-icons D7)"
+run = "uv run --locked python scripts/app/icons.py"
+
 [tasks.anki]
 description = "Build the Anki deck from the glossary"
 run = "uv run python scripts/glossary-anki.py"
