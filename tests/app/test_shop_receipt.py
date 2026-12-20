@@ -543,6 +543,12 @@ PLAN_FEE_CASES = [
         "planFeeAmountMissing",
     ),
     (
+        "periodProblem rounds to no cents",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 0.004)],
+        "planFeeAmountMissing",
+    ),
+    (
         "periodProblem fraction of a yen",
         "periodProblem",
         [P("2026-12-19", "2027-12-18", 1000.5, "jpy")],

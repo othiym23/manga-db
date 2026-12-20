@@ -41,6 +41,13 @@ export const SNAPSHOT_SOURCES = [
     select: "*",
     order: ["discount_program_id", "小売店_id"],
   },
+  // Each program's paid periods: the plan form lists them, and the board
+  // says when the plan has lapsed, offline too (plan-fees D6).
+  {
+    name: "discount_program_fee",
+    select: "*",
+    order: ["discount_program_id", "period_start"],
+  },
   {
     name: "小売店_売場",
     select: "*, 売場_統制語(統制語_id), 売場_シリーズ(シリーズ_id)",

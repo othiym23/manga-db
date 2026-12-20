@@ -384,12 +384,13 @@ export function nextPeriod(periods, today, currency) {
 }
 
 // Why the form must not send `period`, as a message key, or null: the dates
-// are missing or reversed, no amount above 0, or a fraction of a yen (as the
-// table's CHECKs, which the server also returns as 23514).
+// are missing or reversed, no amount above 0 once rounded to cents (the
+// column's numeric(10,2): $0.004 would be stored as 0), or a fraction of a
+// yen (as the table's CHECKs, which the server also returns as 23514).
 export function periodProblem(period) {
   const { period_start: start, period_end: end, currency, amount } = period;
   if (!start || !end || end < start) return "planFeeDates";
-  if (amount == null || Number.isNaN(amount) || !(amount > 0)) return "planFeeAmountMissing";
+  if (amount == null || Number.isNaN(amount) || !(cents(amount) > 0)) return "planFeeAmountMissing";
   if (currency === "jpy" && !Number.isInteger(amount)) return "planFeeYen";
   return null;
 }

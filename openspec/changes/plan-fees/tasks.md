@@ -20,7 +20,7 @@ is implemented and tested. Estimates are for the work itself (design.md,
 
 ## 3. The plan form (about 1.75 hours)
 
-- [ ] 3.1 Notes and paid periods in the plan form, synced
+- [x] 3.1 Notes and paid periods in the plan form, synced
       `discount_program_fee`, D7's words; `test_plan_form` extended and
       `test_plan_fees` failing first (plan Task 3)
 

@@ -728,6 +728,78 @@ select {
   font-size: 0.85rem;
 }
 
+/* The plan's notes across the form (plan-fees D5). */
+#plan-form label.notes {
+  grid-column: 1 / -1;
+}
+
+#plan-form textarea {
+  width: 100%;
+  font: inherit;
+}
+
+/* The plan's paid periods (plan-fees D5): the status line, then each period
+   on a line with its buttons, or its fields two to a row as the form's. */
+#plan-fees {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.5rem;
+}
+
+#plan-fees h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+#plan-form #plan-fee-status {
+  color: inherit;
+}
+
+#plan-fee-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#plan-fee-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.4rem 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--muted);
+}
+
+#plan-fee-list .period,
+#plan-fee-list .notes,
+#plan-fee-list .fee-buttons {
+  grid-column: 1 / -1;
+}
+
+#plan-form #plan-fee-list .period {
+  color: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#plan-fee-list .fee-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#plan-fee-list li.deleted .period,
+#plan-fee-list li.deleted .notes,
+#plan-fee-list li.deleted label {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+#plan-form [aria-invalid="true"] {
+  border-color: var(--error);
+}
+
 #new-store label,
 #discount-all label {
   display: grid;

@@ -19,7 +19,7 @@ import re
 import struct
 import time
 import zlib
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, unquote, urlparse
 from zoneinfo import ZoneInfo
@@ -226,6 +226,8 @@ def _clear_world(stack) -> None:
         "DELETE FROM discount_program_rate WHERE discount_program_id IN "
         "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
         "DELETE FROM discount_program_member_number WHERE discount_program_id IN "
+        "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
+        "DELETE FROM discount_program_fee WHERE discount_program_id IN "
         "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
         "DELETE FROM discount_program WHERE name LIKE %(like)s",
         f"DELETE FROM 小売店 WHERE id IN ({stores})",
@@ -2760,6 +2762,28 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(member).to_be_hidden()
     assert member_numbers() == []
 
+    # A plan's notes entered (plan-fees D5): saved, shown again, and removed
+    # when saved blank (the app always sends a string).
+    def notes():
+        with psycopg.connect(stack["dsn"]) as conn:
+            return conn.execute(
+                "SELECT notes FROM discount_program WHERE id = %s", (old,)
+            ).fetchone()[0]
+
+    page.click("#edit-plan")
+    memo = form.locator("[name=plan_notes]")
+    expect(memo).to_have_value("")
+    memo.fill("card in wallet")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert notes() == "card in wallet"
+    page.click("#edit-plan")
+    expect(memo).to_have_value("card in wallet")
+    memo.fill("")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert notes() is None
+
     # A plan name already used: refused, the values kept.
     page.select_option("#board-plan", "new")
     expect(name).to_have_value("")
@@ -2798,6 +2822,231 @@ def test_plan_form(stack, world, shop_signed_in):
         (PLAN, Decimal("10.000"), [us_store]),
         (OLD_CARD, Decimal("8.000"), None),
     ]
+
+
+FEE_PLAN = f"{TITLE} Kinokuniya fees"
+LAPSED_PLAN = f"{TITLE} Lapsed card"
+NO_FEE_PLAN = f"{TITLE} New card"
+
+
+def _year_on(start: date) -> date:
+    """The last day of a period starting `start`: one year on, less a day
+    (plan-fees D3: a 02-29 start ends 02-28)."""
+    try:
+        end = start.replace(year=start.year + 1)
+    except ValueError:
+        end = date(start.year + 1, 3, 1)
+    return end - timedelta(days=1)
+
+
+def _slash(day: date) -> str:
+    return day.strftime("%Y/%m/%d")
+
+
+def _fees(stack, program: int) -> list[tuple]:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT period_start, period_end, currency::text, amount "
+            "FROM discount_program_fee WHERE discount_program_id = %s "
+            "ORDER BY period_start",
+            (program,),
+        ).fetchall()
+
+
+def test_plan_fees(stack, world, shop_signed_in):
+    """A plan's paid periods in the plan form (plan-fees D5): listed newest
+    first under the current period's end, corrected, deleted, refused when
+    they overlap (the row marked, the values kept), refused offline with no
+    request, refused when changed on another device, and the first period
+    added to a plan with none."""
+    page = shop_signed_in
+    today = date.today()
+    day = lambda n: today + timedelta(days=n)  # noqa: E731
+    with psycopg.connect(stack["dsn"]) as conn:
+        (us_store,) = conn.execute(
+            "INSERT INTO 小売店 (english_name, country) VALUES (%s, 'us') RETURNING id",
+            (US_STORE,),
+        ).fetchone()
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+        ).fetchone()
+        programs = {}
+        for name, covers in (
+            (FEE_PLAN, us_store),
+            (LAPSED_PLAN, store),
+            (NO_FEE_PLAN, None),
+        ):
+            (programs[name],) = conn.execute(
+                "INSERT INTO discount_program (name) VALUES (%s) RETURNING id", (name,)
+            ).fetchone()
+            if covers:
+                conn.execute(
+                    "INSERT INTO discount_program_store (discount_program_id, 小売店_id) "
+                    "VALUES (%s, %s)",
+                    (programs[name], covers),
+                )
+        conn.cursor().executemany(
+            "INSERT INTO discount_program_fee "
+            "(discount_program_id, period_start, period_end, currency, amount) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            [
+                (programs[FEE_PLAN], day(-400), day(-35), "usd", 52),
+                (programs[FEE_PLAN], day(-34), day(330), "usd", 25),
+                (programs[LAPSED_PLAN], day(-365), day(-1), "jpy", 1000),
+            ],
+        )
+    fees, lapsed, none = (
+        programs[FEE_PLAN],
+        programs[LAPSED_PLAN],
+        programs[NO_FEE_PLAN],
+    )
+    _fresh(page)
+    _open_board(page)
+    page.select_option("#board-store", label=US_STORE)
+    plan = page.locator("#board-plan")
+    expect(plan).to_have_value(str(fees))
+    expect(page.locator("#board-lapsed")).to_be_hidden()
+
+    # The periods listed, newest first, with the current one's end.
+    form = page.locator("#plan-form")
+    section = form.locator("#plan-fees")
+    status = section.locator("#plan-fee-status")
+    rows = section.locator("#plan-fee-list > li")
+    periods = rows.locator(".period")
+    page.click("#edit-plan")
+    expect(section).to_be_visible()
+    expect(status).to_have_text(f"有効期限 {_slash(day(330))}")
+    expect(periods).to_have_text(
+        [
+            f"{_slash(day(-34))}〜{_slash(day(330))}　$25.00",
+            f"{_slash(day(-400))}〜{_slash(day(-35))}　$52.00",
+        ]
+    )
+    page.click("#lang")
+    expect(status).to_have_text(f"Valid until {_slash(day(330))}")
+    expect(rows.nth(0).locator("button.change")).to_have_text("Change")
+    page.click("#lang")
+
+    # A mistaken period edited: $52.00 to $25.00. The form, with a row in
+    # fields, fits a phone.
+    older = rows.nth(1)
+    older.locator("button.change").click()
+    amount = older.locator("[name=fee_amount]")
+    expect(amount).to_have_value("52.00")
+    _assert_board_fits(page, "#plan-form")
+    amount.fill("25")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert _fees(stack, fees) == [
+        (day(-400), day(-35), "usd", Decimal("25.00")),
+        (day(-34), day(330), "usd", Decimal("25.00")),
+    ]
+
+    # A mistaken period deleted.
+    page.click("#edit-plan")
+    older.locator("button.delete").click()
+    expect(older).to_have_class(re.compile(r"\bdeleted\b"))
+    expect(older.locator("button.delete")).to_have_text("削除を取り消す")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert _fees(stack, fees) == [(day(-34), day(330), "usd", Decimal("25.00"))]
+    page.click("#edit-plan")
+    expect(periods).to_have_count(1)
+
+    # An overlapping period refused in the form: the row marked, its values
+    # kept, nothing saved.
+    section.locator("#add-plan-fee").click()
+    added = rows.nth(0)
+    start, end = added.locator("[name=fee_start]"), added.locator("[name=fee_end]")
+    expect(start).to_have_value(day(331).isoformat())
+    expect(end).to_have_value(_year_on(day(331)).isoformat())
+    expect(added.locator("[name=fee_amount]")).to_have_value("25.00")
+    start.fill(today.isoformat())
+    end.fill(_year_on(today).isoformat())
+    page.click("#save-plan")
+    expect(added.locator(".fee-problem")).to_have_text("ほかの期間と重なっています")
+    expect(start).to_have_attribute("aria-invalid", "true")
+    expect(start).to_have_value(today.isoformat())
+    expect(form).to_be_visible()
+    assert _fees(stack, fees) == [(day(-34), day(330), "usd", Decimal("25.00"))]
+    page.click("#cancel-plan")
+
+    # Periods offline: listed, and an added one refused with no request.
+    sent = []
+
+    def count(route):
+        sent.append(route.request.url)
+        route.continue_()
+
+    page.route("**/rest/v1/rpc/save_discount_program", count)
+    page.context.set_offline(True)
+    try:
+        page.click("#edit-plan")
+        expect(periods).to_have_count(1)
+        section.locator("#add-plan-fee").click()
+        page.click("#save-plan")
+        expect(page.locator("#plan-message")).to_have_text(
+            "保存にはネットワークが必要です"
+        )
+        expect(form).to_be_visible()
+    finally:
+        page.context.set_offline(False)
+        page.unroute("**/rest/v1/rpc/save_discount_program", count)
+    assert sent == []
+    page.click("#cancel-plan")
+
+    # A period changed on another device (here deleted behind the form's
+    # back): the change is refused, and nothing is written.
+    page.click("#edit-plan")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "DELETE FROM discount_program_fee WHERE discount_program_id = %s", (fees,)
+        )
+    current = rows.nth(0)
+    current.locator("button.change").click()
+    current.locator("[name=fee_amount]").fill("30")
+    page.click("#save-plan")
+    expect(current.locator(".fee-problem")).to_have_text("ほかの端末で変更されました")
+    expect(form).to_be_visible()
+    assert _fees(stack, fees) == []
+    page.click("#cancel-plan")
+    page.click("#edit-plan")  # reopened from a fresh read
+    expect(periods).to_have_count(0)
+    expect(status).to_be_hidden()
+    page.click("#cancel-plan")
+
+    # A lapsed membership in the form: the yen store's plan, ended yesterday.
+    page.select_option("#board-store", label=STORE)
+    expect(plan).to_have_value(str(lapsed))
+    page.click("#edit-plan")
+    expect(status).to_have_text(f"会員期限切れ（{_slash(day(-1))}まで）")
+    page.click("#cancel-plan")
+
+    # The first period: today to a year on, in the board's currency, no
+    # amount; typed in full-width digits. Then changed to yen, typed with a
+    # full-width comma.
+    page.select_option("#board-store", label=US_STORE)
+    page.select_option("#board-plan", str(none))
+    page.click("#edit-plan")
+    expect(status).to_be_hidden()
+    expect(periods).to_have_count(0)
+    section.locator("#add-plan-fee").click()
+    first = rows.nth(0)
+    expect(first.locator("[name=fee_start]")).to_have_value(today.isoformat())
+    expect(first.locator("[name=fee_end]")).to_have_value(_year_on(today).isoformat())
+    expect(first.locator("[name=fee_currency]")).to_have_value("usd")
+    expect(first.locator("[name=fee_amount]")).to_have_value("")
+    first.locator("[name=fee_amount]").fill("２５")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert _fees(stack, none) == [(today, _year_on(today), "usd", Decimal("25.00"))]
+    page.click("#edit-plan")
+    first.locator("button.change").click()
+    first.locator("[name=fee_currency]").select_option("jpy")
+    first.locator("[name=fee_amount]").fill("１，０００")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    assert _fees(stack, none) == [(today, _year_on(today), "jpy", Decimal("1000.00"))]
 
 
 def test_checkout_remove_line(stack, world, shop_signed_in):

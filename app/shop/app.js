@@ -33,6 +33,7 @@ import {
   addBoardIsbn,
   addBoardOther,
   addLocalStore,
+  addPlanFee,
   boardCopyTimes,
   boardIsbns,
   boardLineKeys,
@@ -51,6 +52,7 @@ import {
   NEW_STORE,
   openPlanForm,
   placeBoardLines,
+  showPlanFeeStatus,
   showPlanStores,
   prefillBoard,
   purchaseSummary,
@@ -151,6 +153,7 @@ function renderMessage() {
 function relabel() {
   applyLabels();
   showPlanStores();
+  showPlanFeeStatus();
   renderMessage();
   renderImages();
   renderStorage();
@@ -314,6 +317,7 @@ async function renderList() {
     programRates,
     programStores,
     programMembers,
+    programFees,
   ] = await Promise.all(
       [
         "shop_copy",
@@ -328,6 +332,7 @@ async function renderList() {
         "discount_program_rate",
         "discount_program_store",
         "discount_program_member_number",
+        "discount_program_fee",
       ].map(snapshot),
     );
   // The 小売店 rows and the stores added on this device (D16). One whose row
@@ -357,6 +362,7 @@ async function renderList() {
       rates: programRates,
       stores: programStores,
       members: programMembers,
+      fees: programFees,
     },
     owned: await ownedIsbns(),
     facts: await isbnFacts(isbnLines.map((line) => line.isbn)),
@@ -536,7 +542,11 @@ async function savePlanFromBoard() {
   if (savingPlan) return;
   savingPlan = true;
   try {
-    if (!(await savePlan())) return;
+    const saved = await savePlan();
+    // A period changed on another device: the tables were read again, and
+    // the form stays open with the refusal for the owner to reopen.
+    if (saved === "stale") await renderList();
+    if (saved !== true) return;
     closePlanForm();
     await renderList();
   } finally {
@@ -545,6 +555,7 @@ async function savePlanFromBoard() {
 }
 
 $("#plan-stores").addEventListener("change", showPlanStores);
+$("#add-plan-fee").addEventListener("click", addPlanFee);
 $("#save-plan").addEventListener("click", savePlanFromBoard);
 $("#cancel-plan").addEventListener("click", () => closePlanForm());
 $("#plan-form").addEventListener("keydown", (event) => {
