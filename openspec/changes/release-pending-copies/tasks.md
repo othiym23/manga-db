@@ -5,7 +5,7 @@ implemented and tested.
 
 ## 1. Schema
 
-- [ ] 1.1 `release_pending_copies()`, its grants, pgTAP (`360`, one case in
+- [x] 1.1 `release_pending_copies()`, its grants, pgTAP (`360`, one case in
       `350`) and `manga.sql` (plan Task 1)
 
 ## 2. Worker
