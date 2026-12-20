@@ -2,7 +2,10 @@
 their contrast, and that every token a file uses is one it defines."""
 
 import re
+import shutil
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -10,6 +13,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from tests.colour import contrast  # noqa: E402  (tests/app is not a package)
+
+sys.path.insert(0, str(REPO / "scripts" / "app"))
+import icons  # noqa: E402
 
 FILES = {
     "app/shop/shop.css": REPO / "app" / "shop" / "shop.css",
@@ -112,3 +118,57 @@ def test_every_token_used_is_defined():
         for used in sorted(set(re.findall(r"var\((--[\w-]+)", css)) - defined):
             undefined.append(f"{name}: {used}")
     assert not undefined
+
+
+def _png(width: int, height: int, colour_type: int = 2) -> bytes:
+    """A valid PNG of one flat colour (colour type 2 is RGB, 6 is RGBA)."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data)
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    pixel = b"\x11" * (4 if colour_type == 6 else 3)
+    rows = b"".join(b"\x00" + pixel * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, colour_type, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_source_checks(tmp_path):
+    """A source must be square and at least 1024 px; alpha is noticed (D7)."""
+    cases = {
+        "wide.png": (_png(1024, 1000), "1024×1000"),
+        "small.png": (_png(512, 512), "512×512"),
+    }
+    for name, (data, size) in cases.items():
+        (tmp_path / name).write_bytes(data)
+        problem = icons.source_problem(tmp_path / name)
+        assert problem is not None and name in problem and size in problem
+    ok = tmp_path / "ok.png"
+    ok.write_bytes(_png(1024, 1024))
+    assert icons.source_problem(ok) is None
+    assert not icons.has_alpha(ok)
+    rgba = tmp_path / "rgba.png"
+    rgba.write_bytes(_png(1024, 1024, 6))
+    assert icons.has_alpha(rgba)
+    junk = tmp_path / "junk.png"
+    junk.write_bytes(b"not a png")
+    with pytest.raises(ValueError, match="junk.png"):
+        icons.png_info(junk)
+
+
+def test_sources_recorded(tmp_path):
+    """sources.json matches the committed sources; a changed byte is named."""
+    assert icons.source_problems(REPO / "app" / "icon-sources") == []
+    copy = tmp_path / "icon-sources"
+    shutil.copytree(REPO / "app" / "icon-sources", copy)
+    data = bytearray((copy / "shop.png").read_bytes())
+    data[-20] ^= 1
+    (copy / "shop.png").write_bytes(bytes(data))
+    problems = icons.source_problems(copy)
+    assert len(problems) == 1 and "shop.png" in problems[0]
+    assert problems[0].endswith("run mise run icons")
