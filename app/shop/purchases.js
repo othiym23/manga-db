@@ -132,7 +132,7 @@ const openKeys = new Set();
 
 // A row's <summary>: the store, the time on its clock, the printed total
 // (「未入力」 when none), the tax and the discounts when not zero, then the
-// status (D7), or a queued or refused row's mark in its place, and ⚠ when
+// mark of a queued, sent or refused row, then the status (D7), and ⚠ when
 // the printed total differs from the lines' (D6).
 async function summaryNode(row, stores) {
   const summary = document.createElement("summary");
@@ -166,7 +166,8 @@ async function summaryNode(row, stores) {
   }
   if (row.kind !== "recorded") {
     summary.append(element("span", "mark", t(`purchaseMark.${row.kind}`)));
-  } else if (row.status !== null) {
+  }
+  if (row.status !== null) {
     summary.append(element("span", "status", t(`purchaseStatus.${row.status}`)));
   }
   if (row.differs) summary.append(element("span", "differs", `⚠ ${t("totalDiffers")}`));

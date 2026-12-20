@@ -22,9 +22,11 @@ changes these decisions:
 - **The Migration Plan's step** is step 22 of `deploy/README.md`, after step 21
   (Receipt numbers).
 - **D7, a queued purchase's status.** #355 has merged, so `brought_home` is in
-  the payload: a queued row shows 「持ち帰り済み」 when it is true and
-  「持ち帰り中」 when it is false. An entry without it (queued by an older app)
-  shows no status.
+  the payload, and `entryRow` derives a status from it (「持ち帰り済み」 when
+  true, 「持ち帰り中」 when false; none for an entry queued by an older app).
+  The owner (2026-12-20) wants it seen: a queued, sent or refused row shows its
+  status beside its mark, so the status is remembered and updated once the books
+  are home. This reverses the earlier "mark in place of the status".
 - **The receipt number (#316).** `receiptNodes` already prints a queued or
   refused purchase's `store_transaction_id` as 「No. n」, and keeps doing so
   after it moves to `purchases.js`. `purchase_summary` does not carry the
@@ -271,8 +273,9 @@ Each purchase is one `<li>` holding a `<details>`. Its `<summary>` is the row:
 - the status label (D7);
 - a ⚠ with 「明細の合計と違います」 when `total_differs`.
 
-A queued or refused row shows its mark (「送信待ち」, 「同期待ち」 or
-「要確認」) in place of the status.
+A queued, sent or refused row shows its mark (「送信待ち」, 「同期待ち」 or
+「要確認」) and its status (D7), both, the status after the mark; an entry
+queued by an older app has no status to show.
 
 Opening the `<details>` draws the detail on its first `toggle`, once:
 
@@ -439,7 +442,7 @@ back in the app.
 | Opening the list; Bottom bar unchanged                                                                                                                              | `test_language_toggle`: three bar buttons; the menu opens (`aria-expanded`) with focus on its first entry; Escape closes it and focus returns; the language toggles from the menu; 「購入履歴」 shows the view and closes the menu; a bar button closes it too                                                                           |
 | A recorded purchase appears; A total that does not match its lines; Old purchases stay; A copy line; A line not in the catalogue; A discounted line; Offline review | new `test_purchase_list`: seeds by SQL (`record_purchase`) a recent receipt (a copy bought from `want`, a discounted line, a bag) and a 2019 past receipt whose printed total differs; syncs; checks the rows' order and text, the warning and each line; then offline, reloads, opens the list and a row again, with `#last-sync` shown |
 | Nothing recorded                                                                                                                                                    | `tests/app/test_shop_purchases.py` (bun): `purchaseRows` of nothing is the empty state                                                                                                                                                                                                                                                   |
-| Recorded offline; Sent                                                                                                                                              | `test_checkout_offline_once`: after its three offline purchases, the list shows three 「送信待ち」 rows with their store, time and lines; after 同期, each shows once, recorded, and no 「送信待ち」 row is left                                                                                                                         |
+| Recorded offline; Sent                                                                                                                                              | `test_checkout_offline_once`: after its three offline purchases, the list shows three 「送信待ち」 rows with their store, time and lines, and 「持ち帰り中」 beside the mark on the two the board recorded; after 同期, each shows once, recorded, and no 「送信待ち」 row is left                                                       |
 | D4: sent, refresh failed                                                                                                                                            | `test_checkout_offline_once`: before the final 同期, `purchase_summary`'s GET is aborted, so the pass sends and ends offline; the rows show 「同期待ち」, once each; 同期 again, and each shows once, recorded                                                                                                                           |
 | Refused; Dismissed                                                                                                                                                  | `test_attention_dismiss`: its injected refused purchases show as 「要確認」 rows at the top of the list, with `#attention` hidden there; one dismissed in the attention list is gone from the list                                                                                                                                       |
 
@@ -471,7 +474,7 @@ client/shopping-pwa), checked against the tests as built.
 | 10  | A line not in the catalogue                  | `test_purchase_list`: the bag line shows its text only                                                                                                 |
 | 11  | A discounted line                            | `test_purchase_list`: the discounted line shows its discount                                                                                           |
 | 12  | Offline review                               | `test_purchase_list`: offline, reload, open the list and a row again, with `#last-sync` shown                                                          |
-| 13  | Recorded offline                             | `test_shop_stack.py::test_checkout_offline_once`: three 「送信待ち」 rows with store, time and lines                                                   |
+| 13  | Recorded offline                             | `test_shop_stack.py::test_checkout_offline_once`: three 「送信待ち」 rows with store, time, lines and 持ち帰り status                                  |
 | 14  | Sent                                         | `test_checkout_offline_once`: after 同期, each shows once, recorded, and no 「送信待ち」 row is left                                                   |
 | 15  | Sent, not yet refreshed                      | `test_checkout_offline_once`: with `purchase_summary`'s GET aborted, the three show 「同期待ち」 once each                                             |
 | 16  | Refused                                      | `test_shop_stack.py::test_attention_dismiss`: refused purchases show as 「要確認」 rows at the top, `#attention` hidden                                |

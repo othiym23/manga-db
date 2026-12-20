@@ -267,6 +267,12 @@ $("#menu").addEventListener("click", (event) => {
   if (!entry) return;
   if (entry.dataset.menu) showPanel(entry.dataset.menu);
   closeMenu(); // the language toggle and sign-out run their own listeners
+  // The entry was removed from view with the menu, so focus would drop to
+  // <body>: it goes to the shown view's heading, else its first control.
+  const shown = document.querySelector("[data-view-panel]:not([hidden])");
+  const heading = shown?.querySelector("h2:not([hidden])");
+  if (heading) heading.tabIndex = -1;
+  (heading ?? shown?.querySelector("button, input, select, a[href]"))?.focus();
 });
 $("#menu-wrap").addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || $("#menu").hidden) return;

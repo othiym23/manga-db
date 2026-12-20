@@ -1074,10 +1074,10 @@ row per purchase line, which the shop reads for the purchase list. It changes no
 table and no existing view. The shop gets 「購入履歴」 in a menu in its header:
 the purchases recorded, queued, sent and refused, newest first, each with its
 lines. Apply the migration before the shop files: the new app reads the view,
-and without it shows オフライン and sends nothing until the migration runs
-(nothing is lost). The old app keeps working after the migration, since it reads
-no new source. The worker is unchanged, and no root step on euterpe is needed.
-Every command is one line.
+and without it the snapshot refresh fails and shows オフライン until the
+migration runs; the queue still sends (nothing is lost). The old app keeps
+working after the migration, since it reads no new source. The worker is
+unchanged, and no root step on euterpe is needed. Every command is one line.
 
 1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
    another, a dry run. Expected: `20261221000500_shop_purchase_line.sql` listed,

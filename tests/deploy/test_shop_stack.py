@@ -730,6 +730,7 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-menu="purchases"]')
     expect(menu).to_be_hidden()
     expect(page.locator("#view-purchases")).to_be_visible()
+    expect(page.locator("#view-purchases h2")).to_be_focused()  # not <body>
     expect(page.locator("#view-list")).to_be_hidden()
     expect(bar).to_have_count(3)
     for i in range(3):
@@ -2149,6 +2150,10 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         queued_rows = page.locator("#purchase-list > li.queued")
         expect(queued_rows).to_have_count(3)
         expect(queued_rows.locator(".mark")).to_have_text(["送信待ち"] * 3)
+        # The 持ち帰り status shows beside the mark, for the two the board
+        # recorded; the earlier app's has none to show.
+        expect(queued_rows.locator(".status")).to_have_text(["持ち帰り中"] * 2)
+        expect(queued_rows.nth(2).locator(".status")).to_have_count(0)
         expect(queued_rows.locator(".store")).to_have_text([re.compile(NEW_STORE)] * 3)
         expect(queued_rows.locator("time.when").nth(1)).to_have_text("2026/12/20 10:00")
         expect(queued_rows.locator("time.when").nth(2)).to_have_text("2026/12/19 10:00")

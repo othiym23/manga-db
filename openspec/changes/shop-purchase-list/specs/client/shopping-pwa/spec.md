@@ -107,7 +107,8 @@ holds it.
 #### Scenario: Recorded offline
 
 - **WHEN** the owner, offline, records a purchase on the board
-- **THEN** the list shows it as 「送信待ち」 with its store, time and lines
+- **THEN** the list shows it as 「送信待ち」 with its store, time and lines, and
+  its 持ち帰り status (「持ち帰り中」 or 「持ち帰り済み」) beside the mark
 
 #### Scenario: Sent
 
