@@ -1,20 +1,49 @@
 # Spec Delta: catalog/volume-drafts
 
+"Processing adds a found volume to the want list" is written against
+receipt-details' text of it, so receipt-details archives before this change.
+
 ## MODIFIED Requirements
 
 ### Requirement: An add records an untracked volume
 
-An add SHALL record an ISBN, a title, or both, and an optional note, under the
-client's operation id. An add with neither ISBN nor title SHALL be rejected. Its
+An add SHALL record an ISBN, a title, or both, an optional note, and the status
+its copy is to get, under the client's operation id. The status SHALL be `want`,
+`queued` or `research`, and SHALL be `want` when none is given; any other status
+SHALL be rejected. An add with neither ISBN nor title SHALL be rejected. Its
 ISBN SHALL be normalized and validated as every ISBN is. Adding again with the
 same operation id SHALL write nothing. Each add SHALL have an outcome: `queued`,
 then `added`, `kept` or `withdrawn`, and a kept add SHALL carry its reason. An
-add SHALL have one outcome at a time.
+add SHALL have one outcome at a time. Until an add is `added` or `withdrawn`,
+the owner SHALL be able to change its status, and only the owner's session
+SHALL.
 
 #### Scenario: ISBN-only add
 
 - **WHEN** an add is recorded with a valid ISBN and nothing else
-- **THEN** it is accepted, `queued`, with the ISBN in its 13-digit form
+- **THEN** it is accepted, `queued`, with the ISBN in its 13-digit form and
+  status `want`
+
+#### Scenario: Add for research
+
+- **WHEN** an add is recorded with a valid ISBN and status `research`
+- **THEN** it is accepted, `queued`, with status `research`
+
+#### Scenario: Status outside the add's choices rejected
+
+- **WHEN** an add is recorded with status `in cart`
+- **THEN** the write is rejected
+
+#### Scenario: Status of a kept add changed
+
+- **WHEN** an add was recorded with status `want` and kept with reason "not
+  found", and the owner sets its status to `research`
+- **THEN** the add's status is `research`, and it is still `kept`
+
+#### Scenario: Status of an added add is fixed
+
+- **WHEN** the owner sets the status of an add that is `added`
+- **THEN** the write is rejected, and the add and its copy are unchanged
 
 #### Scenario: Empty add rejected
 
@@ -36,6 +65,57 @@ add SHALL have one outcome at a time.
 - **WHEN** a withdrawn add is also recorded as kept in the same transaction
 - **THEN** the transaction is rejected
 
+### Requirement: Processing adds a found volume to the want list
+
+A processor SHALL take each `queued` add with an ISBN, and look the ISBN up at
+NDL, taking its turn through the NDL lock like the other NDL clients. When the
+lookup gives exactly one record, and its 出版社 matches exactly one 出版社, or
+the owner chose a 出版社 for this add (requirement "The owner settles a kept
+add"), the processor SHALL, in one transaction:
+
+- use the 著作 whose title matches the record's, if exactly one does, or else
+  create the 著作 and its 表現形;
+- create the 巻 and 体現形, with the record's ISBN, 巻次 and the matched or
+  chosen 出版社, and the シリーズ the record names if exactly one シリーズ of
+  that 出版社 matches it;
+- create a 個別資料 with the add's status;
+- record the ISBN as seen, and set the add's outcome to `added`.
+
+Processing any add, bought or not, SHALL record the add as the origin of each
+体現形 and 個別資料 it creates, in the same transaction, and SHALL leave the
+origin of one it only matches as it is (spec catalog/provenance).
+
+When a 体現形 already has the ISBN, the processor SHALL create a copy with the
+add's status only if that 体現形 has no copy in a want-list or owned status.
+Otherwise it SHALL set the outcome to `kept`, with reason "already tracked", and
+create nothing. A bought add is the exception (next requirement): its copy is
+`purchased` or `duplicate`, and its purchase line is never dropped.
+
+#### Scenario: Unknown work added
+
+- **WHEN** the NDL stub answers a queued add's ISBN, with status `want`, with
+  one record whose 出版社 is a known 出版社 and whose title matches no 著作
+- **THEN** a new 著作, 表現形, 巻 and 体現形 exist with that ISBN, a `want` copy
+  is on `purchase_list`, the add is `added`, and the 体現形 and the copy record
+  the add as their origin
+
+#### Scenario: The add's status is the copy's
+
+- **WHEN** a queued add with status `research` is processed and its volume is
+  created
+- **THEN** the new copy's status is `research`
+
+#### Scenario: Another volume of a known work
+
+- **WHEN** the stub's record has the title of exactly one 著作
+- **THEN** the new 巻 belongs to that 著作's 表現形, and the add is `added`
+
+#### Scenario: Already tracked
+
+- **WHEN** an add's ISBN belongs to a 体現形 with a `shelved` copy
+- **THEN** no copy is created, and the add is `kept` with reason "already
+  tracked"
+
 ### Requirement: Adds that cannot be settled are kept
 
 The processor SHALL set an add's outcome to `kept`, and create nothing, when:
@@ -54,11 +134,9 @@ A kept add SHALL stay readable, with its reason, until the owner deals with it.
 An add kept because its record's 出版社 matched more than one 出版社 SHALL name
 each of those 出版社.
 
-An add kept as "not found" SHALL be looked up again at most once a day, and only
-until 30 days after the add was recorded. After that it SHALL NOT be looked up
-again unless the owner retries it, and it SHALL read as no longer retried; until
-then it SHALL read as retried, with the last day it will be. No add kept for any
-other reason SHALL be looked up again unless the owner retries it.
+An add kept as "not found" SHALL be looked up again at most once a week, for as
+long as it stays kept, and SHALL read with the date of its next lookup. No add
+kept for any other reason SHALL be looked up again unless the owner retries it.
 
 #### Scenario: Nothing found
 
@@ -66,21 +144,16 @@ other reason SHALL be looked up again unless the owner retries it.
 - **THEN** the add is `kept` with reason "not found", and nothing else is
   written
 
-#### Scenario: A not-found add is retried the next day
+#### Scenario: A not-found add is retried after a week
 
-- **WHEN** an add recorded 3 days ago was last kept as "not found" 25 hours ago
+- **WHEN** an add recorded 60 days ago was last kept as "not found" 8 days ago
 - **THEN** the processor looks its ISBN up again
 
-#### Scenario: A not-found add is not retried twice in a day
+#### Scenario: A not-found add waits for its next retry
 
-- **WHEN** an add was kept as "not found" 2 hours ago
-- **THEN** the processor sends no request for it, and the add reads as retried
-
-#### Scenario: A not-found add stops being retried
-
-- **WHEN** an add recorded 31 days ago was last kept as "not found" 2 days ago
-- **THEN** the processor sends no request for it, and the add reads as no longer
-  retried
+- **WHEN** an add was kept as "not found" 2 days ago
+- **THEN** the processor sends no request for it, and the add reads with a next
+  lookup 5 days from now
 
 #### Scenario: Other kept adds are not retried
 
@@ -131,14 +204,14 @@ The owner SHALL be able, for a kept add, to:
 
 - **retry** it: the add SHALL become `queued`, and the processor SHALL take it
   on its next pass as it takes any queued add, whatever its earlier reason; a
-  retried "not found" add SHALL be retried daily again for 30 days from the
-  retry;
+  retried add kept again as "not found" SHALL be retried weekly as any such add
+  is;
 - **choose a 出版社**, for an add kept because several 出版社 matched: the
   choice SHALL be one of the 出版社 the add names, the add SHALL become
   `queued`, and when its record is next read the processor SHALL use the chosen
   出版社 instead of matching the record's 出版社 name;
-- **withdraw** it: the add SHALL become `withdrawn`, and the processor SHALL
-  never take it again.
+- **withdraw** it: the add SHALL become `withdrawn`, stay readable, and the
+  processor SHALL never take it again.
 
 Only the owner's session SHALL be able to do these, and none SHALL apply to an
 add that is `queued`, `added` or `withdrawn`. Each SHALL be safe to repeat: the

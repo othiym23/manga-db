@@ -2,16 +2,49 @@
 
 ## ADDED Requirements
 
+### Requirement: An add says which status its copy gets
+
+The add form, from a title search and from a scan, SHALL offer the three
+statuses an add may carry (spec `catalog/volume-drafts`): `want`, `queued` and
+`research`, labelled as the app labels those statuses elsewhere, with `want`
+chosen until the owner picks another. The chosen status SHALL be saved with the
+add on the device and sent with it. A volume added while checking out SHALL NOT
+offer the choice: it is bought. Each add that is not `added` or `withdrawn`
+SHALL show its status, and the owner SHALL be able to change it; the change
+SHALL go through the offline write queue.
+
+#### Scenario: Default is want
+
+- **WHEN** the owner adds an untracked ISBN without touching the status
+- **THEN** the add the server receives has status `want`
+
+#### Scenario: Added for research
+
+- **WHEN** the owner picks `research` in the add form and adds an untracked ISBN
+- **THEN** the add the server receives has status `research`, and the add is
+  listed with that status
+
+#### Scenario: Chosen offline
+
+- **WHEN** the owner adds an ISBN with status `queued` with no network, and
+  later returns to the app with a network
+- **THEN** one add with that ISBN and status `queued` exists on the server
+
+#### Scenario: A kept add's status set to research
+
+- **WHEN** the owner sets a kept "not found" add's status to `research`
+- **THEN** the add's status on the server is `research`, and it is still kept
+
 ### Requirement: Kept adds ask for the owner
 
 The app SHALL show, beside the unsent count, how many adds are kept for a reason
 other than "already tracked", and the list of adds SHALL show those adds first.
 Each kept add SHALL show its reason and detail, the 出版社 it names when several
-matched, and, for a "not found" add, whether it is still retried and the last
-day it will be. For each kept add the owner SHALL be able to retry it or
-withdraw it, and, when it names several 出版社, to choose one of them (spec
-`catalog/volume-drafts`). These writes SHALL go through the offline write queue,
-and the add SHALL show the owner's action until the server's state replaces it.
+matched, and, for a "not found" add, the date of its next lookup. For each kept
+add the owner SHALL be able to retry it or withdraw it, and, when it names
+several 出版社, to choose one of them (spec `catalog/volume-drafts`). These
+writes SHALL go through the offline write queue, and the add SHALL show the
+owner's action until the server's state replaces it.
 
 #### Scenario: Kept adds counted and listed first
 
@@ -20,10 +53,10 @@ and the add SHALL show the owner's action until the server's state replaces it.
   the oldest
 - **THEN** the app shows two kept adds, and lists those two before the others
 
-#### Scenario: Retry state shown
+#### Scenario: Next retry shown
 
-- **WHEN** an add recorded 3 days ago is kept as "not found"
-- **THEN** the app shows it as still retried, with the last day it will be
+- **WHEN** an add was kept as "not found" 2 days ago
+- **THEN** the app shows it with the date of its next lookup, 5 days from now
 
 #### Scenario: Retry from the app
 

@@ -1,17 +1,18 @@
 # Proposal: settle-kept-adds
 
-Change issue: #281 (kept adds are invisible to the owner and may never be
-retried). Related: #280 (an add's status; question 1), #254 (in-person NDL
-priority), #83 (`shopping-pwa`, archived in #300, whose specs this modifies).
+Change issues: #281 (kept adds are invisible to the owner and may never be
+retried) and #280 (an add can't say which status its copy gets), folded in at
+Gate 1. Related: #254 (in-person NDL priority), #83 (`shopping-pwa`, archived in
+#300, whose specs this modifies).
 
 **Supersedes part of `add-status-and-pending-release`.** That Gate 1 proposal
 (2026-12-18, workspace `manga-db-workspaces/propose-shop-status`, unpushed, its
-questions unanswered) covered #280, #281 and #282 in one change. This change
-takes #281 alone, rewritten against `main` after receipt-details (#306); #282 is
-the separate change `release-pending-copies`. Question 1 asks whether #280 joins
-this one.
+questions unanswered) covered #280, #281 and #282 in one change. At Gate 1 the
+owner chose to split it into two changes: this one takes #280 and #281,
+rewritten against `main` after receipt-details (#306); #282 is the separate
+change `release-pending-copies`.
 
-The owner found it at Kinokuniya San Francisco on 2026-12-18 and wants it
+The owner found both at Kinokuniya San Francisco on 2026-12-18 and wants them
 settled before leaving for Japan around 2026-12-25.
 
 ## Why
@@ -22,8 +23,16 @@ Two of the owner's adds from that trip are kept on euterpe (#281, read
 publishers". Neither has a copy. The issue asks whether a `not_found` add is
 retried, and where the owner sees a kept add and what can be done with it.
 
+The owner also wants add 2 in `research`, and nothing lets them say so (#280):
+"there is no way to set the (eventual) state of a new volume 'to add' volume to
+'research', 'queued', or 'want' after it goes through the discovery queue".
+
 ### What the code does today
 
+- **An add carries no status.** `shop_add` holds an ISBN, a title and a note
+  (`supabase/migrations/20261215000100_shop_purchases.sql:38-50`), and
+  `apply_add` creates every new copy as `want`
+  (`supabase/migrations/20261219000200_receipt_details.sql:1758`).
 - **Only `not_found` is retried, weekly, for ever.** The add tick takes queued
   adds and `not_found` adds whose kept row is older than `RETRY_NOT_FOUND`, 7
   days (`scripts/discover/adds.py:50`, `:75-82`). Each miss rewrites the kept
@@ -32,7 +41,8 @@ retried, and where the owner sees a kept add and what can be done with it.
   trigger at `20261215000100_shop_purchases.sql:146`). An unreadable NDL reply
   is kept as `not_found` too (`adds.py:444-445`). The spec allows "at most once
   a week" (`openspec/specs/catalog/volume-drafts/spec.md:92`). So add 2 is due
-  again about 2026-12-25, and every week after, with no end.
+  again about 2026-12-25, and every week after, with no end. Gate 1 keeps this
+  schedule (question 2).
 - **No other kept reason is ever looked at again.** `_DUE` names only
   `not_found` (`adds.py:81`), and `apply_add` returns without writing for any
   other kept add
@@ -65,32 +75,47 @@ retried, and where the owner sees a kept add and what can be done with it.
 
 ## What Changes
 
+- **An add carries its copy's status (#280).** The add form, from a search or a
+  scan, offers `want`, `queued` and `research` (#280 names them 欲しい / 後で /
+  調べる), `want` by default; the status is stored on the add, and the processor
+  gives the new copy that status. Existing adds read `want`. A volume added at
+  checkout is bought, so it offers no choice, and its copy is still `purchased`
+  (or `duplicate`). The owner can change the status of an add until it is
+  `added` or `withdrawn`.
 - **Kept adds ask for the owner in the shop app.** The app shows how many kept
   adds need the owner, beside the unsent count, and lists them first. Each shows
-  its reason and detail, and for a `not_found` add whether it is still retried
-  and until when. `already_tracked` adds are shown but not counted (question 3).
+  its reason, detail and status, and for a `not_found` add the date of its next
+  retry. `already_tracked` adds are shown but not counted (question 3).
 - **Retry, withdraw, and choose the 出版社.** For each kept add the owner can:
   - **retry** it: it goes back to `queued` and the next add pass looks it up
-    again, whatever its reason. This is also how the owner finishes an add after
-    fixing its cause in Studio (adding an unknown 出版社, merging two rows for
-    one publisher, linking a 巻 that has no ISBN);
+    again, whatever its reason;
   - **choose the 出版社**, when several matched: the kept add names the matching
     出版社, and the chosen one is used when the add is looked up again;
   - **withdraw** it: a new outcome, `withdrawn`, kept for the record, never
     looked up again.
 
-  These writes go through the app's offline write queue, as the cart's do.
+  These writes, and a change of status, go through the app's offline write
+  queue, as the cart's do.
 
-- **`not_found` is retried daily, for 30 days from the add** (question 2), then
-  only when the owner retries it. Its state says whether it is still retried.
+- **`not_found` stays retried weekly, without end** (question 2), as today. The
+  kept list shows when it is next retried, so the owner never has to remember to
+  look.
 - **The add queue's outcomes** become `queued`, `added`, `kept` or `withdrawn`.
-- **Hand entry of a whole volume stays in Studio.**
+- **Other kept cases are a known gap.** The other `ambiguous` situations
+  (several 著作, no volume number, an edition marker, a spin-off subtitle, a 巻
+  without an ISBN), `unknown_publisher` and `title_only` get only retry and
+  withdraw in the app. Fixing their cause outside the app is not the design: the
+  owner calls requiring fixes in Studio an antipattern. Which further actions
+  the app needs is found while testing it over the next week, and tracked in a
+  follow-up issue (to be filed).
 
-**What happens to the two adds.** Once this is deployed, add 1 is retried from
-the app so that its kept row names its two 出版社; the owner chooses one, or
-merges the two rows in Studio and retries. Add 2 is retried daily until 30 days
-after 2026-12-18. If today's weekly retry finds its record first (about
-2026-12-25), it becomes a `want` copy before this ships.
+**What happens to the two adds.** Once this is deployed, the owner sets add 2's
+status to `research` in the kept list, and its weekly retry creates the copy as
+`research` once NDL has the record. If today's weekly retry finds the record
+first (about 2026-12-25), it becomes a `want` copy before this ships, and its
+status is changed by hand. Add 1 is retried from the app, so that its kept row
+names its two 出版社, and the owner chooses one (or, if they are one publisher
+entered twice, the rows are merged and the add retried: question 8).
 
 ## Capabilities
 
@@ -101,83 +126,98 @@ None.
 ### Modified Capabilities
 
 - `catalog/volume-drafts`:
-  - modified "An add records an untracked volume": the `withdrawn` outcome;
-  - modified "Adds that cannot be settled are kept": the daily `not_found` retry
-    for 30 days, its readable end, naming the matching 出版社, and no other
-    reason retried unless the owner asks;
+  - modified "An add records an untracked volume": the add's status, changing it
+    until the add is settled, and the `withdrawn` outcome;
+  - modified "Processing adds a found volume to the want list": the new copy
+    gets the add's status, and a chosen 出版社 is used;
+  - modified "Adds that cannot be settled are kept": naming the matching
+    出版社, the weekly `not_found` retry readable with its next date, and no
+    other reason retried unless the owner asks;
   - added "The owner settles a kept add": retry, choose the 出版社, withdraw.
-- `client/shopping-pwa`: added "Kept adds ask for the owner".
+- `client/shopping-pwa`: added "An add says which status its copy gets" and
+  "Kept adds ask for the owner".
 
 **Order with receipt-details.** receipt-details (#253) is merged but not yet
 archived, and its deltas modify `catalog/volume-drafts` "Processing adds a found
-volume to the want list" and "A bought add keeps its purchase". This change
-modifies neither, so the two archive in either order.
+volume to the want list" and "A bought add keeps its purchase". This change now
+modifies "Processing adds a found volume to the want list" too, and its delta is
+written against receipt-details' text of it, so **receipt-details archives
+first**. "A bought add keeps its purchase" is unchanged here: a bought add is
+made at checkout, which offers no status, so its copy is still `purchased`
+rather than `want`.
 
-## Open questions for the owner (Gate 1)
+## Gate 1 (owner, 2026-12-19)
 
-1. **Fold #280 (an add's status: want, queued, research) into this change?**
-   Recommend **yes**. Both change `shop_add`, the add form and the add list, and
-   both need the same deploy; with #280 in, setting add 2 to `research` is one
-   more action on the kept list. The deltas would gain #280's requirements
-   before Gate 2. The alternative is to keep #280 apart, as its own change or as
-   what remains of `add-status-and-pending-release`.
-2. **The `not_found` retry schedule?** Recommend **daily, for 30 days from the
-   add, then only when you retry it**: at most 30 NDL requests an add, in
-   ordinary turns at the NDL lock (ADR-012), and a new release usually reaches
-   NDL within days. Alternatives: weekly for ever (today: cheap, slow, never
-   ends) or daily for ever (never ends).
-3. **Which kept adds are counted as needing you?** Recommend **every kept add
-   except `already_tracked`**, with a `not_found` add still being retried shown
-   as such ("retried until 2027-01-17"). `already_tracked` means the volume is
-   already catalogued with a copy, so it is shown as 登録済み and not counted.
-   The alternative is to count a `not_found` add only once its retries end.
-4. **What can you do with a kept add in the app?** Recommend **retry, withdraw,
-   and choose the 出版社 when several matched**. The other `ambiguous` cases
-   (several 著作, no volume number, an edition marker, a spin-off subtitle, a
-   巻 without an ISBN) and `unknown_publisher` are fixed in Studio and then
-   retried from the app. Alternatives: retry and withdraw only (choosing the
-   出版社 is then done by merging rows in Studio), or full hand entry of a
-   volume in the app (much larger; not before the trip).
-5. **Where are kept adds shown?** Recommend **the shop app only**. The triage
-   page, used at home, could list them later as a small follow-up.
-6. **Withdrawn: keep the add, or delete it?** Recommend **keep it**, as a
-   `withdrawn` outcome in its own side table, like `shop_add_kept` (ADR-006):
-   the record of what you looked at in a shop stays. Deleting is simpler, but
-   loses it.
-7. **Offline:** recommend that retry, withdraw and choose **go through the
-   offline write queue**, so they work in a shop with no signal and apply when
-   the app is next online. The alternative is online only, with the buttons
-   disabled offline.
-8. **Add 1's two 出版社:** if you look in Studio before this ships, are they one
-   publisher entered twice? If so, merging them and retrying settles add 1
-   without the choose action, which would then matter less for question 4.
+**Approach:** two separate changes, this one and `release-pending-copies`,
+replace `add-status-and-pending-release` (Approach A).
+
+1. **Fold #280 into this change?** **Yes.** The change covers #280 and #281; the
+   deltas carry #280's requirements: an add stores the owner's chosen status
+   (`want`, `queued` or `research`, default `want`), and the processor applies
+   it when it creates the copy.
+2. **The `not_found` retry schedule?** **Weekly, without end** (today's
+   behaviour), not the recommended daily for 30 days. The owner: "I prefer
+   weekly for not-found adds without end. I want to avoid periodic tasks that I
+   need to remember to do, so if we did want to switch to manual retry, we'd
+   need some kind of affordance to bring to my attention that there are IDs
+   without information." The kept list shows a `not_found` add's next retry
+   date.
+3. **Which kept adds are counted as needing you?** Accepted as recommended:
+   every kept add except `already_tracked`, which is shown as 登録済み and not
+   counted. A `not_found` add is counted, with its next retry date.
+4. **What can you do with a kept add in the app?** Retry, withdraw, and choose
+   the 出版社 when several matched, as a starting point. The owner: "I feel very
+   strongly that requiring fixes in Studio is an antipattern, but I think those
+   three actions are a good place to start, and when we test the app over the
+   next week, we should figure out what other actions need to be available." The
+   other kept cases are a known gap, tracked in a follow-up issue (to be filed).
+5. **Where are kept adds shown?** Accepted: the shop app only.
+6. **Withdrawn: keep the add, or delete it?** Accepted: keep it, as a
+   `withdrawn` outcome in its own side table, like `shop_add_kept` (ADR-006).
+7. **Offline:** accepted: retry, withdraw, choose and a change of status go
+   through the offline write queue.
+8. **Add 1's two 出版社: one publisher entered twice?** Not answered; an owner
+   check, not a blocker. If they are one publisher, merging the rows and
+   retrying settles add 1 without the choose action.
+
+**Open note for Gate 2.** #280 names the statuses 欲しい / 後で / 調べる; since
+#299 the app labels them 買いたい / 購入保留中 / 調査中
+(`app/shop/i18n.js:142-144`). The spec says the add form uses the app's status
+labels; the design confirms the words with the owner.
 
 ## Open findings on the files this change touches (workflow rule 6)
 
 Searched open issues for `adds.py`, `apply_add`, `keep_add`, `shop_add`,
 `adds.js` and `kept` (2026-12-19).
 
-- **#280:** question 1.
-- **#254:** left open. If its priorities land, the daily `not_found` retries are
-  scheduled work, not in-person lookups.
+- **#280:** folded in (Gate 1 question 1).
+- **#254:** left open. If its priorities land, the weekly `not_found` retries
+  are scheduled work, not in-person lookups.
 
 ## Impact
 
 - **Schema:** one migration.
+  - `shop_add` gains its copy's status (CHECK: `want`, `queued`, `research`; NOT
+    NULL, default `want`), and an owner function changes it until the add is
+    `added` or `withdrawn`.
+  - `apply_add` gives a new, unbought copy the add's status, and uses a chosen
+    出版社.
   - A `withdrawn` outcome table, with `shop_add_outcome_exclusive`
     (`20261215000100_shop_purchases.sql:154-185`) extended to it, and
-    `shop_add_state` reading `withdrawn`, whether a `not_found` add is still
-    retried, and the 出版社 a kept add names.
+    `shop_add_state` reading the status, `withdrawn`, a `not_found` add's next
+    retry date, and the 出版社 a kept add names.
   - The 出版社 that matched a kept add, and the one the owner chose, each in its
     own table (ADR-006: a missing relationship is a row elsewhere).
-  - `keep_add` records the matching 出版社; owner functions to retry, choose and
-    withdraw, granted to `authenticated` (aal2, as the other owner writes).
+  - `keep_add` records the matching 出版社; owner functions to retry, choose,
+    withdraw and set the status, granted to `authenticated` (aal2, as the other
+    owner writes).
   - pgTAP tests and a regenerated `manga.sql`.
-- **Worker:** `scripts/discover/adds.py`: the retry interval and its 30-day end,
-  the matching 出版社 passed to `keep_add`, and the chosen 出版社 used by
-  `describe`. No new NDL client; requests go through the existing add tick.
-- **Shop app:** `adds.js`, `app.js`, `index.html`, `i18n.js` (count, order,
-  retry state, actions) and `sync.js` (new outbox kinds), with WebKit tests.
+- **Worker:** `scripts/discover/adds.py`: the matching 出版社 passed to
+  `keep_add`, and the chosen 出版社 used by `describe`. The retry interval is
+  unchanged. No new NDL client; requests go through the existing add tick.
+- **Shop app:** `adds.js`, `app.js`, `index.html`, `i18n.js` (the status choice,
+  count, order, next retry date, actions) and `sync.js` (new outbox kinds, and
+  the status on an add), with WebKit tests.
 - **Deploy:** `deploy:migrate`, `deploy:sync`, the worker rebuild
   (`deploy/README.md` step 12) and the app files: the owner's root steps on
   euterpe.
@@ -185,7 +225,7 @@ Searched open issues for `adds.py`, `apply_add`, `keep_add`, `shop_add`,
 ## Relies on / affects
 
 - **ADR-006:** each outcome and each matched or chosen 出版社 is a side table,
-  never a nullable column.
+  never a nullable column; the add's status is NOT NULL with a default.
 - **ADR-007:** the owner functions are SERIALIZABLE; the app retries on 40001.
 - **ADR-008:** no new Japanese identifier; new columns and tables are English,
   like `shop_add`'s. UI labels reuse the app's existing words where they exist.
@@ -195,8 +235,13 @@ Searched open issues for `adds.py`, `apply_add`, `keep_add`, `shop_add`,
 ## Non-goals
 
 - Entering a whole volume by hand in the app.
+- Actions for kept cases beyond retry, withdraw and choose the 出版社: the
+  follow-up issue (to be filed), after a week of testing.
 - Showing kept adds on the triage page.
-- An add's status (#280), unless question 1 folds it in.
+- Changing the `not_found` retry schedule (Gate 1 question 2).
+- Settling a discovered `pending` copy through an add (the earlier proposal's
+  question 8): an add whose ISBN is already tracked stays kept as "already
+  tracked".
 - Changing how the processor matches a record, or the add tick's pace.
 - Retrying `already_tracked` adds, which need nothing.
 - Discovered `pending` copies (#282, change `release-pending-copies`).
