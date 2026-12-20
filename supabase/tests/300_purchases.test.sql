@@ -1928,10 +1928,12 @@ SELECT is(
         pg_temp.save_plan($$ [{"period_start": "2030-02-01", "period_end": "2031-01-31", "currency": "usd",
                               "amount": 0}] $$) ~ '^23514 fee_changes\[0\] ',
         pg_temp.save_plan($$ [{"period_start": "2030-02-01", "period_end": "2031-01-31", "currency": "jpy",
-                              "amount": 1000.50}] $$) ~ '^23514 fee_changes\[0\] '
+                              "amount": 1000.50}] $$) ~ '^23514 fee_changes\[0\] ',
+        pg_temp.save_plan($$ [{"period_start": "2030-02-01", "period_end": "2031-01-31", "currency": "usd",
+                              "amount": 0.004}] $$) ~ '^23514 fee_changes\[0\] '
     ],
-    ARRAY[true, true, true],
-    'F4: a period ending before it starts, an amount of 0, ¥1000.50: each 23514, HINT fee_changes[0]'
+    ARRAY[true, true, true, true],
+    'F4: a period ending before it starts, an amount of 0, ¥1000.50, $0.004 (0.00 to the cent): each 23514, HINT fee_changes[0]'
 );
 SELECT is(
     pg_temp.plan_fees(),
@@ -2062,20 +2064,24 @@ SELECT pg_temp.save_plan(NULL, 'card in wallet');
 CREATE TEMP TABLE fee_rows_n2 AS
 SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
 WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+-- The call's result is kept in its own statement: read in the assertion's,
+-- the notes and periods would be read from a snapshot taken before the call.
+CREATE TEMP TABLE n2_call AS
 SELECT pg_temp.err(format(
     $$ SELECT save_discount_program(%s, 'Kinokuniya member', NULL, ARRAY[30091], '0001-23') $$,
     (SELECT v FROM r WHERE k = 'plan')
-));
+)) AS result;
 SELECT is(
     ARRAY[
         (SELECT p.notes FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')),
         (SELECT string_agg(x.c, ',' ORDER BY x.c) FROM (
             SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
             WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan')
-        ) AS x)
+        ) AS x),
+        (SELECT result FROM n2_call)
     ],
-    ARRAY['card in wallet', (SELECT string_agg(c, ',' ORDER BY c) FROM fee_rows_n2)],
-    'N2: saved by five arguments, as the earlier app does: the notes and periods are unchanged'
+    ARRAY['card in wallet', (SELECT string_agg(c, ',' ORDER BY c) FROM fee_rows_n2), 'ok'],
+    'N2: saved by five arguments, as the earlier app does: the call succeeds, and the notes and periods are unchanged'
 );
 
 -- Grants: the owner's role writes periods only through inserts and deletes.

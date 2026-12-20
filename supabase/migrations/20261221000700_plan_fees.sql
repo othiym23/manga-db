@@ -150,8 +150,12 @@ BEGIN
     -- 1. Every entry checked against the periods as they stand, before
     -- anything is written. A refusal names the entry in HINT. The periods are
     -- not read FOR UPDATE, which needs UPDATE on the table, and the caller
-    -- has none: the program's row, locked above, serializes two saves of one
-    -- program (a new program has no periods to race for).
+    -- has none. The program's row, locked above, orders two saves of one
+    -- program, but under SERIALIZABLE the second keeps its earlier snapshot,
+    -- so both may pass this check. What stops the second is SSI (40001, which
+    -- the app retries; the retry is refused here with its HINT) or
+    -- discount_program_fee_no_overlap (23P01 with no HINT). Either way nothing
+    -- overlapping is written.
 
     FOR v_entry, v_index IN
         SELECT e.value, (e.ordinality - 1)::integer
@@ -226,11 +230,16 @@ BEGIN
             RAISE EXCEPTION 'the period ends % before it starts %', v_end, v_start
                 USING ERRCODE = '23514', HINT = v_hint;
         END IF;
-        IF v_amount IS NULL OR v_amount <= 0 THEN
-            RAISE EXCEPTION 'a period needs an amount above 0' USING ERRCODE = '23514', HINT = v_hint;
+        IF v_amount IS NULL THEN
+            RAISE EXCEPTION 'a period needs an amount' USING ERRCODE = '23514', HINT = v_hint;
         END IF;
         IF v_currency = 'jpy' AND v_amount <> trunc(v_amount) THEN
             RAISE EXCEPTION 'a fee in yen is whole yen: % is not', v_amount USING ERRCODE = '23514', HINT = v_hint;
+        END IF;
+        -- To the cent, as the column stores it: checked and compared as stored.
+        v_amount := round(v_amount, 2);
+        IF v_amount <= 0 THEN
+            RAISE EXCEPTION 'a period needs an amount above 0' USING ERRCODE = '23514', HINT = v_hint;
         END IF;
 
         IF v_original IS NOT NULL THEN
@@ -319,7 +328,7 @@ program''s notes unchanged (unlike member_number, so the earlier app keeps them)
 of white space, U+3000 included, and blank removes them. fee_changes: NULL or [] changes no paid
 period; else a JSON array of adds {period_start, period_end, currency, amount, notes?}, changes (the
 same plus original_start, the start the device read) and deletes {original_start, delete: true},
-dates YYYY-MM-DD, amount a JSON number. Every entry is checked before any write, a refusal naming it
+dates YYYY-MM-DD, amount a JSON number, rounded to the cent. Every entry is checked before any write, a refusal naming it
 in HINT as fee_changes[N] (0-based): an original_start the program lacks or named twice, or a
 malformed entry, 22023; an end before the start, an amount missing, not above 0, or a fraction of a
 yen, 23514; a final set with two periods sharing a day, 23P01. Changed and deleted rows are deleted,
