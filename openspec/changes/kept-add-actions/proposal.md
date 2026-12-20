@@ -8,6 +8,9 @@ priority).
 
 The owner leaves for Japan around 2026-12-25. This change covers the kept adds
 that will happen while shopping there, and defers the rest (see Non-goals).
+Revised on 2026-12-20 to the owner's Gate 1 answers (section "Gate 1 answers
+(2026-12-20)"): 出版社 name variants are now in scope, and edition markers and
+`volume exists without ISBN` are handled.
 
 ## Why
 
@@ -22,7 +25,12 @@ SF, five lines) found three:
   161, 連載中), and its monthly NDL search ran on 2026-12-14 and found nothing.
   NDL hasn't catalogued volume 2 yet. New releases bought in Japan will often
   hit this lag.
-- **add 11, 9784046604439, `unknown_publisher`.** KADOKAWA is not in 出版社.
+- **add 11, 9784046604439, `unknown_publisher`.** 管狐のモナカ２, a series not
+  in the catalogue. NDL prints the 出版者 as `ＫＡＤＯＫＡＷＡ`, the company's
+  name since 2013. The only matching house is 出版社 105 `角川書店` (KADOKAWA is
+  there only as シリーズ 104, a label under 105), and 角川書店 is not contained
+  in ＫＡＤＯＫＡＷＡ, so nothing matched. Creating a KADOKAWA 出版社 would make
+  a duplicate: the real need is "this printed name means 出版社 105".
 - **add 7, 9798898630676, `not_found`.** A Seven Seas English edition, which NDL
   will never find. That is #366, not this change.
 
@@ -38,100 +46,156 @@ mistake on the same trip.
   `title_only` and `already_tracked`. The processor raises them while describing
   the one record it read (`scripts/discover/adds.py`):
   - `unknown_publisher`: the record's 出版者 contains no 出版社's native name
-    (`_one_publisher`, `adds.py:254-255`; matching is "name contained in the
-    printed 出版者", `scripts/load/ndl.py:279-281`);
-  - `ambiguous`, with a detail: `N publishers` (`adds.py:256-257`, the case the
-    existing choose action settles), `several works` (`:279`),
-    `volume exists without ISBN` (`:307`), `edition 新装版` and the other
-    edition markers (`:339-340`), `spin-off: …` (`:342-343`), `no volume`
-    (`:356`), `volume unclear` (`:363`), `N records` (`:532`) and
-    `database refused (…)` (`:457-462`);
-  - `not_found` (`:530`, and an unreadable reply, `:495`);
-  - `title_only`, an add with no ISBN (`:485`).
+    (`_one_publisher`, `adds.py:242-258`; matching is "name contained in the
+    printed 出版者", `ndl._publisher_matches`, `scripts/load/ndl.py:279-281`).
+    `describe` matches the 出版社 _before_ the 著作 (`adds.py:337`), so an
+    unknown 出版者 keeps the add even when its 著作 is known;
+  - `ambiguous`, with a detail: `N publishers` (the case the existing choose
+    action settles), `several works`, `volume exists without ISBN`,
+    `edition 新装版` and the other edition markers, `spin-off: …`, `no volume`,
+    `volume unclear`, `N records` and `database refused (…)`;
+  - `not_found`, and `title_only` (an add with no ISBN).
 
   A keep raised while describing a record stores that record with the add (its
-  title, creators and 出版者 as printed: `found_record`, `adds.py:229-239`), so
-  an `unknown_publisher` or `ambiguous` add's card already shows what NDL said.
+  title, creators and 出版者 as printed: `found_record`, `adds.py:229-239`).
 
-- **Only `not_found` is retried**, weekly without end (`_DUE`, `adds.py:84-88`).
-  `apply_add` returns without writing for an add kept for any other reason
-  (`manga.sql:728-736`), so those wait for the owner.
+- **The followed-series search matches the 出版社 the same way.**
+  `series.classify` keeps a record only when `ndl._publisher_matches` finds the
+  run's one 出版社 native name in the printed 出版者
+  (`scripts/discover/series.py:142-158`); any other record is "unmatched".
+- **Several matching 出版社** are handled by two side tables and one function:
+  `keep_add` writes `shop_add_kept_publisher` (the 出版社 the record matched,
+  deleted with the kept row), and `choose_add_publisher` accepts only one of
+  those, writes `shop_add_publisher_choice` (which outlives the kept row) and
+  queues the add; the processor then uses the choice without reading 出版社
+  (`manga.sql:1488-1541`, `:7812-7849`).
+- **Edition runs.** Editions are `巻.edition_type` under the 著作's 表現形, one
+  `edition_run` per (表現形, edition_type). `describe` keeps any record whose
+  title carries 新装版, 文庫版, 完全版 or 愛蔵版 before matching a 著作
+  (`adds.py:339-340`). `_existing_volume` reads only `単行本` 巻
+  (`adds.py:290-308`), and `apply_add` writes only the `単行本` run and 巻
+  (`manga.sql:827-841`).
+- **`volume exists without ISBN`**: `_existing_volume` keeps the add when the
+  著作's 単行本 巻 of that number has a 体現形 of the same 版表示 with no ISBN,
+  as "the owner's to link" (`adds.py:305-307`).
+- **Only `not_found` is retried**, weekly without end. `apply_add` returns
+  without writing for an add kept for any other reason (`manga.sql:728-736`).
 - **The owner's three actions** are SECURITY DEFINER functions for
-  `authenticated`: `retry_add`, `choose_add_publisher` and `withdraw_add`
-  (`manga.sql:3530`, `:1488`, `:3906`). `choose_add_publisher` accepts only a
-  出版社 the kept add names, else 22023 (`manga.sql:1515-1522`), so it cannot
-  settle an `unknown_publisher` add, which names none. The chosen 出版社 is used
-  when the processor next reads the record (`describe`, `adds.py:337`).
-- **The shop app** draws these on a kept add's card (`ownerNodes`,
-  `app/shop/adds.js:234-266`): 次回照会 for `not_found`, the 出版社 under
-  「出版社を選ぶ」 when several matched, then 再照会 (not for `title_only`) and
-  取り下げる (not for a bought add). Each goes through the offline write queue
-  as its own outbox kind (`adds.js:117-136`; `app/shop/sync.js:283-286`).
+  `authenticated`: `retry_add`, `choose_add_publisher` and `withdraw_add`. The
+  shop app draws them on a kept add's card (`ownerNodes`, `app/shop/adds.js`),
+  each through the offline write queue as its own outbox kind.
 - **Nothing in the app creates a 巻, a 体現形 or a 出版社.** Only `apply_add`
   (for `discovery_worker`) writes a volume. 出版社 has a natural key on
-  `native_name` (`出版社_native_name_key`), an `english_name` that is NOT NULL,
-  and a `country` defaulting to `jp` (`manga.sql:5472-5481`).
-- **The app's synced data has no list of 著作.** `isbn_holding` and `shop_copy`
-  carry 著作の優先タイトル but no 著作 id (`manga.sql:5839-5853`), and the
-  snapshot (`app/shop/cache.js:12-57`) has 出版社 and シリーズ but no 著作. A
-  followed 著作 is one with a ja 表現形 that has a 体現形 and is neither 完結
-  nor 打ち切り (`is_followed`, `manga.sql:2468-2479`).
-- **Nothing fills in an existing 体現形 from NDL later.** `apply_add` writes the
-  record's release date and 出版者 when it creates a 体現形, and records the
-  ISBN as seen (`manga.sql:917-920`). Once a 体現形 has an ISBN, the monthly
-  series search skips any record with it (`load_known_isbns`,
-  `scripts/discover/series.py:124-135`). No add writes creators (credits):
-  `apply_add` never has.
+  `native_name`, an `english_name` that is NOT NULL, and a `country` defaulting
+  to `jp`; `体現形.出版社_id` is NOT NULL.
+- **The app's synced data has no list of 著作** (the snapshot,
+  `app/shop/cache.js`, has 出版社 and シリーズ but no 著作).
+- **Nothing fills in an existing 体現形 from NDL later.** Once a 体現形 has an
+  ISBN, the monthly series search skips any record with it. No add writes
+  creators (credits).
 
 ## What Changes
 
-Three new actions on a kept add, each through the offline write queue like the
-existing three.
+### 出版社 name variants (Gate 1 Q2)
 
-- **Make it from the book in hand** (for `not_found` and `ambiguous`; add 10).
-  The owner chooses the 著作, from their followed series first or by searching
-  the titles the app holds, and types the 巻次. The 出版社 is the 著作's latest
-  volume's, which the owner may change. The ISBN is the add's. The server
-  creates the 巻 (unless it exists) and 体現形 under the 著作's ja 表現形, as
-  `apply_add` would, and settles the add: a bought add's purchase line gets its
-  copy (`purchased`, or `duplicate` by the existing rules); any other add's copy
-  gets the add's status.
-  - The 体現形 is marked **awaiting NDL** (question 1). The processor looks its
-    ISBN up on its next pass, then at most weekly while the mark stays, through
-    the add tick's NDL turns. When exactly one record holds the ISBN, it fills
-    only what is empty (release date, 出版者 as printed, a シリーズ left
-    unconfirmed) and ends the mark. It never changes
-    the 著作, 巻次 or 出版社 the owner gave.
-  - Offered only for an ISBN beginning 978-4. Other ISBNs (add 7) are #366.
-  - This one form covers "choose the 著作" and "give the 巻次" for the
-    `ambiguous` details `several works`, `no volume`, `volume unclear` and
-    `N records`, as well as `not_found`.
-- **Choose or create the 出版社** (for `unknown_publisher`; add 11). The owner
-  chooses any 出版社, or creates one with its native name (prefilled with the
-  record's 出版者 as printed) and English name (question 2). Creating and
-  choosing are one queued write, so they replay together offline; a native name
-  that already exists is chosen rather than duplicated. The add is queued again
-  with that choice, and the processor uses it when it next reads the record, as
-  the existing choose action does. The ISBN's publisher prefix is not remembered
-  (question 5).
+- **A new variant record** holds a 出版者 name as printed. A variant is either
+  **unlinked**, which puts it in front of the owner, or **linked** to one
+  出版社. An unlinked variant may carry a **suggested** 出版社.
+- **One name source.** A view, the union of every 出版社's native name and every
+  linked variant's name, each with its 出版社_id, is what `_one_publisher`
+  (adds) and `series.classify` (the followed-series search) match the printed
+  出版者 against. An unlinked variant never matches.
+- **Neither the add worker nor discovery creates a 出版社.** A printed 出版者
+  that matches no name becomes an unlinked variant (once per name).
+  - **The add's 著作 is known** (its title matches exactly one existing 著作):
+    the add proceeds, with the 出版社 of that 著作's latest ja volume. The
+    variant is flagged with that 出版社 as its suggested link.
+  - **The add's 著作 is new**, like add 11: the add is kept as "unknown
+    publisher", naming the variant. One tap on its card links the variant to a
+    出版社, and every add waiting on that variant is queued again at once, not
+    on the weekly retry.
+  - **Discovery** (a record whose title matches a followed series): the variant
+    is recorded, suggesting the series' 出版社, and nothing is created; the next
+    monthly search finds the record again once the variant is linked.
+- **In the app**: the owner links a variant to any 出版社 (or confirms its
+  suggested one), or, as the fallback for a house that is truly new, creates a
+  出版社 (native and English names) and links the variant to it in the same
+  write. The app lists unlinked variants with the kept adds that need the owner.
+  A linked variant is not changed in the app.
+- **`体現形.出版社_id` stays NOT NULL.** 出版社 105 stays 角川書店;
+  ＫＡＤＯＫＡＷＡ becomes its variant when the owner links add 11's variant in
+  the app. Nothing is seeded.
+- **How it fits the existing tables.** `shop_add_kept_publisher` and
+  `shop_add_publisher_choice` stay as they are, for the different case of a
+  printed 出版者 that matches _several_ names: `choose_add_publisher` still
+  accepts only a 出版社 the add names, and its choice still belongs to that one
+  add. The variant handles a printed name that matches _none_; it is global (a
+  link serves every later record that prints the name), so an
+  `unknown_publisher` add names its variant in a side table of its own, deleted
+  with the kept row like `shop_add_kept_publisher`, and needs no per-add choice.
+  The first draft's "choose any 出版社 for an unknown publisher" (widening
+  `choose_add_publisher`) is dropped.
+
+### Actions on a kept add
+
+Each goes through the offline write queue, like the existing three (Q3).
+
+- **Make it from the book** (for `not_found` and `ambiguous` with
+  `several works`, `no volume`, `volume unclear` or `N records`; add 10). The
+  owner chooses the 著作, from their followed series first or by searching the
+  titles the app holds, and types the 巻次. The 出版社 is the 著作's latest
+  volume's, which the owner may change. The server creates the 巻 (unless it
+  exists) and the 体現形 with the add's ISBN, and settles the add as `apply_add`
+  would; the copy's status is the one `apply_add` gives today (Q4).
+  The 体現形 is marked **awaiting NDL** (Q1); the processor looks its ISBN up,
+  then at most weekly, fills only what is empty, and ends the mark. Offered only
+  for an ISBN beginning 978-4 (add 7 is #366).
+- **Link the printed 出版社 name** (for `unknown_publisher`; add 11), as above.
 - **A separate work** (for `ambiguous` with `several works`, `no volume` or a
-  spin-off subtitle). The add is queued again with "separate work" chosen, and
-  the processor creates a new 著作 from the record, as it does when no 著作
-  matches. For a spin-off subtitle, the new 著作's title is the record's title
-  with its subtitle.
-- **`title_only` gets nothing new.** It keeps 取り下げる; the owner scans the
-  book to make an ISBN add instead. In Japan the owner scans.
+  spin-off subtitle): the add is queued again with "separate work" chosen, and
+  the processor creates a new 著作 from the record.
+- **File it under an edition run** (for `ambiguous` with an edition marker, Gate
+  1 Q6). The owner chooses the 著作; the card offers "add to the existing run"
+  of the marker's edition type when that 著作 has one, otherwise "start a new
+  run". The add is queued again with that choice; the processor files the
+  record's volume under that run (creating the run when new), with the 巻次 the
+  owner typed, or else the record's.
+- **`title_only` gets nothing new.** It keeps 取り下げる; in Japan the owner
+  scans.
+
+### `volume exists without ISBN` is settled by the processor (Gate 1 Q6)
+
+The scanned ISBN is the same book's, so the processor writes it onto the
+existing 体現形 and records it as seen, instead of keeping the add. Then:
+
+- **the 体現形's copies are on a list** (want, queued, research, pending, out of
+  print), or it has none: nothing more. An add that was not bought is `added`,
+  naming the list copy (or a new copy with the add's status when there is none);
+  a bought add's line takes the list copy as `apply_add` does today;
+- **a copy is owned** (purchased, shelved, boxed, duplicate): a second copy,
+  `duplicate`, of the same 体現形 is added, on the add's waiting purchase line
+  if it was bought.
+
+### Synced data
 
 The app's synced data gains the 著作 the owner can choose from (id, title,
-reading, whether followed, and the latest volume's 巻次, 出版社 and シリーズ),
-so the form works offline (question 3).
+reading, whether followed, the latest volume's 巻次, 出版社 and シリーズ, and
+which edition runs it has) and the 出版社 variants (name, link or suggestion),
+so every form works offline.
 
-**What happens to the smoke-test adds.** Add 10: the owner chooses
-ガールズ×ヴァンパイア (followed), types 2; 秋田書店 is prefilled from volume 1.
-The 体現形 is created awaiting NDL, purchase 153's line gets a `purchased` copy,
-and the weekly lookup fills its release date once NDL has it. Add 11: the owner
-creates KADOKAWA (the record's 出版者 prefilled) and the next add pass settles
-it from the record; the line gets its copy. Add 7 stays kept for #366.
+### What happens to the smoke-test adds
+
+- **Add 10:** the owner chooses ガールズ×ヴァンパイア (followed), types 2;
+  秋田書店 is prefilled from volume 1. The 体現形 is created awaiting NDL,
+  purchase 153's line gets a `purchased` copy, and the weekly lookup fills its
+  release date once NDL has it.
+- **Add 11:** the migration gives each add already kept as "unknown publisher"
+  an unlinked variant from the 出版者 its stored record printed (data the
+  database holds; no link is seeded). The owner links ＫＡＤＯＫＡＷＡ to 出版社
+  105 角川書店 with one tap; the add is queued at once, and the next add pass
+  creates the 著作 管狐のモナカ, its volume 2 and the line's copy. Every later
+  record printed ＫＡＤＯＫＡＷＡ matches 105.
+- **Add 7** stays kept for #366.
 
 ## Capabilities
 
@@ -141,131 +205,136 @@ None.
 
 ### Modified Capabilities
 
+- `catalog/collection-model`:
+  - added "A printed 出版社 name is a variant of a 出版社".
 - `catalog/volume-drafts`:
-  - modified "The owner settles a kept add": choose any 出版社, or create one,
-    for an `unknown_publisher` add; make the volume from the book; choose a
-    separate work;
-  - added "A volume made from the book awaits NDL".
+  - modified "Processing adds a found volume to the want list": 出版社 matched
+    through the name view; an unknown 出版者 with a known 著作 proceeds; the
+    edition run chosen by the owner;
+  - modified "Adds that cannot be settled are kept": "unknown publisher" only
+    for a new 著作, naming its variant; `volume exists without ISBN` no longer
+    kept;
+  - modified "The owner settles a kept add": link the printed name (or create
+    the 出版社), make the volume from the book, a separate work, an edition run;
+  - added "A volume made from the book awaits NDL";
+  - added "A volume known without its ISBN takes the scanned ISBN".
+- `ingestion/discovery`:
+  - modified "New volumes enter as pending": the series' 出版社 matched through
+    the name view;
+  - added "An unknown 出版者 on a followed series' record becomes a variant".
 - `client/shopping-pwa`:
-  - modified "Kept adds ask for the owner": the three new actions on the card;
-  - added "A kept add is made from the book in the app".
+  - modified "Kept adds ask for the owner": the new actions on the card;
+  - added "A kept add is made from the book in the app";
+  - added "Unlinked 出版社 names ask for the owner".
 
-**No conflict with active changes.** `receipt-details` (active, unarchived)
-modifies `catalog/volume-drafts` "Processing adds a found volume to the want
-list" and "A bought add keeps its purchase", and `client/shopping-pwa` "Checkout
-records the purchase", "Scan a barcode" and "An owned volume can be put in the
-cart again"; `discount-plan` modifies `client/shopping-pwa` "Checkout records
-the purchase" and adds "Discount plans are managed in the app". This change
-modifies none of those: the processor's behaviour with a "separate work" choice
-is stated in "The owner settles a kept add", as the chosen 出版社's already is.
-`receipt-details` also adds the capability `catalog/provenance`, not yet in
-`openspec/specs`; a volume made from the book records the add as its origin, as
-every add's volume does, so no provenance delta is needed.
+**No conflict with active changes.** `receipt-details` is archived (#371); the
+MODIFIED blocks here carry main's text as of c633eb5. `discount-plan` (active)
+modifies `client/shopping-pwa` "Checkout records the purchase" and adds
+"Discount plans are managed in the app"; this change touches neither. A volume
+made from the book, or a copy added by the processor, records the add as its
+origin, as every add's does, so no `catalog/provenance` delta is needed.
 
-## Open questions for the owner (Gate 1)
+## Gate 1 answers (2026-12-20)
 
-1. **Is a volume made from the book marked as awaiting NDL until a lookup
-   confirms it?** Recommended: **yes**, as a side table on the 体現形 (ADR-006),
-   shown on the add as 「NDL未確認」 or similar (words at Gate 2). The processor
-   looks it up on its next pass and then weekly, with no end, as a `not_found`
-   add is (your Gate 1 answer 2 on #281: no remembered chores). A found record
-   fills only empty fields and ends the mark; the owner's 著作, 巻次 and 出版社
-   always stand. A record that disagrees with them (another 巻次 or 出版社) is
-   written to the worker's report and still ends the mark; showing that
-   disagreement in the app is deferred. Alternative: no mark, and no later fill
-   (release date stays empty until edited).
-2. **May the app create a 出版社?** Recommended: **yes, from a kept
-   `unknown_publisher` add only**, with a native name (prefilled from the
-   record's 出版者) and an English name, both required, and country `jp`. A
-   native name that exists is chosen, not duplicated. Editing or merging 出版社
-   stays out of the app. Alternative: choose only from existing 出版社, which
-   would not settle add 11, since KADOKAWA isn't there.
-3. **What works offline?** Recommended: **all three actions go through the
-   offline write queue**, like retry, withdraw and choose (your Gate 1 answer 7
-   on #281). The 著作 list is synced, so the form works with no network; the
-   server makes the volume when the queue is sent. A refusal (a 巻次 the 著作
-   already has with this ISBN elsewhere, an ISBN outside 978-4) goes to the
-   needs-attention list with its reason. Alternative: online only, which would
-   fail in a shop with poor signal.
-4. **What status does the copy of a volume made from the book get?**
-   Recommended: **as `apply_add` gives today**: a bought add's copy is
-   `purchased` on its waiting purchase line (or `duplicate` by the existing
-   rules); any other add's copy gets the add's status (`want` unless the owner
-   chose `queued` or `research`).
-5. **Remember the ISBN's publisher prefix?** Recommended: **no, deferred.** The
-   processor matches a record's 出版者 by name, not by ISBN, so a 出版社 created
-   under the name NDL prints makes the next record from that publisher match
-   anyway. For a volume made from the book, the 著作's latest volume gives the
-   出版社. A prefix table would need the JPO's registrations, since publisher
-   prefixes run from 1 to 7 digits (`docs/domain/identifiers.md`), and
-   KADOKAWA's imprints hold several.
-6. **Which `ambiguous` cases get which action?** Recommended: "make it from the
-   book" for `several works`, `no volume`, `volume unclear` and `N records`;
-   "separate work" for `several works`, `no volume` and a spin-off subtitle;
-   choose the 出版社 for `N publishers` (as today). Edition markers and
-   `volume exists without ISBN` keep retry and withdraw only (Non-goals).
+The owner answered all six questions on #309.
+
+1. **A hand-made volume is marked as awaiting NDL: yes.** As proposed: a side
+   table on the 体現形 (ADR-006); a found record fills only empty fields and
+   ends the mark; a disagreement goes to the worker's report.
+2. **出版社: name variants, not new 出版社.** The worker never creates a
+   出版社; an unmatched printed 出版者 becomes an unlinked variant; a view of
+   native and linked variant names is the one name source for adds and the
+   series search; `体現形.出版社_id` stays NOT NULL. Known 著作: the add
+   proceeds and the variant is flagged with a suggested link. New 著作: the add
+   waits; one tap links the variant and re-queues the add at once. Creating a
+   出版社 in the app stays as the fallback. 出版社 105 stays 角川書店, and
+   ＫＡＤＯＫＡＷＡ becomes its variant through the app (add 11), not seeded.
+3. **Offline: yes**, every action through the outbox.
+4. **The copy's status as `apply_add` gives it today: approved.**
+5. **No ISBN publisher-prefix memory for matching: agreed.** Using prefixes as
+   an extra validation check on the 出版社 is a nice-to-have, deferred (to file
+   as a sub-issue of #309).
+6. **The ambiguous mapping is approved as proposed.** Edition markers: the card
+   offers the 著作's existing run of that edition type, or a new run; the
+   巻次 comes from NDL or is typed. `volume exists without ISBN`: the scanned
+   ISBN is written onto the existing 体現形; nothing more if its copy is on a
+   list; a `duplicate` copy, on a waiting purchase line if any, if it is owned.
+
+**Readings of the answers, to confirm at Gate 2:**
+
+- Edition markers re-queue the add with the chosen 著作 and run, so the
+  processor reads the record again (release date, 出版者 and シリーズ come from
+  NDL); they are not made from the book with no lookup.
+- `volume exists without ISBN` is settled by the processor without a tap, since
+  the answer names no action on the card.
+- Discovery records an unknown 出版者 only for a record whose title matches a
+  followed series, and creates nothing until the variant is linked (it does not
+  proceed with the series' 出版社 as an add does).
 
 ## Open findings on the files this change touches (workflow rule 6)
 
-To search at Gate 2: open issues naming `adds.py`, `apply_add`,
+To search at Gate 2: open issues naming `adds.py`, `series.py`, `apply_add`,
 `choose_add_publisher`, `adds.js`, `cache.js` or `shop_add`. #366 touches
 `adds.py` too (skipping NDL for non-Japanese ISBNs); this change leaves that to
-#366.
+#366. #238 (シリーズ names are spine-logo spellings) is about シリーズ, not
+出版社, and is unaffected.
 
 ## Impact
 
 - **Schema:** one migration.
+  - The 出版社 variant table (printed name, unique after normalization), its
+    link and suggestion side tables (ADR-006), the name view, and owner
+    functions to link a variant and to create a 出版社 and link in one write;
+    linking re-queues the adds waiting on the variant.
+  - A side table naming an `unknown_publisher` add's variant; a backfill from
+    the stored 出版者 of adds already kept for that reason.
   - An owner function that makes a kept add's volume from a 著作 id, a 巻次 and
-    a 出版社 id, and settles the add through the same steps as `apply_add`
-    (bought line, copy status, origin), refusing an ISBN outside 978-4 and an
-    add that is queued, added or withdrawn.
+    a 出版社 id, through `apply_add`'s steps, refusing an ISBN outside 978-4.
   - A side table marking a 体現形 as awaiting NDL, read by `shop_add_state`.
-  - `choose_add_publisher` (or a new function) accepting any 出版社 for an
-    `unknown_publisher` add, and creating one by native and English name.
-  - A "separate work" choice, its own side table like
-    `shop_add_publisher_choice`, read by the processor.
-  - A view of the 著作 the app may choose from, for the snapshot.
+  - A work-choice side table (separate work, or a 著作 and edition run with an
+    optional 巻次), read by the processor.
+  - `apply_add` takes an edition type (default 単行本), and writes a scanned
+    ISBN onto an existing ISBN-less 体現形 with the copy rules above.
+  - Views of the choosable 著作 and of variants for the snapshot.
   - pgTAP tests and a regenerated `manga.sql`.
-- **Worker:** `scripts/discover/adds.py`: `describe` honours a separate-work
-  choice; a lookup of 体現形 awaiting NDL, in the add tick, filling only empty
-  fields. No new NDL client (ADR-012).
-- **Shop app:** `adds.js` (the three actions and the form), `cache.js` (the 著作
-  source), `sync.js` (new outbox kinds), `i18n.js`, `index.html`, with WebKit
-  tests.
+- **Worker:** `scripts/discover/adds.py`: names from the view; the 著作 matched
+  before the 出版社 when the 出版者 is unknown; variants recorded; the work
+  choice; `_existing_volume` by edition type; the awaiting-NDL lookup, in the
+  add tick. `scripts/discover/series.py`: names from the view; variants
+  recorded. No new NDL client (ADR-012).
+- **Shop app:** `adds.js` (the actions, the forms, the variant list), `cache.js`
+  (著作 and variants), `sync.js` (new outbox kinds), `i18n.js`, `index.html`,
+  with WebKit tests.
 - **Deploy:** `deploy:migrate`, `deploy:sync`, the worker rebuild
   (`deploy/README.md` step 12): the owner's root steps on euterpe.
 
 ## Relies on / affects
 
-- **ADR-006:** the awaiting-NDL mark and the separate-work choice are side
-  tables; no nullable column is added.
+- **ADR-006:** the variant's link and suggestion, the awaiting-NDL mark and the
+  work choice are side tables; no nullable column is added.
 - **ADR-007:** the owner functions are SERIALIZABLE; the app retries 40001.
-- **ADR-008:** no new Japanese identifier is expected; new tables and columns
-  are English, like `shop_add`'s. If one is needed, its glossary row (with a
-  source) is a task.
+- **ADR-008:** a variant of a 団体's name is likely NCR2018's 異形名称 (to
+  verify against the NCR2018 text in `data/sources/`); if the table takes that
+  name, its glossary row, with the source, is a task. New side tables are
+  English, like `shop_add`'s.
 - **ADR-012:** the awaiting-NDL lookups take the add tick's NDL turns.
-- **`docs/domain/identifiers.md`:** the ISBN's group (4) and publisher prefix
-  lengths (question 5).
+- **`docs/domain/identifiers.md`:** the ISBN's group (4).
 
-## Non-goals
+## Non-goals and deferred
 
-- **English and other non-Japanese editions** (add 7): #366.
-- **A new 著作 typed by hand**, for a first volume NDL doesn't have yet. The
-  weekly `not_found` retry settles it once NDL catalogues it, and its purchase
-  line waits; the form chooses an existing 著作 only.
-- **Edition markers** (新装版, 文庫版, 完全版, 愛蔵版): `apply_add`
-  writes 単行本
-  only, and a new edition run is a bigger change.
-- **`volume exists without ISBN`**: linking the ISBN to that 体現形 is rare on a
-  trip.
-- **`title_only`**: giving an ISBN to a title-only add.
-- **Remembering the ISBN publisher prefix** (question 5), and 出版社 name
-  variants (a 出版社 chosen for a record whose 出版者 doesn't contain its name
-  will not match the next such record).
-- **Showing NDL's disagreement** with a volume made from the book (question 1).
-- **Creators (credits) from NDL**, which no add writes today.
-- **Editing or merging 出版社** in the app.
-- **Actions on the triage page.**
+Each is to be filed as a sub-issue of #309 unless marked filed.
 
-These are to be filed as issues, sub-issues of #309, once Gate 1 settles which
-stay deferred.
+- **English and other non-Japanese editions** (add 7): filed, #366.
+- **ISBN publisher prefixes as an extra validation check** on the 出版社 (Q5, a
+  nice-to-have): to file.
+- **A new 著作 typed by hand**, for a first volume NDL doesn't have yet (the
+  weekly `not_found` retry settles it once NDL catalogues it): to file.
+- **Showing NDL's disagreement** with a volume made from the book in the app
+  (Q1; the worker's report has it): to file.
+- **Editing, unlinking or merging 出版社 and linked variants** in the app: to
+  file.
+- **Using variants in the ISBN-recovery loader** (`ndl.decide`, which matches
+  one row's 出版社 name, `scripts/load/ndl.py:291-317`): to file.
+- **Creators (credits) from NDL**, which no add writes today: to file.
+- **`title_only`**: giving an ISBN to a title-only add: to file.
+- **Actions on the triage page**: to file.

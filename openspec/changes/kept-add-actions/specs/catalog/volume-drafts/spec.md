@@ -2,6 +2,178 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Processing adds a found volume to the want list
+
+A processor SHALL take each `queued` add with an ISBN, and look the ISBN up at
+NDL, taking its turn through the NDL lock like the other NDL clients. When the
+lookup gives exactly one record, and its 出版者 matches exactly one 出版社
+through the name view (spec catalog/collection-model, "A printed 出版社 name is
+a variant of a 出版社"), or the owner chose a 出版社 for this add (requirement
+"The owner settles a kept add"), or its 出版者 matches none and its title
+matches exactly one existing 著作 (below), the processor SHALL, in one
+transaction:
+
+- use the 著作 the owner chose for this add, if any, or else the 著作 whose
+  title matches the record's, if exactly one does, or else create the 著作 and
+  its 表現形;
+- create the 巻 and 体現形, with the record's ISBN, 巻次 and the matched or
+  chosen 出版社, in the edition run the owner chose for this add or else the
+  単行本 run, and the シリーズ the record names if exactly one シリーズ of that
+  出版社 matches it;
+- create a 個別資料 with the add's status;
+- record the ISBN as seen, and set the add's outcome to `added`.
+
+When the record's 出版者 matches no 出版社 and its title matches exactly one
+existing 著作, the processor SHALL use the 出版社 of that 著作's latest ja
+体現形, SHALL record the 出版者 as printed as an unlinked variant unless the
+variant exists, and SHALL suggest that 出版社 on the variant unless it already
+suggests one. It SHALL NOT create a 出版社.
+
+Processing any add, bought or not, SHALL record the add as the origin of each
+体現形 and 個別資料 it creates, in the same transaction, and SHALL leave the
+origin of one it only matches as it is (spec catalog/provenance).
+
+When a 体現形 already has the ISBN, the processor SHALL create a copy with the
+add's status only if that 体現形 has no copy in a want-list or owned status.
+Otherwise it SHALL set the outcome to `kept`, with reason "already tracked", and
+create nothing. A bought add is the exception (next requirement): its copy is
+`purchased` or `duplicate`, and its purchase line is never dropped.
+
+#### Scenario: Unknown work added
+
+- **WHEN** the NDL stub answers a queued add's ISBN, with status `want`, with
+  one record whose 出版社 is a known 出版社 and whose title matches no 著作
+- **THEN** a new 著作, 表現形, 巻 and 体現形 exist with that ISBN, a `want` copy
+  is on `purchase_list`, the add is `added`, and the 体現形 and the copy record
+  the add as their origin
+
+#### Scenario: The add's status is the copy's
+
+- **WHEN** a queued add with status `research` is processed and its volume is
+  created
+- **THEN** the new copy's status is `research`
+
+#### Scenario: Another volume of a known work
+
+- **WHEN** the stub's record has the title of exactly one 著作
+- **THEN** the new 巻 belongs to that 著作's 表現形, and the add is `added`
+
+#### Scenario: Already tracked
+
+- **WHEN** an add's ISBN belongs to a 体現形 with a `shelved` copy
+- **THEN** no copy is created, and the add is `kept` with reason "already
+  tracked"
+
+#### Scenario: A linked variant matches
+
+- **WHEN** 出版社 105 「角川書店」 has the linked variant 「ＫＡＤＯＫＡＷＡ」,
+  and the stub's one record for a queued add prints
+  the 出版者 「ＫＡＤＯＫＡＷＡ」
+- **THEN** the add is `added`, and its new 体現形's 出版社 is 105, with 出版者
+  「ＫＡＤＯＫＡＷＡ」
+
+#### Scenario: An unknown 出版者 on a known work
+
+- **WHEN** a 著作 has volume 1, of 出版社 105, and the stub's one record for a
+  queued add is its volume 2 with the 出版者 「ＫＡＤＯＫＡＷＡ」, which no name
+  in the view matches
+- **THEN** the add is `added` with a 巻 2 whose 体現形's 出版社 is 105, no
+  出版社 is created, and an unlinked variant 「ＫＡＤＯＫＡＷＡ」 suggests 105
+
+### Requirement: Adds that cannot be settled are kept
+
+The processor SHALL set an add's outcome to `kept`, and create nothing, when:
+
+- the lookup finds no record ("not found");
+- it finds records that still differ after records agreeing on title, volume
+  and 出版社 are merged into one (the NDL and JPRO records of one book), or the
+  record's 出版社 or title matches more than one row ("ambiguous");
+- the record's title matches one existing 著作 but gives no readable volume
+  number ("ambiguous");
+- the record's 出版者 matches no 出版社 through the name view, and its title
+  matches no existing 著作, or several ("unknown publisher");
+- the add has no ISBN ("title only").
+
+A kept add SHALL stay readable, with its reason, until the owner deals with it.
+An add kept because its record's 出版社 matched more than one 出版社 SHALL name
+each of those 出版社. An add kept as "unknown publisher" SHALL name the unlinked
+variant of its record's 出版者 as printed, which the processor SHALL record
+unless it exists; the processor SHALL NOT create a 出版社.
+
+An add kept as "not found" SHALL be looked up again at most once a week, for as
+long as it stays kept, and SHALL read with the date of its next lookup. No add
+kept for any other reason SHALL be looked up again unless the owner retries it,
+or, for "unknown publisher", until its variant is linked (requirement "The owner
+settles a kept add").
+
+#### Scenario: Nothing found
+
+- **WHEN** the NDL stub has no record for a queued add's ISBN
+- **THEN** the add is `kept` with reason "not found", and nothing else is
+  written
+
+#### Scenario: A not-found add is retried after a week
+
+- **WHEN** an add recorded 60 days ago was last kept as "not found" 8 days ago
+- **THEN** the processor looks its ISBN up again
+
+#### Scenario: A not-found add waits for its next retry
+
+- **WHEN** an add was kept as "not found" 2 days ago
+- **THEN** the processor sends no request for it, and the add reads with a next
+  lookup 5 days from now
+
+#### Scenario: Other kept adds are not retried
+
+- **WHEN** an add was kept as "ambiguous" 8 days ago
+- **THEN** the processor sends no request for it
+
+#### Scenario: Ambiguous match
+
+- **WHEN** the stub's record has a title that two 著作 share
+- **THEN** the add is `kept` with reason "ambiguous", and nothing else is
+  written
+
+#### Scenario: Several matching 出版社 are named
+
+- **WHEN** the stub's record names a 出版社 that two 出版社 rows match
+- **THEN** the add is `kept` with reason "ambiguous", and the kept add names
+  both 出版社
+
+#### Scenario: Duplicate records of one book are merged
+
+- **WHEN** the stub returns an NDL record and a JPRO record with the same title,
+  volume and 出版社 for a queued add's ISBN
+- **THEN** the add is processed as one match, not kept as "ambiguous"
+
+#### Scenario: Existing 著作 without a volume number
+
+- **WHEN** the stub's record matches one existing 著作 by title and has no
+  readable volume number
+- **THEN** the add is `kept` with reason "ambiguous", and nothing else is
+  written
+
+#### Scenario: Existing 巻 without an ISBN
+
+- **WHEN** the stub's record matches a 巻 of an existing 著作 whose one 体現形
+  of the record's 版表示 has no ISBN
+- **THEN** the add is not kept: that 体現形 takes the add's ISBN (requirement "A
+  volume known without its ISBN takes the scanned ISBN")
+
+#### Scenario: An unknown 出版者 on a new work
+
+- **WHEN** the stub's one record for a queued add is 「管狐のモナカ ２」, a
+  title no 著作 has, with the 出版者 「ＫＡＤＯＫＡＷＡ」, which no name in the
+  view matches
+- **THEN** the add is `kept` with reason "unknown publisher", naming the
+  unlinked variant 「ＫＡＤＯＫＡＷＡ」, which suggests no 出版社; no 出版社,
+  著作 or 体現形 is created
+
+#### Scenario: Title-only add
+
+- **WHEN** a queued add has a title and no ISBN
+- **THEN** no lookup is sent, and the add is `kept` with reason "title only"
+
 ### Requirement: The owner settles a kept add
 
 The owner SHALL be able, for a kept add, to:
@@ -14,11 +186,13 @@ The owner SHALL be able, for a kept add, to:
   choice SHALL be one of the 出版社 the add names, the add SHALL become
   `queued`, and when its record is next read the processor SHALL use the chosen
   出版社 instead of matching the record's 出版社 name;
-- **choose or create a 出版社**, for an add kept as "unknown publisher": the
-  choice SHALL be any 出版社, or a new one given by its native name and English
-  name, both required, created in the same write; a native name that a 出版社
-  already has SHALL choose that 出版社 and create none. The add SHALL become
-  `queued`, and the processor SHALL use the chosen 出版社 as above;
+- **link the printed name**, for an add kept as "unknown publisher": the variant
+  the add names SHALL be linked to a 出版社 the owner chooses, or to one the
+  owner creates in the same write (spec catalog/collection-model, "A
+  printed 出版社 name is a variant of a 出版社"). In the same transaction, every
+  add kept as "unknown publisher" naming that variant SHALL become `queued`, and
+  when its record is next read the processor SHALL match the 出版者 through the
+  name view as for any add;
 - **choose a separate work**, for an add kept as "ambiguous" because several
   著作 matched, because the one 著作 matched gave no volume number, or because
   the record has a spin-off subtitle: the add SHALL become `queued`, and when
@@ -26,17 +200,26 @@ The owner SHALL be able, for a kept add, to:
   it, as when no 著作 matches, instead of matching an existing 著作. For a
   spin-off subtitle, the new 著作's title SHALL be the record's title with its
   subtitle;
+- **file it under an edition run**, for an add kept as "ambiguous" because its
+  record's title carries an edition marker (新装版, 文庫版, 完全版 or 愛蔵版),
+  given an existing 著作 with a ja 表現形 and, optionally, a 巻次: the add SHALL
+  become `queued`, and when its record is next read the processor SHALL use
+  that 著作, in the edition run of the marker's type under its ja 表現形 (made
+  when the 表現形 has none), with the given 巻次, or else the record's. With
+  neither, the add SHALL be kept as "ambiguous" again. The 出版社 SHALL be
+  matched as for any add;
 - **make the volume from the book**, for an add with an ISBN beginning 9784 kept
-  as "not found" or "ambiguous", given an existing 著作 with a ja 表現形, a 巻次
-  and a 出版社: in one transaction, and with no NDL request, the 巻 (unless the
-  表現形 has that 単行本 巻次) and a 体現形 with the add's ISBN,
-  that 出版社, 版表示
-  通常版 and the シリーズ of the 著作's latest 体現形 of that 出版社, if it has
-  one (else unconfirmed), SHALL be created; the add SHALL be settled as the
-  processor settles a found volume (a bought add's line gets its copy, any other
-  add's copy gets the add's status) and become `added`; and the 体現形 SHALL
-  await NDL (requirement "A volume made from the book awaits NDL"). An ISBN not
-  beginning 9784, or an ISBN some 体現形 already has, SHALL be refused;
+  as "not found", or as "ambiguous" because several 著作 matched, the one 著作
+  matched gave no volume number, the volume was unclear, or several records
+  remained, given an existing 著作 with a ja 表現形, a 巻次 and a 出版社: in one
+  transaction, and with no NDL request, the 巻 (unless the 表現形 has that
+  単行本 巻次) and a 体現形 with the add's ISBN, that 出版社, 版表示 通常版 and
+  the シリーズ of the 著作's latest 体現形 of that 出版社, if it has one (else
+  unconfirmed), SHALL be created; the add SHALL be settled as the processor
+  settles a found volume (a bought add's line gets its copy, any other add's
+  copy gets the add's status) and become `added`; and the 体現形 SHALL await NDL
+  (requirement "A volume made from the book awaits NDL"). An ISBN not beginning
+  9784, or an ISBN some 体現形 already has, SHALL be refused;
 - **withdraw** it: the add SHALL become `withdrawn`, stay readable, and the
   processor SHALL never take it again. A bought add (one recorded at checkout)
   SHALL NOT be withdrawn: its receipt line waits for the copy it becomes.
@@ -61,26 +244,26 @@ same request sent twice SHALL leave the add as one request would.
 - **WHEN** the owner chooses, for a kept add, a 出版社 it does not name
 - **THEN** the write is rejected, and the add is still kept
 
-#### Scenario: A 出版社 is created for an unknown publisher
+#### Scenario: Linking the printed name queues the waiting adds
 
-- **WHEN** an add is kept as "unknown publisher" with a record whose 出版者 is
-  「KADOKAWA」, the owner creates the 出版社 「KADOKAWA」 (English name
-  "KADOKAWA"), and the stub answers the add's ISBN with the same record
-- **THEN** one 出版社 「KADOKAWA」 exists, the add is `added`, and its new
-  体現形's 出版社 is that 出版社
+- **WHEN** two adds are kept as "unknown publisher" naming the variant
+  「ＫＡＤＯＫＡＷＡ」, and the owner links it, from the first add, to 出版社
+  105
+- **THEN** both adds are `queued` at once, and when the stub answers the first
+  add's ISBN with the same record, it is `added` with a 体現形 of 出版社 105
 
-#### Scenario: Creating a 出版社 that exists chooses it
+#### Scenario: A 出版社 created for the printed name
 
-- **WHEN** the owner creates, for an add kept as "unknown publisher", a 出版社
-  whose native name an existing 出版社 has
-- **THEN** no 出版社 is created, the add is `queued` with the existing one
-  chosen
+- **WHEN** an add is kept as "unknown publisher" naming the variant 「新星社」,
+  and the owner creates the 出版社 「新星社」 (English name "Shinseisha") for it
+- **THEN** one 出版社 「新星社」 exists, the variant is linked to it, and the
+  add is `queued`
 
-#### Scenario: Any 出版社 is chosen for an unknown publisher
+#### Scenario: Linking twice
 
-- **WHEN** the owner chooses an existing 出版社 for an add kept as "unknown
-  publisher"
-- **THEN** the add is `queued` with that 出版社 chosen
+- **WHEN** the owner's link of a kept add's variant to 出版社 105 is sent twice
+- **THEN** the variant is linked to 105, the add is `queued`, and the second
+  request writes nothing
 
 #### Scenario: A separate work
 
@@ -96,6 +279,29 @@ same request sent twice SHALL leave the add as one request would.
   titled 「試験 : 外伝」, and the owner chooses a separate work
 - **THEN** once the processor reads the record again, the new 著作's title is
   「試験 : 外伝」
+
+#### Scenario: Filed under an existing edition run
+
+- **WHEN** an add is kept as "ambiguous" for the record 「試験 新装版 3」, the
+  chosen 著作's ja 表現形 has a 新装版 run with 巻 1 and 2, the owner files it
+  under that 著作, and the stub answers with the same record
+- **THEN** the add is `added`, with a new 新装版 巻 3 in that run, and the
+  著作's 単行本 run is unchanged
+
+#### Scenario: A new edition run
+
+- **WHEN** an add is kept as "ambiguous" for the record 「試験 文庫版 1」, the
+  chosen 著作's ja 表現形 has only a 単行本 run, the owner files it under that
+  著作, and the stub answers with the same record
+- **THEN** the 表現形 has a 文庫版 run with 巻 1, holding the add's 体現形, and
+  the add is `added`
+
+#### Scenario: An edition run with a typed 巻次
+
+- **WHEN** an add is kept as "ambiguous" for the record 「試験 愛蔵版」, which
+  gives no volume, and the owner files it under a 著作 with the 巻次 2
+- **THEN** once the processor reads the record again, the add is `added` with a
+  愛蔵版 巻 2
 
 #### Scenario: A bought volume made from the book
 
@@ -124,16 +330,16 @@ same request sent twice SHALL leave the add as one request would.
 - **THEN** one 体現形 and one copy exist for the add, and the second request
   writes nothing
 
-#### Scenario: An added add cannot be withdrawn
-
-- **WHEN** the owner withdraws an add that is `added`
-- **THEN** the write is rejected, and the add is still `added`
-
 #### Scenario: A withdrawn add is not looked up
 
 - **WHEN** the owner withdraws an add kept as "not found", and the processor
   runs 8 days later
 - **THEN** the add is `withdrawn`, and no request is sent for it
+
+#### Scenario: An added add cannot be withdrawn
+
+- **WHEN** the owner withdraws an add that is `added`
+- **THEN** the write is rejected, and the add is still `added`
 
 #### Scenario: A bought add cannot be withdrawn
 
@@ -199,3 +405,52 @@ awaiting NDL. Only the processor SHALL end the wait.
 
 - **WHEN** the owner's role tries to end a 体現形's wait for NDL directly
 - **THEN** the write is refused
+
+### Requirement: A volume known without its ISBN takes the scanned ISBN
+
+When a queued add's one record matches a 巻 of an existing 著作, in the run the
+add is filed under, that has exactly one 体現形 of the record's 版表示 with no
+ISBN, the processor SHALL, in one transaction, write the add's ISBN onto that
+体現形, record the ISBN as seen, and settle the add on that 体現形, instead of
+keeping it. It SHALL NOT change the 体現形's other fields, nor create another
+体現形. Then:
+
+- when no copy of the 体現形 is owned (`purchased`, `shelved`, `boxed`,
+  `stored`, `superseded` or `duplicate`), an add that was not bought SHALL be
+  `added` with the 体現形's lowest-numbered copy, unchanged, or, when it has no
+  copy, with a new copy in the add's status;
+- when a copy of it is owned, a new copy, `duplicate`, SHALL be created, and the
+  add SHALL be `added` with it;
+- a bought add's line SHALL take its copy as requirement "A bought add keeps its
+  purchase" says, which makes it `duplicate` when a copy is owned.
+
+When the 巻 has several such 体現形, the add SHALL be kept as "ambiguous". Every
+copy created SHALL record the add as its origin; the 体現形 SHALL keep its own.
+
+#### Scenario: The volume is on the want list
+
+- **WHEN** a 著作's 巻 4 has a 体現形 with no ISBN and a `want` copy, and the
+  stub's one record for a queued add (not bought) is that 著作's volume 4
+- **THEN** that 体現形 has the add's ISBN, the ISBN is seen, no copy is created,
+  and the add is `added` with the `want` copy
+
+#### Scenario: The volume is owned
+
+- **WHEN** a 著作's 巻 4 has a 体現形 with no ISBN and a `shelved` copy, and the
+  stub's one record for a queued add (not bought) is that 著作's volume 4
+- **THEN** that 体現形 has the add's ISBN, and a new `duplicate` copy of it
+  exists, with which the add is `added`
+
+#### Scenario: A bought add of an owned volume
+
+- **WHEN** a purchase recorded an unknown ISBN at ¥600, and its add's record is
+  volume 4 of a 著作 whose 巻 4 has a 体現形 with no ISBN and a `boxed` copy
+- **THEN** that 体現形 has the ISBN, and the purchase's line is a new
+  `duplicate` copy of it at ¥600
+
+#### Scenario: A bought add of a wanted volume
+
+- **WHEN** a purchase recorded an unknown ISBN, and its add's record is volume 4
+  of a 著作 whose 巻 4 has a 体現形 with no ISBN and a `want` copy
+- **THEN** that 体現形 has the ISBN, and the `want` copy is `purchased` on the
+  purchase's line
