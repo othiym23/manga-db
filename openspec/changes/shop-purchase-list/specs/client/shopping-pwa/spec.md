@@ -99,7 +99,10 @@ A purchase in the outbox SHALL be listed above the recorded ones, marked
 「送信待ち」, with its store, time, currency and lines as the board recorded
 them. It SHALL NOT appear twice: once the sync has been accepted and the
 refreshed snapshot holds the purchase, only the recorded row SHALL remain. A
-purchase queued offline SHALL show here at once.
+purchase queued offline SHALL show here at once. A purchase the server has
+accepted, and that the snapshot does not yet hold (the refresh after the send
+failed), SHALL stay listed once, marked 「同期待ち」, until a refreshed snapshot
+holds it.
 
 #### Scenario: Recorded offline
 
@@ -111,6 +114,12 @@ purchase queued offline SHALL show here at once.
 - **WHEN** the outbox is sent and the snapshot refreshed
 - **THEN** the purchase appears once, as a recorded row, and the 「送信待ち」
   row is gone
+
+#### Scenario: Sent, not yet refreshed
+
+- **WHEN** the outbox is sent, and the snapshot refresh after it fails
+- **THEN** the purchase is listed once, marked 「同期待ち」; after the next
+  successful sync it appears once, as a recorded row
 
 ### Requirement: A refused purchase is shown in the list
 

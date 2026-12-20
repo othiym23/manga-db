@@ -5,6 +5,34 @@ Light path: this short design is approved together with `tasks.md` (Gates 2 and
 2026-12-20, with the owner's answers in `proposal.md`. The trip leaves about
 2026-12-25, so the change is `pre-trip`.
 
+## Rebased onto main at b912845f
+
+Gates 2 and 3 were approved on 2026-12-20 against affda705, on 4b82a1ac. The
+branch was then rebased onto `main` at b912845f, which holds #355 (tax rates,
+brought home), #316 (receipt and member numbers) and the receipt-details
+archive. The rebase had no conflicts (the branch held only this folder). It
+changes these decisions:
+
+- **D1, the migration's number.** The last migration on `main` is
+  `20261221000400_purchase_transaction_number.sql`, and no other change in
+  flight has a migration. The view's migration takes the next free slot,
+  `20261221000500_shop_purchase_line.sql`, not `…000700`, so that a later
+  change's migration does not sort before one already deployed (`supabase db
+  push` refuses that without `--include-all`).
+- **The Migration Plan's step** is step 22 of `deploy/README.md`, after step 21
+  (Receipt numbers).
+- **D7, a queued purchase's status.** #355 has merged, so `brought_home` is in
+  the payload: a queued row shows 「持ち帰り済み」 when it is true and
+  「持ち帰り中」 when it is false. An entry without it (queued by an older app)
+  shows no status.
+- **The receipt number (#316).** `receiptNodes` already prints a queued or
+  refused purchase's `store_transaction_id` as 「No. n」, and keeps doing so
+  after it moves to `purchases.js`. `purchase_summary` does not carry the
+  number, and this change does not alter that view (approved scope), so a
+  recorded row shows none. Adding it is a follow-up, if wanted.
+- **Line numbers** in Context refer to 4b82a1ac; the functions they name are
+  unchanged in substance on b912845f.
+
 ## Context
 
 See `proposal.md`, Why. The code as it stands on `main` (4b82a1ac):
