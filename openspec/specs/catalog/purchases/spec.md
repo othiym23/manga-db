@@ -10,9 +10,26 @@ to repeat.
 
 ### Requirement: A purchase records its receipt amounts when known
 
-A 購入 SHALL be able to record the consumption tax paid, in yen, beside its
-total. Both SHALL be optional, and neither SHALL be negative. Each copy's line
-SHALL be able to record its price as printed on the receipt, or none.
+A 購入 SHALL have one receipt currency, yen or dollars. Every amount the receipt
+prints or charges (its total, its tax, its shipping, the customs duties charged
+to import it, each line's price and each discount) SHALL be recorded as one
+value in that currency, never as a pair of yen and dollar values; a line SHALL
+NOT be in a currency other than its 購入's, and a yen amount SHALL be a whole
+number of yen. Apart from the receipt, a 購入 SHALL be able to record the amount
+as settled (on a card statement, or as paid) in its own currency, yen or
+dollars: the settled amount and the settled currency SHALL be set together or
+not at all, and a settled amount in yen SHALL be whole. A
+購入 SHALL give its effective rate, settled units per receipt unit, only when
+the two currencies differ and both amounts are positive, and none otherwise.
+Sums across purchases SHALL be given per currency. The total, the tax, the
+shipping, the duties and the settled amount SHALL be optional, and none SHALL be
+negative. Each line SHALL be able to record its price as printed on the receipt,
+or none, and zero or more discounts printed against it, each with its amount and
+its name as printed. A discount's amount SHALL be positive; a line with a
+discount SHALL have a price, and its discounts SHALL NOT exceed it. A line's net
+price SHALL be derived as its price less its discounts, and SHALL NOT be stored.
+A line with no discount, such as a used copy's, SHALL have its price as its net
+price.
 
 #### Scenario: Purchase with no amounts
 
@@ -24,25 +41,120 @@ SHALL be able to record its price as printed on the receipt, or none.
 - **WHEN** a 購入 is recorded with a tax of −1 yen
 - **THEN** the write is rejected
 
+#### Scenario: Dollar receipt with tax apart
+
+- **WHEN** a 購入 in dollars is recorded with a total of $87.93 and a tax of
+  $6.98
+- **THEN** its currency is dollars, its total $87.93 and its tax $6.98
+
+#### Scenario: Yen receipt settled in dollars
+
+- **WHEN** a 購入 in yen has a total of ¥7,557 and a settled amount of $48.37
+- **THEN** its receipt total is ¥7,557, its settled amount $48.37, and its
+  effective rate 0.0064 dollars per yen
+
+#### Scenario: Dollar receipt settled in dollars
+
+- **WHEN** a 購入 in dollars has a total of $87.93 and a settled amount of
+  $87.93
+- **THEN** both amounts are recorded in dollars, and it has no effective rate
+
+#### Scenario: Yen receipt settled in yen
+
+- **WHEN** a 購入 in yen, paid in cash or with a Japanese card, has a total of
+  ¥6,017 and a settled amount of ¥6,017
+- **THEN** both amounts are recorded in yen, and it has no effective rate
+
+#### Scenario: Settled currency without an amount rejected
+
+- **WHEN** a 購入 is recorded with a settled currency of dollars and no settled
+  amount
+- **THEN** the write is rejected
+
+#### Scenario: An online order's shipping in the receipt's currency
+
+- **WHEN** a 購入 in dollars is recorded with shipping (shipping and handling)
+  of $15.00
+- **THEN** its shipping is recorded in dollars, its currency, and no yen amount
+  is recorded
+
+#### Scenario: Duties on an overseas order
+
+- **WHEN** a 購入 in yen is recorded with a total of ¥8,800 and duties of ¥1,200
+- **THEN** its duties are recorded as ¥1,200 in yen, its currency
+
+#### Scenario: Negative duties rejected
+
+- **WHEN** a 購入 is recorded with duties of −1 yen
+- **THEN** the write is rejected
+
+#### Scenario: Fractional yen rejected
+
+- **WHEN** a line of a 購入 in yen is recorded at ¥660.50
+- **THEN** the write is rejected
+
+#### Scenario: A line in another currency rejected
+
+- **WHEN** a line in dollars is written to a 購入 in yen
+- **THEN** the write is rejected
+
+#### Scenario: Line with a member discount
+
+- **WHEN** a line is recorded at $13.99 with a discount of $1.40 named "PROM
+  DISC. 10%"
+- **THEN** the line's price is $13.99, its discount is $1.40 with that name, and
+  its net price is $12.59
+
+#### Scenario: Used copy with a price only
+
+- **WHEN** a BOOK-OFF line is recorded at ¥440 with no discount
+- **THEN** it is accepted, and its net price is ¥440
+
+#### Scenario: Discount larger than the price rejected
+
+- **WHEN** a line is recorded at $8.99 with a discount of $9.00
+- **THEN** the write is rejected
+
+#### Scenario: Discount on a line with no price rejected
+
+- **WHEN** a line is recorded with no price and a discount of $1.40
+- **THEN** the write is rejected
+
 ### Requirement: Recording a purchase in one step
 
 A function SHALL record a purchase from a client operation id, a store, a time,
-one or more lines, an optional total and an optional tax. Each line SHALL name a
-個別資料 or an ISBN, with an optional price. The store SHALL be either an
-existing 小売店 or a new store, given as a name and an optional branch or
-location; exactly one of the two SHALL be given, and otherwise the call SHALL be
-refused, naming the problem. A new store's name SHALL be trimmed and SHALL NOT
-be blank; a blank location SHALL count as none. In one transaction it SHALL:
+one or more lines, an optional total and an optional tax as the receipt prints
+it, and the receipt's currency, yen or dollars, given once for the call. Each
+line SHALL name a 個別資料 or an ISBN, or SHALL be an uncatalogued line, with an
+optional price and zero or more discounts, each with an amount, a name and
+optionally the discount program it was given under. The store SHALL be either an
+existing 小売店 or a new store, given as an English name, an optional Japanese
+name, an optional branch or location, and a country (Japan when not given);
+exactly one of the two SHALL be given, and otherwise the call SHALL be refused,
+naming the problem. A new store's names SHALL be trimmed of white space,
+full-width spaces included, and its English name SHALL NOT be blank; a blank
+Japanese name or location SHALL count as none. In one transaction it SHALL:
 
-- for a new store, use the 小売店 with that name and location (a store with no
-  location matching only one with none), or create it if there is none;
+- for a new store, use the 小売店 with that English name and location (a store
+  with no location matching only one with none), or create it if there is none,
+  with its country's time zone;
 - create one 購入 with that 小売店, time, total and tax, and status
-  `in luggage`;
-- for each 個別資料 line, record the line with its price, and set the copy's
-  status to `purchased` and its purchase date to the purchase's time.
+  `brought home` when the call says the books are already home, `in luggage`
+  when it says they are not, and, when it says nothing (a call queued by an
+  earlier version of the app), `in luggage`, or `brought home` for a past
+  receipt (owner, 2026-12-20);
+- for each 個別資料 line, record the line with its price and discounts, and what
+  was known before the purchase, and set the copy's status to `purchased` (or
+  `duplicate`, for a further copy of an ISBN already on this purchase, or a copy
+  of a volume the owner already has: see "ISBN-only lines") and its purchase
+  date to the purchase's time.
+
+A copy the call creates SHALL record its origin as created at checkout, or by
+reconciliation for a past receipt (spec catalog/provenance).
 
 A 個別資料 line SHALL be accepted only when the copy is `pending`, `research`,
-`queued`, `want`, `in cart` or `out of print`. If any line is refused, nothing
+`queued`, `want`, `in cart` or `out of print`, except on a past receipt (see "A
+past receipt attaches to copies already owned"). If any line is refused, nothing
 SHALL be written, and the error SHALL name the line.
 
 #### Scenario: Two copies bought
@@ -53,17 +165,45 @@ SHALL be written, and the error SHALL name the line.
   and both copies are `purchased` with the purchase's time as their purchase
   date
 
+#### Scenario: A purchase made at home
+
+- **WHEN** a purchase that is not a past receipt is recorded with the books
+  already home, and its ISBN line makes a new copy
+- **THEN** the 購入 is `brought home`, and the copy is `purchased` with its
+  origin created at checkout
+
+#### Scenario: Dollar receipt recorded
+
+- **WHEN** a purchase in dollars is recorded at 2026-12-11 12:20 with five lines
+  priced $13.99, $26.99, $11.99, $13.99 and $22.99, each with a discount of 10%
+  named "PROM DISC. 10%" ($1.40, $2.70, $1.20, $1.40, $2.30), a tax of $6.98 and
+  a total of $87.93
+- **THEN** one 購入 in dollars exists with total $87.93 and tax $6.98, and its
+  lines sum to $89.95 in price and $9.00 in discounts
+
+#### Scenario: Currency given once
+
+- **WHEN** a call names no currency, or a currency other than yen or dollars
+- **THEN** the call is refused, and nothing is written
+
 #### Scenario: New store created with the purchase
 
-- **WHEN** a purchase is recorded at a new store named まんが新店, at 神保町,
-  which no 小売店 matches
-- **THEN** a 小売店 まんが新店 at 神保町 exists, and the 購入 is at it
+- **WHEN** a purchase is recorded at a new store with the English name Manga
+  Shinten and the Japanese name まんが新店, at 神保町, which no 小売店 matches
+- **THEN** a 小売店 Manga Shinten (まんが新店) at 神保町 exists, in Japan, with
+  the time zone Asia/Tokyo, and the 購入 is at it
 
 #### Scenario: Same new store twice reuses the row
 
 - **WHEN** two purchases, with different operation ids, are each recorded at the
-  new store まんが新店 at 神保町
-- **THEN** one 小売店 まんが新店 at 神保町 exists, and both 購入 are at it
+  new store Manga Shinten at 神保町
+- **THEN** one 小売店 Manga Shinten at 神保町 exists, and both 購入 are at it
+
+#### Scenario: New store name of full-width spaces
+
+- **WHEN** a purchase names a new store whose English name is two full-width
+  spaces
+- **THEN** the call is refused, saying the name is blank, and nothing is written
 
 #### Scenario: Store given twice or not at all
 
@@ -72,8 +212,8 @@ SHALL be written, and the error SHALL name the line.
 
 #### Scenario: A copy already bought
 
-- **WHEN** a purchase names one `in cart` copy and one copy that is already
-  `purchased`
+- **WHEN** a purchase that is not a past receipt names one `in cart` copy and
+  one copy that is already `purchased`
 - **THEN** the call is refused, naming the second copy, and nothing is written
 
 ### Requirement: Repeating a purchase is harmless
@@ -92,12 +232,35 @@ return the 購入 the first call made.
 A line that gives an ISBN SHALL be normalized and validated as every ISBN is.
 Then:
 
-- if a 体現形 has that ISBN and a copy in an accepted status, the line SHALL be
-  recorded for that copy (the lowest copy number first);
+- on a past receipt, if a 体現形 has that ISBN and a copy in an owned status
+  with no purchase line, the line SHALL be recorded for that copy (the lowest
+  copy number first), as "A past receipt attaches to copies already owned" says;
+- otherwise, if a 体現形 has that ISBN and a copy in an accepted status, the
+  line SHALL be recorded for that copy (the lowest copy number first); on a past
+  receipt a copy that is `in cart` SHALL NOT be taken this way, because the cart
+  belongs to the next purchase on the board (a line that names the copy still
+  takes it);
 - if a 体現形 has that ISBN but no such copy, a new 個別資料 SHALL be created,
-  `purchased`, and the line recorded for it;
+  `purchased` or `duplicate` as below, and the line recorded for it;
 - if no 体現形 has that ISBN, an add SHALL be queued for it, linked to this
-  購入 at the line's price (spec catalog/volume-drafts).
+  購入 at the line's price and discounts, in the purchase's currency (spec
+  catalog/volume-drafts).
+
+A purchase MAY hold several lines of one ISBN, each its own 個別資料 with its
+own price and discounts (owner, 2026-12-18). Lines that name a copy SHALL take
+their copies first; each ISBN line then SHALL take the lowest-numbered copy that
+the rules above accept and that no earlier line of the call has taken, or else a
+new
+個別資料. Of the lines of one 体現形, the first (by line number) that sets a
+status SHALL make its copy `purchased`, and every further one SHALL make its
+copy `duplicate`; on a past receipt, a copy in an owned status keeps its status.
+When the 体現形 already had an owned copy before the call, whether from an
+earlier purchase or from the catalogue, every line of it that sets a status
+SHALL make its copy `duplicate` (owner, 2026-12-18, after Gate 2), so whichever
+purchase is recorded later holds the `duplicate`, whatever the receipts' dates.
+A line's why-bought facts SHALL be those of what the call found for that line,
+as for any line, and not of the other copy being owned. A client that wants more
+than one copy kept changes the status later.
 
 #### Scenario: ISBN of a wanted volume
 
@@ -106,7 +269,8 @@ Then:
 
 #### Scenario: ISBN of a known volume with no wanted copy
 
-- **WHEN** a line gives the ISBN of a 体現形 whose only copy is `shelved`
+- **WHEN** a line, not on a past receipt, gives the ISBN of a 体現形 whose only
+  copy is `damaged`
 - **THEN** a second copy is created, `purchased`, and the line is recorded for
   it
 
@@ -115,7 +279,549 @@ Then:
 - **WHEN** a line gives a valid ISBN that no 体現形 has, priced ¥500
 - **THEN** a `queued` add with that ISBN exists, linked to this 購入 at ¥500
 
+#### Scenario: Unknown ISBN on a dollar receipt
+
+- **WHEN** a line on a dollar receipt gives a valid ISBN that no 体現形 has,
+  priced $44.99 with a discount of $4.50 named "PROM DISC. 10%"
+- **THEN** a `queued` add with that ISBN exists, linked to this 購入 at $44.99
+  with that discount
+
 #### Scenario: Price barcode in a line
 
 - **WHEN** a line gives a code starting 192
 - **THEN** the call is refused, and nothing is written
+
+#### Scenario: Two copies of one ISBN in one purchase
+
+- **WHEN** a purchase has two lines giving the ISBN of a 体現形 whose only copy
+  is `damaged`, priced ¥660 and ¥660
+- **THEN** two new copies are created, the first `purchased` and the second
+  `duplicate`, each with its own line and price
+
+#### Scenario: A volume already owned is recorded as 複本
+
+- **WHEN** a purchase is recorded with an ISBN line for a 体現形 whose only copy
+  is `shelved`, bought on an earlier purchase
+- **THEN** the line gets a new copy that is `duplicate`, the line is
+  `not_on_list` (no copy to attach), and the `shelved` copy is unchanged
+
+#### Scenario: An owned volume's carted copy is a duplicate
+
+- **WHEN** a purchase names an `in cart` copy of a 体現形 that also has a
+  `shelved` copy
+- **THEN** the carted copy is `duplicate`, its line is `on_list` from the prior
+  status `in cart`, and the `shelved` copy is unchanged
+
+#### Scenario: A later-reconciled receipt doesn't take a copy bought on a newer purchase
+
+- **WHEN** a purchase recorded on 2026-12-18 makes its `in cart` copy
+  `purchased`, and a past receipt dated 2026-12-11 is then recorded with a line
+  for the same ISBN, whose 体現形 has no other copy
+- **THEN** the past receipt's line does not take the first copy, which keeps its
+  one purchase line and its status; a new copy is created for the past receipt's
+  line, as `duplicate`, and nothing is refused
+
+#### Scenario: A past receipt leaves a carted copy for the board
+
+- **WHEN** a past receipt gives the ISBN of a 体現形 whose only copy is
+  `in cart`
+- **THEN** a new copy is created for the line, `purchased`, and the carted copy
+  is still `in cart`
+
+#### Scenario: A carted copy and a second copy of its ISBN
+
+- **WHEN** a purchase names an `in cart` copy and also gives its ISBN in a
+  second line
+- **THEN** the carted copy is `purchased`, the second line gets a new copy that
+  is `duplicate`, and the carted copy is not given to both lines
+
+### Requirement: A purchase records its tax as the receipt prints it
+
+A 購入 SHALL be able to record, for each tax rate the receipt prints, the rate,
+the amount the receipt gives as that rate's base, whether that base includes the
+tax, and the tax; whether the receipt's line prices include tax; and whether the
+tax was charged, or only shown because the sale was tax-free (免税). A rate
+SHALL be recorded as printed or, when the receipt prints none, as calculated by
+the app from the tax and the lines, marked as calculated, since a rate read back
+from a rounded tax is near the real one, not it (owner, 2026-12-20). A rate
+given without that mark SHALL count as printed, so a purchase queued by an
+earlier version of the app is still recorded. From these and the lines, a
+function SHALL derive the receipt's total (the lines' net prices, plus the tax
+when the line prices exclude it, plus any shipping and duties) and the amount
+paid (the total, less the tax when it was not charged), so each can be compared
+with the receipt. The derived total SHALL be none while a line has no price.
+
+#### Scenario: Tax-inclusive prices and base (書泉ブックタワー)
+
+- **WHEN** a 購入 has line prices including tax that sum to ¥56,815, a 10% rate
+  with a tax-inclusive base of ¥56,815 and a tax of ¥5,165, and an 8% rate with
+  a base of ¥0 and a tax of ¥0
+- **THEN** the derived total and amount paid are both ¥56,815
+
+#### Scenario: Tax-inclusive prices, tax-exclusive base (代官山 蔦屋書店)
+
+- **WHEN** a 購入 has line prices including tax that sum to ¥6,017, and a 10%
+  rate with a tax-exclusive base of ¥5,470 and a tax of ¥547
+- **THEN** the derived total is ¥6,017
+
+#### Scenario: Prices before tax (紀伊國屋書店 新宿本店)
+
+- **WHEN** a 購入 has line prices excluding tax that sum to ¥6,870, and a 10%
+  tax of ¥687
+- **THEN** the derived total is ¥7,557
+
+#### Scenario: Tax-free sale (SHIBUYA TSUTAYA)
+
+- **WHEN** a 購入 has line prices including tax that sum to ¥14,382, a 10% rate
+  with a tax-exclusive base of ¥13,075 and a tax of ¥1,307, and the tax was not
+  charged
+- **THEN** the derived total is ¥14,382 and the derived amount paid is ¥13,075
+
+#### Scenario: Dollar receipt with tax added
+
+- **WHEN** a 購入 in dollars has line net prices summing to $80.95, prices
+  excluding tax, and an 8.625% tax of $6.98
+- **THEN** the derived total and amount paid are both $87.93
+
+#### Scenario: Rate calculated and flagged
+
+- **WHEN** a 購入 in dollars has lines of $11.99 less $1.20 and $8.99 less
+  $0.90, prices excluding tax, a total of $20.51, and a tax of $1.63 at a rate
+  of 8.633 given as calculated
+- **THEN** its tax row records 8.633 marked as calculated, and the derived total
+  is $20.51
+
+#### Scenario: A tax rate from an old queued purchase
+
+- **WHEN** a purchase queued by the earlier app gives a tax of $6.98 at 8.625
+  with no calculated mark
+- **THEN** it is recorded, with 8.625 as a printed rate, and its 購入 is
+  `in luggage`
+
+#### Scenario: Shipping counts in the total
+
+- **WHEN** a 購入 in yen has line prices including tax that sum to ¥3,300 and
+  shipping of ¥500
+- **THEN** the derived total is ¥3,800
+
+#### Scenario: Duties count in the total
+
+- **WHEN** a 購入 in yen has line prices including tax that sum to ¥6,000,
+  shipping of ¥1,500 and duties of ¥900
+- **THEN** the derived total is ¥8,400
+
+#### Scenario: A line with no price
+
+- **WHEN** a 購入 has two lines, one priced ¥660 and one with no price
+- **THEN** it has no derived total
+
+### Requirement: Lines that are not catalogued
+
+A purchase line SHALL be able to stand for something the catalogue does not
+hold: a magazine (by its 491 code), a 同人誌 or goods by the store's in-store
+code, a bag, or a line printed with a category only. Such a line SHALL record
+its code as printed (or none), its label as printed, its quantity (at least 1)
+and its price, and SHALL count in the derived totals. It SHALL NOT create or
+change any 個別資料.
+
+#### Scenario: A bag on the receipt
+
+- **WHEN** a purchase with line prices including tax is recorded with one book
+  line at ¥660 and an uncatalogued line 「レジ袋（中）」 at ¥11
+- **THEN** the 購入 has both lines, the derived total is ¥671, and no copy is
+  created for the bag
+
+#### Scenario: Several of one item
+
+- **WHEN** an uncatalogued line has an in-store code starting 251, quantity 3
+  and a price of ¥2,640
+- **THEN** the line is recorded with that code, quantity 3 and price ¥2,640
+
+#### Scenario: A magazine by its code
+
+- **WHEN** an uncatalogued line gives the code 4912186330177 at $8.99 with a
+  discount of $0.90
+- **THEN** the line is recorded with that code, and its net price $8.09 counts
+  in the derived total
+
+### Requirement: A past receipt attaches to copies already owned
+
+A purchase SHALL be able to be recorded as a past receipt. On a past receipt, a
+個別資料 line SHALL also be accepted when the copy is in an owned status
+(`purchased`, `shelved`, `boxed`, `stored`, `superseded`) and has no purchase
+line. Such a copy's status SHALL NOT change; its purchase date SHALL be set to
+the purchase's time when it has none, and SHALL otherwise be kept. A copy that
+already has a purchase line SHALL be refused, naming it; a copy SHALL never have
+more than one purchase line. A copy in an accepted status SHALL be handled as on
+any receipt, becoming `purchased`, or `duplicate` when the 体現形 has another
+owned copy (spec "ISBN-only lines"). A past receipt's 購入 SHALL be
+`brought home`.
+
+#### Scenario: Copies already marked purchased (アニメイト梅田店)
+
+- **WHEN** a past receipt dated 2026-01-08 16:29 gives three ISBNs whose copies
+  are `purchased` with no purchase line
+- **THEN** one 購入, `brought home`, has a line for each, and each copy is still
+  `purchased`
+
+#### Scenario: A shelved copy keeps its status (代官山 蔦屋書店)
+
+- **WHEN** a past receipt gives the ISBN of a 体現形 whose only copy is
+  `shelved` with no purchase line
+- **THEN** the line is recorded for that copy, which stays `shelved`, and no
+  copy is created
+
+#### Scenario: A queued copy that was bought
+
+- **WHEN** a past receipt gives the ISBN of a 体現形 whose only copy is `queued`
+- **THEN** the copy becomes `purchased`, and its line records `queued` as the
+  status before the purchase
+
+#### Scenario: A copy already on another receipt
+
+- **WHEN** a past receipt names a `shelved` copy that already has a purchase
+  line
+- **THEN** the call is refused, naming the copy, and nothing is written
+
+### Requirement: Each line records what was known before the purchase
+
+For every line that names a copy or an ISBN, recording the purchase SHALL also
+record, with no input from the owner, what the database held for the line just
+before the call: the copy's status, for a 個別資料 line or an ISBN line that
+took an existing copy; "no copy to attach", for an ISBN line whose 体現形
+existed but had no copy the line could take, so that a new copy was created; or
+"ISBN not in the database", for an ISBN line that queued an add. The fact SHALL
+be the one at the time the call is made, also when the purchase's time is
+earlier. It SHALL NOT change afterwards, including when a bought add is
+processed (spec catalog/volume-drafts). A line recorded before purchases kept
+this fact, or loaded from Airtable, SHALL have no such fact, and nothing SHALL
+present that as a value.
+
+#### Scenario: A wanted copy
+
+- **WHEN** a line gives the ISBN of a 体現形 whose copy is `want`
+- **THEN** the line records `want` as the status before the purchase
+
+#### Scenario: A discovered copy
+
+- **WHEN** a line gives the ISBN of a 体現形 whose copy is `pending`
+- **THEN** the line records `pending` as the status before the purchase
+
+#### Scenario: A copy from the cart
+
+- **WHEN** a line names a copy that is `in cart`
+- **THEN** the line records `in cart` as the status before the purchase
+
+#### Scenario: A second copy of an owned volume
+
+- **WHEN** a line, not on a past receipt, gives the ISBN of a 体現形 whose only
+  copy is `shelved`
+- **THEN** the line records "no copy to attach"
+
+#### Scenario: An unknown ISBN
+
+- **WHEN** a line gives a valid ISBN that no 体現形 has
+- **THEN** the add's line records "ISBN not in the database"
+
+#### Scenario: Receipt entered after the fact
+
+- **WHEN** on 2026-12-16 a purchase dated 2026-12-04 13:00 gives the ISBN of a
+  体現形 whose `pending` copy was created on 2026-12-15
+- **THEN** the line records `pending`, the status at entry time
+
+#### Scenario: A line from before the fact was kept
+
+- **WHEN** a purchase line was recorded before the status before a purchase was
+  kept
+- **THEN** the line has no status or kind before the purchase, rather than a
+  value saying it was not recorded
+
+### Requirement: Why each line was bought, as three facts
+
+Three relations SHALL each give one fact about why a purchase line was bought,
+with a row for a line only when that fact is established, and no row, not an
+"unknown" value, when it is not. They SHALL cover each catalogued line: a line
+for a copy, and a bought add's line whether or not the add has been processed;
+they SHALL NOT cover uncatalogued lines. Every value SHALL state a fact about
+the line, not about what the database knew.
+
+- **Was it on a list?** `on_list` when the status before the purchase was
+  `research`, `queued`, `want`, `in cart` or `out of print`; `not_on_list` when
+  it was `pending`, or the line's kind before the purchase was "no copy to
+  attach" or "ISBN not in the database". No row when the line has no status or
+  kind before the purchase, or the status was an owned one (a past receipt on a
+  copy already owned).
+- **Its work in the collection,** a stored fact (owner, 2026-12-18), recorded
+  once and never changed: `followed_series` when the line's 著作 is one
+  discovery follows (a Japanese 表現形 with a 体現形, and a 連載状況 that is
+  neither 完結 nor 打ち切り); `collected_work` when it is an existing 著作 that
+  discovery does not follow (a finished series, an older volume, another
+  edition); `new_work` when the add processor created the 著作 for it. For a
+  bought add, recorded when the add is processed; for a copy bought with no add,
+  when its line is recorded. No row for an add not yet processed, or for a
+  同人誌 copy. The fact SHALL be kept on a past receipt, and the date it was
+  recorded SHALL be readable with it: for a past receipt, the date the receipt
+  was reconciled, not the purchase's (owner, 2026-12-18).
+- **Had discovery found it before the purchase?** A row only where provenance
+  supports it (owner, 2026-12-18). `found_before_purchase` when discovery
+  created the line's 体現形 (spec catalog/provenance) before the purchase's
+  time. `not_found_before_purchase` when discovery created it at or after the
+  purchase's time (a receipt entered late), or when the line's kind before the
+  purchase was "ISBN not in the database" and the purchase was made after
+  discovery began running (the start of the earliest discovery run on record).
+  No row for any other line: a 体現形 loaded from Airtable, entered by hand,
+  created by a shop add or with no origin, whatever the purchase's date; an ISBN
+  not in the database before discovery began; or a 同人誌 copy.
+
+A bought add that is `queued` or `kept` SHALL have its listing fact, and its
+discovery fact where the rule above gives one, from the moment it is bought
+(`not_on_list`, and `not_found_before_purchase` after discovery began) and SHALL
+appear in a separate view of lines awaiting resolution, with its 購入,
+time, 小売店 and the add's status, until it is processed; only its work fact
+SHALL wait for processing (owner, 2026-12-18). A summary view, not stored, SHALL
+join the three facts onto each line for reading, with the origin source of the
+line's 体現形 and the date its work fact was recorded. A line's facts SHALL come
+from what was known before its own line and from its own copy's 体現形, not from
+the status it ends in.
+
+#### Scenario: The two dollar receipts
+
+- **WHEN** receipts A (2026-12-11) and B (2026-12-04) are recorded on 2026-12-16
+  with 15 book lines, where 2 ISBNs have `want` copies whose 体現形 were loaded
+  from Airtable, 2 have `pending` copies whose 体現形 discovery created on
+  2026-12-15 (after both receipts' times, in followed series) and 11 are
+  unknown, discovery's earliest run on record is after both receipts, and no add
+  has been processed yet
+- **THEN** the two `want` lines are `on_list`, have a work fact and have no
+  discovery fact; the two `pending` lines are `not_on_list`, `followed_series`
+  and `not_found_before_purchase`; and the 11 unknown lines are `not_on_list`,
+  have no work fact and no discovery fact, and appear in the view of lines
+  awaiting resolution
+
+#### Scenario: A discovered copy bought after it was found
+
+- **WHEN** a line is recorded for a `pending` copy whose 体現形 discovery
+  created before the purchase's time
+- **THEN** the line is `not_on_list` and `found_before_purchase`
+
+#### Scenario: A listed copy discovery found first
+
+- **WHEN** discovery created a 体現形 and its copy on 2026-12-01, the owner
+  moved the copy to `want`, and it is bought on 2026-12-10
+- **THEN** the line is `on_list` and `found_before_purchase`
+
+#### Scenario: A listed copy the owner entered
+
+- **WHEN** a `want` copy whose 体現形 was loaded from Airtable is bought
+- **THEN** the line is `on_list` and has no discovery fact
+
+#### Scenario: An Airtable-origin volume bought in 2019
+
+- **WHEN** a past receipt dated 2019-05-03 is attached to a copy whose 体現形
+  was loaded from Airtable
+- **THEN** the line has a work fact and no discovery fact
+
+#### Scenario: An Airtable-origin want copy bought after discovery began
+
+- **WHEN** a `want` copy whose 体現形 was loaded from Airtable is bought on
+  2026-12-20, after discovery's earliest run on record
+- **THEN** the line is `on_list` and has no discovery fact
+
+#### Scenario: An unknown ISBN bought after discovery began
+
+- **WHEN** a line gives a valid ISBN that no 体現形 has, on a purchase made
+  after discovery's earliest run on record
+- **THEN** the line is `not_on_list` and `not_found_before_purchase`
+
+#### Scenario: An unknown ISBN bought before discovery began
+
+- **WHEN** a line gives a valid ISBN that no 体現形 has, on a purchase made
+  before discovery's earliest run on record
+- **THEN** the line is `not_on_list` and has no discovery fact
+
+#### Scenario: A volume with no known origin
+
+- **WHEN** a line is recorded for a copy whose 体現形 has no origin
+- **THEN** the line has no discovery fact
+
+#### Scenario: A bag is not covered
+
+- **WHEN** a purchase has a book line and an uncatalogued bag line
+- **THEN** the facts are given for the book line only
+
+#### Scenario: A processed add of each work kind
+
+- **WHEN** three unknown-ISBN adds from those receipts are then added: one to an
+  existing 著作 with 連載状況 連載中, one to an
+  existing 著作 with 連載状況 完結, and one to a 著作 the processor created for
+  it
+- **THEN** each line leaves the view of lines awaiting resolution, keeps the
+  listing and discovery facts it had, and its work is `followed_series`,
+  `collected_work` and `new_work` in that order
+
+#### Scenario: Collected work later followed
+
+- **WHEN** an add was processed into a 完結 著作, and the 著作's 連載状況 is
+  then changed to 連載中
+- **THEN** the line's work is still `collected_work`
+
+#### Scenario: A further copy keeps its own facts
+
+- **WHEN** a purchase has two lines of one ISBN whose 体現形 had a `want` copy,
+  so the second line creates a new copy and is `duplicate`
+- **THEN** the first line is `on_list` and the second is `not_on_list`, each
+  from what was known before its own line
+
+#### Scenario: A kept add awaits resolution
+
+- **WHEN** the add for the 979-8 ISBN is kept with reason "not found"
+- **THEN** its line appears in the view of lines awaiting resolution with the
+  add's status, is `not_on_list`, and has no work fact
+
+#### Scenario: A reconciled line
+
+- **WHEN** a past receipt's line is attached to a copy that was `purchased`,
+  whose 体現形 was loaded from Airtable
+- **THEN** the line has a work fact, and has no listing fact and no discovery
+  fact
+
+#### Scenario: A bought copy records its work
+
+- **WHEN** a purchase line names a copy of a 著作 with 連載状況 連載中
+- **THEN** its work is `followed_series`, as at the moment the line was recorded
+
+#### Scenario: A past receipt keeps its work fact, dated
+
+- **WHEN** on 2026-12-20 a past receipt dated 2025-12-25 is recorded for a copy
+  of a 著作 with 連載状況 連載中
+- **THEN** the line's work is `followed_series`, and its recorded date is
+  2026-12-20, not 2025-12-25
+
+#### Scenario: One work fact per line
+
+- **WHEN** a bought add's line is processed into a copy
+- **THEN** the line has one work fact, written when the add was processed, and
+  recording the purchase wrote none for it
+
+### Requirement: Discount programs and their fees
+
+The owner SHALL be able to record a discount program (such as a store's member
+card), the fee paid for it with the period the fee covers, in yen or dollars,
+and which discounts were given under it. A view SHALL give, per program and per
+calendar year, the sum of its discounts on lines bought that year and the sum of
+fees whose period starts that year, in each currency.
+
+#### Scenario: A year's savings against the fee
+
+- **WHEN** a member program has a fee of $20.00 for 2026-01-01 to 2026-12-31,
+  and its only discounts in 2026 are receipt A's five, totalling $9.00
+- **THEN** the view gives that program for 2026 with discounts of $9.00 and fees
+  of $20.00
+
+#### Scenario: Discount outside any program
+
+- **WHEN** a line's discount is recorded with a name and no program
+- **THEN** it is accepted, counts in the line's net price, and appears in no
+  program's sums
+
+### Requirement: A store has an English and a Japanese name
+
+A 小売店 SHALL have an English name, which SHALL NOT be blank, and MAY have a
+Japanese name. No two 小売店 SHALL have the same English name and location (a
+store with no location counting once). Stores recorded with one combined name
+before this change SHALL be split: a name ending in a bracketed part with
+Japanese text SHALL give the part before as the English name and the bracketed
+part as the Japanese name; a name with no Japanese text SHALL be the English
+name alone; any other name SHALL be both, for the owner to correct.
+
+#### Scenario: A combined name split
+
+- **WHEN** a 小売店 was recorded as
+  `Kinokuniya Shinjuku Main Store (紀伊國屋書店 新宿本店)`
+- **THEN** its English name is `Kinokuniya Shinjuku Main Store` and its Japanese
+  name `紀伊國屋書店 新宿本店`
+
+#### Scenario: An English name alone
+
+- **WHEN** a 小売店 was recorded as `Kinokuniya SF`
+- **THEN** its English name is `Kinokuniya SF`, and it has no Japanese name
+
+#### Scenario: A Japanese name alone
+
+- **WHEN** a 小売店 was recorded as `まんが新店`
+- **THEN** both its names are `まんが新店`, and it is listed for the owner to
+  give an English name
+
+#### Scenario: Same English name and location rejected
+
+- **WHEN** a second 小売店 is added with the English name and location of an
+  existing one
+- **THEN** the insert is rejected
+
+### Requirement: A store has a time zone
+
+A 小売店 SHALL have a time zone, by its IANA name. When none is given, it SHALL
+default from the store's country: `Asia/Tokyo` for Japan, and
+`America/Los_Angeles`, the owner's home zone, for the United States. It SHALL be
+editable, and SHALL NOT change when the country is changed later. A name that is
+not a time zone, or a store whose country gives no default and that names no
+zone, SHALL be rejected. An online store SHALL have the zone its own order
+records use.
+
+#### Scenario: Japanese store
+
+- **WHEN** a 小売店 in Japan is added with no time zone
+- **THEN** its time zone is `Asia/Tokyo`
+
+#### Scenario: American store
+
+- **WHEN** a 小売店 in the United States is added with no time zone
+- **THEN** its time zone is `America/Los_Angeles`
+
+#### Scenario: Zone set by hand
+
+- **WHEN** a 小売店 in New York is given the time zone `America/New_York`
+- **THEN** its time zone is `America/New_York`
+
+#### Scenario: Not a time zone
+
+- **WHEN** a 小売店's time zone is set to `Pacific Time`
+- **THEN** the write is rejected
+
+#### Scenario: A country with several zones
+
+- **WHEN** a 小売店 in Canada is added with no time zone
+- **THEN** the insert is rejected, naming the missing time zone
+
+### Requirement: A purchase has a label
+
+A 購入 SHALL have a label, `YYYY-MM-DD HH:MM` and the store's English name,
+where the date and time are the purchase's time on the store's clock (its time
+zone). The label SHALL be derived, not stored, and SHALL follow the store's time
+zone when it is edited. A 購入 with no time SHALL have no label. Purchases SHALL
+be listable in label order, with their receipt total, derived total, amount
+paid, tax, discounts and settled amount.
+
+#### Scenario: A San Francisco receipt
+
+- **WHEN** a purchase at Kinokuniya SF, whose time zone is
+  `America/Los_Angeles`, was made at 2026-12-11 20:20 UTC
+- **THEN** its label is `2026-12-11 12:20 Kinokuniya SF`
+
+#### Scenario: A Tokyo receipt
+
+- **WHEN** a purchase at Kinokuniya Shinjuku Main Store, whose time zone is
+  `Asia/Tokyo`, was made at 2025-12-27 06:20 UTC
+- **THEN** its label is `2025-12-27 15:20 Kinokuniya Shinjuku Main Store`
+
+#### Scenario: The zone corrected
+
+- **WHEN** a store's time zone is changed from `America/Los_Angeles` to
+  `America/New_York`
+- **THEN** the labels of its purchases show times three hours later
+
+#### Scenario: The list in label order
+
+- **WHEN** purchases are listed
+- **THEN** they are in the order of their labels, and each shows its total, its
+  derived total and whether the two differ
