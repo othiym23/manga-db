@@ -14,9 +14,10 @@ SHALL be rejected. An add with neither ISBN nor title SHALL be rejected. Its
 ISBN SHALL be normalized and validated as every ISBN is. Adding again with the
 same operation id SHALL write nothing. Each add SHALL have an outcome: `queued`,
 then `added`, `kept` or `withdrawn`, and a kept add SHALL carry its reason. An
-add SHALL have one outcome at a time. Until an add is `added` or `withdrawn`,
-the owner SHALL be able to change its status, and only the owner's session
-SHALL.
+add SHALL have one outcome at a time. Until an add that was not bought is
+`added` or `withdrawn`, the owner SHALL be able to change its status, and only
+the owner's session SHALL. A bought add's status SHALL NOT change: its copy is
+bought (requirement "A bought add keeps its purchase").
 
 #### Scenario: ISBN-only add
 
@@ -44,6 +45,11 @@ SHALL.
 
 - **WHEN** the owner sets the status of an add that is `added`
 - **THEN** the write is rejected, and the add and its copy are unchanged
+
+#### Scenario: Status of a bought add is fixed
+
+- **WHEN** the owner sets the status of an add recorded at checkout
+- **THEN** the write is rejected, and the add's status is unchanged
 
 #### Scenario: Empty add rejected
 

@@ -9,9 +9,9 @@ statuses an add may carry (spec `catalog/volume-drafts`): `want`, `queued` and
 `research`, labelled as the app labels those statuses elsewhere, with `want`
 chosen until the owner picks another. The chosen status SHALL be saved with the
 add on the device and sent with it. A volume added while checking out SHALL NOT
-offer the choice: it is bought. Each add that is not `added` or `withdrawn`
-SHALL show its status, and the owner SHALL be able to change it; the change
-SHALL go through the offline write queue.
+offer the choice: it is bought. Each add that is not bought, `added` or
+`withdrawn` SHALL show its status, and the owner SHALL be able to change it; the
+change SHALL go through the offline write queue.
 
 #### Scenario: Default is want
 
