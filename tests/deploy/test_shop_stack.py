@@ -242,9 +242,20 @@ def _clear_world(stack) -> None:
         "circle": CIRCLE,
         "stores": [NEW_STORE],
     }
-    with psycopg.connect(stack["dsn"]) as conn:
-        for statement in statements:
-            conn.execute(statement, params)
+    # The page may still be syncing when a test ends (a purchase it just
+    # recorded, a refresh), and the stack runs SERIALIZABLE, so the clean-up
+    # can be cancelled as a pivot (40001). It is one transaction of deletes:
+    # retry it (CI, 2026-12-20, after test_checkout_scan_adds_line).
+    for attempt in range(5):
+        try:
+            with psycopg.connect(stack["dsn"]) as conn:
+                for statement in statements:
+                    conn.execute(statement, params)
+            return
+        except psycopg.errors.SerializationFailure:
+            if attempt == 4:
+                raise
+            time.sleep(0.5 * (attempt + 1))
 
 
 def _publisher(conn, native: str, english: str) -> int:
