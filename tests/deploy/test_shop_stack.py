@@ -2265,9 +2265,11 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
         _add_scanned(page, UNTRACKED)
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
+        # Checked while still offline: going online fires the page's `online`
+        # handler, which syncs the outbox (#303).
+        assert _server_adds(stack, UNTRACKED) == []
     finally:
         context.set_offline(False)
-    assert _server_adds(stack, UNTRACKED) == []
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     adds = _await_server_adds(page, stack, UNTRACKED)
     assert [state for _, state in adds] == ["queued"]
