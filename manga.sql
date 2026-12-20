@@ -2840,10 +2840,10 @@ stored (ADR-006 §6; spec catalog/purchases; design D4)';
 
 
 --
--- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory, integer); Type: FUNCTION; Schema: public; Owner: -
+-- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory, integer, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory, discount_program_id integer DEFAULT NULL::integer) RETURNS integer
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory, discount_program_id integer DEFAULT NULL::integer, brought_home boolean DEFAULT NULL::boolean) RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public', 'pg_temp'
     AS $_$
@@ -2956,8 +2956,11 @@ BEGIN
         END IF;
     END IF;
 
-    -- 3. The operation id first, then the 購入: brought home for a past
-    -- receipt, whose books are home already, else in luggage. A concurrent
+    -- 3. The operation id first, then the 購入: brought home when the call
+    -- says so (brought_home, D24: a purchase made at home), or, when it says
+    -- nothing, for a past receipt, whose books are home already; else in
+    -- luggage. brought_home changes nothing else: a copy made still has
+    -- origin checkout, not reconciliation. A concurrent
     -- replay so collides on purchase_op_pkey, the key step 1 read, which
     -- SERIALIZABLE reports as 40001 (retried), not on 購入_natural_key, which
     -- neither call read (#245). The op's FK to 購入 waits for the 購入 row.
@@ -2974,7 +2977,9 @@ BEGIN
         v_purchase_id,
         v_store_id,
         record_purchase.purchased_at,
-        CASE WHEN v_past THEN 'brought home' ELSE 'in luggage' END::purchase_status,
+        CASE
+            WHEN coalesce(record_purchase.brought_home, v_past) THEN 'brought home' ELSE 'in luggage'
+        END::purchase_status,
         v_currency,
         record_purchase.total,
         coalesce(record_purchase.prices_exclude_tax, false),
@@ -2988,8 +2993,13 @@ BEGIN
         IF jsonb_typeof(v_tax) IS DISTINCT FROM 'object' OR v_tax ->> 'rate' IS NULL OR v_tax ->> 'tax' IS NULL THEN
             RAISE EXCEPTION 'a tax needs its rate and tax: %', v_tax USING ERRCODE = '22023';
         END IF;
-        INSERT INTO purchase_tax (購入_id, rate, currency, tax)
-        VALUES (v_purchase_id, (v_tax ->> 'rate')::numeric, v_currency, (v_tax ->> 'tax')::numeric);
+        -- A rate the board calculated from the tax and the lines, not printed
+        -- (D23); a call queued by the earlier app sends no flag: printed.
+        INSERT INTO purchase_tax (購入_id, rate, currency, tax, rate_calculated)
+        VALUES (
+            v_purchase_id, (v_tax ->> 'rate')::numeric, v_currency, (v_tax ->> 'tax')::numeric,
+            coalesce((v_tax ->> 'rate_calculated')::boolean, false)
+        );
         IF v_tax ->> 'base' IS NOT NULL THEN
             INSERT INTO purchase_tax_base (購入_id, rate, currency, base, base_includes_tax)
             VALUES (
@@ -3320,10 +3330,10 @@ $_$;
 
 
 --
--- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
 購入), in currency (jpy or usd; NULL is 22023), which every amount is in. lines is a JSON array,
 numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
 "quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount"}]; any other line key is
@@ -3331,8 +3341,11 @@ numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"ki
 unknown is 23503), or none. A call queued by the earlier app gives discounts as {"amount", "name",
 "program_id"?}: the name is ignored, and with no discount_program_id the purchase is under the
 program its discounts give; two programs, or one other than discount_program_id, is 22023 naming
-the line (discount-plan D6). taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false)}]; a
-base writes a purchase_tax_base row. The 購入 is in luggage, or brought home when past_receipt.
+the line (discount-plan D6). taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false),
+"rate_calculated"? (false)}]; a base writes a purchase_tax_base row, and rate_calculated marks a
+rate the app calculated rather than one the receipt prints (receipt-details D23). The 購入 is brought home when brought_home is true, in luggage when it is false, and when it is
+NULL (a call queued by the earlier app) brought home for a past_receipt and else in luggage;
+brought_home sets only that status (receipt-details D24).
 Every copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by
 id), and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy
 that is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
@@ -3360,8 +3373,8 @@ location (NULL-safe), else one created in this transaction with its country''s z
 queued offline at one new store share one row in any order. Exactly one of 小売店_id and
 new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
 or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
-catalog/provenance; ADR-006, ADR-007; receipt-details design D6, D8, D12, D22; discount-plan design
-D6)';
+catalog/provenance; ADR-006, ADR-007; receipt-details design D6, D8, D12, D22, D23, D24;
+discount-plan design D6)';
 
 
 --
@@ -7324,6 +7337,7 @@ CREATE TABLE public.purchase_tax (
     tax numeric(10,2) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    rate_calculated boolean DEFAULT false NOT NULL,
     CONSTRAINT purchase_tax_rate_check CHECK (((rate >= (0)::numeric) AND (rate < (100)::numeric))),
     CONSTRAINT purchase_tax_tax_check CHECK (((tax >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (tax = trunc(tax)))))
 );
@@ -7344,6 +7358,15 @@ FD: 購入_id -> currency';
 --
 
 COMMENT ON COLUMN public.purchase_tax.currency IS 'The 購入''s currency, carried by the composite FK so a CHECK can require whole yen (ADR-006 §7)';
+
+
+--
+-- Name: COLUMN purchase_tax.rate_calculated; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.purchase_tax.rate_calculated IS 'The rate was calculated by the app as tax / net x 100, to 3 places, because the receipt prints no
+rate; false when it is the printed rate or one the owner typed. A calculated rate is near the real
+one, not it: 1.63 on 18.88 gives 8.633 where San Francisco''s is 8.625 (receipt-details design D23)';
 
 
 --

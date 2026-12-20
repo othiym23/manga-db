@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(126);
+SELECT plan(130);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -256,6 +256,80 @@ SELECT results_eq(
        WHERE p.id = (SELECT v FROM r WHERE k = 'receipt_a') $$,
     $$ VALUES ('usd', 87.93::numeric, true, 8.625::numeric, 'usd', 6.98::numeric) $$,
     'Dollar receipt with tax apart: currency usd, total 87.93, one tax row 6.98'
+);
+-- A tax row's rate as printed, or calculated by the board from the tax and
+-- the lines (migration 20261221000300; receipt-details design D23). Receipt A
+-- was sent in the earlier shape, with no rate_calculated: the rate is the
+-- printed one.
+SELECT is(
+    (SELECT row(
+         format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid),
+         (SELECT t.rate_calculated FROM purchase_tax AS t WHERE t.購入_id = (SELECT v FROM r WHERE k = 'receipt_a')),
+         (SELECT p.status FROM 購入 AS p WHERE p.id = (SELECT v FROM r WHERE k = 'receipt_a'))
+     )::text
+     FROM pg_attribute AS a
+     LEFT JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = 'public.purchase_tax'::regclass AND a.attname = 'rate_calculated'),
+    '(boolean,t,false,f,"in luggage")',
+    'An old queued purchase still records: rate_calculated is boolean NOT NULL DEFAULT false, a tax sent without it is printed, and with no brought_home the 購入 is in luggage'
+);
+-- The worked example (owner, 2026-12-20): lines $11.99 - $1.20 and
+-- $8.99 - $0.90, net $18.88; tax $1.63, total $20.51; no rate printed, so the
+-- board sends 1.63 / 18.88 = 8.633%, calculated.
+INSERT INTO r
+SELECT 'tax_calculated', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003e0', 小売店_id => 30091,
+    purchased_at => '2026-12-19 20:00+00', currency => 'usd',
+    lines => '[
+        {"uncatalogued": {"kind": "unknown", "label": "BOOK"}, "price": 11.99, "discounts": [{"amount": 1.20}]},
+        {"uncatalogued": {"kind": "unknown", "label": "BOOK"}, "price": 8.99, "discounts": [{"amount": 0.90}]}
+    ]',
+    total => 20.51, taxes => '[{"rate": 8.633, "tax": 1.63, "rate_calculated": true}]',
+    prices_exclude_tax => true
+);
+SELECT results_eq(
+    $$ SELECT t.rate, t.tax, t.rate_calculated, derived_total(p)
+       FROM 購入 AS p JOIN purchase_tax AS t ON t.購入_id = p.id
+       WHERE p.id = (SELECT v FROM r WHERE k = 'tax_calculated') $$,
+    $$ VALUES (8.633::numeric, 1.63::numeric, true, 20.51::numeric) $$,
+    'Rate calculated and flagged: tax 1.63 on 18.88 is recorded at 8.633, rate_calculated, and the derived total is 20.51'
+);
+-- Where the books are now (owner, 2026-12-20, D24): the board sends
+-- brought_home, true for a purchase made at home. The 購入 is brought home,
+-- and a copy it makes still comes from checkout, not reconciliation. 30260
+-- (ISBN 9784065312001) has no copy, so its line makes one.
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (30260, 30020, '単行本', '200');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示)
+VALUES (30260, 30260, '冊子', '9784065312001', 30000, '通常版');
+INSERT INTO r
+SELECT 'home', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003e1', 小売店_id => 30091,
+    purchased_at => '2026-12-18 20:00+00', currency => 'usd',
+    lines => '[{"isbn": "9784065312001", "price": 11.99}]', brought_home => true
+);
+SELECT is(
+    (SELECT row(p.status, c.status, o.source)::text
+     FROM 購入 AS p
+     JOIN purchase_line AS l ON l.購入_id = p.id
+     JOIN purchase_item AS i ON i.purchase_line_id = l.id
+     JOIN 個別資料 AS c ON c.id = i.個別資料_id
+     JOIN item_origin AS o ON o.個別資料_id = c.id
+     WHERE p.id = (SELECT v FROM r WHERE k = 'home')),
+    '("brought home",purchased,checkout)',
+    'Recorded as home: brought_home gives a 購入 brought home, its new copy purchased with origin checkout'
+);
+-- brought_home given false wins over a past receipt's brought home (D24).
+INSERT INTO r
+SELECT 'past_in_luggage', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003e2', 小売店_id => 30090,
+    purchased_at => '2026-12-08 15:00+09', currency => 'jpy', past_receipt => true,
+    brought_home => false,
+    lines => '[{"uncatalogued": {"kind": "bag", "label": "レジ袋"}, "price": 5}]'
+);
+SELECT is(
+    (SELECT p.status::text FROM 購入 AS p WHERE p.id = (SELECT v FROM r WHERE k = 'past_in_luggage')),
+    'in luggage',
+    'brought_home false on a past receipt: the 購入 is in luggage'
 );
 SELECT results_eq(
     $$ SELECT count(*)::integer, sum(l.price), sum((SELECT sum(d.amount) FROM purchase_line_discount AS d WHERE d.purchase_line_id = l.id)),

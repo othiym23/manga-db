@@ -141,8 +141,11 @@ it SHALL:
   with no location matching only one with none), or create it if there is none,
   with its country's time zone;
 - create one 購入 with that 小売店, time, total and tax, and status
-  `in luggage`, or `brought home` for a past receipt, and record the discount
-  program it was made under, if one is given;
+  `brought home` when the call says the books are already home, `in luggage`
+  when it says they are not, and, when it says nothing (a call queued by an
+  earlier version of the app), `in luggage`, or `brought home` for a past
+  receipt (owner, 2026-12-20), and record the discount program it was made
+  under, if one is given;
 - for each 個別資料 line, record the line with its price and discounts, and what
   was known before the purchase, and set the copy's status to `purchased` (or
   `duplicate`, for a further copy of an ISBN already on this purchase, or a copy
@@ -164,6 +167,13 @@ SHALL be written, and the error SHALL name the line.
 - **THEN** one 購入 exists, `in luggage`, with two lines, priced ¥660 and none,
   and both copies are `purchased` with the purchase's time as their purchase
   date
+
+#### Scenario: A purchase made at home
+
+- **WHEN** a purchase that is not a past receipt is recorded with the books
+  already home, and its ISBN line makes a new copy
+- **THEN** the 購入 is `brought home`, and the copy is `purchased` with its
+  origin created at checkout
 
 #### Scenario: Dollar receipt recorded
 

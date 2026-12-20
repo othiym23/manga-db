@@ -62,6 +62,52 @@ export function boardTotal(lines, tax, pricesExcludeTax, currency = "jpy") {
   return fromMinor(minor, currency);
 }
 
+// Tax from the total, and the rate from the tax (design D23; owner,
+// 2026-12-20: "the app should be able to prefill the tax paid and calculate
+// the tax rate") --------------------------------------------------------------
+
+// The lines' net (prices less discounts) in minor units, or null unless
+// there is a line and every line has a price: a blank price would make the
+// net, and so the tax or rate read from it, wrong.
+function netMinor(lines, currency) {
+  if (lines.length === 0 || lines.some((line) => line.price == null)) return null;
+  let minor = 0;
+  for (const { price, discount } of lines) {
+    minor += toMinor(price, currency) - toMinor(discount ?? 0, currency);
+  }
+  return minor;
+}
+
+// The tax a receipt whose prices exclude tax charged: its total less the
+// lines' net. Null when the prices include tax (the total is the net, and
+// the tax inside it is the receipt's to print), with no total, with a blank
+// price, or when the difference is not above zero.
+export function taxFromTotal(lines, total, pricesExcludeTax, currency = "jpy") {
+  if (!pricesExcludeTax || total == null) return null;
+  const net = netMinor(lines, currency);
+  if (net === null) return null;
+  const tax = toMinor(total, currency) - net;
+  return tax > 0 ? fromMinor(tax, currency) : null;
+}
+
+// The rate a tax implies, as a percentage rounded half up to 3 places: the
+// tax over the base it was charged on, which is the lines' net when the
+// prices exclude tax and the net less the tax when they include it. Null
+// with no tax, a blank price, no base above zero, or a rate of 100 or more
+// (purchase_tax.rate is under 100). 1.63 on 18.88 is 8.633.
+export function rateFromTax(lines, tax, pricesExcludeTax, currency = "jpy") {
+  if (tax == null) return null;
+  const net = netMinor(lines, currency);
+  if (net === null) return null;
+  const taxMinor = toMinor(tax, currency);
+  const base = pricesExcludeTax ? net : net - taxMinor;
+  if (base <= 0) return null;
+  // Thousandths of a percent: tax × 100 × 1000 / base, half up.
+  const scaled = BigInt(taxMinor) * 100000n;
+  const thousandths = Number((2n * scaled + BigInt(base)) / (2n * BigInt(base)));
+  return thousandths < 100000 ? thousandths / 1000 : null;
+}
+
 // Clocks (design D10, D13) ----------------------------------------------------
 
 const formatters = new Map();
