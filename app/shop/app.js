@@ -877,7 +877,14 @@ async function syncPass(verdict) {
     await scheduleRepeat();
     return;
   }
-  if (result.state === "ok") await put("prefs", Date.now(), LAST_SYNC);
+  if (result.state === "ok") {
+    // A failed write of the time must not stop the repeat below.
+    try {
+      await put("prefs", Date.now(), LAST_SYNC);
+    } catch {
+      // The row keeps the last time it could store.
+    }
+  }
   await renderQueue();
   await scheduleRepeat();
   // busy: another tab's pass, whose end this tab can't see; auth: the app
@@ -918,7 +925,9 @@ async function renderLastSync() {
   if (row.hidden) return;
   const time = $("#last-sync-time");
   time.dateTime = new Date(ms).toISOString();
-  time.textContent = syncTimeText(ms);
+  // role="status": write only a new time, so the 30 s repeat isn't announced.
+  const text = syncTimeText(ms);
+  if (time.textContent !== text) time.textContent = text;
 }
 
 // A status as the glossary names it (status.*), or — when unknown.

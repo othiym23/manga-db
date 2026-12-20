@@ -880,6 +880,8 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
             "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
         )
         assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+    # #last-sync must be shown, or its height (0) would pass trivially.
+    expect(page.locator("#last-sync")).to_be_visible()
     # One line: a text item under 1.5 line-heights; #kept-adds, which holds
     # its count as a button, under the control height plus half a line; 同期
     # the control height (a second line would add a whole one).
