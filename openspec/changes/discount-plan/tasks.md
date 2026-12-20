@@ -45,12 +45,12 @@ behaviour is implemented and tested. Estimates are for the work itself.
 
 ## 2. The 会計 board (about 1.5 hours)
 
-- [ ] 2.1 Pure helpers in `app/shop/receipt.js`, tested first in
+- [x] 2.1 Pure helpers in `app/shop/receipt.js`, tested first in
       `tests/app/test_shop_receipt.py`: the store's default plan (one covering
       program, else none, also with two covering) and the translation of an
       earlier queued purchase's named discounts (program taken, names dropped).
       Verify: `uv run --locked pytest tests/app/test_shop_receipt.py`.
-- [ ] 2.2 The board (`cart.js`, `app.js`, `cache.js`, `index.html`, `i18n.js`,
+- [x] 2.2 The board (`cart.js`, `app.js`, `cache.js`, `index.html`, `i18n.js`,
       `shop.css`): the 「割引プラン」 menu with its default and touched rule,
       the rate read into the snapshot and prefilled into the percentage, the
       per-line name field and `memory.discountNames` removed, the purchase sent

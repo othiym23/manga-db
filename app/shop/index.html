@@ -281,6 +281,15 @@
                   <option value="usd" data-i18n="currency.usd">$ ドル</option>
                 </select>
               </label>
+              <!-- 「割引プラン」 (discount-plan design D4): one discount
+                   program for the purchase, or none; the store's own by
+                   default. -->
+              <div class="plan">
+                <label>
+                  <span data-i18n="discountPlan">割引プラン</span>
+                  <select id="board-plan" name="plan"></select>
+                </label>
+              </div>
             </div>
             <!-- 「新しい店…」 (design D16, receipt-details D9): a store kept
                  on this device until a purchase there creates its 小売店. -->
@@ -323,24 +332,18 @@
                 ＋ その他の明細
               </button>
             </div>
-            <!-- 「割引を全明細に」: a named percentage off every priced line,
-                 rounded half up; each line's discount stays editable. -->
+            <!-- 「割引を全明細に」: a percentage off every priced line, rounded
+                 half up, prefilled with the plan's rate; each line's discount
+                 stays editable (discount-plan design D2). -->
             <fieldset id="discount-all">
               <legend data-i18n="discountEveryLine">割引を全明細に</legend>
-              <label>
-                <span data-i18n="discountName">割引名</span>
-                <input
-                  name="discount_all_name"
-                  autocomplete="off"
-                  data-touch
-                />
-              </label>
               <label>
                 <span data-i18n="percent">割合（%）</span>
                 <input
                   name="discount_all_percent"
                   inputmode="decimal"
                   autocomplete="off"
+                  data-touch
                 />
               </label>
               <button type="button" id="apply-discount" data-i18n="apply">
@@ -505,13 +508,6 @@
           autocomplete="off"
           placeholder="¥"
           data-i18n-label="discount"
-        />
-        <input
-          class="discount-name"
-          data-field="discount_name"
-          autocomplete="off"
-          data-i18n-label="discountName"
-          data-i18n-placeholder="discountName"
         />
         <button type="button" class="remove" data-i18n="removeFromCart">
           カゴから外す

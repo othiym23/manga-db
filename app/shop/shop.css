@@ -529,6 +529,20 @@ select {
   font-size: 0.85rem;
 }
 
+/* 「割引プラン」 takes the row under the store, time and currency. */
+.board-head .plan {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.board-head .plan label {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
 #new-store {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -551,10 +565,10 @@ select {
   font-size: 0.85rem;
 }
 
-/* 「割引を全明細に」: the name, the percentage and the button on one row. */
+/* 「割引を全明細に」: the percentage and the button on one row. */
 #discount-all {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
   align-items: end;
   margin: 0;
@@ -635,7 +649,7 @@ select {
 }
 
 /* An uncatalogued line: its kind, label, code and quantity in the place of
-   a copy's title. A discount's name takes the row under the amounts. */
+   a copy's title. */
 #board-lines .other {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -644,11 +658,6 @@ select {
 
 #board-lines .other [data-field="code"],
 #board-lines .other [data-field="quantity"] {
-  min-width: 0;
-}
-
-#board-lines input.discount-name {
-  grid-column: 1 / -1;
   min-width: 0;
 }
 

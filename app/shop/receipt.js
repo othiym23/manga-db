@@ -159,7 +159,11 @@ export function splitStoreName(title) {
 // and the title split into its two names. A payload already in the new shape
 // (it names its currency) is returned as it is.
 export function translateQueuedPurchase(payload) {
-  if (payload == null || Object.hasOwn(payload, "currency")) return payload;
+  if (payload == null) return payload;
+  return withPurchasePlan(Object.hasOwn(payload, "currency") ? payload : fromYenOnly(payload));
+}
+
+function fromYenOnly(payload) {
   const { total_jpy, tax_jpy, new_store_title, new_store_location, lines, ...rest } = payload;
   const out = {
     ...rest,
@@ -178,6 +182,39 @@ export function translateQueuedPurchase(payload) {
     out.new_store_location = new_store_location ?? null;
   }
   return out;
+}
+
+// A payload queued before discount-plan names each discount and may give its
+// program (discount_program_id per discount): the purchase takes the program
+// once, and each discount is its amount (discount-plan design D3, D6). One
+// whose discounts name two programs is left as it is, for record_purchase to
+// refuse, naming the line.
+function withPurchasePlan(payload) {
+  const lines = payload.lines ?? [];
+  const discounts = lines.flatMap((line) => line.discounts ?? []);
+  const named = (d) => Object.hasOwn(d, "name") || Object.hasOwn(d, "program_id");
+  if (!discounts.some(named)) return payload;
+  const programs = new Set(discounts.map((d) => d.program_id).filter((id) => id != null));
+  if (payload.discount_program_id != null) programs.add(payload.discount_program_id);
+  if (programs.size > 1) return payload;
+  return {
+    ...payload,
+    discount_program_id: [...programs][0] ?? null,
+    lines: lines.map((line) =>
+      line.discounts === undefined
+        ? line
+        : { ...line, discounts: line.discounts.map(({ amount }) => ({ amount })) },
+    ),
+  };
+}
+
+// The discount plan a board at `store` (an option's value) starts with: the
+// one program that covers it (`programStores`, the discount_program_store
+// rows), else none, as with no program or several (discount-plan design D4).
+// A store kept only on the device is covered by none.
+export function storePlan(store, programStores) {
+  const covering = programStores.filter((row) => String(row["小売店_id"]) === String(store));
+  return covering.length === 1 ? covering[0].discount_program_id : null;
 }
 
 // A purchase refused because a 購入 at its store and time is already

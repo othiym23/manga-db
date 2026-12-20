@@ -24,7 +24,9 @@
 // (lists.js mergeStores) and the device's entry is dropped.
 // The board is in the receipt's currency, yen or dollars (D13): the store's
 // (dollars in the United States) unless the owner switched it, and its time
-// is read on the store's clock (receipt.js).
+// is read on the store's clock (receipt.js). The purchase is made under one
+// discount plan (a discount_program) or none, the store's one program unless
+// the owner chose; each line's discount is an amount (discount-plan D3, D4).
 import { snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
@@ -37,6 +39,7 @@ import {
   instantToWallTime,
   parseMoney,
   splitStoreName,
+  storePlan,
   wallTimeToInstant,
 } from "./receipt.js";
 import { addLocalCopy, enqueue, setLocalStatus } from "./sync.js";
@@ -165,28 +168,27 @@ export function dropLocalStores(ids) {
 }
 
 // What the board remembers per store, on this device (D13): the last tax
-// rate used in dollars and the last discount name. Read once per page.
+// rate used in dollars. Read once per page. (The discount plan comes from
+// the server's programs, not from here: discount-plan D4.)
 const MEMORY = "boardMemory";
-let memory = { rates: {}, discountNames: {} };
+let memory = { rates: {} };
 const memoryRead = get("prefs", MEMORY).then(
   (saved) => {
-    if (saved) memory = { rates: {}, discountNames: {}, ...saved };
+    if (saved) memory = { rates: saved.rates ?? {} };
   },
   () => {},
 );
 
 export const boardMemoryRead = () => memoryRead;
 
-// Keeps a recorded board's dollar tax rate and discount name for its store.
-// A convenience: a failed write is ignored, so a purchase already queued
-// always goes on to reset the board.
+// Keeps a recorded board's dollar tax rate for its store. A convenience: a
+// failed write is ignored, so a purchase already queued always goes on to
+// reset the board.
 export async function rememberBoard(board, store) {
   if (!store) return;
   if (board.currency === "usd" && board.taxes.length > 0) {
     memory.rates[store] = String(board.taxes[0].rate);
   }
-  const named = board.lines.flatMap((line) => line.discounts ?? []).find((d) => d.name);
-  if (named) memory.discountNames[store] = named.name;
   try {
     await put("prefs", memory, MEMORY);
   } catch {
@@ -297,8 +299,8 @@ function markDuplicates(lines, owned) {
 
 const boardForm = () => document.getElementById("board");
 
-// The chosen store's option, whose dataset holds its country, zone and
-// discount program (renderBoard), or null.
+// The chosen store's option, whose dataset holds its country and zone
+// (renderBoard), or null.
 function chosenStore() {
   const option = boardForm().store.selectedOptions[0];
   return option && option.value !== "" && option.value !== NEW_STORE ? option.dataset : null;
@@ -318,10 +320,21 @@ const boardTime = (instant, zone) =>
 
 const touched = (el) => Boolean(el.dataset.touched);
 
+// The discount programs the plan menu offers (renderBoard): the
+// discount_program, discount_program_rate and discount_program_store rows.
+let plans = { programs: [], rates: [], stores: [] };
+
+// A program's rate as the percentage field shows it, or "" with none.
+const planRate = (id) => {
+  const row = plans.rates.find((r) => String(r.discount_program_id) === String(id));
+  return row ? String(Number(row.rate)) : "";
+};
+
 // The board's defaults for its store, for each field the owner has not set
 // (D13): the store's currency; prices excluding tax in dollars; a tax rate of
-// 10 in yen, and the store's last rate in dollars; the store's last discount
-// name; and now on the store's clock.
+// 10 in yen, and the store's last rate in dollars; the one program covering
+// the store as the plan (discount-plan D4), and the plan's rate as the
+// percentage (D2); and now on the store's clock.
 function applyStoreDefaults() {
   const form = boardForm();
   const store = chosenStore();
@@ -332,8 +345,12 @@ function applyStoreDefaults() {
   if (!touched(form.tax_rate)) {
     form.tax_rate.value = currency === "usd" ? (memory.rates[value] ?? "") : "10";
   }
-  const discountName = form.querySelector("#discount-all input[name=discount_all_name]");
-  if (!touched(discountName)) discountName.value = memory.discountNames[value] ?? "";
+  if (!touched(form.plan)) {
+    const plan = String(storePlan(value, plans.stores) ?? "");
+    form.plan.value = [...form.plan.options].some((o) => o.value === plan) ? plan : "";
+  }
+  const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
+  if (!touched(percent)) percent.value = planRate(form.plan.value);
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
   // A store that changes the currency re-reads the money typed, as the
   // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
@@ -363,14 +380,15 @@ export function resetBoard(filter) {
   showBoardNotice(null);
   for (const input of [form.total, form.tax]) input.value = "";
   form.tax_free.checked = false;
-  const discountName = form.querySelector("#discount-all input[name=discount_all_name]");
+  const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   for (const el of [
     form.store,
     form.purchased_at,
     form.currency,
     form.tax_rate,
     form.prices_exclude_tax,
-    discountName,
+    form.plan,
+    percent,
   ]) {
     delete el.dataset.touched;
   }
@@ -379,13 +397,14 @@ export function resetBoard(filter) {
 }
 
 // A refused purchase put back on the board (「ボードに戻す」): its store,
-// time, currency, totals and tax are set as the owner's own, and its lines'
-// fields (line key → {price, discount, discount_name, kind, label, code,
-// quantity}) fill their blank fields when the board is next drawn.
-// restoredStore is a store id, or a new store's {english_name,
-// store_location}, found among the menu's stores when the board is next
-// drawn.
+// time, currency, plan, totals and tax are set as the owner's own, and its
+// lines' fields (line key → {price, discount, kind, label, code, quantity})
+// fill their blank fields when the board is next drawn. restoredStore is a
+// store id, or a new store's {english_name, store_location}, found among the
+// menu's stores when the board is next drawn; restoredPlan is the plan's
+// value ("" for none), chosen when the menu is next drawn.
 let restoredStore = null;
+let restoredPlan = null;
 const restoredFields = new Map();
 
 // A time refused because a purchase at the board's store and that time is
@@ -432,13 +451,15 @@ export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) 
   if (tax) form.tax_rate.value = String(tax.rate);
   form.prices_exclude_tax.checked = Boolean(payload.prices_exclude_tax);
   form.tax_free.checked = Boolean(payload.tax_free);
-  for (const el of [form.currency, form.tax_rate, form.prices_exclude_tax]) el.dataset.touched = "1";
+  restoredPlan = String(payload.discount_program_id ?? "");
+  for (const el of [form.currency, form.tax_rate, form.prices_exclude_tax, form.plan]) {
+    el.dataset.touched = "1";
+  }
   for (const [key, line] of fields) {
     const discount = line.discounts?.[0];
     restoredFields.set(key, {
       price: money(line.price),
       discount: money(discount?.amount),
-      discount_name: discount?.name ?? "",
       ...(line.uncatalogued
         ? {
             kind: line.uncatalogued.kind,
@@ -462,7 +483,8 @@ const fieldsOf = (li) => li.querySelectorAll("[data-field]");
 // left in place, so a sync finishing mid-entry keeps the focus. `stores` are
 // the menu's stores (lists.js mergeStores); `replaced` maps a device's store
 // that gave way to its 小売店 row, so a board set to it keeps the store;
-// `programs` are the discount_program_store rows.
+// `plans` are the discount programs, {programs, rates, stores}: the
+// discount_program, discount_program_rate and discount_program_store rows.
 export function renderBoard(
   copies,
   stores,
@@ -470,7 +492,7 @@ export function renderBoard(
   isbnLines = [],
   doujinshi = [],
   replaced = new Map(),
-  { others = [], programs = [], owned = new Set() } = {},
+  { others = [], plans: programs = plans, owned = new Set() } = {},
 ) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
@@ -570,10 +592,6 @@ export function renderBoard(
       el.dataset.newJapaneseName = store.japanese_name ?? "";
       el.dataset.newLocation = store.store_location ?? "";
       el.dataset.newCountry = store.country ?? "jp";
-    } else {
-      // A discount goes to the store's program when exactly one covers it.
-      const covering = programs.filter((row) => row["小売店_id"] === store.id);
-      if (covering.length === 1) el.dataset.program = String(covering[0].discount_program_id);
     }
     return el;
   };
@@ -585,13 +603,33 @@ export function renderBoard(
   select.value =
     chosen === NEW_STORE || sorted.some((store) => String(store.id) === chosen) ? chosen : "";
   if (select.value !== NEW_STORE) select.dataset.before = select.value;
+  renderPlans(programs, option);
   refreshBoard();
+}
+
+// The plan menu (discount-plan D4): none, then each program by name, with its
+// rate when it has one. A plan the owner chose (or a refused receipt's) is
+// kept while it is listed; else applyStoreDefaults sets the store's.
+function renderPlans(programs, option) {
+  plans = programs;
+  const menu = boardForm().plan;
+  const kept = restoredPlan ?? menu.value;
+  restoredPlan = null;
+  const sorted = [...plans.programs].sort((a, b) => a.name.localeCompare(b.name));
+  menu.replaceChildren(
+    option("", t("noPlan")),
+    ...sorted.map((program) => {
+      const rate = planRate(program.id);
+      return option(program.id, rate === "" ? program.name : `${program.name} (${rate}%)`);
+    }),
+  );
+  menu.value = [...menu.options].some((o) => o.value === kept) ? kept : "";
 }
 
 // A board line read: {line, invalid}, `line` in record_purchase's shape (its
 // copy, ISBN or uncatalogued item, price, and discount), and `invalid` the
 // fields that can't be recorded as typed.
-function readLine(li, currency, program) {
+function readLine(li, currency) {
   const field = (name) => li.querySelector(`[data-field="${name}"]`);
   const invalid = [];
   const money = (name) => {
@@ -601,7 +639,6 @@ function readLine(li, currency, program) {
   };
   const price = money("price");
   const amount = money("discount");
-  const name = field("discount_name").value.trim();
   let line;
   if (li.dataset.isbn) line = { isbn: li.dataset.isbn, price };
   else if (li.dataset.copyId) line = { 個別資料_id: Number(li.dataset.copyId), price };
@@ -618,13 +655,11 @@ function readLine(li, currency, program) {
       price,
     };
   }
-  // A discount's name with no amount can't be recorded: the amount is asked.
-  if (!amount && name !== "") invalid.push(field("discount"));
   if (amount) {
-    // A discount is taken off a price, and printed under a name.
+    // A discount is an amount taken off a price; what it was given under is
+    // the purchase's plan (discount-plan D3).
     if (price === null || amount > price) invalid.push(field("discount"));
-    if (name === "") invalid.push(field("discount_name"));
-    line.discounts = [{ amount, name, ...(program ? { program_id: Number(program) } : {}) }];
+    line.discounts = [{ amount }];
   }
   return { line, invalid, price, discount: amount };
 }
@@ -638,9 +673,7 @@ function readAll() {
   const form = boardForm();
   const currency = boardCurrency();
   const store = chosenStore();
-  const read = [...form.querySelectorAll("#board-lines li")].map((li) =>
-    readLine(li, currency, store?.program),
-  );
+  const read = [...form.querySelectorAll("#board-lines li")].map((li) => readLine(li, currency));
   const invalid = read.flatMap((r) => r.invalid);
   const money = (input) => {
     const value = parseMoney(input.value, currency);
@@ -680,6 +713,7 @@ function readAll() {
     taxes: tax === null ? [] : [{ rate, tax }],
     prices_exclude_tax: pricesExcludeTax,
     tax_free: form.tax_free.checked,
+    discount_program_id: form.plan.value === "" ? null : Number(form.plan.value),
   };
   return { board, invalid, sum };
 }
@@ -723,20 +757,21 @@ export function tidyAllMoney() {
 }
 
 // 「割引を全明細に」 (D13): each priced line's discount is the price times
-// the percentage, rounded half up to the currency's unit, under the name
-// given. Each stays editable. Returns false when the name or percentage is
-// missing, or the percentage is not one above 0 and up to 100.
+// the percentage (prefilled with the plan's rate, discount-plan D2), rounded
+// half up to the currency's unit. Each stays editable. Returns false, asking
+// for the percentage, when it is missing or not one above 0 and up to 100.
 export function discountEveryLine() {
   const form = boardForm();
   const box = document.getElementById("discount-all");
-  const name = box.querySelector("input[name=discount_all_name]");
   const percent = box.querySelector("input[name=discount_all_percent]");
   const text = percent.value.normalize("NFKC").replace(/[%\s]/g, "");
   const value = /^[0-9]{1,3}(\.[0-9]{1,3})?$/.test(text) ? Number(text) : NaN;
   const bad = !(value > 0 && value <= 100);
   percent.setAttribute("aria-invalid", String(bad));
-  name.setAttribute("aria-invalid", String(name.value.trim() === ""));
-  if (bad || name.value.trim() === "") return false;
+  if (bad) {
+    percent.focus();
+    return false;
+  }
   const currency = boardCurrency();
   for (const li of form.querySelectorAll("#board-lines li")) {
     const price = parseMoney(li.querySelector('[data-field="price"]').value, currency);
@@ -745,7 +780,6 @@ export function discountEveryLine() {
       discountFor(price, value, currency),
       currency,
     );
-    li.querySelector('[data-field="discount_name"]').value = name.value.trim();
   }
   refreshBoard();
   return true;

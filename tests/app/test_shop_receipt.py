@@ -1,7 +1,8 @@
 """app/shop/receipt.js, run in bun (no browser, no stack): the 会計 board's
 money, discounts, clocks, store names and the translation of a purchase
-queued by the earlier app (spec client/shopping-pwa: Checkout records the
-purchase; receipt-details design D9, D13; plan Review Focus 1 and 5). One bun
+queued by the earlier app, and the store's default discount plan (spec
+client/shopping-pwa: Checkout records the purchase; receipt-details design D9,
+D13; plan Review Focus 1 and 5; discount-plan design D4, D6). One bun
 process answers every case. NaN comes back as "NaN" (JSON has none), and a
 Date as its ISO string."""
 
@@ -54,8 +55,61 @@ NEW_SHAPE = {
     "tax_free": False,
 }
 
+# A purchase queued by the app before discount-plan: each discount named, the
+# store's program on each (design D6 of discount-plan).
+NAMED_DISCOUNTS = {
+    **NEW_SHAPE,
+    "lines": [
+        {
+            "isbn": "9784009999992",
+            "price": 13.99,
+            "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%", "program_id": 4}],
+        },
+        {"isbn": "9784009999985", "price": 8.99},
+        {
+            "isbn": "9784009999978",
+            "price": 26.99,
+            "discounts": [{"amount": 2.70, "name": "PROM DISC. 10%", "program_id": 4}],
+        },
+    ],
+}
+
+# discount_program_store rows: program 4 alone covers store 3; 5 and 6 both
+# cover store 7.
+PROGRAM_STORES = [
+    {"discount_program_id": 4, "小売店_id": 3},
+    {"discount_program_id": 5, "小売店_id": 7},
+    {"discount_program_id": 6, "小売店_id": 7},
+]
+
 # (case id, function, arguments, expected result)
 CASES = [
+    ("storePlan one program covers", "storePlan", ["3", PROGRAM_STORES], 4),
+    ("storePlan two cover", "storePlan", ["7", PROGRAM_STORES], None),
+    ("storePlan none covers", "storePlan", ["9", PROGRAM_STORES], None),
+    ("storePlan a device's store", "storePlan", ["new:x", PROGRAM_STORES], None),
+    (
+        "translateQueuedPurchase named discounts",
+        "translateQueuedPurchase",
+        [NAMED_DISCOUNTS],
+        {
+            **NEW_SHAPE,
+            "discount_program_id": 4,
+            "lines": [
+                {
+                    "isbn": "9784009999992",
+                    "price": 13.99,
+                    "discounts": [{"amount": 1.40}],
+                },
+                {"isbn": "9784009999985", "price": 8.99},
+                {
+                    "isbn": "9784009999978",
+                    "price": 26.99,
+                    "discounts": [{"amount": 2.70}],
+                },
+            ],
+        },
+    ),
     ("parseMoney yen commas", "parseMoney", ["1,430", "jpy"], 1430),
     ("parseMoney yen cents", "parseMoney", ["12.50", "jpy"], "NaN"),
     ("parseMoney dollars", "parseMoney", ["12.50", "usd"], 12.5),

@@ -225,8 +225,19 @@ let preset = "want";
 let filter = emptyFilter();
 
 async function renderList() {
-  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles, programs] =
-    await Promise.all(
+  const [
+    copies,
+    storeRows,
+    sections,
+    terms,
+    publishers,
+    series,
+    doujinshi,
+    circles,
+    programs,
+    programRates,
+    programStores,
+  ] = await Promise.all(
       [
         "shop_copy",
         "小売店",
@@ -236,6 +247,8 @@ async function renderList() {
         "シリーズ",
         "doujinshi_purchase_list",
         "サークル",
+        "discount_program",
+        "discount_program_rate",
         "discount_program_store",
       ].map(snapshot),
     );
@@ -260,7 +273,7 @@ async function renderList() {
   await boardMemoryRead();
   renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
-    programs,
+    plans: { programs, rates: programRates, stores: programStores },
     owned: await ownedIsbns(),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
@@ -955,7 +968,8 @@ function attentionText(item) {
 
 // One line of a purchase as 「title ¥price」, in the purchase's currency:
 // the copy's name from the entry's meta, else the snapshot, else its id; an
-// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows.
+// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows, as
+// 「割引 −$1.40」 (the plan is named once, on the purchase: discount-plan D3).
 async function lineText(item, line) {
   const { currency } = item.payload;
   const id = line["個別資料_id"];
@@ -966,7 +980,9 @@ async function lineText(item, line) {
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
   }
   const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
-  const off = (line.discounts ?? []).map((d) => ` ${d.name} −${formatMoney(d.amount, currency)}`);
+  const off = (line.discounts ?? []).map(
+    (d) => ` ${t("discount")} −${formatMoney(d.amount, currency)}`,
+  );
   return `${name} ${price}${off.join("")}`;
 }
 
@@ -1011,9 +1027,14 @@ async function receiptNodes(item) {
     li.textContent = await lineText(item, line);
     lines.append(li);
   }
+  // The purchase's plan, by name, once (discount-plan D3).
+  const planId = payload?.discount_program_id;
+  const plan =
+    planId == null ? null : (await snapshot("discount_program")).find((r) => r.id === planId);
   const box = document.createElement("div");
   box.className = "receipt";
-  box.append(p(`${where} ${time}`), lines);
+  const head = `${where} ${time}`;
+  box.append(p(plan ? `${head} ${t("discountPlan")}: ${plan.name}` : head), lines);
   if (payload?.total != null) {
     box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
   }
@@ -1098,7 +1119,7 @@ async function backToBoard(opId) {
   if (item?.kind !== "purchase") return;
   const form = $("#board");
   const typedDiscount = [
-    ...form.querySelectorAll('#board-lines [data-field="discount"], #board-lines [data-field="discount_name"]'),
+    ...form.querySelectorAll('#board-lines [data-field="discount"]'),
   ].some((input) => input.value.trim() !== "");
   const typing =
     form.store.dataset.touched ||
