@@ -107,7 +107,7 @@ The owner also wants add 2 in `research`, and nothing lets them say so (#280):
   withdraw in the app. Fixing their cause outside the app is not the design: the
   owner calls requiring fixes in Studio an antipattern. Which further actions
   the app needs is found while testing it over the next week, and tracked in a
-  follow-up issue (to be filed).
+  follow-up issue #309.
 
 **What happens to the two adds.** Once this is deployed, the owner sets add 2's
 status to `research` in the kept list, and its weekly retry creates the copy as
@@ -170,7 +170,7 @@ replace `add-status-and-pending-release` (Approach A).
    strongly that requiring fixes in Studio is an antipattern, but I think those
    three actions are a good place to start, and when we test the app over the
    next week, we should figure out what other actions need to be available." The
-   other kept cases are a known gap, tracked in a follow-up issue (to be filed).
+   other kept cases are a known gap, tracked in a follow-up issue #309.
 5. **Where are kept adds shown?** Accepted: the shop app only.
 6. **Withdrawn: keep the add, or delete it?** Accepted: keep it, as a
    `withdrawn` outcome in its own side table, like `shop_add_kept` (ADR-006).
@@ -236,7 +236,7 @@ Searched open issues for `adds.py`, `apply_add`, `keep_add`, `shop_add`,
 
 - Entering a whole volume by hand in the app.
 - Actions for kept cases beyond retry, withdraw and choose the 出版社: the
-  follow-up issue (to be filed), after a week of testing.
+  follow-up issue #309, after a week of testing.
 - Showing kept adds on the triage page.
 - Changing the `not_found` retry schedule (Gate 1 question 2).
 - Settling a discovered `pending` copy through an add (the earlier proposal's
