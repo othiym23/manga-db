@@ -26,7 +26,7 @@ export const ADD_STATUSES = ["want", "queued", "research"];
 export function statusChoice(selected = "want") {
   const group = document.createElement("div");
   group.className = "add-status";
-  group.setAttribute("role", "radiogroup");
+  group.setAttribute("role", "group");
   group.dataset.i18nLabel = "addStatus";
   const buttons = ADD_STATUSES.map((status) => {
     const button = document.createElement("button");

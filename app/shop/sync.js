@@ -235,7 +235,10 @@ async function replayAdd({ op_id, payload: { isbn, title, note, copy_status } })
     timedRequest((signal) =>
       db
         .from("shop_add")
-        .upsert({ op_id, isbn, title, note, ...(copy_status ? { copy_status } : {}) }, { onConflict: "op_id", ignoreDuplicates: true })
+        .upsert(
+          { op_id, isbn, title, note, ...(copy_status ? { copy_status } : {}) },
+          { onConflict: "op_id", ignoreDuplicates: true },
+        )
         .abortSignal(signal),
     ),
   );
@@ -268,7 +271,9 @@ const replayRpc = (fn) => async ({ payload }) => {
 
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
-const REPLAY = { status: replayStatus, purchase: replayPurchase,
+const REPLAY = {
+  status: replayStatus,
+  purchase: replayPurchase,
   add: replayAdd,
   add_status: replayAddStatus,
   add_retry: replayRpc("retry_add"),

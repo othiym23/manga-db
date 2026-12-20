@@ -803,9 +803,11 @@ new schema meanwhile. Every command is one line.
 5. Owner, on the phone: the shop updates through its version check. The strip
    shows 要確認の追加 with a count. The add for 9784065462263 shows its 次回照会
    date; set it to 調査中. The add for 9784825101210: 再照会. After the next add
-   tick (a minute), it names its two 出版社: choose one, or, if they are one
-   publisher entered twice, say so and they are merged first. The add form and
-   an untracked scan offer 買いたい / 購入保留中 / 調査中.
+   tick (a minute), it names its two 出版社: choose one. If they are one
+   publisher entered twice, choose the one to keep. The add stops naming the
+   other once it is chosen, so the duplicate can be merged into it afterwards;
+   merging first fails, because a 出版社 an add still names cannot be deleted.
+   The add form and an untracked scan offer 買いたい / 購入保留中 / 調査中.
 
 ## Studio
 

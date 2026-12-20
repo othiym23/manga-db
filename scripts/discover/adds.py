@@ -458,8 +458,9 @@ def settle(
     offline: bool = False,
 ) -> str:
     """Settle one add (D7 steps 1-9): "added", the reason it was kept, or
-    "withdrawn" when the owner gave the add up meanwhile, or "stopped" when NDL gave no reply (the add stays queued). offline: an add
-    that needs a request is "stopped" without one, as after an earlier stop."""
+    "withdrawn" when the owner gave the add up meanwhile, or "stopped" when NDL
+    gave no reply (the add stays queued). offline: an add that needs a request
+    is "stopped" without one, as after an earlier stop."""
     if add.isbn is None:
         outcome, detail = _write(conn, add, _raise(_Keep("title_only")))
     elif _tracked(conn, add.isbn):

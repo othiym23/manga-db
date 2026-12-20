@@ -2524,12 +2524,15 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         p_a = _publisher(conn, PUBLISHER, "Kaimono")
         p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
         ids, ops = [], []
+        # Days ago: the already_tracked add (not kept) is the newest, so the
+        # kept ones list first only because they are kept.
+        age = [3, 0, 2, 1]
         for n, isbn in enumerate(KEPT):
             add_id, op = conn.execute(
                 "INSERT INTO shop_add (op_id, isbn, created_at) "
                 "VALUES (gen_random_uuid(), %s, now() - make_interval(days => %s)) "
                 "RETURNING id, op_id",
-                (isbn, 3 - n),
+                (isbn, age[n]),
             ).fetchone()
             ids.append(add_id)
             ops.append(str(op))
@@ -2558,6 +2561,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     listed = page.locator("#adds li")
     expect(listed.nth(0)).to_have_attribute("data-op-id", ops[3])
     expect(listed.nth(1)).to_have_attribute("data-op-id", ops[2])
+    expect(listed.nth(2)).to_have_attribute("data-op-id", ops[1])
     expect(item[1]).to_contain_text("登録済み")
     # Its status choice stays (spec: each add not bought, added or withdrawn
     # shows its status); it gets no action.
