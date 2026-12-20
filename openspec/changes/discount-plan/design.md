@@ -272,3 +272,10 @@ with the program's name on each discount.
 6. **UI words:** 「割引プラン」 / "Discount plan" for the
    menu, 「新しいプラン…」
    and 「編集」 for the form: right?
+
+## Approval
+
+The owner approved Gates 1–3 on the light path on 2026-12-20 (#341): every
+recommendation in D1–D6, and the UI words 「割引プラン」 / "Discount plan",
+「新しいプラン…」 and 「編集」. The editor features left out (fees and notes,
+deleting a plan, showing savings) are #344, #345 and #346.
