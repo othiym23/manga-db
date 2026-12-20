@@ -299,6 +299,10 @@ export function memberPlanFor(number, planId, members) {
   return row && memberKey(row.member_number) === key ? row : null;
 }
 
+// `template` with its "{name}" filled by `value` taken literally: a string
+// replacement would read $& or $' in a plan's name as a pattern.
+export const fillLabel = (template, name, value) => template.split(`{${name}}`).join(String(value));
+
 // A purchase refused because a 購入 at its store, time and number is already
 // recorded (23505 on 購入_natural_key, #307): "timeClash" when the refused
 // payload has no number (ask for one, or another time), "numberClash" when it

@@ -148,6 +148,12 @@ CASES = [
         None,
     ),
     (
+        "fillLabel takes a plan's name literally",
+        "fillLabel",
+        ["{plan} の会員番号と同じです。", "plan", "A$&B$'"],
+        "A$&B$' の会員番号と同じです。",
+    ),
+    (
         "clashKind no number",
         "clashKind",
         [NATURAL_KEY, {"小売店_id": 3}],

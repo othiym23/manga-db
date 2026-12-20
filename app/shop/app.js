@@ -86,7 +86,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { clashKind, formatMoney, instantToWallTime } from "./receipt.js";
+import { clashKind, fillLabel, formatMoney, instantToWallTime } from "./receipt.js";
 import {
   boardCopy,
   isbnFacts,
@@ -708,7 +708,7 @@ $("#board").addEventListener("submit", async (event) => {
 function askMemberNumber(planName) {
   const dialog = $("#member-check");
   applyLabels(dialog);
-  $("#member-check-plan").textContent = t("memberCheckPlan").replace("{plan}", planName);
+  $("#member-check-plan").textContent = fillLabel(t("memberCheckPlan"), "plan", planName);
   dialog.returnValue = "";
   return new Promise((resolve) => {
     dialog.addEventListener(

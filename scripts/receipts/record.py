@@ -510,8 +510,9 @@ def _copy_over(
     conn: psycopg.Connection, purchase: int, receipt: Receipt, facts: list[dict]
 ) -> None:
     """The receipt's notes, and the replaced purchases' order id (when the
-    receipt has no number: record_purchase stored the receipt's, cleaned),
-    order URL, shipping method, notes and a later status (D21;
+    receipt has no number: record_purchase stored the receipt's, cleaned;
+    an order id is cleaned alike, since older rows may hold it raw), order
+    URL, shipping method, notes and a later status (D21;
     purchase-transaction-number D10)."""
 
     def first(column: str) -> Any:
@@ -522,7 +523,7 @@ def _copy_over(
     conn.execute(
         """
         UPDATE 購入 SET
-            store_transaction_id = coalesce(store_transaction_id, %s),
+            store_transaction_id = coalesce(store_transaction_id, clean_printed_number(%s)),
             order_url = %s, shipping_method = %s,
             notes = %s,
             status = (SELECT max(s) FROM unnest(%s::text[]::purchase_status[] || status) AS s)
@@ -626,11 +627,12 @@ def record(
             and e.diag.constraint_name == "購入_natural_key"
         ):
             with read_only(conn):
-                same = (
-                    "store, minute and number"
-                    if call.get("store_transaction_id")
-                    else "store and minute"
-                )
+                # The number as the server cleaned it: a blank one is none.
+                (numbered,) = conn.execute(
+                    "SELECT clean_printed_number(%s) IS NOT NULL",
+                    (call.get("store_transaction_id"),),
+                ).fetchone()
+                same = "store, minute and number" if numbered else "store and minute"
                 reason = f"same {same} as {_holder(conn, call)}"
         else:
             reason = f"{e.sqlstate}: {e.diag.message_primary}" + (

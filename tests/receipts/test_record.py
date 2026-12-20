@@ -226,7 +226,8 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     volume = [rec(f"M{n}")["id"] for n in range(1, 44)]
     a = _loaded(
         "Shosen Book Tower", "PA", volume[:20],
-        **{"store order ID": "ORD-1", "order page": "https://example.com/o/1",
+        # loaded raw (full-width, a U+3000 after): the receipt takes it cleaned
+        **{"store order ID": "ＯＲＤ－１\u3000", "order page": "https://example.com/o/1",
            "notes": "first half", "status": "brought home", "total ¥": 30000,
            "Created": "2025-12-25T10:00:00.000Z"},
     )  # fmt: skip

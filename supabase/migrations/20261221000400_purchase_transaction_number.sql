@@ -5,7 +5,8 @@
 -- fix's (20261221000300), with the number in the 購入 insert. The member
 -- number is a side table keyed by the program (D4), saved with the program by
 -- save_discount_program, which gains member_number, last (D6). 購入's natural
--- key already includes the number, so no table of purchases changes.
+-- key already includes the number; 購入 gains only a length CHECK, the
+-- board's 40 characters, as the member number has.
 
 CREATE FUNCTION clean_printed_number(raw text)
 RETURNS text
@@ -21,6 +22,11 @@ Spaces inside, hyphens and leading zeros are kept. The shop app''s cleanReceiptN
 
 REVOKE EXECUTE ON FUNCTION clean_printed_number(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION clean_printed_number(text) TO authenticated;
+
+-- The board takes at most 40 characters (maxlength); receipts:record and
+-- direct API callers are held to the same.
+ALTER TABLE 購入
+ADD CONSTRAINT 購入_store_transaction_id_length CHECK (char_length(store_transaction_id) <= 40);
 
 --
 -- record_purchase takes the receipt's number (D1). Dropped and created again,
@@ -611,7 +617,8 @@ CREATE TABLE discount_program_member_number (
     member_number text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT discount_program_member_number_member_number_check CHECK (member_number <> '')
+    CONSTRAINT discount_program_member_number_member_number_check CHECK (member_number <> ''),
+    CONSTRAINT discount_program_member_number_member_number_length CHECK (char_length(member_number) <= 40)
 );
 
 COMMENT ON TABLE discount_program_member_number IS
@@ -632,6 +639,10 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+COMMENT ON FUNCTION clean_member_number() IS
+'Writes member_number cleaned by clean_printed_number; blank becomes NULL, refused by NOT NULL
+(purchase-transaction-number design D4)';
 
 -- Trigger functions are kept from every caller (migration 20261211000400).
 REVOKE EXECUTE ON FUNCTION clean_member_number()

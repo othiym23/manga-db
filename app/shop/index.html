@@ -618,9 +618,9 @@
     <!-- 「会員番号ではありませんか？」 (purchase-transaction-number D9): asked
          when the receipt number is the plan's member number. Escape is
          「番号を直す」. -->
-    <dialog id="member-check">
+    <dialog id="member-check" aria-labelledby="member-check-title" aria-describedby="member-check-plan">
       <form method="dialog">
-        <p><strong data-i18n="memberCheck">会員番号ではありませんか？</strong></p>
+        <p><strong id="member-check-title" data-i18n="memberCheck">会員番号ではありませんか？</strong></p>
         <p id="member-check-plan"></p>
         <button value="fix" class="primary" autofocus data-i18n="memberFix">
           番号を直す

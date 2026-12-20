@@ -564,6 +564,7 @@ CREATE TABLE public."購入" (
     CONSTRAINT "購入_settled_amount_check" CHECK (((settled_amount >= (0)::numeric) AND ((settled_currency <> 'jpy'::public.currency) OR (settled_amount = trunc(settled_amount))))),
     CONSTRAINT "購入_settled_check" CHECK ((num_nonnulls(settled_amount, settled_currency) = ANY (ARRAY[0, 2]))),
     CONSTRAINT "購入_shipping_check" CHECK (((shipping >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (shipping = trunc(shipping))))),
+    CONSTRAINT "購入_store_transaction_id_length" CHECK ((char_length(store_transaction_id) <= 40)),
     CONSTRAINT "購入_total_check" CHECK (((total >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (total = trunc(total)))))
 );
 
@@ -2041,6 +2042,14 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+
+--
+-- Name: FUNCTION clean_member_number(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.clean_member_number() IS 'Writes member_number cleaned by clean_printed_number; blank becomes NULL, refused by NOT NULL
+(purchase-transaction-number design D4)';
 
 
 --
@@ -5386,7 +5395,8 @@ CREATE TABLE public.discount_program_member_number (
     member_number text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT discount_program_member_number_member_number_check CHECK ((member_number <> ''::text))
+    CONSTRAINT discount_program_member_number_member_number_check CHECK ((member_number <> ''::text)),
+    CONSTRAINT discount_program_member_number_member_number_length CHECK ((char_length(member_number) <= 40))
 );
 
 

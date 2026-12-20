@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(153);
+SELECT plan(155);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -1710,6 +1710,13 @@ SELECT results_eq(
     'Two full-width spaces are no number; 「　０１２３　」 is stored as 0123'
 );
 
+-- A number longer than the board's 40 characters is refused (23514).
+SELECT matches(
+    pg_temp.err(format($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000509', 小売店_id => 30090, purchased_at => '2026-12-28 15:02:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => %L) $$, repeat('1', 41))),
+    '^23514 .*購入_store_transaction_id_length',
+    'A receipt number of 41 characters: 23514 on 購入_store_transaction_id_length'
+);
+
 -- The same number on another day.
 SELECT is(
     pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000507', 小売店_id => 30090, purchased_at => '2026-12-27 14:05:09+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0123') $$),
@@ -1795,6 +1802,14 @@ SELECT matches(
     )),
     '^23502 ',
     'A blank member number written directly is refused (NOT NULL after cleaning)'
+);
+SELECT matches(
+    pg_temp.err(format(
+        $$ SELECT save_discount_program(%s, 'Member card plan', 10, ARRAY[30093], member_number => %L) $$,
+        (SELECT v FROM r WHERE k = 'member_plan'), repeat('1', 41)
+    )),
+    '^23514 .*discount_program_member_number_member_number_length',
+    'A member number of 41 characters: 23514 on discount_program_member_number_member_number_length'
 );
 
 --
