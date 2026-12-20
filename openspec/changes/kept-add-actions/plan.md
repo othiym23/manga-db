@@ -25,7 +25,7 @@ files a record under an existing 著作 (#292, D16).
 through Playwright for the stack).
 
 **Spec:** `openspec/changes/kept-add-actions/proposal.md`, the spec deltas under
-`openspec/changes/kept-add-actions/specs/`, and `design.md` (D1 to D16). The
+`openspec/changes/kept-add-actions/specs/`, and `design.md` (D1 to D17). The
 deltas are the authority.
 
 ## Global Constraints
@@ -279,6 +279,10 @@ deltas are the authority.
     - `shop_work(著作_id, title, 読み, followed, latest_巻次, 出版社_id, シリーズ_id, edition_types)`;
     - `shop_publisher_variant(id, name, suggested_出版社_id, suggested_name)`.
   - **`shop_add_state.awaiting_ndl`.**
+  - **Warnings (D17):** table `shop_add_warning`; internal `_warn_add`; worker
+    function
+    `record_add_warning(shop_add_id integer, kind text, detail text) RETURNS void`;
+    `shop_add_state.warnings jsonb`, appended.
 
 - [ ] **Step 1: Write the failing pgTAP cases.**
   - Edition types:
@@ -317,12 +321,24 @@ deltas are the authority.
       another 出版社 than the one passed: the 体現形 count is unchanged; that
       体現形 has the ISBN and keeps its 出版社; the want copy is `purchased` on
       the line; `release_awaiting_ndl` has its row; the ISBN is not in
-      `seen_identifier`; and the add is `added`.
+      `seen_identifier`; the add is `added`; and it has one `publisher_differs`
+      warning naming both 出版社 (D17), also in `shop_add_state.warnings`.
+    - `make: same 出版社 no warning` — the same world with the 体現形's own
+      出版社 passed: `added`, no warning row.
+    - `make twice` also asserts the warning count stays one (extend its world
+      with the reuse case rather than adding a test).
     - `make: several ISBN-less 体現形` — two such 体現形 on 巻 2: 22023, the add
       still kept.
     - `make: series from latest of that 出版社` — the 体現形_シリーズ is the
       latest 体現形's シリーズ; with another 出版社 it is 未確認.
     - `make: worker refused` — as discovery_worker: 42501.
+  - Warnings:
+    - `warning: nobody else writes` — as authenticated, INSERT and DELETE on
+      `shop_add_warning`: 42501; as discovery_worker,
+      `record_add_warning(…, 'publisher_differs', …)`: 22023, and the same call
+      as authenticated: 42501.
+    - `warning: worker writes its kind once` — `record_add_warning` with
+      `publisher_only_match` twice: one row.
   - Awaiting NDL:
     - `confirm fills only empty` — a 体現形 with no release_date and 出版者
       「秋田書店」 set: `confirm_release` with `2027-01-09` and 「別社」 sets
@@ -362,7 +378,9 @@ deltas are the authority.
 - Consumes: `体現形_シリーズ`, `シリーズ`, and `_one_publisher`'s 出版社 (the
   owner's choice or the one match; Task 5 widens it to a set that may be empty).
 - Produces:
-  - `_confirmed(conn, work_id: int, c: Candidate, publisher_ids: frozenset[int]) -> bool`;
+  - `_confirmed(conn, work_id: int, c: Candidate, publisher_ids: frozenset[int]) -> Literal["label", "出版社", "both"] | None`
+    (`None` is unconfirmed; `"出版社"` means the 出版社 agreed and the label is
+    unknown, which is D17's warning case; Task 5 raises it);
   - the keep detail `work unconfirmed`, already in `kept_add_offers` (Task 2).
 
 - [ ] **Step 1: Write the failing test.** The record is the stored live reply
@@ -380,6 +398,10 @@ deltas are the authority.
       a シリーズ ヒーロー文庫. The label disagrees, though the 出版社 agrees.
 
     Each: kept `ambiguous`/`work unconfirmed`, and `counts` unchanged.
+
+  - The basis `_confirmed` returns is pinned by Task 5's warning assertions
+    (`test_adds_known_work`, `test_adds_unknown_publisher_known_work`), which
+    run through `process`; Task 4 adds no test for it.
 
   - Give the worlds of `test_adds_known_work`, `test_adds_volume_in_title` and
     `test_adds_known_work_no_volume_kept` a volume of the record's 出版社, of
@@ -406,6 +428,7 @@ deltas are the authority.
 **Files:**
 
 - Modify: `scripts/discover/adds.py`
+- Modify: `scripts/load/report.py` (`Kind.ADD_WARNING`)
 - Modify: `tests/discover/test_adds.py`
 
 **Interfaces:**
@@ -413,6 +436,7 @@ deltas are the authority.
 - Consumes:
   - `_confirmed` (Task 4), now given D4 step 1's set, which is empty for an
     unknown 出版者;
+  - `record_add_warning` (Task 3);
   - `publisher_name`;
   - `record_publisher_variant`;
   - `keep_add(…, variant)`;
@@ -423,8 +447,13 @@ deltas are the authority.
   - `RunChoice(work_id: int, edition_type: str, volume: str | None)`;
   - `Variant(name: str, suggested: int | None)`;
   - `_Keep.variant: str | None`;
-  - `describe(conn, c, add: Add) -> tuple[dict, Variant | None]`. The callers
-    `_decision` and `settle` pass the `Add`.
+  - `describe(conn, c, add: Add) -> tuple[dict, Variant | None, str | None]`,
+    the third being the warning detail (set when `_confirmed` returned
+    `"出版社"` and the owner chose no 著作). The callers `_decision` and
+    `settle` pass the `Add`. `_write` calls
+    `record_add_warning(add.id, 'publisher_only_match', detail)` after
+    `apply_add` in the same transaction, and adds a `Kind.ADD_WARNING` line to
+    the run's report.
   - `_existing_volume(conn, work_id, number, edition, edition_type) -> str | tuple[Literal["体現形"], int]`;
   - `_latest_publisher(conn, work_id) -> int | None`.
 
@@ -437,7 +466,12 @@ deltas are the authority.
   - `test_adds_unknown_publisher_known_work` — volume 1 of P in P's シリーズ
     「カドコミ」, and the record is volume 2 labelled 「カドコミ」 and printed
     「ＫＡＤＯＫＡＷＡ」: `added`, 出版社 P, 出版社 count unchanged, and the
-    variant is unlinked with suggestion P.
+    variant is unlinked with suggestion P. The label confirmed it, so there is
+    no `shop_add_warning` row.
+  - In `test_adds_known_work` (its record's label is no シリーズ, so only the
+    出版社 agrees; Task 4's reworked world), assert one `publisher_only_match`
+    row whose detail names the 出版社 and the 出版者, and one `ADD_WARNING` line
+    in the report. No new test or world.
   - Add the case `unknown_publisher` to Task 4's
     `test_adds_title_match_unconfirmed`: no 出版社 matches 主婦の友社, so
     nothing agrees. Kept `ambiguous`/`work unconfirmed`, nothing created, and an
@@ -576,7 +610,8 @@ deltas are the authority.
 
 **Interfaces:**
 
-- Consumes: `shop_add_state.{offers, variant, work_choice, awaiting_ndl}`,
+- Consumes:
+  `shop_add_state.{offers, variant, work_choice, awaiting_ndl, warnings}`,
   `shop_work`, `shop_publisher_variant`, and the five owner functions.
 - Produces:
   - **In `adds.js`:**
@@ -605,12 +640,17 @@ deltas are the authority.
     retry and withdraw only.
   - `test_empty_volume_blocked` — the form's submit helper returns the
     `volumeNeeded` key and enqueues nothing.
+  - `test_warning_lines` — an added add with `warnings` of two kinds draws two
+    「注意」 lines, one without draws none, and `ownerCount` is unchanged by
+    them.
 - [ ] **Step 2: Run them and see them fail.** Run
       `uv run --locked pytest tests/app/test_shop_adds.py -q`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Follow design D12.
   - Add the new kinds to `REPLAY` and `SETTLED` in `sync.js`.
   - A queued `variant_*` marks the variant waiting in `knownAdds` and the
     variant list.
+  - Draw each of the add's `warnings` as a 「注意」 line on an added add's card
+    (D17), beside 「NDL未確認」; labels in both languages.
   - Bump `sw.js`'s version.
 - [ ] **Step 4: Run them and see them pass.** Run
       `uv run --locked pytest tests/app -q` and `mise run check`. Expected: PASS
@@ -676,19 +716,20 @@ deltas are the authority.
 
 ## Sizes (real work, no padding)
 
-About 18 h in all: the Gate 3 plan's 16.5 h, plus 0.5 h for reusing the
-ISBN-less 体現形 (Task 3) and 1 h for #292 (Task 4).
+About 19 h in all: the Gate 3 plan's 16.5 h, plus 0.5 h for reusing the
+ISBN-less 体現形 (Task 3), 1 h for #292 (Task 4) and 1 h for the warnings (D17:
+0.3 h in Task 3, 0.3 h in Task 5, 0.4 h in Task 8, which also shows them).
 
 | Task | What                                      | Size                                                          |
 | ---- | ----------------------------------------- | ------------------------------------------------------------- |
 | 1    | variants, view, link/create, backfill     | ~250 lines SQL, ~16 pgTAP cases; about 2 h                    |
 | 2    | work choices, offers, view columns        | ~150 lines SQL, ~10 cases, one pytest; about 1.5 h            |
-| 3    | apply_add branches, make, awaiting, views | ~330 lines SQL (most of it apply_add), ~27 cases; about 3.5 h |
+| 3    | apply_add branches, make, awaiting, views | ~350 lines SQL (most of it apply_add), ~31 cases; about 3.8 h |
 | 4    | title match confirmed (#292)              | ~50 lines Python, 1 test (2 cases), 3 worlds; about 1 h       |
-| 5    | add processor                             | ~150 lines Python, ~14 tests; about 2.5 h                     |
+| 5    | add processor                             | ~165 lines Python, ~14 tests; about 2.8 h                     |
 | 6    | awaiting-NDL lookup                       | ~80 lines, 4 tests; about 1 h                                 |
 | 7    | discovery classify and harvest            | ~60 lines, 5 tests; about 1 h                                 |
-| 8    | shop app                                  | ~400 lines JS/HTML/CSS, 6 bun tests; about 3.5 h              |
+| 8    | shop app                                  | ~420 lines JS/HTML/CSS, 7 bun tests; about 3.9 h              |
 | 9    | two stack tests, README                   | ~250 lines of test; about 2 h, plus stack runs                |
 
 ## Scenario → test map
@@ -714,58 +755,64 @@ unchanged scenario.
 
 ### catalog/volume-drafts
 
-| Scenario                                           | Test                                                                               |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Unknown work added                                 | existing `test_adds_new_work`                                                      |
-| The add's status is the copy's                     | existing 310 `apply_add known work: the copy takes the add's status (research)`    |
-| Another volume of a known work                     | existing `test_adds_known_work` (its world gains a volume, Task 4)                 |
-| Already tracked                                    | existing 310 `apply_add: the ISBN is on a 体現形 already`                          |
-| A linked variant matches                           | `test_adds_linked_variant_matches`                                                 |
-| An unknown 出版者 on a known work                  | `test_adds_unknown_publisher_known_work`                                           |
-| Nothing found                                      | existing `test_adds_not_found`                                                     |
-| A not-found add is retried after a week            | existing `test_adds_not_found_retried_after_a_week`                                |
-| A not-found add waits for its next retry           | existing `test_adds_not_found_retried_after_a_week`                                |
-| Other kept adds are not retried                    | existing `test_adds_not_found_retried_after_a_week`                                |
-| Ambiguous match                                    | existing `test_adds_ambiguous`                                                     |
-| Several matching 出版社 are named                  | existing `test_adds_publishers_named`                                              |
-| Duplicate records of one book are merged           | existing `test_adds_duplicate_records_merged`                                      |
-| Existing 著作 without a volume number              | existing `test_adds_known_work_no_volume_kept`                                     |
-| Existing 巻 without an ISBN                        | `test_adds_volume_without_isbn_takes_isbn[want]`                                   |
-| An unknown 出版者 on a new work                    | `test_adds_unknown_publisher_new_work`                                             |
-| Title-only add                                     | existing `test_adds_title_only_no_request`                                         |
-| A kept ambiguous add is retried                    | existing 310 `retry_add`                                                           |
-| A 出版社 is chosen                                 | existing 310 `choose_add_publisher`; existing `test_adds_publishers_named`         |
-| A 出版社 the add does not name is refused          | existing 310 `choose_add_publisher`                                                |
-| Linking the printed name queues the waiting adds   | pgTAP `link queues waiting adds`; `test_adds_linked_then_requeued_added`           |
-| A 出版社 created for the printed name              | pgTAP `create and link`                                                            |
-| Linking twice                                      | pgTAP `link twice`                                                                 |
-| A separate work                                    | `test_adds_separate_work`                                                          |
-| A separate work for a spin-off                     | `test_adds_separate_work_spinoff_title`                                            |
-| Filed under an existing edition run                | `test_adds_run_existing`; pgTAP `edition run: existing`                            |
-| A new edition run                                  | `test_adds_run_new`; pgTAP `edition run: new`                                      |
-| An edition run with a typed 巻次                   | `test_adds_run_typed_volume`                                                       |
-| A bought volume made from the book                 | pgTAP `make: bought`                                                               |
-| A volume made from the book for the want list      | pgTAP `make: research`                                                             |
-| A non-Japanese ISBN is not made from the book      | pgTAP `make: 9798`                                                                 |
-| A volume known without its ISBN made from the book | pgTAP `make: ISBN-less 体現形 takes the ISBN`                                      |
-| Making from the book twice                         | pgTAP `make twice`                                                                 |
-| A withdrawn add is not looked up                   | existing `test_adds_withdrawn_not_looked_up`                                       |
-| An added add cannot be withdrawn                   | existing 310 `withdraw_add`                                                        |
-| A bought add cannot be withdrawn                   | existing 310 `withdraw_add`                                                        |
-| Withdrawing twice                                  | existing 310 `withdraw_add`                                                        |
-| The worker cannot withdraw                         | existing 310 `Who may call them`                                                   |
-| The worker cannot make a volume from the book      | pgTAP `make: worker refused`                                                       |
-| Confirmed by a later lookup                        | `test_release_confirmed`; pgTAP `confirm fills only empty`                         |
-| Still not catalogued                               | `test_release_still_missing_waits`; pgTAP `unconfirmed waits a week`               |
-| The owner's values stand                           | `test_release_differs_reported`                                                    |
-| Only the processor confirms                        | pgTAP `owner cannot end the wait`                                                  |
-| The light novel of a manga is not filed under it   | `test_adds_title_match_unconfirmed[other_publisher]`                               |
-| An unknown 出版者 on a same-titled work            | `test_adds_title_match_unconfirmed[unknown_publisher]`                             |
-| A contradicting label outweighs the 出版社         | `test_adds_title_match_unconfirmed[same_publisher_other_label]`                    |
-| The volume is on the want list                     | pgTAP `without ISBN: want`; `test_adds_volume_without_isbn_takes_isbn[want]`       |
-| The volume is owned                                | pgTAP `without ISBN: shelved`; `test_adds_volume_without_isbn_takes_isbn[shelved]` |
-| A bought add of an owned volume                    | pgTAP `without ISBN: bought, boxed`                                                |
-| A bought add of a wanted volume                    | pgTAP `without ISBN: bought, want`                                                 |
+| Scenario                                              | Test                                                                               |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Unknown work added                                    | existing `test_adds_new_work`                                                      |
+| The add's status is the copy's                        | existing 310 `apply_add known work: the copy takes the add's status (research)`    |
+| Another volume of a known work                        | existing `test_adds_known_work` (its world gains a volume, Task 4)                 |
+| Already tracked                                       | existing 310 `apply_add: the ISBN is on a 体現形 already`                          |
+| A linked variant matches                              | `test_adds_linked_variant_matches`                                                 |
+| An unknown 出版者 on a known work                     | `test_adds_unknown_publisher_known_work`                                           |
+| Nothing found                                         | existing `test_adds_not_found`                                                     |
+| A not-found add is retried after a week               | existing `test_adds_not_found_retried_after_a_week`                                |
+| A not-found add waits for its next retry              | existing `test_adds_not_found_retried_after_a_week`                                |
+| Other kept adds are not retried                       | existing `test_adds_not_found_retried_after_a_week`                                |
+| Ambiguous match                                       | existing `test_adds_ambiguous`                                                     |
+| Several matching 出版社 are named                     | existing `test_adds_publishers_named`                                              |
+| Duplicate records of one book are merged              | existing `test_adds_duplicate_records_merged`                                      |
+| Existing 著作 without a volume number                 | existing `test_adds_known_work_no_volume_kept`                                     |
+| Existing 巻 without an ISBN                           | `test_adds_volume_without_isbn_takes_isbn[want]`                                   |
+| An unknown 出版者 on a new work                       | `test_adds_unknown_publisher_new_work`                                             |
+| Title-only add                                        | existing `test_adds_title_only_no_request`                                         |
+| A kept ambiguous add is retried                       | existing 310 `retry_add`                                                           |
+| A 出版社 is chosen                                    | existing 310 `choose_add_publisher`; existing `test_adds_publishers_named`         |
+| A 出版社 the add does not name is refused             | existing 310 `choose_add_publisher`                                                |
+| Linking the printed name queues the waiting adds      | pgTAP `link queues waiting adds`; `test_adds_linked_then_requeued_added`           |
+| A 出版社 created for the printed name                 | pgTAP `create and link`                                                            |
+| Linking twice                                         | pgTAP `link twice`                                                                 |
+| A separate work                                       | `test_adds_separate_work`                                                          |
+| A separate work for a spin-off                        | `test_adds_separate_work_spinoff_title`                                            |
+| Filed under an existing edition run                   | `test_adds_run_existing`; pgTAP `edition run: existing`                            |
+| A new edition run                                     | `test_adds_run_new`; pgTAP `edition run: new`                                      |
+| An edition run with a typed 巻次                      | `test_adds_run_typed_volume`                                                       |
+| A bought volume made from the book                    | pgTAP `make: bought`                                                               |
+| A volume made from the book for the want list         | pgTAP `make: research`                                                             |
+| A non-Japanese ISBN is not made from the book         | pgTAP `make: 9798`                                                                 |
+| A volume known without its ISBN made from the book    | pgTAP `make: ISBN-less 体現形 takes the ISBN`                                      |
+| Making from the book twice                            | pgTAP `make twice`                                                                 |
+| A withdrawn add is not looked up                      | existing `test_adds_withdrawn_not_looked_up`                                       |
+| An added add cannot be withdrawn                      | existing 310 `withdraw_add`                                                        |
+| A bought add cannot be withdrawn                      | existing 310 `withdraw_add`                                                        |
+| Withdrawing twice                                     | existing 310 `withdraw_add`                                                        |
+| The worker cannot withdraw                            | existing 310 `Who may call them`                                                   |
+| The worker cannot make a volume from the book         | pgTAP `make: worker refused`                                                       |
+| Confirmed by a later lookup                           | `test_release_confirmed`; pgTAP `confirm fills only empty`                         |
+| Still not catalogued                                  | `test_release_still_missing_waits`; pgTAP `unconfirmed waits a week`               |
+| The owner's values stand                              | `test_release_differs_reported`                                                    |
+| Only the processor confirms                           | pgTAP `owner cannot end the wait`                                                  |
+| The light novel of a manga is not filed under it      | `test_adds_title_match_unconfirmed[other_publisher]`                               |
+| An unknown 出版者 on a same-titled work               | `test_adds_title_match_unconfirmed[unknown_publisher]`                             |
+| A contradicting label outweighs the 出版社            | `test_adds_title_match_unconfirmed[same_publisher_other_label]`                    |
+| A match confirmed by the 出版社 alone is warned about | `test_adds_known_work` (warning assertions)                                        |
+| A match confirmed by the label is not warned about    | `test_adds_unknown_publisher_known_work` (no-warning assertion)                    |
+| A reused volume of another 出版社 is warned about     | pgTAP `make: ISBN-less 体現形 takes the ISBN`                                      |
+| The same 出版社 raises no warning                     | pgTAP `make: same 出版社 no warning`                                               |
+| A repeat writes no second warning                     | pgTAP `make twice`                                                                 |
+| Nobody else writes a warning                          | pgTAP `warning: nobody else writes`; `warning: worker writes its kind once`        |
+| The volume is on the want list                        | pgTAP `without ISBN: want`; `test_adds_volume_without_isbn_takes_isbn[want]`       |
+| The volume is owned                                   | pgTAP `without ISBN: shelved`; `test_adds_volume_without_isbn_takes_isbn[shelved]` |
+| A bought add of an owned volume                       | pgTAP `without ISBN: bought, boxed`                                                |
+| A bought add of a wanted volume                       | pgTAP `without ISBN: bought, want`                                                 |
 
 ### ingestion/discovery
 
@@ -795,6 +842,7 @@ unchanged scenario.
 | A separate work from the app                    | `test_kept_add_actions_offline`                                             |
 | No making from the book for a non-Japanese ISBN | `test_kept_add_actions_offline`; bun `test_owner_nodes_from_offers`         |
 | Awaiting NDL shown                              | `test_kept_add_actions_offline`                                             |
+| A warning shown on the settled add              | bun `test_warning_lines`                                                    |
 | Made from the book offline                      | `test_kept_add_actions_offline`                                             |
 | Followed series first, 出版社 prefilled         | bun `test_search_followed_first`; `test_kept_add_actions_offline`           |
 | A 著作 found by title                           | bun `test_search_by_reading_and_fullwidth`                                  |

@@ -9,23 +9,24 @@ One item per `plan.md` task (docs/workflow.md step 3).
 - [ ] 1.2 Separate-work and edition-run choices, `kept_add_offers`,
       `shop_add_state` columns (plan Task 2)
 - [ ] 1.3 `apply_add` edition types and the ISBN-less 体現形, awaiting NDL, make
-      from the book (reusing an ISBN-less 体現形), snapshot views, `manga.sql`
-      (plan Task 3)
+      from the book (reusing an ISBN-less 体現形, warning on a 出版社
+      disagreement), the add warnings table, snapshot views, `manga.sql` (plan
+      Task 3)
 
 ## 2. Worker
 
 - [ ] 2.1 A title match is confirmed by the label or the 出版社 (#292; plan
       Task 4)
-- [ ] 2.2 The add processor matches through variants and takes the owner's work
-      choice (plan Task 5)
+- [ ] 2.2 The add processor matches through variants, takes the owner's work
+      choice and warns on a 出版社-only match (plan Task 5)
 - [ ] 2.3 The awaiting-NDL lookup in the add tick (plan Task 6)
 - [ ] 2.4 Discovery classifies through the names and records variants (plan
       Task 7)
 
 ## 3. App
 
-- [ ] 3.1 Kept-add actions, forms, variant list and outbox kinds in the shop app
-      (plan Task 8)
+- [ ] 3.1 Kept-add actions, forms, variant list, outbox kinds and warning lines
+      in the shop app (plan Task 8)
 
 ## 4. Verify and deploy
 

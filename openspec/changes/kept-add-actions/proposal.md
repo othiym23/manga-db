@@ -374,3 +374,6 @@ Each is filed as a sub-issue of #309 (2026-12-20), except #366.
 - **Actions on the triage page**: #379.
 - **The followed-series search under a 出版社's variant names** (NDL's
   `publisher=` filter misses a series printed under another name): #381.
+- **Better signals than the 出版社 for confirming a title match** (creators,
+  NDC), so a light novel and a manga of one 出版社 (スーパーカブ, both KADOKAWA)
+  need no warning: #384. This change warns instead (D17).

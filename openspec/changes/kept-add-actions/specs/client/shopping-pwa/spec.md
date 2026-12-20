@@ -122,6 +122,12 @@ the owner's action until the server's state replaces it.
 - **THEN** its card offers retry and withdraw, and does not offer to make it
   from the book
 
+#### Scenario: A warning shown on the settled add
+
+- **WHEN** an add is `added` and has a warning
+- **THEN** its card shows the warning's text, offline from the snapshot, and the
+  count of adds needing the owner is unchanged
+
 #### Scenario: Awaiting NDL shown
 
 - **WHEN** an add was made from the book and its 体現形 awaits NDL

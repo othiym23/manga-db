@@ -10,6 +10,15 @@ on 2026-12-20, with three answers folded in here:
 - **c.** #292 is in scope: a title match must be confirmed (D16), before the
   known-series 出版社 shortcut (D4 step 5) relies on it.
 
+Three more answers on the plan, 2026-12-20 (D7, D16 and the new D17):
+
+- **d.** Several ISBN-less 通常版 体現形 on one 巻 make "make from the book"
+  refuse (22023) and the add needs attention: as planned, nothing changes.
+- **e.** Reusing an ISBN-less 体現形 while the form's 出版社 disagrees with the
+  体現形's own logs a warning (D17).
+- **f.** A title match confirmed by the 出版社 alone logs a warning for now
+  (D17). Better signals (creators, NDC) are #384.
+
 ## Confirmed at Gate 2
 
 The owner confirmed each reading as recommended (2026-12-20). The "If not" notes
@@ -55,7 +64,7 @@ edition and without-ISBN cases the worker keeps. Success: each such kept add is
 settled from its card in one or two taps, and a later record printed with the
 same name matches without a tap.
 
-**Non-goals** are in the proposal, filed as #366, #372–#379 and #381.
+**Non-goals** are in the proposal, filed as #366, #372–#379, #381 and #384.
 **Anti-goals:** the worker creating a 出版社; a 体現形 with no 出版社; a
 hand-made volume silently overwritten by NDL; any new path that writes the
 catalogue from the app other than through an owner function.
@@ -280,9 +289,11 @@ or keeps `ambiguous`, `volume exists without ISBN` when several have none.
    is exactly one, `clear_kept`, then `apply_add(add_id, volume)` with
    `{体現形_id, awaiting_ndl: true}`: D8's branch writes the ISBN onto it and
    settles the copies; the 体現形 keeps its 出版社, シリーズ and other fields,
-   so the 出版社 argument is not used. Several such 体現形: 22023, named in the
-   message (the processor keeps the same case `ambiguous`, D4). None: steps 4
-   and 5.
+   so the 出版社 argument does not change it. When the argument names another
+   出版社 than the 体現形's own, the function logs a `publisher_differs` warning
+   (D17) and goes on; it does not refuse. Several such 体現形: 22023, named in
+   the message (the processor keeps the same case `ambiguous`, D4); the owner
+   accepted that the add then needs attention (answer d). None: steps 4 and 5.
 4. The シリーズ: the one シリーズ of the 著作's latest 体現形 of that 出版社
    (`_LATEST`'s order), if that 体現形 has exactly one; else NULL (未確認).
 5. `clear_kept`, then `apply_add(add_id, volume)` with
@@ -486,11 +497,14 @@ unknown.
   - disagrees when the set is not empty and none has any;
   - is unknown when the set is empty (the unknown-出版者 path).
 
-The match stands when one signal agrees and neither disagrees. Otherwise
-`describe` raises `_Keep("ambiguous", "work unconfirmed")`, with the variant
-when step 1 found no 出版社. One query reads both signals: the 著作's
-ja 体現形 with their `出版社_id` and シリーズ names. A second reads the set of
-every シリーズ name.
+The match stands when one signal agrees and neither disagrees. `_confirmed`
+returns which signals agreed (`label`, `出版社` or `both`), or nothing. When the
+出版社 agreed and the label is unknown (the record has no label, or its label is
+no シリーズ), the match is confirmed **by the 出版社 alone**, and D17's warning
+is raised. Otherwise `describe` raises `_Keep("ambiguous", "work unconfirmed")`,
+with the variant when step 1 found no 出版社. One query reads both signals:
+the 著作's ja 体現形 with their `出版社_id` and シリーズ names. A second reads
+the set of every シリーズ name.
 
 **The 薬屋のひとりごと case.** The manga 著作 has
 a スクウェア・エニックス volume in ビッグガンガンコミックス. The light novel's
@@ -536,7 +550,10 @@ the label disagrees, so the add is kept.
 - A series that moved 出版社 (移籍) with no shared label is kept. The owner
   settles it with 本から作成 under the right 著作 (D7).
 - Residual risk: a same-出版社 novel and manga where neither record nor
-  catalogue has a label still match on the 出版社 alone.
+  catalogue has a label still match on the 出版社 alone. This is the owner's
+  スーパーカブ case (light novel and manga are both KADOKAWA), and it is not
+  closed here: the match stands, and **logs a warning** (D17, answer f). Better
+  signals are #384.
 
 **To verify live** (each fails safe, keeping the add, if wrong):
 
@@ -546,6 +563,45 @@ the label disagrees, so the add is kept.
 
 **Outside the processor:** `series.classify` (discovery) is unchanged. It
 already requires the run's 出版社 as well as the title.
+
+### D17. Warnings the owner can see
+
+Two cases settle an add and still deserve a look: a reused 体現形 whose 出版社
+disagrees with the form's (D7 step 3), and a title match the 出版社 alone
+confirmed (D16). Neither is a refusal, so neither is in the needs-attention list
+(that holds what the owner must act on). The paths differ: the first is raised
+inside a SECURITY DEFINER function, which writes no CSV; the second in the
+worker, which does. **One side table serves both, and the card shows it.**
+
+- **`shop_add_warning`** (`shop_add_id` FK → `shop_add`,
+  `kind text NOT NULL CHECK (kind IN ('publisher_differs', 'publisher_only_match'))`,
+  `detail text NOT NULL CHECK (btrim(detail) <> '')`, `created_at`;
+  `PRIMARY KEY (shop_add_id, kind)`). An ADR-006 side table: it outlives the
+  kept row, nobody has DML (the owner and `service_role` only SELECT), and it is
+  never deleted, since the add is settled.
+- **Writers, both `ON CONFLICT DO NOTHING`, so a replay writes nothing:**
+  - `_warn_add(shop_add_id, kind, detail)` (internal, no grant), called by
+    `make_add_from_book` step 3 with the form's and the 体現形's 出版社 native
+    names in `detail`;
+  - **`record_add_warning(shop_add_id integer, kind text, detail text) RETURNS void`**
+    (worker only; revoked from the owner), which accepts only
+    `publisher_only_match` (22023 otherwise), called by `_write` in the same
+    transaction as `apply_add`, with the 出版社 and the record's 出版者 in
+    `detail`. Only an `added` add gets one.
+- **The worker also reports it.** `report.Kind.ADD_WARNING` (the same CSV as
+  `release-differs`, D6) gets one line per warning the worker raises, with the
+  add's ISBN and `detail`. This costs one enum member and one call, and it is
+  how the worker's own run reads. It is not the owner's channel, because the
+  owner does not open the CSV; the card is.
+- **The owner sees it on the add's card.** `shop_add_state` gains `warnings`
+  (jsonb array of `{kind, detail}`, appended), so it is in the snapshot and
+  works offline. The card of an added add with a warning draws a 「注意」 line
+  per warning, in the existing detail row beside 「NDL未確認」. A warning does
+  not count in `needsOwner`.
+- **Rejected:** the report CSV alone (the function path has none, and the owner
+  does not read it); a log line (not seen); the needs-attention list (nothing to
+  act on, so it would be noise); a column on `shop_add` (a deployed table, and
+  one add could need two warnings).
 
 ## The migration, and its order
 

@@ -436,6 +436,51 @@ suggestion.
   「主婦の友社」
 - **THEN** the add is `kept` with reason "ambiguous", and nothing is created
 
+#### Scenario: A match confirmed by the 出版社 alone is warned about
+
+- **WHEN** the 著作 「スーパーカブ」 has a volume of 出版社 KADOKAWA with no
+  シリーズ, and the stub's one record for a queued add is 「スーパーカブ 2」,
+  with no label and the 出版者 「KADOKAWA」
+- **THEN** the add is `added`, its card carries a `publisher_only_match` warning
+  naming the 出版社 and the 出版者, and the run's report has a line for it
+
+#### Scenario: A match confirmed by the label is not warned about
+
+- **WHEN** the record's label is the name of a シリーズ of the 著作's volumes
+- **THEN** the add is `added` and has no warning
+
+### Requirement: A warning on a settled add is kept for the owner
+
+When an add is settled and the processor or the app noted something worth a
+look, it SHALL be recorded as a warning on the add, once per kind, and shown on
+the add's card. A warning SHALL NOT keep the add, queue it or count as needing
+the owner. Only the processor SHALL write a `publisher_only_match` warning, and
+only a function run for the owner a `publisher_differs` warning; nobody else
+SHALL write or delete one.
+
+#### Scenario: A reused volume of another 出版社 is warned about
+
+- **WHEN** the owner makes an add from the book, the 著作's 巻 has one 通常版
+  体現形 with no ISBN of 出版社 A, and the form's 出版社 is B
+- **THEN** that 体現形 takes the ISBN and keeps A, the add is `added`, and it
+  has a `publisher_differs` warning naming A and B
+
+#### Scenario: The same 出版社 raises no warning
+
+- **WHEN** the same, and the form's 出版社 is A
+- **THEN** the add is `added` and has no warning
+
+#### Scenario: A repeat writes no second warning
+
+- **WHEN** the add is made from the book again
+- **THEN** it returns `added` and still has one warning
+
+#### Scenario: Nobody else writes a warning
+
+- **WHEN** the owner inserts into or deletes from the warnings, or the worker
+  records a `publisher_differs` one
+- **THEN** each is refused
+
 ### Requirement: A volume made from the book awaits NDL
 
 A 体現形 made from the book (requirement "The owner settles a kept add") SHALL
