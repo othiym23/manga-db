@@ -102,8 +102,8 @@ its creators joined with 「、」, then 出版者 as printed, as muted lines in
 `.found` block. Both titles are kept. The owner's title is what they typed,
 often in another form, and it is how they recognise their own add. The record's
 title is the evidence for choosing a 出版社, and when the owner typed no title
-(every scanned add), it is the only title. When both say the same, the repeat is
-one short line.
+(every scanned add), it is the only title. When the two are the same after NFKC
+and white-space folding, only the owner's is shown (answer 5: no duplication).
 
 ### D4. The "N publishers" detail is dropped, not rewritten (#326)
 
@@ -182,14 +182,18 @@ speaks of buttons sharing a row. Colours stay the theme's tokens
 "accent text is legible" check on the status chip still holds, and only the
 outline goes.
 
-### D10. The camera: released 30 s after leaving the scan view (#332)
+### D10. The camera: released at once on leaving the scan view (#332)
 
-`showPanel` still calls `pauseCamera()` off the scan view, which stops frames
-and disables the tracks at once. `pauseCamera` now also starts a 30 s
-`releaseTimer` that calls `stopCamera()`. `startCamera` and `resumeStream` clear
-it. The hidden-page path keeps its own 5 min timer. A quick hop (scan → search →
-scan) keeps the grant; a longer stay away puts the light out. The 30 s is the
-owner's call (question 1). Stopping at once is the other option.
+The owner chose this over a grace period (answer 1). `showPanel` calls
+`stopCamera()` off the scan view, as it did before #287, so every track ends and
+the light goes out. A stream that arrives after the owner has left (the request
+was still open) is stopped at once too, not kept disabled. `pauseCamera` stays
+only for the hidden page, which keeps its 5 min timer: iOS suspends capture in
+the background anyway, and the next foreground on the scan view resumes without
+asking. Opening the scan view asks again, and iOS may prompt each time. That is
+accepted; #277's "once per launch" is withdrawn by this change. The scenario
+keeps its name, "Camera asked for once", because OpenSpec won't let a MODIFIED
+block drop a scenario; it now means once for each opening of the scan view.
 
 ### D11. English label (#329)
 
@@ -224,11 +228,58 @@ already build the world.
   transparent background. `test_language_toggle` compares `addState.queued` with
   `status.queued` in both languages. `test_manual_sync` adds the two pull
   scenarios (synthetic `TouchEvent`s; the context needs `has_touch`).
-  `test_camera_asked_once_per_launch` installs `page.clock` before its reload. A
-  return within 10 s reuses the stream, and after `run_for(31_000)` off the view
-  every track is `ended`. One new test, `test_add_answer_without_sync`, covers
-  #330's three scenarios with `page.clock`. That is the only new test, since no
-  existing test has a clock and a waiting add.
+  `test_camera_asked_once_per_launch` becomes `test_camera_off_away_from_scan`:
+  right after leaving the scan view every track is `ended`, and opening it again
+  makes a new `getUserMedia` call (no clock needed). `test_scan_wanted_online`
+  also asserts the result shows its ISBN once (answer 5). One new test,
+  `test_add_answer_without_sync`, covers #330's three scenarios with
+  `page.clock`. That is the only new test, since no existing test has a clock
+  and a waiting add.
+
+### D13. Optional, last: an Amazon cover on add cards (answer 2)
+
+Title, creators and 出版者 are the requirement. If time allows before the trip,
+group 9 of `tasks.md` adds a cover; otherwise the change ships without it, and
+the "An add's cover, when shown, is never stored" requirement is deleted from
+the delta before archive, so the spec never claims what wasn't built.
+
+- **Source.** Amazon's image host, keyed by the ISBN-10, which is usually the
+  ASIN of a Japanese printed book. The commonly cited legacy pattern is
+  `https://images-na.ssl-images-amazon.com/images/P/<ISBN-10>.09.LZZZZZZZ.jpg`.
+  This is **unverified**: no request was made while writing this design. Task
+  9.1 confirms it with one live request for a known ISBN (4825101210), saves the
+  reply's status, type and size as the test fixture, and checks what an unknown
+  ISBN returns (reportedly a 1 × 1, 43-byte GIF). A 979 ISBN has no ISBN-10 and
+  gets no cover.
+- **Loading.**
+  `<img loading="lazy" referrerpolicy="no-referrer" decoding="async">` in a
+  fixed 52 × 74 px box on the `.found` block, set only when `navigator.onLine`.
+  `onerror`, or `naturalWidth <= 1` on load, hides the image and keeps the box
+  empty, so nothing moves.
+- **Not stored.** The service worker already ignores cross-origin requests
+  (`sw.js` fetch handler: `url.origin !== scope.origin` returns), and the host
+  is never in the precache list; the task adds an assertion for both. The
+  browser's own HTTP cache may still hold an image, which is not the app storing
+  it. The shop has no CSP today (no `<meta>` in `index.html`, none set by the
+  `ts` sidecar), so there is no `img-src` to extend. If a CSP is added later, it
+  must name this host.
+- **Tests.** The stack test routes the Amazon host to the fixture (never the
+  network): a cover shows online; a 1 × 1 reply leaves no image and the same
+  card height; offline, no request to the host.
+
+### D14. Word breaks in the rows this change touches (answer 4)
+
+The owner wants a later polish pass on wrapping and label length, filed
+separately. This change only keeps its own rows from breaking mid-word: every
+button is `white-space: nowrap` (D9) and each outbox item is nowrap (D8). That
+already stops 同 / 期. No `word-break: keep-all` is added: on the card's text
+lines (titles, 出版者) it would leave long unspaced Japanese titles with no
+break point, and they would overflow at 320 px, which
+`test_isbn_not_truncated_320px` forbids. Those lines keep
+`overflow-wrap: anywhere` until the polish pass. The new labels are short:
+「引っぱって同期」 / 「離して同期」 ("Pull to sync" / "Release to sync"); the
+`.found` block has no labels, only values. "Waiting for lookup" (#329, the
+owner's own example) is a full-width status line, not a button.
 
 ## Risks / Trade-offs
 
@@ -241,9 +292,10 @@ already build the world.
 - **[Synthetic touches are not iOS]** The stack test proves the wiring, not the
   feel. → On-device check in the deploy step: pull on the list, then on the scan
   view.
-- **[30 s release re-prompts on iOS]** Back after 30 s, iOS may ask for the
-  camera again (#277). → Accepted as the price of the light going out. The owner
-  can choose another delay (question 1).
+- **[The camera is asked for at every scan]** iOS may show its permission prompt
+  each time the scan view opens (#277 comes back). → The owner's choice (answer
+  1): battery and the light over the prompt. The owner notes a native shell
+  would solve this and more; not in this change.
 - **[Archive order]** This change modifies "Kept adds ask for the owner" and
   "Scan a barcode", which exist only in `settle-kept-adds`' and
   `receipt-details`' unarchived deltas. → Archive both first. If this change is
@@ -266,7 +318,7 @@ line.
 4. Owner on the phone: the app updates. 再照会 on 9784825101210. Within about 2
    minutes, with no 同期, the card shows the record's title, creators
    and 出版者, and the 出版社 in their own row. Pull down on the list to sync.
-   Leave the scan view, and the light goes out within 30 s.
+   Leave the scan view, and the light goes out at once.
 
 Rollback: the app and worker can go back to the previous commit (`deploy:sync`
 and a rebuild), and the table and column can stay. A deployed migration is never
@@ -292,7 +344,8 @@ From `gh issue list --state open --search "<file> in:title,body"` on 2026-12-19:
 
 ## Owner questions at the gate
 
-Each has a recommendation; `tasks.md` assumes the recommendation.
+As asked before the answers; the owner's answers follow at the end, and
+`tasks.md` follows the answers.
 
 1. **The camera after leaving the scan view (#332).** iOS keeps the light on as
    long as the app holds the stream, so "off but kept" (#277's fix) can't put
@@ -331,3 +384,32 @@ Each has a recommendation; `tasks.md` assumes the recommendation.
    inside the card. **Recommended: drop the header's copy when a card follows.**
    It's about 15 minutes, but it wasn't asked for, so it is not in `tasks.md`
    unless you say so.
+
+## Owner's answers (2026-12-19)
+
+The questions above are answered; this is not yet the approval.
+
+1. **Camera:** "release the camera at once, I'll take the battery life over the
+   annoyance of having to re-grant permission (I still think a native shell
+   would be a good idea for this and many other reasons)". Folded in as D10 and
+   the modified "Scan a barcode".
+2. **Cover:** "Title, authors, and publisher should be sufficient, but I also
+   think fetching a cover image from Amazon (as a direct request, not caching)
+   if there's bandwidth available would be an ideal solution here". Folded in as
+   D13 and optional task group 9.
+3. **発売 auto-pick:** deferred, as recommended. "for publisher, what I care
+   about is which publisher is the publisher for the series (label)". So the
+   出版社 the owner wants on a volume is the one that publishes its シリーズ
+   (レーベル), whether NDL prints it as 発行 or 発売. The follow-up should
+   choose by the レーベル's 出版社 when the record's `seriesTitle` names a
+   known シリーズ, rather than by the `(発売)` marker alone, and should still be
+   built on a live reply.
+4. **Worker English details:** leave them. "I would like to do another polish
+   pass after we get all the functionality working; right now text is wrapping
+   mid-word and the app does not feel native at all, which I would like it to do
+   (and which will require careful choices of label text because a lot of the
+   current labels are simply too long to fit...)". The polish pass is a separate
+   issue; this change's own scope is D14.
+5. **Duplicate ISBN:** "yeah, eschew duplication when possible". Folded in as
+   task 7.3: the scan result drops its own ISBN line when a card follows, and
+   the add card drops a record title that repeats the owner's (D3).

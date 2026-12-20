@@ -3,13 +3,15 @@
 Light path: these tasks are the plan (no `plan.md`). Each group writes its tests
 first, sees them fail for the right reason (disable only the fix for the red
 check), then implements. Hours are the work itself; machine time for `db:test`
-and `check:stack` is not counted. Total: about 6.75 hours. The six original
-issues come to about 3.5 hours; #331 adds about 2 hours, and #332 and #333 about
-0.5 hours each.
+and `check:stack` is not counted. Required: about 6.8 hours (groups 1–8). The
+six original issues come to about 3.5 hours; #331 adds about 2 hours, #333 about
+0.5, #332 about 0.3 and the duplicate values about 0.25. Optional group 9 (the
+Amazon cover) adds about 1 hour, done only if time allows before the trip.
 
 Work in `../manga-db-workspaces/shop-adds-polish`. No NDL request, nothing on
-euterpe, no `op`, and no `.env`. Owner questions 1–3 are assumed answered as
-recommended in `design.md`.
+euterpe, no `op`, and no `.env`. The tasks follow the owner's answers of
+2026-12-19 (`design.md`, at the end). The only network request any task makes is
+task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 1. The record on a kept add: schema (#331; 1 h)
 
@@ -41,7 +43,7 @@ recommended in `design.md`.
       attaches the one record to any keep raised inside `describe`, and `_keep`
       passes it to `keep_add`. Update the module docstring. Verify:
       `uv run --locked pytest tests/discover/test_adds.py` green;
-      `mise run     check` clean. (0.35 h)
+      `mise run check` clean. (0.35 h)
 
 ## 3. The add card (#331, #326, #327; 1 h)
 
@@ -51,8 +53,8 @@ recommended in `design.md`.
       出版者; the item doesn't contain "publishers"; `.choices` holds 2 buttons;
       `.actions` holds `retry` without `primary` and `withdraw`; and buttons in
       `.choices` share one computed height, as do those in `.actions`. The
-      bought and title_only check becomes `[["retry"],     ["withdraw"]]`.
-      Verify: the test fails on these assertions. (0.25 h)
+      bought and title_only check becomes `[["retry"], ["withdraw"]]`. Verify:
+      the test fails on these assertions. (0.25 h)
 - [ ] 3.2 `app/shop/adds.js`: `knownAdds` carries `found`; `renderAdds` adds the
       `.found` block (D3) and leaves out `.detail` when the add names two or
       more 出版社 (D4); `ownerNodes` splits `.choices` from `.actions`, with
@@ -86,18 +88,18 @@ recommended in `design.md`.
       is off on the scan view, with a dialog open, or when scrolled. Verify:
       `test_manual_sync` green. (0.7 h)
 
-## 6. The camera light (#332; 0.5 h)
+## 6. The camera light (#332; 0.3 h)
 
-- [ ] 6.1 Test first. `test_camera_asked_once_per_launch` installs `page.clock`
-      before its reload. It leaves the scan view, runs 10 s (tracks live and
-      disabled), and returns (no new `getUserMedia` call). It leaves again and
-      runs 31 s, after which every track is `ended`. Opening the scan view then
-      asks again. Update its comment (#277 and #332). Verify: it fails on
-      `ended`. (0.2 h)
-- [ ] 6.2 `app/shop/scan.js` (D10): `pauseCamera` starts a 30 s release timer
-      that calls `stopCamera`; `startCamera` and `resumeStream` clear it. Update
-      the comments in `scan.js` and in `showPanel` (`app.js`) that say the light
-      goes out. Verify: the test green. (0.3 h)
+- [ ] 6.1 Test first. Rename `test_camera_asked_once_per_launch` to
+      `test_camera_off_away_from_scan`: right after leaving the scan view every
+      track is `ended`, and opening it again makes a new `getUserMedia` call.
+      Rewrite its comment (#332 replaces #277). Verify: it fails on `ended`.
+      (0.1 h)
+- [ ] 6.2 `app/shop/app.js` `showPanel` calls `stopCamera()` off the scan view;
+      `app/shop/scan.js` stops a stream that arrives off the scan view instead
+      of keeping it disabled, and keeps `pauseCamera` for the hidden page only
+      (D10). Update the comments that promise one request per launch. Verify:
+      the test green. (0.2 h)
 
 ## 7. Layout and labels (#328, #333, #329; 1 h)
 
@@ -108,10 +110,9 @@ recommended in `design.md`.
       buttons share one height, as do `#queue`'s and the scan view's ISBN row's.
       `test_scan_wanted_online` asserts the result card's `.status` has
       `border-top-width` `0px` and a transparent background.
-      `test_language_toggle` asserts
-      `t("addState.queued") !==     t("status.queued")` in both languages, and
-      "Waiting for lookup" in English. Verify: each fails on its new assertion.
-      (0.3 h)
+      `test_language_toggle` asserts that `addState.queued` and `status.queued`
+      differ in both languages, and that English reads "Waiting for lookup".
+      Verify: each fails on its new assertion. (0.3 h)
 - [ ] 7.2 `app/shop/shop.css` (D8, D9): the control tokens in `:root` and the
       base `button` rule, with per-control sizes removed; the `#queue` wrap and
       nowrap; `.card .status` as text, keeping `--accent-text`. In
@@ -119,17 +120,51 @@ recommended in `design.md`.
       Verify: the three tests green, and the theme checks still green
       (`tests/app/test_app_theme.py`, and `test_launch_offline_shows_cache`,
       which runs `_check_theme_offline` on the status chip). (0.7 h)
+- [ ] 7.3 No duplicated values (owner's answer 5). Tests first:
+      `test_scan_wanted_online` asserts the result's text holds the ISBN once
+      (the card's); `test_kept_adds_ask_for_owner` gives one add a `found` title
+      equal to its own title and asserts it shows once. Then `renderResult`
+      (`app/shop/scan.js`) adds its ISBN line only when no card follows, and
+      `renderAdds` skips a record title equal to the add's own after NFKC and
+      white-space folding (D3). Verify: both tests green. (0.25 h)
 
 ## 8. Deploy step and verification (0.75 h)
 
 - [ ] 8.1 `deploy/README.md` step 18, "Shop adds polish" (design, Migration
       Plan): migrate (dry run, then real), `deploy:sync`, the worker rebuild,
       then the on-device checks (再照会 on 9784825101210, no-tap update, pull,
-      the camera light out within 30 s). One line per command. Verify:
-      `mise run check:md-lint -- deploy/README.md`. (0.25 h)
+      the camera light out as soon as the owner leaves the scan view). One line
+      per command. Verify: `mise run check:md-lint -- deploy/README.md`. (0.25
+      h)
 - [ ] 8.2 Verify the whole change: `mise run format`, `mise run check`,
       `mise run db:test`, `uv run --locked pytest`, and `mise run check:stack`.
       Write the scenario → test table for every `#### Scenario:` in both spec
-      deltas into the PR body.
-      `mise exec -- openspec validate shop-adds-polish     --strict`. Verify:
-      all green, and the table has no gaps. (0.5 h)
+      deltas into the PR body. If group 9 was not done, first delete the
+      requirement "An add's cover, when shown, is never stored" from the
+      shopping-pwa delta (D13). Then run
+      `mise exec -- openspec validate shop-adds-polish --strict`. Verify: all
+      green, and the table has no gaps. (0.5 h)
+
+## 9. Optional, if time allows: an Amazon cover on add cards (answer 2; 1 h)
+
+Done only if groups 1–8 are merged-ready with time to spare before the trip.
+Otherwise leave these boxes empty, say so in the PR, and file a follow-up.
+
+- [ ] 9.1 Confirm the source (D13; `~/.claude/rules/live-api-shapes.md`). Make
+      one live GET for ISBN-10 4825101210 with the legacy pattern
+      `https://images-na.ssl-images-amazon.com/images/P/4825101210.09.LZZZZZZZ.jpg`,
+      and one for an ISBN-10 that has no cover. Record each reply's status,
+      `content-type`, size and pixel size in the test's comments, and save the
+      two bodies as fixtures under `tests/deploy/fixtures/`. If the pattern
+      doesn't hold, stop group 9 and report. Verify: two fixtures, the
+      placeholder's size noted. (0.25 h)
+- [ ] 9.2 Test first, in `test_kept_adds_ask_for_owner`, with the Amazon host
+      routed to the fixtures (no network). Online, the add with ISBN
+      9784825101210 shows the cover in its fixed box. The no-cover fixture
+      leaves no visible image and the same card height. Offline, no request
+      reaches the host. `caches` holds no Amazon URL, and `sw.js`'s precache
+      list has none. Verify: it fails on the first expectation. (0.25 h)
+- [ ] 9.3 `app/shop/adds.js` and `shop.css`: ISBN-13 (978) to ISBN-10, and a
+      lazy, no-referrer `<img>` in a fixed 52 × 74 px box, set only when online.
+      `onerror` or `naturalWidth <= 1` hides it. A 979 ISBN gets no image.
+      Verify: the test green; `mise run check` clean. (0.5 h)

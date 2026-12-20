@@ -64,10 +64,18 @@ there.
   count, and 同期 is never broken.
 - **A distinct English label for an add waiting on the worker (#329):** "Waiting
   for lookup", which no longer clashes with the status "Queued".
-- **The camera stops 30 s after leaving the scan view (#332).** Coming back
-  within 30 s reuses the stream without asking again. This changes the main
-  spec's "turn the camera off without giving it up", which iOS can't do: it
-  keeps the light on while the stream is held.
+- **The camera is released as soon as the owner leaves the scan view (#332),**
+  and the scan view asks for it again on return (iOS may prompt each time). This
+  replaces the main spec's "turn the camera off without giving it up" (#277),
+  which iOS can't do: it keeps the light on while the stream is held. The owner
+  chose battery and the light over the prompt (2026-12-19).
+- **No duplicated values on the cards touched:** the scan result drops its own
+  ISBN line when a card follows, and an add card drops a record title that
+  repeats the owner's (owner, 2026-12-19: "eschew duplication when possible").
+- **Optional, if time allows: an Amazon cover on add cards,** loaded by the
+  phone straight from Amazon's image host by ISBN-10, online only, never stored
+  by the app. Its URL pattern is unverified and is checked by one live request
+  in the task before anything relies on it.
 - **One button size, and statuses as labels (#333).** A shared button rule in
   `shop.css` gives every button in a row the same height, padding and radius. A
   copy's status on a card is plain text, not an outlined pill.
@@ -93,19 +101,18 @@ they add or change, so it is archived after both.
 
 ## Non-goals
 
-- **A cover image on the card.** It is left as an owner question in `design.md`
-  and #74. Title, creators and 出版者 come first.
+- **A required cover image.** Title, creators and 出版者 are the requirement;
+  the Amazon cover is optional (`design.md` D13). The wider cover-source
+  question stays in #74.
 - **The worker choosing the 出版社 itself** when NDL marks one name as 発売
-  (distributor). It is an owner question in `design.md`, because it changes the
-  worker's behaviour and needs a live reply first.
+  (distributor). Deferred by the owner, who wants the 出版社 that publishes the
+  シリーズ (レーベル); see `design.md`, Owner's answers, for the follow-up.
 - **Translating the worker's other details** ("several works", "volume unclear",
-  "N records" and so on). They stay as they are: see the owner question in
-  `design.md`.
+  "N records" and so on), and the wider wrapping and label-length polish. The
+  owner wants a separate polish pass for both.
 - **Retrying a sync pass skipped because another tab holds the lock (#314).**
   The repeat in #330 re-tries one while an add waits. The general fix stays in
   #314.
-- **The ISBN shown twice on a scan result.** It is an owner question, and is not
-  fixed unasked.
 
 ## Impact
 

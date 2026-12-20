@@ -77,6 +77,24 @@ border or background of its own, so that it does not look like a button.
   add's rows are shown
 - **THEN** the buttons within each row all have the same height
 
+### Requirement: An add's cover, when shown, is never stored
+
+The app MAY show a cover image on an add's card. If it does, the image SHALL be
+loaded only while the app is online, straight from its source by the add's ISBN,
+and SHALL NOT be stored by the app (neither precached nor kept by the service
+worker). The card SHALL keep the same layout whether or not the image loads, and
+SHALL show no image when it fails or is a placeholder.
+
+#### Scenario: No cover offline
+
+- **WHEN** an add with an ISBN is listed while the app is offline
+- **THEN** no image request is made, and the card has no image
+
+#### Scenario: A placeholder is no cover
+
+- **WHEN** the cover source answers an add's ISBN with a 1 × 1 placeholder
+- **THEN** the card shows no image, and its height is the same as with a cover
+
 ## MODIFIED Requirements
 
 ### Requirement: Kept adds ask for the owner
@@ -86,10 +104,11 @@ other than "already tracked", and the list of adds SHALL show those adds first.
 Each add SHALL show what its record said when the server has it (spec
 `catalog/volume-drafts`, "A kept add carries what its record said"): the title
 with its volume, the creators and the 出版者, below the add's own ISBN, title
-and note, which stay as the owner gave them. Each kept add SHALL show its
-reason, the 出版社 it names when several matched, and, for a "not found" add,
-the date of its next lookup. It SHALL show the processor's detail, except when
-the add names several 出版社: then the detail SHALL NOT be shown.
+and note, which stay as the owner gave them. A record title that repeats the
+owner's title SHALL NOT be shown twice. Each kept add SHALL show its reason,
+the 出版社 it names when several matched, and, for a "not found" add, the date
+of its next lookup. It SHALL show the processor's detail, except when the add
+names several 出版社: then the detail SHALL NOT be shown.
 
 For each kept add the owner SHALL be able to retry it, withdraw it unless it was
 bought, and, when it names several 出版社, to choose one of them (spec
@@ -148,15 +167,16 @@ online, from the cached data when offline. For a volume not tracked, the app
 SHALL offer to add it. For an owned volume, it SHALL offer to put another copy
 in the cart, behind a confirmation (requirement "An owned volume can be put in
 the cart again"). A listed copy's result SHALL be its card, as the lists show
-it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
+it, with 「カゴに入れる」 (#268): one card per listed copy of the volume. The
+result SHALL show its ISBN once: in the card, when a card follows.
 
-Leaving the scan view SHALL stop reading frames and disable the camera at once,
-and SHALL release it 30 seconds later unless the scan view is shown again
-(#332). Opening the scan view again before then SHALL reuse the camera without
-asking for it again (#277). The ISBN field SHALL start as `9784` with the caret
-after it, SHALL be back at `9784` after each lookup, and SHALL have a clear
-button (×) that empties it, so a 979 ISBN or a magazine code can be typed whole
-(#279).
+The camera SHALL be on only while the scan view is shown: leaving the scan view
+SHALL release the camera at once, and opening the scan view again SHALL ask for
+it again, which may show the system's permission prompt (#332; this replaces
+#277's one request per launch). The ISBN field SHALL start as `9784` with the
+caret after it, SHALL be back at `9784` after each lookup, and SHALL have a
+clear button (×) that empties it, so a 979 ISBN or a magazine code can be typed
+whole (#279).
 
 #### Scenario: Wanted volume scanned online
 
@@ -190,16 +210,14 @@ button (×) that empties it, so a 979 ISBN or a magazine code can be typed whole
 #### Scenario: Camera asked for once
 
 - **WHEN** the owner opens the scan view, goes to another view, and opens the
-  scan view again within 30 seconds
-- **THEN** the camera is asked for once, and is disabled while the other view is
-  shown
+  scan view again
+- **THEN** the camera is asked for once for each opening of the scan view, and
+  is released (its tracks have ended) as soon as the other view is shown
 
-#### Scenario: Camera released off the scan view
+#### Scenario: One ISBN on a scan result
 
-- **WHEN** the owner opens the scan view, goes to another view, and 30 seconds
-  pass
-- **THEN** the camera is released (its tracks have ended), and opening the scan
-  view again asks for it again
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy
+- **THEN** the result shows the ISBN once, in the copy's card
 
 #### Scenario: ISBN field ready for the next ISBN
 
