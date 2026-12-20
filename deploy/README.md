@@ -840,6 +840,64 @@ new schema meanwhile. Every command is one line.
    merging first fails, because a 出版社 an add still names cannot be deleted.
    The add form and an untracked scan offer 買いたい / 購入保留中 / 調査中.
 
+### 18. Shop adds polish
+
+The `shop-adds-polish` change adds one migration
+(`20261221000100_shop_add_found.sql`): the record a kept add's lookup read
+(`shop_add_found`), a fifth argument to `keep_add`, and `shop_add_state.found`.
+The new worker calls `keep_add` with five arguments, so the schema goes first;
+the old worker's four-argument calls keep working on the new schema meanwhile.
+The OWNER commands are for a root shell on euterpe (`sudo -i`), so they have no
+`sudo`. Every command is one line.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected: `20261221000100_shop_add_found.sql` listed,
+   nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync` (the shop files and the worker's build context).
+4. OWNER, on euterpe (as in step 12), first the build:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker
+   ```
+
+   Then the restart:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d worker
+   ```
+
+   Then the log:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose logs --tail 20 worker
+   ```
+
+   Expected: `schedule: next run <date>T03:30:00+09:00`, and within a minute an
+   `adds: …` summary line, never `adds: failed`.
+
+5. Owner, on the phone: the shop updates through its version check.
+   - The add for 9784825101210 was kept before this change, so it has no record
+     yet: tap 再照会. Without tapping 同期, within about 2 minutes (the worker's
+     next add tick, then the app's 30 s repeat) its card shows the record's
+     title, creators and 出版者, and its 出版社 in a row of their own, with
+     再照会 and 取り下げる in another row, 再照会 not drawn as a choice.
+   - Pull the list down from the top and let go past 「離して同期」: it syncs.
+     The same pull on the scan view does nothing.
+   - Open the scan view, then go to another view: the camera light goes out at
+     once. Opening the scan view again may ask for the camera again.
+   - In English, a sent add waiting for the worker reads "Waiting for lookup".
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

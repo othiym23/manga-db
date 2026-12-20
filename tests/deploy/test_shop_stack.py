@@ -670,13 +670,17 @@ def test_language_toggle(shop_signed_in):
             i18n.setLang(lang);
             out[lang] = [i18n.t("addState.queued"), i18n.t("status.queued")];
           }
+          i18n.setLang("en");
+          out.choice = ["want", "queued", "research"].map((s) => i18n.t(`status.${s}`));
           i18n.setLang(was);
           return out;
         }"""
     )
+    choice = labels.pop("choice")
     for lang, (add_state, status) in labels.items():
         assert add_state != status, (lang, add_state)
     assert labels["en"][0] == "Waiting for lookup"
+    assert choice == ["Want", "Queued", "Research"]
 
 
 def test_shop_credit_line(shop_page):

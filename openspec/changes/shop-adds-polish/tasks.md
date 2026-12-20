@@ -130,7 +130,7 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 8. Deploy step and verification (0.75 h)
 
-- [ ] 8.1 `deploy/README.md` step 18, "Shop adds polish" (design, Migration
+- [x] 8.1 `deploy/README.md` step 18, "Shop adds polish" (design, Migration
       Plan): migrate (dry run, then real), `deploy:sync`, the worker rebuild,
       then the on-device checks (再照会 on 9784825101210, no-tap update, pull,
       the camera light out as soon as the owner leaves the scan view). One line
