@@ -32,13 +32,14 @@ happen, so the apps still ship the placeholder rings.
   `MANGA_ICON_SOURCES`). Nothing in the repository reads them except the deploy
   step.
 - **`deploy:sync` ships a staged copy of each app.** It copies `app/shop/` and
-  `app/triage/` into a gitignored `.app-stage/` and, when the owner's source for
-  an app exists, generates that app's four icons from it over the placeholders,
-  under the same names. It then writes the staged shop's `sw.js` `VERSION` from
-  the staged files, so installed shop apps take the new icons on their next
-  load. With no private source, the staged files are the committed files, byte
-  for byte. rsync sends the staged copies instead of `app/shop` and
-  `app/triage`.
+  `app/triage/` into a stage folder outside the repository
+  (`~/projects/manga-db-private/app-stage/`, `MANGA_APP_STAGE`) and, when the
+  owner's source for an app exists, generates that app's four icons from it over
+  the placeholders, under the same names. It always writes the staged shop's
+  `sw.js` `VERSION` from the staged files, so installed shop apps take the new
+  icons on their next load. With no private source, the staged files are the
+  committed files, byte for byte. rsync sends the staged copies instead of
+  `app/shop` and `app/triage`.
 - **The spec's "committed" icons become placeholders;** the deployed icons are
   the owner's when their sources are on the Mac, and are never committed.
 
@@ -60,8 +61,9 @@ None.
 
 - Changing the icon sizes, names, maskable padding or manifests (D6, D7 of
   `pwa-theme-and-icons` stand).
-- Keeping the owner's art anywhere in the repository, even gitignored: only the
-  derived icons pass through `.app-stage/` at sync time.
+- Keeping the owner's art, or the icons made from it, anywhere in the
+  repository, even gitignored: the derived icons pass through the stage folder
+  outside it.
 - Refreshing an icon already on an iPhone or iPad Home Screen. iOS keeps the
   icon from install time; the owner re-adds the shortcut once after the first
   deploy with their art (#272's note).
@@ -81,9 +83,8 @@ None.
 - `scripts/app/icons.py`: the generator becomes a function that writes one app's
   icons from a source into a given folder; `mise run icons` calls it as before.
 - New `scripts/deploy/stage_apps.py` and task `deploy:stage-apps`, run by
-  `deploy:sync`; `deploy:sync`'s rsync sends `.app-stage/triage` and
-  `.app-stage/shop`.
-- `.gitignore`: `.app-stage/`.
+  `deploy:sync`; `deploy:sync`'s rsync sends the stage's `triage` and `shop`
+  folders.
 - Tests: `tests/app/test_app_theme.py`.
 - Docs: `deploy/README.md`, `CLAUDE.md` (file structure), the docstring of
   `icons.py`.

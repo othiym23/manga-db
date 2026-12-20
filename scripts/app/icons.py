@@ -9,7 +9,7 @@ source's sha256 in app/icon-sources/sources.json and rewrites the shop's
 sw.js VERSION. The committed sources and icons are public placeholders, so CI
 and euterpe need no image tool. The owner's copyrighted art is never committed:
 it stays in `private_sources()`, and `deploy:sync` makes the deployed icons from
-it into a gitignored `.app-stage/` with `make_icons` (private-app-icons D1, D2).
+it into a stage folder outside the repository with `make_icons` (private-app-icons D1, D2).
 """
 
 import hashlib

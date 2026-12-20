@@ -279,9 +279,14 @@ def test_style_asks_again_for_a_replaced_element():
     assert style(Locator()) == {"color": "rgb(0, 0, 0)"}
 
 
+CALLS = []
+
+
 def _fake_make(src, out_dir):
     """Stands in for icons.make_icons (sips is macOS only): flat PNGs at the
-    declared sizes, none byte-equal to the source."""
+    declared sizes, none byte-equal to the source. Records each call."""
+    CALLS.append((src, out_dir))
+    assert src.is_file(), src
     for name, size in (
         ("icon-180.png", 180),
         ("icon-192.png", 192),
@@ -315,6 +320,10 @@ def test_stage_placeholders(tmp_path):
         for name in _tracked(app):
             committed = (REPO / "app" / app / name).read_bytes()
             assert (out / app / name).read_bytes() == committed
+            # copy2: unchanged files keep their mtime, so rsync skips them
+            assert (out / app / name).stat().st_mtime_ns == (
+                REPO / "app" / app / name
+            ).stat().st_mtime_ns
 
 
 def test_stage_owners_icons(tmp_path, monkeypatch):
@@ -330,7 +339,9 @@ def test_stage_owners_icons(tmp_path, monkeypatch):
         (src / f"{app}.png").write_bytes(source)
     source_sha = hashlib.sha256(source).hexdigest()
     out = tmp_path / "stage"
+    CALLS.clear()
     stage_apps.stage(REPO / "app", out, src, make=_fake_make)
+    assert CALLS == [(src / f"{app}.png", out / app) for app in APPS]
     for app in APPS:
         names = _tracked(app)
         assert _files(out / app) == names
@@ -350,15 +361,19 @@ def test_stage_owners_icons(tmp_path, monkeypatch):
     (src / "triage.png").write_bytes(_png(512, 512))
     with pytest.raises(SystemExit, match="triage.png"):
         stage_apps.stage(REPO / "app", tmp_path / "stage2", src, make=_fake_make)
+    # both sources are checked before the stage is touched (shop's is fine)
+    assert not (tmp_path / "stage2").exists()
 
 
-def test_stage_never_tracked():
-    """The staging folder is ignored and holds no tracked file (D4.3)."""
-    ignored = subprocess.run(
-        ["git", "check-ignore", "-q", ".app-stage/shop/icon-192.png"], cwd=REPO
-    )
-    assert ignored.returncode == 0
+def test_stage_never_tracked(monkeypatch):
+    """The default stage lies outside the repository and holds no tracked file
+    (D4.3, D5, review I1)."""
+    monkeypatch.delenv("MANGA_APP_STAGE", raising=False)
+    target = stage_apps.app_stage()
+    assert not target.resolve().is_relative_to(REPO)
     tracked = subprocess.run(
-        ["git", "ls-files", ".app-stage"], cwd=REPO, capture_output=True, text=True
+        ["git", "ls-files", str(target)], cwd=REPO, capture_output=True, text=True
     )
     assert tracked.stdout == ""
+    monkeypatch.setenv("MANGA_APP_STAGE", str(REPO / "inside"))
+    assert stage_apps.main() == 2

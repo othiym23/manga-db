@@ -19,21 +19,27 @@ all. TDD: each group's tests are written first and seen to fail.
       `make`, fake sources from `_png`); run them and see them fail on the
       missing `stage_apps`.
 - [x] 2.2 Write `scripts/deploy/stage_apps.py` (`stage(...)` and a `main` that
-      stages both apps from `app/` into `.app-stage/` with `private_sources()`
+      stages both apps from `app/` into the stage (D5) with `private_sources()`
       and prints one line per app). Verify: the 2.1 tests pass.
 
 ## 3. Wire into `deploy:sync` (design D2; ~0.3 h)
 
-- [x] 3.1 Write D4 test 3 (`git check-ignore`, `git ls-files .app-stage`); see
-      it fail; add `.app-stage/` to `.gitignore`; see it pass.
+- [x] 3.1 Write D4 test 3 (the stage path is outside the repository and holds no
+      tracked file); see it fail; add `app_stage()`; see it pass.
 - [x] 3.2 `mise.toml`: task `deploy:stage-apps`
       (`uv run --locked python scripts/deploy/stage_apps.py`), added to
-      `deploy:sync`'s `depends`; its rsync names `.app-stage/triage` and
-      `.app-stage/shop` instead of `app/triage` and `app/shop`; update its
-      description. Verify: `mise run deploy:stage-apps` with
-      `MANGA_ICON_SOURCES` pointed at an empty folder makes `.app-stage/` equal
-      to the committed apps (`diff -r`, minus `config.js`), and `jj status`
-      shows nothing under `.app-stage/`. No sync to euterpe in this task.
+      `deploy:sync`'s `depends`; its rsync names the stage's `triage` and `shop`
+      instead of `app/triage` and `app/shop`; update its description. Verify:
+      `mise run deploy:stage-apps` with `MANGA_ICON_SOURCES` pointed at an empty
+      folder (with `MANGA_APP_STAGE` at a tmp folder) makes the stage equal to
+      the committed apps (`diff -r`, minus `config.js`), and `jj status` shows
+      nothing new. No sync to euterpe in this task.
+
+## 3b. Review fixes (2026-12-19)
+
+- [x] 3b.1 I1: stage outside the repository (D5); M1 `copy2`; M2 alpha warning;
+      M3 the fake `make` records and uses its `src`; M4 always `write_version`;
+      N1 macOS check only with art; N2 check both sources first; N3 docs.
 
 ## 4. Docs and the first real deploy (~0.5 h)
 
@@ -41,7 +47,7 @@ all. TDD: each group's tests are written first and seen to fail.
       staged apps; where the owner's art lives; the per-app line; re-add the
       Home Screen shortcuts once after the first deploy with art), the
       `icons.py` docstring (committed icons are placeholders), and `CLAUDE.md`'s
-      file structure (`.app-stage/`, never committed). Verify:
+      file structure (the stage, outside the repository). Verify:
       `mise run format`, `mise run check`.
 - [ ] 4.2 After merge, the owner runs `mise run deploy:sync` with their art in
       place. Verify: the output says "owner's icons" for both apps, and the

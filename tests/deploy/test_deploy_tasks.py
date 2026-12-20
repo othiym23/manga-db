@@ -1,11 +1,16 @@
 """The mise tasks that reach euterpe (plan Task 9)."""
 
 import shlex
+from pathlib import Path
 import tomllib
 
 from tests.deploy.conftest import REPO
 
 TASKS = tomllib.loads((REPO / "mise.toml").read_text())["tasks"]
+
+
+# the stage's default, as mise.toml spells it; the test below pins it to the script's
+STAGE = "${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}"
 
 
 def argv(task: str) -> list[str]:
@@ -49,8 +54,8 @@ def test_sync_sources_and_target():
     args = argv("deploy:sync")
     assert args[-7:] == [
         "deploy/",
-        ".app-stage/triage",
-        ".app-stage/shop",
+        f"{STAGE}/triage",
+        f"{STAGE}/shop",
         "scripts/deploy/backup.sh",
         "scripts/deploy/create_owner.sh",
         "scripts/deploy/restore.sh",
@@ -60,7 +65,7 @@ def test_sync_sources_and_target():
 
 def test_sync_copies_apps_not_config():
     args = argv("deploy:sync")
-    assert ".app-stage/triage" in args and ".app-stage/shop" in args
+    assert f"{STAGE}/triage" in args and f"{STAGE}/shop" in args
     assert "app/triage" not in args and "app/shop" not in args
     assert "deploy:stage-apps" in TASKS["deploy:sync"]["depends"]
     assert "--exclude=config.js" in args  # the anon key stays off the repo's copy
@@ -74,3 +79,15 @@ def test_tunnel_forwards_loopback_postgres():
         "15432:127.0.0.1:54322",
         "ogd@euterpe",
     ]
+
+
+def test_stage_default_matches_the_script(monkeypatch):
+    import sys
+
+    monkeypatch.delenv("MANGA_APP_STAGE", raising=False)
+    sys.path.insert(0, str(REPO / "scripts" / "deploy"))
+    sys.path.insert(0, str(REPO / "scripts" / "app"))
+    import stage_apps
+
+    default = STAGE.split(":-", 1)[1].rstrip("}").replace("$HOME", str(Path.home()))
+    assert str(stage_apps.app_stage()) == default

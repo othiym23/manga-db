@@ -83,14 +83,14 @@ description = "Copy pyproject.toml, uv.lock and the loader and discovery scripts
 run = "rm -rf deploy/worker/app && mkdir -p deploy/worker/app/scripts && cp pyproject.toml uv.lock deploy/worker/app/ && rsync -a --exclude=__pycache__ scripts/load scripts/discover deploy/worker/app/scripts/"
 
 [tasks."deploy:stage-apps"]
-description = "Stage app/shop and app/triage into .app-stage/ (gitignored), with icons made from the owner's private art when MANGA_ICON_SOURCES or ~/projects/manga-db-private/icon-sources has it (run by deploy:sync)"
+description = "Stage app/shop and app/triage into $MANGA_APP_STAGE (default ~/projects/manga-db-private/app-stage, outside the repository), with icons made from the owner's private art when MANGA_ICON_SOURCES or ~/projects/manga-db-private/icon-sources has it (run by deploy:sync)"
 run = "uv run --locked python scripts/deploy/stage_apps.py"
 
 [tasks."deploy:sync"]
 description = "Copy deploy/, the staged triage page and shop app (owner's icons when their private art is present; never config.js) and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
 depends = ["deploy:worker-context", "deploy:stage-apps"]
 depends_post = ["deploy:sync-prune"]
-run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ --exclude=config.js deploy/ .app-stage/triage .app-stage/shop scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
+run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ --exclude=config.js deploy/ ${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}/triage ${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}/shop scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
 
 [tasks."deploy:sync-prune"]
 description = "Delete files from euterpe's worker/app/ that deploy/worker/app/ no longer has (run by deploy:sync; scoped so nothing else is ever deleted)"

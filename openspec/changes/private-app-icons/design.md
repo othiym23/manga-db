@@ -38,21 +38,28 @@ Refinement of the brief's "generate into `app/.private-icons/`". A new task
 `deploy:stage-apps` (`scripts/deploy/stage_apps.py`), a `depends` of
 `deploy:sync`, for each of `shop` and `triage`:
 
-1. Deletes and recreates `.app-stage/<app>/` at the repository root, then copies
-   `app/<app>/`'s files into it, skipping dotfiles and `config.js`.
-2. If `private_sources()/<app>.png` exists: checks it with the existing
-   `source_problem` (square, at least 1024 px; a problem stops the sync with the
-   message), then writes the four icons into `.app-stage/<app>/` over the
-   placeholders with the generator from `icons.py`, refactored into
-   `make_icons(src, out_dir)`; `mise run icons` calls the same function.
-3. For `shop`: `shop_files.write_version(.app-stage/shop)`, so the staged
-   `VERSION` is the content hash of the staged files, private icons included.
+0. Checks both sources with `source_problem` (square, at least 1024 px; a
+   problem stops the sync with the message) before touching the stage, and warns
+   when a source has an alpha channel, as `mise run icons` does.
+1. Deletes and recreates `<stage>/<app>/`, then copies `app/<app>/`'s files into
+   it with their mtimes (`copy2`, so rsync skips unchanged files), skipping
+   dotfiles and `config.js`. `<stage>` is `$MANGA_APP_STAGE`, else
+   `~/projects/manga-db-private/app-stage/` (D5).
+2. If `private_sources()/<app>.png` exists, writes the four icons into
+   `<stage>/<app>/` over the placeholders with the generator from `icons.py`,
+   refactored into `make_icons(src, out_dir)`; `mise run icons` calls the same
+   function.
+3. For `shop`, always: `shop_files.write_version(<stage>/shop)`, so the staged
+   `VERSION` is the content hash of the staged files, private icons included (a
+   no-op on a clean checkout with no art, since the committed one is kept
+   current).
 4. Prints one line per app: `shop: owner's icons from <folder>` or
    `shop: placeholder icons (no <folder>/shop.png)`.
 
-`deploy:sync`'s rsync then names `.app-stage/triage .app-stage/shop` where it
-named `app/triage app/shop`; the remote paths are unchanged. `.app-stage/` is
-added to `.gitignore`.
+`deploy:sync`'s rsync then names `<stage>/triage <stage>/shop` where it named
+`app/triage app/shop`; the remote paths are unchanged. macOS is required only
+when an owner's source exists (it resizes with `sips`); with none, the stage is
+a plain copy and `deploy:sync` works anywhere, as before.
 
 - **Why at sync time:** the owner changes art by dropping a PNG in their folder
   and running `deploy:sync`, which they run anyway. Nothing to regenerate first,
@@ -75,6 +82,28 @@ service worker and needs nothing. An iOS Home Screen tile keeps its install-time
 icon: the owner re-adds both shortcuts once after the first deploy with their
 art (proposal, Non-goals).
 
+### D5. The stage lives outside the repository (review finding I1)
+
+The stage is kept between syncs (answer 3) at `$MANGA_APP_STAGE`, else
+`app-stage/` beside the default art folder:
+`~/projects/manga-db-private/app-stage/`. Derived from the default art folder's
+parent (`icons.PRIVATE_DEFAULT.parent`), not from `MANGA_ICON_SOURCES`, so a
+sources override pointing at some scratch folder cannot move the stage into a
+place nobody expects. `mise.toml`'s rsync uses
+`${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}`; a test pins
+that this default equals `stage_apps.app_stage()`'s. `main` refuses a stage
+inside the repository.
+
+- **Why:** a stage inside the checkout, even gitignored, is protected only by
+  the `.gitignore` of the revision `@` sits on. jj here snapshots every
+  non-ignored file (`snapshot.auto-track = all()`), so `jj new <old-bookmark>`
+  or `jj edit` on a revision cut before this change would snapshot the derived
+  icons into `@`, and a later push would publish them. A path outside the
+  checkout cannot be snapshotted at any revision. `.gitignore` needs no entry.
+- **Rejected:** `~/Library/Caches/...` (the owner's private material is already
+  kept together under `manga-db-private/`); deleting the stage after each rsync
+  (contradicts answer 3); `info/exclude` (unverified for jj's workspace layout).
+
 ### D4. Tests (`tests/app/test_app_theme.py`, no `sips` needed)
 
 `stage_apps.stage(app_root, stage_root, sources, make=icons.make_icons)` takes
@@ -85,14 +114,16 @@ the generator as an argument, so CI on Linux passes a fake `make` that writes
    the staged file list equals the committed list (`git ls-files app/<app>`) and
    every file is byte-identical. Scenario: Deployed with the placeholders.
 2. **Owner's icons** (one test, both apps): a fake 1024 px source per app in
-   `tmp_path`; staged icons are the fake outputs at their sizes, the other
+   `tmp_path`; the fake `make` records its `(src, out_dir)` calls and the test
+   asserts one per app with `src/<app>.png`, and derives its output from the
+   source's bytes; staged icons are the fake outputs at their sizes, the other
    staged files are byte-identical, no staged file has the source's sha256; for
    the shop, `precache_problems(stage) == []`, staged
    `VERSION == content_version(stage)` and differs from the committed one.
    Scenario: Deployed with the owner's icons (both specs).
-3. **Never tracked:** `git check-ignore -q .app-stage/shop/icon-192.png` exits
-   0, and `git ls-files .app-stage` is empty. Scenario: The owner's icons are
-   never tracked.
+3. **Never tracked:** with `MANGA_APP_STAGE` unset, `stage_apps.app_stage()` is
+   outside the repository root, and nothing under it is tracked (`git ls-files`
+   on it is empty). Scenario: The owner's icons are never tracked.
 4. **A bad private source stops the stage** (an assertion in test 2, not a new
    test): a 512 px fake source raises with the file's name.
 
@@ -105,8 +136,8 @@ check (tasks 4.2).
 
 - [A sync from a Mac without the owner's folder puts the placeholders back on
   euterpe] → the per-app line says which icons were shipped; there is one Mac.
-- [The derived icons sit in `.app-stage/` inside the repository between syncs] →
-  gitignored and test-pinned (D4.3); the sources themselves never enter it.
+- [The derived icons sit in the stage between syncs] → outside the repository
+  (D5), test-pinned (D4.3); the sources themselves never enter it.
 - [The default path names the owner's folder layout in a public repository] → it
   reveals a folder name only, nothing about the art; `MANGA_ICON_SOURCES`
   overrides it.
@@ -120,4 +151,7 @@ One approval for proposal, design and tasks (the light path).
    committed placeholder images stay as the fallbacks.
 2. **A sync without the owner's art ships the placeholders**, with a warning
    line for each app.
-3. **`.app-stage/` is left in place** between syncs.
+3. **The stage is left in place** between syncs. _Changed 2026-12-19 (review
+   finding I1):_ it is kept outside the repository, at
+   `~/projects/manga-db-private/app-stage/` (`MANGA_APP_STAGE` overrides), not
+   in `.app-stage/` in the checkout (D5).
