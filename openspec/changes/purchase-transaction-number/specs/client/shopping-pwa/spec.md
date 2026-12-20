@@ -77,9 +77,10 @@ the owner changes the time, the number or the store, or the board is reset.
 
 ### Requirement: The board asks when the receipt number is a member number
 
-Before recording a purchase whose receipt number, cleaned as the server cleans
-it, equals the member number of a discount program covering the purchase's
-store, the 会計 board SHALL ask whether the number entered is the member number
+Before recording a purchase whose receipt number matches the member number of a
+discount program covering the purchase's store (both cleaned as the server
+cleans them, then compared in upper case without white space or hyphens),
+the 会計 board SHALL ask whether the number entered is the member number
 (「会員番号ではありませんか？」 / "Is this your member number?"). Choosing to
 correct it SHALL return to the board with the number field focused and nothing
 recorded; choosing to record SHALL record the purchase with the number as
@@ -114,3 +115,30 @@ asked.
 - **WHEN** the owner enters the member number as the receipt number at a covered
   store
 - **THEN** the board still asks
+
+### Requirement: The owner records a member number in the app
+
+When discount programs cover the store chosen on the 会計 board, the board SHALL
+show each program's member number, or that it has none, and SHALL let the owner
+set, change or clear it there (「会員番号」 / "Member no."). Setting or clearing
+it SHALL work offline: it SHALL be queued with the app's other writes, and the
+board's check (see "The board asks when the receipt number is a member number")
+SHALL use the new number at once. The programs themselves, and the stores they
+cover, are recorded outside the app.
+
+#### Scenario: Entered on the board, offline
+
+- **GIVEN** the Kinokuniya program covers Kinokuniya SF and has no member
+  number, and the app is offline
+- **WHEN** the owner, at Kinokuniya SF on the 会計 board, saves the member
+  number
+  「１２３４ ５６７８」 for the program
+- **THEN** the board shows the member number 1234 5678, entering 「12345678」 as
+  the receipt number asks 「会員番号ではありませんか？」, and once the network
+  returns the program's member number reads 「1234 5678」
+
+#### Scenario: Cleared
+
+- **WHEN** the owner clears the program's member number and saves
+- **THEN** the program has no member number, and the board no longer asks for
+  that number

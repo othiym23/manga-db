@@ -73,8 +73,10 @@ A discount program MAY record the owner's member number for it, as printed on
 the member card, in a side table keyed by the program (ADR-006 §3: a program
 without one has no row). The number SHALL be cleaned as a receipt's number is
 (trimmed of white space, full-width spaces included, and normalised to NFKC),
-and SHALL NOT be blank. The shop app SHALL be able to read it for the programs
-that cover a store, so it can be compared with a receipt's number offline.
+and SHALL NOT be blank: recording a blank member number for a program SHALL
+remove the program's member number. The shop app SHALL be able to read it for
+the programs that cover a store, so it can be compared with a receipt's number
+offline.
 
 #### Scenario: A member number is recorded
 
@@ -86,3 +88,8 @@ that cover a store, so it can be compared with a receipt's number offline.
 
 - **WHEN** a program has no member number
 - **THEN** it has no member-number row, and nothing about its purchases changes
+
+#### Scenario: A blank member number removes it
+
+- **WHEN** the owner records a blank member number for a program that has one
+- **THEN** the program has no member-number row
