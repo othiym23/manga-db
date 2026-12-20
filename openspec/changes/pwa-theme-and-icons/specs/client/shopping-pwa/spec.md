@@ -1,8 +1,7 @@
 # Spec Delta: client/shopping-pwa
 
-<!-- client/shopping-pwa is ADDED by the unarchived change shopping-pwa (#83).
-     This delta only ADDs requirements, so it applies on top of that one;
-     archive shopping-pwa first. -->
+<!-- client/shopping-pwa is a main spec since shopping-pwa was archived
+     (#300). This delta only ADDs requirements to it. -->
 
 ## ADDED Requirements
 
@@ -54,10 +53,10 @@ colour SHALL be the page background of the theme in use.
 
 Buttons with an accent fill SHALL use exactly `#5BCEFA` (primary) or `#F5A9B8`
 (secondary) with text `#1d1d1f`, in both themes (owner decision 2026-12-18,
-#276). カゴに入れる SHALL use the primary style shared with the triage page's
-欲しい button; once the copy is in the cart, the same button (「カゴの中 ✓」)
-SHALL use the secondary style. The sign-in submit buttons and 購入を記録 SHALL
-use the primary style.
+#276). A card's カゴに入れる button SHALL use the primary style shared with the
+triage page's 「買いたい」 button; once the copy is in the cart, the same button
+(「カゴの中 ✓」) SHALL use the secondary style. The sign-in submit buttons
+and 購入を記録 SHALL use the primary style.
 
 #### Scenario: カゴに入れる in both themes
 
@@ -82,12 +81,13 @@ use the primary style.
 ### Requirement: Accent text is legible in both themes
 
 Text and outlines drawn in an accent colour (the レーベル headings, status
-chips, the オフライン badge, 所蔵済み, pressed preset and filter buttons) SHALL
-use, in the dark theme, the exact accent (`#5BCEFA` or `#F5A9B8`), and in the
-light theme that accent's text shade (`#4CADD2` or `#D3919E`). In the dark theme
-such text SHALL have a contrast ratio of at least 4.5:1 against the surface
-behind it; in the light theme at least 2.5:1 against `#ffffff` and 2.3:1 against
-`#f6f5f2` (the owner's choice, below WCAG AA).
+chips, the オフライン badge, 所蔵済み, the 会計 board's 「複本」 mark, pressed
+preset and filter buttons) SHALL use, in the dark theme, the exact accent
+(`#5BCEFA` or `#F5A9B8`), and in the light theme that accent's text shade
+(`#4CADD2` or `#D3919E`). In the dark theme such text SHALL have a contrast
+ratio of at least 4.5:1 against the surface behind it; in the light theme at
+least 2.5:1 against `#ffffff` and 2.3:1 against `#f6f5f2` (the owner's choice,
+below WCAG AA).
 
 #### Scenario: Accent text in the light theme
 

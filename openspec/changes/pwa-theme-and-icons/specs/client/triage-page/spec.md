@@ -46,16 +46,17 @@ colour SHALL be the page background of the theme in use.
 
 ### Requirement: The main action is a pastel accent button
 
-The 欲しい button SHALL use the apps' shared primary button style: a fill of
-exactly `#5BCEFA` with text `#1d1d1f`, in both themes. The sign-in forms' submit
-buttons SHALL use the same style. 後で, 調べる and 見送り SHALL keep the plain
-card-coloured style.
+The 「買いたい」 button (the `want` action) SHALL use the apps' shared primary
+button style: a fill of exactly `#5BCEFA` with text `#1d1d1f`, in both themes.
+The sign-in forms' submit buttons SHALL use the same
+style. 後で, 調べる and 見送り SHALL keep the plain card-coloured style.
 
-#### Scenario: 欲しい in both themes
+#### Scenario: 買いたい in both themes
 
 - **WHEN** a candidate is shown, under each of `prefers-color-scheme: light` and
   `dark`
-- **THEN** its 欲しい button's background is `#5BCEFA` and its text is `#1d1d1f`
+- **THEN** its 「買いたい」 button's background is `#5BCEFA` and its text is
+  `#1d1d1f`
 
 #### Scenario: Secondary actions stay plain
 
