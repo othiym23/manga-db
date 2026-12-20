@@ -498,3 +498,13 @@ recommendation.
      of 1 px in both themes (no layout shift). **Recommended:** clearer at a
      glance without changing your colour decision.
    - (b) Leave it as specified.
+
+## Owner's answers to the design calls (2026-12-19)
+
+1. Accent text all blue; pink only as the 「カゴの中 ✓」 fill: "fine".
+2. The storage warning in the error colour: "fine".
+3. The duplicate's 「カゴに入れる」 plain: "good".
+4. Placeholder icons until the art arrives, today's ring recoloured blue (shop)
+   and pink (triage): "fine".
+5. The icon-source checksum check, amending the proposal's non-goal: "yes".
+6. A 2 px pressed outline in both themes: "good".
