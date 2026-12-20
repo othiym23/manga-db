@@ -138,14 +138,19 @@ command or Airtable write is part of any task.
 
 ## 7. Deploy notes and verify (about 30 minutes)
 
-- [ ] 7.1 `deploy/README.md`: a new step after the tax fix's, "Receipt numbers"
+- [x] 7.1 `deploy/README.md`: a new step after the tax fix's, "Receipt numbers"
       (D13): `deploy:migrate` dry run then apply over the tunnel, `deploy:sync`,
       then on the phone the Kinokuniya plan's member number through 「編集」,
       then a numbered receipt. Every command one line, secrets only through `op`
       as step 19 does. Verify: `mise run check:md-lint -- deploy/README.md`.
-- [ ] 7.2 Verify: `mise run check`, `mise run db:test`, `mise run check:stack`,
+- [x] 7.2 Verify: `mise run check`, `mise run db:test`, `mise run check:stack`,
       `uv run --locked pytest`,
       `mise exec -- openspec validate purchase-transaction-number --strict`; the
       scenario → test table of design.md for every `#### Scenario:` in the three
       deltas, with test names, in the Gate 4 report. Verify: all pass, and every
-      scenario has a row.
+      scenario has a row. _2026-12-20: README step 21; `check`, `db:test`
+      (forward and `--reverse`), two `db:dump` runs with no change, `pytest`
+      (1343 passed, 94 skipped), `check:stack` (94 passed), and
+      `openspec validate --strict` for this change, receipt-details and
+      discount-plan all pass. The table is design.md's "Scenario → test
+      (implemented)", 27 rows._

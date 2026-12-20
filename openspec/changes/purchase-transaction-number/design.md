@@ -677,6 +677,40 @@ With G1 (b), about 1.25 h more (the sheet, the `member` kind and its replay,
 | reconciliation: The same minute without numbers                    | `test_same_store_and_minute_refused`, run 1         |
 | reconciliation: A numbered receipt clashes                         | `test_same_store_and_minute_refused`, run 2         |
 
+## Scenario → test (implemented, 2026-12-20)
+
+One row per `#### Scenario:` in the three deltas (27).
+
+| Delta, scenario                                             | Test                                                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| purchases: Two receipts in one second, numbered             | pgTAP `300_purchases` "Two receipts in one second, numbered …" (2)                                                             |
+| purchases: One numbered, one not                            | pgTAP "One numbered, one not …" (2)                                                                                            |
+| purchases: The same number twice                            | pgTAP "The same number twice at one store and second: 23505 …", "… nothing of the second written"                              |
+| purchases: No number, same second                           | pgTAP "record_purchase: same store and time is 23505 on 購入_natural_key" (existing)                                           |
+| purchases: A blank number is none                           | pgTAP "Two full-width spaces are no number; …"; `test_clean_printed_number_cases`; bun `cleanReceiptNumber` cases              |
+| purchases: Full-width digits                                | pgTAP "… 「　０１２３　」 is stored as 0123"; the same case file (bun and SQL)                                                 |
+| purchases: The same number on another day                   | pgTAP "The same number on another day …" (2)                                                                                   |
+| purchases: Replayed with a number                           | pgTAP "Replayed with a number: one 購入 numbered 0125, and both calls return its id"                                           |
+| purchases: A member number is recorded                      | pgTAP "A member number is recorded: …", "… written directly is cleaned by the trigger …"                                       |
+| purchases: A program without a member number                | pgTAP "A program without a member number: no row …"                                                                            |
+| purchases: A blank member number removes it                 | pgTAP "A blank member number removes it …", "A blank member number written directly is refused …"                              |
+| shopping-pwa: Two receipts in one second                    | `test_checkout_dollar_receipt` (the twin bag, 0123 and 0124 at 15:00:00)                                                       |
+| shopping-pwa: No number given                               | `test_checkout_offline_once` (the second purchase, NULL; field blank after recording)                                          |
+| shopping-pwa: Numbered offline                              | `test_checkout_offline_once` (「 ０１２３」, 「No. 0123」 waiting, `0123` stored once)                                         |
+| shopping-pwa: A clash with no number, then numbered         | `test_attention_dismiss` (the unnumbered item; `0124` releases the hold); bun `clashKind no number`                            |
+| shopping-pwa: A clash with the same number                  | `test_attention_dismiss` (the numbered item); bun `clashKind numbered`                                                         |
+| shopping-pwa: Old queued purchase                           | `test_checkout_offline_once` (the injected old payload, NULL)                                                                  |
+| shopping-pwa: Label in English                              | `test_language_toggle`                                                                                                         |
+| shopping-pwa: The member number typed as the receipt number | `test_checkout_dollar_receipt` (`12345678` against 1234 5678); bun `memberKey`, `memberPlanFor` cases                          |
+| shopping-pwa: Corrected                                     | `test_checkout_dollar_receipt` (「番号を直す」: nothing queued, field focused)                                                 |
+| shopping-pwa: No plan, or a plan without a member number    | `test_checkout_dollar_receipt` (Japan store, no plan, no ask); bun `memberPlanFor no plan`, `… a plan without a member number` |
+| shopping-pwa: Offline (the check)                           | `test_checkout_dollar_receipt` (asked with the context offline)                                                                |
+| shopping-pwa: Entered in the plan editor                    | `test_plan_form` (saved cleaned, caption, 「編集」 shows it); the ask itself in `test_checkout_dollar_receipt`                 |
+| shopping-pwa: Cleared                                       | `test_plan_form` (row gone, caption hidden); no ask without a row: bun `memberPlanFor a plan without a member number`          |
+| reconciliation: Two receipts in one minute                  | `test_same_store_and_minute_refused`, run 3                                                                                    |
+| reconciliation: The same minute without numbers             | `test_same_store_and_minute_refused`, run 1                                                                                    |
+| reconciliation: A numbered receipt clashes                  | `test_same_store_and_minute_refused`, run 2                                                                                    |
+
 ## Design calls (first draft, 2026-12-19)
 
 Made while writing the first draft; the owner answered them the same day (next
