@@ -8,7 +8,8 @@ Replaced at Gate 2. Decisions made so far (proposal, Gate 1 pending):
 
 Left open for Gate 2:
 
-- The window's filter (Q1) and where it is applied (view, query or app).
+- The header menu: its markup and focus, and whether language and sign-out move
+  into it.
 - The line view's joins, and whether `authenticated` can read `purchase_item`,
   `shop_add_purchase` and the 体現形 behind it.
 - How a queued purchase gives way to its recorded row without a gap or a

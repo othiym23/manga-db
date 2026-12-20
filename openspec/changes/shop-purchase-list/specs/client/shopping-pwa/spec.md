@@ -1,27 +1,41 @@
 # Spec Delta: client/shopping-pwa
 
-Written to the recommendations in the proposal's Gate 1 questions; the owner's
-answers may change the retention window (Q1), whether refused purchases show
-(Q2) and where the list sits (Q3).
+Gate 1 approved 2026-12-20; the owner's answers are in the proposal.
 
 ## ADDED Requirements
 
-### Requirement: Recent purchases are listed on the 会計 view
+### Requirement: A header menu reaches the purchase list
 
-The 会計 view SHALL list the recorded purchases of the last 30 days, at most
-200, newest first, under the board. Each row SHALL show the store's name, the
-date and time on the store's clock, the printed total in the purchase's
-currency, the tax and the discounts when they are not zero, and the purchase's
-status (`in luggage` or `brought home`) in Japanese first. A row whose printed
-total differs from the total derived from its lines (`total_differs`) SHALL
-carry a warning. The list SHALL show the newest 10, with 「もっと見る」 for the
-rest. The list SHALL only read: no row, and nothing in its detail, changes a
+The shop app's header SHALL have a menu button (a kebab or burger). Its menu
+SHALL have an entry that opens the purchase list as its own view, and the bottom
+bar SHALL keep its three buttons (スキャン, 検索, 会計). The menu SHALL close
+when an entry is chosen or the view changes.
+
+#### Scenario: Opening the list
+
+- **WHEN** the owner opens the menu and chooses the purchase list
+- **THEN** the purchase list view is shown and the menu is closed
+
+#### Scenario: Bottom bar unchanged
+
+- **WHEN** the app is signed in
+- **THEN** the bottom bar has three buttons, and no button for the list
+
+### Requirement: Recorded purchases are listed on their own view
+
+The purchase list view SHALL list every recorded purchase on the device, newest
+first, with no age limit. Each row SHALL show the store's name, the date and
+time on the store's clock, the printed total in the purchase's currency, the tax
+and the discounts when they are not zero, and the purchase's status
+(`in luggage` or `brought home`) in Japanese first. A row whose printed total
+differs from the total derived from its lines (`total_differs`) SHALL carry a
+warning. The list SHALL only read: no row, and nothing in its detail, changes a
 purchase.
 
 #### Scenario: A recorded purchase appears
 
 - **WHEN** the owner has recorded a purchase at a store, the app has synced, and
-  the owner opens 会計
+  the owner opens the purchase list
 - **THEN** the list's first row shows that store, the purchase's local date and
   time, and its total in its currency, above any older purchase
 
@@ -30,10 +44,15 @@ purchase.
 - **WHEN** a purchase's printed total differs from the sum of its lines
 - **THEN** its row shows a warning, and its detail shows both totals
 
+#### Scenario: Old purchases stay
+
+- **WHEN** a purchase was loaded from Airtable and is years old
+- **THEN** it is in the list, below newer ones
+
 #### Scenario: Nothing recorded
 
-- **WHEN** no purchase falls in the window
-- **THEN** the list says so, and the board above it is unchanged
+- **WHEN** no purchase is recorded or queued
+- **THEN** the list says so
 
 ### Requirement: A purchase's lines are shown on tap
 
@@ -64,20 +83,15 @@ shown as unpriced, not as zero.
 
 The purchases and their lines SHALL be fetched with the snapshot and replaced
 with it, in the same transaction, so the list and each row's lines are readable
-with no network. The 会計 view SHALL show when the snapshot was last synced.
-Purchases older than the window SHALL NOT be kept on the device after a sync.
+with no network. The purchase list view SHALL show when the snapshot was last
+synced.
 
 #### Scenario: Offline review
 
-- **WHEN** the device is offline after a sync, and the owner opens 会計 and taps
-  a purchase
+- **WHEN** the device is offline after a sync, and the owner opens the purchase
+  list and taps a purchase
 - **THEN** the list and the purchase's lines show, with the time of the last
   sync
-
-#### Scenario: Old purchases fall out
-
-- **WHEN** a sync runs and a purchase is older than 30 days
-- **THEN** the device no longer lists it
 
 ### Requirement: Purchases waiting to be sent are listed as queued
 

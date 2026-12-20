@@ -1,11 +1,12 @@
 # Proposal: shop-purchase-list
 
-Change issue: #354. Related: #253 (`receipt-details`, deployed, not archived),
-#341 (`discount-plan`), #291 (reconciling past receipts), #353 (attaching
-scans).
+Change issue: #354. Gate 1 approved 2026-12-20 (see "Owner's answers"). Related:
+#356 (one app with top nav, out of scope), #253 (`receipt-details`, deployed,
+not archived), #341 (`discount-plan`), #291 (reconciling past receipts), #353
+(attaching scans).
 
 **Light path suggested.** The change is one read view, one snapshot source and
-one list on the 会計 view, so this folder would hold the proposal, the spec
+one list on its own view, so this folder would hold the proposal, the spec
 deltas, a short `design.md` and `tasks.md`, for one approval (Gates 1 to 3),
 with no `plan.md`. The owner chooses (docs/workflow.md, "The light path").
 
@@ -70,34 +71,34 @@ studio-is-a-bridge), and it is not reachable from a shop floor.
 
 ## What Changes
 
-- **A list of recent purchases on the 会計 view,** newest first, below the
-  board. Each row shows the store, the local date and time (the store's clock),
-  the total in the purchase's currency, the tax and the discounts, the
-  purchase's status (`in luggage`, `brought home`), and a warning when
-  `total_differs` is set.
+- **A header menu (kebab or burger) and a view of purchases,** newest first, on
+  its own view reached from the menu (Gate 1, Q3). Each row shows the store, the
+  local date and time (the store's clock), the total in the purchase's currency,
+  the tax and the discounts, the purchase's status (`in luggage`,
+  `brought home`), and a warning when `total_differs` is set. The menu holds
+  only this entry for now; what else moves into it is a Gate 2 call.
 - **Tapping a row shows its lines:** each line's title (a copy's work, 巻次
   and publisher as the app already names a copy) or label (an uncatalogued
   line), its price, its discount, and which copy it recorded (the 個別資料, by
   its ISBN and status now).
-- **A snapshot source for it.** `purchase_summary`, narrowed to the retention
-  window and ordered for stable paging, joins `SNAPSHOT_SOURCES`; a second
-  source holds the lines of those purchases. Both are read in the same pass as
-  the rest, so the list works offline from the cached snapshot and is as fresh
-  as the last sync. The 会計 view says when it was last synced, as the rest of
-  the app already does (`#last-sync`).
+- **A snapshot source for it.** `purchase_summary`, ordered for stable paging,
+  joins `SNAPSHOT_SOURCES`, with every purchase and no window; a second source
+  holds their lines. Both are read in the same pass as the rest, so the list
+  works offline from the cached snapshot and is as fresh as the last sync. The
+  view says when it was last synced, as the rest of the app already does
+  (`#last-sync`).
 - **One new read view for lines.** `shop_purchase_line`: one row per line of a
-  purchase in the window, with its 購入 id, line number, price, currency,
-  discount total, kind (copy, add, uncatalogued), label or title, and the copy's
-  id, ISBN and status. A read-only view, `security_invoker`, granted to
-  `authenticated` and `service_role` alone. One new migration, one pgTAP file,
-  and `manga.sql` regenerated.
+  purchase, with its 購入 id, line number, price, currency, discount total, kind
+  (copy, add, uncatalogued), label or title, and the copy's id, ISBN and status.
+  A read-only view, `security_invoker`, granted to `authenticated` and
+  `service_role` alone. One new migration, one pgTAP file, and `manga.sql`
+  regenerated.
 - **Purchases still in the outbox show as queued,** above the sent ones, from
   the entry's own payload and `meta` (store, time, currency, lines), marked
-  「送信待ち」. They leave the list's queued group when the sync accepts them
-  and the refreshed snapshot holds the purchase (design: no gap, no duplicate).
-- **Refused purchases:** see Open question 2. The recommendation is to show them
-  in the list, marked 「要確認」, from the device's `attention` store, linking
-  to the existing 「ボードに戻す」 flow.
+  「送信待ち」. They leave the queued group when the sync accepts them and the
+  refreshed snapshot holds the purchase (design: no gap, no duplicate).
+- **Refused purchases show** as 「要確認」 rows at the top, from the device's
+  `attention` store, with the existing 「ボードに戻す」 (Gate 1, Q2).
 
 **Not in this change:** editing a recorded purchase, correcting its status from
 the app, reconciling past receipts (#291), attaching scans (#353), and any write
@@ -112,9 +113,9 @@ None.
 ### Modified Capabilities
 
 - `client/shopping-pwa` (`openspec/specs/client/shopping-pwa/spec.md`): adds
-  requirements for the purchase list, its rows, its lines, its offline behavior,
-  and how long the device keeps it. It does not touch **Checkout records the
-  purchase**, which `receipt-details` and `discount-plan` both modify.
+  requirements for the header menu, the purchase list view, its rows, its lines,
+  and its offline behavior. It does not touch **Checkout records the purchase**,
+  which `receipt-details` and `discount-plan` both modify.
 - `catalog/purchases`: adds one requirement for the line read view the app uses
   (`shop_purchase_line`) and the grants on it and on `purchase_summary`.
 
@@ -122,21 +123,22 @@ None.
 
 - **Schema:** one migration (a read view and its grants). Nothing stored; no
   table changes. `mise run db:test` (pgTAP, snapshot) and `check:sql` apply.
-- **App:** `app/shop/cache.js` (two sources, a retention filter),
-  `app/shop/app.js` and `index.html` (the list and the line detail under
-  `#view-checkout`), `app/shop/i18n.js` (Japanese first, English), `shop.css`, a
-  small `purchases.js` that builds rows (textContent only, as the cards do), and
-  `sw.js`'s asset list if the new module needs listing. The outbox (`sync.js`)
-  is read, not changed.
+- **App:** `app/shop/cache.js` (two sources), `app/shop/app.js` and `index.html`
+  (a header menu, and a new view for the list and its line detail, as a
+  `data-view-panel` beside the existing ones), `app/shop/i18n.js` (Japanese
+  first, English), `shop.css`, a small `purchases.js` that builds rows
+  (textContent only, as the cards do), and `sw.js`'s asset list if the new
+  module needs listing. The bottom bar keeps its three buttons. The outbox
+  (`sync.js`) is read, not changed.
 - **Dependencies on in-flight changes:** `receipt-details` (the schema is
   deployed; its fix supplies the status values shown) and `discount-plan` (the
   discount has no name). Both are deltas to **Checkout records the purchase**;
   this change's requirements are new and don't edit it. Whichever archives
   first, this change's text stands.
-- **Size on the device:** one row per purchase and a handful of lines each,
-  inside the existing 1000-row page. The owner's trip volume is dozens of
-  purchases, not thousands. A past-receipt load (#291, the Airtable loader)
-  could add hundreds, which is why the window is bounded (Open question 1).
+- **Size on the device:** every purchase is kept (Gate 1, Q1): about 150 loaded
+  from Airtable plus the new ones, each with a handful of lines. Rows are read
+  in pages of 1000 and replaced with the snapshot on each sync, so the list's
+  cost is one more pair of sources, not a new mechanism.
 - **Deploy:** a migration through `deploy:migrate` over `deploy:tunnel`, then
   `deploy:stage-apps` and `deploy:sync` for the app; the owner's root steps on
   euterpe (`deploy/README.md`). No NDL traffic.
@@ -145,44 +147,32 @@ None.
   only tests (API and platform behavior is a hypothesis until seen on the
   device: `live-api-shapes`).
 
-## Open questions for the owner (Gate 1)
+## Owner's answers (Gate 1, 2026-12-20)
 
-1. **How far back does the device keep the list?** (From the issue.) The
-   options: the trip (since a date), the last N, or all of them.
-   **Recommendation: the last 30 days, at most 200 purchases, newest first.** It
-   covers the trip and the weeks after (receipts are checked on return), stays
-   inside one 1000-row page with the lines, and keeps a #291 load of past
-   receipts out of the phone. "All of them" costs little today but grows with
-   that load; "the trip" needs a date typed into config before leaving. The
-   window is one filter on the source, so changing it later is a small edit.
-2. **Does a purchase the server refused show in the list as well as in the
-   attention list?** (From the issue.) **Recommendation: yes, as a row marked
-   「要確認」 at the top, from the device's `attention` store, with the same
-   「ボードに戻す」.** The owner reads this list to ask "did it record?", and a
-   refused purchase is the "no" answer; leaving it out makes the list look
-   complete when it isn't. The attention list stays as it is, and dismissing
-   there removes the row here.
-3. **Where does the list sit?** **Recommendation: on the 会計 view, under the
-   board, collapsed to the newest 10 with 「もっと見る」.** After recording a
-   purchase the owner stays on the view and sees it appear (as queued, then
-   sent). A separate tab would add a fourth button to the bar (スキャン, 検索,
-   会計) for something used only after checkout.
-4. **What does a line show for the copy it recorded?** The issue says "the copy
-   each one recorded". **Recommendation: the copy's ISBN and its status now**
-   (usually `purchased`, later `shelved` or whatever the owner set), plus its
-   prior status as recorded (`want`, `queued`, `pending`). The prior status says
-   why it was bought, which is what a review on the phone asks; the ISBN settles
-   which edition. Titles come from the 体現形, not the owner's note.
-5. **Do the lines of sent purchases need to be on the device for every row in
-   the window,** or only for the newest few? **Recommendation: every row in the
-   window.** Offline is the case that matters in Japan, a tap that needs the
-   network fails exactly when it is wanted, and the lines of 200 purchases are
-   well inside one fetch.
-6. **Totals as recorded or as derived?** `purchase_summary` carries both
-   (`total` printed, `derived_total` computed). **Recommendation: show the
-   printed total (the owner's receipt), and the warning when `total_differs`;
-   show `derived_total` only inside the tapped detail.** A second figure on
-   every row crowds a phone.
+Gate 1 is approved with these answers.
 
-Everything above is a recommendation; nothing here is decided until the owner
-answers.
+1. **How far back:** "Everything." The device keeps every purchase, with no
+   30-day window and no cap. Size: about 150 purchases loaded from Airtable,
+   plus the owner's new ones, and their lines. That is a few hundred rows of
+   purchases and lines, read in pages of 1000 as every source is
+   (`fetchSource`), and replaced with the snapshot on each sync.
+2. **Refused purchases:** yes, at the top of the list as 「要確認」 rows with
+   「ボードに戻す」, as recommended. Dismissing one in the attention list
+   removes the row.
+3. **Where the list sits:** its own view, not under the board and not a fourth
+   bottom button. The owner: "We need a kebab or burger menu instead of shoving
+   more things into buttons at the bottom (also I'd eventually like there to be
+   top nav that folds triage and shopping into a single app), and yes, the
+   receipt list should have its own view."
+   - A new menu (kebab or burger) in the shop app's header reaches the view. The
+     menu is in scope here, as the way to reach it.
+   - Moving other things into the menu (language, sign-out) is a design call at
+     Gate 2, not decided here.
+   - A single app with top navigation folding triage and shopping together is
+     out of scope: #356.
+4. **A line's copy:** accepted. The copy's ISBN, its status now and the status
+   it had when recorded (when captured). Titles come from the 体現形.
+5. **Lines on the device:** accepted. Every purchase's lines, so a tap works
+   offline.
+6. **Totals:** accepted. The printed total on the row, with the warning when
+   `total_differs`; `derived_total` only in the tapped detail.
