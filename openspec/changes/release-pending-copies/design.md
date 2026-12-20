@@ -472,3 +472,12 @@ recommendation.
      you act.
    - (b) A 「発売で移動」 note on moved cards for a week: needs a record of each
      move, which Gate 1 left out (a new table).
+
+## Owner's answers to the design calls (2026-12-19)
+
+1. "Discovered" = made by discovery and not taken over by an Airtable record
+   since: accepted.
+2. Volumes found already released move at once: accepted.
+3. Consecutive released volumes judged in order: accepted (the delta's chain
+   sentence and scenario stand).
+4. No new screen: accepted.
