@@ -112,7 +112,7 @@ task it names.
       `sentPurchases` in its transaction; `OVERLAY` clears it in the refresh's
       transaction (D4). `app/shop/purchases.js`: one readonly transaction over
       `snapshot`, `outbox`, `attention` and `prefs`; the refused rows'
-      「ボードに戻す」 and 「削除」 by delegation on `data-op-id`, calling
+      「ボードに戻す」 and 「消去」 by delegation on `data-op-id`, calling
       `backToBoard` and `dismissAttention` as `#attention` does.
       `app/shop/app.js`: `#attention` hidden while the purchases view shows.
       Verify: both tests green, and `test_partial_replay`,
@@ -121,13 +121,19 @@ task it names.
 
 ## 7. Deploy step and verification (0.5 h)
 
-- [ ] 7.1 `deploy/README.md`: the next step on `main` at implementation time,
+- [x] 7.1 `deploy/README.md`: the next step on `main` at implementation time,
       "Purchase list" (design, Migration Plan): migrate (dry run, then real),
       `deploy:stage-apps`, `deploy:sync`, then the phone checks. One line per
       command. Verify: `mise run check:md-lint -- deploy/README.md`. (0.15 h)
-- [ ] 7.2 Verify the whole change: `mise run format`, `mise run check`,
+- [x] 7.2 Verify the whole change: `mise run format`, `mise run check`,
       `mise run db:test`, `uv run --locked pytest`, `mise run check:stack`.
       Write the scenario → test table (design, Tests) into the PR body, with
       every `#### Scenario:` of both deltas. Run
       `mise exec -- openspec validate shop-purchase-list --strict`. Verify: all
-      green, and the table has no gaps. (0.35 h)
+      green, and the table has no gaps. (0.35 h) Run 2026-12-20: md-lint,
+      `openspec validate --strict`, `mise run check`, `db:test` (and
+      `--reverse`) and pytest (1350 passed, 95 skipped) green. `check:stack`: 94
+      passed, and `test_one_version_after_update` failed once under load, then
+      passed 3 of 3 alone (a WebKit timing test; the branch's `sw.js` change is
+      the file list, not that test). A first stack run died at setup on a port
+      clash with another session's stack.

@@ -1066,6 +1066,44 @@ Rolling back is a new migration that restores the previous `record_purchase` and
 `save_discount_program` and drops the member-number table, and the shop files
 from the previous commit.
 
+### 22. Purchase list
+
+The `shop-purchase-list` change (#354) adds one migration
+(`20261221000500_shop_purchase_line.sql`): the view `shop_purchase_line`, one
+row per purchase line, which the shop reads for the purchase list. It changes no
+table and no existing view. The shop gets 「購入履歴」 in a menu in its header:
+the purchases recorded, queued, sent and refused, newest first, each with its
+lines. Apply the migration before the shop files: the new app reads the view,
+and without it shows オフライン and sends nothing until the migration runs
+(nothing is lost). The old app keeps working after the migration, since it reads
+no new source. The worker is unchanged, and no root step on euterpe is needed.
+Every command is one line.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected: `20261221000500_shop_purchase_line.sql` listed,
+   nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files). Reload the shop on every device after the sync.
+4. Owner, on the phone, online: the shop updates through its version check. ☰ →
+   「購入履歴」: the recent purchases are at the top, the smoke test's receipt
+   among them. Tap one and read its lines.
+5. Then offline: open the list again and tap a row, and its lines show. Record a
+   purchase offline: it shows 「送信待ち」. Go online and 同期: it shows once,
+   recorded, with no 「送信待ち」 row left.
+
+Rolling back is `deploy:sync` of the previous shop files; the view can stay.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

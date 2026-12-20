@@ -45,6 +45,10 @@ Small departures from the design, found while building it:
 - **`storeZone` and `deviceZone` moved from `cart.js` to `receipt.js`**, so the
   rows can read a store's clock in bun. `cart.js` re-exports both, so no caller
   changes.
+- **The dismiss button reads 「消去」, not 「削除」.** The controller ruled that
+  the app's existing wording (`i18n.js`, `dismiss`) stands, so D6 and task 6.2
+  say 「消去」. Context and the Gate 2 calls keep the older wording where they
+  record what was approved.
 
 ## Context
 
@@ -73,7 +77,7 @@ See `proposal.md`, Why. The code as it stands on `main` (4b82a1ac):
   in neither place.
 - **Refused purchases** move from `outbox` to `attention` in one transaction
   (`toAttention`). `#attention` draws each with `receiptNodes`, 「ボードに戻す」
-  (`backToBoard`) and 「削除」 (`dismissAttention`, which confirms first for a
+  (`backToBoard`) and 「消去」 (`dismissAttention`, which confirms first for a
   purchase). `SETTLED` cannot clear a purchase, because the snapshot holds no
   `購入`, so a refused purchase stays until it is dismissed.
 - **The snapshot** (`cache.js`): `SNAPSHOT_SOURCES`, each read whole in pages of
@@ -132,6 +136,9 @@ The list is reached from a header menu that later changes can add to.
 ## Decisions
 
 ### D1. Migration `20261221000700_shop_purchase_line.sql`
+
+(Superseded: the migration is `20261221000500_shop_purchase_line.sql`; see
+"Rebased onto main" above.)
 
 The name sorts after the migrations in flight: #355 (`…000300`), #316 (about
 `…000400`) and #297 (`…000500`, `…000600`). Nothing depends on the number. If
@@ -231,6 +238,9 @@ bump for one small value.
 
 ### D5. The list: three groups, each newest first
 
+(The pure function lives in `purchase-rows.js`, not `purchases.js`; see the
+implementation notes.)
+
 A new module, `purchases.js`, has a pure function
 `purchaseRows({ recorded, lines, queued, sent, refused, stores })`. It returns
 row models in order, with label keys rather than text, so bun can test it
@@ -277,8 +287,8 @@ Opening the `<details>` draws the detail on its first `toggle`, once:
 - **A queued or refused purchase:** `receiptNodes(item)`, as
   `#pending-purchases` and `#attention` already draw it. It moves from `app.js`
   into `purchases.js`, with `lineText` and `purchaseStore`, so the three places
-  share one drawing. A refused row also has 「ボードに戻す」 and 「削除」 (Gate
-  2 call 5).
+  share one drawing. A refused row also has 「ボードに戻す」 and 「消去」 (Gate
+  2 call 5; see the implementation notes for the wording).
 
 `<details>` is a disclosure that works from the keyboard and with a screen
 reader, needs no script to open, and needs no way back.
@@ -442,6 +452,35 @@ local time; a purchase with no time, last; zero tax and discount left out; and
 `tests/app/test_shop_files.py` already fails until `purchases.js` is in
 `sw.js`'s `PRECACHE` and `VERSION` is regenerated (`mise run shop:version`).
 
+## Scenario → test (implemented)
+
+Every `#### Scenario:` of both deltas (17: 2 in catalog/purchases, 15 in
+client/shopping-pwa), checked against the tests as built.
+
+| #   | Scenario (delta)                             | Test                                                                                                                                                   |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Lines of one purchase (catalog/purchases)    | `supabase/tests/350_purchase_facts.test.sql`: `shop_purchase_line` rows for a copy line, a discounted line and a bag; count equals `purchase_line`     |
+| 2   | Anonymous access refused (catalog/purchases) | `350_purchase_facts.test.sql`, Grants block: `anon` gets 42501 on `shop_purchase_line` and `purchase_summary`                                          |
+| 3   | Opening the list (client/shopping-pwa)       | `tests/deploy/test_shop_stack.py::test_language_toggle`: the menu opens with focus on its first entry; 「購入履歴」 shows the view and closes the menu |
+| 4   | Bottom bar unchanged                         | `test_language_toggle`: three bar buttons; Escape closes the menu; a bar button closes it too                                                          |
+| 5   | A recorded purchase appears                  | `test_shop_stack.py::test_purchase_list`: rows' order and text for a recent receipt                                                                    |
+| 6   | A total that does not match its lines        | `test_purchase_list`: the 2019 receipt whose printed total differs shows the warning                                                                   |
+| 7   | Old purchases stay                           | `test_purchase_list`: the 2019 past receipt is listed after the recent one                                                                             |
+| 8   | Nothing recorded                             | `tests/app/test_shop_purchases.py::test_purchase_rows` (case "nothing: no rows, the empty state", bun)                                                 |
+| 9   | A copy line                                  | `test_purchase_list`: the copy bought from `want` shows its title, 巻次 and statuses                                                                   |
+| 10  | A line not in the catalogue                  | `test_purchase_list`: the bag line shows its text only                                                                                                 |
+| 11  | A discounted line                            | `test_purchase_list`: the discounted line shows its discount                                                                                           |
+| 12  | Offline review                               | `test_purchase_list`: offline, reload, open the list and a row again, with `#last-sync` shown                                                          |
+| 13  | Recorded offline                             | `test_shop_stack.py::test_checkout_offline_once`: three 「送信待ち」 rows with store, time and lines                                                   |
+| 14  | Sent                                         | `test_checkout_offline_once`: after 同期, each shows once, recorded, and no 「送信待ち」 row is left                                                   |
+| 15  | Sent, not yet refreshed                      | `test_checkout_offline_once`: with `purchase_summary`'s GET aborted, the three show 「同期待ち」 once each                                             |
+| 16  | Refused                                      | `test_shop_stack.py::test_attention_dismiss`: refused purchases show as 「要確認」 rows at the top, `#attention` hidden                                |
+| 17  | Dismissed                                    | `test_attention_dismiss`: a purchase dismissed from the attention list is gone from the list                                                           |
+
+The design's "D4: sent, refresh failed" row is scenario 15. `purchaseRows`'
+other bun cases (order by instant, no time last, zero tax and discount left out,
+`total_differs`) pin the same scenarios' branches and add no scenario.
+
 ## Risks / Trade-offs
 
 - **[The app before the migration]** The new sources fail on a server without
@@ -470,6 +509,9 @@ local time; a purchase with no time, last; zero tax and discount left out; and
   a row.
 
 ## Migration Plan
+
+(Step 22 of `deploy/README.md` is written; the migration's name is
+`20261221000500_shop_purchase_line.sql`, as in "Rebased onto main".)
 
 `deploy/README.md` gets the next step on `main` at implementation time (20 if
 #355 has merged by then), written like step 19. Every command is one line.
