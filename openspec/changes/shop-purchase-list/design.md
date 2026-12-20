@@ -17,8 +17,8 @@ changes these decisions:
   `20261221000400_purchase_transaction_number.sql`, and no other change in
   flight has a migration. The view's migration takes the next free slot,
   `20261221000500_shop_purchase_line.sql`, not `…000700`, so that a later
-  change's migration does not sort before one already deployed (`supabase db
-  push` refuses that without `--include-all`).
+  change's migration does not sort before one already deployed
+  (`supabase db push` refuses that without `--include-all`).
 - **The Migration Plan's step** is step 22 of `deploy/README.md`, after step 21
   (Receipt numbers).
 - **D7, a queued purchase's status.** #355 has merged, so `brought_home` is in
@@ -39,12 +39,12 @@ Small departures from the design, found while building it:
 
 - **`purchaseRows` is in its own module, `purchase-rows.js`.** `purchases.js`
   draws the rows and takes `receiptNodes`, which needs `cache.js`, `lists.js`
-  and `cart.js`; none of those loads in bun (they touch IndexedDB or the DOM
-  as they load), so the pure function could not share their module and stay
+  and `cart.js`; none of those loads in bun (they touch IndexedDB or the DOM as
+  they load), so the pure function could not share their module and stay
   testable. `purchase-rows.js` imports only `receipt.js`, as D5 asked.
 - **`storeZone` and `deviceZone` moved from `cart.js` to `receipt.js`**, so the
-  rows can read a store's clock in bun. `cart.js` re-exports both, so no
-  caller changes.
+  rows can read a store's clock in bun. `cart.js` re-exports both, so no caller
+  changes.
 
 ## Context
 

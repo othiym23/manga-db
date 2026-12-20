@@ -199,6 +199,12 @@ function showView(view, message = "") {
   $("#app").hidden = !app;
   $("#bar").hidden = !app;
   $("#signout").hidden = view === "signin";
+  // The menu's views are the app's; on the sign-in forms it holds only the
+  // language toggle (shop-purchase-list D8).
+  for (const el of document.querySelectorAll("#menu [data-menu], #menu [data-menu-rule]")) {
+    el.hidden = !app;
+  }
+  closeMenu();
   if (!app) $("#offline").hidden = true;
   if (!app) setImages(null);
   setMessage(message);
@@ -210,6 +216,7 @@ function showView(view, message = "") {
 // camera, and leaving it stops the camera at once, so the light goes out
 // (shop-adds-polish D10, #332).
 function showPanel(name) {
+  closeMenu();
   if (name === "checkout") prefillBoard(filter);
   if (name !== "scan") stopCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
@@ -218,10 +225,54 @@ function showPanel(name) {
   for (const button of document.querySelectorAll("#bar button[data-view]")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === name));
   }
+  for (const entry of document.querySelectorAll("#menu [data-menu]")) {
+    if (entry.dataset.menu === name) entry.setAttribute("aria-current", "page");
+    else entry.removeAttribute("aria-current");
+  }
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
 }
+
+// The header menu (shop-purchase-list D8): the WAI-ARIA disclosure pattern,
+// a button with aria-expanded and aria-controls, not role="menu". Opening
+// focuses the first entry shown. It closes when an entry is chosen, on
+// Escape (focus back to the button), on a tap or a Tab outside it, and on
+// any showPanel or showView. Focus leaving for nowhere (a tap on a button
+// Safari does not focus) is not "outside": the tap's click still lands.
+function openMenu() {
+  $("#menu").hidden = false;
+  $("#menu-button").setAttribute("aria-expanded", "true");
+  [...$("#menu").querySelectorAll("button")].find((b) => !b.hidden)?.focus();
+}
+
+function closeMenu() {
+  $("#menu").hidden = true;
+  $("#menu-button").setAttribute("aria-expanded", "false");
+}
+
+$("#menu-button").addEventListener("click", () => {
+  if ($("#menu").hidden) openMenu();
+  else closeMenu();
+});
+$("#menu").addEventListener("click", (event) => {
+  const entry = event.target.closest("button");
+  if (!entry) return;
+  if (entry.dataset.menu) showPanel(entry.dataset.menu);
+  closeMenu(); // the language toggle and sign-out run their own listeners
+});
+$("#menu-wrap").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("#menu").hidden) return;
+  closeMenu();
+  $("#menu-button").focus();
+});
+$("#menu-wrap").addEventListener("focusout", (event) => {
+  const to = event.relatedTarget;
+  if (to && !$("#menu-wrap").contains(to)) closeMenu();
+});
+document.addEventListener("click", (event) => {
+  if (!$("#menu").hidden && !$("#menu-wrap").contains(event.target)) closeMenu();
+});
 
 $("#bar").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-view]");

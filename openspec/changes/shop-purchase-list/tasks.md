@@ -29,11 +29,12 @@ task it names.
       (42501) on `shop_purchase_line` and `purchase_summary`, and the
       "authenticated reads the six views" assertion reading seven. Update
       `plan()`. Verify: `mise run db:test` fails only on these. (0.25 h)
-- [x] 2.2 `supabase/migrations/20261221000500_shop_purchase_line.sql` (renumbered at the rebase): the view
-      (D2), `COMMENT ON VIEW`, the REVOKE and GRANT; renumber it if a later
-      migration has landed on `main` first. Then `mise run db:dump`. Verify:
-      `mise run db:test` green, including the harness's security_invoker and
-      anon checks; `mise run check:sql` clean. (0.5 h)
+- [x] 2.2 `supabase/migrations/20261221000500_shop_purchase_line.sql`
+      (renumbered at the rebase): the view (D2), `COMMENT ON VIEW`, the REVOKE
+      and GRANT; renumber it if a later migration has landed on `main` first.
+      Then `mise run db:dump`. Verify: `mise run db:test` green, including the
+      harness's security_invoker and anon checks; `mise run check:sql` clean.
+      (0.5 h)
 
 ## 3. The list's order (D5; 0.5 h)
 
@@ -44,12 +45,13 @@ task it names.
       instant, not by local time; a purchase with no time is last; zero tax and
       discount are left out; `total_differs` is flagged. Verify: it fails, since
       `purchases.js` does not exist. (0.2 h)
-- [x] 3.2 `app/shop/purchase-rows.js` (design, Implementation notes): `purchaseRows` (pure; imports only
-      `receipt.js`). Verify: the test green. (0.3 h)
+- [x] 3.2 `app/shop/purchase-rows.js` (design, Implementation notes):
+      `purchaseRows` (pure; imports only `receipt.js`). Verify: the test green.
+      (0.3 h)
 
 ## 4. The header menu (D8; Gate 2 calls 1, 2; 1 h)
 
-- [ ] 4.1 Test first, in `test_language_toggle`
+- [x] 4.1 Test first, in `test_language_toggle`
       (`tests/deploy/test_shop_stack.py`): the bar still has three buttons;
       `#menu-button` has `aria-expanded="false"`; a tap opens the menu, sets it
       `true` and focuses 「買い物リスト」; Escape closes it and focuses
@@ -57,7 +59,7 @@ task it names.
       directions; 「購入履歴」 shows `#view-purchases`, has
       `aria-current="page"` and closes the menu; a bar button closes an open
       menu. Verify: it fails on `#menu-button`. (0.3 h)
-- [ ] 4.2 `app/shop/index.html` (the button, `#menu` with `#lang` and `#signout`
+- [x] 4.2 `app/shop/index.html` (the button, `#menu` with `#lang` and `#signout`
       moved in, and an empty `#view-purchases` panel), `app/shop/app.js` (open,
       close, Escape, outside tap, `showPanel` and `showView` close it,
       `aria-current`), `app/shop/shop.css` (the panel under the button,

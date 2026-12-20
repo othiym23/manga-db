@@ -16,7 +16,12 @@ REPO = Path(__file__).resolve().parents[2]
 ROWS_JS = REPO / "app" / "shop" / "purchase-rows.js"
 
 SF = {"id": 1, "english_name": "Example Books SF", "country": "us", "time_zone": None}
-TOKYO = {"id": 2, "english_name": "Example Books Tokyo", "country": "jp", "time_zone": None}
+TOKYO = {
+    "id": 2,
+    "english_name": "Example Books Tokyo",
+    "country": "jp",
+    "time_zone": None,
+}
 STORES = [SF, TOKYO]
 
 
@@ -117,8 +122,16 @@ CASES = [
                     "q-1",
                     "2026-12-21T01:00:00.000Z",
                     lines=[
-                        {"isbn": "9784000000002", "price": 500, "discounts": [{"amount": 50}]},
-                        {"isbn": "9784000000019", "price": 700, "discounts": [{"amount": 70}]},
+                        {
+                            "isbn": "9784000000002",
+                            "price": 500,
+                            "discounts": [{"amount": 50}],
+                        },
+                        {
+                            "isbn": "9784000000019",
+                            "price": 700,
+                            "discounts": [{"amount": 70}],
+                        },
                     ],
                     taxes=[{"rate": 10, "tax": 108}],
                 )

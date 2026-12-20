@@ -680,19 +680,78 @@ def _check_theme_offline(page, world) -> None:
     page.emulate_media(color_scheme="no-preference")
 
 
+def _from_menu(page, selector: str) -> None:
+    """Chooses an entry of the header menu (☰), opening it first: the
+    language toggle, sign-out and the views live there (shop-purchase-list
+    D8)."""
+    button = page.locator("#menu-button")
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
+    page.locator("#menu").locator(selector).click()
+
+
 def test_language_toggle(shop_signed_in):
+    """The language toggle, and the header menu that holds it (spec
+    client/shopping-pwa: A header menu reaches the purchase list; scenarios
+    Opening the list, Bottom bar unchanged; shop-purchase-list D8)."""
     page = shop_signed_in
     bar = page.locator("#bar button[data-view]")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
-    page.click("#lang")
+    # The menu: a disclosure button, closed, then open with focus on its
+    # first entry; Escape closes it and focus returns to the button.
+    button, menu = page.locator("#menu-button"), page.locator("#menu")
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(menu).to_be_hidden()
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(menu).to_be_visible()
+    expect(menu.locator('[data-menu="list"]')).to_be_focused()
+    expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_be_focused()
+    # The language toggles from inside the menu, both ways, and closes it.
+    _from_menu(page, "#lang")
+    expect(menu).to_be_hidden()
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    expect(button).to_have_attribute("aria-label", "Menu")
     # The receipt number field (purchase-transaction-number, "Label in
     # English").
     expect(page.locator('#board [data-i18n="receiptNumber"]')).to_have_text(
         "Receipt no. (optional)"
     )
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    # 購入履歴 shows its own view and closes the menu; the bar keeps its
+    # three buttons, none pressed.
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(menu).to_be_hidden()
+    expect(page.locator("#view-purchases")).to_be_visible()
+    expect(page.locator("#view-list")).to_be_hidden()
+    expect(bar).to_have_count(3)
+    for i in range(3):
+        expect(bar.nth(i)).to_have_attribute("aria-pressed", "false")
+    button.click()
+    expect(menu.locator('[data-menu="purchases"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu.locator('[data-menu="list"]')).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    # A bar button closes an open menu and shows its view.
+    page.locator('#bar button[data-view="search"]').click()
+    expect(menu).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#view-search")).to_be_visible()
+    # A tap outside closes it too.
+    button.click()
+    expect(menu).to_be_visible()
+    page.locator("h1").click()
+    expect(menu).to_be_hidden()
+    # 買い物リスト goes back to the list.
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#view-list")).to_be_visible()
     # An add waiting for the worker, in English (#329): an add's state never
     # shares its label with a copy status, in either language.
     labels = page.evaluate(
@@ -1303,7 +1362,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
         _cart_button(page, a1).click()
         expect(_pending(page)).to_have_text("1")
         page.once("dialog", accept)
-        page.click("#signout")
+        _from_menu(page, "#signout")
         expect(page.locator("#signin")).to_be_visible()
     finally:
         context.set_offline(False)
@@ -2372,9 +2431,9 @@ def test_plan_form(stack, world, shop_signed_in):
     # (2026-12-20): 価格 and 割引, and Price and Discount in English.
     line = _board_line(page, world["a1"])
     expect(line.locator("label.money-field span")).to_have_text(["価格", "割引"])
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(line.locator("label.money-field span")).to_have_text(["Price", "Discount"])
-    page.click("#lang")
+    _from_menu(page, "#lang")
     plan = page.locator("#board-plan")
     percent = page.locator("#discount-all input[name=discount_all_percent]")
     expect(plan).to_have_value("")
@@ -2408,9 +2467,9 @@ def test_plan_form(stack, world, shop_signed_in):
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：1店")
     boxes.nth(1).check()
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(summary).to_have_text("Stores it covers: 2 stores")
-    page.click("#lang")
+    _from_menu(page, "#lang")
     boxes.nth(0).uncheck()
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：なし")
