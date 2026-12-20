@@ -27,6 +27,7 @@
 // is read on the store's clock (receipt.js). The purchase is made under one
 // discount plan (a discount_program) or none, the store's one program unless
 // the owner chose; each line's discount is an amount (discount-plan D3, D4).
+import { coverNode } from "./adds.js";
 import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSources, snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
@@ -301,6 +302,27 @@ function markDuplicates(lines, owned) {
   }
 }
 
+// An ISBN-only line's title and 巻次 when the snapshot knows the ISBN, and
+// シリーズ新刊 or 新規 (D27); hidden when there is none. Written on every
+// draw, so a refreshed snapshot shows on lines already drawn.
+function describeIsbnLines(lines, facts) {
+  for (const li of lines) {
+    if (li.dataset.isbn === undefined) continue;
+    const { title = null, label = null } = facts.get(li.dataset.isbn) ?? {};
+    const titleLine = li.querySelector(".title");
+    titleLine.textContent = title ?? "";
+    titleLine.hidden = !title;
+    const kind = li.querySelector(".kind");
+    kind.hidden = !label;
+    if (label) {
+      kind.dataset.i18n = label;
+    } else {
+      delete kind.dataset.i18n;
+      kind.textContent = "";
+    }
+  }
+}
+
 const boardForm = () => document.getElementById("board");
 
 // The chosen store's option, whose dataset holds its country and zone
@@ -424,22 +446,22 @@ export function prefillBoard(filter) {
 }
 
 // After a purchase is recorded: every field blank, store, currency and time
-// prefilled.
-export function resetBoard(filter) {
+// prefilled. `keepStore` (「会計をクリア」, D28): the store and plan stay as
+// chosen, the owner's choice still the owner's.
+export function resetBoard(filter, { keepStore = false } = {}) {
   const form = boardForm();
   showBoardNotice(null);
   for (const input of [form.total, form.tax]) input.value = "";
   form.tax_free.checked = false;
   const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   for (const el of [
-    form.store,
+    ...(keepStore ? [] : [form.store, form.plan]),
     form.purchased_at,
     form.currency,
     form.tax,
     form.tax_rate,
     form.prices_exclude_tax,
     form.brought_home,
-    form.plan,
     percent,
   ]) {
     delete el.dataset.touched;
@@ -560,6 +582,8 @@ const fieldsOf = (li) => li.querySelectorAll("[data-field]");
 // that gave way to its 小売店 row, so a board set to it keeps the store;
 // `plans` are the discount programs, {programs, rates, stores}: the
 // discount_program, discount_program_rate and discount_program_store rows.
+// `facts` (scan.js isbnFacts) give each ISBN-only line its title and label
+// (D27).
 export function renderBoard(
   copies,
   stores,
@@ -567,7 +591,7 @@ export function renderBoard(
   isbnLines = [],
   doujinshi = [],
   replaced = new Map(),
-  { others = [], plans: programs = plans, owned = new Set() } = {},
+  { others = [], plans: programs = plans, owned = new Set(), facts = new Map() } = {},
 ) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
@@ -597,11 +621,13 @@ export function renderBoard(
     li.querySelector(".other").remove();
     return li;
   };
+  // An ISBN-only line: Amazon's cover, then its title, ISBN and label, which
+  // describeIsbnLines writes on every draw (D27).
   const isbnLine = ({ key, isbn }) => {
     const li = template.cloneNode(true);
     li.dataset.lineKey = key;
     li.dataset.isbn = isbn;
-    li.querySelector(".title").remove();
+    li.querySelector(".body").prepend(coverNode(isbn));
     li.querySelector(".isbn").textContent = isbn;
     li.querySelector(".other").remove();
     return li;
@@ -638,6 +664,7 @@ export function renderBoard(
     restoredFields.delete(key);
   }
   markDuplicates(lines, owned);
+  describeIsbnLines(lines, facts);
   applyLabels(list);
   renderNotice();
   document.getElementById("board-empty").hidden = lines.length > 0;

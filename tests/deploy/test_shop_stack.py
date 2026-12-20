@@ -1755,7 +1755,18 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         page.select_option("#board-store", label=label)
         page.fill("#board input[name=purchased_at]", "2026-12-20T10:00:00")
         page.click("#board button[type=submit]")
-        expect(_pending(page)).to_have_text("2")
+        # The scan put the want copy in the cart (D26): its write, then the
+        # purchase.
+        expect(_pending(page)).to_have_text("3")
+        # Scanned again before the refresh: the copy just bought (purchased on
+        # the device) is never carted again (D26); an ISBN-only line instead.
+        _scan_to_board(page, isbn)
+        again = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+        expect(again).to_have_count(1)
+        expect(_board_line(page, wanted)).to_have_count(0)
+        expect(_pending(page)).to_have_text("3")
+        again.locator("button.remove").click()
+        expect(again).to_have_count(0)
         # The earlier app's purchase, queued before the update.
         page.evaluate(
             INJECT_OUTBOX,
@@ -1777,7 +1788,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
             },
         )
         page.evaluate("document.dispatchEvent(new CustomEvent('shop:queue'))")
-        expect(_pending(page)).to_have_text("3")
+        expect(_pending(page)).to_have_text("4")
         expect(page.locator("#pending-purchases")).not_to_be_visible()  # closed
         page.click("#pending summary")
         expect(page.locator("#pending-purchases")).to_contain_text(
@@ -1979,11 +1990,9 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         expect(plan).to_have_value("")
         expect(percent).to_have_value("")
         expect(page.locator("#receipt")).to_have_attribute("placeholder", "¥")
-        _scan_to_board(page, _isbn_of(stack, world["e"]))
+        _scan_to_board(page, _isbn_of(stack, world["e"]))  # its want copy (D26)
         page.select_option("#board-currency", "usd")
-        expect(_isbn_line(page, _isbn_of(stack, world["e"]))).to_have_attribute(
-            "placeholder", "$"
-        )
+        expect(_price(page, world["e"])).to_have_attribute("placeholder", "$")
         page.click("#send")  # a sync redraws the board
         # The plan chosen by hand: none at the US store stays none when the
         # date and the store change.
@@ -2000,11 +2009,8 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         # The worked example (owner, 2026-12-20): $11.99 - $1.20 and
         # $8.99 - $0.90, total $20.51, no rate printed. The tax is prefilled;
         # the store's remembered rate, cleared, gives way to 8.633 calculated.
-        e_isbn = _isbn_of(stack, world["e"])
-        _isbn_line(page, e_isbn).fill("11.99")
-        page.locator(f'#board-lines li[data-isbn="{e_isbn}"] input.discount').fill(
-            "1.20"
-        )
+        _price(page, world["e"]).fill("11.99")
+        _board_line(page, world["e"]).locator("input.discount").fill("1.20")
         page.click("#add-other")
         other = page.locator("#board-lines li[data-other]")
         other.locator('[data-field="label"]').fill("BOOK")
@@ -2045,18 +2051,17 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         # A book at ¥660 and a bag at ¥11.
         book = _isbn_of(stack, world["f"])
         page.select_option("#board-store", label=STORE)
-        _scan_to_board(page, book)
-        _isbn_line(page, book).fill("660")
+        _scan_to_board(page, book)  # its want copy (D26)
+        _price(page, world["f"]).fill("660")
         # No program covers the store: with the percentage blank, 「適用」
         # changes no line and asks for it; a discount is typed by hand.
         expect(plan).to_have_value("")
         page.click("#apply-discount")
         expect(percent).to_have_attribute("aria-invalid", "true")
         expect(percent).to_be_focused()
-        expect(
-            page.locator(f'#board-lines li[data-isbn="{book}"] input.discount')
-        ).to_have_value("")
-        page.locator(f'#board-lines li[data-isbn="{book}"] input.discount').fill("64")
+        book_discount = _board_line(page, world["f"]).locator("input.discount")
+        expect(book_discount).to_have_value("")
+        book_discount.fill("64")
         page.click("#add-other")
         bag = page.locator("#board-lines li[data-other]")
         bag.locator('[data-field="kind"]').select_option("bag")
@@ -2113,11 +2118,6 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         ]
     finally:
         context.close()
-
-
-def _isbn_line(page, isbn: str):
-    """The price field of the board's ISBN-only line for `isbn`."""
-    return page.locator(f'#board-lines li[data-isbn="{isbn}"] input.price')
 
 
 OLD_CARD = f"{TITLE} Old card"
@@ -2303,6 +2303,36 @@ def test_checkout_remove_line(stack, world, shop_signed_in):
     expect(line).to_have_count(0)
     expect(_board_line(page, world["c"]["in cart"])).to_have_count(1)
     _await_status(page, stack, queued, "queued")
+    # 「会計をクリア」 (D28): asks first; cancel keeps the board, OK empties
+    # it and keeps the store and the plan.
+    page.select_option("#board-store", label=STORE)
+    page.select_option("#board-plan", "")
+    _scan_to_board(page, UNTRACKED)
+    page.click("#add-other")
+    page.fill("#receipt", "1,000")
+    page.fill("#tax", "90")
+    page.locator("#board input[name=brought_home]").check()
+    lines = page.locator("#board-lines li")
+    expect(lines).to_have_count(3)
+    asked = "入力中の会計をクリアしますか？カゴの本は元の状態に戻ります。"
+    clear = page.get_by_role("button", name="会計をクリア")
+    cancelled = _answering(page, accept=False)
+    clear.click()
+    page.wait_for_timeout(300)
+    assert cancelled == [asked]
+    expect(lines).to_have_count(3)
+    expect(page.locator("#tax")).to_have_value("¥90")
+    confirmed = _answering(page, accept=True)
+    clear.click()
+    expect(lines).to_have_count(0)
+    assert confirmed == [asked]
+    for field in ("#receipt", "#tax"):
+        expect(page.locator(field)).to_have_value("")
+    expect(page.locator("#board input[name=brought_home]")).not_to_be_checked()
+    expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+    expect(page.locator("#board-plan")).to_have_attribute("data-touched", "1")
+    expect(page.locator("#board-recorded")).to_be_hidden()
+    _await_status(page, stack, world["c"]["in cart"], "want")
 
 
 # Scan (plan Task 11) ------------------------------------------------------
@@ -2483,14 +2513,31 @@ def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
 
 def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     page = shop_signed_in
+    pending = world["d"]  # a new volume of a followed series, on no list
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'pending' WHERE id = %s", (pending,))
     _fresh(page)
-    _shows(page, [world["c"]["in cart"]])  # the snapshot holds this world
+    _shows(page, [world["c"]["in cart"]], [pending])  # the snapshot holds this world
     _open_board(page)
     _scan_to_board(page, UNTRACKED)
     line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
     expect(line).to_have_count(1)
     expect(line.locator(".isbn")).to_have_text(UNTRACKED)
+    # An ISBN-only line shows what is known (D27): nothing but 新規 here.
+    expect(line.locator(".title")).to_be_hidden()
+    expect(line.locator(".kind")).to_have_text("新規")
     expect(line.locator("input.price")).to_have_value("")
+    known = _isbn_of(stack, pending)
+    _scan_to_board(page, known)
+    series_new = page.locator(f'#board-lines li[data-isbn="{known}"]')
+    expect(series_new.locator(".title")).to_have_text(f"{TITLE}D 1")
+    expect(series_new.locator(".kind")).to_have_text("シリーズ新刊")
+    # Amazon's cover by ISBN-10; the host's 1 × 1 placeholder is hidden.
+    cover = series_new.locator(".cover img")
+    expect(cover).to_have_attribute(
+        "src", re.compile(rf"/images/P/{known[3:12]}[0-9X]\.09\.")
+    )
+    expect(cover).to_be_hidden()
     # The line goes to record_purchase as an ISBN-only line.
     page.select_option("#board-store", label=STORE)
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
@@ -2547,22 +2594,28 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     seen, handler = _no_dialog(page)
     _scan_to_board(page, isbn)
     assert seen == []  # A first copy of an ISBN asks nothing
+    # A listed volume goes on as its want copy, put in the cart as
+    # 「カゴに入れる」 would (D26), not as an ISBN-only line.
+    carted = _board_line(page, wanted)
+    expect(carted).to_have_count(1)
+    expect(carted.locator(".title")).to_have_text(f"{TITLE}E 1")
+    expect(carted.locator(".mark")).to_be_hidden()
     lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
-    expect(lines).to_have_count(1)
-    expect(lines.locator(".mark")).to_be_hidden()
+    expect(lines).to_have_count(0)
+    _await_status(page, stack, wanted, "in cart")
     expect(page.locator("#board-notice")).to_be_hidden()
     page.remove_listener("dialog", handler)
     asked = "このISBNは、この購入にすでに1冊あります。同じ購入に複数冊を記録しますか？"
     cancelled = _answering(page, accept=False)
     _scan_to_board(page, isbn)
     assert cancelled == [asked]  # A second copy of an ISBN asks first
-    expect(lines).to_have_count(1)
+    expect(lines).to_have_count(0)
     confirmed = _answering(page, accept=True)
     _scan_to_board(page, isbn)
     assert confirmed == [asked]
-    expect(lines).to_have_count(2)
-    expect(lines.locator(".mark").nth(0)).to_be_hidden()
-    expect(lines.locator(".mark").nth(1)).to_be_visible()
+    # No listed copy is left to cart, so the second is an ISBN-only line.
+    expect(lines).to_have_count(1)
+    expect(lines.locator(".mark")).to_be_visible()
     # A carted copy counts: this copy of 著作 C is `in cart`, so its ISBN asks.
     in_cart = _isbn_of(stack, world["c"]["in cart"])
     carted = _answering(page, accept=False)
@@ -2572,8 +2625,8 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
-    # new copy made for the second, which is the duplicate.
+    # 著作 C's `in cart` copy; the want copy, carted by the first scan; and a
+    # new copy made for the ISBN-only line, which is the duplicate.
     ((_, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
     assert len(items) == 3
@@ -2612,6 +2665,9 @@ def test_cart_owned_from_lookup(stack, world, shop_signed_in):
     lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
     expect(lines).to_have_count(1)
     expect(lines.locator(".mark")).to_be_visible()
+    # Its catalogue title (D27); 複本 is the mark, so no second label.
+    expect(lines.locator(".title")).to_have_text(f"{TITLE}D 1")
+    expect(lines.locator(".kind")).to_be_hidden()
     _open_scan(page)
     _type_isbn(page, isbn)
     cart = page.locator("#scan-result button.cart-owned")

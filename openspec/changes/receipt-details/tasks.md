@@ -56,3 +56,18 @@ implemented and tested.
       `--reverse`), `mise run db:dump`, `mise run shop:version`,
       `uv run --locked pytest`, the touched stack tests, `mise run check`,
       `openspec validate` for this change and `discount-plan`.
+
+## 7. After the scan-to-board smoke test (owner, 2026-12-20)
+
+- [x] 7.1 「＋ スキャンして追加」 on a listed ISBN puts its copy in the cart, as
+      「カゴに入れる」 does (design D26): `boardCopy` in `scan.js`, red first in
+      `test_checkout_same_isbn_twice`.
+- [x] 7.2 An ISBN-only line shows its title and 巻次, Amazon's cover and
+      シリーズ新刊 or 新規 (design D27): `isbnFacts` in `scan.js`, `coverNode`
+      exported from `adds.js`, red first in `test_checkout_scan_adds_line` and
+      `test_cart_owned_from_lookup`.
+- [x] 7.3 「会計をクリア」, confirmed, keeping the store and plan (design D28):
+      red first in `test_checkout_remove_line`.
+- [x] 7.4 `mise run shop:version`, `uv run --locked pytest tests/app`, the
+      touched stack tests, `mise run check`, `openspec validate` for this change
+      and `discount-plan`.

@@ -67,6 +67,20 @@ device's data shows an owned copy of its ISBN, or when it is a further line of
 an ISBN already on the board, with no dialog: the purchase records it as a
 `duplicate` (spec catalog/purchases), and the mark is only a hint.
 
+「＋ スキャンして追加」 on an ISBN of which the device's data holds a listed
+copy not yet `in cart` SHALL put that copy in the cart, as 「カゴに入れる」
+does, so the board lists it as a copy line; otherwise it SHALL add an ISBN-only
+line (owner, 2026-12-20). An ISBN-only line SHALL show the volume's title and
+巻次 when the device's data knows the ISBN, its cover when online, and
+「シリーズ新刊」 (English "New in series") when it is a new volume of a followed
+series not yet on a list, or 「新規」 (English "New") when the collection
+doesn't hold it; an owned volume is marked 「複本」 as above. The board SHALL
+offer 「会計をクリア」 (English "Clear checkout"), which, once the owner
+confirms, SHALL remove every line, each copy going back to its earlier status as
+with 「カゴから外す」, and reset every other field as after a recording, keeping
+the chosen store and discount plan; it SHALL record nothing. Cancelling SHALL
+change nothing.
+
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes an English name (required), a Japanese name (optional), a branch or
 location (optional) and a country (Japan by default). The store menus SHALL show
@@ -265,6 +279,30 @@ store is listed once. The app SHALL NOT rename or delete stores.
 - **THEN** the board shows 「送信待ちに入れました」 ("Queued to send"), and once
   the network returns and the purchase is accepted with the board open, it shows
   that the purchase was recorded
+
+#### Scenario: A listed volume scanned onto the board
+
+- **WHEN** the owner taps 「＋ スキャンして追加」 and scans the ISBN of a volume
+  whose copy is `want`
+- **THEN** that copy is `in cart` and on the board as a copy line with its
+  title, and no ISBN-only line is added
+
+#### Scenario: An ISBN-only line shows what's known
+
+- **WHEN** the owner scans onto the board an ISBN no record has, and the ISBN of
+  a followed series' new volume whose copy is `pending`
+- **THEN** the unknown ISBN's line shows its ISBN and 「新規」, and the new
+  volume's line shows its title and 巻次, 「シリーズ新刊」 and, online, its
+  cover
+
+#### Scenario: Clearing the checkout
+
+- **WHEN** at a chosen store, with a copy line, an ISBN-only line, an
+  uncatalogued line, a receipt total and a tax on the board, the owner taps
+  「会計をクリア」, cancels, taps it again and confirms
+- **THEN** after cancelling the board is unchanged; after confirming it has no
+  lines, the total and tax are blank, the store is still chosen, and the copy is
+  back in its earlier status
 
 ## ADDED Requirements
 
