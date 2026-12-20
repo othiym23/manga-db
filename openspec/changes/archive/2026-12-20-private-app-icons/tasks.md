@@ -49,7 +49,7 @@ all. TDD: each group's tests are written first and seen to fail.
       `icons.py` docstring (committed icons are placeholders), and `CLAUDE.md`'s
       file structure (the stage, outside the repository). Verify:
       `mise run format`, `mise run check`.
-- [ ] 4.2 After merge, the owner runs `mise run deploy:sync` with their art in
+- [x] 4.2 After merge, the owner runs `mise run deploy:sync` with their art in
       place. Verify: the output says "owner's icons" for both apps, and the
       shop's `sw.js` on euterpe has a `VERSION` different from `main`'s (read
       with
