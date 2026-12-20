@@ -310,6 +310,3 @@ export function clashKind(reason, payload) {
   }
   return payload?.store_transaction_id != null ? "numberClash" : "timeClash";
 }
-
-// #308's test, until the board reads clashKind (task 5.2 removes it).
-export const isTimeClash = (reason) => clashKind(reason, null) !== null;

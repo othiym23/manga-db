@@ -281,6 +281,19 @@
                   <option value="usd" data-i18n="currency.usd">$ USD</option>
                 </select>
               </label>
+              <!-- The receipt's own number (purchase-transaction-number D3):
+                   optional, never prefilled or remembered, a row of its own
+                   under the time and currency. The number pad (owner answer
+                   4). -->
+              <label class="receipt-number">
+                <span data-i18n="receiptNumber">レシート番号（任意）</span>
+                <input
+                  name="store_transaction_id"
+                  inputmode="numeric"
+                  maxlength="40"
+                  autocomplete="off"
+                />
+              </label>
               <!-- 「割引プラン」 (discount-plan design D4): one discount
                    program for the purchase, or none; the store's own by
                    default. -->

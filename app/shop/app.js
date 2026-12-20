@@ -39,7 +39,7 @@ import {
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
-  clearTimeClash,
+  clearClash,
   closePlanForm,
   confirmCount,
   discountEveryLine,
@@ -85,7 +85,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { formatMoney, instantToWallTime, isTimeClash } from "./receipt.js";
+import { clashKind, formatMoney, instantToWallTime } from "./receipt.js";
 import {
   boardCopy,
   isbnFacts,
@@ -402,7 +402,7 @@ $("#board").addEventListener("change", (event) => {
     event.target.dataset.calculated = "1";
   }
   // Another store has no purchase at the refused time (#307).
-  if (event.target.id === "board-store" && setsBoard(event.target)) clearTimeClash();
+  if (event.target.id === "board-store" && setsBoard(event.target)) clearClash();
   if (event.target.id === "board-currency") tidyAllMoney();
   refreshBoard();
 });
@@ -1122,7 +1122,10 @@ function attentionText(item) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
   }
-  if (item.kind === "purchase" && isTimeClash(reason)) return `${name}: ${t("timeClash")}`;
+  // A clash of store, time and number: asks for the number, or says this
+  // receipt may be recorded already (purchase-transaction-number D8).
+  const clash = item.kind === "purchase" ? clashKind(reason, payload) : null;
+  if (clash) return `${name}: ${t(clash)}`;
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
@@ -1193,7 +1196,10 @@ async function receiptNodes(item) {
     planId == null ? null : (await snapshot("discount_program")).find((r) => r.id === planId);
   const box = document.createElement("div");
   box.className = "receipt";
-  const head = `${where} ${time}`;
+  // The receipt's number, as receipts print it (purchase-transaction-number
+  // D3).
+  const number = payload?.store_transaction_id;
+  const head = `${where} ${time}${number ? ` No. ${number}` : ""}`;
   box.append(p(plan ? `${head} ${t("discountPlan")}: ${plan.name}` : head), lines);
   if (payload?.total != null) {
     box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
@@ -1287,6 +1293,7 @@ async function backToBoard(opId) {
     form.currency.dataset.touched ||
     form.total.value !== "" ||
     form.tax.value !== "" ||
+    form.store_transaction_id.value.trim() !== "" ||
     typedDiscount ||
     form.querySelector("#board-lines li[data-other]") !== null;
   if (typing && !window.confirm(t("confirmReplaceBoard"))) return;
@@ -1345,9 +1352,9 @@ async function backToBoard(opId) {
       await snapshot("小売店"),
     );
   }
-  const timeClash = isTimeClash(item.reason);
+  const clash = clashKind(item.reason, payload);
   restoreBoard(payload, fields, (await purchaseStore(payload)).zone, {
-    timeClash,
+    clash: clash !== null,
     unrecordedTax: item.meta?.unrecorded_tax,
   });
   if (skipped.length === 0) await dismissAttention(opId);
@@ -1357,7 +1364,7 @@ async function backToBoard(opId) {
     const names = await Promise.all(skipped.map((line) => lineText(item, line)));
     showBoardNotice("notReturned", names.join("、"));
   } else {
-    showBoardNotice(timeClash ? "timeClash" : null);
+    showBoardNotice(clash);
   }
   if (queued) await sync();
 }

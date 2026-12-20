@@ -684,6 +684,11 @@ def test_language_toggle(shop_signed_in):
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
     page.click("#lang")
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    # The receipt number field (purchase-transaction-number, "Label in
+    # English").
+    expect(page.locator('#board [data-i18n="receiptNumber"]')).to_have_text(
+        "Receipt no. (optional)"
+    )
     page.click("#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
     # An add waiting for the worker, in English (#329): an add's state never
@@ -1454,11 +1459,12 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     program: it shows and comes back under that plan (discount-plan D3, D6)."""
     page = shop_signed_in
     _fresh(page)
-    status, purchase, receipt, gone = (
+    status, purchase, receipt, gone, numbered = (
         "00000000-0000-4000-8000-000000000003",
         "00000000-0000-4000-8000-000000000004",
         "00000000-0000-4000-8000-000000000005",
         "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007",
     )
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
@@ -1528,6 +1534,29 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                 ),
                 "meta": {"store": STORE, "titles": {"2000000000": "消えた本"}},
             },
+            {
+                # A numbered receipt refused for the same store, time and
+                # number (purchase-transaction-number D8).
+                **_refused(
+                    numbered,
+                    "purchase",
+                    {
+                        "小売店_id": store,
+                        "purchased_at": "2026-12-14T03:06:00.000Z",
+                        "currency": "jpy",
+                        "lines": [{"isbn": UNTRACKED, "price": 770}],
+                        "total": None,
+                        "taxes": [],
+                        "prices_exclude_tax": False,
+                        "tax_free": False,
+                        "store_transaction_id": "0123",
+                    },
+                ),
+                "reason": {
+                    "code": "23505",
+                    "message": 'duplicate key value violates unique constraint "購入_natural_key"',
+                },
+            },
         ],
     )
     page.click("#send")  # a pass redraws the list
@@ -1541,6 +1570,17 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"
+    )
+    # With no number, it asks for the receipt's number (purchase-transaction-
+    # number D8); one numbered says it may be recorded already.
+    expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
+        "レシート番号を入力"
+    )
+    expect(_attention_item(page, numbered).locator("span").first).to_contain_text(
+        "記録済みかもしれません"
+    )
+    expect(_attention_item(page, numbered).locator(".receipt p").first).to_contain_text(
+        "No. 0123"
     )
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
@@ -1582,9 +1622,18 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     # (#307): the board names the clash, and a second later can be recorded.
     when = page.locator("#board input[name=purchased_at]")
     submit = page.locator("#board button[type=submit]")
+    number = page.locator("#board input[name=store_transaction_id]")
     expect(when).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#board-notice")).to_contain_text("同じ店・同じ日時")
+    expect(page.locator("#board-notice")).to_contain_text("レシート番号を入力")
     expect(submit).to_be_disabled()
+    # A number releases the hold at the same time; blank again, it holds.
+    expect(number).to_have_value("")
+    number.fill("0124")
+    expect(when).to_have_attribute("aria-invalid", "false")
+    expect(submit).to_be_enabled()
+    number.fill("")
+    expect(when).to_have_attribute("aria-invalid", "true")
     when.fill(when.input_value()[:-2] + "01")
     expect(when).to_have_attribute("aria-invalid", "false")
     expect(submit).to_be_enabled()
@@ -1594,6 +1643,19 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#board-notice")).to_contain_text("消えた本 ¥500")
     expect(_attention_item(page, gone)).to_have_count(1)
     assert dialogs == ["confirm", "confirm", "confirm"]
+
+    # The numbered one: back with its number, time and number held together;
+    # another number releases both.
+    page.once("dialog", lambda d: d.accept())
+    _attention_item(page, numbered).locator("button.back").click()
+    expect(_attention_item(page, numbered)).to_have_count(0)
+    expect(number).to_have_value("0123")
+    expect(when).to_have_attribute("aria-invalid", "true")
+    expect(number).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#board-notice")).to_contain_text("記録済みかもしれません")
+    number.fill("0124")
+    expect(when).to_have_attribute("aria-invalid", "false")
+    expect(number).to_have_attribute("aria-invalid", "false")
 
 
 # The 会計 board (plan Task 10) -------------------------------------------
@@ -1765,8 +1827,13 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#new-store")).to_be_hidden()
         expect(page.locator("#board-store option:checked")).to_have_text(label)
         expect(page.locator("#store option", has_text=label)).to_have_count(1)
+        # The receipt's number, as typed: cleaned (purchase-transaction-number
+        # D2, D3), and blank again for the next receipt.
+        number = page.locator("#board input[name=store_transaction_id]")
+        number.fill(" ０１２３")
         page.click("#board button[type=submit]")
         expect(_pending(page)).to_have_text("1")
+        expect(number).to_have_value("")
         # Queued, with the API out of reach: the board says so (D25).
         expect(page.locator("#board-recorded")).to_have_text("送信待ちに入れました")
         expect(page.locator("#board-lines li")).to_have_count(0)
@@ -1814,6 +1881,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#pending-purchases")).to_contain_text(
             "レシートの合計 ¥1,430"
         )
+        expect(page.locator("#pending-purchases")).to_contain_text("No. 0123")
         assert _purchases(stack, NEW_STORE) == []
     finally:
         context.set_offline(False)
@@ -1850,6 +1918,21 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     }
     ((total, tax, items),) = [(t, x, i) for (_, t, x, _o, i) in bought if old in i]
     assert (total, tax, items) == (1430, 130, {old: 1300})
+    # Numbered offline: only the first, 0123; the blank one and the earlier
+    # app's have none.
+    with psycopg.connect(stack["dsn"]) as conn:
+        numbers = dict(
+            conn.execute(
+                "SELECT b.id, b.store_transaction_id FROM 購入 AS b "
+                "JOIN 小売店 AS s ON b.小売店_id = s.id WHERE s.english_name = %s",
+                (NEW_STORE,),
+            ).fetchall()
+        )
+    assert {frozenset(i): numbers[b] for (b, *_, i) in bought} == {
+        frozenset({first, second}): "0123",
+        frozenset({wanted}): None,
+        frozenset({old}): None,
+    }
     # The snapshot's row has replaced the device's store: listed once, by id.
     for menu in ("#board-store", "#store"):
         option = page.locator(f"{menu} option", has_text=label)

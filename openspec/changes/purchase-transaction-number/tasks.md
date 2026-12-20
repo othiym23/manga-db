@@ -90,14 +90,16 @@ command or Airtable write is part of any task.
 
 ## 5. The receipt number on the board (about 1.5 hours)
 
-- [ ] 5.1 Stack assertions first, in `tests/deploy/test_shop_stack.py` (D12):
+- [x] 5.1 Stack assertions first, in `tests/deploy/test_shop_stack.py` (D12):
       `test_checkout_offline_once` (`:1704`; 「 ０１２３」, 「No. 0123」 in the
       pending list, blank after recording, `0123` stored, the others NULL),
       `test_attention_dismiss` (`:1437`; the two clash texts, the hold on time
       and number, released by changing the number), `test_language_toggle`
       (`:670`; the English label). Verify: they fail under
-      `mise run check:stack` for the missing field.
-- [ ] 5.2 The field and its flow (D3, D8): `app/shop/index.html` (the label in
+      `mise run check:stack` for the missing field. _`test_attention_dismiss`
+      also gained one numbered refused item (D12), and its unnumbered one checks
+      that a number releases the hold and a blank one holds again._
+- [x] 5.2 The field and its flow (D3, D8): `app/shop/index.html` (the label in
       `.board-head`, `inputmode="numeric"`, `maxlength="40"`), `shop.css` (its
       own row, `grid-column: 1 / -1`), `cart.js` (`readAll` adds
       `store_transaction_id` only when not null; `resetBoard` empties it;

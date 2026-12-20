@@ -37,6 +37,7 @@ import { all, del, get, put, tx } from "./idb.js";
 import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
 import {
   boardTotal,
+  cleanReceiptNumber,
   currencySign,
   discountFor,
   formatMoney,
@@ -509,7 +510,9 @@ export function resetBoard(filter, { keepStore = false } = {}) {
     delete el.dataset.touched;
   }
   delete form.tax_rate.dataset.calculated;
-  clashedTime = null;
+  // The receipt's number is never prefilled or remembered (D3).
+  form.store_transaction_id.value = "";
+  clashed = null;
   prefillBoard(filter);
 }
 
@@ -524,32 +527,34 @@ let restoredStore = null;
 let restoredPlan = null;
 const restoredFields = new Map();
 
-// A time refused because a purchase at the board's store and that time is
-// already recorded (23505 on 購入_natural_key, #307), in whole seconds since
-// the epoch, or null. The board holds it invalid until the owner changes the
-// time or the store, or the board is reset, so 「購入を記録」 can't send the
-// same clash again.
-let clashedTime = null;
+// A time and number refused because a purchase at the board's store, that
+// time and that number (none matching none) is already recorded (23505 on
+// 購入_natural_key, #307): {time, in whole seconds since the epoch, number,
+// cleaned or null}, or null. The board holds both invalid until the owner
+// changes the time, the number or the store, or the board is reset, so
+// 「購入を記録」 can't send the same clash again (purchase-transaction-number
+// D8).
+let clashed = null;
 
-export function clearTimeClash() {
-  clashedTime = null;
+export function clearClash() {
+  clashed = null;
 }
 
 // The board's store, set as the owner's own choice: a store just added.
 export function chooseBoardStore(id) {
-  clashedTime = null;
+  clashed = null;
   restoredStore = String(id);
   boardForm().store.dataset.touched = "1";
 }
 
 // `payload` is in record_purchase's shape (sync.js translates an old one);
-// `zone` is its store's, for its time. `timeClash`: it was refused for its
-// store and time (#307), so that time is held invalid.
+// `zone` is its store's, for its time. `clash`: it was refused for its store,
+// time and number (#307), so that time and number are held invalid.
 export function restoreBoard(
   payload,
   fields,
   zone,
-  { timeClash = false, unrecordedTax = null } = {},
+  { clash = false, unrecordedTax = null } = {},
 ) {
   const form = boardForm();
   const { currency } = payload;
@@ -560,11 +565,17 @@ export function restoreBoard(
       : storeKey(payload.new_store_english_name, payload.new_store_location);
   form.store.dataset.touched = "1";
   const when = new Date(payload.purchased_at);
-  clashedTime = null;
+  clashed = null;
+  form.store_transaction_id.value = payload.store_transaction_id ?? "";
   if (!Number.isNaN(when.getTime())) {
     form.purchased_at.value = boardTime(when, zone);
     form.purchased_at.dataset.touched = "1";
-    if (timeClash) clashedTime = Math.floor(when.getTime() / 1000);
+    if (clash) {
+      clashed = {
+        time: Math.floor(when.getTime() / 1000),
+        number: cleanReceiptNumber(payload.store_transaction_id),
+      };
+    }
   }
   form.currency.value = currency;
   form.total.value = money(payload.total);
@@ -866,8 +877,14 @@ function readAll() {
   }
   const taxes = tax === null || rate === null ? [] : [{ rate, tax, rate_calculated: rateCalculated }];
   const when = wallTimeToInstant(form.purchased_at.value, boardZone());
-  if (clashedTime !== null && Math.floor(when.getTime() / 1000) === clashedTime) {
-    invalid.push(form.purchased_at);
+  // The receipt's number, cleaned as the server cleans it (D2, D3).
+  const number = cleanReceiptNumber(form.store_transaction_id.value);
+  if (
+    clashed !== null &&
+    Math.floor(when.getTime() / 1000) === clashed.time &&
+    number === clashed.number
+  ) {
+    invalid.push(form.purchased_at, form.store_transaction_id);
   }
   // 「新しいプラン…」 is chosen while its form is open: not a plan to record.
   if (form.plan.value === NEW_PLAN) invalid.push(form.plan);
@@ -897,6 +914,9 @@ function readAll() {
     tax_free: form.tax_free.checked,
     brought_home: form.brought_home.checked,
     discount_program_id: /^[0-9]+$/.test(form.plan.value) ? Number(form.plan.value) : null,
+    // Only when given, so a purchase without one is the same request as
+    // before this change (D3).
+    ...(number !== null ? { store_transaction_id: number } : {}),
   };
   return { board, invalid, sum };
 }
@@ -915,7 +935,9 @@ export function refreshBoard() {
     if (input.type === "checkbox") continue;
     input.setAttribute("aria-invalid", String(invalid.includes(input)));
   }
-  form.purchased_at.setAttribute("aria-invalid", String(invalid.includes(form.purchased_at)));
+  for (const input of [form.purchased_at, form.store_transaction_id]) {
+    input.setAttribute("aria-invalid", String(invalid.includes(input)));
+  }
   const { currency } = sum;
   const net = boardTotal(sum.lines, null, false, currency);
   const total = boardTotal(sum.lines, sum.tax, sum.pricesExcludeTax, currency);

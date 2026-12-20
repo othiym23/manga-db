@@ -62,13 +62,16 @@ export const LABELS = {
     backToBoard: "ボードに戻す",
     notReturned: "戻せなかった明細（要確認に残しています）：{n}",
     timeClash:
-      "同じ店・同じ日時（秒まで）の購入がすでに記録されています。同じ分の別のレシートなら、日時の秒を変えて記録してください。",
+      "同じ店・同じ日時（秒まで）の購入がすでに記録されています。別のレシートなら、レシート番号を入力してください。番号がなければ、日時の秒を変えて記録してください。",
+    numberClash:
+      "同じ店・同じ日時・同じレシート番号の購入がすでに記録されています。このレシートは記録済みかもしれません。",
     confirmReplaceBoard: "入力中の会計を、この購入の内容で置き換えますか？",
     confirmDismissPurchase:
       "この購入は記録されていません。消去するとレシートの内容はこの端末からも消えます。消去しますか？",
     confirmSignOut:
       "未送信の変更が {n} 件あります。端末に残り、次のサインイン後に送信されます。サインアウトしますか？",
     purchasedAt: "日時",
+    receiptNumber: "レシート番号（任意）",
     chooseStore: "小売店を選んでください",
     newStore: "新しい店…",
     newStoreLegend: "新しい店",
@@ -259,13 +262,16 @@ export const LABELS = {
     backToBoard: "Back to the board",
     notReturned: "Not put back (kept under Needs attention): {n}",
     timeClash:
-      "A purchase at the same store and time (to the second) is already recorded. If this is another receipt from the same minute, change the time's seconds and record it.",
+      "A purchase at the same store and time (to the second) is already recorded. If this is another receipt, enter its receipt number; if it has none, change the time's seconds.",
+    numberClash:
+      "A purchase at the same store and time with the same receipt number is already recorded. This receipt may be recorded already.",
     confirmReplaceBoard: "Replace the receipt being entered with this purchase?",
     confirmDismissPurchase:
       "This purchase was not recorded. Dismissing it deletes the receipt from this device too. Dismiss it?",
     confirmSignOut:
       "{n} changes are not sent yet. They stay on this device and are sent after the next sign-in. Sign out?",
     purchasedAt: "Date and time",
+    receiptNumber: "Receipt no. (optional)",
     chooseStore: "Choose a store",
     newStore: "New store…",
     newStoreLegend: "New store",
