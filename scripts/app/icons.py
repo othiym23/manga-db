@@ -6,11 +6,15 @@
 Reads app/icon-sources/{shop,triage}.png (square, at least 1024 px), writes
 icon-180/192/512.png and icon-maskable-512.png into app/<app>/, records each
 source's sha256 in app/icon-sources/sources.json and rewrites the shop's
-sw.js VERSION. The outputs are committed, so CI and euterpe need no image tool.
+sw.js VERSION. The committed sources and icons are public placeholders, so CI
+and euterpe need no image tool. The owner's copyrighted art is never committed:
+it stays in `private_sources()`, and `deploy:sync` makes the deployed icons from
+it into a stage folder outside the repository with `make_icons` (private-app-icons D1, D2).
 """
 
 import hashlib
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -28,6 +32,8 @@ SIZES = (180, 192, 512)
 MASKABLE = 410  # inner size, padded to 512 so it sits in the 80% safe zone
 PAD = "111113"
 MIN_SOURCE = 1024
+
+PRIVATE_DEFAULT = Path.home() / "projects" / "manga-db-private" / "icon-sources"
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -91,6 +97,31 @@ def _check_output(path: Path, size: int) -> None:
         raise ValueError(f"{path}: {width}×{height}, expected {size}×{size}")
 
 
+def private_sources() -> Path:
+    """The owner's art folder, outside the repository (private-app-icons D1):
+    $MANGA_ICON_SOURCES, else ~/projects/manga-db-private/icon-sources."""
+    override = os.environ.get("MANGA_ICON_SOURCES")
+    return Path(override) if override else PRIVATE_DEFAULT
+
+
+def make_icons(src: Path, out_dir: Path) -> None:
+    """Write one app's four icons from `src` into `out_dir`."""
+    for size in SIZES:
+        dst = out_dir / f"icon-{size}.png"
+        _sips(
+            "-s", "format", "png", "-z", str(size), str(size), str(src),
+            "--out", str(dst),
+        )  # fmt: skip
+        _check_output(dst, size)
+    dst = out_dir / "icon-maskable-512.png"
+    _sips(
+        "-s", "format", "png", "-z", str(MASKABLE), str(MASKABLE), str(src),
+        "--out", str(dst),
+    )  # fmt: skip
+    _sips("-p", "512", "512", "--padColor", PAD, str(dst))
+    _check_output(dst, 512)
+
+
 def main(argv: list[str] | None = None) -> int:
     if sys.platform != "darwin":
         print("mise run icons needs macOS: it resizes with sips", file=sys.stderr)
@@ -113,35 +144,7 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
     for app, src in sources.items():
-        out = APP / app
-        for size in SIZES:
-            dst = out / f"icon-{size}.png"
-            _sips(
-                "-s",
-                "format",
-                "png",
-                "-z",
-                str(size),
-                str(size),
-                str(src),
-                "--out",
-                str(dst),
-            )
-            _check_output(dst, size)
-        dst = out / "icon-maskable-512.png"
-        _sips(
-            "-s",
-            "format",
-            "png",
-            "-z",
-            str(MASKABLE),
-            str(MASKABLE),
-            str(src),
-            "--out",
-            str(dst),
-        )
-        _sips("-p", "512", "512", "--padColor", PAD, str(dst))
-        _check_output(dst, 512)
+        make_icons(src, APP / app)
         print(f"{app}: wrote {len(SIZES) + 1} icons")
     (SOURCES / "sources.json").write_text(
         json.dumps(

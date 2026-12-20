@@ -106,10 +106,12 @@ def content_version(root: Path) -> str:
 def write_version(root: Path) -> str:
     sw = root / "sw.js"
     version = content_version(root)
-    text, count = VERSION_RE.subn(f'const VERSION = "{version}";', sw.read_text())
+    old = sw.read_text()
+    text, count = VERSION_RE.subn(f'const VERSION = "{version}";', old)
     if count != 1:
         raise ValueError('sw.js needs exactly one `const VERSION = "...";` line')
-    sw.write_text(text)
+    if text != old:  # an unchanged file keeps its mtime (rsync skips it)
+        sw.write_text(text)
     return version
 
 

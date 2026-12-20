@@ -468,10 +468,14 @@ matches `/triage` to that handler and redirects it to `/triage/` (read from
 v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
 
 1. The dismissal migration: `mise run deploy:migrate` (dry-run first).
-2. On the Mac, `mise run deploy:sync`. It copies `app/triage/` to
-   `/volume1/docker/manga-megami/triage/` and never `config.js`. The folder must
-   exist before `ts` starts, because DSM's Docker refuses a bind mount whose
-   source is missing.
+2. On the Mac, `mise run deploy:sync`. It first runs `deploy:stage-apps`, which
+   copies `app/triage/` into the stage folder
+   (`~/projects/manga-db-private/app-stage/`, outside the repository;
+   `MANGA_APP_STAGE` overrides) and, if the owner's `triage.png` is in their art
+   folder (see step 15.2), makes the four icons from it; then it copies the
+   stage's `triage/` to `/volume1/docker/manga-megami/triage/` and never
+   `config.js`. The folder must exist before `ts` starts, because DSM's Docker
+   refuses a bind mount whose source is missing.
 3. OWNER, on euterpe: write `triage/config.js` from the `ANON_KEY` in `.env`
    without printing it (the anon key is public by design, but it never goes in
    the repository), then reload the serve config. The command strips a `\r` from
@@ -563,9 +567,29 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-2. Mac: `mise run deploy:sync`. It copies `app/shop/` to
+2. Mac: `mise run deploy:sync`. It stages `app/shop/` into the stage folder
+   (step 13.2), then copies the staged copy to
    `/volume1/docker/manga-megami/shop/` (never `config.js`) and rebuilds the
    worker's build context.
+
+   **The owner's icons.** The icon art is copyrighted, so it is never in the
+   repository. It lives in `~/projects/manga-db-private/icon-sources/`
+   (`shop.png`, `triage.png`; square, at least 1024 px; `MANGA_ICON_SOURCES`
+   names another folder). `deploy:stage-apps` makes each app's four icons from
+   its source into the stage, over the committed placeholders, and always writes
+   the staged shop's `sw.js` `VERSION` from the staged files, so installed shop
+   apps take the new icons on their next load. It prints one line per app:
+   `shop: owner's icons from <folder>`, or
+   `warning: shop: placeholder icons (no <folder>/shop.png)`, which means the
+   placeholders were sent. The stage (`~/projects/manga-db-private/app-stage/`,
+   or `$MANGA_APP_STAGE`) stays between syncs and lies outside the repository,
+   so no checkout can commit it. A source that is not square or under 1024 px
+   stops the sync before anything is staged; one with an alpha channel gets a
+   warning (iOS shows transparency black). `deploy:sync` needs macOS when art is
+   present (it resizes with `sips`); with none it runs anywhere. iOS keeps the
+   icon from install time: after the first deploy with the art, delete and
+   re-add both Home Screen shortcuts once.
+
 3. OWNER, on euterpe: make sure the folder exists (DSM's Docker refuses a
    missing bind-mount source), write `shop/config.js` from `.env` with step
    13.3's command, then recreate `ts` so it mounts the folder:
