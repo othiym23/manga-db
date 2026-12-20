@@ -15,7 +15,7 @@ is implemented and tested. Estimates are for the work itself (design.md,
 
 ## 2. Helpers (about 0.5 hours)
 
-- [ ] 2.1 `periodsOf`, `periodStatus`, `nextPeriod`, `periodProblem`,
+- [x] 2.1 `periodsOf`, `periodStatus`, `nextPeriod`, `periodProblem`,
       `feeChanges` in `receipt.js`, with bun cases failing first (plan Task 2)
 
 ## 3. The plan form (about 1.75 hours)

@@ -324,3 +324,113 @@ export function clashKind(reason, payload) {
   }
   return payload?.store_transaction_id != null ? "numberClash" : "timeClash";
 }
+
+// ---- Plan fees (plan-fees design D1, D3, D4). A period is a discount_program_fee
+// row {period_start, period_end, currency, amount, notes}; dates are
+// "YYYY-MM-DD" strings, which compare in order as strings. Date arithmetic is
+// on UTC parts, never the device's zone.
+
+// `programId`'s periods, newest start first.
+export function periodsOf(fees, programId) {
+  return (fees ?? [])
+    .filter((f) => String(f.discount_program_id) === String(programId))
+    .sort((a, b) => (a.period_start < b.period_start ? 1 : a.period_start > b.period_start ? -1 : 0));
+}
+
+// Where `date` stands against the periods (D4): `current` is the period
+// covering it; `lapsedAfter` the latest end before it when none covers it;
+// `beforeFirst` is true when periods exist and all start after it, a state of
+// its own: nothing had lapsed yet, so nothing is shown (spec "A purchase dated
+// before the first period").
+export function periodStatus(periods, date) {
+  const list = periods ?? [];
+  const current = list.find((p) => p.period_start <= date && date <= p.period_end) ?? null;
+  if (current || list.length === 0) return { current, lapsedAfter: null, beforeFirst: false };
+  const ended = list.map((p) => p.period_end).filter((end) => end < date);
+  if (ended.length === 0) return { current: null, lapsedAfter: null, beforeFirst: true };
+  return { current: null, lapsedAfter: ended.reduce((a, b) => (a > b ? a : b)), beforeFirst: false };
+}
+
+const utcDate = (text) => {
+  const [y, m, d] = text.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+const dateText = (date) => date.toISOString().slice(0, 10);
+
+// The period one year on from the one with the latest start (D3), with its
+// amount and currency; with none, from `today` in `currency`, with no amount.
+// "+1 year" sets the UTC year, so a start on 02-29 becomes 03-01 and the
+// period ends 02-28.
+export function nextPeriod(periods, today, currency) {
+  const latest = (periods ?? []).reduce(
+    (a, b) => (a == null || b.period_start > a.period_start ? b : a),
+    null,
+  );
+  let start = today;
+  if (latest) {
+    const day = utcDate(latest.period_end);
+    day.setUTCDate(day.getUTCDate() + 1);
+    start = dateText(day);
+  }
+  const end = utcDate(start);
+  end.setUTCFullYear(end.getUTCFullYear() + 1);
+  end.setUTCDate(end.getUTCDate() - 1);
+  return {
+    period_start: start,
+    period_end: dateText(end),
+    currency: latest ? latest.currency : currency,
+    amount: latest ? latest.amount : null,
+  };
+}
+
+// Why the form must not send `period`, as a message key, or null: the dates
+// are missing or reversed, no amount above 0, or a fraction of a yen (as the
+// table's CHECKs, which the server also returns as 23514).
+export function periodProblem(period) {
+  const { period_start: start, period_end: end, currency, amount } = period;
+  if (!start || !end || end < start) return "planFeeDates";
+  if (amount == null || Number.isNaN(amount) || !(amount > 0)) return "planFeeAmountMissing";
+  if (currency === "jpy" && !Number.isInteger(amount)) return "planFeeYen";
+  return null;
+}
+
+const cents = (amount) => Math.round(amount * 100);
+const noteOf = (notes) => (notes ?? "").trim() || null;
+const sameFee = (a, b) =>
+  a.period_start === b.period_start &&
+  a.period_end === b.period_end &&
+  a.currency === b.currency &&
+  cents(a.amount) === cents(b.amount) &&
+  noteOf(a.notes) === noteOf(b.notes);
+
+// save_discount_program's fee_changes (design D1) from the form's rows
+// {original_start, deleted, period}: only the rows deleted, changed from
+// `original` (the snapshot's periods) or added, deletes first, then changes,
+// then adds. A row added and deleted before saving is nothing.
+export function feeChanges(original, rows) {
+  const deletes = [];
+  const changes = [];
+  const adds = [];
+  for (const { original_start: from, deleted, period } of rows) {
+    if (from == null) {
+      if (!deleted) adds.push(entryOf(period));
+      continue;
+    }
+    if (deleted) {
+      deletes.push({ original_start: from, delete: true });
+      continue;
+    }
+    const was = original.find((p) => p.period_start === from);
+    if (was && sameFee(was, period)) continue;
+    changes.push({ original_start: from, ...entryOf(period) });
+  }
+  return [...deletes, ...changes, ...adds];
+}
+
+const entryOf = (p) => ({
+  period_start: p.period_start,
+  period_end: p.period_end,
+  currency: p.currency,
+  amount: p.amount,
+  notes: noteOf(p.notes),
+});
