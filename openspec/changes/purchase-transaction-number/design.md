@@ -769,3 +769,15 @@ answers or from discount-plan.
   - (b) Every program covering the store, as Gate 1 worded it, whatever plan is
     chosen. Catches a number typed after the plan was changed by hand, at the
     cost of asking about a card the purchase isn't using.
+
+## Approval
+
+Gates 2 and 3 approved by the owner on 2026-12-20, light path (design.md and
+tasks.md together), with the recommended answers to the design calls:
+
+- **G1:** the member number is entered in the plan editor, beside the name, rate
+  and stores, and saved online with the plan.
+- **G2:** the 「会員番号ではありませんか？」 check compares against the
+  purchase's chosen plan only.
+
+Implementation starts once the receipt-details tax fix is merged.
