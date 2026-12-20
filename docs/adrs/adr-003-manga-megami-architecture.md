@@ -23,6 +23,10 @@ and its amendments, this amendment governs while it stands. Evidence and NDL's
 terms are in `docs/domain/source-access.md` and
 `docs/domain/bibliographic-data.md`.
 
+**Amended 2026-12-19** (owner, at the `release-pending-copies` Gate 1,
+2026-12-19) (§8). Released discovered copies move on by the owner's rule; see
+§8.
+
 ## Context
 
 The application is named **漫画女神**. Its owner travels to Japan around
@@ -126,6 +130,18 @@ Forces:
    pre-filled from レーベル where possible.
 8. **Discovered volumes enter as `pending`**, the owner's existing triage
    status, never directly as `want`.
+
+   **Amended 2026-12-19** (owner, at the `release-pending-copies` Gate 1,
+   2026-12-19): discovery still enters a copy only as `pending`, and the
+   worker's role still cannot set a copy's status itself. `pending` means
+   "discovered, not yet decided". Once a volume is released, that is once its
+   体現形's release date is on or before the day's date in Japan, the worker's
+   daily run decides for the owner, by the owner's rule: a discovered `pending`
+   copy that no Airtable record has taken over becomes `want` when the nearest
+   earlier 巻 of its edition run has a copy owned or on its way, and `queued`
+   otherwise. It does so through one SECURITY DEFINER function, and needs no NDL
+   request. Copies loaded from Airtable as 保留, and discovered copies with no
+   full release date, stay `pending` until the owner decides.
 
 ### Roadmap (trip-first)
 

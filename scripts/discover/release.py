@@ -17,8 +17,7 @@ import psycopg
 
 import db
 from report import Kind, Report
-
-SOURCE = "discover"
+from runner import SOURCE
 
 
 def run(conn: psycopg.Connection, report: Report) -> None:

@@ -15,5 +15,5 @@ implemented and tested.
 
 ## 3. Docs and verify
 
-- [ ] 3.1 ADR-003 §8 amendment, the `deploy/README.md` step 12 note, checks,
+- [x] 3.1 ADR-003 §8 amendment, the `deploy/README.md` step 12 note, checks,
       stack run and the scenario → test table (plan Task 3)
