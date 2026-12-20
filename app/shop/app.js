@@ -80,11 +80,11 @@ import {
 import { formatMoney, instantToWallTime, isTimeClash } from "./receipt.js";
 import {
   ownedIsbns,
-  pauseCamera,
   refreshResult,
   resultCopy,
   scanInto,
   startCamera,
+  stopCamera,
   submitTyped,
 } from "./scan.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
@@ -195,10 +195,11 @@ function showView(view, message = "") {
 // Inside the app: the list, or one of the bottom bar's views. Tapping the
 // shown view's button again goes back to the list. The 会計 board takes the
 // store filter's 小売店 and the time as it opens; the scan view starts the
-// camera, and leaving it disables the tracks, kept for the launch (D17, #277).
+// camera, and leaving it stops the camera at once, so the light goes out
+// (shop-adds-polish D10, #332).
 function showPanel(name) {
   if (name === "checkout") prefillBoard(filter);
-  if (name !== "scan") pauseCamera();
+  if (name !== "scan") stopCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }

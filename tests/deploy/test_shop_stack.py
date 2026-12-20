@@ -2227,10 +2227,11 @@ LIVE_ENABLED = (
 )
 
 
-def test_camera_asked_once_per_launch(shop_signed_in):
-    # #277: one stream per launch, so iOS asks at most once. Leaving the scan
-    # view disables the tracks (the camera light goes out) without stopping
-    # them; scanning again re-enables them, with no new getUserMedia call.
+def test_camera_off_away_from_scan(shop_signed_in):
+    # #332 (replacing #277's one stream per launch): iOS keeps the camera light
+    # on while the app holds a stream, even with its tracks disabled. So
+    # leaving the scan view stops every track at once, and opening it again
+    # asks for the camera again, with a new getUserMedia call.
     page = shop_signed_in
     page.add_init_script(FAKE_CAMERA)
     page.reload()
@@ -2243,12 +2244,13 @@ def test_camera_asked_once_per_launch(shop_signed_in):
     assert asked[1] == {"audio": False, "video": {"facingMode": "environment"}}
     assert "min" not in json.dumps(asked)
     page.click('#bar button[data-view="checkout"]')
-    page.wait_for_function(
-        "() => window.__tracks.every((t) => t.readyState === 'live' && !t.enabled)"
-    )
+    # Right after leaving: no wait, every track has ended.
+    assert page.evaluate("() => window.__tracks.every((t) => t.readyState === 'ended')")
     _open_scan(page)
-    page.wait_for_function(LIVE_ENABLED)
-    assert page.evaluate("() => window.__asked.length") == 2
+    page.wait_for_function(
+        "() => window.__asked.length === 3 && window.__tracks.some("
+        "(t) => t.readyState === 'live' && t.enabled)"
+    )
 
 
 # Title search and adds (plan Task 12) -------------------------------------

@@ -132,11 +132,13 @@ const HIDDEN_STOP_MS = 5 * 60 * 1000;
 const STALL_CHECK_MS = 2000;
 let hiddenTimer = null;
 
-// The camera for the scan view (design D17, #277): one stream for the launch,
-// since iOS home-screen apps may ask again at every getUserMedia call. The
-// first スキャン tap asks for it; leaving the scan view only disables its
-// tracks (pauseCamera), and coming back enables them again. When it can't be
-// had (refused, no camera), the view says so and typing remains.
+// The camera for the scan view (shop-adds-polish D10, #332, replacing #277's
+// one stream per launch): iOS keeps the camera light on while the app holds a
+// stream, even with its tracks disabled. So each opening of the scan view
+// asks for the camera (iOS may prompt again), and leaving it stops the stream
+// at once (stopCamera, from app.js). Only a hidden page keeps the stream,
+// disabled (pauseCamera), for HIDDEN_STOP_MS. When it can't be had (refused,
+// no camera), the view says so and typing remains.
 export function startCamera() {
   if (stream && ended(stream)) stopCamera();
   if (stream) {
@@ -153,10 +155,11 @@ export function startCamera() {
       stream = media;
       showCameraNote(false);
       video().srcObject = media;
-      // The owner left the scan view, or the page went to the background,
-      // while the camera was being asked for: keep the stream, disabled (the
-      // hidden timer gives it up after HIDDEN_STOP_MS).
-      if (scanShown() && document.visibilityState !== "hidden") resumeStream();
+      // The owner left the scan view while the camera was being asked for:
+      // stop it at once. The page went to the background instead: keep the
+      // stream, disabled (the hidden timer gives it up after HIDDEN_STOP_MS).
+      if (!scanShown()) stopCamera();
+      else if (document.visibilityState !== "hidden") resumeStream();
       else setTracks(media, false);
     })
     .catch(() => showCameraNote(true))
@@ -175,17 +178,18 @@ function resumeStream() {
   if (timer === null) nextFrame();
 }
 
-// Leaves the stream and its grant in place, with its tracks disabled (the
-// camera light should go out) and no frames read: on leaving the scan view
-// (app.js), and in the background.
-export function pauseCamera() {
+// Leaves the stream and its grant in place, with its tracks disabled and no
+// frames read: only for the hidden page (iOS suspends capture in the
+// background anyway), so a return to the scan view resumes without asking.
+function pauseCamera() {
   clearTimeout(timer);
   timer = null;
   setTracks(stream, false);
   video()?.pause();
 }
 
-// Gives the stream up: on pagehide, and after HIDDEN_STOP_MS in the
+// Gives the stream up, so every track ends and the light goes out: on
+// leaving the scan view (app.js), on pagehide, and after HIDDEN_STOP_MS in the
 // background. The next スキャン tap asks for the camera again.
 export function stopCamera() {
   clearTimeout(timer);

@@ -90,12 +90,12 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 6. The camera light (#332; 0.3 h)
 
-- [ ] 6.1 Test first. Rename `test_camera_asked_once_per_launch` to
+- [x] 6.1 Test first. Rename `test_camera_asked_once_per_launch` to
       `test_camera_off_away_from_scan`: right after leaving the scan view every
       track is `ended`, and opening it again makes a new `getUserMedia` call.
       Rewrite its comment (#332 replaces #277). Verify: it fails on `ended`.
       (0.1 h)
-- [ ] 6.2 `app/shop/app.js` `showPanel` calls `stopCamera()` off the scan view;
+- [x] 6.2 `app/shop/app.js` `showPanel` calls `stopCamera()` off the scan view;
       `app/shop/scan.js` stops a stream that arrives off the scan view instead
       of keeping it disabled, and keeps `pauseCamera` for the hidden page only
       (D10). Update the comments that promise one request per launch. Verify:
