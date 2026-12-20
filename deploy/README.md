@@ -23,10 +23,11 @@ To update: fetch a newer upstream, rerun `trim_envoy.py`, diff
 
 ## Deploying to euterpe
 
-Steps marked **OWNER** need root on euterpe (docker needs sudo with a password)
-or the Tailscale admin console. The others run on the Mac from the repo root.
-Docker on euterpe is `/usr/local/bin/docker`; it is not on the ssh user's PATH.
-Below, `<tailnet>` is the tailnet's DNS name (admin console, DNS page).
+Steps marked **OWNER** need root on euterpe or the Tailscale admin console. The
+OWNER commands on euterpe are written for a root shell (`sudo -i`), so they have
+no `sudo`. The others run on the Mac from the repo root. Docker on euterpe is
+`/usr/local/bin/docker`; it is not on the ssh user's PATH. Below, `<tailnet>` is
+the tailnet's DNS name (admin console, DNS page).
 
 The 1Password item `manga-megami` holds the owner's email and password, the TOTP
 (one-time password field), and two extra fields copied from euterpe's `.env` in
@@ -45,8 +46,8 @@ step 3: `ANON_KEY` and `POSTGRES_PASSWORD`.
 ### 2. OWNER: the directory on euterpe
 
 ```sh
-sudo mkdir -p /volume1/docker/manga-megami
-sudo chown ogd /volume1/docker/manga-megami
+mkdir -p /volume1/docker/manga-megami
+chown ogd /volume1/docker/manga-megami
 ```
 
 Then, on the Mac: `mise run deploy:sync`.
@@ -74,8 +75,8 @@ WEBAUTHN_RP_ID=manga-megami.<tailnet>.ts.net
 DASHBOARD_USERNAME=supabase
 JWT_EXPIRY=3600
 END
-sudo chown root:root .env && sudo chmod 600 .env
-sudo grep -E '^(ANON_KEY|POSTGRES_PASSWORD)=' .env
+chown root:root .env && chmod 600 .env
+grep -E '^(ANON_KEY|POSTGRES_PASSWORD)=' .env
 ```
 
 Copy those two values into the 1Password item, labelled `ANON_KEY` and
@@ -88,9 +89,9 @@ cd /volume1/docker/manga-megami
 # DSM's Docker won't create missing bind-mount folders. triage/ comes from
 # deploy:sync (step 2), which creates it as ogd: don't mkdir it as root, or
 # later syncs can't write to it.
-sudo mkdir -p volumes/db/data volumes/storage tailscale/state
-sudo /usr/local/bin/docker compose up -d
-sudo /usr/local/bin/docker compose ps
+mkdir -p volumes/db/data volumes/storage tailscale/state
+/usr/local/bin/docker compose up -d
+/usr/local/bin/docker compose ps
 ```
 
 Expected: db, rest, auth, storage, imgproxy and api-gw are `(healthy)`, ts is
@@ -137,7 +138,7 @@ prompts for the email and the password twice; the password may hold any
 character, and neither it nor the service key appears on a command line:
 
 ```sh
-sudo bash /volume1/docker/manga-megami/create_owner.sh
+bash /volume1/docker/manga-megami/create_owner.sh
 ```
 
 Expected: one line, `{"id":"…","email":"…","role":"authenticated"}`.
@@ -187,13 +188,13 @@ dump contains).
 ### 9. OWNER: memory
 
 ```sh
-sudo /usr/local/bin/docker stats --no-stream
+/usr/local/bin/docker stats --no-stream
 ```
 
 Compare with the table under [Memory](#memory). Raise a `mem_limit` in
 `compose.yaml` (on the Mac) only where idle use is already near it; don't lower
 limits to match idle use. Then `mise run deploy:sync` and
-`sudo /usr/local/bin/docker compose up -d`.
+`/usr/local/bin/docker compose up -d`.
 
 ### 10. Mac: Storage check
 
@@ -429,7 +430,7 @@ has a `pending-released` line per copy, and the log reads
 
    The leading newline keeps a `.env` without a final newline intact (an extra
    blank line is harmless). Then check that `.env` is still `root:root`, mode
-   600 (`sudo ls -l .env`; the file's contents stay unread).
+   600 (`ls -l .env`; the file's contents stay unread).
 
 3. **Mac:** with the tunnel up, apply any new migration and set the role's
    password to the same value (step 5; `deploy:migrate` for the schema).
@@ -441,15 +442,15 @@ has a `pending-released` line per copy, and the log reads
    ```sh
    cd /volume1/docker/manga-megami
    # DSM's Docker won't create a missing bind-mount folder.
-   sudo mkdir -p volumes/worker-reports
-   sudo /usr/local/bin/docker compose build worker
-   sudo /usr/local/bin/docker compose up -d worker
-   sudo /usr/local/bin/docker compose logs worker
+   mkdir -p volumes/worker-reports
+   /usr/local/bin/docker compose build worker
+   /usr/local/bin/docker compose up -d worker
+   /usr/local/bin/docker compose logs worker
    ```
 
 Expected: the log shows `schedule: next run <date>T03:30:00+09:00`. To try it
 now, with the owner present:
-`sudo /usr/local/bin/docker compose exec worker uv run --no-sync python scripts/discover run --budget 5`.
+`/usr/local/bin/docker compose exec worker uv run --no-sync python scripts/discover run --budget 5`.
 
 Each run writes a report, `discover-<timestamp>.csv`, to
 `/volume1/docker/manga-megami/volumes/worker-reports/` (the container's
@@ -479,7 +480,7 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    empty one:
 
    ```sh
-   cd /volume1/docker/manga-megami && sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' && sudo /usr/local/bin/docker compose up -d --force-recreate ts
+   cd /volume1/docker/manga-megami && sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' && /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
 4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
@@ -570,15 +571,15 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    13.3's command, then recreate `ts` so it mounts the folder:
 
    ```sh
-   sudo mkdir -p /volume1/docker/manga-megami/shop
+   mkdir -p /volume1/docker/manga-megami/shop
    ```
 
    ```sh
-   cd /volume1/docker/manga-megami && sudo sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > shop/config.js'
+   cd /volume1/docker/manga-megami && sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > shop/config.js'
    ```
 
    ```sh
-   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose up -d --force-recreate ts
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d --force-recreate ts
    ```
 
    The service worker caches `config.js` with the app's files, outside the
@@ -590,14 +591,14 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
 4. OWNER, on euterpe: rebuild and restart the worker, so it runs the add tick.
 
    ```sh
-   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose build worker
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker
    ```
 
    ```sh
-   cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose up -d worker
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d worker
    ```
 
-   Expected, in `sudo /usr/local/bin/docker compose logs worker`:
+   Expected, in `/usr/local/bin/docker compose logs worker`:
    `schedule: next run <date>T03:30:00+09:00`. A tick with nothing queued logs
    nothing; within a minute of an add, a line such as `adds: 1 title_only` and a
    `report: /reports/adds-<timestamp>.csv`. `adds: failed (OperationalError)`
@@ -695,9 +696,9 @@ means that guard will not fire).
    ```
 
 3. Mac: `mise run deploy:sync`. Then the owner, as in step 12:
-   `sudo /usr/local/bin/docker compose build worker`, then
-   `sudo /usr/local/bin/docker compose up -d worker`. The shop app updates
-   through its version check.
+   `/usr/local/bin/docker compose build worker`, then
+   `/usr/local/bin/docker compose up -d worker`. The shop app updates through
+   its version check.
 4. Mac: the provenance check, read-only (it sets `SET TRANSACTION READ ONLY` and
    exits 0 whatever it finds):
 
@@ -801,8 +802,8 @@ new schema meanwhile. Every command is one line.
 
 3. Mac: `mise run deploy:sync` (the shop files and the worker's build context).
 4. Owner, on euterpe (as in step 12):
-   `cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose build worker && sudo /usr/local/bin/docker compose up -d worker`,
-   then `sudo /usr/local/bin/docker compose logs --tail 20 worker`. Expected:
+   `cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker && /usr/local/bin/docker compose up -d worker`,
+   then `/usr/local/bin/docker compose logs --tail 20 worker`. Expected:
    `schedule: next run <date>T03:30:00+09:00`, and within a minute an `adds: …`
    summary line, never `adds: failed`.
 5. Owner, on the phone: the shop updates through its version check. The strip
@@ -817,11 +818,10 @@ new schema meanwhile. Every command is one line.
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
-`sudo /usr/local/bin/docker compose --profile studio up -d studio meta`. On the
-Mac: `ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open
-<http://127.0.0.1:8001> and sign in as `supabase` with `DASHBOARD_PASSWORD` from
-`.env`. Stop it afterwards with
-`sudo /usr/local/bin/docker compose stop studio meta`.
+`/usr/local/bin/docker compose --profile studio up -d studio meta`. On the Mac:
+`ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open <http://127.0.0.1:8001>
+and sign in as `supabase` with `DASHBOARD_PASSWORD` from `.env`. Stop it
+afterwards with `/usr/local/bin/docker compose stop studio meta`.
 
 ## Recovery
 
@@ -833,7 +833,7 @@ euterpe's loopback (the host can't reach its own sidecar over the tailnet):
 
 ```sh
 cd /volume1/docker/manga-megami
-sudo sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
+sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
 ```
 
 Note the owner's `id`. With the same two headers, `GET`
