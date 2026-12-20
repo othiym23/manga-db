@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(65);
+SELECT plan(67);
 
 -- apply_add, keep_add and the worker's grants on the add queue (migrations
 -- 20261215000200 and 20261219000200; changes shopping-pwa and
@@ -751,6 +751,22 @@ SELECT results_eq(
     'apply_add on a withdrawn add returns NULL and writes no copy'
 );
 
+-- A withdrawn add cannot be bought, whatever the order of the writes
+INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES (31132, 31096, 'jpy', 3, 500);
+SELECT throws_ok(
+    $$
+    INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES (31140, 31132);
+    SET CONSTRAINTS shop_add_outcome_exclusive IMMEDIATE;
+    $$,
+    '23514', NULL, 'shop_add_purchase: a withdrawn add cannot be bought (23514 at commit)'
+);
+DELETE FROM purchase_line WHERE id = 31132;
+SELECT is(
+    pg_temp.err($$ SELECT set_add_status('31000000-0000-4000-8000-000000000142', NULL) $$) ~ '^22004 ',
+    true,
+    'set_add_status: a NULL status is refused (22004)'
+);
+
 -- Who may call them
 SELECT is(
     pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ SELECT withdraw_add('31000000-0000-4000-8000-000000000143') $q$) $$) ~ '^42501 ',
@@ -767,10 +783,16 @@ SELECT is(
         has_function_privilege('discovery_worker', 'retry_add(uuid)', 'EXECUTE'),
         has_function_privilege('discovery_worker', 'choose_add_publisher(uuid, integer)', 'EXECUTE'),
         has_function_privilege('discovery_worker', 'withdraw_add(uuid)', 'EXECUTE'),
+        has_function_privilege('service_role', 'set_add_status(uuid, item_status)', 'EXECUTE'),
+        has_function_privilege('service_role', 'retry_add(uuid)', 'EXECUTE'),
+        has_function_privilege('service_role', 'choose_add_publisher(uuid, integer)', 'EXECUTE'),
         has_function_privilege('service_role', 'withdraw_add(uuid)', 'EXECUTE'),
+        has_function_privilege('anon', 'set_add_status(uuid, item_status)', 'EXECUTE'),
+        has_function_privilege('anon', 'retry_add(uuid)', 'EXECUTE'),
+        has_function_privilege('anon', 'choose_add_publisher(uuid, integer)', 'EXECUTE'),
         has_function_privilege('anon', 'withdraw_add(uuid)', 'EXECUTE')
     ],
-    ARRAY[true, true, true, true, false, false, false, false, false, false],
+    ARRAY[true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false],
     'grants: EXECUTE on the owner''s add functions for authenticated only'
 );
 

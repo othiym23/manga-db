@@ -3513,6 +3513,9 @@ DECLARE
     v_id integer;
     v_current item_status;
 BEGIN
+    IF set_add_status.status IS NULL THEN
+        RAISE EXCEPTION 'a status is required' USING ERRCODE = '22004';
+    END IF;
     SELECT a.id, a.copy_status INTO v_id, v_current
     FROM shop_add AS a WHERE a.op_id = set_add_status.add_op_id FOR UPDATE;
     IF NOT FOUND THEN
@@ -3539,7 +3542,7 @@ $$;
 
 COMMENT ON FUNCTION public.set_add_status(add_op_id uuid, status public.item_status) IS 'Changes the status an add''s copy will get, by the add''s op id, and returns the add''s state. A
 repeat of the same status writes nothing. Errors: P0002 (no such add), 55000 (the add is bought,
-added or withdrawn: its status is fixed), 23514 (a status outside want, queued and research).
+added or withdrawn: its status is fixed), 22004 (no status), 23514 (a status outside want, queued and research).
 SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts; ADR-007; D6 of
 settle-kept-adds)';
 
@@ -3594,6 +3597,12 @@ BEGIN
         RAISE EXCEPTION 'shop_add %: added, kept and withdrawn are exclusive', NEW.shop_add_id
             USING ERRCODE = '23514';
     END IF;
+    IF EXISTS (SELECT 1 FROM shop_add_withdrawn AS w WHERE w.shop_add_id = NEW.shop_add_id)
+        AND EXISTS (SELECT 1 FROM shop_add_purchase AS p WHERE p.shop_add_id = NEW.shop_add_id)
+    THEN
+        RAISE EXCEPTION 'shop_add %: a bought add cannot be withdrawn', NEW.shop_add_id
+            USING ERRCODE = '23514';
+    END IF;
     RETURN NULL;
 END;
 $$;
@@ -3604,7 +3613,8 @@ $$;
 --
 
 COMMENT ON FUNCTION public.shop_add_outcome_exclusive() IS 'Deferred check that an add is in at most one of shop_add_added, shop_add_kept and
-shop_add_withdrawn; fails with 23514 (spec catalog/volume-drafts)';
+shop_add_withdrawn, and that a withdrawn add is not bought (a shop_add_purchase row); fails with
+23514 (spec catalog/volume-drafts)';
 
 
 --
@@ -12276,6 +12286,13 @@ CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON p
 --
 
 CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_kept DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
+
+
+--
+-- Name: shop_add_purchase shop_add_outcome_exclusive; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER shop_add_outcome_exclusive AFTER INSERT OR UPDATE ON public.shop_add_purchase DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.shop_add_outcome_exclusive();
 
 
 --
