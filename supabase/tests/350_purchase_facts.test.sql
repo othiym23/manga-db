@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(41);
+SELECT plan(42);
 
 -- The derived totals, a purchase's label, the why-bought views and what a
 -- discount program saved (migration 20261219000300; change receipt-details,
@@ -605,6 +605,32 @@ SELECT results_eq(
     $$ SELECT year, discounts, fees FROM discount_program_savings WHERE discount_program_id = 35095 ORDER BY year $$,
     $$ VALUES (2026, 9.00::numeric, 20.00::numeric), (2027, 0, 20.00) $$,
     'discount_program_savings: a year with fees and no discounts shows, with discounts 0'
+);
+
+--
+-- A moved copy, bought (design D9 of release-pending-copies)
+--
+
+-- 巻 22 follows 巻 21, whose copy 35115 receipt C bought; discovery made 35116
+-- after its release, and release_pending_copies() moves it to want before the
+-- purchase. No other 体現形 here has a release date, so nothing else moves.
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (35061, 35020, '単行本', '22');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示, release_date)
+VALUES (35061, 35061, '冊子', '9784093600019', 35000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1);
+INSERT INTO release_origin (体現形_id, source, originated_at) VALUES (35061, 'discovery', '2026-12-22 03:40+09');
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (35116, 35061, 'pending');
+INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (35116, 'discovery', '2026-12-22 03:40+09');
+CREATE TEMP TABLE moved_350 AS SELECT * FROM release_pending_copies();
+INSERT INTO r
+SELECT 'moved', record_purchase(
+    op_id => '35000000-0000-4000-8000-000000000019', 小売店_id => 35091,
+    purchased_at => '2026-12-21 12:00+09', currency => 'jpy', lines => '[{"isbn": "9784093600019"}]'
+);
+SELECT results_eq(
+    $$ SELECT (SELECT status::text FROM moved_350 WHERE 個別資料_id = 35116), l.listing::text
+       FROM purchase_line_listing AS l WHERE l.purchase_line_id = pg_temp.line('moved', 1) $$,
+    $$ VALUES ('want', 'on_list') $$,
+    'A moved copy, bought, was on the list'
 );
 
 --

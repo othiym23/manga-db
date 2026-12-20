@@ -407,6 +407,11 @@ sends nothing more and exits normally; its report says when it stopped (an
 take that followed a wait, the log shows
 `discover: took the NDL lock after <n> s` (or `<n> min` past 90 s).
 
+Each run then moves released discovered `pending` copies to `want` or `queued`
+(ADR-003 §8), with no NDL request and whether or not it got a turn. The report
+has a `pending-released` line per copy, and the log reads
+`release: N moved (W want, Q queued)`.
+
 1. **Mac:** make the password once: a URL-safe hex string (it sits in a URL),
    e.g. from `openssl rand -hex 32 | pbcopy`, pasted into a field
    `DISCOVERY_WORKER_PASSWORD` of the 1Password item `manga-megami`. Never type
