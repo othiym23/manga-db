@@ -102,3 +102,27 @@ behaviour is implemented and tested. Estimates are for the work itself.
       `name` attribute. In `test_plan_form`, red first: the static name check,
       the summary count after ticking two stores, and the saved stores (the
       existing database assertion). Verify: `test_shop_stack.py` passes.
+
+## Archive record (2026-12-20)
+
+Evidence for the ticks, all on `main`:
+
+- Groups 1–4 (tasks 1.1–4.2): PR #348, squash-merged as `ad7748d`; Gate 4
+  approved by the owner on #341, 2026-12-20.
+- Group 5 (tasks 5.1–5.2): PR #352, squash-merged as `4b82a1a`.
+
+### Gate 4 scenario → test table: row added at archive
+
+The scenario → test table for both deltas was given in the Gate 4 report on PR
+#348. receipt-details PR #365 (`563249a`, design D29) later added the scenario
+"Lines in the order put on the board" to "Checkout records the purchase", which
+this change's delta restates, so its row is added here. The owner confirmed on
+2026-12-20 that purchase 153's lines were recorded in entry order, matching the
+receipt (#253,
+<https://github.com/othiym23/manga-db/issues/253#issuecomment-7894691482>).
+
+Key: `wk:` `tests/deploy/test_shop_stack.py`.
+
+| Spec                | Scenario                            | Test                                                              |
+| ------------------- | ----------------------------------- | ----------------------------------------------------------------- |
+| client/shopping-pwa | Lines in the order put on the board | `wk: test_checkout_same_isbn_twice`, `wk: test_attention_dismiss` |
