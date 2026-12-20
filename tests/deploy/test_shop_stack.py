@@ -952,11 +952,24 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     page.click("#send")
     expect(page.locator("#kept-adds")).to_be_visible()
     _open_scan(page)
-    for row in ("header nav", "#queue", "#isbn-form"):
+    control = set()
+    for row in ("#queue", "#isbn-form"):
         heights = page.locator(f"{row} button:visible").evaluate_all(
             "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
         )
         assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+        control |= set(heights)
+    # The header's one control, the ☰ menu button (shop-purchase-list D8): a
+    # full touch target, at least as high as those rows' buttons, and whole
+    # inside the 320 px viewport.
+    menu = page.locator("#menu-wrap #menu-button")
+    expect(menu).to_be_visible()
+    box = menu.evaluate(
+        """(b) => { const r = b.getBoundingClientRect();
+          return {top: r.top, left: r.left, right: r.right, height: r.height}; }"""
+    )
+    assert box["height"] >= max(control), (box, control)
+    assert box["top"] >= 0 and box["left"] >= 0 and box["right"] <= 320, box
     # #last-sync must be shown, or its height (0) would pass trivially.
     expect(page.locator("#last-sync")).to_be_visible()
     # One line: a text item under 1.5 line-heights; #kept-adds, which holds
