@@ -1,7 +1,19 @@
 // The shopping app's boot, views and language toggle (spec client/shopping-pwa;
 // design D8, D9, D12). Cached data renders before auth resolves (D12); the
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
-import { AddError, knownAdds, renderAdds, saveAdd } from "./adds.js";
+import {
+  AddError,
+  chooseAddPublisher,
+  chosenStatus,
+  knownAdds,
+  needsOwner,
+  renderAdds,
+  retryAdd,
+  saveAdd,
+  setAddStatus,
+  statusChoice,
+  withdrawAdd,
+} from "./adds.js";
 import {
   assuranceView,
   db,
@@ -724,6 +736,40 @@ $("#search-form").addEventListener("submit", (event) => {
   renderSearch();
 });
 
+// The status choice sits before 「追加」 on the add form.
+const addFormStatus = statusChoice();
+$("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
+
+// A button pressed on a listed add (adds.js renders them): a status, set on
+// the device and sent unless it is the one the add has; or the owner's
+// action on a kept add (settle-kept-adds D11), queued and sent: 再照会, a
+// 出版社, or 取り下げる once confirmed (withdrawn is final).
+$("#adds").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  const li = button?.closest("li[data-op-id]");
+  if (!li) return;
+  const label = li.querySelector(".title")?.textContent || li.dataset.isbn;
+  const opId = li.dataset.opId;
+  if (button.dataset.status) {
+    if (button.dataset.status !== li.dataset.copyStatus) {
+      setAddStatus(opId, button.dataset.status, label, sync);
+    }
+  } else if (button.classList.contains("retry")) {
+    retryAdd(opId, label, sync);
+  } else if (button.classList.contains("publisher")) {
+    chooseAddPublisher(opId, Number(button.dataset.publisherId), label, sync);
+  } else if (button.classList.contains("withdraw")) {
+    if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) withdrawAdd(opId, label, sync);
+  }
+});
+
+// The kept-adds count opens the search view at the adds.
+$("#kept-adds-count").addEventListener("click", async () => {
+  showPanel("search");
+  await renderSearch();
+  $("#adds").scrollIntoView();
+});
+
 // 「追加」 on the add form: saved on the device, then sent at once.
 $("#add-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -732,13 +778,22 @@ $("#add-form").addEventListener("submit", (event) => {
     formError(form, "");
     const { isbn, title, note } = form.elements;
     try {
-      await saveAdd({ isbn: isbn.value, title: title.value, note: note.value }, sync);
+      await saveAdd(
+        {
+          isbn: isbn.value,
+          title: title.value,
+          note: note.value,
+          copy_status: chosenStatus(addFormStatus),
+        },
+        sync,
+      );
     } catch (error) {
       if (!(error instanceof AddError)) throw error;
       formError(form, { key: error.key });
       return;
     }
     form.reset();
+    addFormStatus.querySelector('[data-status="want"]').click();
     prefilledFor = null;
     await renderSearch();
   });
@@ -747,11 +802,11 @@ $("#add-form").addEventListener("submit", (event) => {
 // 「追加」 on an untracked scan result (scan.js): saved and sent, then the
 // ISBN is looked up again, so the result shows it waiting to be added.
 document.addEventListener("shop:add", async (event) => {
-  const { isbn } = event.detail;
+  const { isbn, copy_status } = event.detail;
   const button = $("#scan-result button.add");
   if (button) button.disabled = true; // before the first await: one add a tap
   try {
-    await saveAdd({ isbn }, sync);
+    await saveAdd({ isbn, copy_status }, sync);
   } catch (error) {
     if (button) button.disabled = false;
     throw error;
@@ -813,6 +868,7 @@ function attentionText(item) {
   const { payload } = item;
   const name =
     payload?.label ??
+    item.meta?.label ??
     (item.kind === "purchase"
       ? t("purchase")
       : item.kind === "add"
@@ -897,16 +953,20 @@ async function receiptNodes(item) {
 // #pending: the writes waiting to be sent, and #pending-purchases their
 // receipts; #unsent-adds: the adds; and #attention: the refused ones, each
 // with a button to dismiss it, and a refused purchase with its receipt and
-// 「ボードに戻す」. The search view, when shown, is redrawn too: it lists the
-// adds' states.
+// 「ボードに戻す」; #kept-adds: the adds waiting on the owner, hidden at none.
+// The search view, when shown, is redrawn too: it lists the adds' states.
 async function renderQueue() {
-  const [{ writes, adds }, refused, pending] = await Promise.all([
+  const [{ writes, adds }, refused, pending, known] = await Promise.all([
     pendingCount(),
     attentionList(),
     pendingPurchases(),
+    knownAdds(),
   ]);
   $("#pending .count").textContent = String(writes);
   $("#unsent-adds").textContent = String(adds);
+  const kept = known.filter(needsOwner).length;
+  $("#kept-adds-count").textContent = String(kept);
+  $("#kept-adds").hidden = kept === 0;
   const waiting = [];
   for (const entry of pending) {
     const li = document.createElement("li");

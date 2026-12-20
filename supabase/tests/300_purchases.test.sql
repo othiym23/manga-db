@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(108);
+SELECT plan(113);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -934,10 +934,20 @@ SELECT is(
     '9784088820798',
     'shop_add isbn only: an ISBN-10 is stored as its ISBN-13'
 );
-SELECT is(
-    (SELECT state FROM shop_add_state WHERE op_id = '30000000-0000-4000-8000-000000000100'),
-    'queued',
-    'shop_add isbn only: state is queued'
+SELECT results_eq(
+    $$ SELECT state, copy_status::text FROM shop_add_state WHERE op_id = '30000000-0000-4000-8000-000000000100' $$,
+    $$ VALUES ('queued', 'want') $$,
+    'shop_add isbn only: state is queued, copy_status want'
+);
+INSERT INTO shop_add (op_id, title, copy_status) VALUES ('30000000-0000-4000-8000-000000000106', '調査対象', 'research');
+SELECT results_eq(
+    $$ SELECT state, copy_status::text FROM shop_add_state WHERE op_id = '30000000-0000-4000-8000-000000000106' $$,
+    $$ VALUES ('queued', 'research') $$,
+    'shop_add for research: accepted, queued, copy_status research'
+);
+SELECT throws_ok(
+    $$ INSERT INTO shop_add (op_id, title, copy_status) VALUES ('30000000-0000-4000-8000-000000000107', 'カート', 'in cart') $$,
+    '23514', NULL, 'shop_add status outside the choices rejected (23514)'
 );
 SELECT throws_ok(
     $$ INSERT INTO shop_add (op_id) VALUES ('30000000-0000-4000-8000-000000000101') $$,
@@ -969,6 +979,15 @@ SELECT throws_ok(
     SET CONSTRAINTS ALL IMMEDIATE;
     $$,
     '23514', NULL, 'shop_add outcome exclusive: added and kept together fail at commit'
+);
+SELECT throws_ok(
+    $$
+    INSERT INTO shop_add (id, op_id, title) VALUES (30111, '30000000-0000-4000-8000-000000000108', '取下と保留');
+    INSERT INTO shop_add_withdrawn (shop_add_id, kept_reason) VALUES (30111, 'not_found');
+    INSERT INTO shop_add_kept (shop_add_id, reason) VALUES (30111, 'not_found');
+    SET CONSTRAINTS ALL IMMEDIATE;
+    $$,
+    '23514', NULL, 'shop_add outcome exclusive: withdrawn and kept together fail at commit'
 );
 
 --
@@ -1256,6 +1275,52 @@ SELECT is(
     pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ INSERT INTO shop_add (op_id, title) VALUES ('30000000-0000-4000-8000-000000000211', 'x') $q$) $$) ~ '^42501 ',
     true,
     'grants shop_add: Worker cannot queue an add (42501)'
+);
+SELECT is(
+    ARRAY[
+        has_table_privilege('authenticated', 'shop_add', 'UPDATE'),
+        has_table_privilege('authenticated', 'shop_add', 'DELETE'),
+        has_table_privilege('authenticated', 'shop_add_kept', 'UPDATE'),
+        has_table_privilege('authenticated', 'shop_add_kept', 'DELETE'),
+        has_table_privilege('authenticated', 'shop_add_added', 'UPDATE'),
+        has_table_privilege('authenticated', 'shop_add_added', 'DELETE'),
+        has_table_privilege('authenticated', 'shop_add_purchase', 'UPDATE'),
+        has_table_privilege('authenticated', 'shop_add_purchase', 'DELETE'),
+        has_table_privilege('authenticated', 'shop_add', 'INSERT'),
+        has_table_privilege('authenticated', 'shop_add_purchase', 'INSERT'),
+        has_table_privilege('authenticated', 'shop_add_kept', 'INSERT'),
+        has_table_privilege('authenticated', 'shop_add_withdrawn', 'SELECT'),
+        has_table_privilege('authenticated', 'shop_add_withdrawn', 'INSERT'),
+        has_table_privilege('authenticated', 'shop_add_kept_publisher', 'SELECT'),
+        has_table_privilege('authenticated', 'shop_add_kept_publisher', 'INSERT'),
+        has_table_privilege('authenticated', 'shop_add_publisher_choice', 'SELECT'),
+        has_table_privilege('authenticated', 'shop_add_publisher_choice', 'INSERT'),
+        has_table_privilege('discovery_worker', 'shop_add_withdrawn', 'SELECT'),
+        has_table_privilege('discovery_worker', 'shop_add_kept_publisher', 'SELECT'),
+        has_table_privilege('discovery_worker', 'shop_add_publisher_choice', 'SELECT')
+    ],
+    ARRAY[
+        false, false, false, false, false, false, false, false,
+        true, true, false,
+        true, false, true, false, true, false,
+        true, true, true
+    ],
+    'grants: the owner inserts adds and purchases and changes nothing after; reads the new tables; the worker reads them'
+);
+SELECT pg_temp.as_role(
+    'authenticated', '{"role":"authenticated","aal":"aal2"}',
+    $q$ INSERT INTO shop_add (op_id, title) VALUES ('30000000-0000-4000-8000-000000000212', '二度送信 owner')
+        ON CONFLICT (op_id) DO NOTHING $q$
+);
+SELECT pg_temp.as_role(
+    'authenticated', '{"role":"authenticated","aal":"aal2"}',
+    $q$ INSERT INTO shop_add (op_id, title) VALUES ('30000000-0000-4000-8000-000000000212', '二度送信 owner')
+        ON CONFLICT (op_id) DO NOTHING $q$
+);
+SELECT is(
+    (SELECT count(*)::integer FROM shop_add WHERE op_id = '30000000-0000-4000-8000-000000000212'),
+    1,
+    'grants shop_add: the owner''s replayed add writes once at aal2'
 );
 
 --

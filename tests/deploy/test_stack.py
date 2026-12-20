@@ -203,7 +203,8 @@ def test_worker_writes_ndl_records(stack):
 # and due for a retry (scripts/discover/adds.py _DUE, any age).
 ISBN_ADDS_DUE = """
 SELECT count(*) FROM shop_add_state
-WHERE isbn IS NOT NULL AND (state = 'queued' OR reason = 'not_found')
+WHERE isbn IS NOT NULL
+  AND (state = 'queued' OR (state = 'kept' AND reason = 'not_found'))
 """
 
 
@@ -291,7 +292,14 @@ def test_worker_settles_title_only_add(stack, owner):
         with psycopg.connect(stack["dsn"], autocommit=True) as conn:
             conn.execute("ALTER ROLE discovery_worker PASSWORD NULL")
             # Whatever the outcome, so a failed assertion above is the one shown.
-            for child in ("shop_add_kept", "shop_add_added", "shop_add_purchase"):
+            for child in (
+                "shop_add_kept_publisher",
+                "shop_add_kept",
+                "shop_add_added",
+                "shop_add_purchase",
+                "shop_add_withdrawn",
+                "shop_add_publisher_choice",
+            ):
                 conn.execute(
                     sql.SQL("DELETE FROM {} WHERE shop_add_id = %s").format(
                         sql.Identifier(child)

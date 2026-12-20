@@ -3,7 +3,10 @@ catalog/volume-drafts).
 
 An add with an ISBN is looked up with one NDL isbn= request and, on a sure
 match, written by apply_add as a 著作/巻/体現形 and a want (or purchased) copy;
-anything unsure is kept with keep_add, with a reason the owner reviews. Both
+anything unsure is kept with keep_add, with a reason the owner reviews (a
+not_found add is looked up again one add_retry_interval() later, a withdrawn
+add never; several matching 出版社 are named, and the owner's choice is used
+on the next pass). Both
 are SECURITY DEFINER functions granted only to discovery_worker (D6), so this
 module reads the catalogue and decides, and never writes a table itself.
 
@@ -23,7 +26,6 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any
 
 import psycopg
@@ -47,13 +49,13 @@ from report import Kind, Report
 
 LIMIT = 20  # adds settled per pass
 BUDGET = 20  # NDL requests per pass, for the caller's ndl.Client(budget=...)
-RETRY_NOT_FOUND = timedelta(days=7)
 # Seconds a pass waits for a turn at the NDL lock, and the longest NDL wait
 # it waits out: longer than one turn of each other NDL client (design D6).
 LOCK_TIMEOUT = 300
 SOURCE = "shop_add"
 STOPPED = "stopped"
 ADDED = "added"
+WITHDRAWN = "withdrawn"
 LANGUAGE = "日本語"  # the ja 表現形's access point suffix, as works.py writes it
 # Seconds the add tick sends no NDL request after a tick whose requests all
 # failed: the first, second, and third and later such ticks in a row.
@@ -70,31 +72,30 @@ class Add:
     id: int
     isbn: str | None
     title: str | None
+    publisher_id: int | None = None  # the owner's choice among several 出版社
 
 
-# Queued adds, and not_found adds whose last miss is older than the retry
-# interval (D7 step 10). No other kept reason is retried.
-_DUE = """
-FROM shop_add_state AS s
-LEFT JOIN shop_add_kept AS k ON k.shop_add_id = s.shop_add_id
-WHERE s.state = 'queued'
-OR (k.reason = 'not_found' AND k.modified_at < now() - %(retry)s::interval)
-"""
+# Queued adds, and adds whose next_retry_at has come (a not_found add, one
+# interval after its last miss: add_retry_interval(), D7 step 10). No other
+# kept reason is retried. A withdrawn add is neither.
+_DUE = (
+    "FROM shop_add_state AS s "
+    "LEFT JOIN shop_add_publisher_choice AS c ON c.shop_add_id = s.shop_add_id "
+    "WHERE s.state = 'queued' OR s.next_retry_at <= now()"
+)
 
 
 def has_work(conn: psycopg.Connection) -> bool:
-    found = conn.execute(
-        f"SELECT EXISTS (SELECT 1 {_DUE})", {"retry": RETRY_NOT_FOUND}
-    ).fetchone()[0]
+    found = conn.execute(f"SELECT EXISTS (SELECT 1 {_DUE})").fetchone()[0]
     conn.commit()
     return bool(found)
 
 
 def due_adds(conn: psycopg.Connection, limit: int = LIMIT) -> list[Add]:
     rows = conn.execute(
-        f"SELECT s.shop_add_id, s.isbn, s.title {_DUE} "
+        f'SELECT s.shop_add_id, s.isbn, s.title, c."出版社_id" {_DUE} '
         "ORDER BY s.created_at, s.shop_add_id LIMIT %(limit)s",
-        {"retry": RETRY_NOT_FOUND, "limit": limit},
+        {"limit": limit},
     ).fetchall()
     conn.commit()
     return [Add(*row) for row in rows]
@@ -210,13 +211,23 @@ def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
 class _Keep(Exception):
     """A decision to keep the add: reason and detail for keep_add."""
 
-    def __init__(self, reason: str, detail: str | None = None):
+    def __init__(
+        self,
+        reason: str,
+        detail: str | None = None,
+        publishers: list[int] | None = None,
+    ):
         super().__init__(reason)
-        self.reason, self.detail = reason, detail
+        self.reason, self.detail, self.publishers = reason, detail, publishers
 
 
-def _one_publisher(conn: psycopg.Connection, c: Candidate) -> int:
-    """D7 step 5: the one 出版社 the record names. Never creates one."""
+def _one_publisher(
+    conn: psycopg.Connection, c: Candidate, chosen: int | None = None
+) -> int:
+    """D7 step 5: the one 出版社 the record names. Never creates one. chosen:
+    the owner's pick among several, used without reading 出版社."""
+    if chosen is not None:
+        return chosen
     ids = [
         pid
         for pid, name in conn.execute('SELECT id, native_name FROM "出版社"')
@@ -225,7 +236,7 @@ def _one_publisher(conn: psycopg.Connection, c: Candidate) -> int:
     if not ids:
         raise _Keep("unknown_publisher", c.publisher)
     if len(ids) > 1:
-        raise _Keep("ambiguous", f"{len(ids)} publishers")
+        raise _Keep("ambiguous", f"{len(ids)} publishers", publishers=ids)
     return ids[0]
 
 
@@ -300,10 +311,12 @@ def _taken(conn: psycopg.Connection, table: str) -> set[str]:
     }
 
 
-def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
+def describe(
+    conn: psycopg.Connection, c: Candidate, publisher_id: int | None = None
+) -> dict[str, Any]:
     """apply_add's volume argument for the record (D7 steps 5-8), or _Keep.
     Reads only; runs inside the caller's transaction."""
-    publisher_id = _one_publisher(conn, c)
+    publisher_id = _one_publisher(conn, c, publisher_id)
     t = _read_title(c.title)
     if t.marker in _EDITION_TYPES:
         raise _Keep("ambiguous", f"edition {t.marker}")
@@ -350,20 +363,31 @@ def describe(conn: psycopg.Connection, c: Candidate) -> dict[str, Any]:
     return volume
 
 
-def _keep(conn: psycopg.Connection, add: Add, reason: str, detail: str | None) -> None:
+def _keep(
+    conn: psycopg.Connection,
+    add: Add,
+    reason: str,
+    detail: str | None,
+    publishers: list[int] | None = None,
+) -> None:
     conn.execute(
-        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s)", (add.id, reason, detail)
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, %s::integer[])",
+        (add.id, reason, detail, publishers),
     )
 
 
 def _outcome(conn: psycopg.Connection, add: Add, copy: int | None) -> str:
-    """ "added", or the reason apply_add kept the add for."""
+    """ "added", "withdrawn", or the reason apply_add or keep_add kept the add
+    for."""
     if copy is not None:
         return ADDED
     row = conn.execute(
-        "SELECT reason::text FROM shop_add_state WHERE shop_add_id = %s", (add.id,)
+        "SELECT state, reason::text FROM shop_add_state WHERE shop_add_id = %s",
+        (add.id,),
     ).fetchone()
-    return row[0] if row and row[0] else ADDED
+    if row and row[0] == WITHDRAWN:
+        return WITHDRAWN
+    return row[1] if row and row[1] else ADDED
 
 
 def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | None]:
@@ -375,8 +399,13 @@ def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | 
         try:
             volume = decide()
         except _Keep as keep:
-            _keep(conn, add, keep.reason, keep.detail)
+            _keep(conn, add, keep.reason, keep.detail, keep.publishers)
+            # The owner may have withdrawn the add during the lookup: keep_add
+            # then wrote nothing, and the add is withdrawn (ruling R2).
+            outcome = _outcome(conn, add, None)
             conn.commit()
+            if outcome == WITHDRAWN:
+                return WITHDRAWN, None
             return keep.reason, keep.detail
         copy = conn.execute(
             "SELECT apply_add(%s, %s)",
@@ -429,8 +458,9 @@ def settle(
     offline: bool = False,
 ) -> str:
     """Settle one add (D7 steps 1-9): "added", the reason it was kept, or
-    "stopped" when NDL gave no reply (the add stays queued). offline: an add
-    that needs a request is "stopped" without one, as after an earlier stop."""
+    "withdrawn" when the owner gave the add up meanwhile, or "stopped" when NDL
+    gave no reply (the add stays queued). offline: an add that needs a request
+    is "stopped" without one, as after an earlier stop."""
     if add.isbn is None:
         outcome, detail = _write(conn, add, _raise(_Keep("title_only")))
     elif _tracked(conn, add.isbn):
@@ -446,7 +476,7 @@ def settle(
         else:
             if cands is None:
                 return STOPPED
-            decide = _decision(conn, add.isbn, cands)
+            decide = _decision(conn, add.isbn, cands, add.publisher_id)
         outcome, detail = _write(conn, add, decide)
     kind = Kind.ADD_ADDED if outcome == ADDED else Kind.ADD_KEPT
     report.add(
@@ -466,7 +496,12 @@ def _raise(keep: _Keep) -> Any:
     return decide
 
 
-def _decision(conn: psycopg.Connection, isbn: str, cands: list[Candidate]) -> Any:
+def _decision(
+    conn: psycopg.Connection,
+    isbn: str,
+    cands: list[Candidate],
+    publisher_id: int | None = None,
+) -> Any:
     """D7 step 4: one distinct record is described for apply_add; none or
     several keep the add."""
     records = distinct_records(cands, isbn)
@@ -474,7 +509,7 @@ def _decision(conn: psycopg.Connection, isbn: str, cands: list[Candidate]) -> An
         return _raise(_Keep("not_found"))
     if len(records) > 1:
         return _raise(_Keep("ambiguous", f"{len(records)} records"))
-    return lambda: describe(conn, records[0])
+    return lambda: describe(conn, records[0], publisher_id)
 
 
 class NdlCooldown:
