@@ -2207,6 +2207,9 @@ taller than 「＋ スキャンして追加」 beside it.
 - **The add buttons:** the vertical margin was on 「＋ スキャンして追加」, and
   the flex row stretched 「＋ その他の明細」 beside it to the margin's height;
   the margin is now the row's (`.board-add`).
+- **The currency menu** (owner, 2026-12-20: "I'd prefer `$ USD` and `¥ JPY` in
+  both languages"): 「¥ JPY」 and 「$ USD」 in Japanese and English alike,
+  replacing ¥ 円 / $ ドル and ¥ yen / $ dollars.
 - **Not in the spec:** the requirement says what a line shows, not where; the
   layout is design only.
 - **Test:** `_assert_one_line_layout` in `test_checkout_same_isbn_twice`, at 320
