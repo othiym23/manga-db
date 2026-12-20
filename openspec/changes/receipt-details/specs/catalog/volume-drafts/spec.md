@@ -6,33 +6,41 @@
 
 A processor SHALL take each `queued` add with an ISBN, and look the ISBN up at
 NDL, taking its turn through the NDL lock like the other NDL clients. When the
-lookup gives exactly one record, and its 出版社 matches exactly one 出版社, the
-processor SHALL, in one transaction:
+lookup gives exactly one record, and its 出版社 matches exactly one 出版社, or
+the owner chose a 出版社 for this add (requirement "The owner settles a kept
+add"), the processor SHALL, in one transaction:
 
 - use the 著作 whose title matches the record's, if exactly one does, or else
   create the 著作 and its 表現形;
-- create the 巻 and 体現形, with the record's ISBN, 巻次 and 出版社, and the
-  シリーズ the record names if exactly one シリーズ of that 出版社 matches it;
-- create a 個別資料 with status `want`;
+- create the 巻 and 体現形, with the record's ISBN, 巻次 and the matched or
+  chosen 出版社, and the シリーズ the record names if exactly one シリーズ of
+  that 出版社 matches it;
+- create a 個別資料 with the add's status;
 - record the ISBN as seen, and set the add's outcome to `added`.
 
 Processing any add, bought or not, SHALL record the add as the origin of each
 体現形 and 個別資料 it creates, in the same transaction, and SHALL leave the
 origin of one it only matches as it is (spec catalog/provenance).
 
-When a 体現形 already has the ISBN, the processor SHALL create a `want` copy
-only if that 体現形 has no copy in a want-list or owned status. Otherwise it
-SHALL set the outcome to `kept`, with reason "already tracked", and create
-nothing. A bought add is the exception (next requirement): its purchase line is
-never dropped.
+When a 体現形 already has the ISBN, the processor SHALL create a copy with the
+add's status only if that 体現形 has no copy in a want-list or owned status.
+Otherwise it SHALL set the outcome to `kept`, with reason "already tracked", and
+create nothing. A bought add is the exception (next requirement): its copy is
+`purchased` or `duplicate`, and its purchase line is never dropped.
 
 #### Scenario: Unknown work added
 
-- **WHEN** the NDL stub answers a queued add's ISBN with one record whose 出版社
-  is a known 出版社 and whose title matches no 著作
+- **WHEN** the NDL stub answers a queued add's ISBN, with status `want`, with
+  one record whose 出版社 is a known 出版社 and whose title matches no 著作
 - **THEN** a new 著作, 表現形, 巻 and 体現形 exist with that ISBN, a `want` copy
   is on `purchase_list`, the add is `added`, and the 体現形 and the copy record
   the add as their origin
+
+#### Scenario: The add's status is the copy's
+
+- **WHEN** a queued add with status `research` is processed and its volume is
+  created
+- **THEN** the new copy's status is `research`
 
 #### Scenario: Another volume of a known work
 
