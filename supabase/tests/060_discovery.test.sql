@@ -401,6 +401,8 @@ SELECT set_eq(
         -- settle-kept-adds (20261220000100): the outcomes and 出版社 an add names.
         'shop_add_withdrawn:SELECT', 'shop_add_kept_publisher:SELECT',
         'shop_add_publisher_choice:SELECT',
+        -- shop-adds-polish (20261221000100): the record a kept add's lookup read.
+        'shop_add_found:SELECT',
         -- receipt-details (20261219000200): shop_add_state reads the add's line.
         'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its

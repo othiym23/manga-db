@@ -2670,13 +2670,17 @@ COMMENT ON FUNCTION public.isbn_normalize(raw text) IS 'An ISBN as its 13 digits
 
 
 --
--- Name: keep_add(integer, public.shop_add_kept_reason, text, integer[]); Type: FUNCTION; Schema: public; Owner: -
+-- Name: keep_add(integer, public.shop_add_kept_reason, text, integer[], jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text DEFAULT NULL::text, publishers integer[] DEFAULT NULL::integer[]) RETURNS void
+CREATE FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text DEFAULT NULL::text, publishers integer[] DEFAULT NULL::integer[], found jsonb DEFAULT NULL::jsonb) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
-    AS $$
+    AS $_$
+DECLARE
+    -- The parameter is read by position: inside PL/pgSQL, found names the
+    -- FOUND status variable, which shadows it.
+    v_found jsonb := $5;
 BEGIN
     PERFORM 1 FROM shop_add AS a WHERE a.id = keep_add.shop_add_id FOR UPDATE;
     IF NOT FOUND THEN
@@ -2699,20 +2703,39 @@ BEGIN
     INSERT INTO shop_add_kept_publisher (shop_add_id, 出版社_id)
     SELECT DISTINCT keep_add.shop_add_id, u.id
     FROM unnest(keep_add.publishers) AS u (id);
+
+    IF v_found IS NULL THEN
+        DELETE FROM shop_add_found AS f WHERE f.shop_add_id = keep_add.shop_add_id;
+    ELSE
+        INSERT INTO shop_add_found (shop_add_id, title, creators, 出版者)
+        VALUES (
+            keep_add.shop_add_id,
+            v_found ->> 'title',
+            coalesce(
+                ARRAY(SELECT jsonb_array_elements_text(v_found -> 'creators')), '{}'
+            ),
+            v_found ->> '出版者'
+        )
+        ON CONFLICT ON CONSTRAINT shop_add_found_pkey DO UPDATE
+            SET title = excluded.title, creators = excluded.creators, 出版者 = excluded.出版者;
+    END IF;
 END;
-$$;
+$_$;
 
 
 --
--- Name: FUNCTION keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text, publishers integer[]); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text, publishers integer[], found jsonb); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text, publishers integer[]) IS 'Keeps an add for the owner, with its reason and detail, and the 出版社 its record matched
-(publishers, each distinct id one shop_add_kept_publisher row; a repeat replaces them). A repeat
-replaces the reason and detail and advances modified_at, which dates the weekly retry of a
-not_found add. A withdrawn add is left alone: it returns without writing. Errors: P0002 (no such
-add), 55000 (the add is added), 23503 (a 出版社 that does not exist). SECURITY DEFINER, for
-discovery_worker only (spec catalog/volume-drafts; design D4, D9 of settle-kept-adds)';
+COMMENT ON FUNCTION public.keep_add(shop_add_id integer, reason public.shop_add_kept_reason, detail text, publishers integer[], found jsonb) IS 'Keeps an add for the owner, with its reason and detail, the 出版社 its record matched
+(publishers, each distinct id one shop_add_kept_publisher row; a repeat replaces them), and the
+one record it read (found, {title, creators, 出版者}: upserted into shop_add_found; NULL deletes
+it, as the add was kept without a single record). A repeat replaces the reason and detail and
+advances modified_at, which dates the weekly retry of a not_found add. A withdrawn add is left
+alone: it returns without writing. Errors: P0002 (no such add), 55000 (the add is added), 23503
+(a 出版社 that does not exist), 23502 (found without a title or 出版者). SECURITY DEFINER, for
+discovery_worker only (spec catalog/volume-drafts; design D4, D9 of settle-kept-adds, D1 of
+shop-adds-polish)';
 
 
 --
@@ -7566,6 +7589,54 @@ COMMENT ON CONSTRAINT shop_add_target_check ON public.shop_add IS 'An add names 
 
 
 --
+-- Name: shop_add_found; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_found (
+    shop_add_id integer NOT NULL,
+    title text NOT NULL,
+    creators text[] DEFAULT '{}'::text[] NOT NULL,
+    "出版者" text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE shop_add_found; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_found IS 'The one record the processor read for an add it kept, so the owner can choose its 出版社 from the
+card: written by keep_add, replaced by each keep with a record and deleted by a keep without one;
+retry, a 出版社 choice, apply_add and withdrawal leave it (ADR-006 §3; spec catalog/volume-drafts;
+design D1 of shop-adds-polish)
+FD: shop_add_id -> title, creators, 出版者';
+
+
+--
+-- Name: COLUMN shop_add_found.title; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add_found.title IS 'The record''s title, with its volume appended when the record gives it separately (D1 of
+shop-adds-polish)';
+
+
+--
+-- Name: COLUMN shop_add_found.creators; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add_found.creators IS 'Each of the record''s creators as printed, without their dates (D1 of shop-adds-polish)';
+
+
+--
+-- Name: COLUMN shop_add_found."出版者"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_add_found."出版者" IS 'The record''s publisher as printed, every publisher name it gives included (D1 of
+shop-adds-polish)';
+
+
+--
 -- Name: shop_add_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -7680,7 +7751,10 @@ CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
     ( SELECT jsonb_agg(jsonb_build_object('出版社_id', q.id, 'native_name', q.native_name) ORDER BY q.native_name, q.id) AS jsonb_agg
            FROM (public.shop_add_kept_publisher kp
              JOIN public."出版社" q ON ((kp."出版社_id" = q.id)))
-          WHERE (kp.shop_add_id = a.id)) AS publishers
+          WHERE (kp.shop_add_id = a.id)) AS publishers,
+    ( SELECT jsonb_build_object('title', f.title, 'creators', to_jsonb(f.creators), '出版者', f."出版者") AS jsonb_build_object
+           FROM public.shop_add_found f
+          WHERE (f.shop_add_id = a.id)) AS found
    FROM (((((public.shop_add a
      LEFT JOIN public.shop_add_added d ON ((a.id = d.shop_add_id)))
      LEFT JOIN public.shop_add_kept k ON ((a.id = k.shop_add_id)))
@@ -7695,8 +7769,9 @@ CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
 
 COMMENT ON VIEW public.shop_add_state IS 'Each add with its state: added (a copy), withdrawn (the owner gave up), kept (with a reason), or
 queued (none); the status its copy gets; the purchase it was bought in, if any; for a not_found
-add, when it is next looked up (next_retry_at); and the 出版社 a kept add matched, by name
-(publishers). A withdrawn add keeps the reason it was kept for. Runs with the caller''s rights
+add, when it is next looked up (next_retry_at); the 出版社 a kept add matched, by name
+(publishers); and the record its last keep read, as {title, creators, 出版者} (found; D1 of
+shop-adds-polish). A withdrawn add keeps the reason it was kept for. Runs with the caller''s rights
 (spec catalog/volume-drafts)';
 
 
@@ -10077,6 +10152,14 @@ ALTER TABLE ONLY public.shop_add_added
 
 
 --
+-- Name: shop_add_found shop_add_found_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_found
+    ADD CONSTRAINT shop_add_found_pkey PRIMARY KEY (shop_add_id);
+
+
+--
 -- Name: shop_add_kept shop_add_kept_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11964,6 +12047,13 @@ CREATE TRIGGER set_shop_add_added_modified_at BEFORE UPDATE ON public.shop_add_a
 
 
 --
+-- Name: shop_add_found set_shop_add_found_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_found_modified_at BEFORE UPDATE ON public.shop_add_found FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: shop_add_kept set_shop_add_kept_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12902,6 +12992,14 @@ ALTER TABLE ONLY public.shop_add_added
 
 ALTER TABLE ONLY public.shop_add_added
     ADD CONSTRAINT "shop_add_added_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_found shop_add_found_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_found
+    ADD CONSTRAINT shop_add_found_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
 
 
 --

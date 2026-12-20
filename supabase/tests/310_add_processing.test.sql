@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(67);
+SELECT plan(72);
 
 -- apply_add, keep_add and the worker's grants on the add queue (migrations
 -- 20261215000200 and 20261219000200; changes shopping-pwa and
@@ -66,7 +66,8 @@ END;
 $$;
 
 CREATE FUNCTION pg_temp.worker_keep(
-    a integer, reason text, detail text DEFAULT NULL, publishers integer[] DEFAULT NULL
+    a integer, reason text, detail text DEFAULT NULL, publishers integer[] DEFAULT NULL,
+    record_found jsonb DEFAULT NULL
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -74,7 +75,7 @@ AS $$
 BEGIN
     PERFORM pg_temp.as_role(
         'discovery_worker', '{"role":"discovery_worker"}',
-        format('SELECT keep_add(%s, %L, %L, %L)', a, reason, detail, publishers)
+        format('SELECT keep_add(%s, %L, %L, %L, %L)', a, reason, detail, publishers, record_found)
     );
 END;
 $$;
@@ -606,7 +607,7 @@ INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES (31143, 311
 INSERT INTO shop_add_kept (shop_add_id, reason, modified_at)
 VALUES (31140, 'not_found', now() - interval '2 days');
 DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001]); END $$;
-DO $$ BEGIN PERFORM pg_temp.worker_keep(31142, 'ambiguous'); END $$;
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31142, 'ambiguous', NULL, NULL, '{"title": "保持作品 1", "creators": [], "出版者": "第三出版"}'); END $$;
 DO $$ BEGIN PERFORM pg_temp.worker_keep(31143, 'not_found'); END $$;
 
 SELECT is(add_retry_interval(), interval '7 days', 'add_retry_interval is 7 days');
@@ -635,6 +636,37 @@ SELECT results_eq(
     'keep_add again replaces the named 出版社'
 );
 DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001]); END $$;
+
+-- keep_add stores the record it found (shop-adds-polish D1)
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001],
+    '{"title": "試験 1", "creators": ["試験, 次郎"], "出版者": "一迅社"}'); END $$;
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001],
+    '{"title": "試験 2", "creators": ["試験, 太郎"], "出版者": "一迅社 / 一迅社別館"}'); END $$;
+SELECT results_eq(
+    $$ SELECT s.found, f.title, f.creators, f.出版者
+       FROM shop_add_state AS s JOIN shop_add_found AS f ON f.shop_add_id = s.shop_add_id
+       WHERE s.shop_add_id = 31141 $$,
+    $$ VALUES ('{"title": "試験 2", "creators": ["試験, 太郎"], "出版者": "一迅社 / 一迅社別館"}'::jsonb,
+               '試験 2', ARRAY['試験, 太郎'], '一迅社 / 一迅社別館') $$,
+    'Two 出版社 matched: keep_add writes shop_add_found, a repeat replaces it, and shop_add_state.found shows it'
+);
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'not_found'); END $$;
+SELECT results_eq(
+    $$ SELECT s.found, (SELECT count(*)::integer FROM shop_add_found WHERE shop_add_id = 31141)
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31141 $$,
+    $$ VALUES (NULL::jsonb, 0) $$,
+    'Kept again without a record: keep_add with found NULL removes it'
+);
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001],
+    '{"title": "試験 2", "creators": ["試験, 太郎"], "出版者": "一迅社 / 一迅社別館"}'); END $$;
+SELECT is(
+    ARRAY[
+        pg_temp.err($$ SELECT pg_temp.as_role('authenticated', '{"role":"authenticated","aal":"aal2"}', $q$ INSERT INTO shop_add_found (shop_add_id, title, 出版者) VALUES (31140, '偽', '偽') $q$) $$) ~ '^42501 ',
+        pg_temp.err($$ SELECT pg_temp.as_role('authenticated', '{"role":"authenticated","aal":"aal2"}', $q$ UPDATE shop_add_found SET title = '偽' WHERE shop_add_id = 31141 $q$) $$) ~ '^42501 '
+    ],
+    ARRAY[true, true],
+    'Only the processor writes it: authenticated INSERT and UPDATE on shop_add_found are refused (42501)'
+);
 
 -- set_add_status
 INSERT INTO res SELECT 'status1', pg_temp.owner_call($$ set_add_status('31000000-0000-4000-8000-000000000140', 'research') $$);
@@ -687,6 +719,11 @@ SELECT results_eq(
     $$ VALUES ('queued', 'queued', ARRAY[31000], 0, 0) $$,
     'choose_add_publisher: queued with the choice'
 );
+SELECT is(
+    (SELECT found ->> 'title' FROM shop_add_state WHERE shop_add_id = 31141),
+    '試験 2',
+    'choose_add_publisher leaves the record found'
+);
 INSERT INTO pos SELECT 'choice', ctid FROM shop_add_publisher_choice WHERE shop_add_id = 31141;
 INSERT INTO res SELECT 'choice2', choose_add_publisher('31000000-0000-4000-8000-000000000141', 31000);
 INSERT INTO res SELECT 'choice3', pg_temp.err($$ SELECT choose_add_publisher('31000000-0000-4000-8000-000000000141', 31001) $$);
@@ -707,6 +744,11 @@ SELECT results_eq(
        FROM shop_add_state AS s WHERE s.shop_add_id = 31142 $$,
     $$ VALUES ('queued', 'queued', 'queued', 0) $$,
     'retry_add: A kept ambiguous add is retried; a repeat returns queued'
+);
+SELECT is(
+    (SELECT found FROM shop_add_state WHERE shop_add_id = 31142),
+    '{"title": "保持作品 1", "creators": [], "出版者": "第三出版"}'::jsonb,
+    'Kept with the record through a retry: retry_add leaves it'
 );
 
 -- withdraw_add
@@ -813,9 +855,9 @@ SELECT is(
 SELECT is(
     ARRAY[
         has_function_privilege('service_role', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text, integer[])', 'EXECUTE'),
+        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb)', 'EXECUTE'),
         has_function_privilege('discovery_worker', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text, integer[])', 'EXECUTE')
+        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb)', 'EXECUTE')
     ],
     ARRAY[false, false, true, true],
     'grants: EXECUTE on apply_add and keep_add for discovery_worker only'

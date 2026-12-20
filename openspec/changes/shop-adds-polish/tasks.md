@@ -15,14 +15,14 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 1. The record on a kept add: schema (#331; 1 h)
 
-- [ ] 1.1 pgTAP first, in `supabase/tests/310_add_processing.test.sql` next to
+- [x] 1.1 pgTAP first, in `supabase/tests/310_add_processing.test.sql` next to
       "keep_add names the matching 出版社". The assertions: `keep_add(…, found)`
       writes `shop_add_found` and `shop_add_state.found` shows
       `{title, creators, 出版者}`; a repeat replaces it; `found` NULL removes
       it; `retry_add` leaves it; and `authenticated` gets 42501 on INSERT and
       UPDATE of `shop_add_found`. Update `plan()`. Verify: `mise run db:test`
       fails only on these assertions. (0.25 h)
-- [ ] 1.2 Migration `supabase/migrations/2026122100xxxx_shop_add_found.sql`
+- [x] 1.2 Migration `supabase/migrations/2026122100xxxx_shop_add_found.sql`
       (D1). It adds the table with the audit trigger, `COMMENT ON TABLE` and
       column comments citing this change; drops and recreates `keep_add` with
       `found jsonb DEFAULT NULL`, keeping its owner, comment and grants; appends
