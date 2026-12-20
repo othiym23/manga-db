@@ -553,3 +553,15 @@ recommendation.
    - (a) Show 「まもなく照会」 instead of a past date. **Recommended:** it says
      what will happen without implying something broke.
    - (b) Show the past date as it is.
+
+## Owner's answers to the design calls (2026-12-19)
+
+1. The app's words 買いたい / 購入保留中 / 調査中, and the proposed new labels:
+   all accepted.
+2. Action buttons in each kept add's row, the count in the strip: accepted.
+3. A bought add can't be withdrawn: accepted. The volume-drafts delta gains the
+   sentence and the scenario "A bought add cannot be withdrawn"; the
+   shopping-pwa delta offers withdrawal only for an add that was not bought.
+4. The app's functions become the only way to change an add: accepted.
+5. 「まもなく照会」 for an overdue retry: accepted ("it's like what the voice on
+   the train says").

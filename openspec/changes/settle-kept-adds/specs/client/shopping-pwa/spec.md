@@ -41,10 +41,10 @@ The app SHALL show, beside the unsent count, how many adds are kept for a reason
 other than "already tracked", and the list of adds SHALL show those adds first.
 Each kept add SHALL show its reason and detail, the 出版社 it names when several
 matched, and, for a "not found" add, the date of its next lookup. For each kept
-add the owner SHALL be able to retry it or withdraw it, and, when it names
-several 出版社, to choose one of them (spec `catalog/volume-drafts`). These
-writes SHALL go through the offline write queue, and the add SHALL show the
-owner's action until the server's state replaces it.
+add the owner SHALL be able to retry it, withdraw it unless it was bought, and,
+when it names several 出版社, to choose one of them (spec
+`catalog/volume-drafts`). These writes SHALL go through the offline write queue,
+and the add SHALL show the owner's action until the server's state replaces it.
 
 #### Scenario: Kept adds counted and listed first
 

@@ -217,7 +217,8 @@ The owner SHALL be able, for a kept add, to:
   `queued`, and when its record is next read the processor SHALL use the chosen
   出版社 instead of matching the record's 出版社 name;
 - **withdraw** it: the add SHALL become `withdrawn`, stay readable, and the
-  processor SHALL never take it again.
+  processor SHALL never take it again. A bought add (one recorded at checkout)
+  SHALL NOT be withdrawn: its receipt line waits for the copy it becomes.
 
 Only the owner's session SHALL be able to do these, and none SHALL apply to an
 add that is `queued`, `added` or `withdrawn`. Each SHALL be safe to repeat: the
@@ -249,6 +250,11 @@ same request sent twice SHALL leave the add as one request would.
 
 - **WHEN** the owner withdraws an add that is `added`
 - **THEN** the write is rejected, and the add is still `added`
+
+#### Scenario: A bought add cannot be withdrawn
+
+- **WHEN** the owner withdraws a bought add kept as "not found"
+- **THEN** the write is rejected, and the add is still kept
 
 #### Scenario: Withdrawing twice
 
