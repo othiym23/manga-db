@@ -34,3 +34,25 @@ implemented and tested.
 
 - [ ] 5.1 Provenance check, restore drill, README step 16 (plan Task 12)
 - [ ] 5.2 Verify and open the PR (plan Task 13)
+
+## 6. After the 会計 board's smoke test (owner, 2026-12-20)
+
+- [x] 6.1 The tax prefilled from the total and the rate calculated, flagged,
+      never blocking (design D23): `purchase_tax.rate_calculated` and
+      `record_purchase` reading it, red first in `300_purchases.test.sql`
+      (column, old shape, the worked example); `taxFromTotal` and `rateFromTax`
+      in `receipt.js`, red first in `tests/app/test_shop_receipt.py`; the
+      board's prefill, 計算値 note, uncalculable note and device memory, red
+      first in `test_checkout_dollar_receipt` and `test_checkout_blank_prices`.
+- [x] 6.2 A purchase made at home recorded `brought home` (design D24):
+      `record_purchase(brought_home)` in the same migration, red first in
+      `300_purchases.test.sql`; 「持ち帰り済み」 on the board, its currency
+      default and hand choice, red first in `test_checkout_dollar_receipt`; the
+      old payload `in luggage` in `test_checkout_offline_once`.
+- [x] 6.3 The confirmation after 「購入を記録」 (design D25): queued, then
+      recorded, red first in `test_checkout_offline_once` and
+      `test_checkout_dollar_receipt`.
+- [x] 6.4 `deploy/README.md` step 20; `mise run db:test` (forward and
+      `--reverse`), `mise run db:dump`, `mise run shop:version`,
+      `uv run --locked pytest`, the touched stack tests, `mise run check`,
+      `openspec validate` for this change and `discount-plan`.

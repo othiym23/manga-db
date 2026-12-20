@@ -966,6 +966,49 @@ Rolling back is a new migration that recreates the link table and the name
 column from each purchase's program (each name the program's name), and the shop
 files from the previous commit.
 
+### 20. Tax rates, brought home and the recorded line
+
+The fixes from the 会計 board's smoke test (receipt-details design D23–D25;
+owner, 2026-12-20) add one migration (`20261221000300_tax_rate_calculated.sql`):
+`purchase_tax.rate_calculated`, marking a rate the board calculated from the tax
+because the receipt prints none, and a new `record_purchase` argument,
+`brought_home`, so a purchase made at home is recorded `brought home`. The board
+prefills the tax from the total, calculates a blank rate, never blocks on a
+missing rate, offers
+「持ち帰り済み」, and says when a purchase is queued and when it is recorded.
+Apply the migration before the shop files: the new board sends `brought_home`,
+which the old function refuses. A purchase queued on the phone before the update
+is still recorded, `in luggage` as before. The worker is unchanged. Every
+command is one line.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected: `20261221000300_tax_rate_calculated.sql`
+   listed, nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files).
+4. Owner, on the phone: the shop updates through its version check. On the 会計
+   board at Kinokuniya SF, enter the lines and the receipt total: the tax is
+   prefilled, and a blank rate shows the calculated one marked 「計算値」.
+   「持ち帰り済み」 is ticked. After 「購入を記録」, the board shows
+   「記録しました：…」 for a few seconds.
+
+Purchase 151, recorded `in luggage` from home before this step, is left as it
+is: the owner decides about it separately.
+
+Rolling back is a new migration that drops the column and restores the previous
+`record_purchase`, and the shop files from the previous commit.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

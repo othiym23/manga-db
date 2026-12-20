@@ -28,25 +28,44 @@ discounts outside any program (spec catalog/purchases). The board SHALL let the
 owner add an uncatalogued line with a kind (a magazine, a 同人誌, goods, a bag,
 or other), a label, an optional code, a quantity and a price (spec
 catalog/purchases). The board SHALL take an optional receipt total, an optional
-tax amount with its rate (required when a tax is entered), whether the line
-prices exclude tax (no by default in yen, yes in dollars), and whether the sale
-was tax-free (免税). Beside the receipt total it SHALL show 明細の合計: the sum
-of the entered line prices less their discounts, plus the tax when the prices
-exclude it. 「購入を記録」 SHALL be possible with any money field blank. It
-SHALL record one purchase (spec catalog/purchases), and work offline through the
-write queue. A line SHALL be removable from the board with 「カゴから外す」,
-which returns the copy to its earlier status. An ISBN SHALL be able to go on the
-board more than once, to buy several copies of one volume (owner, 2026-12-18):
-the first time it is added the board SHALL ask nothing, and each time it is
-added after that, whether scanned or typed, and whether the first is an ISBN
-line or an `in cart` copy, the board SHALL ask for confirmation, saying how many
-are already in the purchase, that the owner wants to record multiple copies in
-this purchase. Cancelling SHALL add nothing. Each confirmed line SHALL be a copy
-of its own, with its own price and discount (spec catalog/purchases). A line
-SHALL be marked 「複本」 when the device's data shows an owned copy of its ISBN,
-or when it is a further line of an ISBN already on the board, with no dialog:
-the purchase records it as a `duplicate` (spec catalog/purchases), and the mark
-is only a hint.
+tax amount with its rate, whether the line prices exclude tax (no by default in
+yen, yes in dollars), whether the sale was tax-free (免税), and whether the
+books are already home (yes by default in dollars, no in yen, unless the owner
+has set it for this receipt; owner, 2026-12-20). When the prices exclude tax, a
+receipt total is entered and every line has a price, the board SHALL prefill the
+tax, while the owner has not typed in it, with the total less the lines' net
+(prices less discounts), and SHALL prefill nothing when that is not above zero.
+When a tax is known, every line has a price, and the rate is blank or was itself
+calculated, the board SHALL calculate the rate as the tax over the lines' net
+(less the tax, when the prices include it) × 100, rounded to three decimal
+places, and show it marked as calculated; the purchase SHALL record it as
+calculated (spec catalog/purchases). A rate the owner types SHALL replace it,
+unmarked, and be recorded as printed. A tax with a blank rate that can't be
+calculated SHALL NOT block recording: the purchase SHALL be recorded without
+that tax, and the board SHALL say so beside the rate (owner, 2026-12-20: "not
+entering a tax rate shouldn't block checkout"). The board SHALL remember a
+store's last dollar rate on the device only when the owner typed it. Beside the
+receipt total it SHALL show 明細の合計: the sum of the entered line prices less
+their discounts, plus the tax when the prices exclude it. 「購入を記録」 SHALL
+be possible with any money field blank. It SHALL record one purchase (spec
+catalog/purchases), `brought home` when the board says the books are already
+home and `in luggage` otherwise, and work offline through the write queue.
+After 「購入を記録」 the board SHALL show, for a few seconds and as a polite
+status announcement, that the purchase is queued to send, and once the server
+has accepted it, while the board is open, that it was recorded, with its store,
+its time on the store's clock and its total (owner, 2026-12-20). A line SHALL be
+removable from the board with 「カゴから外す」, which returns the copy to its
+earlier status. An ISBN SHALL be able to go on the board more than once, to buy
+several copies of one volume (owner, 2026-12-18): the first time it is added the
+board SHALL ask nothing, and each time it is added after that, whether scanned
+or typed, and whether the first is an ISBN line or an `in cart` copy, the board
+SHALL ask for confirmation, saying how many are already in the purchase, that
+the owner wants to record multiple copies in this purchase. Cancelling SHALL add
+nothing. Each confirmed line SHALL be a copy of its own, with its own price and
+discount (spec catalog/purchases). A line SHALL be marked 「複本」 when the
+device's data shows an owned copy of its ISBN, or when it is a further line of
+an ISBN already on the board, with no dialog: the purchase records it as a
+`duplicate` (spec catalog/purchases), and the mark is only a hint.
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes an English name (required), a Japanese name (optional), a branch or
@@ -182,6 +201,70 @@ store is listed once. The app SHALL NOT rename or delete stores.
 - **THEN** the new store is in the store menu at once; after the network
   returns, one 小売店 Manga Shinten exists with both purchases at it, and the
   store menu lists it once
+
+#### Scenario: Tax prefilled from the total
+
+- **WHEN** at Kinokuniya SF, in dollars with prices excluding tax, the owner
+  enters lines of $11.99 less $1.20 and $8.99 less $0.90 and a receipt total of
+  $20.51, and types no tax
+- **THEN** the tax shows $1.63
+
+#### Scenario: Rate calculated and marked
+
+- **WHEN** the tax is $1.63 on lines netting $18.88 and the rate is blank
+- **THEN** the rate shows 8.633, marked 「計算値」 ("calculated"), and the
+  purchase records 8.633 as a calculated rate
+
+#### Scenario: A typed rate replaces the calculated one
+
+- **WHEN** the board shows a calculated rate and the owner types 8.625
+- **THEN** the mark is gone, and the purchase records 8.625 as printed
+
+#### Scenario: Recording without a rate
+
+- **WHEN** the owner enters a tax of ¥60, empties the rate, and one line has no
+  price
+- **THEN** 「購入を記録」 stays enabled, the board says the tax isn't recorded
+  without a rate, and the purchase is recorded with no tax
+
+#### Scenario: A calculated rate isn't remembered for the store
+
+- **WHEN** the owner, whose last typed rate at Kinokuniya SF was 8.625, records
+  a purchase there with a calculated rate of 8.633, then chooses Kinokuniya SF
+  again
+- **THEN** the rate is prefilled with 8.625
+
+#### Scenario: Recorded as home
+
+- **WHEN** the owner records a purchase in dollars, leaving 「持ち帰り済み」
+  ("Already home") as it was
+- **THEN** it was ticked, and the 購入 is `brought home`
+
+#### Scenario: Recorded in luggage
+
+- **WHEN** the owner records a purchase in yen leaving 「持ち帰り済み」 as it
+  was, and one in dollars after unticking it
+- **THEN** it was unticked in yen, and both 購入 are `in luggage`
+
+#### Scenario: An old queued purchase stays in luggage
+
+- **WHEN** a purchase queued by the earlier version of the app, which says
+  nothing of where the books are, is recorded after the update
+- **THEN** its 購入 is `in luggage`
+
+#### Scenario: Recorded online shows a confirmation
+
+- **WHEN** online, the owner records receipt A at Kinokuniya SF, dated
+  2026-12-04 13:00, with a total of $87.93
+- **THEN** the board shows 「記録しました：Kinokuniya SF 12/4 13:00 · $87.93」
+  ("Recorded: …") as a status, and it goes away after a few seconds
+
+#### Scenario: Queued shows queued
+
+- **WHEN** the owner records a purchase with no network
+- **THEN** the board shows 「送信待ちに入れました」 ("Queued to send"), and once
+  the network returns and the purchase is accepted with the board open, it shows
+  that the purchase was recorded
 
 ## ADDED Requirements
 

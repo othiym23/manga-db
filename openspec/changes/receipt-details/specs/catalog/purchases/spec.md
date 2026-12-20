@@ -133,7 +133,10 @@ Japanese name or location SHALL count as none. In one transaction it SHALL:
   with no location matching only one with none), or create it if there is none,
   with its country's time zone;
 - create one 購入 with that 小売店, time, total and tax, and status
-  `in luggage`, or `brought home` for a past receipt;
+  `brought home` when the call says the books are already home, `in luggage`
+  when it says they are not, and, when it says nothing (a call queued by an
+  earlier version of the app), `in luggage`, or `brought home` for a past
+  receipt (owner, 2026-12-20);
 - for each 個別資料 line, record the line with its price and discounts, and what
   was known before the purchase, and set the copy's status to `purchased` (or
   `duplicate`, for a further copy of an ISBN already on this purchase, or a copy
@@ -155,6 +158,13 @@ SHALL be written, and the error SHALL name the line.
 - **THEN** one 購入 exists, `in luggage`, with two lines, priced ¥660 and none,
   and both copies are `purchased` with the purchase's time as their purchase
   date
+
+#### Scenario: A purchase made at home
+
+- **WHEN** a purchase that is not a past receipt is recorded with the books
+  already home, and its ISBN line makes a new copy
+- **THEN** the 購入 is `brought home`, and the copy is `purchased` with its
+  origin created at checkout
 
 #### Scenario: Dollar receipt recorded
 
@@ -315,12 +325,16 @@ than one copy kept changes the status later.
 A 購入 SHALL be able to record, for each tax rate the receipt prints, the rate,
 the amount the receipt gives as that rate's base, whether that base includes the
 tax, and the tax; whether the receipt's line prices include tax; and whether the
-tax was charged, or only shown because the sale was tax-free (免税). From these
-and the lines, a function SHALL derive the receipt's total (the lines' net
-prices, plus the tax when the line prices exclude it, plus any shipping and
-duties) and the amount paid (the total, less the tax when it was not charged),
-so each can be compared with the receipt. The derived total SHALL be none while
-a line has no price.
+tax was charged, or only shown because the sale was tax-free (免税). A rate
+SHALL be recorded as printed or, when the receipt prints none, as calculated by
+the app from the tax and the lines, marked as calculated, since a rate read back
+from a rounded tax is near the real one, not it (owner, 2026-12-20). A rate
+given without that mark SHALL count as printed, so a purchase queued by an
+earlier version of the app is still recorded. From these and the lines, a
+function SHALL derive the receipt's total (the lines' net prices, plus the tax
+when the line prices exclude it, plus any shipping and duties) and the amount
+paid (the total, less the tax when it was not charged), so each can be compared
+with the receipt. The derived total SHALL be none while a line has no price.
 
 #### Scenario: Tax-inclusive prices and base (書泉ブックタワー)
 
@@ -353,6 +367,21 @@ a line has no price.
 - **WHEN** a 購入 in dollars has line net prices summing to $80.95, prices
   excluding tax, and an 8.625% tax of $6.98
 - **THEN** the derived total and amount paid are both $87.93
+
+#### Scenario: Rate calculated and flagged
+
+- **WHEN** a 購入 in dollars has lines of $11.99 less $1.20 and $8.99 less
+  $0.90, prices excluding tax, a total of $20.51, and a tax of $1.63 at a rate
+  of 8.633 given as calculated
+- **THEN** its tax row records 8.633 marked as calculated, and the derived total
+  is $20.51
+
+#### Scenario: A tax rate from an old queued purchase
+
+- **WHEN** a purchase queued by the earlier app gives a tax of $6.98 at 8.625
+  with no calculated mark
+- **THEN** it is recorded, with 8.625 as a printed rate, and its 購入 is
+  `in luggage`
 
 #### Scenario: Shipping counts in the total
 

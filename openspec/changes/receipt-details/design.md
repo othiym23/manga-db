@@ -41,6 +41,13 @@ D21), and the lookup can put an owned volume in the cart after a confirmation
 (D13). Each is marked **(owner, 2026-12-18, after Gate 2)**, and Claude's
 choices inside them are under Calls for the owner, 17 to 19.
 
+**After the 会計 board's smoke test, the owner's three requests of 2026-12-20**
+(D23–D25): the tax prefilled from the total and the rate calculated from it,
+flagged, with a missing rate never blocking checkout; the board recording a
+purchase made at home as brought home; and a confirmation after 「購入を記録」.
+Each is marked **(owner, 2026-12-20)**; Claude's choices inside them are said
+where they are made.
+
 ## Context
 
 - `shopping-pwa` (#83) put `購入`, `purchase_item`, `purchase_op`, `shop_add`,
@@ -1904,6 +1911,115 @@ for 著作, 表現形 and 巻 (Non-goals; 著作 is #293); `check_origin` skippi
 `session_replication_role = 'replica'` as the restore mitigation (it helps only
 if the restore sets that role, one more thing to forget, where `restore.sh`
 already runs single-transaction).
+
+### D23. The tax prefilled from the total, and the rate calculated (owner, 2026-12-20)
+
+The owner, at the smoke test: "I have no idea what the tax rate is, and the app
+should be able to prefill the tax paid and calculate the tax rate by subtracting
+the subtotal (minus discounts applied) from the receipt total. In any case, not
+entering a tax rate shouldn't block checkout." US receipts (Kinokuniya SF) print
+TAX and TOTAL, never the rate. The owner approved recording a calculated rate
+with a flag that says it was calculated, not printed. The worked example: lines
+$11.99 − $1.20 and $8.99 − $0.90, a net of $18.88; tax $1.63; total $20.51; 1.63
+/ 18.88 = 8.633%, where San Francisco's rate is 8.625%. A rate read back from
+rounded cents is near the real one, not it, which is why it is flagged.
+
+- **The tax, prefilled** (`taxFromTotal` in `receipt.js`): when the prices
+  exclude tax, a receipt total is entered, every line has a price, and the owner
+  has not typed in the tax field, the board fills it with the total less the
+  lines' net (prices less discounts), in integer minor units (whole yen, cents).
+  A result of zero or less prefills nothing, and clears an earlier prefill. The
+  owner's own typing in the field (`data-touch`) wins until the board is reset.
+- **Prices that include tax: no prefill** (Claude's call). There the total is
+  the net, so total − net is 0; the tax inside it (内税) is a figure the receipt
+  prints, and working it out would need the rate (the unknown) and the store's
+  rounding (per receipt or per line, floor or round), which differ between
+  stores. Yen receipts print the tax, so the owner copies it.
+- **The rate, calculated** (`rateFromTax`): when a tax is known and every line
+  has a price, the rate field is filled with tax ÷ base × 100, rounded half up
+  to 3 places, where the base is the net when the prices exclude tax and the net
+  less the tax when they include it. It is filled when the field is blank and
+  untouched after the store's defaults (dollars at a store with no remembered
+  rate), when the owner empties it (on leaving the field, so typing is never
+  overwritten mid-keystroke), or when it already holds a calculated rate (so it
+  follows the tax and the lines). Beside the field, 「計算値」
+  (English "calculated") shows that it wasn't typed. No rate is calculated from
+  a base of zero or less, or one of 100% or more (`purchase_tax.rate` is under
+  100).
+- **A typed rate is the owner's:** typing in the field clears the mark, and the
+  purchase sends `rate_calculated: false`. The calculated rate goes as
+  `{"rate", "tax", "rate_calculated": true}`.
+- **A rate that can't be calculated never blocks** (Claude's call, the brief's
+  first option). A tax with a blank rate and nothing to calculate it from (a
+  line with no price, say) no longer marks the rate invalid. The board records
+  no `purchase_tax` row, keeps the receipt total, and says so beside the rate:
+  「税率なし：税額は記録しません」 (English "No rate: the tax isn't recorded").
+  明細の合計 then treats the tax as unentered. Why not otherwise: a rate of 0 or
+  the yen default of 10 would record a false fact, and a nullable rate would
+  break `purchase_tax`'s key `(購入_id, rate)`. The owner can still add the tax
+  in Studio, or type a rate.
+- **Schema** (migration `20261221000300_tax_rate_calculated.sql`):
+  `purchase_tax.rate_calculated boolean NOT NULL DEFAULT false`, commented with
+  this section. `record_purchase` reads an optional `rate_calculated` in each
+  `taxes` element, false when absent, so a purchase queued by the earlier app
+  records as before. It depends on the row's key, so no `FD:` line. No view
+  lists tax rows (`purchase_summary` and `derived_total` read the sum through
+  `tax(購入)`), so no view changes.
+- **Device memory** (D13): only a typed rate is remembered for a store.
+  `rememberBoard` skips a tax row with `rate_calculated`, so a calculated rate
+  never becomes the next receipt's default.
+- **A refused purchase put back** keeps its tax and rate; a calculated rate
+  comes back marked, and is recalculated from the board as it is drawn.
+
+### D24. A purchase made at home is recorded brought home (owner, 2026-12-20)
+
+The owner, after recording a Kinokuniya SF receipt of 2026-12-18 on the board:
+"the board should offer brought home, because that order is, in fact, at home".
+The board recorded every purchase `in luggage`, which is right only on a trip.
+
+- **The control:** a checkbox 「持ち帰り済み」 (English "Already home"),
+  `name="brought_home"`, beside 「価格は税抜」 and 「免税」. Ticked, the
+  purchase is recorded `brought home`; unticked, `in luggage`.
+- **Its default** (Claude's call, the brief's suggestion): ticked in dollars and
+  unticked in yen, following the board's currency like the other currency-driven
+  defaults (D13): the owner shops in dollars at home and in yen on a trip. A
+  choice made by hand wins until the board is reset (`data-touch`, as for the
+  rate and 「価格は税抜」), and a refused purchase put back restores its choice.
+- **Not `past_receipt`.** That argument also lets lines attach to owned copies,
+  prefers an owned copy for an ISBN line, and gives new copies the origin
+  `reconciliation` (D12, D16, D22): all wrong for a purchase at the till.
+  `record_purchase` instead takes `brought_home boolean DEFAULT NULL`: true
+  records the 購入 `brought home`, false `in luggage`, and NULL keeps the
+  earlier rule (brought home only for a past receipt), so a call queued by the
+  earlier app, or `scripts/receipts/record.py`, records as it did. It sets only
+  the 購入's status; a copy the call makes still has origin `checkout`.
+- The signature changes, so the migration drops and creates the function, with
+  its grants (EXECUTE for `authenticated` only) and comment.
+- Purchase 151 on euterpe, recorded `in luggage` from home, is left for the
+  owner to decide.
+
+### D25. A confirmation after 「購入を記録」 (owner, 2026-12-20)
+
+The owner: "I recorded the purchase, but I got no visual confirmation that it
+had been recorded, aside from the form resetting."
+
+- **Where:** `#board-recorded`, a line under 「購入を記録」 with `role="status"`
+  and `aria-live="polite"`. Like `#pull`, its text is written only when it
+  changes, so a screen reader announces each state once.
+- **Queued:** as soon as the purchase is in the write queue (offline, or before
+  the sync answers): 「送信待ちに入れました」 (English "Queued to send").
+- **Recorded:** when a sync pass ends with the purchase gone from the queue and
+  not among the refused writes: `記録しました：{store} {M/D HH:mm} · {total}`
+  (English `Recorded: {store} {M/D HH:mm} · {total}`). The store is as the menu
+  shows it; the time is on the store's clock, as typed; the total is the receipt
+  total when one was typed, else 明細の合計 when every line has a price (and the
+  tax is entered when the prices exclude it), else left out with its "·".
+- **Later acceptance** (kept simple): the page remembers the purchases it showed
+  as queued, in memory. After any sync pass, one accepted shows the recorded
+  line if the 会計 board is open; one refused is dropped, and the attention list
+  handles it as before. A reload forgets them.
+- **It goes away:** hidden 6 seconds after it was last written. It appears with
+  a short fade, none under `prefers-reduced-motion: reduce`.
 
 ## Sizing
 
