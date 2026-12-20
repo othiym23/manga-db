@@ -167,8 +167,11 @@ def _clear_world(stack) -> None:
         ),
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
         f"OR purchase_line_id IN ({lines})",
+        f"DELETE FROM shop_add_kept_publisher WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_withdrawn WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_publisher_choice WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add WHERE id IN ({adds})",
         # A purchase's lines and their side rows (receipt-details D3 to D8).
         f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",

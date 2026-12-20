@@ -398,6 +398,9 @@ SELECT set_eq(
         -- shopping-pwa (20261215000200) lets it read the add queue; 310 tests it.
         'shop_add:SELECT', 'shop_add_added:SELECT', 'shop_add_kept:SELECT',
         'shop_add_purchase:SELECT', 'shop_add_state:SELECT',
+        -- settle-kept-adds (20261220000100): the outcomes and 出版社 an add names.
+        'shop_add_withdrawn:SELECT', 'shop_add_kept_publisher:SELECT',
+        'shop_add_publisher_choice:SELECT',
         -- receipt-details (20261219000200): shop_add_state reads the add's line.
         'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its

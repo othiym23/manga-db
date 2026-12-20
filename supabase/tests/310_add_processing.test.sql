@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(45);
+SELECT plan(65);
 
 -- apply_add, keep_add and the worker's grants on the add queue (migrations
 -- 20261215000200 and 20261219000200; changes shopping-pwa and
@@ -65,19 +65,38 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION pg_temp.worker_keep(a integer, reason text, detail text DEFAULT NULL)
+CREATE FUNCTION pg_temp.worker_keep(
+    a integer, reason text, detail text DEFAULT NULL, publishers integer[] DEFAULT NULL
+)
 RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
     PERFORM pg_temp.as_role(
         'discovery_worker', '{"role":"discovery_worker"}',
-        format('SELECT keep_add(%s, %L, %L)', a, reason, detail)
+        format('SELECT keep_add(%s, %L, %L, %L)', a, reason, detail, publishers)
     );
 END;
 $$;
 
+-- One of the owner's add functions, called as authenticated at aal2; its
+-- text result comes back through a setting.
+CREATE FUNCTION pg_temp.owner_call(call text)
+RETURNS text
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM pg_temp.as_role(
+        'authenticated', '{"role":"authenticated","aal":"aal2"}',
+        format('SELECT set_config(%L, %s, true)', 'test.owner', call)
+    );
+    RETURN current_setting('test.owner');
+END;
+$$;
+
 CREATE TEMP TABLE r (k text PRIMARY KEY, v integer);
+CREATE TEMP TABLE res (k text PRIMARY KEY, v text);
+CREATE TEMP TABLE pos (k text PRIMARY KEY, v tid);
 
 -- Fixtures: a 出版社 with one シリーズ, a known 著作 with three 体現形:
 --   31040 (ISBN X1 9784758000109): copy 31050 shelved
@@ -147,6 +166,9 @@ INSERT INTO shop_add (id, op_id, isbn) VALUES
 (31115, '31000000-0000-4000-8000-000000000115', '9784758000338'),
 (31116, '31000000-0000-4000-8000-000000000116', '9784758000130'),
 (31117, '31000000-0000-4000-8000-000000000117', '9784758000130');
+-- 31101 is for research and 31103 queued: the copy takes the add's status (D7).
+UPDATE shop_add SET copy_status = 'research' WHERE id = 31101;
+UPDATE shop_add SET copy_status = 'queued' WHERE id = 31103;
 -- The bought adds' lines (record_purchase writes the line, then links the add).
 INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES
 (31120, 31095, 'jpy', 1, 500),
@@ -255,6 +277,11 @@ SELECT results_eq(
     'apply_add known work: the 巻 belongs to the 著作''s ja 表現形'
 );
 SELECT is(
+    (SELECT c.status::text FROM 個別資料 AS c WHERE c.id = (SELECT v FROM r WHERE k = 'known')),
+    'research',
+    'apply_add known work: the copy takes the add''s status (research)'
+);
+SELECT is(
     (SELECT count(*)::integer FROM 著作 WHERE title = '既知作品'),
     1,
     'apply_add known work: no new 著作'
@@ -312,8 +339,8 @@ INSERT INTO r SELECT 'damaged', pg_temp.worker_apply(31103);
 SELECT results_eq(
     $$ SELECT c.id, c.status::text, s.state FROM 個別資料 AS c JOIN shop_add_state AS s ON s.個別資料_id = c.id
        WHERE c.体現形_id = 31041 AND c.id <> 31051 $$,
-    $$ SELECT v, 'want', 'added' FROM r WHERE k = 'damaged' $$,
-    'apply_add known ISBN with no listed or owned copy: a want copy, and the add is added'
+    $$ SELECT v, 'queued', 'added' FROM r WHERE k = 'damaged' $$,
+    'apply_add known ISBN with no listed or owned copy: a copy with the add''s status (queued), and the add is added'
 );
 
 --
@@ -559,6 +586,195 @@ SELECT is(
 );
 
 --
+-- The owner settles a kept add (settle-kept-adds)
+--
+-- Fixtures: 出版社 31001 and 31002; adds
+--   31140 (ISBN 9784758000406): kept not_found 2 days ago
+--   31141 (ISBN 9784758000413): kept ambiguous, naming 31000 and 31001
+--   31142 (ISBN 9784758000420): kept ambiguous, naming none
+--   31143 (ISBN 9784758000437): kept not_found, bought on line 31131
+INSERT INTO 出版社 (id, native_name, english_name) VALUES
+(31001, '一迅社別館', 'Ichijinsha Annex'),
+(31002, '第三出版', 'Third Press');
+INSERT INTO shop_add (id, op_id, isbn) VALUES
+(31140, '31000000-0000-4000-8000-000000000140', '9784758000406'),
+(31141, '31000000-0000-4000-8000-000000000141', '9784758000413'),
+(31142, '31000000-0000-4000-8000-000000000142', '9784758000420'),
+(31143, '31000000-0000-4000-8000-000000000143', '9784758000437');
+INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES (31131, 31096, 'jpy', 2, 500);
+INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) VALUES (31143, 31131);
+INSERT INTO shop_add_kept (shop_add_id, reason, modified_at)
+VALUES (31140, 'not_found', now() - interval '2 days');
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001]); END $$;
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31142, 'ambiguous'); END $$;
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31143, 'not_found'); END $$;
+
+SELECT is(add_retry_interval(), interval '7 days', 'add_retry_interval is 7 days');
+SELECT results_eq(
+    $$ SELECT s.next_retry_at = k.modified_at + interval '7 days',
+           s.next_retry_at BETWEEN now() + interval '4 days 23 hours' AND now() + interval '5 days 1 hour'
+       FROM shop_add_state AS s JOIN shop_add_kept AS k ON k.shop_add_id = s.shop_add_id
+       WHERE s.shop_add_id = 31140 $$,
+    $$ VALUES (true, true) $$,
+    'next_retry_at: a not_found add kept 2 days ago is next looked up 5 days from now'
+);
+SELECT is(
+    (SELECT next_retry_at FROM shop_add_state WHERE shop_add_id = 31142),
+    NULL::timestamptz,
+    'next_retry_at: NULL for an ambiguous add'
+);
+SELECT is(
+    (SELECT publishers FROM shop_add_state WHERE shop_add_id = 31141),
+    '[{"出版社_id": 31000, "native_name": "一迅社"}, {"出版社_id": 31001, "native_name": "一迅社別館"}]'::jsonb,
+    'keep_add names the matching 出版社: publishers lists both, by name'
+);
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31001, 31002]); END $$;
+SELECT results_eq(
+    $$ SELECT 出版社_id FROM shop_add_kept_publisher WHERE shop_add_id = 31141 ORDER BY 出版社_id $$,
+    $$ VALUES (31001), (31002) $$,
+    'keep_add again replaces the named 出版社'
+);
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31141, 'ambiguous', '2 publishers', ARRAY[31000, 31001]); END $$;
+
+-- set_add_status
+INSERT INTO res SELECT 'status1', pg_temp.owner_call($$ set_add_status('31000000-0000-4000-8000-000000000140', 'research') $$);
+INSERT INTO pos SELECT 'status', ctid FROM shop_add WHERE id = 31140;
+INSERT INTO res SELECT 'status2', set_add_status('31000000-0000-4000-8000-000000000140', 'research');
+SELECT results_eq(
+    $$ SELECT s.state, s.copy_status::text, (SELECT v FROM res WHERE k = 'status1'),
+           (SELECT v FROM res WHERE k = 'status2'),
+           a.ctid = (SELECT v FROM pos WHERE k = 'status')
+       FROM shop_add_state AS s JOIN shop_add AS a ON a.id = s.shop_add_id
+       WHERE s.shop_add_id = 31140 $$,
+    $$ VALUES ('kept', 'research', 'kept', 'kept', true) $$,
+    'set_add_status: Status of a kept add changed; a repeat returns kept and writes nothing'
+);
+INSERT INTO res
+SELECT 'added_status', a.copy_status || '/' || c.status
+FROM shop_add AS a JOIN shop_add_added AS d ON d.shop_add_id = a.id JOIN 個別資料 AS c ON c.id = d.個別資料_id
+WHERE a.id = 31100;
+SELECT is(
+    pg_temp.err($$ SELECT set_add_status('31000000-0000-4000-8000-000000000100', 'research') $$) ~ '^55000 '
+    AND (SELECT a.copy_status || '/' || c.status = (SELECT v FROM res WHERE k = 'added_status')
+         FROM shop_add AS a JOIN shop_add_added AS d ON d.shop_add_id = a.id JOIN 個別資料 AS c ON c.id = d.個別資料_id
+         WHERE a.id = 31100),
+    true,
+    'set_add_status: Status of an added add is fixed (55000)'
+);
+SELECT is(
+    pg_temp.err($$ SELECT set_add_status('31000000-0000-4000-8000-000000000143', 'research') $$) ~ '^55000 '
+    AND (SELECT copy_status = 'want' FROM shop_add WHERE id = 31143),
+    true,
+    'set_add_status: Status of a bought add is fixed (55000)'
+);
+
+-- choose_add_publisher
+INSERT INTO res SELECT 'bad_choice', pg_temp.err($$ SELECT choose_add_publisher('31000000-0000-4000-8000-000000000141', 31002) $$);
+SELECT results_eq(
+    $$ SELECT (SELECT v ~ '^22023 ' FROM res WHERE k = 'bad_choice'), s.state,
+           (SELECT count(*)::integer FROM shop_add_publisher_choice WHERE shop_add_id = 31141)
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31141 $$,
+    $$ VALUES (true, 'kept', 0) $$,
+    'choose_add_publisher: A 出版社 the add does not name is refused (22023)'
+);
+INSERT INTO res SELECT 'choice1', pg_temp.owner_call($$ choose_add_publisher('31000000-0000-4000-8000-000000000141', 31000) $$);
+SELECT results_eq(
+    $$ SELECT s.state, (SELECT v FROM res WHERE k = 'choice1'),
+           (SELECT array_agg(出版社_id) FROM shop_add_publisher_choice WHERE shop_add_id = 31141),
+           (SELECT count(*)::integer FROM shop_add_kept WHERE shop_add_id = 31141),
+           (SELECT count(*)::integer FROM shop_add_kept_publisher WHERE shop_add_id = 31141)
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31141 $$,
+    $$ VALUES ('queued', 'queued', ARRAY[31000], 0, 0) $$,
+    'choose_add_publisher: queued with the choice'
+);
+INSERT INTO pos SELECT 'choice', ctid FROM shop_add_publisher_choice WHERE shop_add_id = 31141;
+INSERT INTO res SELECT 'choice2', choose_add_publisher('31000000-0000-4000-8000-000000000141', 31000);
+INSERT INTO res SELECT 'choice3', pg_temp.err($$ SELECT choose_add_publisher('31000000-0000-4000-8000-000000000141', 31001) $$);
+SELECT results_eq(
+    $$ SELECT (SELECT v FROM res WHERE k = 'choice2'), (SELECT v ~ '^55000 ' FROM res WHERE k = 'choice3'),
+           (SELECT ctid = (SELECT v FROM pos WHERE k = 'choice') FROM shop_add_publisher_choice WHERE shop_add_id = 31141),
+           (SELECT array_agg(出版社_id) FROM shop_add_publisher_choice WHERE shop_add_id = 31141) $$,
+    $$ VALUES ('queued', true, true, ARRAY[31000]) $$,
+    'choose_add_publisher: a repeat returns queued and writes nothing; another choice on a queued add is refused (55000)'
+);
+
+-- retry_add
+INSERT INTO res SELECT 'retry1', pg_temp.owner_call($$ retry_add('31000000-0000-4000-8000-000000000142') $$);
+INSERT INTO res SELECT 'retry2', retry_add('31000000-0000-4000-8000-000000000142');
+SELECT results_eq(
+    $$ SELECT s.state, (SELECT v FROM res WHERE k = 'retry1'), (SELECT v FROM res WHERE k = 'retry2'),
+           (SELECT count(*)::integer FROM shop_add_kept WHERE shop_add_id = 31142)
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31142 $$,
+    $$ VALUES ('queued', 'queued', 'queued', 0) $$,
+    'retry_add: A kept ambiguous add is retried; a repeat returns queued'
+);
+
+-- withdraw_add
+SELECT is(
+    pg_temp.err($$ SELECT withdraw_add('31000000-0000-4000-8000-000000000100') $$) ~ '^55000 '
+    AND (SELECT state = 'added' FROM shop_add_state WHERE shop_add_id = 31100),
+    true,
+    'withdraw_add: An added add cannot be withdrawn (55000)'
+);
+SELECT is(
+    pg_temp.err($$ SELECT withdraw_add('31000000-0000-4000-8000-000000000143') $$) ~ '^55000 '
+    AND (SELECT state = 'kept' FROM shop_add_state WHERE shop_add_id = 31143),
+    true,
+    'withdraw_add: A bought add cannot be withdrawn (55000)'
+);
+INSERT INTO res SELECT 'withdraw1', pg_temp.owner_call($$ withdraw_add('31000000-0000-4000-8000-000000000140') $$);
+INSERT INTO res SELECT 'withdraw2', withdraw_add('31000000-0000-4000-8000-000000000140');
+SELECT results_eq(
+    $$ SELECT (SELECT v FROM res WHERE k = 'withdraw1'), (SELECT v FROM res WHERE k = 'withdraw2'),
+           (SELECT count(*)::integer FROM shop_add_withdrawn WHERE shop_add_id = 31140),
+           (SELECT kept_reason::text FROM shop_add_withdrawn WHERE shop_add_id = 31140),
+           s.state, s.reason::text, s.next_retry_at
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31140 $$,
+    $$ VALUES ('withdrawn', 'withdrawn', 1, 'not_found', 'withdrawn', 'not_found', NULL::timestamptz) $$,
+    'withdraw_add: Withdrawing twice'
+);
+
+-- A withdrawn add is the worker's no longer
+DO $$ BEGIN PERFORM pg_temp.worker_keep(31140, 'not_found'); END $$;
+SELECT results_eq(
+    $$ SELECT s.state, (SELECT count(*)::integer FROM shop_add_kept WHERE shop_add_id = 31140)
+       FROM shop_add_state AS s WHERE s.shop_add_id = 31140 $$,
+    $$ VALUES ('withdrawn', 0) $$,
+    'a withdrawn add stays withdrawn: keep_add writes nothing'
+);
+SELECT results_eq(
+    $$ SELECT pg_temp.worker_apply(31140, '{
+           "title": "取下作品", "著作_ap": "取下作品", "表現形_ap": "取下作品. ja",
+           "巻次": "1", "出版社_id": 31000
+       }'), (SELECT count(*)::integer FROM 体現形 WHERE isbn = '9784758000406') $$,
+    $$ VALUES (NULL::integer, 0) $$,
+    'apply_add on a withdrawn add returns NULL and writes no copy'
+);
+
+-- Who may call them
+SELECT is(
+    pg_temp.err($$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}', $q$ SELECT withdraw_add('31000000-0000-4000-8000-000000000143') $q$) $$) ~ '^42501 ',
+    true,
+    'withdraw_add: The worker cannot withdraw (42501)'
+);
+SELECT is(
+    ARRAY[
+        has_function_privilege('authenticated', 'set_add_status(uuid, item_status)', 'EXECUTE'),
+        has_function_privilege('authenticated', 'retry_add(uuid)', 'EXECUTE'),
+        has_function_privilege('authenticated', 'choose_add_publisher(uuid, integer)', 'EXECUTE'),
+        has_function_privilege('authenticated', 'withdraw_add(uuid)', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'set_add_status(uuid, item_status)', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'retry_add(uuid)', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'choose_add_publisher(uuid, integer)', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'withdraw_add(uuid)', 'EXECUTE'),
+        has_function_privilege('service_role', 'withdraw_add(uuid)', 'EXECUTE'),
+        has_function_privilege('anon', 'withdraw_add(uuid)', 'EXECUTE')
+    ],
+    ARRAY[true, true, true, true, false, false, false, false, false, false],
+    'grants: EXECUTE on the owner''s add functions for authenticated only'
+);
+
+--
 -- Grants
 --
 
@@ -575,9 +791,9 @@ SELECT is(
 SELECT is(
     ARRAY[
         has_function_privilege('service_role', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text)', 'EXECUTE'),
+        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text, integer[])', 'EXECUTE'),
         has_function_privilege('discovery_worker', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text)', 'EXECUTE')
+        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text, integer[])', 'EXECUTE')
     ],
     ARRAY[false, false, true, true],
     'grants: EXECUTE on apply_add and keep_add for discovery_worker only'
