@@ -180,22 +180,32 @@ deltas archive in either order.
    reports. Recommend **no, not in this change**: the label is read by views and
    reports beyond this change. Alternative: append the number when there is one.
 
-## Owner's answers (2026-12-19)
+## Gate 1 (owner, 2026-12-19): approved with these answers
 
-1. **Label:** open. The owner asked for JPRO's term, if it has one. The JPRO
-   manual (the local copy `data/sources/JPROマニュアル-20240311.pdf`, its
-   入力項目ガイドライン（用語集）) has none: it covers bibliographic,
-   promotional and periodical data, and no term for a receipt or till
-   transaction (searched for レシート, 取引番号, 伝票番号, 売上番号, POS, レジ).
-   Web searches found no trade-standard term either; PayPay's merchant help uses
+1. **Label:** 「レシート番号（任意）」 / "Receipt no. (optional)". JPRO has no
+   term: the JPRO manual (the local copy
+   `data/sources/JPROマニュアル-20240311.pdf`,
+   its 入力項目ガイドライン（用語集）) covers bibliographic, promotional and
+   periodical data and has no term for a receipt or till transaction (searched
+   for
+   レシート, 取引番号, 伝票番号, 売上番号, POS, レジ). PayPay's merchant help
+   uses
    「レシート番号」 for the POS register's number and 「取引番号」 for its own
-   payment id.
+   payment id, so 「レシート番号」 names the number on the receipt.
 2. **Cleaning:** approved as recommended.
 3. **Format check:** approved (free text).
-4. **Same number, same store, another time:** approved (record it), with a
-   confirmation, because the owner sometimes confuses the receipt number with
-   the member number on Kinokuniya receipts. The form of the confirmation is
-   open (see the controller's question to the owner).
+4. **Same number, same store, another time:** record it, with a confirmation,
+   because the owner sometimes confuses the receipt number with the member
+   number on Kinokuniya receipts. The confirmation is option (a): a discount
+   program may record the owner's member number, and the board asks
+   「会員番号ではありませんか？」 when the receipt number equals the member
+   number of a program covering the store (offline too). Options not chosen: (b)
+   a check against numbers already recorded at the store (false alarms when
+   registers reuse numbers), (c) both. New requirements: catalog/purchases "A
+   discount program may record the owner's member number" and
+   client/shopping-pwa "The board asks when the receipt number is a member
+   number". How the member number is entered (Studio for now, like the program
+   itself, or in the app) is for the design.
 5. **Clash notice:** approved as recommended.
 6. **receipts:record passes the number:** approved.
 7. **Number in the label:** no: "it's just noise at the label level".

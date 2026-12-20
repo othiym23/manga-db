@@ -74,3 +74,43 @@ the owner changes the time, the number or the store, or the board is reset.
 
 - **WHEN** the owner switches the language to English
 - **THEN** the field is labelled "Receipt no. (optional)"
+
+### Requirement: The board asks when the receipt number is a member number
+
+Before recording a purchase whose receipt number, cleaned as the server cleans
+it, equals the member number of a discount program covering the purchase's
+store, the 会計 board SHALL ask whether the number entered is the member number
+(「会員番号ではありませんか？」 / "Is this your member number?"). Choosing to
+correct it SHALL return to the board with the number field focused and nothing
+recorded; choosing to record SHALL record the purchase with the number as
+entered. The check SHALL work offline, from the programs and member numbers the
+app holds. A store covered by no program with a member number SHALL never be
+asked.
+
+#### Scenario: The member number typed as the receipt number
+
+- **GIVEN** the Kinokuniya program covers Kinokuniya SF and has the member
+  number 1234 5678
+- **WHEN** the owner enters 「12345678」 or 「1234 5678」 as the receipt number
+  at Kinokuniya SF and records the purchase
+- **THEN** the board asks 「会員番号ではありませんか？」, and records nothing
+  until the owner chooses
+
+#### Scenario: Corrected
+
+- **WHEN** the owner chooses to correct it
+- **THEN** the board returns with the receipt number field focused, and nothing
+  is recorded or queued
+
+#### Scenario: A store without a member number
+
+- **WHEN** the owner enters any receipt number at a store no program with a
+  member number covers
+- **THEN** the board does not ask
+
+#### Scenario: Offline
+
+- **GIVEN** the app is offline
+- **WHEN** the owner enters the member number as the receipt number at a covered
+  store
+- **THEN** the board still asks

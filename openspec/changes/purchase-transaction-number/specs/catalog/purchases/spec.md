@@ -66,3 +66,23 @@ that call's 購入 and write nothing (see "Repeating a purchase is harmless").
 - **WHEN** the same purchase, numbered `0123`, is recorded twice under the same
   operation id
 - **THEN** one 購入 exists, numbered `0123`, and both calls return its id
+
+### Requirement: A discount program may record the owner's member number
+
+A discount program MAY record the owner's member number for it, as printed on
+the member card, in a side table keyed by the program (ADR-006 §3: a program
+without one has no row). The number SHALL be cleaned as a receipt's number is
+(trimmed of white space, full-width spaces included, and normalised to NFKC),
+and SHALL NOT be blank. The shop app SHALL be able to read it for the programs
+that cover a store, so it can be compared with a receipt's number offline.
+
+#### Scenario: A member number is recorded
+
+- **WHEN** the owner records the member number 「１２３４ ５６７８」 for the
+  Kinokuniya program
+- **THEN** the program's member number reads 「1234 5678」
+
+#### Scenario: A program without a member number
+
+- **WHEN** a program has no member number
+- **THEN** it has no member-number row, and nothing about its purchases changes
