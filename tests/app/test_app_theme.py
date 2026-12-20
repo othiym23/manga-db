@@ -16,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from tests.colour import contrast  # noqa: E402  (tests/app is not a package)
+from tests.colour import contrast, style  # noqa: E402  (tests/app is not a package)
 
 sys.path.insert(0, str(REPO / "scripts" / "app"))
 import icons  # noqa: E402
@@ -261,3 +261,15 @@ def test_sources_not_shipped():
         for path in (REPO / "app" / app).rglob("*"):
             if path.is_file():
                 assert hashlib.sha256(path.read_bytes()).hexdigest() not in banned, path
+
+
+def test_style_asks_again_for_a_replaced_element():
+    """A list rebuilt between matching and reading leaves a detached node,
+    whose colours compute as "": style() asks again (seen in CI on #322)."""
+    answers = [None, None, {"color": "rgb(0, 0, 0)"}]
+
+    class Locator:
+        def evaluate(self, _script):
+            return answers.pop(0)
+
+    assert style(Locator()) == {"color": "rgb(0, 0, 0)"}
