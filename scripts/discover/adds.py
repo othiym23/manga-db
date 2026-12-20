@@ -6,7 +6,10 @@ match, written by apply_add as a 著作/巻/体現形 and a want (or purchased) 
 anything unsure is kept with keep_add, with a reason the owner reviews (a
 not_found add is looked up again one add_retry_interval() later, a withdrawn
 add never; several matching 出版社 are named, and the owner's choice is used
-on the next pass). Both
+on the next pass). A keep decided after reading exactly one record stores that
+record with the add (its title with the volume, creators without dates, and
+出版者 as printed; shop-adds-polish D2), so the owner can choose from the card;
+any other keep clears it. Both
 are SECURITY DEFINER functions granted only to discovery_worker (D6), so this
 module reads the catalogue and decides, and never writes a table itself.
 
@@ -209,7 +212,8 @@ def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
 
 
 class _Keep(Exception):
-    """A decision to keep the add: reason and detail for keep_add."""
+    """A decision to keep the add: reason and detail for keep_add, and found,
+    the one record read for it ({title, creators, 出版者}), when there was one."""
 
     def __init__(
         self,
@@ -219,6 +223,20 @@ class _Keep(Exception):
     ):
         super().__init__(reason)
         self.reason, self.detail, self.publishers = reason, detail, publishers
+        self.found: dict[str, Any] | None = None
+
+
+def found_record(c: Candidate) -> dict[str, Any]:
+    """keep_add's found argument for the one record read (shop-adds-polish
+    D1): the title with its volume appended when the record gives it
+    separately, each creator without its dates, and the 出版者 as printed,
+    every dc:publisher included."""
+    title = f"{c.title} {c.volume}" if c.volume else c.title
+    return {
+        "title": title,
+        "creators": [creator_name(x) for x in c.creators],
+        "出版者": c.publisher,
+    }
 
 
 def _one_publisher(
@@ -369,10 +387,12 @@ def _keep(
     reason: str,
     detail: str | None,
     publishers: list[int] | None = None,
+    found: dict[str, Any] | None = None,
 ) -> None:
+    """keep_add; found None removes any record stored with the add."""
     conn.execute(
-        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, %s::integer[])",
-        (add.id, reason, detail, publishers),
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, %s::integer[], %s)",
+        (add.id, reason, detail, publishers, None if found is None else Jsonb(found)),
     )
 
 
@@ -399,7 +419,7 @@ def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | 
         try:
             volume = decide()
         except _Keep as keep:
-            _keep(conn, add, keep.reason, keep.detail, keep.publishers)
+            _keep(conn, add, keep.reason, keep.detail, keep.publishers, keep.found)
             # The owner may have withdrawn the add during the lookup: keep_add
             # then wrote nothing, and the add is withdrawn (ruling R2).
             outcome = _outcome(conn, add, None)
@@ -503,13 +523,23 @@ def _decision(
     publisher_id: int | None = None,
 ) -> Any:
     """D7 step 4: one distinct record is described for apply_add; none or
-    several keep the add."""
+    several keep the add. A keep raised while describing the one record
+    carries that record (shop-adds-polish D2)."""
     records = distinct_records(cands, isbn)
     if not records:
         return _raise(_Keep("not_found"))
     if len(records) > 1:
         return _raise(_Keep("ambiguous", f"{len(records)} records"))
-    return lambda: describe(conn, records[0], publisher_id)
+    (record,) = records
+
+    def decide() -> dict[str, Any]:
+        try:
+            return describe(conn, record, publisher_id)
+        except _Keep as keep:
+            keep.found = found_record(record)
+            raise
+
+    return decide
 
 
 class NdlCooldown:

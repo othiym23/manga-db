@@ -33,13 +33,13 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 2. The record on a kept add: worker (#331; 0.5 h)
 
-- [ ] 2.1 Tests first in `tests/discover/test_adds.py`.
+- [x] 2.1 Tests first in `tests/discover/test_adds.py`.
       `test_adds_publishers_named` asserts the kept add's `found`: title with
       volume, creator without dates, and 出版者 naming both publishers; after
       the chosen-出版社 pass it is still there.
       `test_adds_not_found_retried_after_a_week` seeds `found` and asserts the
       re-keep clears it. Verify: both fail on `found`. (0.15 h)
-- [ ] 2.2 `scripts/discover/adds.py` (D2): `_Keep` carries `found`. `_decision`
+- [x] 2.2 `scripts/discover/adds.py` (D2): `_Keep` carries `found`. `_decision`
       attaches the one record to any keep raised inside `describe`, and `_keep`
       passes it to `keep_add`. Update the module docstring. Verify:
       `uv run --locked pytest tests/discover/test_adds.py` green;
