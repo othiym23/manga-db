@@ -930,8 +930,9 @@ is still recorded. Every command is one line.
 
 **Before deploying, check for a purchase the migration refuses**: one whose
 discounts were given under two programs (expected none: there is one program).
-An empty result, `(0 rows)`, means it will not fire; otherwise move the
-discounts to one program in Studio first.
+Run it on the Mac with the tunnel from step 5 up (item 1 below starts it). An
+empty result, `(0 rows)`, means it will not fire; otherwise move the discounts
+to one program in Studio first.
 
 ```sh
 env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT l.購入_id, array_agg(DISTINCT dp.discount_program_id) FROM purchase_line_discount_program AS dp JOIN purchase_line_discount AS d ON d.id = dp.purchase_line_discount_id JOIN purchase_line AS l ON l.id = d.purchase_line_id GROUP BY l.購入_id HAVING count(DISTINCT dp.discount_program_id) > 1"

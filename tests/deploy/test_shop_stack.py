@@ -953,6 +953,24 @@ def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):
 # The outbox and the cart (plan Task 9) -----------------------------------
 
 
+READ_QUEUES = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const all = (name) => new Promise((done, fail) => {
+      const request = db.transaction(name).objectStore(name).getAll();
+      request.onerror = () => fail(request.error);
+      request.onsuccess = () => done(request.result);
+    });
+    Promise.all([all("outbox"), all("attention")]).then(([outbox, attention]) => {
+      db.close();
+      resolve({ outbox, attention });
+    }, reject);
+  };
+})"""
+
+
 def _status(stack, copy_id: int) -> str:
     with psycopg.connect(stack["dsn"]) as conn:
         row = conn.execute(
@@ -961,12 +979,27 @@ def _status(stack, copy_id: int) -> str:
     return row[0]
 
 
+def _device_queues(page) -> dict:
+    """The device's outbox (writes not yet sent) and attention list (writes
+    refused), for a timeout's message: unsent and refused look alike from the
+    database."""
+    try:
+        return page.evaluate(READ_QUEUES)
+    except Exception as error:  # the page may be closed or mid-navigation
+        return {"unreadable": repr(error)}
+
+
 def _await_status(page, stack, copy_id: int, status: str, timeout: float = 15) -> None:
     """Polls the database until the copy has `status`. Waits through the page,
     never time.sleep, which would stall the test's route handlers."""
     deadline = time.monotonic() + timeout
     while (got := _status(stack, copy_id)) != status:
-        assert time.monotonic() < deadline, (copy_id, got, status)
+        assert time.monotonic() < deadline, (
+            copy_id,
+            got,
+            status,
+            _device_queues(page),
+        )
         page.wait_for_timeout(200)
 
 
@@ -1514,6 +1547,10 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#board")).to_be_visible()
     expect(_price(page, in_cart)).to_have_value("¥660")
     expect(_board_line(page, in_cart).locator("input.discount")).to_have_value("¥66")
+    expect(page.locator("#board-plan")).to_have_value(str(program))
+    # 「新しいプラン…」 then キャンセル puts the restored plan back.
+    page.select_option("#board-plan", "new")
+    page.click("#cancel-plan")
     expect(page.locator("#board-plan")).to_have_value(str(program))
     expect(_price(page, want)).to_have_value("")
     isbn_line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')

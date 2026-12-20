@@ -454,6 +454,7 @@ export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) 
   form.prices_exclude_tax.checked = Boolean(payload.prices_exclude_tax);
   form.tax_free.checked = Boolean(payload.tax_free);
   restoredPlan = String(payload.discount_program_id ?? "");
+  form.plan.dataset.before = restoredPlan; // 「新しいプラン…」 then キャンセル returns here
   for (const el of [form.currency, form.tax_rate, form.prices_exclude_tax, form.plan]) {
     el.dataset.touched = "1";
   }
