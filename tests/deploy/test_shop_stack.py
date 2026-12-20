@@ -1720,7 +1720,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         page.select_option("#board-store", label="新しい店…")
         # Enter on キャンセル cancels: it must not add the typed name (#243),
         # and the store chosen before is back, as untouched as it was (#244).
-        page.fill("#new-store input[name=new_store_english_name]", "Cancelled")
+        page.fill("#new-store input[name=new_store_english]", "Cancelled")
         page.focus("#cancel-store")
         page.keyboard.press("Enter")
         expect(page.locator("#new-store")).to_be_hidden()
@@ -1730,8 +1730,8 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#board-store option:checked")).to_have_text(STORE)
         expect(board_store).not_to_have_attribute("data-touched", "1")
         page.select_option("#board-store", label="新しい店…")
-        page.fill("#new-store input[name=new_store_english_name]", f" {NEW_STORE} ")
-        page.fill("#new-store input[name=new_store_japanese_name]", NEW_STORE_JA)
+        page.fill("#new-store input[name=new_store_english]", f" {NEW_STORE} ")
+        page.fill("#new-store input[name=new_store_japanese]", NEW_STORE_JA)
         page.fill("#new-store input[name=new_store_location]", "神保町")
         page.click("#add-store")
         expect(page.locator("#new-store")).to_be_hidden()
@@ -2039,6 +2039,45 @@ OLD_CARD = f"{TITLE} Old card"
 PLAN = f"{TITLE} Kinokuniya member"
 
 
+def _assert_board_fits(page, form: str) -> None:
+    """Phone widths (the owner's iPhone, 2026-12-20): every control of the open
+    `form` inside its fieldset, the store menu wide enough to read, and nothing
+    in the board wider than the viewport."""
+    original = page.viewport_size
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 800})
+            out = page.evaluate(
+                """([form, width]) => {
+                  const box = document.querySelector(form).getBoundingClientRect();
+                  const outside = [...document.querySelectorAll(
+                    `${form} input, ${form} select`)]
+                    .filter((el) => el.getBoundingClientRect().right > box.right + 1)
+                    .map((el) => el.name || el.id);
+                  const board = document.querySelector("#board");
+                  const wide = [board, ...board.querySelectorAll("*")]
+                    .filter((el) => el.getBoundingClientRect().width > width)
+                    .map((el) => el.outerHTML.slice(0, 60));
+                  const store = document.querySelector("#board-store")
+                    .getBoundingClientRect().width;
+                  return {outside, wide, store, board: board.getBoundingClientRect().width};
+                }""",
+                [form, width],
+            )
+            names = page.eval_on_selector_all(
+                f"{form} input, {form} select",
+                "(els) => els.map((el) => el.getAttribute('name') ?? '')",
+            )
+            # iOS offers AutoFill Contact on a field whose name says "name".
+            assert [n for n in names if "name" in n.lower()] == [], (form, names)
+            assert out["outside"] == [], (form, width, out)
+            assert out["wide"] == [], (form, width, out)
+            # A store name needs most of a row, not a share beside the time.
+            assert out["store"] >= 0.6 * out["board"], (form, width, out)
+    finally:
+        page.set_viewport_size(original)
+
+
 def test_plan_form(stack, world, shop_signed_in):
     """Plans saved at the board, online, through save_discount_program
     (discount-plan D5): a new plan covering the board's store becomes its plan
@@ -2059,18 +2098,54 @@ def test_plan_form(stack, world, shop_signed_in):
     _fresh(page)
     _open_board(page)
     page.select_option("#board-store", label=US_STORE)
+    # A line's two money fields are captioned, not only aria-labelled
+    # (2026-12-20): 価格 and 割引, and Price and Discount in English.
+    line = _board_line(page, world["a1"])
+    expect(line.locator("label.money-field span")).to_have_text(["価格", "割引"])
+    page.click("#lang")
+    expect(line.locator("label.money-field span")).to_have_text(["Price", "Discount"])
+    page.click("#lang")
     plan = page.locator("#board-plan")
     percent = page.locator("#discount-all input[name=discount_all_percent]")
     expect(plan).to_have_value("")
 
+    # The two forms and the store menu fit a phone's width (2026-12-20).
+    page.select_option("#board-store", label="新しい店…")
+    expect(page.locator("#new-store")).to_be_visible()
+    _assert_board_fits(page, "#new-store")
+    page.click("#cancel-store")
+    expect(page.locator("#board-store option:checked")).to_have_text(US_STORE)
+
     # A plan created at the board.
     form = page.locator("#plan-form")
-    name, rate = form.locator("[name=plan_name]"), form.locator("[name=plan_rate]")
+    name, rate = form.locator("[name=plan_title]"), form.locator("[name=plan_rate]")
     page.select_option("#board-plan", "new")
     expect(form).to_be_visible()
+    page.click("#plan-stores summary")  # opened, so the boxes are measured
+    _assert_board_fits(page, "#plan-form")
+    page.click("#plan-stores summary")
     name.fill(PLAN)
     rate.fill("10")
-    form.locator("[name=plan_stores]").select_option(label=US_STORE)
+    # The stores are checkboxes under a summary that counts them (2026-12-20).
+    summary = form.locator("#plan-stores summary")
+    expect(summary).to_have_text("対象の店：なし")
+    form.locator("#plan-stores summary").click()
+    boxes = form.locator("#plan-stores input[type=checkbox]")
+    assert boxes.count() >= 2
+    boxes.nth(0).check()
+    boxes.nth(1).check()
+    expect(summary).to_have_text("対象の店：2店")
+    boxes.nth(1).uncheck()
+    expect(summary).to_have_text("対象の店：1店")
+    boxes.nth(1).check()
+    page.click("#lang")
+    expect(summary).to_have_text("Stores it covers: 2 stores")
+    page.click("#lang")
+    boxes.nth(0).uncheck()
+    boxes.nth(1).uncheck()
+    expect(summary).to_have_text("対象の店：なし")
+    form.locator("#plan-stores label", has_text=US_STORE).locator("input").check()
+    expect(summary).to_have_text("対象の店：1店")
     page.click("#save-plan")
     expect(form).to_be_hidden()
     expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")

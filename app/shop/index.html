@@ -301,16 +301,18 @@
               <legend data-i18n="discountPlan">割引プラン</legend>
               <label>
                 <span data-i18n="planName">プラン名</span>
-                <input name="plan_name" autocomplete="off" />
+                <input name="plan_title" autocomplete="off" />
               </label>
               <label>
                 <span data-i18n="planRate">割引率（%・任意）</span>
                 <input name="plan_rate" inputmode="decimal" autocomplete="off" />
               </label>
-              <label class="stores">
-                <span data-i18n="planStores">対象の店</span>
-                <select name="plan_stores" multiple></select>
-              </label>
+              <!-- Real checkboxes: iOS draws a multiple select as "6 Items"
+                   with round marks (owner, 2026-12-20). -->
+              <details class="stores" id="plan-stores">
+                <summary></summary>
+                <div class="store-list"></div>
+              </details>
               <p id="plan-message" role="status" hidden></p>
               <button type="button" id="save-plan" data-i18n="savePlan">
                 保存
@@ -325,11 +327,11 @@
               <legend data-i18n="newStoreLegend">新しい店</legend>
               <label>
                 <span data-i18n="storeEnglishName">店名（英語）</span>
-                <input name="new_store_english_name" autocomplete="off" />
+                <input name="new_store_english" autocomplete="off" />
               </label>
               <label>
                 <span data-i18n="storeJapaneseName">店名（日本語・任意）</span>
-                <input name="new_store_japanese_name" autocomplete="off" />
+                <input name="new_store_japanese" autocomplete="off" />
               </label>
               <label>
                 <span data-i18n="storeLocation">支店・場所（任意）</span>
@@ -521,22 +523,28 @@
             data-i18n-label="quantity"
           />
         </div>
-        <input
-          class="price money"
-          data-field="price"
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="¥"
-          data-i18n-label="price"
-        />
-        <input
-          class="discount money"
-          data-field="discount"
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="¥"
-          data-i18n-label="discount"
-        />
+        <label class="money-field">
+          <span data-i18n="price">価格</span>
+          <input
+            class="price money"
+            data-field="price"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="¥"
+            data-i18n-label="price"
+          />
+        </label>
+        <label class="money-field">
+          <span data-i18n="discount">割引</span>
+          <input
+            class="discount money"
+            data-field="discount"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="¥"
+            data-i18n-label="discount"
+          />
+        </label>
         <button type="button" class="remove" data-i18n="removeFromCart">
           カゴから外す
         </button>

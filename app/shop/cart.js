@@ -808,6 +808,16 @@ function planMessage(key) {
   applyLabels(planForm());
 }
 
+const planStoreList = () => document.querySelector("#plan-stores .store-list");
+
+// 「対象の店：N店」 on the summary of the store checkboxes, from the boxes
+// ticked now; written again when the language changes.
+export function showPlanStores() {
+  const n = planStoreList().querySelectorAll("input:checked").length;
+  const label = n === 0 ? t("planStoresNone") : t(n === 1 ? "planStoresOne" : "planStoresCount").replace("{n}", n);
+  document.querySelector("#plan-stores summary").textContent = `${t("planStores")}${t("colon")}${label}`;
+}
+
 // Opens the form: empty for a new plan (`id` null), or with program `id`'s
 // name, rate and stores. The stores offered are the recorded 小売店, as the
 // store menu labels them; a store kept only on the device can't be covered
@@ -817,7 +827,7 @@ export function openPlanForm(id) {
   const program = plans.programs.find((row) => String(row.id) === String(id));
   if (program) box.dataset.programId = String(program.id);
   else delete box.dataset.programId;
-  planField("plan_name").value = program?.name ?? "";
+  planField("plan_title").value = program?.name ?? "";
   planField("plan_rate").value = program ? planRate(program.id) : "";
   const covered = new Set(
     plans.stores
@@ -825,19 +835,22 @@ export function openPlanForm(id) {
       .map((row) => String(row["小売店_id"])),
   );
   const recorded = [...boardForm().store.options].filter((o) => /^[0-9]+$/.test(o.value));
-  planField("plan_stores").replaceChildren(
+  planStoreList().replaceChildren(
     ...recorded.map((o) => {
-      const el = document.createElement("option");
-      el.value = o.value;
-      el.textContent = o.textContent;
-      el.selected = covered.has(o.value);
-      return el;
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = o.value;
+      box.checked = covered.has(o.value);
+      label.append(box, " ", o.textContent);
+      return label;
     }),
   );
-  for (const name of ["plan_name", "plan_rate"]) planField(name).removeAttribute("aria-invalid");
+  showPlanStores();
+  for (const name of ["plan_title", "plan_rate"]) planField(name).removeAttribute("aria-invalid");
   planMessage(null);
   box.hidden = false;
-  planField("plan_name").focus();
+  planField("plan_title").focus();
 }
 
 // Closes the form; the plan menu shows the plan chosen before 「新しいプラン…」.
@@ -855,7 +868,7 @@ export function closePlanForm() {
 // range, a name another plan has, or no network.
 export async function savePlan() {
   const box = planForm();
-  const name = planField("plan_name");
+  const name = planField("plan_title");
   const rate = planField("plan_rate");
   const rateText = rate.value.normalize("NFKC").replace(/[%\s]/g, "");
   const rateValue = /^[0-9]{1,3}(\.[0-9]{1,3})?$/.test(rateText) ? Number(rateText) : NaN;
@@ -875,7 +888,7 @@ export async function savePlan() {
     program_id: box.dataset.programId ? Number(box.dataset.programId) : null,
     name: name.value.trim(),
     rate: rateText === "" ? null : rateValue,
-    store_ids: [...planField("plan_stores").selectedOptions].map((o) => Number(o.value)),
+    store_ids: [...planStoreList().querySelectorAll("input:checked")].map((o) => Number(o.value)),
   };
   const { error, status } = await withRetry(() =>
     timed(
