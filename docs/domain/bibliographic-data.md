@@ -399,6 +399,14 @@ JPRO (入力マニュアル 2024-03-11), ONIX JP, NDL DC-NDL v3.0, and NDL Autho
 
 ## Conventions for Manga-Specific Fields
 
+### Which 出版社 a volume is recorded under
+
+A record may name both a 発行元出版社 and a 発売元出版社 (for example 一迅社 /
+講談社 (発売)). The 出版社 the collection records is the one that publishes the
+volume's シリーズ (レーベル), whichever role the record prints it in (owner,
+2026-12-19). The `(発売)` marker alone does not decide it: NDL records sometimes
+list the 発売元 with no marker.
+
 ### Author/Creator Roles in Manga
 
 Japanese manga often credits multiple types of creators with distinct roles:
