@@ -49,6 +49,7 @@ import {
   NEW_PLAN,
   NEW_STORE,
   openPlanForm,
+  showPlanStores,
   prefillBoard,
   readBoard,
   recordPurchase,
@@ -140,6 +141,7 @@ function renderMessage() {
 
 function relabel() {
   applyLabels();
+  showPlanStores();
   renderMessage();
   renderImages();
   renderStorage();
@@ -397,17 +399,17 @@ $("#board").addEventListener("change", (event) => {
 $("#board-store").addEventListener("change", (event) => {
   const adding = event.target.value === NEW_STORE;
   $("#new-store").hidden = !adding;
-  if (adding) $("#new-store input[name=new_store_english_name]").focus();
+  if (adding) $("#new-store input[name=new_store_english]").focus();
   else event.target.dataset.before = event.target.value;
 });
 
 async function addStoreFromBoard() {
   const field = (name) => $(`#new-store [name=${name}]`);
-  const english = field("new_store_english_name");
+  const english = field("new_store_english");
   const id = await addLocalStore(
     {
       english_name: english.value,
-      japanese_name: field("new_store_japanese_name").value,
+      japanese_name: field("new_store_japanese").value,
       store_location: field("new_store_location").value,
       country: field("new_store_country").value,
     },
@@ -418,7 +420,7 @@ async function addStoreFromBoard() {
     english.focus();
     return;
   }
-  for (const name of ["new_store_english_name", "new_store_japanese_name", "new_store_location"]) {
+  for (const name of ["new_store_english", "new_store_japanese", "new_store_location"]) {
     field(name).value = "";
   }
   field("new_store_country").value = "jp";
@@ -469,11 +471,12 @@ async function savePlanFromBoard() {
   }
 }
 
+$("#plan-stores").addEventListener("change", showPlanStores);
 $("#save-plan").addEventListener("click", savePlanFromBoard);
 $("#cancel-plan").addEventListener("click", () => closePlanForm());
 $("#plan-form").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;
-  if (event.target.tagName !== "INPUT") return;
+  if (event.target.tagName !== "INPUT" || event.target.type === "checkbox") return;
   event.preventDefault(); // not the board's submit
   savePlanFromBoard();
 });

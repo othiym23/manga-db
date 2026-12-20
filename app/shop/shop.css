@@ -518,8 +518,23 @@ select {
 
 .board-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
+}
+
+/* The store gets a row of its own, so its name reads whole; the time and the
+   currency share the next (owner, 2026-12-20). */
+.board-head > label {
+  min-width: 0;
+}
+
+.board-head > label:first-child {
+  grid-column: 1 / -1;
+}
+
+.board-head select,
+.board-head input {
+  width: 100%;
 }
 
 .board-head span,
@@ -568,6 +583,34 @@ select {
   grid-column: 1 / -1;
 }
 
+#plan-form .store-list {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+}
+
+#plan-form .store-list label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+}
+
+#plan-form .store-list input {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  min-height: 0;
+  padding: 0;
+}
+
+#plan-form summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
 #plan-form p {
   margin: 0;
   color: var(--error);
@@ -576,6 +619,16 @@ select {
 #plan-form label {
   display: grid;
   gap: 0.2rem;
+  min-width: 0;
+}
+
+/* Fill the column: an input keeps its intrinsic width otherwise, and runs out
+   of the two-column grid on a phone (owner, 2026-12-20). */
+#plan-form input:not([type="checkbox"]),
+#plan-form select,
+#new-store input,
+#new-store select {
+  width: 100%;
 }
 
 #plan-form span {
@@ -587,6 +640,10 @@ select {
 #discount-all label {
   display: grid;
   gap: 0.2rem;
+}
+
+#new-store label {
+  min-width: 0;
 }
 
 #new-store span,
@@ -672,6 +729,17 @@ select {
   width: 100%;
   min-width: 0;
   text-align: right;
+}
+
+/* The price and discount each carry a visible caption (owner, 2026-12-20). */
+#board-lines .money-field {
+  min-width: 0;
+  gap: 0.2rem;
+}
+
+#board-lines .money-field span {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 #board input[aria-invalid="true"] {

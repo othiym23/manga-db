@@ -256,6 +256,23 @@ from the purchase's program (names as the program's name); the app files from
 the previous commit. Once the smoke test has recorded purchases, those come back
 with the program's name on each discount.
 
+## Layout fix after deploy (owner-reported 2026-12-20)
+
+On an iPhone (about 390 px, English) right after deploy: the plan form's Rate
+input ran past its fieldset and under Plan name; the store menu was squeezed to
+"Kinc" beside the date-time and currency; and a line's price and discount had no
+visible caption. The fix is CSS and markup only: the inputs and selects of
+`#plan-form` and `#new-store` fill their grid column (`width: 100%`, labels
+`min-width: 0`); `.board-head` gives the store its own row, with the time and
+currency sharing the next; each line's two money fields sit in a label with a
+visible 価格 / 割引 caption. Two more the same day: the plan form's native
+multiple select (iOS draws it as "6 Items" with round marks) became a
+`<details>` of real checkboxes whose summary counts them (対象の店：2店), and
+the form fields' `name` attributes no longer contain "name" (`plan_title`,
+`new_store_english`, `new_store_japanese`), because iOS offered AutoFill Contact
+on them. The payloads and `save_discount_program`'s input are unchanged. No
+requirement states the layout, so no spec changes. Pinned in `test_plan_form`.
+
 ## Open questions for the owner
 
 1. **D1:** a side table for the purchase's program, and the per-discount link

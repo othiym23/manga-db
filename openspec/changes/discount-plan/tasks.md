@@ -87,3 +87,18 @@ behaviour is implemented and tested. Estimates are for the work itself.
       `mise exec -- openspec validate discount-plan     --strict`; the scenario
       → test table for every `#### Scenario:` in both deltas, in the Gate 4
       report. Verify: all pass, and every scenario has a row.
+
+## 5. Layout fixes from the owner's iPhone (2026-12-20)
+
+- [x] 5.1 `#plan-form` and `#new-store` inputs fill their grid column; the store
+      menu has a row of its own on the board; each line's price and discount
+      carry a visible caption. Assertions added to `test_plan_form` (each red
+      first against the old CSS or markup): controls within their fieldset at
+      320 and 390 px, the store menu at least 60% of the board, nothing wider
+      than the viewport, 価格 / 割引 (Price / Discount) shown on a line. Verify:
+      `test_shop_stack.py` passes (55 passed), `mise run check`.
+- [x] 5.2 The plan form's stores are a `<details>` of checkboxes with a counting
+      summary, and no field of `#plan-form` or `#new-store` has "name" in its
+      `name` attribute. In `test_plan_form`, red first: the static name check,
+      the summary count after ticking two stores, and the saved stores (the
+      existing database assertion). Verify: `test_shop_stack.py` passes.
