@@ -1,21 +1,52 @@
 # Design: purchase-transaction-number
 
 **Gate 1 approved 2026-12-19** (comment on #316; answers recorded in
-`proposal.md`, "Gate 1 (owner, 2026-12-19)"). This is the Gate 2 design
-(docs/workflow.md step 2), written 2026-12-19 on `main` at `cb48ce0` (after #306
-receipt-details, #308 and #313). Inputs: `proposal.md`, the spec deltas in this
-folder, issue #316, PR #308's diff,
-`supabase/migrations/20261219000200_receipt_details.sql`, `app/shop/`,
-`scripts/receipts/record.py`, `scripts/load/purchases.py`,
-`supabase/tests/300_purchases.test.sql`, `tests/app/test_shop_receipt.py`,
+`proposal.md`, "Gate 1 (owner, 2026-12-19)"). The Gate 2 design was first
+written 2026-12-19 on `main` at `cb48ce0` (after #306 receipt-details, #308 and
+#313), and the owner answered its design calls that day (the section "Owner's
+answers to the design calls (2026-12-19)" below); Gate 2 itself was never asked.
+
+**Revised 2026-12-20** on `main` at `4b82a1ac`, for Gates 2 and 3 together on
+the light path (docs/workflow.md, "The light path"): `tasks.md` is the plan, and
+there is no `plan.md`. What changed on `main` since the first draft:
+
+- **discount-plan** (#341; PRs #348, #352; still active in
+  `openspec/changes/discount-plan/`): one discount program per purchase
+  (`purchase_discount_program`), a program's rate (`discount_program_rate`),
+  `purchase_line_discount.name` dropped, `record_purchase` gaining
+  `discount_program_id integer DEFAULT NULL`, and `save_discount_program` with a
+  plan editor on the 会計 board (name, rate, stores as checkboxes). Follow-ups
+  #344 (a plan's fees and notes in the app) and #345. Read: its design D1–D6 and
+  `supabase/migrations/20261221000200_discount_plan.sql`.
+- **The tax fix, in flight and unmerged:** adds `purchase_tax.rate_calculated`,
+  reads an optional `rate_calculated` in `record_purchase`'s `taxes` payload,
+  and shows a "recorded" confirmation on the board. Its migration is expected
+  near `20261221000300`. **This design assumes it lands first** (see "Ordering
+  with the tax fix, discount-plan and receipt-details").
+- **shop-adds-polish, settle-kept-adds, pwa-theme-and-icons and
+  private-app-icons** are archived. `button.primary`, `--muted` and `--error`
+  now exist in `app/shop/shop.css` (`:9-11`, `:113`).
+- **The board's head was relaid** for a phone (discount-plan, "Layout fix after
+  deploy", 2026-12-20): the store has a row of its own, then 日時 and 通貨 share
+  a row, then the 「割引プラン」 row (`app/shop/shop.css:519-560`).
+- **The owner, during the smoke test on 2026-12-20:** "there's no way to enter
+  the transaction number on the current form". The owner wants this change
+  before the trip (milestone due 2026-12-24).
+
+Inputs re-read for this revision: `proposal.md`, the spec deltas in this folder,
+issue #316 with its comments, discount-plan's proposal, design and tasks, its
+migration, `app/shop/` (`cart.js`, `app.js`, `receipt.js`, `sync.js`,
+`cache.js`, `index.html`, `shop.css`, `i18n.js`, `isbn.js`),
+`scripts/receipts/record.py`, `supabase/tests/300_purchases.test.sql`,
 `tests/deploy/test_shop_stack.py`, `tests/receipts/test_record.py`,
-`deploy/README.md`, ADR-006, ADR-007, ADR-008 and `docs/domain/glossary.md`.
+`deploy/README.md` (step 19 is the last) and `openspec/specs/`.
 
 Each decision says who made it:
 
-- **owner, 2026-12-19:** answered at Gate 1;
-- **design call:** made while writing this design, not yet seen by the owner.
-  The real choices among them are numbered under "Design calls" at the end.
+- **owner, 2026-12-19:** answered at Gate 1, or to the first draft's design
+  calls;
+- **design call:** made while writing this design. The ones the owner must
+  answer are under "Design calls for Gate 2" at the end.
 
 ## Owner decisions carried in (owner, 2026-12-19)
 
@@ -27,7 +58,9 @@ Each decision says who made it:
   「会員番号ではありませんか？」 when the receipt number equals the member
   number of a discount program covering the store, offline too, because the
   owner confuses the two on Kinokuniya receipts. How the member number is
-  entered was left to this design.
+  entered was left to this design. _Premise changed 2026-12-20:_ discount-plan
+  gives each purchase one plan, defaulting to the store's program; D9 checks
+  against that plan (design call G2).
 - The clash notice: with no number, ask for the receipt's number, or else other
   seconds; with a number, say this receipt may be recorded already. The board
   holds time and number together.
@@ -36,60 +69,73 @@ Each decision says who made it:
 
 ## Schema at a glance
 
-One migration, `<timestamp>_purchase_transaction_number.sql`, after
-`20261219000300_purchase_views.sql`. Names in **bold** are new.
+One migration, `<timestamp>_purchase_transaction_number.sql`, whose timestamp
+sorts **after the tax fix's** (expected `20261221000300`; so `20261221000400` or
+later). Names in **bold** are new.
 
-| Object                                 | Kind     | Key / notes                                                            |
-| -------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| **`clean_printed_number(text)`**       | function | NFKC, then trim; blank is NULL. IMMUTABLE STRICT (D2)                  |
-| `record_purchase`                      | function | dropped and created with `store_transaction_id text DEFAULT NULL` (D1) |
-| **`discount_program_member_number`**   | table    | PK `discount_program_id` → `discount_program`; `member_number` (D4)    |
-| **`clean_member_number`**              | trigger  | BEFORE INSERT OR UPDATE: cleans `member_number` (D4)                   |
-| **`set_member_number(integer, text)`** | function | sets or clears a program's member number; the app's one write (D6)     |
+| Object                               | Kind     | Key / notes                                                                      |
+| ------------------------------------ | -------- | -------------------------------------------------------------------------------- |
+| **`clean_printed_number(text)`**     | function | NFKC, then trim; blank is NULL. IMMUTABLE STRICT (D2)                            |
+| `record_purchase`                    | function | dropped and created with `store_transaction_id text DEFAULT NULL`, last (D1)     |
+| **`discount_program_member_number`** | table    | PK `discount_program_id` → `discount_program`; `member_number` (D4)              |
+| **`clean_member_number`**            | trigger  | BEFORE INSERT OR UPDATE: cleans `member_number` (D4)                             |
+| `save_discount_program`              | function | dropped and created with `member_number text DEFAULT NULL`, last (D6, design G1) |
 
 No table, column or constraint of 購入 changes: `購入_natural_key` is already
 `UNIQUE NULLS NOT DISTINCT (小売店_id, purchased_at, store_transaction_id)`
-(`20261206000700_deferred_domains.sql:339-371`).
+(`20261206000700_deferred_domains.sql:339-371`). The first draft's
+`set_member_number(integer, text)` is gone with D6's revision.
 
 ## Decisions
 
 ### D1. `record_purchase`: DROP and CREATE, the number last (design call)
 
-- **Choice:** the migration drops the 14-argument signature
-  (`20261219000200_receipt_details.sql:1060-1075`) and creates the function
-  again with a fifteenth argument, `store_transaction_id text DEFAULT NULL`,
-  last. The body is receipt-details' with three changes: a declared
+- **Choice:** the migration drops the signature the tax fix leaves and creates
+  the function again with one more argument,
+  `store_transaction_id text DEFAULT NULL`, last. On `main` today the signature
+  is discount-plan's 15 arguments:
+  `op_id, 小売店_id, purchased_at, currency, lines, total, taxes, prices_exclude_tax, tax_free, past_receipt, new_store_english_name, new_store_japanese_name, new_store_location, new_store_country, discount_program_id`
+  (`20261221000200_discount_plan.sql:171-195`). The tax fix reads
+  `rate_calculated` inside the `taxes` JSON, so it is expected to keep those 15
+  arguments; the first task reads its migration and uses whatever signature it
+  leaves. The new one has 16.
+- **The body is the tax fix's,** copied whole, with three changes: a declared
   `v_number text := clean_printed_number(record_purchase.store_transaction_id)`,
   `store_transaction_id` in the 購入 insert's column list, and `v_number` in its
-  values (`:1197-1208`). The replay check (`:1121-1129`) stays first, so a
-  replay with a number still returns the first call's 購入 before reading
-  anything. The COMMENT, REVOKE and GRANT (`:1524-1571`) are written again for
-  the new signature. The COMMENT gains one sentence: "store_transaction_id, the
-  receipt's transaction number, is cleaned by clean_printed_number (NFKC,
-  trimmed, blank is none) and stored on the 購入; 23505 on 購入_natural_key is
-  the same store, time and number, no number matching no number (ADR-006 §2,
-  §4)". Grants: EXECUTE to `authenticated` only, revoked from PUBLIC, `anon`,
-  `service_role` and `discovery_worker`, as today.
+  values (today `20261221000200_discount_plan.sql:318-330`). The replay check
+  (step 1, `:243-250`) stays first, so a replay with a number still returns the
+  first call's 購入 before reading anything. The `purchase_op` row is still
+  inserted before the 購入, so a concurrent replay is 40001, not 23505 (#245).
+- **COMMENT, REVOKE and GRANT** (today `:669-716`, `:797-806`) are written again
+  for the new signature: the tax fix's comment, plus one sentence:
+  "store_transaction_id, the receipt's transaction number, is cleaned by
+  clean_printed_number (NFKC, trimmed, blank is none) and stored on the 購入;
+  23505 on 購入_natural_key is the same store, time and number, no number
+  matching no number (ADR-006 §2, §4)". Grants: EXECUTE to `authenticated` only,
+  revoked from PUBLIC, `anon`, `service_role` and `discovery_worker`, as today.
 - **Why DROP, not CREATE OR REPLACE:** an added argument changes the function's
   identity, so CREATE OR REPLACE would make a second overload beside the first.
-  Both overloads accept a call that names only the 14 old arguments, because the
+  Both overloads accept a call that names only the old arguments, because the
   new one's last argument has a default. Postgres refuses such a named call as
   ambiguous (42725), and PostgREST, which resolves an RPC by its argument names,
   refuses it as PGRST203. Every caller that sends no number would break.
   `deploy:migrate` runs each file in one transaction
   (`scripts/deploy/migrate.py:10`, `:85`), so no request sees the function
-  missing between the DROP and the CREATE.
+  missing between the DROP and the CREATE. discount-plan D6 made the same choice
+  for the same reason.
 - **Why last, with a default:** a call without the argument behaves as today.
-  That covers the board's old queued payloads, `receipts:record` before its
-  change, the pgTAP calls by name, and the positional call in
-  `tests/load/test_receipt_details_migration.py:174`.
+  That covers the board's queued payloads (with or without
+  `discount_program_id`), `receipts:record` before its change, the pgTAP calls
+  by name, the positional call in `tests/receipts/test_record.py:113`, and the
+  migration tests (`tests/load/test_receipt_details_migration.py:174`,
+  `tests/load/test_discount_plan_migration.py:40`), which call earlier versions.
 - **Name:** `store_transaction_id`, the column's own name, English as the column
   is (ADR-008 rule 4; the glossary has no row for the term, and Gate 1 kept the
   column as it is).
 - **Inside the body** the argument is always written
   `record_purchase.store_transaction_id`. Unqualified, it would clash with the
   column name in any query (plpgsql's `variable_conflict = error`); the body
-  already qualifies `小売店_id` this way.
+  already qualifies `小売店_id` and `discount_program_id` this way.
 - **Rejected:** CREATE OR REPLACE (the overload ambiguity above); a separate
   `record_purchase_numbered` function (two functions with one body to keep in
   step, and the client choosing between them); an UPDATE after the insert, as
@@ -108,20 +154,19 @@ AS $$ SELECT nullif(btrim(normalize(raw, NFKC), E' \t\r\n'), '') $$;
 - **NFKC first, then trim.** NFKC turns U+3000 (the full-width space), U+00A0
   and the spaces U+2000 to U+200A into U+0020, so after it the trim needs only
   space, tab, CR and LF. Full-width digits and letters become ASCII
-  (「０１２３」
-  → `0123`). Spaces inside the number are kept.
-- **Used by** `record_purchase` (D1), the member-number trigger (D4) and
-  `receipts:record`'s `_holder` (D10), so every path cleans one way.
-  `isbn_normalize` (`20261206000000_foundation.sql:45-82`) is the precedent for
-  NFKC in an IMMUTABLE function.
+  (「０１２３」 → `0123`). Spaces inside the number are kept.
+- **Used by** `record_purchase` (D1), the member-number trigger (D4),
+  `save_discount_program` (D6) and `receipts:record`'s `_holder` (D10), so every
+  path cleans one way. `isbn_normalize` (`20261206000000_foundation.sql:45-82`)
+  is the precedent for NFKC in an IMMUTABLE function.
 - **The app's copy** is `cleanReceiptNumber` in `app/shop/receipt.js`: NFKC,
   then a regular expression that strips only space, tab, CR and LF from both
   ends; an empty result is `null`. Not `String.prototype.trim()`: it also
   removes U+FEFF and U+0085, which the server keeps, and the two must agree
   exactly, because the board's hold (D8) compares the cleaned number with the
   refused one. A shared case file pins them together (D12).
-- **Granted** EXECUTE to `authenticated` (record_purchase runs as its caller),
-  revoked from PUBLIC and `anon`.
+- **Granted** EXECUTE to `authenticated` (record_purchase and
+  save_discount_program run as their caller), revoked from PUBLIC and `anon`.
 - **Rejected:** cleaning on the board only (receipts:record and #291's page
   would each need their own); the existing store-name trim,
   `btrim(…, E' \t\r\n' || chr(12288))`, without NFKC (Gate 1 answer 2 asks for
@@ -129,30 +174,38 @@ AS $$ SELECT nullif(btrim(normalize(raw, NFKC), E' \t\r\n'), '') $$;
 
 ### D3. What the 会計 board sends (owner, 2026-12-19; field details: design call)
 
-- **The field** goes in `.board-head` (`app/shop/index.html:251-266`), after
-  日時: an input named `store_transaction_id`, `maxlength="40"`,
-  `autocomplete="off"`, its keyboard per design call 4, under a label span
-  `data-i18n="receiptNumber"`. The head is a three-column grid (store, 日時,
-  通貨; `shop.css:420-424`), and a fourth column does not fit a 320 px phone, so
-  the field takes a second row spanning the 日時 and 通貨 columns
-  (`grid-column: 2 / -1`). The first column of that row holds the member-number
-  line (D6).
-- **`readAll`** (`cart.js:637-686`) reads it through `cleanReceiptNumber` and
-  adds `store_transaction_id` to the board **only when it is not null**. A
-  purchase without a number is exactly today's payload. The board sends the
-  cleaned number, so the pending list shows what the server will store; the
-  server cleans it again, which changes nothing.
-- **Blank after a purchase:** `resetBoard` (`cart.js:361-376`) empties it. It
-  has no `data-touch` and is not in `prefillBoard` or `rememberBoard`
-  (`cart.js:183-195`), so it is never prefilled or remembered per store.
-- **「ボードに戻す」** puts it back: `restoreBoard` (`cart.js:412`) sets the
+- **The payload** is discount-plan's, plus the tax fix's optional
+  `rate_calculated`, plus the number when there is one: `小売店_id` (or the four
+  `new_store_*`), `purchased_at`, `currency`, `lines`, `total`,
+  `taxes: [{rate, tax, rate_calculated?}]`, `prices_exclude_tax`, `tax_free`,
+  `discount_program_id` (null for none), and **`store_transaction_id` only when
+  the cleaned number is not null** (`readAll`, `cart.js:676-728`). A purchase
+  without a number is exactly today's payload. The board sends the cleaned
+  number, so the pending list shows what the server will store; the server
+  cleans it again, which changes nothing.
+- **The field** is a `<label>` in `.board-head` (`app/shop/index.html:268-296`)
+  after 通貨 and before the 「割引プラン」 row: an input named
+  `store_transaction_id`, `inputmode="numeric"` (the number pad, owner answer
+  4), `maxlength="40"`, `autocomplete="off"`, under a label span
+  `data-i18n="receiptNumber"`. Since 2026-12-20 the head's grid gives the store
+  a row, then 日時 and 通貨 share one (`shop.css:519-533`); a third control in
+  that row would squeeze the time on a 390 px phone, which is what the layout
+  fix removed. So the field takes **a row of its own** (`grid-column: 1 / -1`),
+  under 日時 and 通貨. Its `name` has no "name" in it, so iOS offers no AutoFill
+  Contact (discount-plan's layout fix).
+- **Blank after a purchase:** `resetBoard` (`cart.js:380-399`) empties it. It
+  has no `data-touch` and is not in `prefillBoard` or `rememberBoard`, so it is
+  never prefilled or remembered per store. The tax fix's "recorded" confirmation
+  appears after the same reset; it does not touch the field.
+- **「ボードに戻す」** puts it back: `restoreBoard` (`cart.js:433-460`) sets the
   field from `payload.store_transaction_id`, blank when absent. `backToBoard`'s
-  "is the owner typing?" test (`app.js:972-979`) also counts a non-blank number,
-  so a number being typed is not replaced without the existing confirm.
-- **The receipts lists show it:** `receiptNodes` (`app.js:868-899`) writes the
-  first line as store, time and 「No. 0123」 when the payload has a number, in
-  both the pending list and the attention list. 「No.」 is what receipts print,
-  and reads the same in both languages.
+  "is the owner typing?" test (`app.js:1166-1178`) also counts a non-blank
+  number, so a number being typed is not replaced without the existing confirm.
+- **The receipts lists show it:** `receiptNodes` (`app.js:1056-1088`) writes the
+  head line as store, time and 「No. 0123」 when the payload has a number,
+  before the plan's name (`app.js:1082-1083`), in both the pending list and the
+  attention list. 「No.」 is what receipts print, and reads the same in both
+  languages.
 
 ### D4. The member-number side table (owner, 2026-12-19; name: design call)
 
@@ -168,13 +221,15 @@ CREATE TABLE discount_program_member_number (
 
 - **A side table keyed by the program** (ADR-006 §3): a program without a member
   number has no row, never a NULL. The key is the natural key (no surrogate).
-  `member_number` is not unique: one card may serve two programs.
+  `member_number` is not unique: one card may serve two programs. This is the
+  same shape discount-plan chose for `discount_program_rate` (its D2), which
+  confirms the choice: one plan, one optional fact, one side table.
 - **COMMENT ON TABLE:** "The owner's member number for a discount program, as
-  printed on the member card; a program without one has no row. The 会計 board
-  asks when a receipt number matches it (ADR-006 §3; spec catalog/purchases)",
-  then `FD: discount_program_id -> member_number`, as
-  `purchase_line_discount_program` declares its one column
-  (`20261219000200_receipt_details.sql:409-412`).
+  printed on the member card; a program without one has no row. Saved with the
+  program by save_discount_program; the 会計 board asks when a receipt number
+  matches the purchase's plan's (ADR-006 §3; spec catalog/purchases)", then
+  `FD: discount_program_id -> member_number`, as `discount_program_rate`
+  declares its one column (`20261221000200_discount_plan.sql:39-43`).
 - **Cleaning by trigger:** BEFORE INSERT OR UPDATE OF `member_number`,
   `clean_member_number` sets the column to `clean_printed_number` of itself; a
   blank number becomes NULL and is refused by NOT NULL (23502). The precedent is
@@ -184,91 +239,98 @@ CREATE TABLE discount_program_member_number (
   stays as a guard should the trigger ever be dropped. Plus the usual
   `set_discount_program_member_number_modified_at` trigger.
 - **Name:** English (ADR-008 rule 4). The glossary has no row for 会員番号 or
-  for a member program, and the parent table is `discount_program`.
-  `<owner table>_<fact>` follows `体現形_結合商標` and shop-magazines'
-  `著作_雑誌コード`. A Japanese name would need a sourced glossary row first,
-  for a column no reader of catalogue data sees.
-- **Grants:** SELECT, INSERT, UPDATE and DELETE to `authenticated` (the default
-  privileges give these already; the migration states them), none to `anon` or
-  `discovery_worker`. Like `discount_program`, no RLS: `authenticated` is the
-  owner at aal2 (`20261206001400_api_access.sql:87-113`). The layout follows
-  `discount_program`'s (`20261219000200_receipt_details.sql:351-365`,
-  `:520-521`, `:1941`).
+  for a member program, and the parent table is `discount_program`, whose other
+  side table is `discount_program_rate`.
+- **Grants:** REVOKE ALL from `anon`, `authenticated` and `discovery_worker`,
+  then SELECT, INSERT, UPDATE, DELETE to `authenticated` (save_discount_program
+  runs as its caller), as discount-plan does for `discount_program_rate`
+  (`:791-793`). No RLS, like `discount_program`: `authenticated` is the owner at
+  aal2 (`20261206001400_api_access.sql:87-113`).
 - **Rejected:** a nullable `member_number` column on `discount_program` (ADR-006
-  §3: a missing fact is a missing row); a member number per store (the card
-  belongs to the program, and the program already lists its stores).
+  §3: a missing fact is a missing row; discount-plan rejected the same for the
+  rate); a member number per store (the card belongs to the program, and the
+  program already lists its stores).
 
 ### D5. The snapshot carries member numbers (design call)
 
 - `app/shop/cache.js` adds a source `discount_program_member_number`
   (`select: "*"`, ordered by `discount_program_id`) to `SNAPSHOT_SOURCES`,
-  beside `discount_program` and `discount_program_store` (`cache.js:27-35`),
-  which the snapshot already holds. The check (D9) joins them on the device: the
-  store's covering programs from `discount_program_store`, their numbers from
-  the new source.
+  beside `discount_program`, `discount_program_rate` and
+  `discount_program_store` (`cache.js:26-36`), and the comment above them names
+  it. The board's caption (D6) and check (D9) read it by the board's plan id.
+- `savePlan`'s refresh after a save (`cart.js:919`, `refreshSources([...])`)
+  adds the new source, so a saved number is on the device at once.
 - **As many rows as programs with a number** (one or two). The numbers are the
   owner's own and sit in the device's IndexedDB with the rest of the snapshot.
 - **Rejected:** embedding the numbers in the `discount_program` source (changes
-  a row shape `renderList` and the board already read); a view joining stores to
-  numbers (a new object for a join of a few rows the device does in a line).
+  a row shape the plan menu and editor already read); a view (a new object for a
+  lookup by id the device does in a line).
 
-### D6. How the owner enters a member number: on the board (design call 1)
+### D6. Where the owner enters a member number: the plan editor (design call G1)
 
-The owner records a program and its stores in Studio once (`deploy/README.md`
-step 16, item 7). The member number is the one fact the owner may need to fix at
-a till, offline, so the app sets it; Studio stays a fallback.
+The first draft (2026-12-19) put a member-number line and its own sheet on the
+board, queued offline as a new outbox kind, because programs were then entered
+only in Studio and the board had no plan UI; the owner chose that, "(a) on the
+会計 board". discount-plan (approved 2026-12-20) has since put a plan editor on
+the same board, for a plan's name, rate and stores. The member number is one
+more fact of the plan, so this revision **recommends entering it in that
+editor** (G1 (a)). It is still on the 会計 board, where the owner chose it, and
+the plan row shows it beside the receipt number field.
 
-- **On the board:** when programs cover the chosen store, the head's second row
-  shows one line per program: 「{program}　会員番号 1234 5678」 with a 「変更」
-  button, or 「{program}　会員番号を登録」 when it has none. A store no program
-  covers shows nothing, and so does a store added on the device.
-- **The sheet:** a `<dialog id="member-number">` with the program's name, one
-  input (`member_number`, the keyboard of design call 4), 「保存」
-  (`button.primary`) and 「キャンセル」. A blank input saved clears the number;
-  the input's hint says so (「空欄で保存すると削除」).
-- **The write goes through the outbox** as a new kind, `member`, with payload
-  `{discount_program_id, member_number}` (the number cleaned, or null to clear).
-  `enqueue`'s local step (`sync.js:155-170`) updates the snapshot's
-  `discount_program_member_number` rows in the same transaction, so the board
-  shows the number and the check (D9) uses it before any network.
-  `REPLAY.member` calls the RPC below; `REAPPLY.member` re-applies a queued one
-  to a fresh snapshot, as `REAPPLY.status` does (`sync.js:245-252`). The
-  outbox's order makes two edits of one program end on the later one.
-- **`set_member_number(discount_program_id integer, member_number text) RETURNS void`:**
-  SECURITY INVOKER. The number goes through `clean_printed_number`; NULL deletes
-  the program's row (none there, nothing happens); otherwise
-  `INSERT … ON CONFLICT (discount_program_id) DO UPDATE`. An unknown program is
-  the FK's 23503, which `classifyError` sends to attention (`sync.js:43`);
-  `attentionText` names the write 「会員番号」 with the program's name. A replay
-  writes the same value, so it is idempotent without an op id. EXECUTE to
-  `authenticated` only. Its COMMENT cites the spec and ADR-006 §3.
-- **Why an RPC, not table writes:** one call shape for set and clear; a clear
-  through PostgREST would be a second request shape (a DELETE).
-- **Rejected (design call 1):** a 「会員カード」 sheet in the header listing
-  every program (one more place to look; the board is where the number matters);
-  Studio only (an SQL-editor chore the owner treats as a bridge, with no way to
-  fix a number at the till).
+- **The editor** (`#plan-form`, `index.html:300-323`) gains a label after the
+  rate: `<span data-i18n="memberNumber">会員番号（任意）</span>` and an input
+  named `plan_member`, `inputmode="numeric"` (owner answer 4), `maxlength="40"`,
+  `autocomplete="off"`, with the hint 「空欄で保存すると削除」
+  under it. `openPlanForm` (`cart.js:825-855`) fills it from the snapshot;
+  `savePlan` (`cart.js:869-920`) sends `member_number` through
+  `cleanReceiptNumber` (null when blank).
+- **The save** is discount-plan's one call, online only, with one more argument:
+  `save_discount_program(program_id integer, name text, rate numeric, store_ids integer[], member_number text DEFAULT NULL)`.
+  The migration drops the 4-argument signature
+  (`20261221000200_discount_plan.sql:718`) and creates the 5-argument one with
+  the same body, plus: the number through `clean_printed_number`; NULL (or
+  blank) deletes the program's row; otherwise
+  `INSERT … ON CONFLICT ON CONSTRAINT discount_program_member_number_pkey DO UPDATE … WHERE x.member_number IS DISTINCT FROM excluded.member_number`,
+  so saving the same values again still writes nothing. NULL clears it, exactly
+  as a NULL rate removes the rate, so the editor sends the whole plan each time.
+  COMMENT (one more clause), REVOKE and GRANT written again, as for D1. Why
+  DROP: as D1.
+- **The board shows it:** under the plan menu, in the `.plan` row
+  (`index.html:287-296`), a muted line 「会員番号 1234 5678」 for the chosen
+  plan, hidden when the plan is none or has no number; `refreshBoard` redraws it
+  when the plan changes. The owner sees the member number right under the
+  receipt number field, which is what the first draft's line was for.
+- **Offline:** as for the rest of the plan, the editor says the network is
+  needed and saves nothing (discount-plan's "Saving a plan offline"). The number
+  is set once, at home, before the trip; the check (D9) itself works offline.
+- **What goes:** the first draft's `member` outbox kind, its `REPLAY` and
+  `REAPPLY` entries, the `<dialog id="member-number">` sheet and
+  `set_member_number`. `sync.js` is unchanged again, as the proposal said.
+- **G1 (b), the first draft's D6,** is still buildable: a per-plan line on the
+  board with its own sheet, queued offline through a `member` kind and
+  `set_member_number`. About 1.25 h more, and a second place to edit one plan's
+  facts.
 
 ### D7. Old payloads and the C8 path (design call)
 
-- `translateQueuedPurchase` (`receipt.js:161-181`) returns a payload that names
-  its `currency` as it is, and turns an older one into the new shape. Neither
-  kind has a number, neither is sent with one, and the server's default is NULL.
-  **No change** to it or to `inNewShape` (`sync.js:67-80`). `restoreBoard`
-  leaves the field blank for a payload without a number.
-- The `member` kind is new. An older app never queues one, and an app meeting a
-  kind it has no `REPLAY` for skips it (`sync.js:242`, `:392`).
+- `translateQueuedPurchase` (`receipt.js:161-207`) now turns a yen-only payload
+  into the receipt-details shape and an earlier named-discount payload into
+  discount-plan's (`withPurchasePlan`). None of these carries a number, none is
+  sent with one, and the server's default is NULL. **No change** to it or to
+  `inNewShape` (`sync.js:75-79`). `restoreBoard` leaves the field blank for a
+  payload without a number.
+- With G1 (a) there is no new outbox kind.
 
 ### D8. The clash: notice and hold on time and number (owner, 2026-12-19; code: design call)
 
-- **Telling the two clashes apart:** `isTimeClash` (`receipt.js:186-187`)
+- **Telling the two clashes apart:** `isTimeClash` (`receipt.js:220-224`)
   becomes `clashKind(reason, payload)`: `null` unless `reason` is 23505 naming
   `購入_natural_key`; then `"numberClash"` when the payload has
   `store_transaction_id`, else `"timeClash"`. The 23505 message names only the
-  constraint, so the refused payload decides. `attentionText` (`app.js:826`) and
-  `backToBoard` (`app.js:1033`, `:1042`) use it.
-- **Texts** (`i18n.js:57-58`, `:212-213`), keeping #308's opening so both read
-  as one family:
+  constraint, so the refused payload decides. `attentionText` (`app.js:1011`)
+  and `backToBoard` (`app.js:1231`, `:1240`) use it.
+- **Texts** (`i18n.js:64`, `:250`), keeping #308's opening so both read as one
+  family:
   - `timeClash`:
     「同じ店・同じ日時（秒まで）の購入がすでに記録されています。別のレシートなら、レシート番号を入力してください。番号がなければ、日時の秒を変えて記録してください。」
     / "A purchase at the same store and time (to the second) is already
@@ -278,46 +340,53 @@ a till, offline, so the app sets it; Studio stays a fallback.
     「同じ店・同じ日時・同じレシート番号の購入がすでに記録されています。このレシートは記録済みかもしれません。」
     / "A purchase at the same store and time with the same receipt number is
     already recorded. This receipt may be recorded already."
-- **The hold** (`cart.js:388-401`, checked at `:656-658`): `clashedTime` becomes
-  `clashed`, holding the refused second and the cleaned number or null.
-  `readAll` marks both `purchased_at` and the number field invalid when the
-  board's second and cleaned number both equal it. Changing either releases it
-  with no new event wiring, because the comparison runs on every redraw.
-  Changing the store still clears it (`app.js:350-352`), as do `resetBoard` and
-  `chooseBoardStore`; `clearTimeClash` is renamed `clearClash`. `refreshBoard`
-  sets `aria-invalid` on the number field as it does on the time
-  (`cart.js:700`).
+- **The hold** (`cart.js:411-427`, checked in `readAll` at `:693-695`):
+  `clashedTime` becomes `clashed`, holding the refused second and the cleaned
+  number or null. `readAll` marks both `purchased_at` and the number field
+  invalid when the board's second and cleaned number both equal it. Changing
+  either releases it with no new event wiring, because the comparison runs on
+  every redraw. Changing the store still clears it (`app.js:390`), as do
+  `resetBoard` (`cart.js:397`) and `chooseBoardStore` (`:425`); `clearTimeClash`
+  is renamed `clearClash`. `refreshBoard` sets `aria-invalid` on the number
+  field as it does on the time; the existing `#board input[aria-invalid="true"]`
+  rule (`shop.css:745`) draws it.
 - **Rejected:** reading the number from the 23505 DETAIL: the payload already
   holds it, offline included.
 
-### D9. The confirmation: 「会員番号ではありませんか？」 (owner, 2026-12-19; form: design calls 2 and 3)
+### D9. The confirmation: 「会員番号ではありませんか？」 against the purchase's plan (owner, 2026-12-19; plan: design call G2)
 
-- **When:** in the board's submit handler (`app.js:529-548`), after `readBoard`
-  and before `recordPurchase`, when the board has a number and its store is a
-  小売店 row. `memberProgramFor(number, storeId, covering, members)` (pure, in
-  `receipt.js`) returns the first covering program whose member number matches,
-  or null. It reads `discount_program_store` and
+- **Against what** (G2): the board's chosen plan (`form.plan`, which `readAll`
+  sends as `discount_program_id`). Gate 1 said "a program covering the store";
+  since discount-plan the board's plan defaults to the one program that covers
+  the store (`storePlan`, `receipt.js:215-218`), so at Kinokuniya the plan is
+  Kinokuniya's unless the owner changed it. Checking the chosen plan asks about
+  the card the owner says they are using. With the plan set to none, or to a
+  plan without a member number, there is no ask.
+- **When:** in the board's submit handler (`app.js:604-622`), after `readBoard`
+  and after `recording` is set and the button disabled, before `recordPurchase`:
+  when the board has a number and a plan.
+  `memberPlanFor(number, planId, members)` (pure, in `receipt.js`) returns the
+  plan's member-number row when it matches, or null. It reads
   `discount_program_member_number` from the snapshot in IndexedDB, so it works
-  offline, and D6's local write is already there.
-- **What matches** (design call 3): both numbers as `memberKey`: NFKC, upper
+  offline. The tax fix's "recorded" confirmation comes after `recordPurchase` in
+  the same handler; the dialog sits before it.
+- **What matches** (owner answer 3): both numbers as `memberKey`: NFKC, upper
   case, white space and hyphens removed, with the separator set `isbn.js`
   already has (`isbn.js:8-14`: the ASCII hyphen, U+2010 to U+2015, U+2212,
   U+30FC and white space), exported from there. So 「12345678」, 「1234 5678」
-  and 「1234-5678」 all match a member number stored as 「1234 5678」, as the
-  spec's scenario requires. This corrects the delta's wording (D14).
-- **The dialog** (design call 2): a `<dialog id="member-check">` opened with
+  and 「1234-5678」 all match a member number stored as 「1234 5678」.
+- **The dialog** (owner answer 2): a `<dialog id="member-check">` opened with
   `showModal`, reading 「会員番号ではありませんか？」 and below it
-  「{program} の会員番号と同じです。」. Two buttons in a `method="dialog"` form:
+  「{plan} の会員番号と同じです。」. Two buttons in a `method="dialog"` form:
   「番号を直す」 (`button.primary`, autofocus, value `fix`) and 「このまま記録」
   (value `record`). Escape counts as `fix`. On `fix` the dialog closes, the
   number field is focused and selected, and nothing is queued; on `record` the
-  handler goes on as today. The handler sets `recording` before it awaits the
-  dialog, so a second tap meanwhile records nothing twice.
-- **Why not `window.confirm`,** which the app uses elsewhere (`app.js:429`,
-  `:450`, `:980`): its buttons are OK and Cancel, and "OK" to "isn't this your
+  handler goes on as today. Because `recording` is set before the dialog is
+  awaited, a second tap meanwhile records nothing twice. `index.html` already
+  has one `<dialog>` (`#full`, `:555`), whose styles it shares.
+- **Why not `window.confirm`,** which the app uses elsewhere (`app.js:505`,
+  `:526`, `:1178`): its buttons are OK and Cancel, and "OK" to "isn't this your
   member number?" reads as "yes, it is", the opposite of "record it".
-- **No ask** for a store added on the device (no program covers it), a blank
-  number, or a store whose programs have no member number.
 
 ### D10. `receipts:record` (owner, 2026-12-19)
 
@@ -332,7 +401,7 @@ a till, offline, so the app sets it; Studio stays a fallback.
   loaded purchase's order id is still kept when the receipt has none (the
   reconciliation delta's last sentence).
 - **`_holder`** (`record.py:535-552`) matches the number: the condition
-  `b.store_transaction_id IS NULL` becomes
+  `b.store_transaction_id IS NULL` (`:540`) becomes
   `b.store_transaction_id IS NOT DISTINCT FROM clean_printed_number(%s)`, so the
   clashing 購入 is named whether it has a number or not, cleaned by the server's
   own rule. The refusal reads `same store, minute and number as {label}` when
@@ -351,36 +420,39 @@ gain. Left as it is; the proposal's non-goals already exclude the loader.
 ### D12. Tests (each carries its weight)
 
 **pgTAP, `supabase/tests/300_purchases.test.sql`** (its world exists; the plan
-count rises), in a section "Transaction numbers":
+count, `SELECT plan(…)` at `:4`, rises), in a section "Transaction numbers":
 
-1. `has_function` for the 15-argument signature and `hasnt_function` for the
-   14-argument one; `anon` has no EXECUTE on `record_purchase`,
-   `set_member_number` or `clean_printed_number`.
+1. `has_function` for the 16-argument `record_purchase` and the 5-argument
+   `save_discount_program`, `hasnt_function` for the 15- and 4-argument ones;
+   `anon` has no EXECUTE on either or on `clean_printed_number`.
 2. Two calls at one store and second, numbered `0123` and `0124`: two 購入.
 3. One without a number, then `0124` at the same second: both, the first NULL.
 4. `0123` twice under different op ids: 23505 on `購入_natural_key`, and a count
    shows nothing of the second written. (The existing no-number clash,
-   `:713-722`, stays and covers "No number, same second".)
+   `:883-894`, stays and covers "No number, same second".)
 5. Two full-width spaces: NULL. 「 ０１２３ 」, with U+3000 around: `0123`.
 6. `0123` on 2026-12-27 and on 2026-12-28 at one store: both.
 7. `0123` twice under one op id: one 購入, and both calls return its id.
-8. `set_member_number` with 「１２３４ ５６７８」 (U+3000 inside) reads
-   `1234 5678`; a direct INSERT in full-width digits is cleaned by the trigger;
-   a blank deletes the row; an unknown program is 23503; a program never given
-   one has no row.
+8. `save_discount_program` with member number 「１２３４ ５６７８」 (U+3000
+   inside) reads `1234 5678`; saved again unchanged, `modified_at` is unchanged;
+   saved with NULL, the row is gone; a direct INSERT in full-width digits is
+   cleaned by the trigger; a program never given one has no row. The existing
+   4-argument named calls in discount-plan's cases still resolve (they pass by
+   running).
 
-**Shared cleaning cases, `tests/printed_number_cases.json`:** about ten
-`[input, expected]` pairs (U+3000 around and inside, U+00A0, a tab, full-width
-digits and letters, a hyphen, leading zeros, all blank, empty). They run through
-`cleanReceiptNumber` in `tests/app/test_shop_receipt.py`'s one bun process, and
-through `clean_printed_number` in one query by one test in
+**Shared cleaning cases, `tests/printed_number_cases.json`** (beside
+`tests/store_name_cases.json`, the precedent): about ten `[input, expected]`
+pairs (U+3000 around and inside, U+00A0, a tab, full-width digits and letters, a
+hyphen, leading zeros, all blank, empty). They run through `cleanReceiptNumber`
+in `tests/app/test_shop_receipt.py`'s one bun process, and through
+`clean_printed_number` in one query by one test in
 `tests/receipts/test_record.py`, which already has `migrated_db`. This is the
 cheapest proof that board and server clean alike, which D8's hold relies on.
 
 **bun, `tests/app/test_shop_receipt.py` `CASES`** (no new process): `memberKey`
-(the three spellings equal; letters upper-cased); `memberProgramFor` (a match
-returns the program; another store, no number, or a program without a member
-number, null); `clashKind` (the natural key with and without a number,
+(the three spellings equal; letters upper-cased); `memberPlanFor` (the chosen
+plan's number matches; another plan's number, no plan, or a plan without a
+member number, null); `clashKind` (the natural key with and without a number,
 `purchase_op_pkey`, another code).
 
 **pytest, `tests/receipts/test_record.py`:**
@@ -395,190 +467,217 @@ with three record runs:
    receipts in one minute", the first being the inserted 購入 rather than a
    second transcription, which would need a second receipt's line files).
 
-The plan checks whether editing the transcription between runs makes the record
-run skip it as changed since the review; if so, the test re-runs the review
-before run 2.
+Task 4.1 checks first whether editing the transcription between runs makes the
+record run skip it as changed since the review; if so, the test re-runs the
+review before run 2.
 
 **WebKit, assertions added to existing stack tests** (no new world):
 
-- `test_checkout_offline_once` (`:1473`): the first offline purchase gets the
+- `test_checkout_offline_once` (`:1704`): the first offline purchase gets the
   number 「 ０１２３」; the pending list shows 「No. 0123」; the field is blank
   after recording; once sent, its 購入 has `0123`, and the second purchase
   (blank) and the old queued one have NULL.
-- `test_attention_dismiss` (`:1242`): the existing unnumbered clash item's text
+- `test_attention_dismiss` (`:1437`): the existing unnumbered clash item's text
   asks for the number; after 「ボードに戻す」, typing `0124` releases the hold
   (`aria-invalid` false, 購入を記録 enabled) without touching the time. One more
   injected item with `store_transaction_id` `0123` and the same reason: its text
   says the receipt may be recorded already; after 「ボードに戻す」 both fields
   are invalid, and changing the number releases them.
-- `test_checkout_dollar_receipt` (`:1589`, the Kinokuniya program at a US
-  store): offline, the board's program line, then the
-  sheet, 「１２３４ ５６７８」,
-  保存; the line shows 1234 5678. Typing `12345678` and 購入を記録 opens the
-  dialog; 「番号を直す」 leaves the pending count as it was and focuses the
-  field. The field is cleared and the context goes back online; the existing
-  receipt then records without a number, and the database's member number reads
-  `1234 5678`. At the Japan store (no program), a number records with no dialog:
-  the bag purchase at 15:00:00 is numbered `0123`, and a twin bag at the same
-  second numbered `0124`; both record.
-- `test_language_toggle` (`:588`): the field's label in English.
+- `test_checkout_dollar_receipt` (`:1820`, the program at a US store, inserted
+  in its setup): the setup also inserts the program's member number in
+  full-width digits, 「１２３４ ５６７８」 (so the trigger's cleaning is seen by
+  the app). With the store's plan chosen, the plan row shows 1234 5678. Offline
+  (`set_offline`), typing `12345678` and 購入を記録 opens the dialog;
+  「番号を直す」 leaves the pending count as it was and focuses the field. Back
+  online, the field cleared, the existing receipt records without a number. At
+  the Japan store (plan none), a number records with no dialog: the bag purchase
+  at 15:00:00 is numbered `0123`, and a twin bag at the same second numbered
+  `0124`; both record.
+- `test_plan_form` (`:2081`): the editor's member number: 「１２３４ ５６７８」
+  saved, the database reads `1234 5678`, the plan row shows it, 「編集」 shows
+  it again; cleared and saved, the row is gone and the plan row shows none. Its
+  existing `_assert_board_fits` (`:2040-2080`: controls inside their fieldset
+  and nothing wider than the viewport at 320 and 390 px, and no `name` attribute
+  containing "name") then covers the new input and the board head's new row with
+  no new assertion.
+- `test_language_toggle` (`:670`): the receipt number field's label in English.
 
 **Not added:** a WebKit test per scenario or a second stack world; any loader
 test (unchanged).
 
 ### D13. Deploy
 
-1. `mise run deploy:migrate -- --dry-run`, then the real run, over
-   `deploy:tunnel` (`deploy/README.md` step 5, as step 16 items 1 and 2 show).
-2. Then `mise run deploy:sync`; the shop's new `sw.js` `VERSION` reaches the
-   phone on its next launch. No worker rebuild: nothing in `scripts/discover/`
-   changes.
-3. The owner opens the board at a Kinokuniya store and enters the member number
-   once (D6).
+A new `deploy/README.md` step, **the step after the tax fix's** (step 19,
+"Discount plans", is the last on `main`; the tax fix may take 20), titled
+"Receipt numbers". Every command one line.
 
-**The order matters more than the proposal says.** The proposal expected an app
-updated before the migration to hold only its numbered purchases. Reading
-`sync.js` shows more. A number the server does not take is PostgREST's "function
-not found" (PGRST202, HTTP 404), which `classifyError` classes `stop`
-(`sync.js:39-58`), and a `stop` ends the pass keeping every later write
-(`sync.js:409-411`), so the queue halts at the first numbered purchase. Worse,
-the new snapshot source (D5) fails the whole snapshot refresh (PGRST205;
-`cache.js:96-107` writes all sources or none), so the app shows オフライン and
-sends nothing at all. Nothing is lost or refused, and running the migration
-releases it, but the app is stuck until then. The README already runs
-`deploy:migrate` before `deploy:sync` (both are Mac steps), and the plan's
-deploy section repeats it. Design call 5 offers a guard.
+1. Mac: `mise run deploy:migrate -- --dry-run`, then the real run, over
+   `deploy:tunnel` (as step 19 items 1 and 2 show). Expected: the
+   `…_purchase_transaction_number.sql` file listed, then applied.
+2. Mac: `mise run deploy:sync` (it runs `deploy:stage-apps` first); the shop's
+   new `sw.js` `VERSION` reaches the phone on its next launch. No worker
+   rebuild: nothing in `scripts/discover/` changes.
+3. Owner, on the phone, online: 会計 → Kinokuniya SF → 「編集」 → 会員番号 →
+   保存. The plan row shows the number.
+4. Then a receipt with its number on the board, as the smoke test asked
+   (2026-12-20).
 
-### D14. Spec deltas edited by this design
+**Order: migration first, as the owner chose (answer 5).** Updated before the
+migration, the app would fail its snapshot refresh on the missing
+`discount_program_member_number` (PGRST205; `refreshSnapshot`,
+`cache.js:99-112`, writes all sources or none), show オフライン and send
+nothing; a numbered purchase would be PGRST202, which `classifyError` keeps
+(`sync.js:43-47`, `:48-61`). Nothing is lost or refused, and running the
+migration releases it. Both steps run from the Mac in the README's order.
+
+## D14. Spec deltas edited by this design
 
 Validated with
-`mise exec -- openspec validate purchase-transaction-number --strict`.
+`mise exec -- openspec validate purchase-transaction-number --strict`. Every
+delta is ADDED; none modifies a requirement on `main`, so none carries `main`'s
+text.
+
+**2026-12-19 (first draft):**
 
 - **client/shopping-pwa, "The board asks when the receipt number is a member
-  number":** the requirement said the cleaned numbers must be **equal**, but its
-  own scenario has 「12345678」 match 「1234 5678」, which equality never gives.
-  Reworded to compare them "cleaned as the server cleans them, in upper case,
-  without white space or hyphens" (D9, design call 3). Scenarios unchanged.
-- **client/shopping-pwa, new requirement "The owner records a member number in
-  the app"** (D6), with scenarios "Entered on the board, offline" and "Cleared".
-  It holds if design call 1 is answered (a); with (b) its first sentence and
-  scenario move to the header's list; with (c) it is removed.
+  number":** "equal" reworded to compare "cleaned as the server cleans them, in
+  upper case, without white space or hyphens", which its own scenario needs (D9,
+  owner answer 3).
+- **client/shopping-pwa, a requirement for entering the member number in the
+  app** (D6), and **catalog/purchases, "A discount program may record the
+  owner's member number":** a blank member number removes it.
+
+**2026-12-20 (this revision):**
+
+- **client/shopping-pwa, "The 会計 board takes the receipt's number":** "beside
+  the date and time" becomes "under the date and time": the head's layout fix
+  put the field on a row of its own (D3).
+- **client/shopping-pwa, "The board asks when the receipt number is a member
+  number":** compared against the purchase's discount plan, not every program
+  covering the store (D9, G2); scenarios reworded to the plan; "A store without
+  a member number" becomes "No plan, or a plan without a member number".
+- **client/shopping-pwa, "The owner records a member number in the app"** is
+  renamed "A plan's member number is entered with the plan" and rewritten for
+  the plan editor, online (D6, G1 (a)); its scenarios are "Entered in the plan
+  editor" and "Cleared". With G1 (b) it returns to the first draft's text.
 - **catalog/purchases, "A discount program may record the owner's member
-  number":** a sentence and a scenario for clearing ("A blank member number
-  removes it"), which the sheet does (D6).
-- **Not edited:** `proposal.md` (the Gate 1 record), including its Impact line
-  that `sync.js` is unchanged (D6 adds the `member` kind) and its deploy
-  expectation (corrected in D13).
+  number":** saved with the program by the function that saves a program
+  (discount-plan's "Discount programs and their fees"), saving none removes it.
+- **Not edited:** `proposal.md` (the Gate 1 record). Its Impact line that
+  `sync.js` is unchanged holds again with G1 (a); its deploy expectation is
+  corrected in D13.
 
 ## Open findings on files this change touches
 
-Searched with
+Searched 2026-12-19 with
 `gh issue list -R othiym23/manga-db --state open --search '"<file>" in:title,body'`
 for `cart.js`, `receipt.js`, `sync.js`, `app.js`, `i18n.js`, `cache.js`,
 `index.html`, `shop.css`, `record_purchase`, `record.py`, `discount_program`,
 `300_purchases`, `test_shop_stack`, `test_record`, `test_shop_receipt`,
-`store_transaction_id`, `deploy/README` and `restoreBoard` (2026-12-19).
+`store_transaction_id`, `deploy/README` and `restoreBoard`. Not re-run for this
+revision (it read only #316); task 1.1 re-runs it before code.
 
-- **#295** (flaky `test_cart_undo_restores_status`; names `cart.js`, `app.js`,
-  `test_shop_stack.py`): **left open.** It concerns the cart toggle, which this
-  change does not touch, and its cause is unknown.
-- **#314** (a sync pass skipped as `busy` is not retried; `app.js`): **left
-  open.** A member-number write or a numbered purchase waits for the next
-  trigger like any other write; the fix belongs to the sync lock.
-- **#276** (`shop.css`, theme) and **#272** (`index.html`, icons): **left
-  open;** see "Ordering with pwa-theme-and-icons".
+- **#295** (flaky `test_cart_undo_restores_status`): **left open.** The cart
+  toggle, which this change does not touch.
+- **#314** (a sync pass skipped as `busy` is not retried): **left open.** A
+  numbered purchase waits for the next trigger like any other write.
 - **#291** (a `/receipts/` page): **left open;** it would pass the number this
   change adds.
-- **#114** (default EXECUTE on new functions): **left open.** The three new or
+- **#114** (default EXECUTE on new functions): **left open.** The new and
   recreated functions grant explicitly.
 - **#281, #282** match `deploy/README` only, and are unrelated.
+- **#276, #272** were closed by pwa-theme-and-icons and private-app-icons, both
+  archived.
+- **From discount-plan's search (2026-12-20):** #330 (sync passes), #328 and
+  #333 (layout), left open there and here; **#344** (a plan's fees and notes in
+  the app) will add fields to the same plan editor as D6, and either order
+  works: each adds a label to `#plan-form` and an argument to
+  `save_discount_program`, so the second rebases.
 
-No open finding names `receipt.js`, `sync.js`, `i18n.js`, `cache.js`,
-`record.py`, `discount_program` or the test files.
+## Ordering with the tax fix, discount-plan and receipt-details
 
-## Ordering with pwa-theme-and-icons
-
-That change (#276, #272) is designed and approved at Gate 2, not merged. It
-replaces `--accent` with tokens and adds `button.primary` (its D1, D2), and its
-D11 asks this change to use `--muted`, `--error`, `--accent-text` and
-`button.primary`.
-
-- **If it merges first** (expected: it is smaller and further along), the new
-  markup uses `class="primary"` on 「保存」 and 「番号を直す」, the
-  member-number line's text uses `--muted`, and the invalid number field takes
-  the existing `aria-invalid` rule. No new colour.
-- **If this merges first,** the same markup ships with `class="primary"` and one
-  temporary rule giving dialog primary buttons today's accent fill, as
-  `#board button[type="submit"]` has. The theme change's undefined-token test
-  then fails on that `--accent` when it rebases, which is where it is removed.
-  The plan says which case applies when it is written.
+- **The tax fix merges first** (assumed). This change's migration sorts after
+  its migration (expected `20261221000300`), copies its `record_purchase` body
+  and comment, and drops the signature it leaves (expected discount-plan's 15
+  arguments). Its "recorded" confirmation and this change's dialog both edit the
+  board's submit handler (`app.js:604-622`) and `resetBoard`; this change
+  rebases onto it. If this change were to merge first instead, the tax fix would
+  rebase the same way: the second one copies the first one's body.
+- **discount-plan is merged and deployed, not archived.** Its
+  `save_discount_program` is dropped and recreated here (D6).
+- **Archive order:** receipt-details, then discount-plan, then this change.
+  `ingestion/receipt-reconciliation` is a new capability in receipt-details, not
+  yet in `openspec/specs/`, and this change's member-number requirement leans on
+  discount-plan's "Discount programs and their fees". This change's deltas are
+  all ADDED, so they rewrite none of those changes' MODIFIED text.
 
 ## Risks
 
-- **A stuck app if the deploy order is reversed** (D13): mitigated by the
-  README's order; design call 5 offers a guard.
+- **A stuck app if the deploy order is reversed** (D13): the README's order; the
+  owner chose to rely on it (answer 5).
 - **The member check can fire on a real receipt number** that equals the member
   number. The owner taps 「このまま記録」, and nothing else changes.
-- **Kinokuniya may print the member number masked** (for example `****5678`).
-  Then the owner never has the whole number from the receipt to type by mistake,
-  and the check only matters when it is copied from the card. Not handled; if a
-  real receipt shows it, a match on the last digits is a small follow-up.
-- **The number pad** (design call 4 (a)) cannot type a hyphen or a letter: a
+- **A plan chosen by hand that is not the card in use** gets no check (G2). The
+  plan defaults to the store's, so this needs a deliberate change of plan.
+- **A phone still on the old app** that saves a plan after the migration calls
+  `save_discount_program` without the member number, which clears it (NULL
+  clears, D6). The shop updates itself on launch, and plans are edited rarely;
+  if it happens, the plan row shows no number and it is entered again.
+- **The number pad** (owner answer 4) cannot type a hyphen or a letter: a
   receipt printing 「0001-0234」 is entered as 「00010234」, which still tells
   two receipts apart. Transcriptions keep the hyphen.
 
 ## Size
 
-By the real work, after Gate 3:
+By the real work, after the gate, by `tasks.md` group (each group's tests
+included):
 
-| Part                                                                                         | Estimate   |
-| -------------------------------------------------------------------------------------------- | ---------- |
-| Migration: cleaning function, `record_purchase`, side table, triggers, RPC, comments, grants | 1.5 h      |
-| pgTAP (items 1-8) and `manga.sql`                                                            | 1 h        |
-| `receipt.js` helpers, case file, bun cases, the SQL case test                                | 0.75 h     |
-| Board field, `readAll`, reset and restore, hold, notices, lists, i18n                        | 1.5 h      |
-| Member-number line, sheet, `member` kind, snapshot source, check dialog                      | 2 h        |
-| `record.py` and its test                                                                     | 0.5 h      |
-| Stack assertions in four tests, one `check:stack` run                                        | 1.5 h      |
-| **Total**                                                                                    | **8.75 h** |
+| Part                                                                                | Estimate   |
+| ----------------------------------------------------------------------------------- | ---------- |
+| 1. Rebase onto the tax fix, read its migration, re-run the findings search          | 0.25 h     |
+| 2. pgTAP; migration (cleaning, two functions recreated, side table, triggers); dump | 1.75 h     |
+| 3. `receipt.js` helpers, the case file, bun cases, the SQL case test                | 0.5 h      |
+| 4. `record.py` and its test                                                         | 0.5 h      |
+| 5. The board's field, hold, notices and lists, with three stack tests' assertions   | 1.5 h      |
+| 6. Plan editor field, plan-row caption, snapshot source, dialog, two stack tests    | 1.25 h     |
+| 7. README step, full verification (one `check:stack` run)                           | 0.5 h      |
+| **Total**                                                                           | **6.25 h** |
 
-With design call 1 (c), about 1.5 h less.
+With G1 (b), about 1.25 h more (the sheet, the `member` kind and its replay,
+`set_member_number`, and their tests).
 
 ## Scenario → test plan
 
-| Delta, scenario                                                    | Test                                                   |
-| ------------------------------------------------------------------ | ------------------------------------------------------ |
-| purchases: Two receipts in one second, numbered                    | pgTAP 2                                                |
-| purchases: One numbered, one not                                   | pgTAP 3                                                |
-| purchases: The same number twice                                   | pgTAP 4                                                |
-| purchases: No number, same second                                  | pgTAP, existing (`300_purchases:713-722`)              |
-| purchases: A blank number is none; Full-width digits               | pgTAP 5; case file (bun and SQL)                       |
-| purchases: The same number on another day                          | pgTAP 6                                                |
-| purchases: Replayed with a number                                  | pgTAP 7                                                |
-| purchases: A member number is recorded; without one; blank removes | pgTAP 8                                                |
-| shopping-pwa: Two receipts in one second                           | `test_checkout_dollar_receipt` (Japan store twin)      |
-| shopping-pwa: No number given                                      | `test_checkout_offline_once`                           |
-| shopping-pwa: Numbered offline                                     | `test_checkout_offline_once`                           |
-| shopping-pwa: A clash with no number, then numbered                | `test_attention_dismiss`; bun `clashKind`              |
-| shopping-pwa: A clash with the same number                         | `test_attention_dismiss`; bun `clashKind`              |
-| shopping-pwa: Old queued purchase                                  | `test_checkout_offline_once` (its old payload)         |
-| shopping-pwa: Label in English                                     | `test_language_toggle`                                 |
-| shopping-pwa: The member number typed as the receipt number        | `test_checkout_dollar_receipt`; bun `memberKey`        |
-| shopping-pwa: Corrected                                            | `test_checkout_dollar_receipt`                         |
-| shopping-pwa: A store without a member number                      | `test_checkout_dollar_receipt`; bun `memberProgramFor` |
-| shopping-pwa: Offline (the check)                                  | `test_checkout_dollar_receipt` (offline part)          |
-| shopping-pwa: Entered on the board, offline; Cleared               | `test_checkout_dollar_receipt`; pgTAP 8                |
-| reconciliation: Two receipts in one minute                         | `test_same_store_and_minute_refused`, run 3            |
-| reconciliation: The same minute without numbers                    | `test_same_store_and_minute_refused`, run 1            |
-| reconciliation: A numbered receipt clashes                         | `test_same_store_and_minute_refused`, run 2            |
+| Delta, scenario                                                    | Test                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------- |
+| purchases: Two receipts in one second, numbered                    | pgTAP 2                                             |
+| purchases: One numbered, one not                                   | pgTAP 3                                             |
+| purchases: The same number twice                                   | pgTAP 4                                             |
+| purchases: No number, same second                                  | pgTAP, existing (`300_purchases:883-894`)           |
+| purchases: A blank number is none; Full-width digits               | pgTAP 5; case file (bun and SQL)                    |
+| purchases: The same number on another day                          | pgTAP 6                                             |
+| purchases: Replayed with a number                                  | pgTAP 7                                             |
+| purchases: A member number is recorded; without one; blank removes | pgTAP 8                                             |
+| shopping-pwa: Two receipts in one second                           | `test_checkout_dollar_receipt` (Japan store twin)   |
+| shopping-pwa: No number given                                      | `test_checkout_offline_once`                        |
+| shopping-pwa: Numbered offline                                     | `test_checkout_offline_once`                        |
+| shopping-pwa: A clash with no number, then numbered                | `test_attention_dismiss`; bun `clashKind`           |
+| shopping-pwa: A clash with the same number                         | `test_attention_dismiss`; bun `clashKind`           |
+| shopping-pwa: Old queued purchase                                  | `test_checkout_offline_once` (its old payload)      |
+| shopping-pwa: Label in English                                     | `test_language_toggle`                              |
+| shopping-pwa: The member number typed as the receipt number        | `test_checkout_dollar_receipt`; bun `memberKey`     |
+| shopping-pwa: Corrected                                            | `test_checkout_dollar_receipt`                      |
+| shopping-pwa: No plan, or a plan without a member number           | `test_checkout_dollar_receipt`; bun `memberPlanFor` |
+| shopping-pwa: Offline (the check)                                  | `test_checkout_dollar_receipt` (offline part)       |
+| shopping-pwa: Entered in the plan editor; Cleared                  | `test_plan_form`; pgTAP 8                           |
+| reconciliation: Two receipts in one minute                         | `test_same_store_and_minute_refused`, run 3         |
+| reconciliation: The same minute without numbers                    | `test_same_store_and_minute_refused`, run 1         |
+| reconciliation: A numbered receipt clashes                         | `test_same_store_and_minute_refused`, run 2         |
 
-The plan gives each row its test names. "Cleared" on the board is one more step
-in `test_checkout_dollar_receipt` (clear, save, the dialog no longer opens).
+## Design calls (first draft, 2026-12-19)
 
-## Design calls
-
-Made while writing this design; the owner has seen none of them. Each has a
-recommendation.
+Made while writing the first draft; the owner answered them the same day (next
+section). Kept as asked.
 
 1. **How you enter your member number.** The confirmation needs the program's
    member number (Kinokuniya's, say). The program and its stores are entered in
@@ -639,3 +738,34 @@ recommendation.
 On the masked-number risk: the owner says Kinokuniya prints the member number
 prominently on every receipt, "which is how I get confused", so the check is
 worth having as designed.
+
+**Where discount-plan (approved 2026-12-20) changed a premise:**
+
+- **Answer 1** chose the board over Studio and over a header list, when the
+  board had no plan UI and programs were Studio-only. The board now has a plan
+  editor; G1 asks whether the number goes there (still on the 会計 board) or
+  keeps its own line and sheet.
+- **Answers 2 to 5** stand unchanged. Answer 4's number pad applies to the
+  editor's member-number input too.
+- **Gate 1 answer 4's** "a program covering the store" becomes the purchase's
+  one plan (G2).
+
+## Design calls for Gate 2
+
+Only what the owner must answer. Everything else above follows from approved
+answers or from discount-plan.
+
+- **G1. Where the member number is entered** (D6).
+  - (a) In the plan editor, beside name, rate and stores (「編集」 →
+    会員番号（任意） → 保存), online like the rest of the plan; the plan row on
+    the board shows it under the receipt number. **Recommended:** one place for
+    a plan's facts, no second editor, no new outbox kind; set once at home.
+  - (b) As answered on 2026-12-19: a line per plan on the board with its own
+    sheet, saved offline through the outbox. About 1.25 h more.
+- **G2. What the 「会員番号ではありませんか？」 check compares against** (D9).
+  - (a) The purchase's chosen plan only. **Recommended:** the plan defaults to
+    the store's program, so at Kinokuniya it is the Kinokuniya card; with the
+    plan set to none there is no card in play, and no ask.
+  - (b) Every program covering the store, as Gate 1 worded it, whatever plan is
+    chosen. Catches a number typed after the plan was changed by hand, at the
+    cost of asking about a card the purchase isn't using.

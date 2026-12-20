@@ -71,17 +71,20 @@ that call's 購入 and write nothing (see "Repeating a purchase is harmless").
 
 A discount program MAY record the owner's member number for it, as printed on
 the member card, in a side table keyed by the program (ADR-006 §3: a program
-without one has no row). The number SHALL be cleaned as a receipt's number is
-(trimmed of white space, full-width spaces included, and normalised to NFKC),
-and SHALL NOT be blank: recording a blank member number for a program SHALL
-remove the program's member number. The shop app SHALL be able to read it for
-the programs that cover a store, so it can be compared with a receipt's number
-offline.
+without one has no row). The function that saves a program (see "Discount
+programs and their fees") SHALL take the member number with the program's name,
+rate and stores, and SHALL save it in the same transaction. The number SHALL be
+cleaned as a receipt's number is (trimmed of white space, full-width spaces
+included, and normalised to NFKC), however it is written, and SHALL NOT be
+blank: saving a program with no member number, or a blank one, SHALL remove the
+program's member number. Saving the same member number again SHALL change
+nothing. The shop app SHALL be able to read the member numbers, so the
+purchase's plan's number can be compared with a receipt's number offline.
 
 #### Scenario: A member number is recorded
 
-- **WHEN** the owner records the member number 「１２３４ ５６７８」 for the
-  Kinokuniya program
+- **WHEN** the owner saves the Kinokuniya program with the member number
+  「１２３４ ５６７８」
 - **THEN** the program's member number reads 「1234 5678」
 
 #### Scenario: A program without a member number
@@ -91,5 +94,6 @@ offline.
 
 #### Scenario: A blank member number removes it
 
-- **WHEN** the owner records a blank member number for a program that has one
+- **WHEN** the owner saves a program that has a member number with the member
+  number blank
 - **THEN** the program has no member-number row
