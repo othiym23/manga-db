@@ -481,7 +481,12 @@ export function chooseBoardStore(id) {
 // `payload` is in record_purchase's shape (sync.js translates an old one);
 // `zone` is its store's, for its time. `timeClash`: it was refused for its
 // store and time (#307), so that time is held invalid.
-export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) {
+export function restoreBoard(
+  payload,
+  fields,
+  zone,
+  { timeClash = false, unrecordedTax = null } = {},
+) {
   const form = boardForm();
   const { currency } = payload;
   const money = (value) => (value == null ? "" : formatMoney(value, currency));
@@ -506,14 +511,20 @@ export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) 
     form.tax_rate.value = String(tax.rate);
     if (tax.rate_calculated) form.tax_rate.dataset.calculated = "1";
     else delete form.tax_rate.dataset.calculated;
+  } else if (unrecordedTax != null) {
+    // A tax typed with no rate, kept in the entry's meta (D23): back with
+    // its rate blank, as it was sent.
+    form.tax.value = money(unrecordedTax);
+    form.tax.dataset.touched = "1";
+    form.tax_rate.value = "";
+    delete form.tax_rate.dataset.calculated;
   }
   form.prices_exclude_tax.checked = Boolean(payload.prices_exclude_tax);
   form.tax_free.checked = Boolean(payload.tax_free);
-  // A payload from before D24 has no brought_home: the default stands.
-  if (typeof payload.brought_home === "boolean") {
-    form.brought_home.checked = payload.brought_home;
-    form.brought_home.dataset.touched = "1";
-  }
+  // As the server would record it: a payload from before D24 has no
+  // brought_home, which is in luggage.
+  form.brought_home.checked = payload.brought_home === true;
+  form.brought_home.dataset.touched = "1";
   restoredPlan = String(payload.discount_program_id ?? "");
   form.plan.dataset.before = restoredPlan; // 「新しいプラン…」 then キャンセル returns here
   for (const el of [form.currency, form.tax_rate, form.prices_exclude_tax, form.plan]) {
@@ -997,12 +1008,6 @@ export async function savePlan() {
   return true;
 }
 
-// Queues the purchase and applies it locally, in one transaction: its copies
-// are `purchased` and leave the cart, and its ISBN-only and uncatalogued lines
-// (`lineKeys`, from boardLineKeys) leave the board. The entry's `meta` keeps
-// the store's and copies' names as the board showed them, so a refused
-// receipt can be read in the attention list after its copies have left the
-// snapshot. Resolves with the op id, which is record_purchase's op_id.
 // The purchase as the confirmation names it (D25): the store as the menu
 // shows it, the time on the store's clock as M/D HH:mm, and the receipt
 // total, else 明細の合計 when every line has a price (and the tax is entered
@@ -1026,6 +1031,13 @@ export function purchaseSummary(board) {
   );
 }
 
+// Queues the purchase and applies it locally, in one transaction: its copies
+// are `purchased` and leave the cart, and its ISBN-only and uncatalogued lines
+// (`lineKeys`, from boardLineKeys) leave the board. The entry's `meta` keeps
+// the store's and copies' names as the board showed them, so a refused
+// receipt can be read in the attention list after its copies have left the
+// snapshot, and a tax typed with no rate (`unrecorded_tax`: not sent, D23),
+// so 「ボードに戻す」 can put it back. Resolves with the op id, which is record_purchase's op_id.
 export async function recordPurchase(board, lineKeys = []) {
   const ids = board.lines.map((line) => line["個別資料_id"]).filter((id) => id != null);
   const form = boardForm();
@@ -1036,6 +1048,10 @@ export async function recordPurchase(board, lineKeys = []) {
     ]),
   );
   const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles };
+  const typedTax = parseMoney(form.tax.value, board.currency);
+  if (board.taxes.length === 0 && typedTax !== null && !Number.isNaN(typedTax)) {
+    meta.unrecorded_tax = typedTax;
+  }
   const store = form.store.value;
   const opId = await enqueue(
     "purchase",

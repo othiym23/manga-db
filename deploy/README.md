@@ -999,7 +999,9 @@ command is one line.
    files).
 4. Owner, on the phone: the shop updates through its version check. On the 会計
    board at Kinokuniya SF, enter the lines and the receipt total: the tax is
-   prefilled, and a blank rate shows the calculated one marked 「計算値」.
+   prefilled. The phone remembers 8.625 for Kinokuniya SF from purchase 151, so
+   the rate shows 8.625: clear the rate field and leave it, and it shows the
+   calculated rate marked 「計算値」.
    「持ち帰り済み」 is ticked. After 「購入を記録」, the board shows
    「記録しました：…」 for a few seconds.
 

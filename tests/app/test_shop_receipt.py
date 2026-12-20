@@ -214,6 +214,32 @@ CASES = [
     ("rateFromTax no tax", "rateFromTax", [WORKED, None, True, "usd"], None),
     ("rateFromTax no lines", "rateFromTax", [[], 1.63, True, "usd"], None),
     ("rateFromTax 100% or more", "rateFromTax", [WORKED, 18.88, True, "usd"], None),
+    # 1 cent on 64 is 1.5625% exactly: half up gives 1.563 (half even, 1.562).
+    (
+        "rateFromTax half-up tie",
+        "rateFromTax",
+        [[{"price": 0.64}], 0.01, True, "usd"],
+        1.563,
+    ),
+    # 1999.99 on 2000.00 is 99.9995%, which rounds to 100: no rate.
+    (
+        "rateFromTax 99.9995",
+        "rateFromTax",
+        [[{"price": 2000}], 1999.99, True, "usd"],
+        None,
+    ),
+    (
+        "rateFromTax 99.999",
+        "rateFromTax",
+        [[{"price": 2000}], 1999.98, True, "usd"],
+        99.999,
+    ),
+    (
+        "rateFromTax prices include, no base",
+        "rateFromTax",
+        [[{"price": 100}], 100, False, "jpy"],
+        None,
+    ),
     (
         "wallTimeToInstant",
         "wallTimeToInstant",

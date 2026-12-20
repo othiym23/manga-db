@@ -1969,7 +1969,12 @@ rounded cents is near the real one, not it, which is why it is flagged.
   `rememberBoard` skips a tax row with `rate_calculated`, so a calculated rate
   never becomes the next receipt's default.
 - **A refused purchase put back** keeps its tax and rate; a calculated rate
-  comes back marked, and is recalculated from the board as it is drawn.
+  comes back marked, and is recalculated from the board as it is drawn. A tax
+  sent with no rate (so not in the payload) is kept in the queued entry's `meta`
+  as `unrecorded_tax` and comes back with its rate blank (Claude, after review):
+  the payload's total can't give it back when the prices include tax, and the
+  payload goes to `record_purchase` as it is, so it can't carry a key the
+  function doesn't take.
 
 ### D24. A purchase made at home is recorded brought home (owner, 2026-12-20)
 
@@ -1984,7 +1989,9 @@ The board recorded every purchase `in luggage`, which is right only on a trip.
   unticked in yen, following the board's currency like the other currency-driven
   defaults (D13): the owner shops in dollars at home and in yen on a trip. A
   choice made by hand wins until the board is reset (`data-touch`, as for the
-  rate and 「価格は税抜」), and a refused purchase put back restores its choice.
+  rate and 「価格は税抜」), and a refused purchase put back restores its choice;
+  one queued by the earlier app, which has none, comes back unticked, as the
+  server would record it (`in luggage`).
 - **Not `past_receipt`.** That argument also lets lines attach to owned copies,
   prefers an owned copy for an ISBN line, and gives new copies the origin
   `reconciliation` (D12, D16, D22): all wrong for a purchase at the till.

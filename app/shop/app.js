@@ -618,7 +618,14 @@ $("#board").addEventListener("submit", async (event) => {
   recording = true;
   event.currentTarget.querySelector("button[type=submit]").disabled = true;
   try {
-    const summary = purchaseSummary(board); // before the board resets
+    // Before the board resets; a summary that can't be read must not stop
+    // the purchase from being queued.
+    let summary = null;
+    try {
+      summary = purchaseSummary(board);
+    } catch {
+      // recorded without its details
+    }
     const opId = await recordPurchase(board, lineKeys);
     awaitingRecord.set(opId, summary);
     showRecorded(t("purchaseQueued"));
@@ -660,13 +667,14 @@ async function confirmRecorded() {
   if (awaitingRecord.size === 0) return;
   const waiting = new Set((await all("outbox")).map((entry) => entry.op_id));
   const refused = new Set((await attentionList()).map((entry) => entry.op_id));
-  let last = null;
+  let last; // undefined: none accepted; null: one with no summary
   for (const [opId, summary] of awaitingRecord) {
     if (waiting.has(opId) && !refused.has(opId)) continue;
     awaitingRecord.delete(opId);
     if (!refused.has(opId)) last = summary;
   }
-  if (last !== null && !$("#view-checkout").hidden) showRecorded(`${t("purchaseRecorded")}${last}`);
+  if (last === undefined || $("#view-checkout").hidden) return;
+  showRecorded(last === null ? t("purchaseRecordedShort") : `${t("purchaseRecorded")}${last}`);
 }
 
 // A cover or mark, tapped (on the list or a result's card): shown full size
@@ -993,7 +1001,12 @@ async function syncPass(verdict) {
     }
   }
   await renderQueue();
-  await confirmRecorded();
+  // A failed read here must not stop the repeat below (shop-adds-polish D6).
+  try {
+    await confirmRecorded();
+  } catch {
+    // The confirmation waits for the next pass.
+  }
   await scheduleRepeat();
   // busy: another tab's pass, whose end this tab can't see; auth: the app
   // leaves for sign-in. Either way the strip just closes.
@@ -1278,7 +1291,10 @@ async function backToBoard(opId) {
     );
   }
   const timeClash = isTimeClash(item.reason);
-  restoreBoard(payload, fields, (await purchaseStore(payload)).zone, { timeClash });
+  restoreBoard(payload, fields, (await purchaseStore(payload)).zone, {
+    timeClash,
+    unrecordedTax: item.meta?.unrecorded_tax,
+  });
   if (skipped.length === 0) await dismissAttention(opId);
   await renderList();
   showPanel("checkout");

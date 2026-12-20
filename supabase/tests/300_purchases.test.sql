@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(129);
+SELECT plan(130);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -317,6 +317,19 @@ SELECT is(
      WHERE p.id = (SELECT v FROM r WHERE k = 'home')),
     '("brought home",purchased,checkout)',
     'Recorded as home: brought_home gives a 購入 brought home, its new copy purchased with origin checkout'
+);
+-- brought_home given false wins over a past receipt's brought home (D24).
+INSERT INTO r
+SELECT 'past_in_luggage', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003e2', 小売店_id => 30090,
+    purchased_at => '2026-12-08 15:00+09', currency => 'jpy', past_receipt => true,
+    brought_home => false,
+    lines => '[{"uncatalogued": {"kind": "bag", "label": "レジ袋"}, "price": 5}]'
+);
+SELECT is(
+    (SELECT p.status::text FROM 購入 AS p WHERE p.id = (SELECT v FROM r WHERE k = 'past_in_luggage')),
+    'in luggage',
+    'brought_home false on a past receipt: the 購入 is in luggage'
 );
 SELECT results_eq(
     $$ SELECT count(*)::integer, sum(l.price), sum((SELECT sum(d.amount) FROM purchase_line_discount AS d WHERE d.purchase_line_id = l.id)),
