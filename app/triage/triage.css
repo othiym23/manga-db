@@ -7,8 +7,12 @@
   --text: #1d1d1f;
   --muted: #6b6b70;
   --line: #d8d6d0;
-  --accent: #b5303a;
   --error: #b00020;
+  --primary: #5bcefa;
+  --secondary: #f5a9b8;
+  --on-pastel: #1d1d1f;
+  --accent-text: #4cadd2;
+  --accent-text-2: #d3919e;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
     sans-serif;
@@ -26,8 +30,9 @@
     --text: #ececef;
     --muted: #9a9aa2;
     --line: #34343a;
-    --accent: #ff6b74;
     --error: #ff7b7b;
+    --accent-text: #5bcefa;
+    --accent-text-2: #f5a9b8;
   }
 }
 
@@ -85,6 +90,19 @@ button:disabled {
   opacity: 0.5;
 }
 
+button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-pastel);
+}
+
+button.primary[aria-pressed="true"] {
+  border-color: var(--secondary);
+  background: var(--secondary);
+  color: var(--on-pastel);
+  box-shadow: none;
+}
+
 form {
   display: grid;
   gap: 1rem;
@@ -110,12 +128,6 @@ input {
   color: var(--text);
   font: inherit;
   font-size: max(16px, 1rem); /* below 16px, iOS Safari zooms on focus */
-}
-
-form button[type="submit"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 #message,
@@ -204,12 +216,6 @@ form button[type="submit"] {
   .actions {
     grid-template-columns: repeat(2, 1fr);
   }
-}
-
-.actions button[data-action="want"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 #credit {

@@ -30,6 +30,7 @@ import smoke
 from playwright.sync_api import expect
 from psycopg import sql
 
+from tests.colour import ON_PASTEL, PRIMARY, SCHEMES, THEME, contrast, rgb, style
 from tests.deploy.conftest import (
     API,
     EMAIL,
@@ -1042,6 +1043,23 @@ def test_triage_lists_candidates_at_aal2(stack, signed_in):
         )
         expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
         expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
+    card = signed_in.locator(f'article.candidate[data-copy-id="{new_id}"]')
+    for scheme in SCHEMES:
+        signed_in.emulate_media(color_scheme=scheme)
+        t = THEME[scheme]
+        for locator, key, want in (
+            (signed_in.locator("body"), "surface", t["bg"]),  # painted on :root
+            (card, "background", t["card"]),
+            (card.locator(".title dd"), "color", t["text"]),
+            (card.locator("button[data-action=want]"), "background", PRIMARY),
+            (card.locator("button[data-action=want]"), "color", ON_PASTEL),
+            *(
+                (card.locator(f"button[data-action={a}]"), "background", t["card"])
+                for a in ("queued", "research", "dismiss")
+            ),
+        ):
+            assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
+    signed_in.emulate_media(color_scheme="no-preference")
 
 
 def test_triage_want_sets_status(stack, signed_in):
@@ -1103,6 +1121,12 @@ def test_triage_failed_write_keeps_candidate(stack, signed_in):
     card.locator("button[data-action=want]").click()
     expect(card.locator(".error")).to_have_text("stack test: write refused")
     expect(card).to_be_visible()
+    for scheme in SCHEMES:
+        signed_in.emulate_media(color_scheme=scheme)
+        for text in (card.locator(".error"), card.locator("dt").first):
+            got = style(text)
+            assert contrast(got["color"], got["surface"]) >= 4.5, (scheme, got)
+    signed_in.emulate_media(color_scheme="no-preference")
     assert _copy_status(stack, copy_id) == "pending"
 
 

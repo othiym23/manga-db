@@ -1,15 +1,19 @@
-/* The shopping app (design D8): dark theme, one column, large touch targets,
+/* The shopping app (design D8): light and dark (pwa-theme-and-icons D1), one column, large touch targets,
    cards, and the bottom bar. No value is truncated at any width. */
 
 :root {
-  color-scheme: dark;
-  --bg: #111113;
-  --card: #1c1c1f;
-  --text: #ececef;
-  --muted: #9a9aa2;
-  --line: #34343a;
-  --accent: #ff6b74;
-  --error: #ff7b7b;
+  color-scheme: light dark;
+  --bg: #f6f5f2;
+  --card: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #d8d6d0;
+  --error: #b00020;
+  --primary: #5bcefa;
+  --secondary: #f5a9b8;
+  --on-pastel: #1d1d1f;
+  --accent-text: #4cadd2;
+  --accent-text-2: #d3919e;
   --bar-height: 3.5rem;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
@@ -19,6 +23,19 @@
   background: var(--bg);
   color: var(--text);
   -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --card: #1c1c1f;
+    --text: #ececef;
+    --muted: #9a9aa2;
+    --line: #34343a;
+    --error: #ff7b7b;
+    --accent-text: #5bcefa;
+    --accent-text-2: #f5a9b8;
+  }
 }
 
 * {
@@ -76,16 +93,30 @@ button:disabled {
 }
 
 button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+
+button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-pastel);
+}
+
+button.primary[aria-pressed="true"] {
+  border-color: var(--secondary);
+  background: var(--secondary);
+  color: var(--on-pastel);
+  box-shadow: none;
 }
 
 #offline {
   margin: 0;
   padding: 0.2rem 0.6rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-text);
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.85rem;
 }
 
@@ -196,7 +227,7 @@ select {
 }
 
 #free[open] summary {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 #free > div {
@@ -226,7 +257,7 @@ select {
 }
 
 #list h3 {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.9rem;
 }
 
@@ -278,9 +309,9 @@ select {
   display: inline-block;
   margin-top: 0.3rem;
   padding: 0.1rem 0.6rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-text);
   border-radius: 10px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.75rem;
 }
 
@@ -327,7 +358,7 @@ select {
 }
 
 #storage.warn {
-  color: var(--accent);
+  color: var(--error);
 }
 
 #credit {
@@ -512,7 +543,7 @@ select {
 
 /* 「複本」: a hint that this volume is owned or already on the receipt. */
 #board-lines .mark {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.85rem;
   font-weight: 700;
 }
@@ -588,9 +619,6 @@ select {
 
 #board button[type="submit"] {
   min-height: 52px;
-  border: 0;
-  background: var(--accent);
-  color: var(--bg);
   font-weight: 700;
 }
 
@@ -648,7 +676,7 @@ select {
 }
 
 #scan-result[data-kind="owned"] .kind {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* A listed copy's card in a scan or search result (#268), as on the list. */
@@ -717,7 +745,7 @@ select {
 
 #search-results li[data-status="owned"] .status,
 #circle-results li[data-state="owned"] .status {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #adds li[data-state="kept"] .state,
