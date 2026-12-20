@@ -2915,6 +2915,7 @@ def test_plan_fees(stack, world, shop_signed_in):
     page.select_option("#board-store", label=STORE)
     expect(plan).to_have_value(str(lapsed))
     expect(note).to_have_text(f"会員期限切れ（{_slash(day(-1))}まで）")
+    _assert_board_fits(page, "#board")
     expect(
         page.locator("#discount-all input[name=discount_all_percent]")
     ).to_have_value("")

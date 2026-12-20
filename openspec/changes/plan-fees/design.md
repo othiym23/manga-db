@@ -151,7 +151,8 @@ the plan stays chosen and the default, and the percentage is still prefilled
 
 A date before the plan's first period has no lapsed note: nothing had lapsed
 yet. The spec's "with the last day of the latest period ended before that date"
-assumes one exists; owner question 1 asks to say so in the spec.
+assumes one exists; the spec's scenario "A purchase dated before the first
+period" says so.
 
 ### D5. The plan form
 
@@ -206,9 +207,12 @@ needs the migration.
 | `planFeeYen`           | 円の会費は整数で入れてください | A yen fee is whole yen           |
 | `planFeeGone`          | ほかの端末で変更されました     | Changed on another device        |
 
-`planFeeGone` is followed by the form closing and reopening from a fresh
-snapshot read. The hint reuses `memberNumberHint`; the currency menu reuses
-`currency.jpy` and `currency.usd`. Dates read `2027/12/18` in both languages.
+After `planFeeGone` the form stays open with the row marked, and the snapshot is
+read afresh in the background; the owner reopens the plan to see the other
+device's periods (owner's Gate 2-3 answer). The hint reuses `memberNumberHint`;
+the currency menu reuses `currency.jpy` and `currency.usd`; a period's メモ and
+通貨 fields reuse the existing `planNotes` and `currency` keys. Dates read
+`2027/12/18` in both languages.
 「修正」 rather than a second 「編集」, which already opens the plan.
 
 ### D8. Comments (stub Q7)
@@ -277,8 +281,8 @@ Nothing is fixed here.
   migration stops and applies nothing; `check:stack` runs the same migration on
   the same image first.
 - **A period changed on two devices.** The second save names an `original_start`
-  the first one moved or deleted, and is refused with `planFeeGone`; reopening
-  reads the new rows.
+  the first one moved or deleted, and is refused with `planFeeGone`; the form
+  stays open, and reopening the plan shows the new rows.
 - **The device's date** decides "current" in the form; a phone set to the wrong
   day shows the wrong status line. Nothing is written from it.
 
@@ -297,39 +301,40 @@ By the real work, by `tasks.md` group, tests included:
 
 ## Scenario → test plan
 
-Every `#### Scenario:` in the two deltas (26). pgTAP items are in
+Every `#### Scenario:` in the two deltas (27). pgTAP items are in
 `supabase/tests/300_purchases.test.sql`, section "Plan fees" (plan Task 1); bun
 cases in `tests/app/test_shop_receipt.py` (Task 2); stack tests in
 `tests/deploy/test_shop_stack.py` (Tasks 3, 4).
 
-| Delta, scenario                                                  | Test                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------- |
-| purchases: A year's membership recorded                          | pgTAP F1 (with notes; savings view $25.00, 2026, usd)   |
-| purchases: The next year renewed                                 | pgTAP F2                                                |
-| purchases: An overlapping period refused                         | pgTAP F3 (function 23P01 + HINT; direct INSERT 23P01)   |
-| purchases: A period that ends before it starts, or costs nothing | pgTAP F4 (three 23514s, nothing written)                |
-| purchases: A mistaken period corrected                           | pgTAP F5                                                |
-| purchases: A mistaken period deleted                             | pgTAP F6 (other periods and purchases unchanged)        |
-| purchases: A period of an unknown program, or an unknown period  | pgTAP F7 (three 22023s)                                 |
-| purchases: A program's notes saved and removed                   | pgTAP N1                                                |
-| purchases: An older app leaves the notes alone                   | pgTAP N2 (five-argument call; periods left too)         |
-| shopping-pwa: A plan created at the board                        | `test_plan_form` (existing)                             |
-| shopping-pwa: A plan's rate set                                  | `test_plan_form` (existing)                             |
-| shopping-pwa: Saving a plan offline                              | `test_plan_form` (existing)                             |
-| shopping-pwa: A plan name already used                           | `test_plan_form` (existing)                             |
-| shopping-pwa: A plan's notes entered                             | `test_plan_form` (added: saved, reopened, cleared)      |
-| shopping-pwa: The periods listed with the current one's end      | bun `period_status`; `test_plan_fees`                   |
-| shopping-pwa: A lapsed membership in the form                    | bun `period_status`; `test_plan_fees`                   |
-| shopping-pwa: The next period prefilled                          | bun `next_period`; `test_plan_fees`                     |
-| shopping-pwa: The first period                                   | bun `next_period`; `test_plan_fees`                     |
-| shopping-pwa: A mistaken period edited                           | bun `fee_changes`; `test_plan_fees`                     |
-| shopping-pwa: A mistaken period deleted                          | bun `fee_changes`; `test_plan_fees`                     |
-| shopping-pwa: An overlapping period refused in the form          | `test_plan_fees` (row marked, values kept, none saved)  |
-| shopping-pwa: Periods offline                                    | `test_plan_fees` (listed offline; refused; none sent)   |
-| shopping-pwa: Shopping under a lapsed membership                 | bun `period_status`; `test_plan_fees` (note, plan kept) |
-| shopping-pwa: Renewed at the register                            | `test_plan_fees` (note gone after the save)             |
-| shopping-pwa: A past receipt inside an old period                | bun `period_status`; `test_plan_fees`                   |
-| shopping-pwa: A plan with no fees                                | bun `period_status`; `test_plan_fees`                   |
+| Delta, scenario                                                  | Test                                                                  |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| purchases: A year's membership recorded                          | pgTAP F1 (with notes; savings view $25.00, 2026, usd)                 |
+| purchases: The next year renewed                                 | pgTAP F2                                                              |
+| purchases: An overlapping period refused                         | pgTAP F3 (function 23P01 + HINT; direct INSERT 23P01)                 |
+| purchases: A period that ends before it starts, or costs nothing | pgTAP F4 (three 23514s, nothing written)                              |
+| purchases: A mistaken period corrected                           | pgTAP F5                                                              |
+| purchases: A mistaken period deleted                             | pgTAP F6 (other periods and purchases unchanged)                      |
+| purchases: A period of an unknown program, or an unknown period  | pgTAP F7 (three 22023s)                                               |
+| purchases: A program's notes saved and removed                   | pgTAP N1                                                              |
+| purchases: An older app leaves the notes alone                   | pgTAP N2 (five-argument call; periods left too)                       |
+| shopping-pwa: A plan created at the board                        | `test_plan_form` (existing)                                           |
+| shopping-pwa: A plan's rate set                                  | `test_plan_form` (existing)                                           |
+| shopping-pwa: Saving a plan offline                              | `test_plan_form` (existing)                                           |
+| shopping-pwa: A plan name already used                           | `test_plan_form` (existing)                                           |
+| shopping-pwa: A plan's notes entered                             | `test_plan_form` (added: saved, reopened, cleared)                    |
+| shopping-pwa: The periods listed with the current one's end      | `test_receipt_js[periodStatus …]`; `test_plan_fees`                   |
+| shopping-pwa: A lapsed membership in the form                    | `test_receipt_js[periodStatus …]`; `test_plan_fees`                   |
+| shopping-pwa: The next period prefilled                          | `test_receipt_js[nextPeriod …]`; `test_plan_fees`                     |
+| shopping-pwa: The first period                                   | `test_receipt_js[nextPeriod …]`; `test_plan_fees`                     |
+| shopping-pwa: A mistaken period edited                           | `test_receipt_js[feeChanges …]`; `test_plan_fees`                     |
+| shopping-pwa: A mistaken period deleted                          | `test_receipt_js[feeChanges …]`; `test_plan_fees`                     |
+| shopping-pwa: An overlapping period refused in the form          | `test_plan_fees` (row marked, values kept, none saved)                |
+| shopping-pwa: Periods offline                                    | `test_plan_fees` (listed offline; refused; none sent)                 |
+| shopping-pwa: Shopping under a lapsed membership                 | `test_receipt_js[periodStatus …]`; `test_plan_fees` (note, plan kept) |
+| shopping-pwa: Renewed at the register                            | `test_plan_fees` (note gone after the save)                           |
+| shopping-pwa: A past receipt inside an old period                | `test_receipt_js[periodStatus …]`; `test_plan_fees`                   |
+| shopping-pwa: A purchase dated before the first period           | `test_receipt_js[periodStatus …]`; `test_plan_fees` (no note)         |
+| shopping-pwa: A plan with no fees                                | `test_receipt_js[periodStatus …]`; `test_plan_fees`                   |
 
 "Saving a period again with the same values SHALL change nothing" (catalog
 requirement text) is pgTAP F8.
