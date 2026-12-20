@@ -5,10 +5,9 @@ being archived), #316 (purchase-transaction-number, which added the member
 number to the plan editor; merged as b912845f), #345 (deleting a plan), #346
 (the savings-versus-fee view in the app).
 
-**Light path suggested.** The design is a handful of decisions on an existing
-form and table, not an architecture, so after Gate 1 this folder can hold a
-short `design.md` and `tasks.md` for one approval of Gates 2 and 3, with no
-`plan.md`. The owner chooses (docs/workflow.md, "The light path").
+**Light path.** Gate 1 was approved on 2026-12-20 (see "Gate 1 answers"). Gates
+2 and 3 are presented together: `design.md`, `plan.md` and `tasks.md` for one
+approval.
 
 ## Why
 
@@ -185,3 +184,18 @@ already says it).
    network; queuing would need replay rules for a period edited twice offline.
    If the owner wants the outbox, it would cover the fee periods of a plan
    already saved, not new plans.
+
+## Gate 1 answers
+
+The owner, 2026-12-20, on #344. All four match the recommendations, so Gate 1 is
+approved.
+
+1. **A lapsed membership warns on the board, and the plan stays the store's
+   default**: "I generally deal with this at the register".
+2. **The savings-versus-fee view comes later**, under #346: "mostly
+   functionality to remind me that it is much, much, much cheaper to do my
+   shopping in Japan (unless and until the exemption on paying duties for
+   personal purchases while traveling changes)".
+3. **Deleting a plan stays in Studio**, out of scope (#345): "That is something
+   to require Studio for."
+4. **Saving is online only**: "a once-a-year activity at most".
