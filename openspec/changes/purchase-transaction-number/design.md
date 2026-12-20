@@ -626,3 +626,16 @@ recommendation.
    - (b) Also make the app tolerate a missing member-number table (no
      confirmation until it exists), so other writes still go through. About 15
      minutes and a few lines, against a mistake the order already prevents.
+
+## Owner's answers to the design calls (2026-12-19)
+
+1. Member number entered on the 会計 board: (a).
+2. The confirmation's buttons 「番号を直す」 / 「このまま記録」: recommendation
+   accepted.
+3. Ignore spaces and hyphens when comparing: recommendation accepted.
+4. The number pad for both numbers: (a).
+5. Rely on the deploy order (migration first): (a).
+
+On the masked-number risk: the owner says Kinokuniya prints the member number
+prominently on every receipt, "which is how I get confused", so the check is
+worth having as designed.
