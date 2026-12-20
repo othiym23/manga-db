@@ -91,7 +91,7 @@ decides for the owner once the volume is out.
   `pending` copy loaded from Airtable (the owner's own 保留), and any copy the
   owner has already triaged. A one-off clean-up of the Airtable 保留 copies is
   out of scope here; the owner would find it helpful, and it is tracked in a
-  follow-up issue (to be filed).
+  follow-up issue #310.
 - **No NDL needed.** The move is a database step, and runs even when the run
   gets no turn at the NDL lock. Today a run that misses its first turn skips its
   database phases too (`scripts/discover/__main__.py:158-166`); this step is not
@@ -169,12 +169,12 @@ touch, so the two archive in either order.
    with a full release date only; the Airtable 保留 copies and undated copies
    stay `pending`. The owner added that a one-off clean-up of the `pending`
    copies loaded from Airtable (保留) would be helpful: out of scope here, and
-   tracked in a follow-up issue (to be filed).
+   tracked in a follow-up issue #310.
 4. **A copy the run moved to `want`, then bought: on the list or not?**
    **`on_list`**, as recommended.
 5. **The first run's backlog.** Accepted: move them all, with a read-only count
    run in Studio before the deploy. The owner's caveat: "running SQL in Studio
-   is only a bridge strategy until the whole app is built out."
+   is only a bridge strategy until we get the whole app built out."
 6. **Which day is "released"?** Accepted with the rest: the run's date in Japan
    (the run is at 03:30 JST, so a volume moves on the morning of its release
    date).
@@ -185,8 +185,8 @@ Searched open issues for `pending`, `release`, `discovery_candidates`,
 `create.py` and `runner.py` (2026-12-19).
 
 - **#17:** covered by Option B; closed by this change.
-- **Airtable 保留 copies:** a one-off clean-up, follow-up issue (to be filed;
-  Gate 1 question 3).
+- **Airtable 保留 copies:** a one-off clean-up, follow-up issue #310 (Gate 1
+  question 3).
 - **#178:** left open; Option B doesn't change how a pending copy gets purchase
   rows.
 - **#280, #281:** the add queue, change `settle-kept-adds`; no overlap in files
@@ -221,6 +221,6 @@ Searched open issues for `pending`, `release`, `discovery_candidates`,
   chosen).
 - Changing how discovery finds volumes, or its schedule.
 - Moving the Airtable-loaded `pending` copies, by the run or once: the one-off
-  clean-up is the follow-up issue (to be filed).
+  clean-up is the follow-up issue #310.
 - #178's investigation.
 - Kept adds and an add's status (#281, #280).
