@@ -154,3 +154,17 @@ command or Airtable write is part of any task.
       `openspec validate --strict` for this change, receipt-details and
       discount-plan all pass. The table is design.md's "Scenario → test
       (implemented)", 27 rows._
+
+## Archive record (2026-12-20)
+
+Evidence for the ticks (all 13 were ticked by the implementation PR; none ticked
+at archive): PR #370, squash-merged as `b912845f`, with its Gate 4 report;
+deployed to euterpe on 2026-12-20 (migration 20261221000400 applied, shop
+`sw.js` VERSION `01b99279212d` matches), recorded on #316.
+
+Gate 4 record: the owner checked the receipt number field on the phone on
+2026-12-20, and it shows and takes input. Submitting a real receipt from the
+phone moved to follow-up #382 by the owner's choice; on the stack, submission is
+covered by `test_checkout_dollar_receipt`, `test_same_store_and_minute_refused`
+and pgTAP for `record_purchase`'s 17th argument. The scenario → test table is
+design.md's "Scenario → test (implemented)" (27 rows).
