@@ -103,7 +103,7 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 7. Layout and labels (#328, #333, #329; 1 h)
 
-- [ ] 7.1 Tests first. `test_isbn_not_truncated_320px` seeds one kept add and
+- [x] 7.1 Tests first. `test_isbn_not_truncated_320px` seeds one kept add and
       asserts that, at 320 px, each `#queue` item and `#send` are one line high
       (`getBoundingClientRect().height` below 1.5 × the computed line-height, or
       the 44 px control height for `#send`). It also asserts that the header's
@@ -113,14 +113,14 @@ task 9.1's one live Amazon request, and only if group 9 is done.
       `test_language_toggle` asserts that `addState.queued` and `status.queued`
       differ in both languages, and that English reads "Waiting for lookup".
       Verify: each fails on its new assertion. (0.3 h)
-- [ ] 7.2 `app/shop/shop.css` (D8, D9): the control tokens in `:root` and the
+- [x] 7.2 `app/shop/shop.css` (D8, D9): the control tokens in `:root` and the
       base `button` rule, with per-control sizes removed; the `#queue` wrap and
       nowrap; `.card .status` as text, keeping `--accent-text`. In
       `app/shop/i18n.js`, `addState.queued` becomes "Waiting for lookup" (D11).
       Verify: the three tests green, and the theme checks still green
       (`tests/app/test_app_theme.py`, and `test_launch_offline_shows_cache`,
       which runs `_check_theme_offline` on the status chip). (0.7 h)
-- [ ] 7.3 No duplicated values (owner's answer 5). Tests first:
+- [x] 7.3 No duplicated values (owner's answer 5). Tests first:
       `test_scan_wanted_online` asserts the result's text holds the ISBN once
       (the card's); `test_kept_adds_ask_for_owner` gives one add a `found` title
       equal to its own title and asserts it shows once. Then `renderResult`

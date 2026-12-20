@@ -447,7 +447,9 @@ function renderResult(isbn, { kind, status: found, title, pending = [] }, copies
   result.dataset.kind = kind;
   result.dataset.isbn = isbn;
   if (status) result.dataset.status = status;
-  result.append(line("isbn", isbn));
+  // The ISBN once: a card shows its own, so the result's line is only for a
+  // result with no card (shop-adds-polish, owner's answer 5).
+  if (cards.length === 0) result.append(line("isbn", isbn));
   if (cards.length > 0) {
     result.append(...cards.map(renderCard));
   } else {

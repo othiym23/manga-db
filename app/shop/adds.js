@@ -274,11 +274,20 @@ function line(className, text, key) {
 
 // What the worker's record said (shop-adds-polish D3): its title, its
 // creators joined with 「、」 and its 出版者 as printed, as muted lines under
-// the owner's own ISBN, title and note.
-function foundNode(found) {
+// the owner's own ISBN, title and note. A record title that repeats the
+// owner's `title`, after NFKC and white-space folding, is left out (owner's
+// answer 5: no duplication).
+const sameText = (a, b) => {
+  const fold = (text) => (text ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  return fold(a) !== "" && fold(a) === fold(b);
+};
+
+function foundNode(found, title) {
   const block = document.createElement("div");
   block.className = "found";
-  if (found.title) block.append(line("found-title", found.title));
+  if (found.title && !sameText(found.title, title)) {
+    block.append(line("found-title", found.title));
+  }
   const creators = found.creators ?? [];
   if (creators.length > 0) block.append(line("found-creators", creators.join("、")));
   if (found["出版者"]) block.append(line("found-publisher", found["出版者"]));
@@ -307,7 +316,7 @@ export function renderAdds(adds, now = new Date()) {
     if (add.isbn) li.append(line("isbn", add.isbn));
     if (add.title) li.append(line("title", add.title));
     if (add.note) li.append(line("note", add.note));
-    if (add.found) li.append(foundNode(add.found));
+    if (add.found) li.append(foundNode(add.found, add.title));
     li.append(line("state", null, add.action ? "addState.unsent" : `addState.${add.state}`));
     if (add.reason) li.append(line("reason", null, `reason.${add.reason}`));
     const several = (add.publishers ?? []).length >= 2;

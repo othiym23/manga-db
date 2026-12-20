@@ -15,6 +15,10 @@
   --accent-text: #4cadd2;
   --accent-text-2: #d3919e;
   --bar-height: 3.5rem;
+  /* One size for every button (shop-adds-polish D9, #333). */
+  --control-height: 44px;
+  --control-pad: 0.5rem 0.9rem;
+  --control-radius: 10px;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
     sans-serif;
@@ -77,12 +81,20 @@ nav {
   gap: 0.5rem;
 }
 
+/* Every button is one control high whatever its label, which never breaks
+   (D9, D14): no per-control size, except the 会計 board's lone remove link
+   and 購入を記録 (pwa-theme-and-icons), each alone on its row. */
 button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0.5rem 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  min-width: var(--control-height);
+  padding: var(--control-pad);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--control-radius);
+  white-space: nowrap;
+  line-height: 1.2;
   background: var(--card);
   color: var(--text);
   font: inherit;
@@ -243,6 +255,8 @@ select {
 .chip {
   min-height: 36px;
   border-radius: 18px;
+  /* A chip holds a term, not a label: a long one wraps, never truncated. */
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -305,14 +319,15 @@ select {
   letter-spacing: 0.02em;
 }
 
+/* A copy's status reads as text, not as a button (D9, #333). */
 .card .status {
-  display: inline-block;
   margin-top: 0.3rem;
-  padding: 0.1rem 0.6rem;
-  border: 1px solid var(--accent-text);
-  border-radius: 10px;
+  border: 0;
+  padding: 0;
+  background: none;
   color: var(--accent-text);
-  font-size: 0.75rem;
+  font-weight: 600;
+  font-size: 0.85rem;
 }
 
 .card img {
@@ -403,8 +418,10 @@ select {
   font-weight: 600;
 }
 
+/* The outbox row may wrap between its items, never inside one (D8, #328). */
 #queue {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -416,6 +433,11 @@ select {
 #kept-adds {
   margin: 0;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+#send {
+  flex: none;
 }
 
 #attention {

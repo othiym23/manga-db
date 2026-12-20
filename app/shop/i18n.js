@@ -300,7 +300,7 @@ export const LABELS = {
     addsHeading: "Adds",
     addStatus: "Status",
     "addState.unsent": "Waiting to send",
-    "addState.queued": "Queued",
+    "addState.queued": "Waiting for lookup",
     "addState.added": "Added",
     "addState.kept": "Needs checking",
     "addState.refused": "Needs attention",

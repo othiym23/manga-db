@@ -659,6 +659,24 @@ def test_language_toggle(shop_signed_in):
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
     page.click("#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    # An add waiting for the worker, in English (#329): an add's state never
+    # shares its label with a copy status, in either language.
+    labels = page.evaluate(
+        """async () => {
+          const i18n = await import(new URL("i18n.js", location.href));
+          const was = i18n.currentLang();
+          const out = {};
+          for (const lang of ["ja", "en"]) {
+            i18n.setLang(lang);
+            out[lang] = [i18n.t("addState.queued"), i18n.t("status.queued")];
+          }
+          i18n.setLang(was);
+          return out;
+        }"""
+    )
+    for lang, (add_state, status) in labels.items():
+        assert add_state != status, (lang, add_state)
+    assert labels["en"][0] == "Waiting for lookup"
 
 
 def test_shop_credit_line(shop_page):
@@ -821,6 +839,45 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     assert problems == []
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 320
+    # With a kept add at 320 px, one height per row (#333): the header's
+    # buttons, the outbox row's, and the scan view's ISBN row's. Then the
+    # outbox row (#328): each item on one line with its count, and 同期 one
+    # control high.
+    with psycopg.connect(stack["dsn"]) as conn:
+        (add_id,) = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id",
+            (KEPT[0],),
+        ).fetchone()
+        conn.execute("SELECT keep_add(%s, 'not_found')", (add_id,))
+    page.click("#send")
+    expect(page.locator("#kept-adds")).to_be_visible()
+    _open_scan(page)
+    for row in ("header nav", "#queue", "#isbn-form"):
+        heights = page.locator(f"{row} button:visible").evaluate_all(
+            "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
+        )
+        assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+    # One line: a text item under 1.5 line-heights; #kept-adds, which holds
+    # its count as a button, under the control height plus half a line; 同期
+    # the control height (a second line would add a whole one).
+    tall = page.evaluate(
+        """() => {
+          const control = parseFloat(getComputedStyle(document.querySelector("#send")).minHeight);
+          const limits = {
+            "#pending summary": (lh) => 1.5 * lh,
+            "#unsent": (lh) => 1.5 * lh,
+            "#kept-adds": (lh) => control + 0.5 * lh,
+            "#send": () => control + 1, // WebKit may round it to 44.5
+          };
+          return Object.entries(limits).map(([sel, limit]) => {
+            const el = document.querySelector(sel);
+            const lh = parseFloat(getComputedStyle(el).lineHeight);
+            return [sel, el.getBoundingClientRect().height, limit(lh)];
+          }).filter(([, high, limit]) => !(high < limit));
+        }"""
+    )
+    assert tall == []
 
 
 def test_cover_and_mark(stack, world, shop_signed_in):
@@ -1924,6 +1981,13 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "listed")
     expect(result).to_have_attribute("data-status", "want")
     expect(page.locator("#message")).to_be_hidden()  # no camera is no error
+    # One ISBN on a scan result: the card's. A card's status reads as text,
+    # with no border or background; 「カゴに入れる」 is the button (#333).
+    expect(result.locator("article.card")).to_have_count(1)
+    assert (result.text_content() or "").replace("-", "").count(FIXTURE_ISBN) == 1
+    status = result.locator("article.card .status")
+    expect(status).to_have_css("border-top-width", "0px")
+    expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     _cart_from_result(page, stack, result, world["a1"])
 
 
@@ -2664,6 +2728,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             "now() - interval '2 days')",
             (ids[2],),
         )
+        # Its own title and its record's are the same after NFKC and white
+        # space folding: shown once (owner's answer 5).
+        conn.execute("UPDATE shop_add SET title = '試験　３' WHERE id = %s", (ids[2],))
+        conn.execute(
+            "INSERT INTO shop_add_found (shop_add_id, title, 出版者) "
+            "VALUES (%s, '試験 3', %s)",
+            (ids[2], PUBLISHER),
+        )
         found = {
             "title": "試験 2",
             "creators": ["試験, 太郎"],
@@ -2696,6 +2768,8 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         next_retry.isoformat(),
     )
     expect(item[2].locator(".next")).to_have_text(f"次回照会 {date}")
+    expect(item[2].locator(".found p")).to_have_text([PUBLISHER])
+    expect(item[2].locator(".title")).to_have_text("試験　３")
     # Review Focus 5: past its time and still kept, it reads まもなく照会.
     text = page.evaluate(
         """async (op) => {
