@@ -12,6 +12,7 @@ on:
       - "supabase/**"
       - "app/**"
       - "tests/deploy/**"
+      - "tests/colour.py"
       - "pyproject.toml"
       - "uv.lock"
       - "mise.toml"

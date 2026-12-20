@@ -42,7 +42,10 @@ def png_info(path: Path) -> tuple[int, int, int]:
 
 
 def source_problem(path: Path) -> str | None:
-    width, height, _ = png_info(path)
+    try:
+        width, height, _ = png_info(path)
+    except ValueError as err:
+        return str(err)
     if width != height or width < MIN_SOURCE:
         return (
             f"{path}: {width}×{height}; needs a square PNG of at least {MIN_SOURCE} px"
@@ -77,7 +80,9 @@ def source_problems(sources: Path) -> list[str]:
 
 
 def _sips(*args: str) -> None:
-    subprocess.run(["sips", *args], check=True, capture_output=True)
+    done = subprocess.run(["sips", *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise SystemExit(f"sips failed ({done.returncode}): {done.stderr.strip()}")
 
 
 def _check_output(path: Path, size: int) -> None:

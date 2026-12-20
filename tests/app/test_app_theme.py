@@ -163,6 +163,8 @@ def test_source_checks(tmp_path):
     junk.write_bytes(b"not a png")
     with pytest.raises(ValueError, match="junk.png"):
         icons.png_info(junk)
+    problem = icons.source_problem(junk)
+    assert problem is not None and "junk.png" in problem and "not a PNG" in problem
 
 
 def test_sources_recorded(tmp_path):
