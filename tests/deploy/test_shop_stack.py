@@ -2905,7 +2905,37 @@ def test_plan_fees(stack, world, shop_signed_in):
     page.select_option("#board-store", label=US_STORE)
     plan = page.locator("#board-plan")
     expect(plan).to_have_value(str(fees))
-    expect(page.locator("#board-lapsed")).to_be_hidden()
+    note = page.locator("#board-lapsed")
+    expect(note).to_be_hidden()
+
+    # The yen store's plan ended yesterday: the board notes it, keeps the plan
+    # chosen and the percentage prefilled (D4), and follows the purchase date
+    # (a date before the plan's first period shows nothing: "A purchase dated
+    # before the first period").
+    page.select_option("#board-store", label=STORE)
+    expect(plan).to_have_value(str(lapsed))
+    expect(note).to_have_text(f"会員期限切れ（{_slash(day(-1))}まで）")
+    expect(
+        page.locator("#discount-all input[name=discount_all_percent]")
+    ).to_have_value("")
+    stamp = page.locator("#board [name=purchased_at]")
+    stamped = stamp.input_value()
+    stamp.fill(f"{day(-10).isoformat()}T12:00")
+    expect(note).to_be_hidden()
+    stamp.fill(f"{day(-400).isoformat()}T12:00")
+    expect(note).to_be_hidden()
+    stamp.fill(stamped)
+    expect(note).to_be_visible()
+    page.click("#lang")
+    expect(note).to_have_text(f"Membership lapsed (ended {_slash(day(-1))})")
+    page.click("#lang")
+    page.select_option("#board-plan", str(none))
+    expect(note).to_be_hidden()
+    page.select_option("#board-plan", str(lapsed))
+    expect(note).to_be_visible()
+    page.select_option("#board-store", label=US_STORE)
+    page.select_option("#board-plan", str(fees))
+    expect(note).to_be_hidden()
 
     # The periods listed, newest first, with the current one's end.
     form = page.locator("#plan-form")
@@ -3017,10 +3047,20 @@ def test_plan_fees(stack, world, shop_signed_in):
 
     # A lapsed membership in the form: the yen store's plan, ended yesterday.
     page.select_option("#board-store", label=STORE)
-    expect(plan).to_have_value(str(lapsed))
+    page.select_option("#board-plan", str(lapsed))
     page.click("#edit-plan")
     expect(status).to_have_text(f"会員期限切れ（{_slash(day(-1))}まで）")
-    page.click("#cancel-plan")
+    # Renewed: the next period, the same amount; the note goes and the plan
+    # stays chosen.
+    section.locator("#add-plan-fee").click()
+    renewal = rows.nth(0)
+    expect(renewal.locator("[name=fee_start]")).to_have_value(today.isoformat())
+    expect(renewal.locator("[name=fee_end]")).to_have_value(_year_on(today).isoformat())
+    expect(renewal.locator("[name=fee_amount]")).to_have_value("1000")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(note).to_be_hidden()
+    expect(plan).to_have_value(str(lapsed))
 
     # The first period: today to a year on, in the board's currency, no
     # amount; typed in full-width digits. Then changed to yen, typed with a

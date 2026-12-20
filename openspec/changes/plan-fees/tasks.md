@@ -26,7 +26,7 @@ is implemented and tested. Estimates are for the work itself (design.md,
 
 ## 4. The board (about 0.5 hours)
 
-- [ ] 4.1 `#board-lapsed` from the purchase date; its assertions in
+- [x] 4.1 `#board-lapsed` from the purchase date; its assertions in
       `test_plan_fees` failing first (plan Task 4)
 
 ## 5. Deploy step and verify (about 0.5 hours)

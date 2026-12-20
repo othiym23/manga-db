@@ -422,6 +422,19 @@ const planRate = (id) => {
   return row ? String(Number(row.rate)) : "";
 };
 
+// 「会員期限切れ（2027/12/18まで）」 under the plan when its periods ended
+// before the purchase date, which is the date the board shows (the store's
+// clock; plan-fees D4). Nothing for a plan with no periods or a date before
+// its first; the plan stays chosen. Written again when the language changes.
+export function showPlanLapsed() {
+  const note = document.getElementById("board-lapsed");
+  const form = boardForm();
+  const periods = /^[0-9]+$/.test(form.plan.value) ? periodsOf(plans.fees, form.plan.value) : [];
+  const { lapsedAfter } = periodStatus(periods, form.purchased_at.value.slice(0, 10));
+  note.hidden = !lapsedAfter;
+  note.textContent = lapsedAfter ? fillLabel(t("planFeeLapsed"), "date", slashDate(lapsedAfter)) : "";
+}
+
 // The board's defaults for its store, for each field the owner has not set
 // (D13): the store's currency; prices excluding tax in dollars; a tax rate of
 // 10 in yen, and the store's last rate in dollars; bought at home in dollars
@@ -453,6 +466,7 @@ function applyStoreDefaults() {
   document.getElementById("board-member").hidden = !member;
   document.querySelector("#board-member .number").textContent = member?.member_number ?? "";
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
+  showPlanLapsed();
   // A store that changes the currency re-reads the money typed, as the
   // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
   const before = form.dataset.currency;

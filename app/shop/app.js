@@ -53,6 +53,7 @@ import {
   openPlanForm,
   placeBoardLines,
   showPlanFeeStatus,
+  showPlanLapsed,
   showPlanStores,
   prefillBoard,
   purchaseSummary,
@@ -154,6 +155,7 @@ function relabel() {
   applyLabels();
   showPlanStores();
   showPlanFeeStatus();
+  showPlanLapsed();
   renderMessage();
   renderImages();
   renderStorage();
