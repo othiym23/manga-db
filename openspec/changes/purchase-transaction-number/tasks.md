@@ -72,12 +72,16 @@ command or Airtable write is part of any task.
 
 ## 4. receipts:record (about 30 minutes)
 
-- [ ] 4.1 Test first: extend `test_same_store_and_minute_refused` in
+- [x] 4.1 Test first: extend `test_same_store_and_minute_refused` in
       `tests/receipts/test_record.py` (`:369-399`) with D12's three runs. First
       check whether editing the transcription between runs makes the record run
       skip it as changed since the review; if so, re-run the review before
-      run 2. Verify: runs 2 and 3 fail before 4.2.
-- [ ] 4.2 `scripts/receipts/record.py` (D10): `call_for` passes
+      run 2. Verify: runs 2 and 3 fail before 4.2. _Editing the number does not
+      make the run skip the receipt (`changes` compares lines only), so no
+      second review. Before 4.2, run 2 failed (refused, naming "another
+      purchase"); run 3 would have passed then, since the old `_copy_over` set
+      the number after the insert, so its red evidence is run 2 only._
+- [x] 4.2 `scripts/receipts/record.py` (D10): `call_for` passes
       `store_transaction_id`; `_copy_over` keeps the 購入's number and falls
       back to the replaced purchase's order id with `coalesce`; `_holder`
       matches by `clean_printed_number` and its message says "number" when the
