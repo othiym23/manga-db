@@ -37,14 +37,14 @@ task it names.
 
 ## 3. The list's order (D5; 0.5 h)
 
-- [ ] 3.1 Test first: `tests/app/test_shop_purchases.py`, run in bun as
+- [x] 3.1 Test first: `tests/app/test_shop_purchases.py`, run in bun as
       `test_shop_receipt.py` is. Cases: nothing gives the empty state; refused,
       queued (with a sent entry marked `syncWaiting`) and recorded rows come in
       that order; a US and a Japanese purchase on one day are ordered by
       instant, not by local time; a purchase with no time is last; zero tax and
       discount are left out; `total_differs` is flagged. Verify: it fails, since
       `purchases.js` does not exist. (0.2 h)
-- [ ] 3.2 `app/shop/purchases.js`: `purchaseRows` (pure; imports only
+- [x] 3.2 `app/shop/purchase-rows.js` (design, Implementation notes): `purchaseRows` (pure; imports only
       `receipt.js`). Verify: the test green. (0.3 h)
 
 ## 4. The header menu (D8; Gate 2 calls 1, 2; 1 h)

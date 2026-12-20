@@ -39,6 +39,7 @@ import {
   boardTotal,
   cleanReceiptNumber,
   currencySign,
+  deviceZone,
   memberPlanFor,
   discountFor,
   formatMoney,
@@ -47,6 +48,7 @@ import {
   rateFromTax,
   splitStoreName,
   storePlan,
+  storeZone,
   taxFromTotal,
   wallTimeToInstant,
 } from "./receipt.js";
@@ -104,15 +106,9 @@ export async function toggleCart(row) {
 export const NEW_STORE = "new";
 const NEW_STORES = "newStores";
 
-// The zone of a store added on the device: its country's, as
-// default_time_zone gives it for the two countries the form offers.
-const COUNTRY_ZONE = { jp: "Asia/Tokyo", us: "America/Los_Angeles" };
-
-export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-// A store's zone: its own, else its country's, else the device's.
-export const storeZone = (store) =>
-  store?.time_zone ?? COUNTRY_ZONE[store?.country] ?? deviceZone();
+// A store's zone, and the device's (receipt.js, so the purchase list's rows
+// can use them in bun: shop-purchase-list D5).
+export { deviceZone, storeZone };
 
 // The currency a store's receipts are in (D13): dollars in the United States.
 export const storeCurrency = (store) => (store?.country === "us" ? "usd" : "jpy");
