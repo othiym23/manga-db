@@ -880,6 +880,8 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
             "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
         )
         assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+    # #last-sync must be shown, or its height (0) would pass trivially.
+    expect(page.locator("#last-sync")).to_be_visible()
     # One line: a text item under 1.5 line-heights; #kept-adds, which holds
     # its count as a button, under the control height plus half a line; 同期
     # the control height (a second line would add a whole one).
@@ -889,6 +891,7 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
           const limits = {
             "#pending summary": (lh) => 1.5 * lh,
             "#unsent": (lh) => 1.5 * lh,
+            "#last-sync": (lh) => 1.5 * lh,
             "#kept-adds": (lh) => control + 0.5 * lh,
             "#send": () => control + 1, // WebKit may round it to 44.5
           };
@@ -2532,10 +2535,33 @@ PULL = """([distance, release]) => {
 }"""
 
 
+# Every text #pull is given, in order: it is aria-live, so a write is spoken
+# even when the text is unchanged (shop-adds-polish D15).
+RECORD_PULL = """() => {
+  const strip = document.querySelector("#pull");
+  window.pullTexts = [];
+  // One callback may carry several writes: each write adds a text node.
+  new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) window.pullTexts.push(node.textContent);
+    }
+  }).observe(strip, { childList: true });
+}"""
+
+
+def _pull_texts(page) -> list[str]:
+    """The texts #pull was given since RECORD_PULL, once it has closed."""
+    expect(page.locator("#pull")).to_be_hidden()
+    texts = page.evaluate("() => window.pullTexts.splice(0)")
+    return texts
+
+
 def test_manual_sync(stack, world, shop_aal2_context, webkit):
     """同期 sends an add whose first send failed; so does a pull on the list,
-    but not one on the scan view (shop-adds-polish D7, #325). The aal2
-    session, in a context with touch."""
+    but not one on the scan view (shop-adds-polish D7, #325). Each shows
+    同期中… then 同期しました in #pull, and the outbox row the last sync's
+    time, kept across a reload; offline, the strip says the sync failed (D15).
+    The aal2 session, in a context with touch."""
     context = _shop_context(
         webkit, stack, storage_state=shop_aal2_context.storage_state(), has_touch=True
     )
@@ -2543,9 +2569,13 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
     page.goto(SHOP)
     _app_shown(page)
     posts = {"n": 0}
+    offline = {"on": False}
 
     def handle(route):
         request = route.request
+        if offline["on"]:
+            route.abort()  # no answer from the API: the sync reads offline
+            return
         path = unquote(urlparse(request.url).path)
         if request.method == "POST" and path.endswith("/rest/v1/shop_add"):
             posts["n"] += 1
@@ -2567,11 +2597,16 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#offline")).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
+        page.evaluate(RECORD_PULL)
         page.click("#send")
         adds = _await_server_adds(page, stack, UNTRACKED)
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
         assert posts["n"] == 2
+        # Feedback after 同期: the strip opens, then closes (D15).
+        assert _pull_texts(page) == ["同期中…", "同期しました"]
+        last_sync = page.locator("#last-sync")
+        expect(last_sync).to_have_text(re.compile(r"^最終同期 \d\d:\d\d$"))
         # Not on the scan view: a second add fails to send, and a pull there
         # sends nothing.
         page.click('#bar button[data-view="scan"]')  # pressed: back to the list
@@ -2595,7 +2630,57 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         adds = _await_server_adds(page, stack, PULLED)
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
-        expect(page.locator("#pull")).to_be_hidden()
+        # Feedback after a pull: each state written once, in order (D15).
+        assert _pull_texts(page) == [
+            "引っぱって同期",
+            "離して同期",
+            "同期中…",
+            "同期しました",
+        ]
+        # The last sync's time, kept across a reload: offline, it is still
+        # the one shown before.
+        shown = last_sync.text_content()
+        offline["on"] = True
+        page.reload()
+        _app_shown(page)
+        expect(page.locator("#offline")).to_be_visible()
+        expect(last_sync).to_have_text(shown)
+        # A failed sync says so, and keeps the time. The stored time set to
+        # yesterday 07:47 shows its date too.
+        expected = page.evaluate(
+            """() => new Promise((resolve, reject) => {
+              const now = new Date();
+              const d = new Date(now);
+              d.setDate(d.getDate() - 1);
+              d.setHours(7, 47, 0, 0);
+              const year = d.getFullYear() === now.getFullYear() ? "" : `${d.getFullYear()}/`;
+              const open = indexedDB.open("shop");
+              open.onerror = () => reject(open.error);
+              open.onsuccess = () => {
+                const t = open.result.transaction("prefs", "readwrite");
+                t.objectStore("prefs").put(d.getTime(), "lastSync");
+                t.oncomplete = () => {
+                  open.result.close();
+                  resolve(`最終同期 ${year}${d.getMonth() + 1}/${d.getDate()} 07:47`);
+                };
+              };
+            })"""
+        )
+        page.evaluate(RECORD_PULL)
+        page.click("#send")
+        assert _pull_texts(page) == ["同期中…", "同期できませんでした（オフライン）"]
+        expect(last_sync).to_have_text(expected)
+        # The spinner turns, unless reduced motion is asked for.
+        spin = """() => {
+          const strip = document.querySelector("#pull");
+          strip.dataset.state = "syncing";
+          const name = getComputedStyle(strip, "::before").animationName;
+          delete strip.dataset.state;
+          return name;
+        }"""
+        assert page.evaluate(spin) == "pull-spin"
+        page.emulate_media(reduced_motion="reduce")
+        assert page.evaluate(spin) == "none"
     finally:
         page.unroute(COPY_ROUTE, handle)
         context.close()

@@ -846,7 +846,26 @@ async function route() {
 // Sends the queue, then refreshes the snapshot (sync.js). No answer means
 // offline: the cached list stays, and #offline says so. A pass refused at
 // aal2 shows its reason; one that left aal2 is routed by `shop:auth`.
-async function sync() {
+// `feedback`: the owner asked (a pull or 同期), so #pull shows 同期中… and
+// then how it ended (shop-adds-polish D15); the app's own syncs show nothing.
+// A pass that ends `ok` stores its time, which the outbox row shows.
+async function sync({ feedback = false } = {}) {
+  if (!feedback) return syncPass(() => {});
+  // The strip gets one verdict whatever happens: a redraw that throws after
+  // the pass must not leave it open (and pulls off) for good.
+  let said = false;
+  showSyncFeedback();
+  try {
+    await syncPass((key) => {
+      said = true;
+      endSyncFeedback(key);
+    });
+  } finally {
+    if (!said) endSyncFeedback("syncFailed");
+  }
+}
+
+async function syncPass(verdict) {
   let result;
   try {
     result = await syncNow();
@@ -854,19 +873,61 @@ async function sync() {
     // The repeat re-arms on every exit: a pass that threw still left the add
     // waiting (shop-adds-polish D6).
     setMessage({ text: String(error?.message ?? error) });
+    verdict("syncFailed");
     await scheduleRepeat();
     return;
   }
+  if (result.state === "ok") {
+    // A failed write of the time must not stop the repeat below.
+    try {
+      await put("prefs", Date.now(), LAST_SYNC);
+    } catch {
+      // The row keeps the last time it could store.
+    }
+  }
   await renderQueue();
   await scheduleRepeat();
-  if (result.state === "busy" || result.state === "auth") return;
+  // busy: another tab's pass, whose end this tab can't see; auth: the app
+  // leaves for sign-in. Either way the strip just closes.
+  if (result.state === "busy" || result.state === "auth") {
+    verdict(null);
+    return;
+  }
   if (result.state === "refused") {
     setMessage({ text: String(result.error?.message ?? result.error) });
+    verdict("syncFailed");
     return;
   }
   $("#offline").hidden = result.state !== "offline";
   await renderList();
+  verdict(result.state === "ok" ? "synced" : "syncOffline");
   if (result.state === "ok") await refreshImages();
+}
+
+// The last sync that reached the server (D15): its time in `prefs`, shown in
+// the outbox row as hh:mm, with M/D before it when not today (and the year
+// when not this year), so offline the row still says when it last synced.
+const LAST_SYNC = "lastSync";
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function syncTimeText(ms, now = new Date()) {
+  const at = new Date(ms);
+  const time = `${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+  if (at.toDateString() === now.toDateString()) return time;
+  const year = at.getFullYear() === now.getFullYear() ? "" : `${at.getFullYear()}/`;
+  return `${year}${at.getMonth() + 1}/${at.getDate()} ${time}`;
+}
+
+async function renderLastSync() {
+  const ms = await get("prefs", LAST_SYNC);
+  const row = $("#last-sync");
+  row.hidden = typeof ms !== "number";
+  if (row.hidden) return;
+  const time = $("#last-sync-time");
+  time.dateTime = new Date(ms).toISOString();
+  // role="status": write only a new time, so the 30 s repeat isn't announced.
+  const text = syncTimeText(ms);
+  if (time.textContent !== text) time.textContent = text;
 }
 
 // A status as the glossary names it (status.*), or — when unknown.
@@ -973,6 +1034,7 @@ async function renderQueue() {
   ]);
   $("#pending .count").textContent = String(writes);
   $("#unsent-adds").textContent = String(adds);
+  await renderLastSync();
   const kept = known.filter(needsOwner).length;
   $("#kept-adds-count").textContent = String(kept);
   $("#kept-adds").hidden = kept === 0;
@@ -1147,25 +1209,40 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => {
   if (appShown()) sync();
 });
-$("#send").addEventListener("click", () => sync());
+$("#send").addEventListener("click", () => sync({ feedback: true }));
 
 // Pull down to sync (shop-adds-polish D7, #325): passive touch listeners on
 // the document, so iOS's own rubber band stays (no preventDefault). A pull
 // starts only at the top of the page, on the app view with the scan view
-// hidden (the gesture would fight the camera and the ISBN field) and no dialog
-// open. #pull follows the finger, capped, and past PULL_SYNC_PX says to let
-// go; letting go there runs the same sync() as 同期. Touch events, not pointer
+// hidden (the gesture would fight the camera and the ISBN field), no dialog
+// open, and the strip not showing a sync. #pull follows the finger, capped,
+// and past PULL_SYNC_PX says to let go; letting go there runs the same sync()
+// as 同期, and the strip stays to show it (D15). Touch events, not pointer
 // events: iOS sends pointercancel once a native pan starts.
 const PULL_SYNC_PX = 64;
 const PULL_MAX_PX = 96;
+const SYNCED_MS = 1000; // 同期しました, then the strip closes
+const SYNC_FAILED_MS = 2000; // a failure stays longer, to be read
 let pullFrom = null; // the touch's clientY at the start of a pull
 let pulled = 0;
+let syncsShown = 0; // syncs the owner started that have not ended
+let syncShownTimer = null;
 
 const pullAllowed = () =>
   appShown() &&
   $("#view-scan").hidden &&
   !document.querySelector("dialog[open]") &&
+  !$("#pull").dataset.state?.startsWith("sync") &&
   (document.scrollingElement?.scrollTop ?? 0) <= 0;
+
+// #pull is aria-live: its text is written only when its state changes, since
+// a rewrite of the same text is announced again.
+function pullState(key) {
+  const strip = $("#pull");
+  if (strip.dataset.state === key) return;
+  strip.dataset.state = key;
+  strip.textContent = t(key);
+}
 
 function showPull(distance) {
   const strip = $("#pull");
@@ -1173,19 +1250,45 @@ function showPull(distance) {
   strip.hidden = distance <= 0;
   const ready = distance >= PULL_SYNC_PX;
   strip.classList.toggle("ready", ready);
-  // #pull is aria-live: its text changes only when the state does.
-  const key = ready ? "releaseToSync" : "pullToSync";
-  if (strip.dataset.state !== key) {
-    strip.dataset.state = key;
-    strip.textContent = t(key);
-  }
+  if (distance > 0) pullState(ready ? "releaseToSync" : "pullToSync");
   strip.style.height = `${Math.min(distance, PULL_MAX_PX) / 2}px`;
 }
 
+function closePull() {
+  pulled = 0;
+  const strip = $("#pull");
+  strip.hidden = true;
+  strip.classList.remove("ready");
+  strip.style.height = "0px";
+  delete strip.dataset.state; // the next pull writes its text afresh
+}
+
+// A pull that ends without a sync; a strip showing a sync stays.
 function endPull() {
   pullFrom = null;
-  showPull(0);
-  delete $("#pull").dataset.state; // the next pull writes its text afresh
+  if (!$("#pull").dataset.state?.startsWith("sync")) closePull();
+}
+
+function showSyncFeedback() {
+  syncsShown += 1;
+  clearTimeout(syncShownTimer);
+  const strip = $("#pull");
+  strip.hidden = false;
+  strip.classList.remove("ready");
+  strip.style.height = `${PULL_SYNC_PX / 2}px`;
+  pullState("syncing");
+}
+
+// `key`: synced, syncFailed or syncOffline; null closes the strip at once.
+// While another sync the owner started is still running, the strip waits.
+function endSyncFeedback(key) {
+  syncsShown = Math.max(0, syncsShown - 1);
+  if (syncsShown > 0) return;
+  if (key) pullState(key);
+  syncShownTimer = setTimeout(
+    closePull,
+    key === "synced" ? SYNCED_MS : key ? SYNC_FAILED_MS : 0,
+  );
 }
 
 document.addEventListener(
@@ -1211,8 +1314,9 @@ document.addEventListener(
   "touchend",
   () => {
     const release = pullFrom !== null && pulled >= PULL_SYNC_PX && pullAllowed();
-    endPull();
-    if (release) sync();
+    pullFrom = null;
+    if (release) sync({ feedback: true });
+    else endPull();
   },
   { passive: true },
 );
