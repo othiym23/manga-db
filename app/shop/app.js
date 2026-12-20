@@ -39,13 +39,16 @@ import {
   boardOthers,
   chooseBoardStore,
   clearTimeClash,
+  closePlanForm,
   confirmCount,
   discountEveryLine,
   dropLocalStores,
   IN_CART,
   labelOf,
   localStores,
+  NEW_PLAN,
   NEW_STORE,
+  openPlanForm,
   prefillBoard,
   readBoard,
   recordPurchase,
@@ -55,6 +58,7 @@ import {
   resetBoard,
   restoreBoard,
   restoreLocalCart,
+  savePlan,
   showBoardNotice,
   storeZone,
   tidyAllMoney,
@@ -225,8 +229,19 @@ let preset = "want";
 let filter = emptyFilter();
 
 async function renderList() {
-  const [copies, storeRows, sections, terms, publishers, series, doujinshi, circles, programs] =
-    await Promise.all(
+  const [
+    copies,
+    storeRows,
+    sections,
+    terms,
+    publishers,
+    series,
+    doujinshi,
+    circles,
+    programs,
+    programRates,
+    programStores,
+  ] = await Promise.all(
       [
         "shop_copy",
         "小売店",
@@ -236,6 +251,8 @@ async function renderList() {
         "シリーズ",
         "doujinshi_purchase_list",
         "サークル",
+        "discount_program",
+        "discount_program_rate",
         "discount_program_store",
       ].map(snapshot),
     );
@@ -260,7 +277,7 @@ async function renderList() {
   await boardMemoryRead();
   renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
-    programs,
+    plans: { programs, rates: programRates, stores: programStores },
     owned: await ownedIsbns(),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
@@ -356,7 +373,9 @@ $("#app").addEventListener("click", async (event) => {
 // switched.
 const setsBoard = (el) =>
   el.matches("select, input[type=datetime-local], [data-touch]") &&
-  !(el.id === "board-store" && el.value === NEW_STORE);
+  !el.closest("#plan-form") &&
+  !(el.id === "board-store" && el.value === NEW_STORE) &&
+  !(el.id === "board-plan" && el.value === NEW_PLAN);
 
 $("#board").addEventListener("input", (event) => {
   if (setsBoard(event.target)) event.target.dataset.touched = "1";
@@ -420,6 +439,43 @@ $("#cancel-store").addEventListener("click", () => {
   $("#new-store").hidden = true;
   select.value = select.dataset.before ?? "";
   refreshBoard();
+});
+
+// The plan menu (discount-plan D4, D5): 「新しいプラン…」 opens the plan form
+// empty, and 「編集」 with the chosen plan; 「保存」 saves it online, and
+// 「キャンセル」 puts back the plan chosen before. Choosing another plan
+// closes the form.
+$("#board-plan").addEventListener("change", (event) => {
+  const menu = event.target;
+  if (menu.value === NEW_PLAN) {
+    openPlanForm(null);
+    return;
+  }
+  menu.dataset.before = menu.value;
+  if (!$("#plan-form").hidden) closePlanForm();
+});
+$("#edit-plan").addEventListener("click", () => openPlanForm($("#board-plan").value));
+
+let savingPlan = false;
+async function savePlanFromBoard() {
+  if (savingPlan) return;
+  savingPlan = true;
+  try {
+    if (!(await savePlan())) return;
+    closePlanForm();
+    await renderList();
+  } finally {
+    savingPlan = false;
+  }
+}
+
+$("#save-plan").addEventListener("click", savePlanFromBoard);
+$("#cancel-plan").addEventListener("click", () => closePlanForm());
+$("#plan-form").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.target.tagName !== "INPUT") return;
+  event.preventDefault(); // not the board's submit
+  savePlanFromBoard();
 });
 
 // 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a
@@ -955,7 +1011,8 @@ function attentionText(item) {
 
 // One line of a purchase as 「title ¥price」, in the purchase's currency:
 // the copy's name from the entry's meta, else the snapshot, else its id; an
-// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows.
+// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows, as
+// 「割引 −$1.40」 (the plan is named once, on the purchase: discount-plan D3).
 async function lineText(item, line) {
   const { currency } = item.payload;
   const id = line["個別資料_id"];
@@ -966,7 +1023,9 @@ async function lineText(item, line) {
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
   }
   const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
-  const off = (line.discounts ?? []).map((d) => ` ${d.name} −${formatMoney(d.amount, currency)}`);
+  const off = (line.discounts ?? []).map(
+    (d) => ` ${t("discount")} −${formatMoney(d.amount, currency)}`,
+  );
   return `${name} ${price}${off.join("")}`;
 }
 
@@ -1011,9 +1070,14 @@ async function receiptNodes(item) {
     li.textContent = await lineText(item, line);
     lines.append(li);
   }
+  // The purchase's plan, by name, once (discount-plan D3).
+  const planId = payload?.discount_program_id;
+  const plan =
+    planId == null ? null : (await snapshot("discount_program")).find((r) => r.id === planId);
   const box = document.createElement("div");
   box.className = "receipt";
-  box.append(p(`${where} ${time}`), lines);
+  const head = `${where} ${time}`;
+  box.append(p(plan ? `${head} ${t("discountPlan")}: ${plan.name}` : head), lines);
   if (payload?.total != null) {
     box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
   }
@@ -1098,7 +1162,7 @@ async function backToBoard(opId) {
   if (item?.kind !== "purchase") return;
   const form = $("#board");
   const typedDiscount = [
-    ...form.querySelectorAll('#board-lines [data-field="discount"], #board-lines [data-field="discount_name"]'),
+    ...form.querySelectorAll('#board-lines [data-field="discount"]'),
   ].some((input) => input.value.trim() !== "");
   const typing =
     form.store.dataset.touched ||

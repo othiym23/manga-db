@@ -107,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(args.dsn, autocommit=True) as conn:
         ensure_history(conn)
         todo = pending(conn, args.dir)
+        # A migration's RAISE NOTICE reaches the deploy log (psycopg drops
+        # notices with no handler), such as discount-plan's count of the
+        # discount names it drops.
+        conn.add_notice_handler(lambda d: print(f"{d.severity}: {d.message_primary}"))
         for migration in todo:
             if args.dry_run:
                 print(f"would apply {migration.path.name}")

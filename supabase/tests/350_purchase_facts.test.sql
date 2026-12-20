@@ -154,20 +154,21 @@ SELECT pg_temp.at_commit('SELECT 1');
 DELETE FROM release_origin WHERE 体現形_id = 35051;
 
 -- Receipts A (2026-12-11 12:20 PST) and B (2026-12-04 13:00 PST), recorded
--- now: 2 want lines, 2 pending lines and 11 unknown ISBNs. A's five
--- discounts are given under the member program.
+-- now: 2 want lines, 2 pending lines and 11 unknown ISBNs. A is made
+-- under the member program (discount-plan D1).
 INSERT INTO r
 SELECT 'A', record_purchase(
     op_id => '35000000-0000-4000-8000-000000000001', 小売店_id => 35090,
     purchased_at => '2026-12-11 20:20+00', currency => 'usd',
     lines => '[
-        {"isbn": "9784093500005", "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%", "program_id": 35095}]},
-        {"isbn": "9784093500012", "price": 26.99, "discounts": [{"amount": 2.70, "name": "PROM DISC. 10%", "program_id": 35095}]},
-        {"isbn": "9784093500029", "price": 11.99, "discounts": [{"amount": 1.20, "name": "PROM DISC. 10%", "program_id": 35095}]},
-        {"isbn": "9784093510004", "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%", "program_id": 35095}]},
-        {"isbn": "9798888430019", "price": 22.99, "discounts": [{"amount": 2.30, "name": "PROM DISC. 10%", "program_id": 35095}]}
+        {"isbn": "9784093500005", "price": 13.99, "discounts": [{"amount": 1.40}]},
+        {"isbn": "9784093500012", "price": 26.99, "discounts": [{"amount": 2.70}]},
+        {"isbn": "9784093500029", "price": 11.99, "discounts": [{"amount": 1.20}]},
+        {"isbn": "9784093510004", "price": 13.99, "discounts": [{"amount": 1.40}]},
+        {"isbn": "9798888430019", "price": 22.99, "discounts": [{"amount": 2.30}]}
     ]',
-    total => 87.93, taxes => '[{"rate": 8.625, "tax": 6.98}]', prices_exclude_tax => true
+    total => 87.93, taxes => '[{"rate": 8.625, "tax": 6.98}]', prices_exclude_tax => true,
+    discount_program_id => 35095
 );
 INSERT INTO r
 SELECT 'B', record_purchase(
@@ -274,13 +275,13 @@ INSERT INTO r
 SELECT 'magazine', record_purchase(
     op_id => '35000000-0000-4000-8000-000000000017', 小売店_id => 35090,
     purchased_at => '2026-12-05 20:00+00', currency => 'usd',
-    lines => '[{"uncatalogued": {"kind": "magazine", "label": "JAPANESE MAGAZINE", "code": "4912186330177"}, "price": 8.99, "discounts": [{"amount": 0.90, "name": "PROM DISC. 10%"}]}]'
+    lines => '[{"uncatalogued": {"kind": "magazine", "label": "JAPANESE MAGAZINE", "code": "4912186330177"}, "price": 8.99, "discounts": [{"amount": 0.90}]}]'
 );
 INSERT INTO r
 SELECT 'outside', record_purchase(
     op_id => '35000000-0000-4000-8000-000000000018', 小売店_id => 35091,
     purchased_at => '2026-12-12 12:00+09', currency => 'jpy',
-    lines => '[{"uncatalogued": {"kind": "goods", "label": "グッズ"}, "price": 1000, "discounts": [{"amount": 100, "name": "会員割引"}]}]'
+    lines => '[{"uncatalogued": {"kind": "goods", "label": "グッズ"}, "price": 1000, "discounts": [{"amount": 100}]}]'
 );
 -- Shipping, duties and the settled amounts are entered in Studio.
 UPDATE 購入 SET shipping = 500 WHERE id = (SELECT v FROM r WHERE k = 'shipping');

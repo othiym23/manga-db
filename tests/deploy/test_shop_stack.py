@@ -157,9 +157,6 @@ def _clear_world(stack) -> None:
     terms = f"SELECT id FROM 統制語 WHERE vocabulary_id IN ({vocabularies})"
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
     lines = f"SELECT id FROM purchase_line WHERE 購入_id IN ({purchases})"
-    discounts = (
-        f"SELECT id FROM purchase_line_discount WHERE purchase_line_id IN ({lines})"
-    )
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
     circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
     copies = (
@@ -193,8 +190,6 @@ def _clear_world(stack) -> None:
         f"DELETE FROM shop_add WHERE id IN ({adds})",
         # A purchase's lines and their side rows (receipt-details D3 to D8).
         f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",
-        "DELETE FROM purchase_line_discount_program "
-        f"WHERE purchase_line_discount_id IN ({discounts})",
         *(
             f"DELETE FROM {table} WHERE purchase_line_id IN ({lines})"
             for table in (
@@ -208,6 +203,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM purchase_line WHERE id IN ({lines})",
         f"DELETE FROM purchase_tax_base WHERE 購入_id IN ({purchases})",
         f"DELETE FROM purchase_tax WHERE 購入_id IN ({purchases})",
+        f"DELETE FROM purchase_discount_program WHERE 購入_id IN ({purchases})",
         f"DELETE FROM purchase_op WHERE 購入_id IN ({purchases})",
         f"DELETE FROM 購入 WHERE id IN ({purchases})",
         f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
@@ -225,6 +221,8 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
         f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
         f"DELETE FROM discount_program_store WHERE 小売店_id IN ({stores})",
+        "DELETE FROM discount_program_rate WHERE discount_program_id IN "
+        "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
         "DELETE FROM discount_program WHERE name LIKE %(like)s",
         f"DELETE FROM 小売店 WHERE id IN ({stores})",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
@@ -955,6 +953,24 @@ def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):
 # The outbox and the cart (plan Task 9) -----------------------------------
 
 
+READ_QUEUES = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const all = (name) => new Promise((done, fail) => {
+      const request = db.transaction(name).objectStore(name).getAll();
+      request.onerror = () => fail(request.error);
+      request.onsuccess = () => done(request.result);
+    });
+    Promise.all([all("outbox"), all("attention")]).then(([outbox, attention]) => {
+      db.close();
+      resolve({ outbox, attention });
+    }, reject);
+  };
+})"""
+
+
 def _status(stack, copy_id: int) -> str:
     with psycopg.connect(stack["dsn"]) as conn:
         row = conn.execute(
@@ -963,12 +979,27 @@ def _status(stack, copy_id: int) -> str:
     return row[0]
 
 
+def _device_queues(page) -> dict:
+    """The device's outbox (writes not yet sent) and attention list (writes
+    refused), for a timeout's message: unsent and refused look alike from the
+    database."""
+    try:
+        return page.evaluate(READ_QUEUES)
+    except Exception as error:  # the page may be closed or mid-navigation
+        return {"unreadable": repr(error)}
+
+
 def _await_status(page, stack, copy_id: int, status: str, timeout: float = 15) -> None:
     """Polls the database until the copy has `status`. Waits through the page,
     never time.sleep, which would stall the test's route handlers."""
     deadline = time.monotonic() + timeout
     while (got := _status(stack, copy_id)) != status:
-        assert time.monotonic() < deadline, (copy_id, got, status)
+        assert time.monotonic() < deadline, (
+            copy_id,
+            got,
+            status,
+            _device_queues(page),
+        )
         page.wait_for_timeout(200)
 
 
@@ -1407,7 +1438,9 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     """Each item can be dismissed; a purchase only after a confirm. A refused
     purchase shows its receipt, and 「ボードに戻す」 puts it on the board, even
     a copy still shown `purchased` (the refresh after the refusal failed). A
-    line that can't go back keeps the item, and the board names it."""
+    line that can't go back keeps the item, and the board names it. The
+    receipt was queued before discount-plan, with a named discount under a
+    program: it shows and comes back under that plan (discount-plan D3, D6)."""
     page = shop_signed_in
     _fresh(page)
     status, purchase, receipt, gone = (
@@ -1419,6 +1452,11 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
             "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+        ).fetchone()
+        # A program covering no store, so only the receipt can choose it.
+        (program,) = conn.execute(
+            "INSERT INTO discount_program (name) VALUES (%s) RETURNING id",
+            (f"{TITLE} 会員",),
         ).fetchone()
     in_cart, want = world["c"]["in cart"], world["a2"]
     page.evaluate(
@@ -1437,13 +1475,26 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                     {
                         "小売店_id": store,
                         "purchased_at": "2026-12-14T03:04:00.000Z",
+                        "currency": "jpy",
                         "lines": [
-                            {"個別資料_id": in_cart, "price_jpy": 660},
-                            {"個別資料_id": want, "price_jpy": None},
-                            {"isbn": UNTRACKED, "price_jpy": 770},
+                            {
+                                "個別資料_id": in_cart,
+                                "price": 660,
+                                "discounts": [
+                                    {
+                                        "amount": 66,
+                                        "name": "会員割引",
+                                        "program_id": program,
+                                    }
+                                ],
+                            },
+                            {"個別資料_id": want, "price": None},
+                            {"isbn": UNTRACKED, "price": 770},
                         ],
-                        "total_jpy": 1430,
-                        "tax_jpy": None,
+                        "total": 1430,
+                        "taxes": [],
+                        "prices_exclude_tax": False,
+                        "tax_free": False,
                     },
                 ),
                 # Another receipt at this store and time is recorded (#307).
@@ -1469,8 +1520,11 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     page.click("#send")  # a pass redraws the list
     lines = _attention_item(page, receipt).locator(".receipt-line")
     expect(_attention_item(page, receipt).locator(".receipt")).to_contain_text(STORE)
+    expect(_attention_item(page, receipt).locator(".receipt p").first).to_contain_text(
+        f"割引プラン: {TITLE} 会員"
+    )
     expect(lines).to_have_text(
-        [f"{TITLE}C 7 ¥660", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+        [f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"
@@ -1492,6 +1546,12 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, receipt)).to_have_count(0)
     expect(page.locator("#board")).to_be_visible()
     expect(_price(page, in_cart)).to_have_value("¥660")
+    expect(_board_line(page, in_cart).locator("input.discount")).to_have_value("¥66")
+    expect(page.locator("#board-plan")).to_have_value(str(program))
+    # 「新しいプラン…」 then キャンセル puts the restored plan back.
+    page.select_option("#board-plan", "new")
+    page.click("#cancel-plan")
+    expect(page.locator("#board-plan")).to_have_value(str(program))
     expect(_price(page, want)).to_have_value("")
     isbn_line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
     expect(isbn_line.locator("input.price")).to_have_value("¥770")
@@ -1752,16 +1812,18 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
 
 
 # A store in the United States (receipt-details D10, D13), and a discount
-# program that covers it.
+# program at 10% that covers it (discount-plan D2, D4).
 US_STORE = f"{TITLE} Kinokuniya SF"
 PROGRAM = f"{TITLE} Kinokuniya Rewards"
 
 
 def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
     """Receipt A on a phone set to Japan time: the board is in dollars at a US
-    store, a discount goes on every line, the tax is added, and the time is
-    read on the store's clock. Then, at a store in Japan, the board is in yen,
-    switched to dollars for one receipt; and a bag goes beside a book."""
+    store, its plan is the store's program, whose 10% goes on every line, the
+    tax is added, and the time is read on the store's clock. Then, at a store
+    in Japan, the board is in yen with no plan, switched to dollars for one
+    receipt, recorded at the US store with the plan set to none by hand; and a
+    bag goes beside a book with a discount typed by hand."""
     with psycopg.connect(stack["dsn"]) as conn:
         (us_store,) = conn.execute(
             "INSERT INTO 小売店 (english_name, country) VALUES (%s, 'us') RETURNING id",
@@ -1774,6 +1836,11 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             "INSERT INTO discount_program_store (discount_program_id, 小売店_id) "
             "VALUES (%s, %s)",
             (program, us_store),
+        )
+        conn.execute(
+            "INSERT INTO discount_program_rate (discount_program_id, rate) "
+            "VALUES (%s, 10)",
+            (program,),
         )
         five = [world["a1"], world["a2"], world["b2"], world["b10"]]
         conn.execute(
@@ -1803,24 +1870,27 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         currency = page.locator("#board-currency")
         expect(currency).to_have_value("usd")
         expect(page.locator("#receipt")).to_have_value("$1,430.00")
+        # Discount on every line: the plan is the store's one program, and
+        # its rate is the percentage.
+        plan = page.locator("#board-plan")
+        expect(plan).to_have_value(str(program))
+        expect(plan.locator("option:checked")).to_have_text(f"{PROGRAM} (10%)")
+        percent = page.locator("#discount-all input[name=discount_all_percent]")
+        expect(percent).to_have_value("10")
         for copy in five:
             expect(_price(page, copy)).to_have_attribute("placeholder", "$")
         for field in ("#receipt", "#tax"):
             expect(page.locator(field)).to_have_attribute("placeholder", "$")
         for copy, price in zip(five, ["13.99", "26.99", "11.99", "13.99", "22.99"]):
             _price(page, copy).fill(price)
-        page.fill("#discount-all input[name=discount_all_name]", "PROM DISC. 10%")
-        page.fill("#discount-all input[name=discount_all_percent]", "10")
         page.click("#apply-discount")
         discounts = [_board_line(page, copy).locator("input.discount") for copy in five]
         for discount, amount in zip(
             discounts, ["$1.40", "$2.70", "$1.20", "$1.40", "$2.30"]
         ):
             expect(discount).to_have_value(amount)
-        for copy in five:
-            expect(
-                _board_line(page, copy).locator("input.discount-name")
-            ).to_have_value("PROM DISC. 10%")
+        # A discount is an amount, with no name (D3).
+        expect(page.locator("#board [data-field=discount_name]")).to_have_count(0)
         expect(page.locator("#board input[name=prices_exclude_tax]")).to_be_checked()
         page.fill("#tax", "6.98")
         page.fill("#tax-rate", "8.625")
@@ -1844,11 +1914,8 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 "(SELECT sum(d.amount) FROM purchase_line_discount AS d "
                 " JOIN purchase_line AS l ON d.purchase_line_id = l.id "
                 " WHERE l.購入_id = b.id), "
-                "(SELECT array_agg(DISTINCT p.discount_program_id) "
-                " FROM purchase_line_discount_program AS p "
-                " JOIN purchase_line_discount AS d ON p.purchase_line_discount_id = d.id "
-                " JOIN purchase_line AS l ON d.purchase_line_id = l.id "
-                " WHERE l.購入_id = b.id) "
+                "(SELECT p.discount_program_id FROM purchase_discount_program AS p "
+                " WHERE p.購入_id = b.id) "
                 "FROM 購入 AS b WHERE b.小売店_id = %s",
                 (us_store,),
             ).fetchall()
@@ -1862,13 +1929,16 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 f"2026-12-04 13:00 {US_STORE}",
                 Decimal("89.95"),
                 Decimal("9.00"),
-                [program],
+                program,
             )
         ]
 
-        # A store in Japan: yen, until switched to dollars for one receipt.
+        # A store in Japan, which no program covers: yen and no plan, until
+        # switched to dollars for one receipt.
         page.select_option("#board-store", label=STORE)
         expect(currency).to_have_value("jpy")
+        expect(plan).to_have_value("")
+        expect(percent).to_have_value("")
         expect(page.locator("#receipt")).to_have_attribute("placeholder", "¥")
         _scan_to_board(page, _isbn_of(stack, world["e"]))
         page.select_option("#board-currency", "usd")
@@ -1876,18 +1946,46 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             "placeholder", "$"
         )
         page.click("#send")  # a sync redraws the board
+        # The plan chosen by hand: none at the US store stays none when the
+        # date and the store change.
         page.select_option("#board-store", label=US_STORE)
+        expect(plan).to_have_value(str(program))
+        page.select_option("#board-plan", "")
+        page.fill("#board input[name=purchased_at]", "2026-12-05T10:00")
         page.select_option("#board-store", label=STORE)
+        page.select_option("#board-store", label=US_STORE)
+        expect(plan).to_have_value("")
         expect(currency).to_have_value("usd")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["e"], "purchased")
         expect(currency).to_have_value("jpy")
+        with psycopg.connect(stack["dsn"]) as conn:
+            by_hand = conn.execute(
+                "SELECT b.currency::text, b.purchased_at = '2026-12-05 18:00+00', "
+                "EXISTS (SELECT 1 FROM purchase_discount_program AS p "
+                "        WHERE p.購入_id = b.id) "
+                "FROM 購入 AS b JOIN purchase_line AS l ON l.購入_id = b.id "
+                "JOIN purchase_item AS i ON i.purchase_line_id = l.id "
+                "WHERE i.個別資料_id = %s",
+                (world["e"],),
+            ).fetchall()
+        assert by_hand == [("usd", True, False)]
 
         # A book at ¥660 and a bag at ¥11.
         book = _isbn_of(stack, world["f"])
         page.select_option("#board-store", label=STORE)
         _scan_to_board(page, book)
         _isbn_line(page, book).fill("660")
+        # No program covers the store: with the percentage blank, 「適用」
+        # changes no line and asks for it; a discount is typed by hand.
+        expect(plan).to_have_value("")
+        page.click("#apply-discount")
+        expect(percent).to_have_attribute("aria-invalid", "true")
+        expect(percent).to_be_focused()
+        expect(
+            page.locator(f'#board-lines li[data-isbn="{book}"] input.discount')
+        ).to_have_value("")
+        page.locator(f'#board-lines li[data-isbn="{book}"] input.discount').fill("64")
         page.click("#add-other")
         bag = page.locator("#board-lines li[data-other]")
         bag.locator('[data-field="kind"]').select_option("bag")
@@ -1896,13 +1994,17 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         # Its own time: the board's "now" is to the second, and these steps can
         # run within the second of the last purchase here (購入_natural_key).
         page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
-        expect(lines_sum).to_have_text("¥671")
+        expect(lines_sum).to_have_text("¥607")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["f"], "purchased")
         with psycopg.connect(stack["dsn"]) as conn:
             at_store = conn.execute(
                 "SELECT b.currency::text, l.line_number, l.price, i.個別資料_id IS NOT NULL, "
-                "u.kind::text, u.label, u.quantity "
+                "u.kind::text, u.label, u.quantity, "
+                "(SELECT sum(d.amount) FROM purchase_line_discount AS d "
+                " WHERE d.purchase_line_id = l.id), "
+                "EXISTS (SELECT 1 FROM purchase_discount_program AS p "
+                "        WHERE p.購入_id = b.id) "
                 "FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
                 "JOIN purchase_line AS l ON l.購入_id = b.id "
                 "LEFT JOIN purchase_item AS i ON i.purchase_line_id = l.id "
@@ -1911,9 +2013,18 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 (STORE,),
             ).fetchall()
         assert at_store == [
-            ("usd", 1, None, True, None, None, None),
-            ("jpy", 1, Decimal("660.00"), True, None, None, None),
-            ("jpy", 2, Decimal("11.00"), False, "bag", "レジ袋（中）", 1),
+            (
+                "jpy",
+                1,
+                Decimal("660.00"),
+                True,
+                None,
+                None,
+                None,
+                Decimal("64.00"),
+                False,
+            ),
+            ("jpy", 2, Decimal("11.00"), False, "bag", "レジ袋（中）", 1, None, False),
         ]
     finally:
         context.close()
@@ -1922,6 +2033,99 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
 def _isbn_line(page, isbn: str):
     """The price field of the board's ISBN-only line for `isbn`."""
     return page.locator(f'#board-lines li[data-isbn="{isbn}"] input.price')
+
+
+OLD_CARD = f"{TITLE} Old card"
+PLAN = f"{TITLE} Kinokuniya member"
+
+
+def test_plan_form(stack, world, shop_signed_in):
+    """Plans saved at the board, online, through save_discount_program
+    (discount-plan D5): a new plan covering the board's store becomes its plan
+    with its rate prefilled; a plan's rate set by 「編集」; a name already used
+    is refused with the values kept; offline, nothing is saved."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        (us_store,) = conn.execute(
+            "INSERT INTO 小売店 (english_name, country) VALUES (%s, 'us') RETURNING id",
+            (US_STORE,),
+        ).fetchone()
+        (old,) = conn.execute(
+            "INSERT INTO discount_program (name) VALUES (%s) RETURNING id", (OLD_CARD,)
+        ).fetchone()
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
+        )
+    _fresh(page)
+    _open_board(page)
+    page.select_option("#board-store", label=US_STORE)
+    plan = page.locator("#board-plan")
+    percent = page.locator("#discount-all input[name=discount_all_percent]")
+    expect(plan).to_have_value("")
+
+    # A plan created at the board.
+    form = page.locator("#plan-form")
+    name, rate = form.locator("[name=plan_name]"), form.locator("[name=plan_rate]")
+    page.select_option("#board-plan", "new")
+    expect(form).to_be_visible()
+    name.fill(PLAN)
+    rate.fill("10")
+    form.locator("[name=plan_stores]").select_option(label=US_STORE)
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")
+    expect(percent).to_have_value("10")
+
+    # A plan's rate set: the old card, with no rate, chosen and edited.
+    page.select_option("#board-plan", label=OLD_CARD)
+    expect(percent).to_have_value("")
+    page.click("#edit-plan")
+    expect(name).to_have_value(OLD_CARD)
+    expect(rate).to_have_value("")
+    rate.fill("8")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(plan).to_have_value(str(old))
+    expect(percent).to_have_value("8")
+
+    # A plan name already used: refused, the values kept.
+    page.select_option("#board-plan", "new")
+    expect(name).to_have_value("")
+    name.fill(PLAN)
+    rate.fill("5")
+    page.click("#save-plan")
+    message = page.locator("#plan-message")
+    expect(message).to_have_text("この名前のプランはもうあります")
+    expect(name).to_have_value(PLAN)
+    expect(rate).to_have_value("5")
+
+    # Saving a plan offline: the form says so, and nothing is saved.
+    page.context.set_offline(True)
+    try:
+        name.fill(f"{TITLE} Offline")
+        page.click("#save-plan")
+        expect(message).to_have_text("保存にはネットワークが必要です")
+        expect(form).to_be_visible()
+    finally:
+        page.context.set_offline(False)
+    page.click("#cancel-plan")
+    expect(form).to_be_hidden()
+    expect(plan).to_have_value(str(old))
+
+    with psycopg.connect(stack["dsn"]) as conn:
+        saved = conn.execute(
+            "SELECT p.name, r.rate, array_agg(s.小売店_id ORDER BY s.小売店_id) "
+            "FILTER (WHERE s.小売店_id IS NOT NULL) "
+            "FROM discount_program AS p "
+            "LEFT JOIN discount_program_rate AS r ON r.discount_program_id = p.id "
+            "LEFT JOIN discount_program_store AS s ON s.discount_program_id = p.id "
+            "WHERE p.name LIKE %s GROUP BY p.name, r.rate ORDER BY p.name",
+            (f"{TITLE}%",),
+        ).fetchall()
+    assert saved == [
+        (PLAN, Decimal("10.000"), [us_store]),
+        (OLD_CARD, Decimal("8.000"), None),
+    ]
 
 
 def test_checkout_remove_line(stack, world, shop_signed_in):

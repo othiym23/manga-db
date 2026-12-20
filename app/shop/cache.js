@@ -24,10 +24,12 @@ export const SNAPSHOT_SOURCES = [
   { name: "出版社", select: "*", order: "id" },
   { name: "シリーズ", select: "*", order: "id" },
   { name: "小売店", select: "*", order: "id" },
-  // The discount programs and the stores each covers: the 会計 board files a
-  // discount under its store's program when exactly one covers it
-  // (receipt-details D4, D13).
+  // The discount programs, their rates and the stores each covers: the 会計
+  // board's plan menu lists them, defaults to the one program covering its
+  // store, and prefills the plan's rate (receipt-details D4; discount-plan
+  // D2, D4).
   { name: "discount_program", select: "*", order: "id" },
+  { name: "discount_program_rate", select: "*", order: "discount_program_id" },
   {
     name: "discount_program_store",
     select: "*",
@@ -104,6 +106,18 @@ export async function refreshSnapshot(overlay = null) {
       store.put({ rows: fetched[i], fetched_at: fetchedAt }, name);
     });
     overlay?.apply(t, rows);
+  });
+}
+
+// Reads the named sources again and replaces them alone, in one
+// transaction (a saved discount plan's three tables: discount-plan D5).
+export async function refreshSources(names) {
+  const sources = SNAPSHOT_SOURCES.filter(({ name }) => names.includes(name));
+  const fetched = await Promise.all(sources.map(fetchSource));
+  const fetchedAt = new Date().toISOString();
+  await tx(["snapshot"], "readwrite", (t) => {
+    const store = t.objectStore("snapshot");
+    sources.forEach(({ name }, i) => store.put({ rows: fetched[i], fetched_at: fetchedAt }, name));
   });
 }
 
