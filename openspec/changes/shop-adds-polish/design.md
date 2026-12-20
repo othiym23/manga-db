@@ -387,7 +387,9 @@ As asked before the answers; the owner's answers follow at the end, and
 
 ## Owner's answers (2026-12-19)
 
-The questions above are answered; this is not yet the approval.
+The questions above are answered. Approved by the owner 2026-12-19
+("shop-adds-polish approved"): proposal, design and tasks together, the light
+path.
 
 1. **Camera:** "release the camera at once, I'll take the battery life over the
    annoyance of having to re-grant permission (I still think a native shell
