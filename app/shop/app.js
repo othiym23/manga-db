@@ -623,8 +623,8 @@ let clearing = false;
 $("#clear-board").addEventListener("click", async () => {
   if (clearing || !window.confirm(t("confirmClearBoard"))) return;
   clearing = true;
+  let queued = false;
   try {
-    let queued = false;
     for (const li of [...document.querySelectorAll("#board-lines li")]) {
       const { lineKey, copyId } = li.dataset;
       if (lineKey) {
@@ -637,10 +637,15 @@ $("#clear-board").addEventListener("click", async () => {
     hideRecorded();
     await renderList();
     resetBoard(filter, { keepStore: true });
-    if (queued) await sync();
+  } catch (error) {
+    // A line that failed (a quota error, say): the board shows what is
+    // left, so the lines already cleared don't linger.
+    await renderList();
+    throw error;
   } finally {
     clearing = false;
   }
+  if (queued) await sync();
 });
 
 // 「購入を記録」: queued even when online (a failed request never loses the

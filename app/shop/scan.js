@@ -388,10 +388,14 @@ async function listedCopies(isbn) {
 }
 
 // The copy 「＋ スキャンして追加」 puts in the cart for a listed ISBN
-// (receipt-details D26): the first of the result's cards not yet in the cart,
-// or null, which leaves an ISBN-only line.
+// (receipt-details D26): the first of the result's cards with a status
+// shop_copy lists other than in cart, or null, which leaves an ISBN-only
+// line. An allow-list: a copy just bought stays in the device's shop_copy as
+// `purchased` until the next refresh, and must never be carted again.
+const CARTABLE = new Set(["research", "queued", "want", "out of print"]);
+
 export async function boardCopy(isbn) {
-  return (await listedCopies(isbn)).find((row) => row.status !== "in cart") ?? null;
+  return (await listedCopies(isbn)).find((row) => CARTABLE.has(row.status)) ?? null;
 }
 
 // What the board's ISBN-only lines show (receipt-details D27), by ISBN: the

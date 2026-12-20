@@ -1758,6 +1758,15 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         # The scan put the want copy in the cart (D26): its write, then the
         # purchase.
         expect(_pending(page)).to_have_text("3")
+        # Scanned again before the refresh: the copy just bought (purchased on
+        # the device) is never carted again (D26); an ISBN-only line instead.
+        _scan_to_board(page, isbn)
+        again = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
+        expect(again).to_have_count(1)
+        expect(_board_line(page, wanted)).to_have_count(0)
+        expect(_pending(page)).to_have_text("3")
+        again.locator("button.remove").click()
+        expect(again).to_have_count(0)
         # The earlier app's purchase, queued before the update.
         page.evaluate(
             INJECT_OUTBOX,
@@ -2312,6 +2321,7 @@ def test_checkout_remove_line(stack, world, shop_signed_in):
     page.wait_for_timeout(300)
     assert cancelled == [asked]
     expect(lines).to_have_count(3)
+    expect(page.locator("#tax")).to_have_value("¥90")
     confirmed = _answering(page, accept=True)
     clear.click()
     expect(lines).to_have_count(0)
@@ -2588,6 +2598,7 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     # 「カゴに入れる」 would (D26), not as an ISBN-only line.
     carted = _board_line(page, wanted)
     expect(carted).to_have_count(1)
+    expect(carted.locator(".title")).to_have_text(f"{TITLE}E 1")
     expect(carted.locator(".mark")).to_be_hidden()
     lines = page.locator(f'#board-lines li[data-isbn="{isbn}"]')
     expect(lines).to_have_count(0)
@@ -2614,8 +2625,8 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    # 著作 C's `in cart` copy; for the two ISBN lines, the want copy and a
-    # new copy made for the second, which is the duplicate.
+    # 著作 C's `in cart` copy; the want copy, carted by the first scan; and a
+    # new copy made for the ISBN-only line, which is the duplicate.
     ((_, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
     assert len(items) == 3

@@ -2037,17 +2037,24 @@ ISBN-only line for every scan, matched to a list copy only when the purchase was
 recorded.
 
 - **What it does now:** when the snapshot's `shop_copy` holds a copy of the ISBN
-  that isn't already `in cart`, the scan puts that copy in the cart, as
+  that is `research`, `queued`, `want` or `out of print`, the scan puts that
+  copy in the cart, as
   「カゴに入れる」 on the scan view's card does (`toggleCart`: a compare-and-set
   from the status shown, through the write queue, offline too). The board then
   lists it as a copy line, with its title. Otherwise the scan makes an ISBN-only
   line, as before.
 - **Which copy, of several** (Claude's call): the first in the scan view's card
-  order (`listedCopies`: copy id order) that isn't `in cart`. That is the first
-  card's 「カゴに入れる」; the scan view leaves the choice to the owner, and the
-  board takes the first, since nothing else tells the copies apart at the till.
-  A `proxy request` or `ordered` copy is taken like any other: the scan view's
-  card offers it too, and buying it at the till is picking it up.
+  order (`listedCopies`: copy id order) with one of those statuses. That is the
+  first card's 「カゴに入れる」; the scan view leaves the choice to the owner,
+  and the board takes the first, since nothing else tells the copies apart at
+  the till.
+- **Only a copy `shop_copy` lists** (research, queued, want, out of print) is
+  taken, by an allow-list (`CARTABLE`), not by leaving out `in cart`. A copy
+  just bought stays in the device's `shop_copy` as `purchased` until the next
+  refresh (offline, until the network returns); carting it again would let the
+  status write move a bought copy back to `in cart` on the server and the second
+  purchase be refused (review C1). Such a scan makes an ISBN-only line instead.
+  `proxy request` and `ordered` copies are not in `shop_copy`, so never taken.
 - **Not a pending copy.** A `pending` copy is on no list (`shop_copy` leaves it
   out), so its ISBN stays an ISBN-only line, labelled シリーズ新刊 (D27);
   `record_purchase` still takes the pending copy for it, as `is_buyable` says.
@@ -2056,6 +2063,10 @@ recorded.
   when none is left, an ISBN-only line, marked 複本.
 - `scan.js` exports `boardCopy(isbn)`, built on `listedCopies`, so the scan view
   and the board read one lookup.
+- **Left as they are** (review, 2026-12-20): a scan result left open on the scan
+  view isn't redrawn after a scan onto the board, so its card shows the old
+  status until next drawn (M4; a tap on it settles harmlessly); and `isbnFacts`
+  reads `isbn_holding` on every list draw, even with no ISBN-only line (M5).
 
 ### D27. An ISBN-only line shows what's known (owner, 2026-12-20)
 
@@ -2106,6 +2117,11 @@ confirmation before clearing)".
   defaults again, and the confirmation line is hidden.
 - **What it keeps:** the chosen store and plan, each as it was chosen (a
   hand-chosen one stays the owner's choice).
+- **Not locked against 「購入を記録」** (review M2, left): a tap on
+  「購入を記録」 within the same few tens of milliseconds as a confirmed clear
+  can race it; a refused status write then goes to the attention list.
+- **A line that fails** to clear (a quota error, say) stops the clear, and the
+  board is redrawn with what is left (review M3).
 - **What reaches the server** (Claude's reading of "nothing is sent"): no
   purchase and no deletion. The copies' way back out of the cart is the only
   write, the same one 「カゴから外す」 queues; without it they would stay
