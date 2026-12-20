@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(130);
+SELECT plan(153);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -1481,8 +1481,10 @@ SELECT is(
         AND has_table_privilege('authenticated', 'purchase_discount_program', 'INSERT'),
         has_table_privilege('authenticated', 'purchase_discount_program', 'UPDATE'),
         has_table_privilege('discovery_worker', 'discount_program_rate', 'SELECT'),
-        has_function_privilege('authenticated', 'save_discount_program(integer, text, numeric, integer[])', 'EXECUTE'),
-        has_function_privilege('discovery_worker', 'save_discount_program(integer, text, numeric, integer[])', 'EXECUTE')
+        -- By name, so the check holds across purchase-transaction-number's
+        -- added argument.
+        has_function_privilege('authenticated', 'save_discount_program'::regproc, 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'save_discount_program'::regproc, 'EXECUTE')
     ],
     ARRAY[true, true, true, false, true, true, false, true, false, true, true, false, true, false, false, true, false],
     'grants: the owner reads and saves programs and inserts lines; the worker reads lines only'
@@ -1594,6 +1596,205 @@ SELECT is(
     (SELECT count(*)::integer FROM shop_add WHERE op_id = '30000000-0000-4000-8000-000000000212'),
     1,
     'grants shop_add: the owner''s replayed add writes once at aal2'
+);
+
+--
+-- Transaction numbers (purchase-transaction-number D1, D2, D4, D6, D12)
+--
+
+-- Runs a statement that returns an integer, or NULL when it raises, so a
+-- call this file's migration hasn't made possible fails its assertion
+-- rather than the file.
+CREATE FUNCTION pg_temp.try_int(statement text)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v integer;
+BEGIN
+    EXECUTE statement INTO v;
+    RETURN v;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN NULL;
+END;
+$$;
+
+SELECT has_function(
+    'public', 'record_purchase',
+    ARRAY[
+        'uuid', 'integer', 'timestamp with time zone', 'currency', 'jsonb', 'numeric', 'jsonb', 'boolean',
+        'boolean', 'boolean', 'text', 'text', 'text', 'territory', 'integer', 'boolean', 'text'
+    ],
+    'record_purchase takes store_transaction_id, last'
+);
+SELECT hasnt_function(
+    'public', 'record_purchase',
+    ARRAY[
+        'uuid', 'integer', 'timestamp with time zone', 'currency', 'jsonb', 'numeric', 'jsonb', 'boolean',
+        'boolean', 'boolean', 'text', 'text', 'text', 'territory', 'integer', 'boolean'
+    ],
+    'record_purchase without store_transaction_id is dropped (no overload)'
+);
+SELECT has_function(
+    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]', 'text'],
+    'save_discount_program takes member_number, last'
+);
+SELECT hasnt_function(
+    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]'],
+    'save_discount_program without member_number is dropped (no overload)'
+);
+SELECT is(
+    (SELECT array_agg(p.proname::text || '=' || has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY p.proname)
+     FROM pg_proc AS p
+     WHERE p.proname IN ('record_purchase', 'save_discount_program', 'clean_printed_number')),
+    ARRAY['clean_printed_number=false', 'record_purchase=false', 'save_discount_program=false'],
+    'grants: anon executes none of record_purchase, save_discount_program and clean_printed_number'
+);
+
+-- Two receipts in one second, numbered.
+SELECT is(
+    ARRAY[
+        pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000500', 小売店_id => 30090, purchased_at => '2026-12-28 14:05:09+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0123') $$),
+        pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000501', 小売店_id => 30090, purchased_at => '2026-12-28 14:05:09+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0124') $$)
+    ],
+    ARRAY['ok', 'ok'],
+    'Two receipts in one second, numbered 0123 and 0124: both calls succeed'
+);
+SELECT results_eq(
+    $$ SELECT store_transaction_id FROM 購入 WHERE 小売店_id = 30090 AND purchased_at = '2026-12-28 14:05:09+09' ORDER BY 1 $$,
+    $$ VALUES ('0123'), ('0124') $$,
+    'Two receipts in one second, numbered: two 購入, numbered 0123 and 0124'
+);
+
+-- One numbered, one not.
+SELECT is(
+    ARRAY[
+        pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000502', 小売店_id => 30090, purchased_at => '2026-12-28 14:06:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]') $$),
+        pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000503', 小売店_id => 30090, purchased_at => '2026-12-28 14:06:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0124') $$)
+    ],
+    ARRAY['ok', 'ok'],
+    'One numbered, one not: both calls succeed'
+);
+SELECT results_eq(
+    $$ SELECT store_transaction_id FROM 購入 WHERE 小売店_id = 30090 AND purchased_at = '2026-12-28 14:06:00+09' ORDER BY 1 NULLS FIRST $$,
+    $$ VALUES (NULL::text), ('0124') $$,
+    'One numbered, one not: both recorded, the first with no number'
+);
+
+-- The same number twice: the natural key's 23505, nothing written.
+SELECT matches(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000504', 小売店_id => 30090, purchased_at => '2026-12-28 14:05:09+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0123') $$),
+    '^23505 .*購入_natural_key',
+    'The same number twice at one store and second: 23505 on 購入_natural_key'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM purchase_op WHERE op_id = '30000000-0000-4000-8000-000000000504')
+    + (SELECT count(*)::integer FROM 購入 WHERE 小売店_id = 30090 AND purchased_at = '2026-12-28 14:05:09+09'),
+    2,
+    'The same number twice: nothing of the second written (no op, still two 購入)'
+);
+
+-- Cleaning: a blank number is none; full-width digits with U+3000 around.
+SELECT is(
+    ARRAY[
+        pg_temp.err(format($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000505', 小売店_id => 30090, purchased_at => '2026-12-28 15:00:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => %L) $$, chr(12288) || chr(12288))),
+        pg_temp.err(format($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000506', 小売店_id => 30090, purchased_at => '2026-12-28 15:01:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => %L) $$, chr(12288) || '０１２３' || chr(12288)))
+    ],
+    ARRAY['ok', 'ok'],
+    'A blank number and a full-width one: both calls succeed'
+);
+SELECT results_eq(
+    $$ SELECT store_transaction_id FROM 購入 WHERE 小売店_id = 30090 AND purchased_at IN ('2026-12-28 15:00:00+09', '2026-12-28 15:01:00+09') ORDER BY purchased_at $$,
+    $$ VALUES (NULL::text), ('0123') $$,
+    'Two full-width spaces are no number; 「　０１２３　」 is stored as 0123'
+);
+
+-- The same number on another day.
+SELECT is(
+    pg_temp.err($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000507', 小売店_id => 30090, purchased_at => '2026-12-27 14:05:09+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0123') $$),
+    'ok',
+    'The same number on another day: the call succeeds'
+);
+SELECT results_eq(
+    $$ SELECT purchased_at FROM 購入
+       WHERE 小売店_id = 30090 AND store_transaction_id = '0123'
+           AND purchased_at IN ('2026-12-27 14:05:09+09', '2026-12-28 14:05:09+09')
+       ORDER BY 1 $$,
+    $$ VALUES ('2026-12-27 14:05:09+09'::timestamptz), ('2026-12-28 14:05:09+09'::timestamptz) $$,
+    'The same number on another day: both recorded'
+);
+
+-- Replayed with a number: one 購入, both calls return its id.
+INSERT INTO r
+SELECT 'num_replay', pg_temp.try_int($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000508', 小売店_id => 30090, purchased_at => '2026-12-29 10:00:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0125') $$);
+SELECT ok(
+    pg_temp.try_int($$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000508', 小売店_id => 30090, purchased_at => '2026-12-29 10:00:00+09', currency => 'jpy', lines => '[{"uncatalogued": {"kind": "goods", "label": "しおり"}, "price": 100}]', store_transaction_id => '0125') $$)
+        = (SELECT v FROM r WHERE k = 'num_replay')
+    AND (SELECT array_agg(id) FROM 購入 WHERE 小売店_id = 30090 AND store_transaction_id = '0125')
+        = ARRAY[(SELECT v FROM r WHERE k = 'num_replay')],
+    'Replayed with a number: one 購入 numbered 0125, and both calls return its id'
+);
+
+-- A discount program's member number, saved with the program (D4, D6).
+INSERT INTO r
+SELECT 'member_plan', pg_temp.try_int(format(
+    $$ SELECT save_discount_program(NULL, 'Member card plan', 10, ARRAY[30093], member_number => %L) $$,
+    '１２３４' || chr(12288) || '５６７８'
+));
+SELECT isnt((SELECT v FROM r WHERE k = 'member_plan'), NULL, 'save_discount_program with a member number succeeds');
+SELECT is(
+    (SELECT m.member_number FROM discount_program_member_number AS m
+     WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'member_plan')),
+    '1234 5678',
+    'A member number is recorded: 「１２３４　５６７８」 reads 1234 5678'
+);
+CREATE TEMP TABLE member_rows AS
+SELECT m.ctid::text AS c FROM discount_program_member_number AS m
+WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'member_plan');
+SELECT pg_temp.try_int(format(
+    $$ SELECT save_discount_program(%s, 'Member card plan', 10, ARRAY[30093], member_number => '1234 5678') $$,
+    (SELECT v FROM r WHERE k = 'member_plan')
+));
+SELECT set_eq(
+    $$ SELECT m.ctid::text AS c FROM discount_program_member_number AS m
+       WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'member_plan') $$,
+    $$ SELECT c FROM member_rows $$,
+    'The same member number saved again: no row written'
+);
+SELECT pg_temp.try_int(format(
+    $$ SELECT save_discount_program(%s, 'Member card plan', 10, ARRAY[30093], member_number => NULL) $$,
+    (SELECT v FROM r WHERE k = 'member_plan')
+));
+SELECT is(
+    (SELECT count(*)::integer FROM discount_program_member_number AS m
+     WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'member_plan')),
+    0,
+    'A blank member number removes it: saved with none, the program has no member-number row'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM discount_program_member_number AS m
+     WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'plan')),
+    0,
+    'A program without a member number: no row (saved by four arguments, as the earlier app does)'
+);
+SELECT pg_temp.err(format(
+    $$ INSERT INTO discount_program_member_number (discount_program_id, member_number) VALUES (%s, '０００１－２３') $$,
+    (SELECT v FROM r WHERE k = 'plan')
+));
+SELECT is(
+    (SELECT m.member_number FROM discount_program_member_number AS m
+     WHERE m.discount_program_id = (SELECT v FROM r WHERE k = 'plan')),
+    '0001-23',
+    'A member number written directly is cleaned by the trigger: full-width digits and hyphen read 0001-23'
+);
+SELECT matches(
+    pg_temp.err(format(
+        $$ INSERT INTO discount_program_member_number (discount_program_id, member_number) VALUES (%s, %L) $$,
+        (SELECT v FROM r WHERE k = 'member_plan'), chr(12288)
+    )),
+    '^23502 ',
+    'A blank member number written directly is refused (NOT NULL after cleaning)'
 );
 
 --

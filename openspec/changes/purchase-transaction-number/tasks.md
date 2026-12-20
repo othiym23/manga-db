@@ -10,7 +10,7 @@ command or Airtable write is part of any task.
 
 ## 1. Before code (about 15 minutes)
 
-- [ ] 1.1 Rebase onto `main` with the tax fix merged. Read its migration (about
+- [x] 1.1 Rebase onto `main` with the tax fix merged. Read its migration (about
       `supabase/migrations/20261221000300_*.sql`): note the `record_purchase`
       signature it leaves (expected discount-plan's 15 arguments), its body and
       COMMENT, and its board changes (`app/shop/app.js` submit handler,
@@ -18,12 +18,16 @@ command or Airtable write is part of any task.
       this list before going on. Re-run the open-findings search of design.md
       for the files below, and note new findings there. Verify:
       `jj log -r 'main@origin'` shows the tax fix; the findings note is dated.
+      _Done 2026-12-20 on `563249a8`: the signature is 16 arguments
+      (`brought_home` added), so the new one has 17 (design.md, "Rebased onto
+      `main`"). The findings search was not re-run (no network in the
+      implementation session)._
 
 ## 2. Schema (about 1.75 hours)
 
-- [ ] 2.1 pgTAP first, in `supabase/tests/300_purchases.test.sql`, a section
+- [x] 2.1 pgTAP first, in `supabase/tests/300_purchases.test.sql`, a section
       "Transaction numbers" with D12's items 1-8 (the plan count at `:4`
-      raised): the 16-argument `record_purchase` and 5-argument
+      raised): the 17-argument `record_purchase` and 5-argument
       `save_discount_program` exist and the old signatures don't; no `anon`
       EXECUTE on them or `clean_printed_number`; numbered pairs at one second;
       numbered beside unnumbered; the same number refused (23505 on
@@ -32,7 +36,7 @@ command or Airtable write is part of any task.
       cleaned, saved again unchanged (`modified_at` the same), removed by NULL,
       cleaned by the trigger on a direct INSERT. Verify: `mise run db:test`
       fails on the new assertions, and only those, before the migration.
-- [ ] 2.2 The migration
+- [x] 2.2 The migration
       `supabase/migrations/<timestamp>_purchase_transaction_number.sql`, its
       timestamp after the tax fix's (design D1, D2, D4, D6):
       `clean_printed_number` with its grants; `record_purchase` dropped (the

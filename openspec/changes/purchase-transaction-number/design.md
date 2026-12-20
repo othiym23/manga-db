@@ -95,10 +95,12 @@ No table, column or constraint of 購入 changes: `購入_natural_key` is alread
   `store_transaction_id text DEFAULT NULL`, last. On `main` today the signature
   is discount-plan's 15 arguments:
   `op_id, 小売店_id, purchased_at, currency, lines, total, taxes, prices_exclude_tax, tax_free, past_receipt, new_store_english_name, new_store_japanese_name, new_store_location, new_store_country, discount_program_id`
+  _(Rebase, 2026-12-20: the tax fix added `brought_home` 16th; the new function
+  has 17. See "Rebased onto `main`" at the end.)_
   (`20261221000200_discount_plan.sql:171-195`). The tax fix reads
   `rate_calculated` inside the `taxes` JSON, so it is expected to keep those 15
   arguments; the first task reads its migration and uses whatever signature it
-  leaves. The new one has 16.
+  leaves. The new one has 17 (rebase).
 - **The body is the tax fix's,** copied whole, with three changes: a declared
   `v_number text := clean_printed_number(record_purchase.store_transaction_id)`,
   `store_transaction_id` in the 購入 insert's column list, and `v_number` in its
@@ -422,8 +424,8 @@ gain. Left as it is; the proposal's non-goals already exclude the loader.
 **pgTAP, `supabase/tests/300_purchases.test.sql`** (its world exists; the plan
 count, `SELECT plan(…)` at `:4`, rises), in a section "Transaction numbers":
 
-1. `has_function` for the 16-argument `record_purchase` and the 5-argument
-   `save_discount_program`, `hasnt_function` for the 15- and 4-argument ones;
+1. `has_function` for the 17-argument `record_purchase` and the 5-argument
+   `save_discount_program`, `hasnt_function` for the 16- and 4-argument ones;
    `anon` has no EXECUTE on either or on `clean_printed_number`.
 2. Two calls at one store and second, numbered `0123` and `0124`: two 購入.
 3. One without a number, then `0124` at the same second: both, the first NULL.
@@ -575,7 +577,8 @@ for `cart.js`, `receipt.js`, `sync.js`, `app.js`, `i18n.js`, `cache.js`,
 `index.html`, `shop.css`, `record_purchase`, `record.py`, `discount_program`,
 `300_purchases`, `test_shop_stack`, `test_record`, `test_shop_receipt`,
 `store_transaction_id`, `deploy/README` and `restoreBoard`. Not re-run for this
-revision (it read only #316); task 1.1 re-runs it before code.
+revision (it read only #316); task 1.1 was to re-run it before code, and could
+not (see "Rebased onto `main`").
 
 - **#295** (flaky `test_cart_undo_restores_status`): **left open.** The cart
   toggle, which this change does not touch.
@@ -781,3 +784,27 @@ tasks.md together), with the recommended answers to the design calls:
   purchase's chosen plan only.
 
 Implementation starts once the receipt-details tax fix is merged.
+
+## Rebased onto `main` at `563249a8` (2026-12-20, implementation)
+
+The branch was rebased onto `main` with the tax fix (receipt-details D23, D24,
+migration `20261221000300_tax_rate_calculated.sql`), the scan follow-up (#361),
+the 日時 width fix (#363) and #365 (board line order D29, one line layout D30,
+the uncatalogued draw fix, `¥ JPY` / `$ USD`). The rebase had no conflicts in
+the change folder. Decisions it changed:
+
+- **D1: 17 arguments, not 16.** The tax fix added
+  `brought_home boolean DEFAULT NULL` (D24) as `record_purchase`'s 16th
+  argument, not only `rate_calculated` inside `taxes`. The migration drops that
+  16-argument signature and creates the function with `store_transaction_id`
+  17th, every earlier argument's name, order and default kept; the body is
+  `20261221000300`'s, copied whole.
+- **Migration name:** `20261221000400_purchase_transaction_number.sql`.
+- **D13: README step 21,** after step 20 ("Tax rates, brought home and the
+  recorded line").
+- **Trigger function grants (D4):** `clean_member_number()` has EXECUTE revoked
+  from every role, as `shop_add_isbn_normalize()` does (migration
+  `20261211000400`'s rule); `000_harness` refuses an `anon` EXECUTE.
+- **Open-findings search (task 1.1) not re-run:** the implementation session had
+  no network beyond local Docker, so `gh` was not run. The 2026-12-19 list below
+  stands unchecked.
