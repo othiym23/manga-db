@@ -96,10 +96,11 @@
            (no hash or pushState: design D8). -->
       <div id="app" hidden>
         <!-- Pull down to sync (shop-adds-polish D7): app.js shows the strip
-             while a pull from the top follows the finger. -->
+             while a pull from the top follows the finger, then while a sync
+             the owner started runs and how it ended (D15). -->
         <p id="pull" role="status" aria-live="polite" hidden></p>
         <!-- The outbox (sync.js): writes and adds waiting to be sent, the
-             同期 button, and the writes refused for a reason (needing
+             last sync's time, the 同期 button, and the writes refused for a reason (needing
              attention). -->
         <div id="queue">
           <!-- The pending count opens to the queued receipts, each with its
@@ -116,6 +117,8 @@
             <span id="unsent-adds">0</span>
           </p>
           <p id="kept-adds" role="status" hidden><span data-i18n="keptAdds">要確認の追加</span> <button type="button" id="kept-adds-count">0</button></p>
+          <!-- The last sync that reached the server (D15). -->
+          <p id="last-sync" role="status" hidden><span data-i18n="lastSync">最終同期</span> <time id="last-sync-time"></time></p>
           <button type="button" id="send" data-i18n="send">同期</button>
         </div>
         <section id="attention" hidden>

@@ -171,3 +171,28 @@ Otherwise leave these boxes empty, say so in the PR, and file a follow-up.
       lazy, no-referrer `<img>` in a fixed 52 × 74 px box, set only when online.
       `onerror` or `naturalWidth <= 1` hides it. A 979 ISBN gets no image.
       Verify: the test green; `mise run check` clean. (0.5 h)
+
+## 10. Sync feedback and the last sync's time (D15; owner, 2026-12-20; 1 h)
+
+- [x] 10.1 Tests first, in `test_manual_sync`: the texts written to `#pull`
+      after
+      同期 (「同期中…」, 「同期しました」) and after a pull (「引っぱって同期」,
+      「離して同期」, 「同期中…」, 「同期しました」), each once; `#last-sync`
+      reads 「最終同期 hh:mm」 and keeps its text across a reload with every API
+      request aborted;
+      offline, 同期 shows 「同期できませんでした（オフライン）」; a stored time
+      from yesterday 07:47 shows its date; the spinner's animation is
+      `pull-spin`, and `none` under reduced motion.
+      `test_isbn_not_truncated_320px` adds `#last-sync` to its one-line checks.
+      Verify: both fail on their new assertions. (0.3 h)
+- [x] 10.2 `app/shop/app.js`, `index.html`, `shop.css`, `i18n.js` (D15):
+      `sync({ feedback })` and the strip's states, the spinner and its
+      reduced-motion rule, `#last-sync` stored in `prefs`. Verify: both tests
+      green; `mise run shop:version`; `uv run --locked pytest tests/app`;
+      `mise run check`. (0.5 h)
+- [x] 10.3 `deploy/README.md` step 18: 18.4 expects no `adds:` line until an add
+      is due; 18.5 says the record shows only on an add NDL finds with two
+      出版社 (9784825101210 is settled); a new 18.6 for this fix (`deploy:sync`
+      only, then the phone checks). Verify:
+      `mise run check:md-lint -- deploy/README.md`;
+      `mise exec -- openspec validate shop-adds-polish --strict`. (0.2 h)

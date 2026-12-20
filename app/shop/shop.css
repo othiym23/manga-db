@@ -418,6 +418,33 @@ select {
   font-weight: 600;
 }
 
+/* A sync the owner started (D15): a small ring turns beside 同期中…, and stays
+   still when reduced motion is asked for (the text says it). */
+#pull[data-state="syncing"]::before {
+  content: "";
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.4em;
+  margin-bottom: 0.2em;
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: pull-spin 0.8s linear infinite;
+}
+
+@keyframes pull-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pull[data-state="syncing"]::before {
+    animation: none;
+  }
+}
+
 /* The outbox row may wrap between its items, never inside one (D8, #328). */
 #queue {
   display: flex;
@@ -430,7 +457,8 @@ select {
 
 #pending,
 #unsent,
-#kept-adds {
+#kept-adds,
+#last-sync {
   margin: 0;
   color: var(--muted);
   white-space: nowrap;

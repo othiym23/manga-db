@@ -285,6 +285,57 @@ break point, and they would overflow at 320 px, which
 `.found` block has no labels, only values. "Waiting for lookup" (#329, the
 owner's own example) is a full-width status line, not a button.
 
+### D15. Sync feedback and the last sync's time (owner, 2026-12-20)
+
+Added after the merge of PR #342, before the archive. On the iPhone the owner
+found that "pull to sync works … but a pull (or 同期) gives no sign that it
+synced", and approved the fix: "go ahead, fold it into shop-adds-polish". What
+was approved: after letting go, the strip stays with a spinner and 「同期中…」
+until the sync ends, then 「同期しました」 for about a second (or the
+error); 同期
+shows the same; the outbox row shows the last successful sync time
+(「最終同期 07:47」). The page's iOS bounce is left to #335.
+
+- **One strip for both.** `sync({ feedback: true })` is what letting go and 同期
+  call; the app's own syncs (launch, foreground, `online`, the 30 s repeat, the
+  cart) pass nothing and show no strip, so the strip means "you asked, and this
+  is the answer". While the strip shows feedback, a new pull does not start (the
+  strip has one owner at a time).
+- **States.** `#pull` has one `data-state` (`pullToSync`, `releaseToSync`,
+  `syncing`, `synced`, `syncFailed`, `syncOffline`), and its text is written
+  only when that changes: the strip is `aria-live`, and a rewrite of the same
+  text is spoken again. Letting go does not pass back through
+  「引っぱって同期」: the strip goes from 「離して同期」 straight
+  to 「同期中…」. `synced` shows for 1 s, a failure for 2 s (longer to read),
+  then the strip closes. A sync that ends `ok` is done; `offline` reads
+  「同期できませんでした（オフライン）」; `refused` or a thrown error read
+  「同期できませんでした」 (the error itself still goes to the message line);
+  `auth` closes the strip (the app leaves for sign-in); `busy` (another tab's
+  pass) closes it without a verdict, since this tab cannot tell how that pass
+  ended.
+- **Spinner.** A CSS `::before` ring on `#pull[data-state="syncing"]`, turned by
+  `@keyframes pull-spin`; under `prefers-reduced-motion: reduce` it has no
+  animation (the text 「同期中…」 still says it). The strip keeps a fixed height
+  while it shows feedback.
+- **The last sync's time.** A sync that ends `ok` stores `Date.now()` in the
+  `prefs` store under `lastSync` (IndexedDB, where the app keeps its other
+  state), so it survives a reload and shows offline. `#last-sync` in the outbox
+  row reads 「最終同期 hh:mm」, 24-hour local time; a time not from today gets
+  `M/D` before it, and a year not this one `YYYY/M/D`. It is redrawn after every
+  sync and on a language change, and is hidden until the first sync. Like the
+  other outbox items it is `white-space: nowrap` (D8), so at 320 px the row may
+  wrap before it, never inside it.
+- **Tests** (D12's rule): assertions in `test_manual_sync`, which already syncs
+  by 同期 and by a pull. A `MutationObserver` records every text written to
+  `#pull`, so a repeated write fails the test; the reload and the failure run
+  with every API request aborted; the stored time is set to yesterday 07:47 in
+  IndexedDB to check the date form; the spinner's `animationName` is read with
+  and without emulated reduced motion. `test_isbn_not_truncated_320px` adds
+  `#last-sync` to its one-line checks.
+
+_Alternative._ A toast or the message line. Rejected: the owner asked for the
+strip the pull already opens, and the message line is for errors that stay.
+
 ## Risks / Trade-offs
 
 - **[`page.clock` stalls something the test waits on]** Playwright's fake clock

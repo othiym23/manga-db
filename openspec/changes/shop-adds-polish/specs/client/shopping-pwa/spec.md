@@ -34,6 +34,16 @@ the same sync as 同期. While pulling, an indicator SHALL show at the top sayin
 whether letting go will sync. The gesture SHALL do nothing while the scan view
 is shown, while a dialog is open, or when the page is not scrolled to its top.
 
+A sync the owner starts, by letting go past the threshold or by tapping 同期,
+SHALL show its progress in that indicator: a spinner and 「同期中…」
+("Syncing…") until the sync ends, then 「同期しました」 ("Synced") for about a
+second, after which the indicator closes. A sync that fails, offline or with an
+error, SHALL show that it failed in place of 「同期しました」, and then close.
+The indicator is announced to assistive technology, so its text SHALL be written
+only when its state changes (pull, release, syncing, done or failed). The
+spinner SHALL NOT turn when the system asks for reduced motion. Syncs the app
+starts by itself SHALL show no indicator.
+
 #### Scenario: Pulled on the list
 
 - **WHEN** an add is unsent after a failed send, and the owner pulls the list
@@ -46,12 +56,53 @@ is shown, while a dialog is open, or when the page is not scrolled to its top.
   pull on the scan view
 - **THEN** nothing is sent, and the app still shows one unsent add
 
+#### Scenario: Feedback after a pull
+
+- **WHEN** the owner pulls the list down past the threshold and lets go, with a
+  network
+- **THEN** the indicator
+  reads 「引っぱって同期」, 「離して同期」, 「同期中…」 and
+  「同期しました」, each written once and in that order, and then closes
+
+#### Scenario: Feedback after 同期
+
+- **WHEN** the owner taps 同期 with a network
+- **THEN** the indicator reads 「同期中…」 then 「同期しました」, and then
+  closes
+
+#### Scenario: A failed sync
+
+- **WHEN** the owner taps 同期 and the server does not answer
+- **THEN** the indicator
+  reads 「同期中…」 then 「同期できませんでした（オフライン）」, and then
+  closes, and the last sync's time is unchanged
+
+### Requirement: The last sync's time is shown
+
+The outbox row SHALL show the local time of the last sync that reached the
+server, as 「最終同期 07:47」 ("Last sync 07:47"), with the date before the time
+when it was not today. The time SHALL be kept on the device, so after a reload,
+or offline, the row still shows when the app last reached the server. It SHALL
+stay on one line at a viewport 320 px wide.
+
+#### Scenario: The last sync's time shown and kept across a reload
+
+- **WHEN** a sync reaches the server, and the app is then reloaded with no
+  answer from the server
+- **THEN** the row shows 「最終同期」 with the time of that sync, both before
+  and after the reload
+
+#### Scenario: A last sync before today
+
+- **WHEN** the last sync that reached the server was yesterday at 07:47
+- **THEN** the row shows 「最終同期」 with yesterday's month and day, then 07:47
+
 ### Requirement: The outbox row fits a phone
 
 The row above every view that
-shows 送信待ち, 未送信の追加, 要確認の追加 and 同期
-SHALL keep each label on one line with its count, and SHALL show 同期 on one
-line, at a viewport 320 px wide; it MAY wrap between its items.
+shows 送信待ち, 未送信の追加, 要確認の追加, 最終同期 and 同期
+SHALL keep each label on one line with its count or time, and SHALL show 同期 on
+one line, at a viewport 320 px wide; it MAY wrap between its items.
 
 #### Scenario: Outbox row at 320 px
 

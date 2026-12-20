@@ -883,20 +883,37 @@ The OWNER commands are for a root shell on euterpe (`sudo -i`), so they have no
    cd /volume1/docker/manga-megami && /usr/local/bin/docker compose logs --tail 20 worker
    ```
 
-   Expected: `schedule: next run <date>T03:30:00+09:00`, and within a minute an
-   `adds: …` summary line, never `adds: failed`.
+   Expected: `schedule: next run <date>T03:30:00+09:00`, and never
+   `adds: failed`. The add tick is silent when no add is due (`has_work`), so an
+   `adds: …` line appears only after an add is sent or a kept add's retry comes
+   round.
 
 5. Owner, on the phone: the shop updates through its version check.
-   - The add for 9784825101210 was kept before this change, so it has no record
-     yet: tap 再照会. Without tapping 同期, within about 2 minutes (the worker's
-     next add tick, then the app's 30 s repeat) its card shows the record's
-     title, creators and 出版者, and its 出版社 in a row of their own, with
-     再照会 and 取り下げる in another row, 再照会 not drawn as a choice.
+   - The record shows only on an add NDL finds with two 出版社, and none is kept
+     now (9784825101210 was settled), so there is nothing to tap yet. The first
+     time an add is kept that way, without tapping 同期, within about 2 minutes
+     (the worker's next add tick, then the app's 30 s repeat) its card shows the
+     record's title, creators and 出版者, and its 出版社 in a row of their own,
+     with 再照会 and 取り下げる in another row, 再照会 not drawn as a choice.
+     Until then the stack tests cover it.
    - Pull the list down from the top and let go past 「離して同期」: it syncs.
      The same pull on the scan view does nothing.
    - Open the scan view, then go to another view: the camera light goes out at
      once. Opening the scan view again may ask for the camera again.
    - In English, a sent add waiting for the worker reads "Waiting for lookup".
+
+6. Sync feedback, folded into this change after the on-device check. No
+   migration and no worker rebuild: Mac `mise run deploy:sync` only. Then, on
+   the phone, once the shop has updated through its version check:
+   - Pull the list down and let go: the strip stays open with a spinner and
+     「同期中…」, then reads 「同期しました」 for about a second and closes. The
+     outbox row shows 「最終同期 hh:mm」 with the time just now.
+   - Tap 同期: the same 「同期中…」 then 「同期しました」 in the strip, and the
+     time updates.
+   - In airplane mode, tap 同期: the strip reads
+     「同期できませんでした（オフライン）」, then closes, and 「最終同期」 keeps
+     the time of the last sync that reached the server, also after closing and
+     reopening the app.
 
 ## Studio
 
