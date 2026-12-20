@@ -1230,6 +1230,14 @@ select {
   color: var(--error);
 }
 
+/* A refused row's 「ボードに戻す」 and 「消去」, as #attention has them (D9). */
+#purchase-list .purchase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0 0 0.6rem;
+}
+
 #purchase-list .purchase-detail {
   padding: 0 0 0.75rem;
 }

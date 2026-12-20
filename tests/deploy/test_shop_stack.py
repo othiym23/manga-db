@@ -1658,6 +1658,22 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, numbered).locator(".receipt p").first).to_contain_text(
         "No. 0123"
     )
+    # The refused purchases are the purchase list's 「要確認」 rows, at its
+    # top, and #attention is hidden on that view (D9; spec client/shopping-
+    # pwa: A refused purchase is shown in the list).
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(page.locator("#attention")).to_be_hidden()
+    refused_rows = page.locator("#purchase-list > li.refused")
+    expect(refused_rows).to_have_count(4)
+    expect(refused_rows.locator(".mark")).to_have_text(["要確認"] * 4)
+    expect(refused_rows.locator("button.back")).to_have_text(["ボードに戻す"] * 4)
+    expect(refused_rows.locator("button.dismiss")).to_have_text(["消去"] * 4)
+    kinds = page.locator("#purchase-list > li").evaluate_all(
+        "els => els.map(e => e.classList.contains('refused'))"
+    )
+    assert kinds[:4] == [True] * 4 and True not in kinds[4:], kinds
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#attention")).to_be_visible()
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
     dialogs = []
@@ -1669,6 +1685,11 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     _attention_item(page, purchase).locator("button.dismiss").click()
     expect(_attention_item(page, purchase)).to_have_count(0)
     assert dialogs == ["confirm", "confirm"]
+    # Dismissed in the attention list, it is gone from the purchase list.
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(refused_rows).to_have_count(3)
+    expect(page.locator(f'#purchase-list li[data-op-id="{purchase}"]')).to_have_count(0)
+    _from_menu(page, '[data-menu="list"]')
 
     page.evaluate(MARK_PURCHASED_LOCALLY, in_cart)  # refusal, then no refresh
     _attention_item(page, receipt).locator("button.back").click()
@@ -1720,10 +1741,13 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, gone)).to_have_count(1)
     assert dialogs == ["confirm", "confirm", "confirm"]
 
-    # The numbered one: back with its number, time and number held together;
-    # another number releases both.
+    # The numbered one, from the purchase list's row: back with its number,
+    # time and number held together; another number releases both.
+    _from_menu(page, '[data-menu="purchases"]')
     page.once("dialog", lambda d: d.accept())
-    _attention_item(page, numbered).locator("button.back").click()
+    page.locator(f'#purchase-list li[data-op-id="{numbered}"] button.back').click()
+    expect(page.locator("#board")).to_be_visible()
+    expect(page.locator("#attention")).to_be_visible()  # off the list's view
     expect(_attention_item(page, numbered)).to_have_count(0)
     expect(number).to_have_value("0123")
     expect(when).to_have_attribute("aria-invalid", "true")
@@ -1732,6 +1756,14 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     number.fill("0124")
     expect(when).to_have_attribute("aria-invalid", "false")
     expect(number).to_have_attribute("aria-invalid", "false")
+    # 「消去」 on the list's row asks first, as #attention's does, and the item
+    # leaves both lists.
+    _from_menu(page, '[data-menu="purchases"]')
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    page.locator(f'#purchase-list li[data-op-id="{gone}"] button.dismiss').click()
+    expect(page.locator(f'#purchase-list li[data-op-id="{gone}"]')).to_have_count(0)
+    expect(_attention_item(page, gone)).to_have_count(0)
+    assert dialogs == ["confirm", "confirm", "confirm", "confirm"]
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------
@@ -2017,6 +2049,14 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     # shown waiting and recorded with them (receipt-details D13, C8).
     page = shop_signed_in
     context = page.context
+
+    def abort_summary(route):
+        path = unquote(urlparse(route.request.url).path)
+        if route.request.method == "GET" and path.endswith("/rest/v1/purchase_summary"):
+            route.abort()
+            return
+        route.continue_()
+
     first, second = _cart_of_two(stack, world, page)
     wanted, old = world["e"], world["d"]
     isbn = _isbn_of(stack, wanted)
@@ -2102,17 +2142,58 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         )
         expect(page.locator("#pending-purchases")).to_contain_text("No. 0123")
         assert _purchases(stack, NEW_STORE) == []
+        # The purchase list shows the three at once, 「送信待ち」, newest
+        # first, each with its store, time and lines (spec client/shopping-
+        # pwa: Purchases waiting to be sent are listed as queued).
+        _from_menu(page, '[data-menu="purchases"]')
+        queued_rows = page.locator("#purchase-list > li.queued")
+        expect(queued_rows).to_have_count(3)
+        expect(queued_rows.locator(".mark")).to_have_text(["送信待ち"] * 3)
+        expect(queued_rows.locator(".store")).to_have_text([re.compile(NEW_STORE)] * 3)
+        expect(queued_rows.locator("time.when").nth(1)).to_have_text("2026/12/20 10:00")
+        expect(queued_rows.locator("time.when").nth(2)).to_have_text("2026/12/19 10:00")
+        for i in range(3):
+            queued_rows.nth(i).locator("summary").click()
+        for i, count in enumerate((2, 1, 1)):
+            expect(queued_rows.nth(i).locator(".receipt-line")).to_have_count(count)
+        expect(queued_rows.nth(2).locator(".receipt-line")).to_contain_text("¥1,300")
+        _open_board(page)
+        # Routed before the network returns (`online` starts a sync): the
+        # sends are accepted, but the snapshot's purchase_summary fails.
+        page.route(COPY_ROUTE, abort_summary)
     finally:
         context.set_offline(False)
-    page.click("#send")
-    # Accepted while the board is open: the confirmation follows (D25).
-    expect(page.locator("#board-recorded")).to_contain_text(f"記録しました：{label}")
-    _await_status(page, stack, first, "purchased")
-    _await_status(page, stack, wanted, "purchased")
-    _await_status(page, stack, old, "purchased")
+    try:
+        page.click("#send")
+        # Accepted while the board is open: the confirmation follows (D25).
+        expect(page.locator("#board-recorded")).to_contain_text(
+            f"記録しました：{label}"
+        )
+        _await_status(page, stack, first, "purchased")
+        _await_status(page, stack, wanted, "purchased")
+        _await_status(page, stack, old, "purchased")
+        expect(page.locator("#offline")).to_be_visible()
+        # Sent, not yet in the snapshot: listed once each, 「同期待ち」 (D4).
+        _from_menu(page, '[data-menu="purchases"]')
+        expect(page.locator("#purchase-list > li.sent")).to_have_count(3)
+        expect(page.locator("#purchase-list > li.sent .mark")).to_have_text(
+            ["同期待ち"] * 3
+        )
+        expect(page.locator("#purchase-list > li", has_text=NEW_STORE)).to_have_count(3)
+    finally:
+        page.unroute(COPY_ROUTE, abort_summary)
     page.click("#send")  # a second sync sends nothing again
     expect(_pending(page)).to_have_text("0")
     expect(page.locator("#pending-purchases")).to_be_hidden()
+    # Refreshed: each is listed once, recorded, and no queued or sent row is
+    # left.
+    expect(
+        page.locator("#purchase-list > li.recorded", has_text=NEW_STORE)
+    ).to_have_count(3)
+    expect(page.locator("#purchase-list > li", has_text=NEW_STORE)).to_have_count(3)
+    expect(
+        page.locator("#purchase-list > li.queued, #purchase-list > li.sent")
+    ).to_have_count(0)
     with psycopg.connect(stack["dsn"]) as conn:
         stores = conn.execute(
             "SELECT japanese_name, store_location FROM 小売店 WHERE english_name = %s",

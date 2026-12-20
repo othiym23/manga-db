@@ -98,7 +98,7 @@ task it names.
 
 ## 6. Queued, sent and refused rows (D4, D9; 1 h)
 
-- [ ] 6.1 Tests first. `test_checkout_offline_once`: after its three offline
+- [x] 6.1 Tests first. `test_checkout_offline_once`: after its three offline
       purchases, the list shows three 「送信待ち」 rows with their store, time
       and lines. Before the final 同期, a route aborts `purchase_summary`'s GET:
       the pass sends, ends offline, and the list shows the three as
@@ -108,7 +108,7 @@ task it names.
       the top of the list, with `#attention` hidden on that view; one dismissed
       from the attention list is gone from the list. Verify: both fail on their
       new assertions. (0.35 h)
-- [ ] 6.2 `app/shop/sync.js`: `settle` writes a purchase to `prefs`
+- [x] 6.2 `app/shop/sync.js`: `settle` writes a purchase to `prefs`
       `sentPurchases` in its transaction; `OVERLAY` clears it in the refresh's
       transaction (D4). `app/shop/purchases.js`: one readonly transaction over
       `snapshot`, `outbox`, `attention` and `prefs`; the refused rows'

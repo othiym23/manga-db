@@ -5,12 +5,13 @@
 // written with textContent only: no row's data is parsed as HTML.
 import { snapshot } from "./cache.js";
 import { labelOf, storeZone } from "./cart.js";
-import { t } from "./i18n.js";
+import { applyLabels, t } from "./i18n.js";
+import { tx } from "./idb.js";
 import { storeLabel } from "./lists.js";
 import { purchaseRows } from "./purchase-rows.js";
 import { formatMoney, instantToWallTime } from "./receipt.js";
 import { resultCopy } from "./scan.js";
-import { COPY_SOURCES } from "./sync.js";
+import { COPY_SOURCES, SENT_PURCHASES } from "./sync.js";
 
 // A copy by 個別資料_id from the snapshot sources that hold copies (a book in
 // shop_copy, or a wanted 同人誌), or undefined.
@@ -262,23 +263,69 @@ async function rowNode(row, stores) {
   });
   details.open = openKeys.has(row.key);
   li.append(details);
+  // A refused row's two buttons, as #attention has them; app.js handles
+  // them by delegation on the row's data-op-id (D9).
+  if (row.kind === "refused") {
+    const actions = element("div", "purchase-actions");
+    for (const [className, key] of [
+      ["back", "backToBoard"],
+      ["dismiss", "dismiss"],
+    ]) {
+      const button = element("button", className);
+      button.type = "button";
+      button.dataset.i18n = key;
+      actions.append(button);
+    }
+    applyLabels(actions);
+    li.append(actions);
+  }
   return li;
 }
 
-// Draws the list into `list` from the snapshot: every recorded purchase,
-// newest first, or the empty state.
+// The list's inputs, read in one transaction so a draw never sees the
+// stores half before and half after a refresh (D4): the snapshot's recorded
+// purchases, their lines and the stores; the outbox (queued); the sent
+// purchases not yet in the snapshot; and the attention items (refused).
+async function purchaseInputs() {
+  const requests = {};
+  await tx(["snapshot", "outbox", "attention", "prefs"], "readonly", (t) => {
+    const snap = t.objectStore("snapshot");
+    requests.recorded = snap.get("purchase_summary");
+    requests.lines = snap.get("shop_purchase_line");
+    requests.stores = snap.get("小売店");
+    requests.queued = t.objectStore("outbox").getAll();
+    requests.refused = t.objectStore("attention").getAll();
+    requests.sent = t.objectStore("prefs").get(SENT_PURCHASES);
+  });
+  const rows = (request) => request.result?.rows ?? [];
+  return {
+    recorded: rows(requests.recorded),
+    lines: rows(requests.lines),
+    stores: rows(requests.stores),
+    queued: requests.queued.result,
+    refused: requests.refused.result,
+    sent: Object.values(requests.sent.result ?? {}),
+  };
+}
+
+// Draws are numbered: one that finishes after a later one began is
+// dropped, so a slow, stale draw never overwrites a newer list.
+let latestDraw = 0;
+
+// Draws the list into `list`: refused, queued, sent and recorded purchases,
+// each group newest first (D5), or the empty state.
 export async function renderPurchases(list) {
-  const [recorded, lines, stores] = await Promise.all([
-    snapshot("purchase_summary"),
-    snapshot("shop_purchase_line"),
-    snapshot("小売店"),
-  ]);
-  const rows = purchaseRows({ recorded, lines, stores });
+  const draw = ++latestDraw;
+  const inputs = await purchaseInputs();
+  const rows = purchaseRows(inputs);
+  let nodes;
   if (rows.length === 0) {
     const empty = element("li", "purchases-empty", t("noPurchases"));
     empty.dataset.i18n = "noPurchases";
-    list.replaceChildren(empty);
-    return;
+    nodes = [empty];
+  } else {
+    nodes = await Promise.all(rows.map((row) => rowNode(row, inputs.stores)));
   }
-  list.replaceChildren(...(await Promise.all(rows.map((row) => rowNode(row, stores)))));
+  if (draw !== latestDraw) return;
+  list.replaceChildren(...nodes);
 }

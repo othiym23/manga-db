@@ -235,6 +235,9 @@ function showPanel(name) {
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
+  // The purchases view lists the refused purchases itself (D9).
+  $("#attention").hidden =
+    name === "purchases" || $("#attention ul").children.length === 0;
   if (name === "purchases") renderPurchases($("#purchase-list"));
 }
 
@@ -1254,7 +1257,9 @@ async function renderQueue() {
   }
   $("#attention ul").replaceChildren(...items);
   applyLabels($("#attention ul"));
-  $("#attention").hidden = refused.length === 0;
+  // Hidden on the purchases view, whose 要確認 rows show the same items
+  // (shop-purchase-list D9).
+  $("#attention").hidden = refused.length === 0 || !$("#view-purchases").hidden;
   if (!$("#view-search").hidden) await renderSearch();
   if (!$("#view-purchases").hidden) await renderPurchases($("#purchase-list"));
 }
@@ -1367,8 +1372,11 @@ async function backToBoard(opId) {
   if (queued) await sync();
 }
 
-// Dismissing a refused purchase asks first: its receipt is held only there.
-$("#attention").addEventListener("click", async (event) => {
+// 「ボードに戻す」 and 「消去」, by delegation on the item's data-op-id: in
+// #attention, and on the purchase list's 要確認 rows (shop-purchase-list
+// D9). Dismissing a refused purchase asks first: its receipt is held only
+// there.
+async function onAttentionClick(event) {
   const back = event.target.closest("button.back");
   if (back) {
     back.disabled = true;
@@ -1381,10 +1389,14 @@ $("#attention").addEventListener("click", async (event) => {
   }
   const button = event.target.closest("button.dismiss");
   if (!button) return;
-  const { opId, kind } = button.closest("li").dataset;
-  if (kind === "purchase" && !window.confirm(t("confirmDismissPurchase"))) return;
+  const li = button.closest("li");
+  const { opId } = li.dataset;
+  const purchase = li.dataset.kind === "purchase" || li.classList.contains("refused");
+  if (purchase && !window.confirm(t("confirmDismissPurchase"))) return;
   await dismissAttention(opId);
-});
+}
+$("#attention").addEventListener("click", onAttentionClick);
+$("#purchase-list").addEventListener("click", onAttentionClick);
 
 // Sync triggers besides launch and the cart (design D9): back to the
 // foreground, the network back, and 同期. Only while the app view is up.
