@@ -79,9 +79,10 @@ The run SHALL connect as `discovery_worker`, which SHALL NOT be able to create a
 個別資料 with any status but `pending`, SHALL NOT be able to create a discovery
 source of any kind but `ndl_search`, and SHALL NOT be able to update any
 catalogue column except to fill a 体現形's missing ISBN and a discovery source's
-last-checked time; it MAY update its own bookkeeping of harvest progress and
-ISBN lookup attempts. Each run's report SHALL be kept where the owner can read
-it.
+last-checked time, and to move a released, discovered `pending` copy on as spec
+`ingestion/discovery` requires ("Released pending copies move on"); it MAY
+update its own bookkeeping of harvest progress and ISBN lookup attempts. Each
+run's report SHALL be kept where the owner can read it.
 
 #### Scenario: The worker cannot want on the owner's behalf
 
@@ -109,6 +110,18 @@ it.
 - **WHEN** the worker's database role changes or clears the ISBN of
   a 体現形 that has one
 - **THEN** the update is rejected
+
+#### Scenario: The worker cannot set a copy's status directly
+
+- **WHEN** the worker's database role updates a discovered `pending` copy's
+  status to `want` with an UPDATE statement
+- **THEN** the update is rejected
+
+#### Scenario: The worker cannot move an unreleased copy
+
+- **WHEN** the worker's database role asks to move released copies on, and a
+  discovered `pending` copy's release date is next week
+- **THEN** that copy is still `pending`
 
 ### Requirement: The triage page is served on the tailnet
 
