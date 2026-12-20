@@ -2492,6 +2492,60 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     expect(page.locator("#kept-adds")).to_be_hidden()
 
 
+def test_add_answer_without_sync(stack, world, shop_signed_in):
+    """While an add waits for the worker (処理待ち), the app syncs by itself
+    every 30 s; with nothing waiting, or with the page hidden, it sends nothing
+    (shop-adds-polish D6, #330). The page's clock is Playwright's fake one,
+    installed before the reload; only the app's API reads (/rest/v1) are
+    counted, since supabase-js's own token refresh may run on its tick."""
+    page = shop_signed_in
+    page.clock.install()
+    page.reload()
+    _app_shown(page)
+    reads = []
+    page.on(
+        "request",
+        lambda request: (
+            reads.append(request.url) if "/rest/v1/" in request.url else None
+        ),
+    )
+    _add_scanned(page, UNTRACKED)
+    ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
+    _open_search(page)
+    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    expect(item).to_have_attribute("data-state", "queued")
+    expect(item).to_contain_text("処理待ち")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
+    # Answer shown without 同期: 30 s on, with no tap, the add is kept.
+    page.clock.run_for(30_000)
+    expect(item).to_have_attribute("data-state", "kept")
+    expect(item).to_contain_text("要確認")
+    expect(item).to_contain_text("該当なし")
+    # Nothing waits, nothing repeats.
+    page.wait_for_timeout(500)  # the redraw's own reads are done
+    reads.clear()
+    page.clock.run_for(60_000)
+    page.wait_for_timeout(500)
+    assert reads == []
+    # Hidden, no repeat: 再照会 makes the add wait again, then the page hides.
+    item.get_by_role("button", name="再照会").click()
+    _await_add_state(page, stack, add_id, "queued")
+    expect(item).to_have_attribute("data-state", "queued")
+    page.wait_for_timeout(500)
+    page.evaluate(
+        """() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true, get: () => "hidden" });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    reads.clear()
+    page.clock.run_for(60_000)
+    page.wait_for_timeout(500)
+    assert reads == []
+
+
 KEPT = [_isbn13(f"97840099887{n}") for n in range(4)]
 
 

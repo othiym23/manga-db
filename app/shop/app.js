@@ -173,10 +173,14 @@ async function refreshStorage() {
 
 // Views ------------------------------------------------------------------
 
+// The repeat sync while an add waits (scheduleRepeat, shop-adds-polish D6).
+let repeatTimer = null;
+
 // The top level: "signin", "otp", "otp-missing" (no factor) or "app".
 function showView(view, message = "") {
   rendered = true;
   const app = view === "app";
+  if (!app) stopRepeat();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
@@ -850,6 +854,7 @@ async function sync() {
     return;
   }
   await renderQueue();
+  await scheduleRepeat();
   if (result.state === "busy" || result.state === "auth") return;
   if (result.state === "refused") {
     setMessage({ text: String(result.error?.message ?? result.error) });
@@ -1125,15 +1130,42 @@ $("#attention").addEventListener("click", async (event) => {
 
 // Sync triggers besides launch and the cart (design D9): back to the
 // foreground, the network back, and 同期. Only while the app view is up.
+// While an add the server has waits for the worker (処理待ち), each sync also
+// sets one repeat 30 s on (scheduleRepeat, shop-adds-polish D6); hiding the
+// page or leaving the app view clears it, and the next sync decides again.
 const appShown = () => !$("#app").hidden && storedSession();
+const pageVisible = () => document.visibilityState === "visible";
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshStorage();
-  if (document.visibilityState === "visible" && appShown()) sync();
+  if (pageVisible()) refreshStorage();
+  if (pageVisible() && appShown()) sync();
+  if (!pageVisible()) stopRepeat();
 });
 window.addEventListener("online", () => {
   if (appShown()) sync();
 });
 $("#send").addEventListener("click", () => sync());
+
+const REPEAT_MS = 30_000;
+
+function stopRepeat() {
+  clearTimeout(repeatTimer);
+  repeatTimer = null;
+}
+
+// One timer at most: set when the app is shown and visible and a sent add
+// reads queued with no owner action of its own waiting in the outbox (unsent
+// adds and queued actions are sent by `online`, the foreground and 同期).
+async function scheduleRepeat() {
+  stopRepeat();
+  if (!appShown() || !pageVisible()) return;
+  const waiting = (await knownAdds()).some((add) => add.state === "queued" && !add.action);
+  if (!waiting || !appShown() || !pageVisible()) return;
+  stopRepeat(); // a sync that finished meanwhile may have set one
+  repeatTimer = setTimeout(() => {
+    repeatTimer = null;
+    if (appShown() && pageVisible()) sync();
+  }, REPEAT_MS);
+}
 
 // auth.js's leftAfterAuthError: the session dropped below aal2.
 document.addEventListener("shop:auth", () => route());

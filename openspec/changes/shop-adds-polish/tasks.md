@@ -63,13 +63,13 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 4. Sync again while an add waits (#330; 1 h)
 
-- [ ] 4.1 New test `test_add_answer_without_sync`, with `page.clock` installed
+- [x] 4.1 New test `test_add_answer_without_sync`, with `page.clock` installed
       before the reload. An add is sent and reads 処理待ち; the test keeps it as
       `not_found` in the database and runs the clock 30 s, after which it
       reads 要確認 / 該当なし with no tap. With no add waiting, 60 s pass with
       no API request. With an add waiting and the page made hidden, 60 s pass
       with no request. Verify: it fails on the first expectation. (0.4 h)
-- [ ] 4.2 `app/shop/app.js` (D6): one repeat timer set after each `sync()` while
+- [x] 4.2 `app/shop/app.js` (D6): one repeat timer set after each `sync()` while
       the app is shown, visible and an add is `queued`; cleared on hidden, on
       leaving the app view, and when none waits. Update the comment on the sync
       triggers. Verify: the new test green, and `test_manual_sync` and
