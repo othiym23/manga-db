@@ -17,6 +17,8 @@ CHECKLIST = "## Before this closes"
 OWNER, PROJECT, REPO = "othiym23", "8", "othiym23/manga-db"
 
 
+TRIP_MILESTONE = "Japan trip"
+
 # Status follows Stage, so the board's index shows what is moving without
 # asking (owner, 2026-12-20; docs/workflow.md § Tracking on GitHub).
 STATUS_FOR_STAGE = {
@@ -108,6 +110,37 @@ def main() -> int:
         ):
             done, total = active[name]["completedTasks"], active[name]["totalTasks"]
             problems.append(f"{where}: Stage is {stage} but tasks.md is {done}/{total}")
+
+    # Phase pre-trip and the trip milestone go together (docs/workflow.md),
+    # for every open issue, not only change issues.
+    issues = json.loads(
+        run(
+            "gh",
+            "issue",
+            "list",
+            "-R",
+            REPO,
+            "--state",
+            "open",
+            "--limit",
+            "1000",
+            "--json",
+            "number,milestone",
+        )
+    )
+    phases = {item["content"].get("number"): item.get("phase") for item in items}
+    for issue in issues:
+        number = issue["number"]
+        on_trip = (issue.get("milestone") or {}).get("title") == TRIP_MILESTONE
+        pre_trip = phases.get(number) == "pre-trip"
+        if pre_trip and not on_trip:
+            problems.append(
+                f"#{number}: Phase is pre-trip but not on the {TRIP_MILESTONE} milestone"
+            )
+        elif on_trip and not pre_trip:
+            problems.append(
+                f"#{number}: on the {TRIP_MILESTONE} milestone but Phase is {phases.get(number)}"
+            )
 
     for line in problems + notes:
         print(line)

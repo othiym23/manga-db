@@ -61,7 +61,9 @@ priority. Its order is the work order.
   `proposed`, or an issue a change in `implementing` or later names as fixed
   here), Done when it closes.
 - A **milestone** when it has a real deadline (for example "Japan trip", due
-  2026-12-24).
+  2026-12-24). Phase `pre-trip` and the Japan trip milestone go together: an
+  issue gets both or neither, in the same turn (the drift check reports one
+  without the other).
 
 Severity is not a label: it follows from Phase, board order and milestone. An
 issue holds one problem or decision, never a list of them.
