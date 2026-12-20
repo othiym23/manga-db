@@ -46,7 +46,6 @@ import {
   discountEveryLine,
   dropLocalStores,
   IN_CART,
-  labelOf,
   localStores,
   NEW_PLAN,
   NEW_STORE,
@@ -65,7 +64,6 @@ import {
   restoreLocalCart,
   savePlan,
   showBoardNotice,
-  storeZone,
   tidyAllMoney,
   tidyMoney,
   toggleCart,
@@ -83,25 +81,30 @@ import {
   resolveFilter,
   rowsFor,
   sectionOf,
-  storeLabel,
   storeValue,
 } from "./lists.js";
-import { clashKind, fillLabel, formatMoney, instantToWallTime } from "./receipt.js";
+import { clashKind, fillLabel } from "./receipt.js";
 import {
   boardCopy,
   isbnFacts,
   ownedIsbns,
   refreshResult,
-  resultCopy,
   scanInto,
   startCamera,
   stopCamera,
   submitTyped,
 } from "./scan.js";
+import {
+  findCopy,
+  lineText,
+  purchaseStore,
+  receiptNodes,
+  renderPurchases,
+  statusLabel,
+} from "./purchases.js";
 import { fold, renderCircles, renderResults, searchCircles, searchTitles } from "./search.js";
 import {
   attentionList,
-  COPY_SOURCES,
   dismissAttention,
   pendingCount,
   pendingPurchases,
@@ -232,6 +235,7 @@ function showPanel(name) {
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
+  if (name === "purchases") renderPurchases($("#purchase-list"));
 }
 
 // The header menu (shop-purchase-list D8): the WAI-ARIA disclosure pattern,
@@ -354,20 +358,6 @@ async function renderList() {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
   }
   return rows.length + books.length;
-}
-
-// A copy by 個別資料_id from the snapshot sources that hold copies (a book in
-// shop_copy, or a wanted 同人誌), or undefined.
-async function findCopy(id) {
-  for (const name of COPY_SOURCES) {
-    const row = (await snapshot(name)).find((r) => r["個別資料_id"] === id);
-    if (row) return row;
-  }
-  // A pending copy, on no list (D17, #278): from the snapshot (a title search
-  // result, or an offline scan), else from an online scan's isbn_lookup.
-  const pending = (await snapshot("shop_pending_copy")).find((r) => r["個別資料_id"] === id);
-  if (pending) return { ...pending, unlisted: true };
-  return resultCopy(id);
 }
 
 async function setFilter(next) {
@@ -1190,9 +1180,6 @@ async function renderLastSync() {
   if (time.textContent !== text) time.textContent = text;
 }
 
-// A status as the glossary names it (status.*), or — when unknown.
-const statusLabel = (status) => (status == null ? "—" : t(`status.${status}`));
-
 // How the attention list names a write and says why it was refused.
 function attentionText(item) {
   const { payload } = item;
@@ -1216,89 +1203,12 @@ function attentionText(item) {
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
-// One line of a purchase as 「title ¥price」, in the purchase's currency:
-// the copy's name from the entry's meta, else the snapshot, else its id; an
-// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows, as
-// 「割引 −$1.40」 (the plan is named once, on the purchase: discount-plan D3).
-async function lineText(item, line) {
-  const { currency } = item.payload;
-  const id = line["個別資料_id"];
-  const other = line.uncatalogued;
-  let name = line.isbn ?? (other ? `「${other.label}」×${other.quantity ?? 1}` : undefined);
-  if (id != null) {
-    const row = await findCopy(id);
-    name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
-  }
-  const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
-  const off = (line.discounts ?? []).map(
-    (d) => ` ${t("discount")} −${formatMoney(d.amount, currency)}`,
-  );
-  return `${name} ${price}${off.join("")}`;
-}
-
-// A purchase's store, as {label, zone}: its 小売店 row, or the new store it
-// names (receipt-details D9, D10).
-async function purchaseStore(payload) {
-  const storeId = payload?.["小売店_id"];
-  if (storeId == null) {
-    const store = {
-      english_name: payload?.new_store_english_name,
-      japanese_name: payload?.new_store_japanese_name,
-      store_location: payload?.new_store_location,
-      country: payload?.new_store_country ?? "jp",
-    };
-    return { label: storeLabel(store), zone: storeZone(store) };
-  }
-  const row = (await snapshot("小売店")).find((r) => r.id === storeId);
-  return { label: row ? storeLabel(row) : `#${storeId}`, zone: storeZone(row) };
-}
-
-// A purchase's receipt, so it can be read and re-entered: the store and time
-// (on the store's clock), then each line's title (or ISBN, or label) and
-// price, then the receipt total. Names come from the entry's meta (as the
-// board showed them), else the snapshot, else the id.
-async function receiptNodes(item) {
-  const { payload, meta } = item;
-  const p = (text) => {
-    const el = document.createElement("p");
-    el.textContent = text;
-    return el;
-  };
-  const store = await purchaseStore(payload);
-  const where = meta?.store || store.label;
-  const when = new Date(payload?.purchased_at);
-  const time = Number.isNaN(when.getTime())
-    ? ""
-    : instantToWallTime(when, store.zone).replace("T", " ");
-  const lines = document.createElement("ul");
-  for (const line of payload?.lines ?? []) {
-    const li = document.createElement("li");
-    li.className = "receipt-line";
-    li.textContent = await lineText(item, line);
-    lines.append(li);
-  }
-  // The purchase's plan, by name, once (discount-plan D3).
-  const planId = payload?.discount_program_id;
-  const plan =
-    planId == null ? null : (await snapshot("discount_program")).find((r) => r.id === planId);
-  const box = document.createElement("div");
-  box.className = "receipt";
-  // The receipt's number, as receipts print it (purchase-transaction-number
-  // D3).
-  const number = payload?.store_transaction_id;
-  const head = `${where} ${time}${number ? ` No. ${number}` : ""}`;
-  box.append(p(plan ? `${head} ${t("discountPlan")}: ${plan.name}` : head), lines);
-  if (payload?.total != null) {
-    box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
-  }
-  return box;
-}
-
 // #pending: the writes waiting to be sent, and #pending-purchases their
 // receipts; #unsent-adds: the adds; and #attention: the refused ones, each
 // with a button to dismiss it, and a refused purchase with its receipt and
 // 「ボードに戻す」; #kept-adds: the adds waiting on the owner, hidden at none.
-// The search view, when shown, is redrawn too: it lists the adds' states.
+// The search view, when shown, is redrawn too: it lists the adds' states;
+// and the purchase list, when shown (shop-purchase-list D8).
 async function renderQueue() {
   const [{ writes, adds }, refused, pending, known] = await Promise.all([
     pendingCount(),
@@ -1346,6 +1256,7 @@ async function renderQueue() {
   applyLabels($("#attention ul"));
   $("#attention").hidden = refused.length === 0;
   if (!$("#view-search").hidden) await renderSearch();
+  if (!$("#view-purchases").hidden) await renderPurchases($("#purchase-list"));
 }
 document.addEventListener("shop:queue", () => renderQueue());
 

@@ -19,8 +19,10 @@ import re
 import struct
 import time
 import zlib
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, unquote, urlparse
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -1717,6 +1719,149 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     number.fill("0124")
     expect(when).to_have_attribute("aria-invalid", "false")
     expect(number).to_have_attribute("aria-invalid", "false")
+
+
+# The purchase list (shop-purchase-list D3, D6, D7) ------------------------
+
+BAG = "レジ袋（小）"
+
+
+def _record(conn, at, lines: list, **options) -> int:
+    """One 購入 at the test store, through record_purchase, as the app sends
+    it; `options` are its other named arguments."""
+    (store,) = conn.execute(
+        "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+    ).fetchone()
+    names = ", ".join(f"{name} => %({name})s" for name in options)
+    (purchase,) = conn.execute(
+        "SELECT record_purchase(op_id => gen_random_uuid(), 小売店_id => %(store)s, "
+        "purchased_at => %(at)s, currency => 'jpy', lines => %(lines)s"
+        + (f", {names}" if names else "")
+        + ")",
+        {"store": store, "at": at, "lines": json.dumps(lines), **options},
+    ).fetchone()
+    return purchase
+
+
+def _purchase_row(page, purchase_id: int):
+    return page.locator(f'#purchase-list > li[data-key="p:{purchase_id}"]')
+
+
+def test_purchase_list(stack, world, shop_signed_in):
+    """Recorded purchases on their own view, newest first, each opening to
+    its lines, and offline from the snapshot (spec client/shopping-pwa:
+    Recorded purchases are listed on their own view; A purchase's lines are
+    shown on tap; The purchase list works offline from the snapshot)."""
+    page = shop_signed_in
+    tokyo = ZoneInfo("Asia/Tokyo")
+    now = datetime.now(tokyo).replace(second=0, microsecond=0) - timedelta(minutes=5)
+    with psycopg.connect(stack["dsn"]) as conn:
+        recent = _record(
+            conn,
+            now,
+            [
+                {"個別資料_id": world["a1"], "price": 748},
+                {
+                    "個別資料_id": world["a2"],
+                    "price": 990,
+                    "discounts": [{"amount": 99}],
+                },
+                {"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5},
+            ],
+            total=1644,
+            taxes=json.dumps([{"rate": 10, "tax": 149}]),
+            brought_home=False,
+        )
+        past = _record(
+            conn,
+            datetime(2019, 5, 3, 12, 0, tzinfo=tokyo),
+            [{"個別資料_id": world["b2"], "price": 600}],
+            total=700,
+            past_receipt=True,
+        )
+    _fresh(page)
+    expect(_card(page, world["d"])).to_be_visible()  # this world's snapshot
+    _from_menu(page, '[data-menu="purchases"]')
+    rows = page.locator("#purchase-list > li")
+    # The recent one first: the store, the time on the store's clock, the
+    # total in yen, the tax, the discount and the status.
+    first = rows.first.locator("summary")
+    expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
+    expect(first.locator(".store")).to_have_text(STORE)
+    expect(first.locator(".when")).to_have_text(
+        f"{now.year}/{now.month}/{now.day} {now:%H:%M}"
+    )
+    expect(first.locator(".total")).to_have_text("¥1,644")
+    expect(first.locator(".tax")).to_have_text("消費税 ¥149")
+    expect(first.locator(".discounts")).to_have_text("割引 −¥99")
+    expect(first.locator(".status")).to_have_text("持ち帰り中")
+    expect(first.locator(".differs")).to_have_count(0)
+    # The 2019 one below, with the warning; no tax or discount to show.
+    old = _purchase_row(page, past)
+    summary = old.locator("summary")
+    expect(summary.locator(".when")).to_have_text("2019/5/3 12:00")
+    expect(summary.locator(".total")).to_have_text("¥700")
+    expect(summary.locator(".tax")).to_have_count(0)
+    expect(summary.locator(".discounts")).to_have_count(0)
+    expect(summary.locator(".status")).to_have_text("持ち帰り済み")
+    expect(summary.locator(".differs")).to_have_text("⚠ 明細の合計と違います")
+    keys = rows.evaluate_all("(lis) => lis.map((li) => li.dataset.key)")
+    assert keys.index(f"p:{recent}") < keys.index(f"p:{past}")
+
+    def lines_of(row):
+        row.locator("summary").click()
+        return row.locator(".purchase-line")
+
+    # Tapped, the recent one's lines in receipt order.
+    lines = lines_of(rows.first)
+    expect(lines).to_have_count(3)
+    copy, discounted, bag = lines.nth(0), lines.nth(1), lines.nth(2)
+    expect(copy.locator(".title")).to_have_text(f"{TITLE}A 1")
+    expect(copy.locator(".publisher")).to_have_text(PUBLISHER)
+    expect(copy.locator(".price")).to_have_text("¥748")
+    expect(copy.locator(".discount")).to_have_count(0)
+    expect(copy.locator(".isbn")).to_have_text(f"ISBN {_isbn_of(stack, world['a1'])}")
+    expect(copy.locator(".statuses")).to_have_text("記録時 買いたい → 現在 購入済み")
+    expect(discounted.locator(".title")).to_have_text(f"{TITLE}A 2")
+    expect(discounted.locator(".price")).to_have_text("¥990")
+    expect(discounted.locator(".discount")).to_have_text("割引 −¥99")
+    expect(bag.locator(".title")).to_have_text(f"{BAG} ×1")
+    expect(bag.locator(".price")).to_have_text("¥5")
+    expect(bag.locator(".isbn")).to_have_count(0)
+    expect(bag.locator(".statuses")).to_have_count(0)
+    totals = rows.first.locator(".purchase-totals")
+    expect(totals).to_contain_text("レシートの合計 ¥1,644")
+    expect(totals).not_to_contain_text("明細から計算")
+    expect(totals).to_contain_text("うち消費税 ¥149")
+    # The 2019 one: its line, and both totals.
+    lines = lines_of(old)
+    expect(lines).to_have_count(1)
+    expect(lines.first.locator(".title")).to_have_text(f"{TITLE}B 25.2")
+    expect(lines.first.locator(".price")).to_have_text("¥600")
+    totals = old.locator(".purchase-totals")
+    expect(totals).to_contain_text("レシートの合計 ¥700")
+    expect(totals).to_contain_text("明細から計算 ¥600")
+    # In English, the open row is redrawn and stays open.
+    _from_menu(page, "#lang")
+    expect(old.locator("summary .status")).to_have_text("Already home")
+    expect(old.locator(".purchase-totals")).to_contain_text("From the lines ¥600")
+    _from_menu(page, "#lang")
+
+    # Offline after the sync: a reload, and the same row opens from the
+    # snapshot, with the time of the last sync.
+    page.context.set_offline(True)
+    try:
+        page.reload()
+        _app_shown(page)
+        expect(page.locator("#offline")).to_be_visible()
+        _from_menu(page, '[data-menu="purchases"]')
+        expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
+        lines = lines_of(rows.first)
+        expect(lines).to_have_count(3)
+        expect(lines.nth(2).locator(".title")).to_have_text(f"{BAG} ×1")
+        expect(page.locator("#last-sync")).to_be_visible()
+    finally:
+        page.context.set_offline(False)
 
 
 # The 会計 board (plan Task 10) -------------------------------------------

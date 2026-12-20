@@ -1186,3 +1186,84 @@ select {
 #circle-results .placement {
   color: var(--muted);
 }
+
+/* The purchase list (shop-purchase-list D6): one <details> per purchase,
+   its summary the row, its lines drawn when first opened. */
+#purchase-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#purchase-list > li {
+  border-bottom: 1px solid var(--line);
+}
+
+#purchase-list summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  min-height: var(--control-height);
+  padding: 0.5rem 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+#purchase-list .store {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+#purchase-list .tax,
+#purchase-list .discounts,
+#purchase-list .when {
+  color: var(--muted);
+}
+
+#purchase-list .status,
+#purchase-list .mark {
+  color: var(--accent-text);
+}
+
+#purchase-list .differs {
+  color: var(--error);
+}
+
+#purchase-list .purchase-detail {
+  padding: 0 0 0.75rem;
+}
+
+#purchase-list .purchase-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.purchase-line {
+  padding: 0.4rem 0;
+  border-top: 1px dashed var(--line);
+}
+
+.purchase-line p,
+.purchase-totals p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.purchase-line .publisher,
+.purchase-line .isbn,
+.purchase-line .statuses {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.purchase-totals {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.purchases-empty {
+  padding: 1rem 0;
+  color: var(--muted);
+}

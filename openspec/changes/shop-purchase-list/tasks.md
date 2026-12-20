@@ -72,7 +72,7 @@ task it names.
 
 ## 5. The purchases view (D3, D6, D7; 1.5 h)
 
-- [ ] 5.1 Test first: new `test_purchase_list` in
+- [x] 5.1 Test first: new `test_purchase_list` in
       `tests/deploy/test_shop_stack.py`. It seeds, by SQL through
       `record_purchase`, a recent receipt (a copy bought from `want`, a line
       with a discount, a bag) and a 2019 past receipt whose printed total
@@ -84,7 +84,7 @@ task it names.
       and, for the 2019 one, both totals. Then offline, a reload, and the same
       row opens with `#last-sync` shown. Verify: it fails at the first row. (0.4
       h)
-- [ ] 5.2 `app/shop/cache.js`: the two sources (D3). `app/shop/purchases.js`:
+- [x] 5.2 `app/shop/cache.js`: the two sources (D3). `app/shop/purchases.js`:
       `renderPurchases` (textContent only), the `<details>` rows and their
       detail drawn on first `toggle`; `receiptNodes`, `lineText` and
       `purchaseStore` moved here from `app.js` unchanged. `app/shop/app.js`:
