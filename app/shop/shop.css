@@ -792,6 +792,37 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* Under the rate: 計算値, or that a tax with no rate isn't recorded (D23). */
+#rate-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  justify-self: end;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* After 「購入を記録」: queued, then recorded, for a few seconds (D25). */
+#board-recorded {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  animation: recorded-in 0.2s ease-out;
+}
+
+@keyframes recorded-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #board-recorded {
+    animation: none;
+  }
+}
+
 #board button[type="submit"] {
   min-height: 52px;
   font-weight: 700;

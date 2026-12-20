@@ -395,6 +395,8 @@
               <label for="tax" id="tax-label" data-i18n="taxIncluded">
                 うち消費税
               </label>
+              <!-- Prefilled from the total when the prices exclude tax,
+                   until the owner types in it (design D23). -->
               <input
                 id="tax"
                 name="tax"
@@ -402,6 +404,7 @@
                 inputmode="decimal"
                 autocomplete="off"
                 placeholder="¥"
+                data-touch
               />
               <label for="tax-rate" data-i18n="taxRate">税率（%）</label>
               <input
@@ -409,8 +412,12 @@
                 name="tax_rate"
                 inputmode="decimal"
                 autocomplete="off"
+                aria-describedby="rate-note"
                 data-touch
               />
+              <!-- 計算値 when the rate was calculated from the tax, or that
+                   a tax with no rate isn't recorded (design D23). -->
+              <p id="rate-note" hidden></p>
               <label class="switch">
                 <input type="checkbox" name="prices_exclude_tax" data-touch />
                 <span data-i18n="pricesExcludeTax">価格は税抜</span>
@@ -419,10 +426,18 @@
                 <input type="checkbox" name="tax_free" />
                 <span data-i18n="taxFree">免税</span>
               </label>
+              <!-- Where the books are now: ticked in dollars, unticked in
+                   yen, until the owner sets it (design D24). -->
+              <label class="switch">
+                <input type="checkbox" name="brought_home" data-touch />
+                <span data-i18n="broughtHome">持ち帰り済み</span>
+              </label>
             </div>
             <button type="submit" class="primary" data-i18n="recordPurchase" disabled>
               購入を記録
             </button>
+            <!-- Queued, then recorded, for a few seconds (design D25). -->
+            <p id="board-recorded" role="status" aria-live="polite" hidden></p>
           </form>
         </section>
       </div>

@@ -51,6 +51,7 @@ import {
   openPlanForm,
   showPlanStores,
   prefillBoard,
+  purchaseSummary,
   readBoard,
   recordPurchase,
   refreshBoard,
@@ -379,13 +380,20 @@ const setsBoard = (el) =>
   !(el.id === "board-store" && el.value === NEW_STORE) &&
   !(el.id === "board-plan" && el.value === NEW_PLAN);
 
+// The tax rate (D23): a rate typed is the owner's, so it loses the 計算値
+// mark; one emptied asks for the calculated rate, once the field is left
+// (never mid-typing).
 $("#board").addEventListener("input", (event) => {
   if (setsBoard(event.target)) event.target.dataset.touched = "1";
+  if (event.target.name === "tax_rate") delete event.target.dataset.calculated;
   refreshBoard();
 });
 $("#board").addEventListener("change", (event) => {
   if (event.target.matches("input.money")) tidyMoney(event.target);
   if (setsBoard(event.target)) event.target.dataset.touched = "1";
+  if (event.target.name === "tax_rate" && event.target.value.trim() === "") {
+    event.target.dataset.calculated = "1";
+  }
   // Another store has no purchase at the refused time (#307).
   if (event.target.id === "board-store" && setsBoard(event.target)) clearTimeClash();
   if (event.target.id === "board-currency") tidyAllMoney();
@@ -610,7 +618,10 @@ $("#board").addEventListener("submit", async (event) => {
   recording = true;
   event.currentTarget.querySelector("button[type=submit]").disabled = true;
   try {
-    await recordPurchase(board, lineKeys);
+    const summary = purchaseSummary(board); // before the board resets
+    const opId = await recordPurchase(board, lineKeys);
+    awaitingRecord.set(opId, summary);
+    showRecorded(t("purchaseQueued"));
     await renderList(); // the recorded lines leave the board
     resetBoard(filter);
   } finally {
@@ -620,6 +631,43 @@ $("#board").addEventListener("submit", async (event) => {
   }
   await sync();
 });
+
+// The confirmation under 「購入を記録」 (D25): 送信待ちに入れました once
+// queued, then 記録しました：<store> <M/D HH:mm> · <total> once a sync pass
+// finds the purchase sent. role="status": its text is written only when it
+// changes, so each state is announced once. Hidden RECORDED_MS after it was
+// last written. `awaitingRecord` (op_id → summary) is this page's purchases
+// not yet seen accepted; a reload forgets them.
+const RECORDED_MS = 6000;
+const awaitingRecord = new Map();
+let recordedTimer = 0;
+
+function showRecorded(text) {
+  const line = $("#board-recorded");
+  if (line.textContent !== text) line.textContent = text;
+  line.hidden = false;
+  clearTimeout(recordedTimer);
+  recordedTimer = setTimeout(() => {
+    line.hidden = true;
+    line.textContent = "";
+  }, RECORDED_MS);
+}
+
+// After a sync pass: a purchase gone from the queue and not refused was
+// recorded, and says so if the board is open; a refused one is left to the
+// attention list.
+async function confirmRecorded() {
+  if (awaitingRecord.size === 0) return;
+  const waiting = new Set((await all("outbox")).map((entry) => entry.op_id));
+  const refused = new Set((await attentionList()).map((entry) => entry.op_id));
+  let last = null;
+  for (const [opId, summary] of awaitingRecord) {
+    if (waiting.has(opId) && !refused.has(opId)) continue;
+    awaitingRecord.delete(opId);
+    if (!refused.has(opId)) last = summary;
+  }
+  if (last !== null && !$("#view-checkout").hidden) showRecorded(`${t("purchaseRecorded")}${last}`);
+}
 
 // A cover or mark, tapped (on the list or a result's card): shown full size
 // until the next tap.
@@ -945,6 +993,7 @@ async function syncPass(verdict) {
     }
   }
   await renderQueue();
+  await confirmRecorded();
   await scheduleRepeat();
   // busy: another tab's pass, whose end this tab can't see; auth: the app
   // leaves for sign-in. Either way the strip just closes.

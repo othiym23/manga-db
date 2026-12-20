@@ -1639,6 +1639,14 @@ def test_checkout_blank_prices(stack, world, shop_signed_in):
     _price(page, first).fill("660")
     page.select_option("#board-store", label=STORE)
     expect(record).to_be_enabled()
+    # A tax with no rate, and a blank price to calculate none from, doesn't
+    # block recording: the tax isn't recorded, and the board says so (D23).
+    page.fill("#tax", "60")
+    page.fill("#tax-rate", "")
+    page.locator("#tax-rate").blur()
+    expect(page.locator("#tax-rate")).to_have_value("")
+    expect(page.locator("#rate-note")).to_have_text("税率なし：税額は記録しません")
+    expect(record).to_be_enabled()
     record.click()
     _await_status(page, stack, first, "purchased")
     _await_status(page, stack, second, "purchased")
@@ -1739,6 +1747,8 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#store option", has_text=label)).to_have_count(1)
         page.click("#board button[type=submit]")
         expect(_pending(page)).to_have_text("1")
+        # Queued, with the API out of reach: the board says so (D25).
+        expect(page.locator("#board-recorded")).to_have_text("送信待ちに入れました")
         expect(page.locator("#board-lines li")).to_have_count(0)
         # A second purchase there, the store chosen again from the menu.
         _scan_to_board(page, isbn)
@@ -1777,6 +1787,8 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     finally:
         context.set_offline(False)
     page.click("#send")
+    # Accepted while the board is open: the confirmation follows (D25).
+    expect(page.locator("#board-recorded")).to_contain_text(f"記録しました：{label}")
     _await_status(page, stack, first, "purchased")
     _await_status(page, stack, wanted, "purchased")
     _await_status(page, stack, old, "purchased")
@@ -1789,12 +1801,15 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
             (NEW_STORE,),
         ).fetchall()
         currencies = conn.execute(
-            "SELECT b.currency::text FROM 購入 AS b JOIN 小売店 AS s ON b.小売店_id = s.id "
+            "SELECT b.currency::text, b.status::text FROM 購入 AS b "
+            "JOIN 小売店 AS s ON b.小売店_id = s.id "
             "WHERE s.english_name = %s ORDER BY b.id",
             (NEW_STORE,),
         ).fetchall()
     assert stores == [(NEW_STORE_JA, "神保町")]
-    assert currencies == [("jpy",)] * 3
+    # Yen on the board defaults to in luggage, and the earlier app's purchase,
+    # with no brought_home, stays in luggage (D24).
+    assert currencies == [("jpy", "in luggage")] * 3
     bought = _purchases(stack, NEW_STORE)
     assert [ops for (_, _total, _tax, ops, _items) in bought] == [1, 1, 1]
     assert {frozenset(items) for (*_, items) in bought} == {
@@ -1820,7 +1835,8 @@ PROGRAM = f"{TITLE} Kinokuniya Rewards"
 def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
     """Receipt A on a phone set to Japan time: the board is in dollars at a US
     store, its plan is the store's program, whose 10% goes on every line, the
-    tax is added, and the time is read on the store's clock. Then, at a store
+    tax is added (its rate calculated, then typed), the purchase is brought
+    home, a confirmation follows, and the time is read on the store's clock. Then, at a store
     in Japan, the board is in yen with no plan, switched to dollars for one
     receipt, recorded at the US store with the plan set to none by hand; and a
     bag goes beside a book with a discount typed by hand."""
@@ -1892,8 +1908,19 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         # A discount is an amount, with no name (D3).
         expect(page.locator("#board [data-field=discount_name]")).to_have_count(0)
         expect(page.locator("#board input[name=prices_exclude_tax]")).to_be_checked()
+        # Dollars: bought at home, not in luggage, by default (D24).
+        home = page.locator("#board input[name=brought_home]")
+        expect(home).to_be_checked()
+        # With no rate typed, the tax gives one, marked 計算値 (D23); a rate
+        # typed replaces it, unmarked.
+        rate = page.locator("#tax-rate")
+        note = page.locator("#rate-note")
+        expect(rate).to_have_value("")
         page.fill("#tax", "6.98")
+        expect(rate).to_have_value("8.623")
+        expect(note).to_have_text("計算値")
         page.fill("#tax-rate", "8.625")
+        expect(note).to_be_hidden()
         page.fill("#receipt", "87.93")
         lines_sum = page.locator("#lines-sum")
         expect(lines_sum).to_have_text("$87.93")
@@ -1904,11 +1931,20 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         expect(lines_sum).to_have_text("$87.93")
         page.fill("#board input[name=purchased_at]", "2026-12-04T13:00")
         page.click("#board button[type=submit]")
+        # The confirmation, once the server has it (D25).
+        recorded_note = page.locator("#board-recorded")
+        expect(recorded_note).to_have_text(
+            f"記録しました：{US_STORE} 12/4 13:00 · $87.93"
+        )
+        expect(recorded_note).to_have_attribute("role", "status")
         for copy in five:
             _await_status(page, stack, copy, "purchased")
         with psycopg.connect(stack["dsn"]) as conn:
             recorded = conn.execute(
-                "SELECT b.currency::text, b.total, tax(b), b.prices_exclude_tax, "
+                "SELECT b.status::text, "
+                "(SELECT row(t.rate, t.rate_calculated)::text FROM purchase_tax AS t "
+                " WHERE t.購入_id = b.id), "
+                "b.currency::text, b.total, tax(b), b.prices_exclude_tax, "
                 "b.purchased_at = '2026-12-04 21:00+00', label(b), "
                 "(SELECT sum(l.price) FROM purchase_line AS l WHERE l.購入_id = b.id), "
                 "(SELECT sum(d.amount) FROM purchase_line_discount AS d "
@@ -1921,6 +1957,8 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             ).fetchall()
         assert recorded == [
             (
+                "brought home",
+                "(8.625,f)",
                 "usd",
                 Decimal("87.93"),
                 Decimal("6.98"),
@@ -1932,6 +1970,7 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 program,
             )
         ]
+        expect(recorded_note).to_be_hidden(timeout=15_000)  # it goes away
 
         # A store in Japan, which no program covers: yen and no plan, until
         # switched to dollars for one receipt.
@@ -1951,25 +1990,57 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         page.select_option("#board-store", label=US_STORE)
         expect(plan).to_have_value(str(program))
         page.select_option("#board-plan", "")
+        home.uncheck()  # in luggage, by hand
         page.fill("#board input[name=purchased_at]", "2026-12-05T10:00")
         page.select_option("#board-store", label=STORE)
         page.select_option("#board-store", label=US_STORE)
         expect(plan).to_have_value("")
         expect(currency).to_have_value("usd")
+        expect(home).not_to_be_checked()
+        # The worked example (owner, 2026-12-20): $11.99 - $1.20 and
+        # $8.99 - $0.90, total $20.51, no rate printed. The tax is prefilled;
+        # the store's remembered rate, cleared, gives way to 8.633 calculated.
+        e_isbn = _isbn_of(stack, world["e"])
+        _isbn_line(page, e_isbn).fill("11.99")
+        page.locator(f'#board-lines li[data-isbn="{e_isbn}"] input.discount').fill(
+            "1.20"
+        )
+        page.click("#add-other")
+        other = page.locator("#board-lines li[data-other]")
+        other.locator('[data-field="label"]').fill("BOOK")
+        other.locator("input.price").fill("8.99")
+        other.locator("input.discount").fill("0.90")
+        expect(rate).to_have_value("8.625")  # the store's last typed rate
+        expect(note).to_be_hidden()
+        page.fill("#receipt", "20.51")
+        expect(page.locator("#tax")).to_have_value("$1.63")
+        page.fill("#tax-rate", "")
+        rate.blur()
+        expect(rate).to_have_value("8.633")
+        expect(note).to_have_text("計算値")
+        expect(lines_sum).to_have_text("$20.51")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["e"], "purchased")
         expect(currency).to_have_value("jpy")
+        # A calculated rate is not remembered for the store.
+        page.select_option("#board-store", label=US_STORE)
+        expect(rate).to_have_value("8.625")
+        expect(note).to_be_hidden()
         with psycopg.connect(stack["dsn"]) as conn:
             by_hand = conn.execute(
                 "SELECT b.currency::text, b.purchased_at = '2026-12-05 18:00+00', "
                 "EXISTS (SELECT 1 FROM purchase_discount_program AS p "
-                "        WHERE p.購入_id = b.id) "
+                "        WHERE p.購入_id = b.id), b.status::text, "
+                "(SELECT row(t.rate, t.tax, t.rate_calculated)::text FROM purchase_tax AS t "
+                " WHERE t.購入_id = b.id), b.total "
                 "FROM 購入 AS b JOIN purchase_line AS l ON l.購入_id = b.id "
                 "JOIN purchase_item AS i ON i.purchase_line_id = l.id "
                 "WHERE i.個別資料_id = %s",
                 (world["e"],),
             ).fetchall()
-        assert by_hand == [("usd", True, False)]
+        assert by_hand == [
+            ("usd", True, False, "in luggage", "(8.633,1.63,t)", Decimal("20.51"))
+        ]
 
         # A book at ¥660 and a bag at ¥11.
         book = _isbn_of(stack, world["f"])
@@ -1995,11 +2066,13 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         # run within the second of the last purchase here (購入_natural_key).
         page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
         expect(lines_sum).to_have_text("¥607")
+        expect(home).not_to_be_checked()  # yen: in luggage by default
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["f"], "purchased")
         with psycopg.connect(stack["dsn"]) as conn:
             at_store = conn.execute(
-                "SELECT b.currency::text, l.line_number, l.price, i.個別資料_id IS NOT NULL, "
+                "SELECT b.status::text, b.currency::text, l.line_number, l.price, "
+                "i.個別資料_id IS NOT NULL, "
                 "u.kind::text, u.label, u.quantity, "
                 "(SELECT sum(d.amount) FROM purchase_line_discount AS d "
                 " WHERE d.purchase_line_id = l.id), "
@@ -2014,6 +2087,7 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             ).fetchall()
         assert at_store == [
             (
+                "in luggage",
                 "jpy",
                 1,
                 Decimal("660.00"),
@@ -2024,7 +2098,18 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 Decimal("64.00"),
                 False,
             ),
-            ("jpy", 2, Decimal("11.00"), False, "bag", "レジ袋（中）", 1, None, False),
+            (
+                "in luggage",
+                "jpy",
+                2,
+                Decimal("11.00"),
+                False,
+                "bag",
+                "レジ袋（中）",
+                1,
+                None,
+                False,
+            ),
         ]
     finally:
         context.close()

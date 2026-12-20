@@ -82,6 +82,19 @@ PROGRAM_STORES = [
     {"discount_program_id": 6, "小売店_id": 7},
 ]
 
+# Board lines ({price, discount}) for the tax and rate helpers.
+WORKED = [{"price": 11.99, "discount": 1.20}, {"price": 8.99, "discount": 0.90}]
+WORKED_BLANK = [*WORKED, {"price": None, "discount": None}]
+RECEIPT_A = [
+    {"price": 13.99, "discount": 1.40},
+    {"price": 26.99, "discount": 2.70},
+    {"price": 11.99, "discount": 1.20},
+    {"price": 13.99, "discount": 1.40},
+    {"price": 22.99, "discount": 2.30},
+]
+# 紀伊國屋書店 新宿本店's sum, as if its prices included the tax: ¥7,557.
+YEN_LINES = [{"price": 7557, "discount": None}]
+
 # (case id, function, arguments, expected result)
 CASES = [
     ("storePlan one program covers", "storePlan", ["3", PROGRAM_STORES], 4),
@@ -154,6 +167,53 @@ CASES = [
         [[{"price": 10, "discount": None}], None, True, "usd"],
         None,
     ),
+    # The tax prefilled from the total, and the rate calculated from the tax
+    # (receipt-details design D23). The worked example (owner, 2026-12-20):
+    # $11.99 - $1.20 and $8.99 - $0.90 is $18.88; total $20.51, tax $1.63,
+    # and 1.63 / 18.88 is 8.633% (San Francisco's is 8.625%).
+    ("taxFromTotal worked example", "taxFromTotal", [WORKED, 20.51, True, "usd"], 1.63),
+    (
+        "taxFromTotal a blank price",
+        "taxFromTotal",
+        [WORKED_BLANK, 20.51, True, "usd"],
+        None,
+    ),
+    (
+        "taxFromTotal total below net",
+        "taxFromTotal",
+        [WORKED, 18.00, True, "usd"],
+        None,
+    ),
+    (
+        "taxFromTotal total equals net",
+        "taxFromTotal",
+        [WORKED, 18.88, True, "usd"],
+        None,
+    ),
+    ("taxFromTotal no total", "taxFromTotal", [WORKED, None, True, "usd"], None),
+    (
+        "taxFromTotal prices include tax",
+        "taxFromTotal",
+        [YEN_LINES, 7557, False, "jpy"],
+        None,
+    ),
+    ("rateFromTax worked example", "rateFromTax", [WORKED, 1.63, True, "usd"], 8.633),
+    ("rateFromTax receipt A", "rateFromTax", [RECEIPT_A, 6.98, True, "usd"], 8.623),
+    (
+        "rateFromTax prices include tax",
+        "rateFromTax",
+        [YEN_LINES, 687, False, "jpy"],
+        10,
+    ),
+    (
+        "rateFromTax a blank price",
+        "rateFromTax",
+        [WORKED_BLANK, 1.63, True, "usd"],
+        None,
+    ),
+    ("rateFromTax no tax", "rateFromTax", [WORKED, None, True, "usd"], None),
+    ("rateFromTax no lines", "rateFromTax", [[], 1.63, True, "usd"], None),
+    ("rateFromTax 100% or more", "rateFromTax", [WORKED, 18.88, True, "usd"], None),
     (
         "wallTimeToInstant",
         "wallTimeToInstant",

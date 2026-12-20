@@ -39,8 +39,10 @@ import {
   formatMoney,
   instantToWallTime,
   parseMoney,
+  rateFromTax,
   splitStoreName,
   storePlan,
+  taxFromTotal,
   wallTimeToInstant,
 } from "./receipt.js";
 import { addLocalCopy, enqueue, setLocalStatus, withRetry } from "./sync.js";
@@ -182,12 +184,13 @@ const memoryRead = get("prefs", MEMORY).then(
 
 export const boardMemoryRead = () => memoryRead;
 
-// Keeps a recorded board's dollar tax rate for its store. A convenience: a
+// Keeps a recorded board's dollar tax rate for its store, when the owner
+// typed it: a calculated rate is not remembered (D23). A convenience: a
 // failed write is ignored, so a purchase already queued always goes on to
 // reset the board.
 export async function rememberBoard(board, store) {
   if (!store) return;
-  if (board.currency === "usd" && board.taxes.length > 0) {
+  if (board.currency === "usd" && board.taxes.length > 0 && !board.taxes[0].rate_calculated) {
     memory.rates[store] = String(board.taxes[0].rate);
   }
   try {
@@ -333,9 +336,10 @@ const planRate = (id) => {
 
 // The board's defaults for its store, for each field the owner has not set
 // (D13): the store's currency; prices excluding tax in dollars; a tax rate of
-// 10 in yen, and the store's last rate in dollars; the one program covering
-// the store as the plan (discount-plan D4), and the plan's rate as the
-// percentage (D2); and now on the store's clock.
+// 10 in yen, and the store's last rate in dollars; bought at home in dollars
+// and in luggage in yen (D24); the one program covering the store as the plan
+// (discount-plan D4), and the plan's rate as the percentage (D2); and now on
+// the store's clock.
 function applyStoreDefaults() {
   const form = boardForm();
   const store = chosenStore();
@@ -345,7 +349,9 @@ function applyStoreDefaults() {
   if (!touched(form.prices_exclude_tax)) form.prices_exclude_tax.checked = currency === "usd";
   if (!touched(form.tax_rate)) {
     form.tax_rate.value = currency === "usd" ? (memory.rates[value] ?? "") : "10";
+    delete form.tax_rate.dataset.calculated;
   }
+  if (!touched(form.brought_home)) form.brought_home.checked = currency === "usd";
   if (!touched(form.plan) && form.plan.value !== NEW_PLAN) {
     const plan = String(storePlan(value, plans.stores) ?? "");
     form.plan.value = [...form.plan.options].some((o) => o.value === plan) ? plan : "";
@@ -365,6 +371,48 @@ function applyStoreDefaults() {
     ? "tax"
     : "taxIncluded";
   applyLabels(document.getElementById("board-totals"));
+}
+
+// The tax and rate the board can work out (D23). The tax, while the owner
+// hasn't typed in it, is the total less the lines' net when the prices
+// exclude tax. The rate is calculated from the tax when it is blank and
+// untouched after the store's defaults, or holds a calculated rate (also
+// one the owner emptied: app.js marks it on leaving the field); it is
+// marked 計算値. A tax that has no rate and none to calculate is not
+// recorded, and the note says so.
+function applyTaxFigures() {
+  const form = boardForm();
+  const currency = boardCurrency();
+  const lines = [...form.querySelectorAll("#board-lines li")].map((li) => readLine(li, currency));
+  const readable = lines.every((line) => line.invalid.length === 0);
+  const amount = (input) => {
+    const value = parseMoney(input.value, currency);
+    return Number.isNaN(value) ? null : value;
+  };
+  const pricesExcludeTax = form.prices_exclude_tax.checked;
+  if (!touched(form.tax)) {
+    const tax = readable ? taxFromTotal(lines, amount(form.total), pricesExcludeTax, currency) : null;
+    const text = tax === null ? "" : formatMoney(tax, currency);
+    if (form.tax.value !== text) form.tax.value = text;
+  }
+  const rate = form.tax_rate;
+  if (rate.dataset.calculated || (!touched(rate) && rate.value.trim() === "")) {
+    const value = readable ? rateFromTax(lines, amount(form.tax), pricesExcludeTax, currency) : null;
+    rate.value = value === null ? "" : String(value);
+    if (value !== null) rate.dataset.calculated = "1";
+  }
+  const note = document.getElementById("rate-note");
+  const key =
+    rate.dataset.calculated && rate.value !== ""
+      ? "rateCalculated"
+      : amount(form.tax) !== null && rate.value.trim() === ""
+        ? "rateMissing"
+        : null;
+  note.hidden = key === null;
+  if (key !== null && note.dataset.i18n !== key) {
+    note.dataset.i18n = key;
+    note.textContent = t(key);
+  }
 }
 
 // Fills the store from the store filter, and the store's defaults, unless the
@@ -387,13 +435,16 @@ export function resetBoard(filter) {
     form.store,
     form.purchased_at,
     form.currency,
+    form.tax,
     form.tax_rate,
     form.prices_exclude_tax,
+    form.brought_home,
     form.plan,
     percent,
   ]) {
     delete el.dataset.touched;
   }
+  delete form.tax_rate.dataset.calculated;
   clashedTime = null;
   prefillBoard(filter);
 }
@@ -450,9 +501,19 @@ export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) 
   form.total.value = money(payload.total);
   const tax = payload.taxes?.[0];
   form.tax.value = money(tax?.tax);
-  if (tax) form.tax_rate.value = String(tax.rate);
+  if (tax) {
+    form.tax.dataset.touched = "1";
+    form.tax_rate.value = String(tax.rate);
+    if (tax.rate_calculated) form.tax_rate.dataset.calculated = "1";
+    else delete form.tax_rate.dataset.calculated;
+  }
   form.prices_exclude_tax.checked = Boolean(payload.prices_exclude_tax);
   form.tax_free.checked = Boolean(payload.tax_free);
+  // A payload from before D24 has no brought_home: the default stands.
+  if (typeof payload.brought_home === "boolean") {
+    form.brought_home.checked = payload.brought_home;
+    form.brought_home.dataset.touched = "1";
+  }
   restoredPlan = String(payload.discount_program_id ?? "");
   form.plan.dataset.before = restoredPlan; // 「新しいプラン…」 then キャンセル returns here
   for (const el of [form.currency, form.tax_rate, form.prices_exclude_tax, form.plan]) {
@@ -686,9 +747,20 @@ function readAll() {
   };
   const total = money(form.total);
   const tax = money(form.tax);
+  // The rate as typed or calculated (D23). A blank rate never blocks: it is
+  // calculated from the tax when it can be, and otherwise the tax is not
+  // recorded. A rate typed that can't be read is invalid.
   const rateText = form.tax_rate.value.normalize("NFKC").trim();
-  const rate = /^[0-9]{1,2}(\.[0-9]{1,3})?$/.test(rateText) ? Number(rateText) : null;
-  if (tax !== null && rate === null) invalid.push(form.tax_rate);
+  let rate = /^[0-9]{1,2}(\.[0-9]{1,3})?$/.test(rateText) ? Number(rateText) : null;
+  let rateCalculated = Boolean(form.tax_rate.dataset.calculated);
+  if (rateText !== "" && rate === null) invalid.push(form.tax_rate);
+  if (rateText === "" && tax !== null) {
+    rate = read.every((r) => r.invalid.length === 0)
+      ? rateFromTax(read, tax, form.prices_exclude_tax.checked, currency)
+      : null;
+    rateCalculated = rate !== null;
+  }
+  const taxes = tax === null || rate === null ? [] : [{ rate, tax, rate_calculated: rateCalculated }];
   const when = wallTimeToInstant(form.purchased_at.value, boardZone());
   if (clashedTime !== null && Math.floor(when.getTime() / 1000) === clashedTime) {
     invalid.push(form.purchased_at);
@@ -696,7 +768,7 @@ function readAll() {
   // 「新しいプラン…」 is chosen while its form is open: not a plan to record.
   if (form.plan.value === NEW_PLAN) invalid.push(form.plan);
   const pricesExcludeTax = form.prices_exclude_tax.checked;
-  const sum = { lines: read, tax, pricesExcludeTax, currency };
+  const sum = { lines: read, tax: taxes.length > 0 ? tax : null, pricesExcludeTax, currency };
   if (!store || read.length === 0 || Number.isNaN(when.getTime()) || invalid.length > 0) {
     return { board: null, invalid, sum };
   }
@@ -716,9 +788,10 @@ function readAll() {
     currency,
     lines: read.map((r) => r.line),
     total,
-    taxes: tax === null ? [] : [{ rate, tax }],
+    taxes,
     prices_exclude_tax: pricesExcludeTax,
     tax_free: form.tax_free.checked,
+    brought_home: form.brought_home.checked,
     discount_program_id: /^[0-9]+$/.test(form.plan.value) ? Number(form.plan.value) : null,
   };
   return { board, invalid, sum };
@@ -732,6 +805,7 @@ export const readBoard = () => readAll().board;
 export function refreshBoard() {
   const form = boardForm();
   applyStoreDefaults();
+  applyTaxFigures();
   const { board, invalid, sum } = readAll();
   for (const input of form.querySelectorAll("#board-lines [data-field], #board-totals input")) {
     if (input.type === "checkbox") continue;
@@ -929,6 +1003,29 @@ export async function savePlan() {
 // the store's and copies' names as the board showed them, so a refused
 // receipt can be read in the attention list after its copies have left the
 // snapshot. Resolves with the op id, which is record_purchase's op_id.
+// The purchase as the confirmation names it (D25): the store as the menu
+// shows it, the time on the store's clock as M/D HH:mm, and the receipt
+// total, else 明細の合計 when every line has a price (and the tax is entered
+// when the prices exclude it), else no total. Read before the board resets.
+export function purchaseSummary(board) {
+  const form = boardForm();
+  const store = form.store.selectedOptions[0]?.textContent.trim() ?? "";
+  const wall = instantToWallTime(new Date(board.purchased_at), boardZone());
+  const [, month, day, time] = /^[0-9]{4}-([0-9]{2})-([0-9]{2})T([0-9]{2}:[0-9]{2})/.exec(wall);
+  let total = board.total;
+  if (total == null && board.lines.every((line) => line.price != null)) {
+    const lines = board.lines.map((line) => ({
+      price: line.price,
+      discount: line.discounts?.[0]?.amount ?? null,
+    }));
+    total = boardTotal(lines, board.taxes[0]?.tax ?? null, board.prices_exclude_tax, board.currency);
+  }
+  const when = `${Number(month)}/${Number(day)} ${time}`;
+  return [store, when, ...(total == null ? [] : ["·", formatMoney(total, board.currency)])].join(
+    " ",
+  );
+}
+
 export async function recordPurchase(board, lineKeys = []) {
   const ids = board.lines.map((line) => line["個別資料_id"]).filter((id) => id != null);
   const form = boardForm();
