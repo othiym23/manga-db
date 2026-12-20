@@ -387,6 +387,36 @@ async function listedCopies(isbn) {
     .sort((a, b) => a["個別資料_id"] - b["個別資料_id"]);
 }
 
+// The copy 「＋ スキャンして追加」 puts in the cart for a listed ISBN
+// (receipt-details D26): the first of the result's cards not yet in the cart,
+// or null, which leaves an ISBN-only line.
+export async function boardCopy(isbn) {
+  return (await listedCopies(isbn)).find((row) => row.status !== "in cart") ?? null;
+}
+
+// What the board's ISBN-only lines show (receipt-details D27), by ISBN: the
+// snapshot's title and 巻次, and a label from the lookup's own classify: a
+// pending copy (a followed series' new volume) is シリーズ新刊; untracked,
+// waiting or known with no copy is 新規; owned has none (the line's 複本 mark
+// says it), nor has any other listed status.
+export async function isbnFacts(isbns) {
+  const holdings = await snapshot("isbn_holding");
+  const facts = new Map();
+  for (const isbn of new Set(isbns)) {
+    const rows = holdings.filter((row) => plainIsbn(row.isbn) === isbn);
+    const { kind, status } = classify(
+      rows.flatMap((row) => row.item_statuses ?? []),
+      rows.length > 0,
+      false,
+    );
+    let label = null;
+    if (kind === "listed" && status === "pending") label = "boardSeriesNew";
+    else if (kind !== "owned" && !status) label = "boardNew";
+    facts.set(isbn, { title: rows[0] ? titleOf(rows[0]) : null, label });
+  }
+  return facts;
+}
+
 // The view ----------------------------------------------------------------------
 
 // Where an accepted ISBN goes: null shows the lookup; a function (the 会計

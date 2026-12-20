@@ -436,6 +436,11 @@
             <button type="submit" class="primary" data-i18n="recordPurchase" disabled>
               購入を記録
             </button>
+            <!-- Every line off the board, once confirmed; the store and plan
+                 stay (receipt-details design D28). -->
+            <button type="button" id="clear-board" data-i18n="clearBoard">
+              会計をクリア
+            </button>
             <!-- Queued, then recorded, for a few seconds (design D25). -->
             <p id="board-recorded" role="status" aria-live="polite" hidden></p>
           </form>
@@ -498,14 +503,16 @@
     </template>
 
     <!-- A line on the 会計 board (cart.js): a copy's title and ISBN, or an
-         uncatalogued line's kind, label, code and quantity; then its price
-         and discount. -->
+         ISBN-only line's cover, title, ISBN and シリーズ新刊 or 新規
+         (receipt-details design D27), or an uncatalogued line's kind, label,
+         code and quantity; then its price and discount. -->
     <template id="board-line">
       <li class="line">
         <div class="body">
           <p class="title"></p>
           <p class="isbn"></p>
           <p class="mark" data-i18n="status.duplicate" hidden>複本</p>
+          <p class="kind" hidden></p>
         </div>
         <div class="other">
           <select data-field="kind" data-i18n-label="kind">

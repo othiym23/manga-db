@@ -289,10 +289,11 @@ const sameText = (a, b) => {
 // has no image for with a 1 × 1 GIF (checked live, 2026-12-20), so that, or a
 // failed load, hides the image and leaves the box empty. The service worker
 // ignores cross-origin requests and the precache never names the host, so the
-// app stores no cover; the browser's own HTTP cache is not the app's.
+// app stores no cover; the browser's own HTTP cache is not the app's. The 会計
+// board's ISBN-only lines use it too (receipt-details D27).
 const COVER_HOST = "https://images-na.ssl-images-amazon.com";
 
-function coverNode(isbn) {
+export function coverNode(isbn) {
   const box = document.createElement("div");
   box.className = "cover";
   const code = isbn10(isbn);

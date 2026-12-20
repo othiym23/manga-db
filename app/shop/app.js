@@ -85,6 +85,8 @@ import {
 } from "./lists.js";
 import { formatMoney, instantToWallTime, isTimeClash } from "./receipt.js";
 import {
+  boardCopy,
+  isbnFacts,
   ownedIsbns,
   refreshResult,
   resultCopy,
@@ -278,10 +280,12 @@ async function renderList() {
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
   await boardMemoryRead();
-  renderBoard(copies, stores, filter, await boardIsbns(), doujinshiInMarketOrder, replaced, {
+  const isbnLines = await boardIsbns();
+  renderBoard(copies, stores, filter, isbnLines, doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
     plans: { programs, rates: programRates, stores: programStores },
     owned: await ownedIsbns(),
+    facts: await isbnFacts(isbnLines.map((line) => line.isbn)),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
@@ -502,11 +506,13 @@ $("#add-other").addEventListener("click", async () => {
 // 「割引を全明細に」 (D13).
 $("#apply-discount").addEventListener("click", () => discountEveryLine());
 
-// 「＋ スキャンして追加」: the next scanned or typed ISBN becomes an
-// ISBN-only line, its price blank, and the board is shown again. A further
-// copy of an ISBN (a line of it on the board, or a copy of it in the cart)
-// asks first, with `confirmAnotherCopy`; cancel adds nothing. The board marks
-// a line 複本 for an owned volume, with no dialog (D13).
+// 「＋ スキャンして追加」: the next scanned or typed ISBN goes on the board,
+// and the board is shown again. A listed copy of it not yet in the cart is
+// put in the cart, as its card's 「カゴに入れる」 would (D26); otherwise it
+// becomes an ISBN-only line, its price blank. A further copy of an ISBN (a
+// line of it on the board, or a copy of it in the cart) asks first, with
+// `confirmAnotherCopy`; cancel adds nothing. The board marks a line 複本 for
+// an owned volume, with no dialog (D13).
 $("#scan-to-board").addEventListener("click", () => {
   scanInto(async (isbn) => {
     const held = await confirmCount(isbn);
@@ -514,10 +520,13 @@ $("#scan-to-board").addEventListener("click", () => {
       showPanel("checkout");
       return;
     }
-    await addBoardIsbn(isbn);
+    const copy = await boardCopy(isbn);
+    if (copy) await toggleCart(copy);
+    else await addBoardIsbn(isbn);
     await renderList();
     showPanel("checkout");
     showBoardNotice(null);
+    if (copy) await sync();
   });
   resetIsbnField();
   showPanel("scan");
@@ -606,6 +615,34 @@ $("#board-lines").addEventListener("click", async (event) => {
   await sync();
 });
 
+// 「会計をクリア」 (D28): once confirmed, every line leaves the board (a copy
+// back to the status it had, as with 「カゴから外す」; an ISBN-only or
+// uncatalogued line from the device) and the board resets as after a
+// recording, keeping the store and plan. No purchase is sent.
+let clearing = false;
+$("#clear-board").addEventListener("click", async () => {
+  if (clearing || !window.confirm(t("confirmClearBoard"))) return;
+  clearing = true;
+  try {
+    let queued = false;
+    for (const li of [...document.querySelectorAll("#board-lines li")]) {
+      const { lineKey, copyId } = li.dataset;
+      if (lineKey) {
+        await removeBoardIsbn(lineKey);
+        continue;
+      }
+      const row = await findCopy(Number(copyId));
+      if (row && (await toggleCart({ ...row, status: IN_CART })) !== null) queued = true;
+    }
+    hideRecorded();
+    await renderList();
+    resetBoard(filter, { keepStore: true });
+    if (queued) await sync();
+  } finally {
+    clearing = false;
+  }
+});
+
 // 「購入を記録」: queued even when online (a failed request never loses the
 // receipt), drawn at once from the local change, then sent. The button is
 // disabled before the first await, so a double tap records once.
@@ -648,6 +685,13 @@ $("#board").addEventListener("submit", async (event) => {
 const RECORDED_MS = 6000;
 const awaitingRecord = new Map();
 let recordedTimer = 0;
+
+function hideRecorded() {
+  const line = $("#board-recorded");
+  clearTimeout(recordedTimer);
+  line.hidden = true;
+  line.textContent = "";
+}
 
 function showRecorded(text) {
   const line = $("#board-recorded");

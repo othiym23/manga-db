@@ -2028,6 +2028,89 @@ had been recorded, aside from the form resetting."
 - **It goes away:** hidden 6 seconds after it was last written. It appears with
   a short fade, none under `prefers-reduced-motion: reduce`.
 
+### D26. 「＋ スキャンして追加」 on a listed ISBN puts its copy on the board (owner, 2026-12-20)
+
+The owner, at the smoke test: "when I scan an item using the "+ Scan to add"
+button, it only brings in the ISBN for the item, which makes it difficult to go
+back later and add prices", of a light novel on the want list. The board made an
+ISBN-only line for every scan, matched to a list copy only when the purchase was
+recorded.
+
+- **What it does now:** when the snapshot's `shop_copy` holds a copy of the ISBN
+  that isn't already `in cart`, the scan puts that copy in the cart, as
+  「カゴに入れる」 on the scan view's card does (`toggleCart`: a compare-and-set
+  from the status shown, through the write queue, offline too). The board then
+  lists it as a copy line, with its title. Otherwise the scan makes an ISBN-only
+  line, as before.
+- **Which copy, of several** (Claude's call): the first in the scan view's card
+  order (`listedCopies`: copy id order) that isn't `in cart`. That is the first
+  card's 「カゴに入れる」; the scan view leaves the choice to the owner, and the
+  board takes the first, since nothing else tells the copies apart at the till.
+  A `proxy request` or `ordered` copy is taken like any other: the scan view's
+  card offers it too, and buying it at the till is picking it up.
+- **Not a pending copy.** A `pending` copy is on no list (`shop_copy` leaves it
+  out), so its ISBN stays an ISBN-only line, labelled シリーズ新刊 (D27);
+  `record_purchase` still takes the pending copy for it, as `is_buyable` says.
+- **A further copy** asks first as before (`confirmCount` counts the copy now
+  `in cart`); once confirmed, the next listed copy not in the cart is taken, and
+  when none is left, an ISBN-only line, marked 複本.
+- `scan.js` exports `boardCopy(isbn)`, built on `listedCopies`, so the scan view
+  and the board read one lookup.
+
+### D27. An ISBN-only line shows what's known (owner, 2026-12-20)
+
+The owner: "there's no indication of whether it's on a list, or new, or
+whatever". An ISBN-only line showed its ISBN and nothing else.
+
+- **Title:** the catalogue title and 巻次 when the snapshot's `isbn_holding` has
+  the ISBN (`titleOf`, as the scan view's result shows it); else the title line
+  is hidden.
+- **Cover:** Amazon's cover by ISBN-10, through `adds.js`'s `coverNode`
+  (shop-adds-polish D13), now exported: online only, never stored, the host's 1
+  × 1 placeholder or a failed load hidden, in a fixed box so a missing cover
+  moves nothing. #283 will move the helper to `cover.js`; this change doesn't.
+  The line's body takes the whole row, so the title isn't squeezed beside the
+  price fields on a phone.
+- **Label** (`.kind`): from the scan view's own `classify` over the snapshot's
+  `isbn_holding` statuses (`isbnFacts` in `scan.js`), with no new
+  classification:
+  - listed with status `pending` (the discovery worker's new volume of a
+    followed series; spec ingestion/discovery, "New volumes enter as
+    pending"): 「シリーズ新刊」 ("New in series");
+  - owned: no label, since the line's 「複本」 mark already says it (D13), and
+    one word twice would be noise;
+  - untracked, waiting to be added, or known with no copy: 「新規」 ("New");
+  - listed with any other status: no label. With D26 that is only a further copy
+    of a listed volume, which the 複本 mark already flags.
+- **Offline:** all from the snapshot, so the line reads the same offline; only
+  the cover needs the network. Each redraw rewrites the title and label in
+  place, so a refreshed snapshot shows on lines already drawn.
+
+### D28. 「会計をクリア」 (owner, 2026-12-20)
+
+The owner: "there should also be a button to clear the current checkout (with
+confirmation before clearing)".
+
+- **The button:** 「会計をクリア」 (English "Clear checkout"), `#clear-board`,
+  beside 「購入を記録」. It asks with `window.confirm`, the app's existing
+  pattern for the board (`confirmAnotherCopy`, `confirmCartOwned`,
+  `confirmReplaceBoard`): 「入力中の会計をクリアしますか？カゴの本は元の状態に戻ります。」
+  (English "Clear this checkout? Copies in the cart go back to their earlier
+  status."). Cancel changes nothing.
+- **What it clears:** every line. A copy line leaves as with 「カゴから外す」:
+  the copy goes back to the status it had before the cart, through the write
+  queue; ISBN-only and uncatalogued lines leave the device's `cart` store. Then
+  the board resets as after a recording (`resetBoard`): the totals, tax, rate
+  and its marks, 「価格は税抜」, 「免税」, 「持ち帰り済み」, the discount
+  percentage, the time (back to now) and the currency follow the store's
+  defaults again, and the confirmation line is hidden.
+- **What it keeps:** the chosen store and plan, each as it was chosen (a
+  hand-chosen one stays the owner's choice).
+- **What reaches the server** (Claude's reading of "nothing is sent"): no
+  purchase and no deletion. The copies' way back out of the cart is the only
+  write, the same one 「カゴから外す」 queues; without it they would stay
+  `in cart` and come straight back onto the board.
+
 ## Sizing
 
 By the real work:
