@@ -55,7 +55,11 @@ priority. Its order is the work order.
   or more areas (`schema`, `loaders`, `deploy`, `discovery`, `app`, `process`),
   `tests` if it concerns tests, and `owner` while it waits on the owner.
 - **Board fields:** **Phase** (`pre-trip`, `next`, `post-trip`, `backlog`) and
-  **Status** (Todo, In Progress, Done).
+  **Status** (Todo, In Progress, Done). Status is how the owner reads where the
+  project stands without asking, so it is set in the same turn as the change
+  that moves it: In Progress once work on the issue starts (a change issue past
+  `proposed`, or an issue a change in `implementing` or later names as fixed
+  here), Done when it closes.
 - A **milestone** when it has a real deadline (for example "Japan trip", due
   2026-12-24).
 
@@ -70,7 +74,9 @@ change issues:
 - **Stage:** `proposed` → `designed` → `planned` → `implementing` → `verifying`
   → `deploying` → `archived`. `verifying` waits on the owner's Gate 4 review;
   `deploying` waits on the owner's root steps on euterpe. Label the issue
-  `owner` while it waits on either.
+  `owner` while it waits on either. Status follows Stage: `proposed` is Todo,
+  `designed` through `deploying` is In Progress, `archived` is Done; the drift
+  check reports a mismatch.
 
 The rules:
 
