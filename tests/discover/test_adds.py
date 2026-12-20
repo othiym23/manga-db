@@ -107,6 +107,10 @@ def add(dsn, isbn=None, title=None):
     )[0][0]
 
 
+def op(dsn, add_id):
+    return q(dsn, "SELECT op_id FROM shop_add WHERE id = %s", (add_id,))[0][0]
+
+
 def state(dsn, add_id):
     return q(
         dsn,
@@ -338,7 +342,9 @@ def test_adds_refused_write_kept_and_logged(db, monkeypatch, capsys):
     publisher(dsn, "集英社")
     real = adds.describe
     # A 版表示 the CHECK refuses, as a bug in describe would produce.
-    monkeypatch.setattr(adds, "describe", lambda c, r: real(c, r) | {"版表示": " "})
+    monkeypatch.setattr(
+        adds, "describe", lambda c, r, p=None: real(c, r, p) | {"版表示": " "}
+    )
     add_id = add(dsn, ONESHOT)
     client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
     assert settle(conn, client, add_id) == "ambiguous"
@@ -466,6 +472,66 @@ def test_adds_not_found_retried_after_a_week(db):
     )
     assert adds.has_work(conn)
     assert [a.id for a in adds.due_adds(conn)] == [eight]
+    other = add(dsn, ONESHOT)
+    q(
+        dsn,
+        "INSERT INTO shop_add_kept (shop_add_id, reason, modified_at) "
+        "VALUES (%s, 'ambiguous', now() - interval '8 days')",
+        (other,),
+    )
+    assert [a.id for a in adds.due_adds(conn)] == [eight]
+
+
+def kept_ago(dsn, add_id):
+    q(
+        dsn,
+        "INSERT INTO shop_add_kept (shop_add_id, reason, modified_at) "
+        "VALUES (%s, 'not_found', now() - interval '8 days')",
+        (add_id,),
+    )
+
+
+def test_adds_publishers_named(db):
+    dsn, conn = db
+    pid = publisher(dsn, "集英社")
+    short = publisher(dsn, "集英")
+    add_id = add(dsn, ONESHOT)
+    client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
+    assert settle(conn, client, add_id) == "ambiguous"
+    assert state(dsn, add_id) == ("kept", "ambiguous", "2 publishers")
+    named = q(dsn, "SELECT publishers FROM shop_add_state WHERE shop_add_id = %s", (add_id,))[0][0]  # fmt: skip
+    assert [p["出版社_id"] for p in named] == [short, pid]
+    q(dsn, "SELECT retry_add(%s)", (op(dsn, add_id),))
+    assert [a.id for a in adds.due_adds(conn)] == [add_id]
+    assert settle(conn, client, add_id) == "ambiguous"
+    assert client.calls == [ONESHOT, ONESHOT]
+    q(dsn, "SELECT choose_add_publisher(%s, %s)", (op(dsn, add_id), pid))
+    (due,) = adds.due_adds(conn)
+    assert (due.id, due.publisher_id) == (add_id, pid)
+    assert adds.settle(conn, client, due, Report()) == "added"
+    (got,) = q(dsn, 'SELECT "出版社_id" FROM "体現形" WHERE isbn = %s', (ONESHOT,))[0]
+    assert got == pid
+
+
+def test_adds_withdrawn_not_looked_up(db):
+    dsn, conn = db
+    client = StubClient({NOTFOUND: fixture("ndl-isbn-notfound.xml")})
+    a = add(dsn, NOTFOUND)
+    kept_ago(dsn, a)
+    q(dsn, "SELECT withdraw_add(%s)", (op(dsn, a),))
+    assert not adds.has_work(conn)
+    assert adds.process(conn, client, Report()) == {}
+    assert client.calls == []
+    b = add(dsn, NOTFOUND)
+    kept_ago(dsn, b)
+    (found,) = adds.due_adds(conn)
+    q(dsn, "SELECT withdraw_add(%s)", (op(dsn, b),))
+    report = Report()
+    assert adds.settle(conn, client, found, report) == "withdrawn"
+    assert state(dsn, b)[0] == "withdrawn"
+    assert q(dsn, "SELECT count(*) FROM shop_add_kept WHERE shop_add_id = %s", (b,))[0][0] == 0  # fmt: skip
+    (item,) = report.items
+    assert (item.kind, item.detail) == (Kind.ADD_KEPT, "withdrawn")
 
 
 def test_adds_lock_wait_leaves_ndl_adds_queued(db, worker, monkeypatch):
