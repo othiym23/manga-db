@@ -2127,6 +2127,49 @@ confirmation before clearing)".
   write, the same one 「カゴから外す」 queues; without it they would stay
   `in cart` and come straight back onto the board.
 
+### D29. Board lines in the order put on the board (owner, 2026-12-20)
+
+The owner, at the smoke test: "items seem to be sorted in no particular order in
+the receipt. my expectation is that each newly-added item is added to below the
+previously-added item, so I can compare the checkout view to the receipt for
+reconciliation". The board drew the copies `in cart` first, in the
+used-bookstore preset's shelf order, then the 同人誌 copies, then the ISBN-only
+lines, then the uncatalogued lines, only the last two in the order added. Since
+D26 a scan of a listed ISBN carts its copy, so scans landed in shelf order.
+
+- **One order:** every line, of every kind, in the order it was put on the
+  board, oldest at the top. `renderBoard` sorts all lines by their time, stably,
+  so lines of one time keep the order they are given in.
+- **Where a copy's time is kept** (Claude's call): in the `cart` store, under
+  `copy:<id>` (the copy's board line key) as `{key, copy, added_at}`, beside the
+  earlier status, which stays under the copy's id as a plain value, so
+  `get("cart", id)` reads as before. Not in prefs: the `cart` store is in the
+  write queue's transaction (`enqueue`), so `toggleCart` writes the time with
+  the status write and the earlier status, and removes it with them; and the
+  refusal of a cart write (`toAttention`) and `recordPurchase` already delete
+  from it in their own transactions. ISBN-only and uncatalogued lines already
+  carry `added_at`. `boardEntries` skips the time records, which have neither an
+  `isbn` nor `other`.
+- **Removed** with the copy: 「カゴから外す」 and 「会計をクリア」 (both through
+  `toggleCart`), a refused cart write, and a recorded purchase.
+- **A copy with no time** (carted on another device, in Studio, or before this
+  change) goes first, in today's order: books in shelf order, then 同人誌 in
+  market order (decided before the change).
+- **「ボードに戻す」:** the refused receipt's lines come back in its line order,
+  after any lines on the board. `placeBoardLines` gives each a time from now, a
+  millisecond apart, in payload order, after `backToBoard` has put them on: a
+  copy carted again, one put back to `in cart` by `restoreLocalCart`, and one
+  still in the cart all get one.
+- **The purchase's line numbers** were already the board's order: `readAll`
+  reads the lines from the drawn list, and `record_purchase` numbers them by
+  array position (D12). Drawing in the new order is enough.
+- **Typed fields and focus** are kept as before: the redraw leaves the lines in
+  place when the sorted keys match those drawn.
+- **Left as it is:** a copy taken out of the cart on another device leaves its
+  time record here until carted and uncarted on this device; carted again
+  elsewhere, it would be placed by the stale time. It is one small record, and
+  nothing reads it while the copy is not `in cart`.
+
 ## Sizing
 
 By the real work:

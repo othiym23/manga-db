@@ -16,6 +16,11 @@ const PROBE_TIMEOUT_MS = 5000;
 // write changes locally: books, and wanted 同人誌.
 export const COPY_SOURCES = ["shop_copy", "doujinshi_purchase_list"];
 
+// A copy's board line key, which is also the `cart` store key of when the
+// copy went into the cart, {key, copy, added_at} (receipt-details D29),
+// kept beside the earlier status under the copy's id.
+export const copyLineKey = (id) => `copy:${id}`;
+
 // D4, as triage: SQLSTATE 40001 is retried up to three times.
 export async function withRetry(request) {
   let result = await request();
@@ -396,6 +401,7 @@ function toAttention(entry, reason) {
     t.objectStore("attention").put({ ...entry, reason, refused_at: new Date().toISOString() });
     if (entry.kind === "status" && entry.payload.to === "in cart") {
       t.objectStore("cart").delete(entry.payload.id);
+      t.objectStore("cart").delete(copyLineKey(entry.payload.id));
     }
     if (entry.kind === "add") updateAdd(t, entry.op_id, { state: "refused" });
   });

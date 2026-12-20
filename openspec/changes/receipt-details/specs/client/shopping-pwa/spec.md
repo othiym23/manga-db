@@ -73,7 +73,12 @@ offer 「会計をクリア」 (English "Clear checkout"), which, once the owner
 confirms, SHALL remove every line, each copy going back to its earlier status as
 with 「カゴから外す」, and reset every other field as after a recording, keeping
 the chosen store and discount plan; it SHALL record nothing. Cancelling SHALL
-change nothing.
+change nothing. The board SHALL list its lines, of every kind, in the order each
+was put on it, the newest at the bottom, and the purchase's line numbers SHALL
+follow that order, so the board can be compared with the receipt line by line
+(owner, 2026-12-20); a copy whose time in the cart the device doesn't hold (put
+in the cart on another device, or before the board kept times) SHALL come first,
+and a line put back by 「ボードに戻す」 SHALL keep its place in the receipt.
 
 The board's store menu SHALL offer 「新しい店…」 (English "New store…"), which
 takes an English name (required), a Japanese name (optional), a branch or
@@ -276,6 +281,14 @@ store is listed once. The app SHALL NOT rename or delete stores.
 - **THEN** after cancelling the board is unchanged; after confirming it has no
   lines, the total and tax are blank, the store is still chosen, and the copy is
   back in its earlier status
+
+#### Scenario: Lines in the order put on the board
+
+- **WHEN** the owner puts on the board a copy, an ISBN-only line, a second copy
+  that sorts earlier on the shelf, and an uncatalogued line, in that order, and
+  records the purchase
+- **THEN** the board lists them in that order, the newest at the bottom, and the
+  purchase's lines are numbered in the same order
 
 ### Requirement: Scan a barcode
 

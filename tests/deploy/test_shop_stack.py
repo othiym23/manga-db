@@ -2630,20 +2630,67 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     carted = _answering(page, accept=False)
     _scan_to_board(page, in_cart)
     assert carted == [asked]
+    # Every line in the order it was put on the board (D29), whatever its
+    # kind: 著作 D sorts before E on the shelf but goes on after E's lines,
+    # and the uncatalogued line last. 著作 C's copy, carted before the board
+    # kept times, comes first.
+    earlier = world["d"]
+    _scan_to_board(page, _isbn_of(stack, earlier))
+    _await_status(page, stack, earlier, "in cart")
+    page.click("#add-other")
+    page.locator('#board-lines li[data-other] [data-field="label"]').fill("袋")
+    expect(page.locator("#board-lines li")).to_have_count(5)
+    c_copy = world["c"]["in cart"]
+    placed = [
+        f"copy:{c_copy}",
+        f"copy:{wanted}",
+        f"isbn:{isbn}",
+        f"copy:{earlier}",
+        "other",
+    ]
+    assert _board_order(page) == placed
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    # 著作 C's `in cart` copy; the want copy, carted by the first scan; and a
-    # new copy made for the ISBN-only line, which is the duplicate.
-    ((_, _total, _tax, ops, items),) = _purchases(stack)
+    # 著作 C's `in cart` copy; the want copy, carted by the first scan; a new
+    # copy made for the ISBN-only line, which is the duplicate; 著作 D's copy;
+    # and the bag, numbered as the board showed them.
+    ((purchase, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
-    assert len(items) == 3
-    assert {wanted, world["c"]["in cart"]} <= set(items)
+    assert len(items) == 4
+    known = {wanted, c_copy, earlier}
+    assert known <= set(items)
     assert _statuses(stack, items) == {
         wanted: "purchased",
-        world["c"]["in cart"]: "purchased",
-    } | {copy: "duplicate" for copy in set(items) - {wanted, world["c"]["in cart"]}}
+        c_copy: "purchased",
+        earlier: "purchased",
+    } | {copy: "duplicate" for copy in set(items) - known}
+    (made,) = set(items) - known
+    assert _line_order(stack, purchase) == [c_copy, wanted, made, earlier, "袋"]
+
+
+def _board_order(page) -> list[str]:
+    """The board's lines, top to bottom: copy:<id>, isbn:<ISBN> or other."""
+    return page.eval_on_selector_all(
+        "#board-lines li",
+        """els => els.map((e) => e.dataset.copyId ? `copy:${e.dataset.copyId}`
+          : e.dataset.isbn ? `isbn:${e.dataset.isbn}` : "other")""",
+    )
+
+
+def _line_order(stack, purchase: int) -> list:
+    """The purchase's lines by line number: each its copy's id, or an
+    uncatalogued line's label."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        rows = conn.execute(
+            "SELECT i.個別資料_id, u.label FROM purchase_line AS l "
+            "LEFT JOIN purchase_item AS i ON i.purchase_line_id = l.id "
+            "LEFT JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id "
+            "WHERE l.購入_id = %s ORDER BY l.line_number",
+            (purchase,),
+        ).fetchall()
+    return [copy if copy is not None else label for copy, label in rows]
 
 
 def _statuses(stack, ids) -> dict[int, str]:
