@@ -39,13 +39,16 @@ import {
   boardOthers,
   chooseBoardStore,
   clearTimeClash,
+  closePlanForm,
   confirmCount,
   discountEveryLine,
   dropLocalStores,
   IN_CART,
   labelOf,
   localStores,
+  NEW_PLAN,
   NEW_STORE,
+  openPlanForm,
   prefillBoard,
   readBoard,
   recordPurchase,
@@ -55,6 +58,7 @@ import {
   resetBoard,
   restoreBoard,
   restoreLocalCart,
+  savePlan,
   showBoardNotice,
   storeZone,
   tidyAllMoney,
@@ -369,7 +373,9 @@ $("#app").addEventListener("click", async (event) => {
 // switched.
 const setsBoard = (el) =>
   el.matches("select, input[type=datetime-local], [data-touch]") &&
-  !(el.id === "board-store" && el.value === NEW_STORE);
+  !el.closest("#plan-form") &&
+  !(el.id === "board-store" && el.value === NEW_STORE) &&
+  !(el.id === "board-plan" && el.value === NEW_PLAN);
 
 $("#board").addEventListener("input", (event) => {
   if (setsBoard(event.target)) event.target.dataset.touched = "1";
@@ -433,6 +439,43 @@ $("#cancel-store").addEventListener("click", () => {
   $("#new-store").hidden = true;
   select.value = select.dataset.before ?? "";
   refreshBoard();
+});
+
+// The plan menu (discount-plan D4, D5): 「新しいプラン…」 opens the plan form
+// empty, and 「編集」 with the chosen plan; 「保存」 saves it online, and
+// 「キャンセル」 puts back the plan chosen before. Choosing another plan
+// closes the form.
+$("#board-plan").addEventListener("change", (event) => {
+  const menu = event.target;
+  if (menu.value === NEW_PLAN) {
+    openPlanForm(null);
+    return;
+  }
+  menu.dataset.before = menu.value;
+  if (!$("#plan-form").hidden) closePlanForm();
+});
+$("#edit-plan").addEventListener("click", () => openPlanForm($("#board-plan").value));
+
+let savingPlan = false;
+async function savePlanFromBoard() {
+  if (savingPlan) return;
+  savingPlan = true;
+  try {
+    if (!(await savePlan())) return;
+    closePlanForm();
+    await renderList();
+  } finally {
+    savingPlan = false;
+  }
+}
+
+$("#save-plan").addEventListener("click", savePlanFromBoard);
+$("#cancel-plan").addEventListener("click", () => closePlanForm());
+$("#plan-form").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.target.tagName !== "INPUT") return;
+  event.preventDefault(); // not the board's submit
+  savePlanFromBoard();
 });
 
 // 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a

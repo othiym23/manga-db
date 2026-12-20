@@ -553,6 +553,36 @@ select {
   border-radius: 0.5rem;
 }
 
+#plan-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+#plan-form .stores,
+#plan-form p {
+  grid-column: 1 / -1;
+}
+
+#plan-form p {
+  margin: 0;
+  color: var(--error);
+}
+
+#plan-form label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+#plan-form span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 #new-store label,
 #discount-all label {
   display: grid;

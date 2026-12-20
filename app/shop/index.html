@@ -289,8 +289,36 @@
                   <span data-i18n="discountPlan">割引プラン</span>
                   <select id="board-plan" name="plan"></select>
                 </label>
+                <button type="button" id="edit-plan" data-i18n="editPlan">
+                  編集
+                </button>
               </div>
             </div>
+            <!-- A discount plan's name, rate and stores, saved online in one
+                 call (save_discount_program; discount-plan design D5): opened
+                 empty by 「新しいプラン…」, or with the plan by 「編集」. -->
+            <fieldset id="plan-form" hidden>
+              <legend data-i18n="discountPlan">割引プラン</legend>
+              <label>
+                <span data-i18n="planName">プラン名</span>
+                <input name="plan_name" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="planRate">割引率（%・任意）</span>
+                <input name="plan_rate" inputmode="decimal" autocomplete="off" />
+              </label>
+              <label class="stores">
+                <span data-i18n="planStores">対象の店</span>
+                <select name="plan_stores" multiple></select>
+              </label>
+              <p id="plan-message" role="status" hidden></p>
+              <button type="button" id="save-plan" data-i18n="savePlan">
+                保存
+              </button>
+              <button type="button" id="cancel-plan" data-i18n="cancel">
+                キャンセル
+              </button>
+            </fieldset>
             <!-- 「新しい店…」 (design D16, receipt-details D9): a store kept
                  on this device until a purchase there creates its 小売店. -->
             <fieldset id="new-store" hidden>

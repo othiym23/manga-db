@@ -66,7 +66,7 @@ behaviour is implemented and tested. Estimates are for the work itself.
 
 ## 3. Plan editing in the app (about 1 hour)
 
-- [ ] 3.1 The plan form on the board (design D5): 「新しいプラン…」 and
+- [x] 3.1 The plan form on the board (design D5): 「新しいプラン…」 and
       「編集」, name, rate and stores, saved online through
       `save_discount_program`, the snapshot refreshed and the menu redrawn,
       "name taken" and offline messages with the values kept. One stack test

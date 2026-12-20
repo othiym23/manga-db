@@ -27,7 +27,8 @@
 // is read on the store's clock (receipt.js). The purchase is made under one
 // discount plan (a discount_program) or none, the store's one program unless
 // the owner chose; each line's discount is an amount (discount-plan D3, D4).
-import { snapshot } from "./cache.js";
+import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
+import { refreshSources, snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
 import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
@@ -42,7 +43,7 @@ import {
   storePlan,
   wallTimeToInstant,
 } from "./receipt.js";
-import { addLocalCopy, enqueue, setLocalStatus } from "./sync.js";
+import { addLocalCopy, enqueue, setLocalStatus, withRetry } from "./sync.js";
 
 export const IN_CART = "in cart";
 
@@ -345,12 +346,13 @@ function applyStoreDefaults() {
   if (!touched(form.tax_rate)) {
     form.tax_rate.value = currency === "usd" ? (memory.rates[value] ?? "") : "10";
   }
-  if (!touched(form.plan)) {
+  if (!touched(form.plan) && form.plan.value !== NEW_PLAN) {
     const plan = String(storePlan(value, plans.stores) ?? "");
     form.plan.value = [...form.plan.options].some((o) => o.value === plan) ? plan : "";
   }
   const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   if (!touched(percent)) percent.value = planRate(form.plan.value);
+  document.getElementById("edit-plan").disabled = !/^[0-9]+$/.test(form.plan.value);
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
   // A store that changes the currency re-reads the money typed, as the
   // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
@@ -622,6 +624,7 @@ function renderPlans(programs, option) {
       const rate = planRate(program.id);
       return option(program.id, rate === "" ? program.name : `${program.name} (${rate}%)`);
     }),
+    option(NEW_PLAN, t("newPlan")),
   );
   menu.value = [...menu.options].some((o) => o.value === kept) ? kept : "";
 }
@@ -689,6 +692,8 @@ function readAll() {
   if (clashedTime !== null && Math.floor(when.getTime() / 1000) === clashedTime) {
     invalid.push(form.purchased_at);
   }
+  // 「新しいプラン…」 is chosen while its form is open: not a plan to record.
+  if (form.plan.value === NEW_PLAN) invalid.push(form.plan);
   const pricesExcludeTax = form.prices_exclude_tax.checked;
   const sum = { lines: read, tax, pricesExcludeTax, currency };
   if (!store || read.length === 0 || Number.isNaN(when.getTime()) || invalid.length > 0) {
@@ -713,7 +718,7 @@ function readAll() {
     taxes: tax === null ? [] : [{ rate, tax }],
     prices_exclude_tax: pricesExcludeTax,
     tax_free: form.tax_free.checked,
-    discount_program_id: form.plan.value === "" ? null : Number(form.plan.value),
+    discount_program_id: /^[0-9]+$/.test(form.plan.value) ? Number(form.plan.value) : null,
   };
   return { board, invalid, sum };
 }
@@ -782,6 +787,125 @@ export function discountEveryLine() {
     );
   }
   refreshBoard();
+  return true;
+}
+
+// The plan form (discount-plan D5) --------------------------------------------
+
+// The plan menu's last entry, which opens the form empty.
+export const NEW_PLAN = "new";
+
+const planForm = () => document.getElementById("plan-form");
+const planField = (name) => planForm().querySelector(`[name=${name}]`);
+
+// Shows the form's message (an i18n key), or none.
+function planMessage(key) {
+  const message = document.getElementById("plan-message");
+  message.hidden = !key;
+  if (key) message.dataset.i18n = key;
+  else delete message.dataset.i18n;
+  applyLabels(planForm());
+}
+
+// Opens the form: empty for a new plan (`id` null), or with program `id`'s
+// name, rate and stores. The stores offered are the recorded 小売店, as the
+// store menu labels them; a store kept only on the device can't be covered
+// until a purchase records it.
+export function openPlanForm(id) {
+  const box = planForm();
+  const program = plans.programs.find((row) => String(row.id) === String(id));
+  if (program) box.dataset.programId = String(program.id);
+  else delete box.dataset.programId;
+  planField("plan_name").value = program?.name ?? "";
+  planField("plan_rate").value = program ? planRate(program.id) : "";
+  const covered = new Set(
+    plans.stores
+      .filter((row) => String(row.discount_program_id) === String(program?.id))
+      .map((row) => String(row["小売店_id"])),
+  );
+  const recorded = [...boardForm().store.options].filter((o) => /^[0-9]+$/.test(o.value));
+  planField("plan_stores").replaceChildren(
+    ...recorded.map((o) => {
+      const el = document.createElement("option");
+      el.value = o.value;
+      el.textContent = o.textContent;
+      el.selected = covered.has(o.value);
+      return el;
+    }),
+  );
+  for (const name of ["plan_name", "plan_rate"]) planField(name).removeAttribute("aria-invalid");
+  planMessage(null);
+  box.hidden = false;
+  planField("plan_name").focus();
+}
+
+// Closes the form; the plan menu shows the plan chosen before 「新しいプラン…」.
+export function closePlanForm() {
+  const menu = boardForm().plan;
+  planForm().hidden = true;
+  planMessage(null);
+  if (menu.value === NEW_PLAN) menu.value = menu.dataset.before ?? "";
+  refreshBoard();
+}
+
+// Saves the form through save_discount_program, online only (D5), then reads
+// the program tables again. Resolves true once saved; otherwise the form
+// stays open with what was typed, and says why: a blank name, a rate out of
+// range, a name another plan has, or no network.
+export async function savePlan() {
+  const box = planForm();
+  const name = planField("plan_name");
+  const rate = planField("plan_rate");
+  const rateText = rate.value.normalize("NFKC").replace(/[%\s]/g, "");
+  const rateValue = /^[0-9]{1,3}(\.[0-9]{1,3})?$/.test(rateText) ? Number(rateText) : NaN;
+  const badName = name.value.trim() === "";
+  const badRate = rateText !== "" && !(rateValue > 0 && rateValue <= 100);
+  name.setAttribute("aria-invalid", String(badName));
+  rate.setAttribute("aria-invalid", String(badRate));
+  if (badName || badRate) {
+    planMessage(badName ? "planNameBlank" : "planRateRange");
+    return false;
+  }
+  if (!navigator.onLine) {
+    planMessage("planOffline");
+    return false;
+  }
+  const args = {
+    program_id: box.dataset.programId ? Number(box.dataset.programId) : null,
+    name: name.value.trim(),
+    rate: rateText === "" ? null : rateValue,
+    store_ids: [...planField("plan_stores").selectedOptions].map((o) => Number(o.value)),
+  };
+  const { error, status } = await withRetry(() =>
+    timed(
+      (signal) => db.rpc("save_discount_program", args).abortSignal(signal),
+      REQUEST_TIMEOUT_MS,
+    ),
+  );
+  if (error) {
+    const noAnswer = status === 0 || error instanceof TypeError || error.name === "AbortError";
+    const key = noAnswer
+      ? "planOffline"
+      : error.code === "23505"
+        ? "planNameTaken"
+        : error.code === "23514"
+          ? "planRateRange"
+          : null;
+    if (key) planMessage(key);
+    else {
+      const message = document.getElementById("plan-message");
+      message.hidden = false;
+      delete message.dataset.i18n;
+      message.textContent = `${error.message ?? ""}${error.code ? ` (${error.code})` : ""}`;
+    }
+    if (error.code === "23505") name.setAttribute("aria-invalid", "true");
+    return false;
+  }
+  try {
+    await refreshSources(["discount_program", "discount_program_rate", "discount_program_store"]);
+  } catch {
+    // Saved: the next sync reads the tables again.
+  }
   return true;
 }
 

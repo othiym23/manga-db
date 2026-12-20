@@ -1998,6 +1998,99 @@ def _isbn_line(page, isbn: str):
     return page.locator(f'#board-lines li[data-isbn="{isbn}"] input.price')
 
 
+OLD_CARD = f"{TITLE} Old card"
+PLAN = f"{TITLE} Kinokuniya member"
+
+
+def test_plan_form(stack, world, shop_signed_in):
+    """Plans saved at the board, online, through save_discount_program
+    (discount-plan D5): a new plan covering the board's store becomes its plan
+    with its rate prefilled; a plan's rate set by 「編集」; a name already used
+    is refused with the values kept; offline, nothing is saved."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        (us_store,) = conn.execute(
+            "INSERT INTO 小売店 (english_name, country) VALUES (%s, 'us') RETURNING id",
+            (US_STORE,),
+        ).fetchone()
+        (old,) = conn.execute(
+            "INSERT INTO discount_program (name) VALUES (%s) RETURNING id", (OLD_CARD,)
+        ).fetchone()
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
+        )
+    _fresh(page)
+    _open_board(page)
+    page.select_option("#board-store", label=US_STORE)
+    plan = page.locator("#board-plan")
+    percent = page.locator("#discount-all input[name=discount_all_percent]")
+    expect(plan).to_have_value("")
+
+    # A plan created at the board.
+    form = page.locator("#plan-form")
+    name, rate = form.locator("[name=plan_name]"), form.locator("[name=plan_rate]")
+    page.select_option("#board-plan", "new")
+    expect(form).to_be_visible()
+    name.fill(PLAN)
+    rate.fill("10")
+    form.locator("[name=plan_stores]").select_option(label=US_STORE)
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")
+    expect(percent).to_have_value("10")
+
+    # A plan's rate set: the old card, with no rate, chosen and edited.
+    page.select_option("#board-plan", label=OLD_CARD)
+    expect(percent).to_have_value("")
+    page.click("#edit-plan")
+    expect(name).to_have_value(OLD_CARD)
+    expect(rate).to_have_value("")
+    rate.fill("8")
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(plan).to_have_value(str(old))
+    expect(percent).to_have_value("8")
+
+    # A plan name already used: refused, the values kept.
+    page.select_option("#board-plan", "new")
+    expect(name).to_have_value("")
+    name.fill(PLAN)
+    rate.fill("5")
+    page.click("#save-plan")
+    message = page.locator("#plan-message")
+    expect(message).to_have_text("この名前のプランはもうあります")
+    expect(name).to_have_value(PLAN)
+    expect(rate).to_have_value("5")
+
+    # Saving a plan offline: the form says so, and nothing is saved.
+    page.context.set_offline(True)
+    try:
+        name.fill(f"{TITLE} Offline")
+        page.click("#save-plan")
+        expect(message).to_have_text("保存にはネットワークが必要です")
+        expect(form).to_be_visible()
+    finally:
+        page.context.set_offline(False)
+    page.click("#cancel-plan")
+    expect(form).to_be_hidden()
+    expect(plan).to_have_value(str(old))
+
+    with psycopg.connect(stack["dsn"]) as conn:
+        saved = conn.execute(
+            "SELECT p.name, r.rate, array_agg(s.小売店_id ORDER BY s.小売店_id) "
+            "FILTER (WHERE s.小売店_id IS NOT NULL) "
+            "FROM discount_program AS p "
+            "LEFT JOIN discount_program_rate AS r ON r.discount_program_id = p.id "
+            "LEFT JOIN discount_program_store AS s ON s.discount_program_id = p.id "
+            "WHERE p.name LIKE %s GROUP BY p.name, r.rate ORDER BY p.name",
+            (f"{TITLE}%",),
+        ).fetchall()
+    assert saved == [
+        (PLAN, Decimal("10.000"), [us_store]),
+        (OLD_CARD, Decimal("8.000"), None),
+    ]
+
+
 def test_checkout_remove_line(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
