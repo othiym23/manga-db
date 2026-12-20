@@ -173,6 +173,16 @@ export function wallTimeToInstant(local, zone) {
   return new Date(exact ?? candidates[1]);
 }
 
+// The zone of a store added on the device: its country's, as
+// default_time_zone gives it for the two countries the form offers.
+const COUNTRY_ZONE = { jp: "Asia/Tokyo", us: "America/Los_Angeles" };
+
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// A store's zone: its own, else its country's, else the device's.
+export const storeZone = (store) =>
+  store?.time_zone ?? COUNTRY_ZONE[store?.country] ?? deviceZone();
+
 const two = (n) => String(n).padStart(2, "0");
 
 // An instant as `zone`'s wall time, in the form a datetime-local input takes

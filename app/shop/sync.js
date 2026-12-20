@@ -350,13 +350,20 @@ function mirrorAdds(t, rows) {
   };
 }
 
+// The prefs key holding the purchases sent but not yet in the snapshot, as
+// op id → outbox entry (shop-purchase-list D4).
+export const SENT_PURCHASES = "sentPurchases";
+
 // Runs inside refreshSnapshot's transaction, after the fresh rows are put:
 // clears the attention items they settle, mirrors the adds' outcomes, then
 // re-applies the still-queued writes, so no render sees the server's rows
-// without the device's writes.
+// without the device's writes. The sent purchases are cleared: a pass sends
+// before it fetches, so the fresh rows hold every one (shop-purchase-list
+// D4).
 const OVERLAY = {
-  stores: ["outbox", "attention", "adds"],
+  stores: ["outbox", "attention", "adds", "prefs"],
   apply(t, rows) {
+    t.objectStore("prefs").delete(SENT_PURCHASES);
     mirrorAdds(t, rows);
     const attention = t.objectStore("attention");
     const refused = attention.getAll();
@@ -384,11 +391,21 @@ function updateAdd(t, opId, fields) {
 }
 
 // A replayed write is done: it leaves the outbox, and an add is marked sent
-// in the same transaction (never before the server accepted it).
+// in the same transaction (never before the server accepted it). A purchase
+// is kept under prefs' SENT_PURCHASES until the snapshot holds it, so the
+// purchase list shows it once, 「同期待ち」, in between (shop-purchase-list
+// D4).
 function settle(entry) {
-  return tx(["outbox", "adds"], "readwrite", (t) => {
+  return tx(["outbox", "adds", "prefs"], "readwrite", (t) => {
     t.objectStore("outbox").delete(entry.op_id);
     if (entry.kind === "add") updateAdd(t, entry.op_id, { sent: true });
+    if (entry.kind === "purchase") {
+      const prefs = t.objectStore("prefs");
+      const request = prefs.get(SENT_PURCHASES);
+      request.onsuccess = () => {
+        prefs.put({ ...request.result, [entry.op_id]: entry }, SENT_PURCHASES);
+      };
+    }
   });
 }
 

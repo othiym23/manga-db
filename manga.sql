@@ -8307,6 +8307,65 @@ Keep its body in step with shop_copy. Runs with the caller''s rights (change sho
 
 
 --
+-- Name: shop_purchase_line; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_purchase_line WITH (security_invoker='true') AS
+ SELECT l.id AS purchase_line_id,
+    l."購入_id",
+    l.line_number,
+    l.currency,
+    l.price,
+    ( SELECT COALESCE(sum(d.amount), (0)::numeric) AS "coalesce"
+           FROM public.purchase_line_discount d
+          WHERE (d.purchase_line_id = l.id)) AS discount,
+        CASE
+            WHEN (pi.purchase_line_id IS NOT NULL) THEN 'copy'::text
+            WHEN (sap.purchase_line_id IS NOT NULL) THEN 'add'::text
+            ELSE (u.kind)::text
+        END AS kind,
+        CASE
+            WHEN (pi.purchase_line_id IS NOT NULL) THEN COALESCE(w.title, dj.title)
+            WHEN (sap.purchase_line_id IS NOT NULL) THEN COALESCE(sa.title, saf.title)
+            ELSE u.label
+        END AS title,
+    k."巻次",
+    pub.native_name AS "出版社",
+    u.code,
+    u.quantity,
+    pi."個別資料_id",
+    COALESCE(m.isbn, sa.isbn) AS isbn,
+    c.status,
+    ps.status AS prior_status
+   FROM (((((((((((((public.purchase_line l
+     LEFT JOIN public.purchase_item pi ON ((l.id = pi.purchase_line_id)))
+     LEFT JOIN public."個別資料" c ON ((pi."個別資料_id" = c.id)))
+     LEFT JOIN public."体現形" m ON ((c."体現形_id" = m.id)))
+     LEFT JOIN public."巻" k ON ((m."巻_id" = k.id)))
+     LEFT JOIN public."表現形" e ON ((k."表現形_id" = e.id)))
+     LEFT JOIN public."著作" w ON ((e."著作_id" = w.id)))
+     LEFT JOIN public."出版社" pub ON ((m."出版社_id" = pub.id)))
+     LEFT JOIN public."同人誌" dj ON ((c."同人誌_id" = dj.id)))
+     LEFT JOIN public.shop_add_purchase sap ON ((l.id = sap.purchase_line_id)))
+     LEFT JOIN public.shop_add sa ON ((sap.shop_add_id = sa.id)))
+     LEFT JOIN public.shop_add_found saf ON ((sa.id = saf.shop_add_id)))
+     LEFT JOIN public.purchase_line_uncatalogued u ON ((l.id = u.purchase_line_id)))
+     LEFT JOIN public.purchase_line_prior_status ps ON ((l.id = ps.purchase_line_id)));
+
+
+--
+-- Name: VIEW shop_purchase_line; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_purchase_line IS 'One row per purchase_line, for the shop app''s purchase list: its 購入, line number, currency,
+price (NULL: not entered) and the sum of its discounts; its kind (copy, add, or the
+uncatalogued_kind); its title (the copy''s 著作 or 同人誌, the add''s title, or the line''s label),
+巻次 and 出版社; an uncatalogued line''s code and quantity; and a copy''s 個別資料_id, ISBN, status
+now and status before the purchase (NULL: not captured). Read it ORDER BY 購入_id, line_number
+(spec catalog/purchases; change shop-purchase-list, design D2)';
+
+
+--
 -- Name: stand_in_circle; Type: TABLE; Schema: public; Owner: -
 --
 

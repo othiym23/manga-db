@@ -19,8 +19,10 @@ import re
 import struct
 import time
 import zlib
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, unquote, urlparse
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -680,19 +682,79 @@ def _check_theme_offline(page, world) -> None:
     page.emulate_media(color_scheme="no-preference")
 
 
+def _from_menu(page, selector: str) -> None:
+    """Chooses an entry of the header menu (☰), opening it first: the
+    language toggle, sign-out and the views live there (shop-purchase-list
+    D8)."""
+    button = page.locator("#menu-button")
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
+    page.locator("#menu").locator(selector).click()
+
+
 def test_language_toggle(shop_signed_in):
+    """The language toggle, and the header menu that holds it (spec
+    client/shopping-pwa: A header menu reaches the purchase list; scenarios
+    Opening the list, Bottom bar unchanged; shop-purchase-list D8)."""
     page = shop_signed_in
     bar = page.locator("#bar button[data-view]")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
-    page.click("#lang")
+    # The menu: a disclosure button, closed, then open with focus on its
+    # first entry; Escape closes it and focus returns to the button.
+    button, menu = page.locator("#menu-button"), page.locator("#menu")
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(menu).to_be_hidden()
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(menu).to_be_visible()
+    expect(menu.locator('[data-menu="list"]')).to_be_focused()
+    expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_be_focused()
+    # The language toggles from inside the menu, both ways, and closes it.
+    _from_menu(page, "#lang")
+    expect(menu).to_be_hidden()
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    expect(button).to_have_attribute("aria-label", "Menu")
     # The receipt number field (purchase-transaction-number, "Label in
     # English").
     expect(page.locator('#board [data-i18n="receiptNumber"]')).to_have_text(
         "Receipt no. (optional)"
     )
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    # 購入履歴 shows its own view and closes the menu; the bar keeps its
+    # three buttons, none pressed.
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(menu).to_be_hidden()
+    expect(page.locator("#view-purchases")).to_be_visible()
+    expect(page.locator("#view-purchases h2")).to_be_focused()  # not <body>
+    expect(page.locator("#view-list")).to_be_hidden()
+    expect(bar).to_have_count(3)
+    for i in range(3):
+        expect(bar.nth(i)).to_have_attribute("aria-pressed", "false")
+    button.click()
+    expect(menu.locator('[data-menu="purchases"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu.locator('[data-menu="list"]')).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    # A bar button closes an open menu and shows its view.
+    page.locator('#bar button[data-view="search"]').click()
+    expect(menu).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#view-search")).to_be_visible()
+    # A tap outside closes it too.
+    button.click()
+    expect(menu).to_be_visible()
+    page.locator("h1").click()
+    expect(menu).to_be_hidden()
+    # 買い物リスト goes back to the list.
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#view-list")).to_be_visible()
     # An add waiting for the worker, in English (#329): an add's state never
     # shares its label with a copy status, in either language.
     labels = page.evaluate(
@@ -891,11 +953,24 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     page.click("#send")
     expect(page.locator("#kept-adds")).to_be_visible()
     _open_scan(page)
-    for row in ("header nav", "#queue", "#isbn-form"):
+    control = set()
+    for row in ("#queue", "#isbn-form"):
         heights = page.locator(f"{row} button:visible").evaluate_all(
             "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
         )
         assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+        control |= set(heights)
+    # The header's one control, the ☰ menu button (shop-purchase-list D8): a
+    # full touch target, at least as high as those rows' buttons, and whole
+    # inside the 320 px viewport.
+    menu = page.locator("#menu-wrap #menu-button")
+    expect(menu).to_be_visible()
+    box = menu.evaluate(
+        """(b) => { const r = b.getBoundingClientRect();
+          return {top: r.top, left: r.left, right: r.right, height: r.height}; }"""
+    )
+    assert box["height"] >= max(control), (box, control)
+    assert box["top"] >= 0 and box["left"] >= 0 and box["right"] <= 320, box
     # #last-sync must be shown, or its height (0) would pass trivially.
     expect(page.locator("#last-sync")).to_be_visible()
     # One line: a text item under 1.5 line-heights; #kept-adds, which holds
@@ -1303,7 +1378,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
         _cart_button(page, a1).click()
         expect(_pending(page)).to_have_text("1")
         page.once("dialog", accept)
-        page.click("#signout")
+        _from_menu(page, "#signout")
         expect(page.locator("#signin")).to_be_visible()
     finally:
         context.set_offline(False)
@@ -1584,6 +1659,22 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, numbered).locator(".receipt p").first).to_contain_text(
         "No. 0123"
     )
+    # The refused purchases are the purchase list's 「要確認」 rows, at its
+    # top, and #attention is hidden on that view (D9; spec client/shopping-
+    # pwa: A refused purchase is shown in the list).
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(page.locator("#attention")).to_be_hidden()
+    refused_rows = page.locator("#purchase-list > li.refused")
+    expect(refused_rows).to_have_count(4)
+    expect(refused_rows.locator(".mark")).to_have_text(["要確認"] * 4)
+    expect(refused_rows.locator("button.back")).to_have_text(["ボードに戻す"] * 4)
+    expect(refused_rows.locator("button.dismiss")).to_have_text(["消去"] * 4)
+    kinds = page.locator("#purchase-list > li").evaluate_all(
+        "els => els.map(e => e.classList.contains('refused'))"
+    )
+    assert kinds[:4] == [True] * 4 and True not in kinds[4:], kinds
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#attention")).to_be_visible()
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
     dialogs = []
@@ -1595,6 +1686,11 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     _attention_item(page, purchase).locator("button.dismiss").click()
     expect(_attention_item(page, purchase)).to_have_count(0)
     assert dialogs == ["confirm", "confirm"]
+    # Dismissed in the attention list, it is gone from the purchase list.
+    _from_menu(page, '[data-menu="purchases"]')
+    expect(refused_rows).to_have_count(3)
+    expect(page.locator(f'#purchase-list li[data-op-id="{purchase}"]')).to_have_count(0)
+    _from_menu(page, '[data-menu="list"]')
 
     page.evaluate(MARK_PURCHASED_LOCALLY, in_cart)  # refusal, then no refresh
     _attention_item(page, receipt).locator("button.back").click()
@@ -1646,10 +1742,13 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(_attention_item(page, gone)).to_have_count(1)
     assert dialogs == ["confirm", "confirm", "confirm"]
 
-    # The numbered one: back with its number, time and number held together;
-    # another number releases both.
+    # The numbered one, from the purchase list's row: back with its number,
+    # time and number held together; another number releases both.
+    _from_menu(page, '[data-menu="purchases"]')
     page.once("dialog", lambda d: d.accept())
-    _attention_item(page, numbered).locator("button.back").click()
+    page.locator(f'#purchase-list li[data-op-id="{numbered}"] button.back').click()
+    expect(page.locator("#board")).to_be_visible()
+    expect(page.locator("#attention")).to_be_visible()  # off the list's view
     expect(_attention_item(page, numbered)).to_have_count(0)
     expect(number).to_have_value("0123")
     expect(when).to_have_attribute("aria-invalid", "true")
@@ -1658,6 +1757,157 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     number.fill("0124")
     expect(when).to_have_attribute("aria-invalid", "false")
     expect(number).to_have_attribute("aria-invalid", "false")
+    # 「消去」 on the list's row asks first, as #attention's does, and the item
+    # leaves both lists.
+    _from_menu(page, '[data-menu="purchases"]')
+    page.once("dialog", lambda d: (dialogs.append(d.type), d.accept()))
+    page.locator(f'#purchase-list li[data-op-id="{gone}"] button.dismiss').click()
+    expect(page.locator(f'#purchase-list li[data-op-id="{gone}"]')).to_have_count(0)
+    expect(_attention_item(page, gone)).to_have_count(0)
+    assert dialogs == ["confirm", "confirm", "confirm", "confirm"]
+
+
+# The purchase list (shop-purchase-list D3, D6, D7) ------------------------
+
+BAG = "レジ袋（小）"
+
+
+def _record(conn, at, lines: list, **options) -> int:
+    """One 購入 at the test store, through record_purchase, as the app sends
+    it; `options` are its other named arguments."""
+    (store,) = conn.execute(
+        "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+    ).fetchone()
+    names = ", ".join(f"{name} => %({name})s" for name in options)
+    (purchase,) = conn.execute(
+        "SELECT record_purchase(op_id => gen_random_uuid(), 小売店_id => %(store)s, "
+        "purchased_at => %(at)s, currency => 'jpy', lines => %(lines)s"
+        + (f", {names}" if names else "")
+        + ")",
+        {"store": store, "at": at, "lines": json.dumps(lines), **options},
+    ).fetchone()
+    return purchase
+
+
+def _purchase_row(page, purchase_id: int):
+    return page.locator(f'#purchase-list > li[data-key="p:{purchase_id}"]')
+
+
+def test_purchase_list(stack, world, shop_signed_in):
+    """Recorded purchases on their own view, newest first, each opening to
+    its lines, and offline from the snapshot (spec client/shopping-pwa:
+    Recorded purchases are listed on their own view; A purchase's lines are
+    shown on tap; The purchase list works offline from the snapshot)."""
+    page = shop_signed_in
+    tokyo = ZoneInfo("Asia/Tokyo")
+    now = datetime.now(tokyo).replace(second=0, microsecond=0) - timedelta(minutes=5)
+    with psycopg.connect(stack["dsn"]) as conn:
+        recent = _record(
+            conn,
+            now,
+            [
+                {"個別資料_id": world["a1"], "price": 748},
+                {
+                    "個別資料_id": world["a2"],
+                    "price": 990,
+                    "discounts": [{"amount": 99}],
+                },
+                {"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5},
+            ],
+            total=1644,
+            taxes=json.dumps([{"rate": 10, "tax": 149}]),
+            brought_home=False,
+        )
+        past = _record(
+            conn,
+            datetime(2019, 5, 3, 12, 0, tzinfo=tokyo),
+            [{"個別資料_id": world["b2"], "price": 600}],
+            total=700,
+            past_receipt=True,
+        )
+    _fresh(page)
+    expect(_card(page, world["d"])).to_be_visible()  # this world's snapshot
+    _from_menu(page, '[data-menu="purchases"]')
+    rows = page.locator("#purchase-list > li")
+    # The recent one first: the store, the time on the store's clock, the
+    # total in yen, the tax, the discount and the status.
+    first = rows.first.locator("summary")
+    expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
+    expect(first.locator(".store")).to_have_text(STORE)
+    expect(first.locator(".when")).to_have_text(
+        f"{now.year}/{now.month}/{now.day} {now:%H:%M}"
+    )
+    expect(first.locator(".total")).to_have_text("¥1,644")
+    expect(first.locator(".tax")).to_have_text("消費税 ¥149")
+    expect(first.locator(".discounts")).to_have_text("割引 −¥99")
+    expect(first.locator(".status")).to_have_text("持ち帰り中")
+    expect(first.locator(".differs")).to_have_count(0)
+    # The 2019 one below, with the warning; no tax or discount to show.
+    old = _purchase_row(page, past)
+    summary = old.locator("summary")
+    expect(summary.locator(".when")).to_have_text("2019/5/3 12:00")
+    expect(summary.locator(".total")).to_have_text("¥700")
+    expect(summary.locator(".tax")).to_have_count(0)
+    expect(summary.locator(".discounts")).to_have_count(0)
+    expect(summary.locator(".status")).to_have_text("持ち帰り済み")
+    expect(summary.locator(".differs")).to_have_text("⚠ 明細の合計と違います")
+    keys = rows.evaluate_all("(lis) => lis.map((li) => li.dataset.key)")
+    assert keys.index(f"p:{recent}") < keys.index(f"p:{past}")
+
+    def lines_of(row):
+        row.locator("summary").click()
+        return row.locator(".purchase-line")
+
+    # Tapped, the recent one's lines in receipt order.
+    lines = lines_of(rows.first)
+    expect(lines).to_have_count(3)
+    copy, discounted, bag = lines.nth(0), lines.nth(1), lines.nth(2)
+    expect(copy.locator(".title")).to_have_text(f"{TITLE}A 1")
+    expect(copy.locator(".publisher")).to_have_text(PUBLISHER)
+    expect(copy.locator(".price")).to_have_text("¥748")
+    expect(copy.locator(".discount")).to_have_count(0)
+    expect(copy.locator(".isbn")).to_have_text(f"ISBN {_isbn_of(stack, world['a1'])}")
+    expect(copy.locator(".statuses")).to_have_text("記録時 買いたい → 現在 購入済み")
+    expect(discounted.locator(".title")).to_have_text(f"{TITLE}A 2")
+    expect(discounted.locator(".price")).to_have_text("¥990")
+    expect(discounted.locator(".discount")).to_have_text("割引 −¥99")
+    expect(bag.locator(".title")).to_have_text(f"{BAG} ×1")
+    expect(bag.locator(".price")).to_have_text("¥5")
+    expect(bag.locator(".isbn")).to_have_count(0)
+    expect(bag.locator(".statuses")).to_have_count(0)
+    totals = rows.first.locator(".purchase-totals")
+    expect(totals).to_contain_text("レシートの合計 ¥1,644")
+    expect(totals).not_to_contain_text("明細から計算")
+    expect(totals).to_contain_text("うち消費税 ¥149")
+    # The 2019 one: its line, and both totals.
+    lines = lines_of(old)
+    expect(lines).to_have_count(1)
+    expect(lines.first.locator(".title")).to_have_text(f"{TITLE}B 25.2")
+    expect(lines.first.locator(".price")).to_have_text("¥600")
+    totals = old.locator(".purchase-totals")
+    expect(totals).to_contain_text("レシートの合計 ¥700")
+    expect(totals).to_contain_text("明細から計算 ¥600")
+    # In English, the open row is redrawn and stays open.
+    _from_menu(page, "#lang")
+    expect(old.locator("summary .status")).to_have_text("Already home")
+    expect(old.locator(".purchase-totals")).to_contain_text("From the lines ¥600")
+    _from_menu(page, "#lang")
+
+    # Offline after the sync: a reload, and the same row opens from the
+    # snapshot, with the time of the last sync.
+    page.context.set_offline(True)
+    try:
+        page.reload()
+        _app_shown(page)
+        expect(page.locator("#offline")).to_be_visible()
+        _from_menu(page, '[data-menu="purchases"]')
+        expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
+        lines = lines_of(rows.first)
+        expect(lines).to_have_count(3)
+        expect(lines.nth(2).locator(".title")).to_have_text(f"{BAG} ×1")
+        expect(page.locator("#last-sync")).to_be_visible()
+    finally:
+        page.context.set_offline(False)
 
 
 # The 会計 board (plan Task 10) -------------------------------------------
@@ -1800,6 +2050,14 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     # shown waiting and recorded with them (receipt-details D13, C8).
     page = shop_signed_in
     context = page.context
+
+    def abort_summary(route):
+        path = unquote(urlparse(route.request.url).path)
+        if route.request.method == "GET" and path.endswith("/rest/v1/purchase_summary"):
+            route.abort()
+            return
+        route.continue_()
+
     first, second = _cart_of_two(stack, world, page)
     wanted, old = world["e"], world["d"]
     isbn = _isbn_of(stack, wanted)
@@ -1885,17 +2143,62 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         )
         expect(page.locator("#pending-purchases")).to_contain_text("No. 0123")
         assert _purchases(stack, NEW_STORE) == []
+        # The purchase list shows the three at once, 「送信待ち」, newest
+        # first, each with its store, time and lines (spec client/shopping-
+        # pwa: Purchases waiting to be sent are listed as queued).
+        _from_menu(page, '[data-menu="purchases"]')
+        queued_rows = page.locator("#purchase-list > li.queued")
+        expect(queued_rows).to_have_count(3)
+        expect(queued_rows.locator(".mark")).to_have_text(["送信待ち"] * 3)
+        # The 持ち帰り status shows beside the mark, for the two the board
+        # recorded; the earlier app's has none to show.
+        expect(queued_rows.locator(".status")).to_have_text(["持ち帰り中"] * 2)
+        expect(queued_rows.nth(2).locator(".status")).to_have_count(0)
+        expect(queued_rows.locator(".store")).to_have_text([re.compile(NEW_STORE)] * 3)
+        expect(queued_rows.locator("time.when").nth(1)).to_have_text("2026/12/20 10:00")
+        expect(queued_rows.locator("time.when").nth(2)).to_have_text("2026/12/19 10:00")
+        for i in range(3):
+            queued_rows.nth(i).locator("summary").click()
+        for i, count in enumerate((2, 1, 1)):
+            expect(queued_rows.nth(i).locator(".receipt-line")).to_have_count(count)
+        expect(queued_rows.nth(2).locator(".receipt-line")).to_contain_text("¥1,300")
+        _open_board(page)
+        # Routed before the network returns (`online` starts a sync): the
+        # sends are accepted, but the snapshot's purchase_summary fails.
+        page.route(COPY_ROUTE, abort_summary)
     finally:
         context.set_offline(False)
-    page.click("#send")
-    # Accepted while the board is open: the confirmation follows (D25).
-    expect(page.locator("#board-recorded")).to_contain_text(f"記録しました：{label}")
-    _await_status(page, stack, first, "purchased")
-    _await_status(page, stack, wanted, "purchased")
-    _await_status(page, stack, old, "purchased")
+    try:
+        page.click("#send")
+        # Accepted while the board is open: the confirmation follows (D25).
+        expect(page.locator("#board-recorded")).to_contain_text(
+            f"記録しました：{label}"
+        )
+        _await_status(page, stack, first, "purchased")
+        _await_status(page, stack, wanted, "purchased")
+        _await_status(page, stack, old, "purchased")
+        expect(page.locator("#offline")).to_be_visible()
+        # Sent, not yet in the snapshot: listed once each, 「同期待ち」 (D4).
+        _from_menu(page, '[data-menu="purchases"]')
+        expect(page.locator("#purchase-list > li.sent")).to_have_count(3)
+        expect(page.locator("#purchase-list > li.sent .mark")).to_have_text(
+            ["同期待ち"] * 3
+        )
+        expect(page.locator("#purchase-list > li", has_text=NEW_STORE)).to_have_count(3)
+    finally:
+        page.unroute(COPY_ROUTE, abort_summary)
     page.click("#send")  # a second sync sends nothing again
     expect(_pending(page)).to_have_text("0")
     expect(page.locator("#pending-purchases")).to_be_hidden()
+    # Refreshed: each is listed once, recorded, and no queued or sent row is
+    # left.
+    expect(
+        page.locator("#purchase-list > li.recorded", has_text=NEW_STORE)
+    ).to_have_count(3)
+    expect(page.locator("#purchase-list > li", has_text=NEW_STORE)).to_have_count(3)
+    expect(
+        page.locator("#purchase-list > li.queued, #purchase-list > li.sent")
+    ).to_have_count(0)
     with psycopg.connect(stack["dsn"]) as conn:
         stores = conn.execute(
             "SELECT japanese_name, store_location FROM 小売店 WHERE english_name = %s",
@@ -2372,9 +2675,9 @@ def test_plan_form(stack, world, shop_signed_in):
     # (2026-12-20): 価格 and 割引, and Price and Discount in English.
     line = _board_line(page, world["a1"])
     expect(line.locator("label.money-field span")).to_have_text(["価格", "割引"])
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(line.locator("label.money-field span")).to_have_text(["Price", "Discount"])
-    page.click("#lang")
+    _from_menu(page, "#lang")
     plan = page.locator("#board-plan")
     percent = page.locator("#discount-all input[name=discount_all_percent]")
     expect(plan).to_have_value("")
@@ -2408,9 +2711,9 @@ def test_plan_form(stack, world, shop_signed_in):
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：1店")
     boxes.nth(1).check()
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(summary).to_have_text("Stores it covers: 2 stores")
-    page.click("#lang")
+    _from_menu(page, "#lang")
     boxes.nth(0).uncheck()
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：なし")

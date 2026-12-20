@@ -104,6 +104,7 @@ def test_one_version_after_update(webkit, served):
         expect(page.locator(BUILD_META)).to_have_attribute(
             "content", "2", timeout=15000
         )
+        page.wait_for_function("() => window.shopTestBuild === 2")
         assert _build(page) == ["2", 2]
 
         # Back from the background with no navigation (an iOS home-screen
@@ -117,6 +118,7 @@ def test_one_version_after_update(webkit, served):
         expect(page.locator(BUILD_META)).to_have_attribute(
             "content", "3", timeout=15000
         )
+        page.wait_for_function("() => window.shopTestBuild === 3")
         assert _build(page) == ["3", 3]
     finally:
         context.close()

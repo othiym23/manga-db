@@ -47,6 +47,11 @@ export const SNAPSHOT_SOURCES = [
     order: "id",
   },
   { name: "shop_add_state", select: "*", order: "shop_add_id" },
+  // Every recorded purchase and its lines, for the purchase list: read whole
+  // and replaced with the rest, so the list works offline (shop-purchase-list
+  // D3).
+  { name: "purchase_summary", select: "*", order: "id" },
+  { name: "shop_purchase_line", select: "*", order: ["購入_id", "line_number"] },
   // 同人誌 (#66): the wanted copies, every 同人誌 with its circles and
   // copies' statuses, the circles' names, their placements at events, and
   // the stand-in circles, which a circle search never matches.
