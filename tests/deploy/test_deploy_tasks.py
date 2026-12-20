@@ -49,8 +49,8 @@ def test_sync_sources_and_target():
     args = argv("deploy:sync")
     assert args[-7:] == [
         "deploy/",
-        "app/triage",
-        "app/shop",
+        ".app-stage/triage",
+        ".app-stage/shop",
         "scripts/deploy/backup.sh",
         "scripts/deploy/create_owner.sh",
         "scripts/deploy/restore.sh",
@@ -60,7 +60,9 @@ def test_sync_sources_and_target():
 
 def test_sync_copies_apps_not_config():
     args = argv("deploy:sync")
-    assert "app/triage" in args and "app/shop" in args
+    assert ".app-stage/triage" in args and ".app-stage/shop" in args
+    assert "app/triage" not in args and "app/shop" not in args
+    assert "deploy:stage-apps" in TASKS["deploy:sync"]["depends"]
     assert "--exclude=config.js" in args  # the anon key stays off the repo's copy
 
 

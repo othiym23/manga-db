@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import zlib
 from html.parser import HTMLParser
@@ -19,7 +20,10 @@ sys.path.insert(0, str(REPO))
 from tests.colour import contrast, style  # noqa: E402  (tests/app is not a package)
 
 sys.path.insert(0, str(REPO / "scripts" / "app"))
+sys.path.insert(0, str(REPO / "scripts" / "deploy"))
 import icons  # noqa: E402
+import shop_files  # noqa: E402
+import stage_apps  # noqa: E402
 
 FILES = {
     "app/shop/shop.css": REPO / "app" / "shop" / "shop.css",
@@ -273,3 +277,88 @@ def test_style_asks_again_for_a_replaced_element():
             return answers.pop(0)
 
     assert style(Locator()) == {"color": "rgb(0, 0, 0)"}
+
+
+def _fake_make(src, out_dir):
+    """Stands in for icons.make_icons (sips is macOS only): flat PNGs at the
+    declared sizes, none byte-equal to the source."""
+    for name, size in (
+        ("icon-180.png", 180),
+        ("icon-192.png", 192),
+        ("icon-512.png", 512),
+        ("icon-maskable-512.png", 512),
+    ):
+        (out_dir / name).write_bytes(_png(size, size, 6))
+
+
+def _tracked(app):
+    done = subprocess.run(
+        ["git", "ls-files", f"app/{app}"], cwd=REPO, capture_output=True, text=True
+    )
+    return sorted(line.removeprefix(f"app/{app}/") for line in done.stdout.split())
+
+
+def _files(root):
+    return sorted(
+        p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+    )
+
+
+def test_stage_placeholders(tmp_path):
+    """No owner's source: each staged app is the committed app, byte for byte,
+    and nothing else (private-app-icons D4.1)."""
+    (tmp_path / "src").mkdir()
+    out = tmp_path / "stage"
+    stage_apps.stage(REPO / "app", out, tmp_path / "src", make=_fake_make)
+    for app in APPS:
+        assert _files(out / app) == _tracked(app)
+        for name in _tracked(app):
+            committed = (REPO / "app" / app / name).read_bytes()
+            assert (out / app / name).read_bytes() == committed
+
+
+def test_stage_owners_icons(tmp_path, monkeypatch):
+    """An owner's source: its icons replace the placeholders under the same
+    names, the rest is untouched, the shop's VERSION follows, a bad source
+    stops the stage (D2, D3, D4.2, D4.4)."""
+    src = tmp_path / "owner"
+    src.mkdir()
+    monkeypatch.setenv("MANGA_ICON_SOURCES", str(src))
+    assert icons.private_sources() == src
+    source = _png(1024, 1024)
+    for app in APPS:
+        (src / f"{app}.png").write_bytes(source)
+    source_sha = hashlib.sha256(source).hexdigest()
+    out = tmp_path / "stage"
+    stage_apps.stage(REPO / "app", out, src, make=_fake_make)
+    for app in APPS:
+        names = _tracked(app)
+        assert _files(out / app) == names
+        for name in names:
+            staged = out / app / name
+            assert hashlib.sha256(staged.read_bytes()).hexdigest() != source_sha
+            if name.startswith("icon-"):
+                side = 512 if "512" in name else int(name[5:8])
+                assert icons.png_info(staged)[:2] == (side, side)
+            elif name != "sw.js":
+                assert staged.read_bytes() == (REPO / "app" / app / name).read_bytes()
+    shop = out / "shop"
+    assert shop_files.precache_problems(shop) == []
+    version = shop_files.content_version(shop)
+    assert f'const VERSION = "{version}";' in (shop / "sw.js").read_text()
+    assert version != shop_files.content_version(REPO / "app" / "shop")
+    (src / "triage.png").write_bytes(_png(512, 512))
+    with pytest.raises(SystemExit, match="triage.png"):
+        stage_apps.stage(REPO / "app", tmp_path / "stage2", src, make=_fake_make)
+
+
+def test_stage_never_tracked():
+    """The staging folder is ignored and holds no tracked file (D4.3)."""
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", ".app-stage/shop/icon-192.png"], cwd=REPO
+    )
+    assert ignored.returncode == 0
+    tracked = subprocess.run(
+        ["git", "ls-files", ".app-stage"], cwd=REPO, capture_output=True, text=True
+    )
+    assert tracked.stdout == ""
