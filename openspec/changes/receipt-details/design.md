@@ -2179,6 +2179,41 @@ D26 a scan of a listed ISBN carts its copy, so scans landed in shelf order.
   elsewhere, it would be placed by the stale time. It is one small record, and
   nothing reads it while the copy is not `in cart`.
 
+### D30. One layout for every board line (owner, 2026-12-20)
+
+The owner, with an iPhone screenshot: "inconsistent layout between line items",
+and of an uncatalogued line: "awkward input (also unclear of what it's for)". A
+copy line put its title and ISBN in a narrow column beside 価格 and 割引, so the
+ISBN broke mid-number; an ISBN-only line (D27) had its body across the row; an
+uncatalogued line squeezed its four fields, uncaptioned, beside the prices, the
+code field over 「価格」 and the quantity out of sight. 「＋ その他の明細」 was
+taller than 「＋ スキャンして追加」 beside it.
+
+- **One layout** (`shop.css`), for copy, 同人誌, ISBN-only and uncatalogued
+  lines alike: the body across the row (cover box at the right, then title, ISBN
+  and any label, or an uncatalogued line's fields); 価格 and 割引 side by side
+  on the row below, in two equal columns, so every line's price has one left
+  edge; then 「カゴから外す」. An ISBN never breaks (`white-space: nowrap`).
+- **A copy line with an ISBN** gets Amazon's cover through `coverNode`, as an
+  ISBN-only line does (two lines in `copyLine`). A 同人誌 copy has no ISBN, so
+  no box.
+- **An uncatalogued line's fields** each sit under a visible caption, as
+  価格/割引 do, from the existing keys: 種類 (`kind`) and 数量 (`quantity`,
+  about four characters wide) side by side, then 品名 (`itemLabel`; English
+  "Item", was "Label") and コード（任意） (`code`) each across the row. The
+  code's placeholder is a hint, 「JAN・雑誌コード」 ("JAN or magazine code", new
+  key `codeHint`). The captions are the fields' `<label>`s, so the duplicate
+  `aria-label`s and placeholders are dropped.
+- **The add buttons:** the vertical margin was on 「＋ スキャンして追加」, and
+  the flex row stretched 「＋ その他の明細」 beside it to the margin's height;
+  the margin is now the row's (`.board-add`).
+- **Not in the spec:** the requirement says what a line shows, not where; the
+  layout is design only.
+- **Test:** `_assert_one_line_layout` in `test_checkout_same_isbn_twice`, at 320
+  and 390 px: one left edge for every price, no ISBN on two rows, the add
+  buttons one height, and an uncatalogued line's fields inside the line, clear
+  of each other and of the prices, each with a visible caption.
+
 ## Sizing
 
 By the real work:

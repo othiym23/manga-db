@@ -2663,6 +2663,7 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
         "other",
     ]
     assert _board_order(page) == placed
+    _assert_one_line_layout(page)
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
@@ -2682,6 +2683,63 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     } | {copy: "duplicate" for copy in set(items) - known}
     (made,) = set(items) - known
     assert _line_order(stack, purchase) == [c_copy, wanted, made, earlier, "袋"]
+
+
+# Each board line measured (D30): the price's left edge, whether its ISBN
+# wraps, and an uncatalogued line's fields (inside the line, overlapping
+# nothing, each with a visible caption); and the two add buttons' heights.
+MEASURE_LINES = """() => {
+  const rect = (el) => el.getBoundingClientRect();
+  const visible = (el) => { const r = rect(el); return r.width > 0 && r.height > 0; };
+  const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1
+    && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const rows = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  };
+  const lines = [...document.querySelectorAll("#board-lines li")];
+  const other = document.querySelector("#board-lines li[data-other]");
+  const fields = [...other.querySelectorAll(".other select, .other input")];
+  const money = [...other.querySelectorAll("input.money")];
+  const box = rect(other);
+  return {
+    priceLefts: lines.map((li) => Math.round(rect(li.querySelector("input.price")).left)),
+    wrapped: [...document.querySelectorAll("#board-lines .isbn")]
+      .filter((el) => visible(el) && rows(el) > 1).map((el) => el.textContent),
+    adds: ["#scan-to-board", "#add-other"].map((id) => Math.round(rect(document.querySelector(id)).height)),
+    outside: fields.filter((el) => { const r = rect(el);
+      return r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom; })
+      .map((el) => el.dataset.field),
+    overlapping: fields.flatMap((a, i) => [...fields.slice(i + 1), ...money]
+      .filter((b) => overlap(rect(a), rect(b)))
+      .map((b) => `${a.dataset.field}/${b.dataset.field}`)),
+    uncaptioned: fields.filter((el) => {
+      const caption = el.closest("label")?.querySelector("span");
+      return !caption || !visible(caption) || caption.textContent.trim() === "";
+    }).map((el) => el.dataset.field),
+  };
+}"""
+
+
+def _assert_one_line_layout(page) -> None:
+    """At phone widths (the owner's iPhone, 2026-12-20; D30), every board
+    line has one layout: prices in one column, no ISBN wrapped, and an
+    uncatalogued line's fields captioned, inside the line and clear of each
+    other and of the prices; the two add buttons are one height."""
+    original = page.viewport_size
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 800})
+            out = page.evaluate(MEASURE_LINES)
+            assert len(set(out["priceLefts"])) == 1, (width, out)
+            assert out["wrapped"] == [], (width, out)
+            assert out["adds"][0] == out["adds"][1], (width, out)
+            assert out["outside"] == [], (width, out)
+            assert out["overlapping"] == [], (width, out)
+            assert out["uncaptioned"] == [], (width, out)
+    finally:
+        page.set_viewport_size(original)
 
 
 def _board_order(page) -> list[str]:

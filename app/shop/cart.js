@@ -670,8 +670,10 @@ export function renderBoard(
     li.dataset.copyId = row["個別資料_id"];
     li.querySelector(".title").textContent = labelOf(row);
     const isbn = li.querySelector(".isbn");
-    if (row.isbn) isbn.textContent = row.isbn.replace(/-/g, "");
-    else isbn.remove();
+    if (row.isbn) {
+      isbn.textContent = row.isbn.replace(/-/g, "");
+      li.querySelector(".body").prepend(coverNode(isbn.textContent)); // D30
+    } else isbn.remove();
     li.querySelector(".other").remove();
     return li;
   };
