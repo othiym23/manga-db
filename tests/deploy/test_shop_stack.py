@@ -1217,6 +1217,7 @@ def test_error_classes(shop_signed_in):
             classifyError({ code: "", message: "Service Unavailable" }, 503),
             classifyError(notFound, 404),
             classifyError({ code: "55000", message: "not buyable" }, 400),
+            classifyError({ code: "P0002", message: "no add" }, 400),
           ];
         }""",
         FUNCTION_NOT_FOUND,
@@ -1229,6 +1230,7 @@ def test_error_classes(shop_signed_in):
         "stop",
         "stop",
         "stop",
+        "attention",
         "attention",
     ]
 
@@ -2382,7 +2384,25 @@ def test_add_online_sent(stack, world, shop_signed_in):
     assert [(state, status) for _, state, status in adds] == [("queued", "want")]
     expect(_unsent_adds(page)).to_have_text("0")
     # An add queued by the earlier app has no copy_status: it is sent, as want.
+    # Queued before it, a status for an add the server never had (its insert
+    # was refused) goes to attention (P0002), and the queue moves on.
     old = _isbn13("978400998879")
+    orphan = "00000000-0000-4000-8000-0000000000a1"
+    page.evaluate(
+        INJECT_OUTBOX,
+        {
+            "op_id": orphan,
+            "kind": "add_status",
+            "payload": {
+                "add_op_id": "00000000-0000-4000-8000-0000000000af",
+                "status": "research",
+            },
+            "meta": {"label": "orphan"},
+            "created_at": "2026-12-19T00:59:00.000Z",
+            "attempts": 0,
+            "last_error": None,
+        },
+    )
     page.evaluate(
         INJECT_OUTBOX,
         {
@@ -2397,6 +2417,7 @@ def test_add_online_sent(stack, world, shop_signed_in):
     page.click("#send")
     ((_, _, status),) = _await_server_adds(page, stack, old)
     assert status == "want"
+    expect(_attention_item(page, orphan)).to_have_attribute("data-kind", "add_status")
 
 
 def test_manual_sync(stack, world, shop_signed_in):
@@ -2445,14 +2466,146 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
     expect(item).to_contain_text("該当なし")
+    expect(item.get_by_role("button", name="再照会")).to_be_visible()
+    expect(item.get_by_role("button", name="取り下げる")).to_be_visible()
+    expect(page.locator("#kept-adds-count")).to_have_text("1")
     # Its status can still be set, here to research (spec: A kept add's
-    # status set to research); the add stays kept. (No-button check: Task 4.)
+    # status set to research); the add stays kept.
     item.get_by_role("button", name="調査中").click()
     deadline = time.monotonic() + 15
     while _server_adds(stack, UNTRACKED)[0][2] != "research":
         assert time.monotonic() < deadline
         page.wait_for_timeout(200)
     assert _server_adds(stack, UNTRACKED)[0][1] == "kept"
+    # Kept again, now ambiguous: 再照会 sends it back to the queue (spec:
+    # Retry from the app).
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("SELECT keep_add(%s, 'ambiguous', NULL)", (add_id,))
+    page.click("#send")
+    expect(item).to_have_attribute("data-reason", "ambiguous")
+    item.get_by_role("button", name="再照会").click()
+    deadline = time.monotonic() + 15
+    while _server_adds(stack, UNTRACKED)[0][1] != "queued":
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(200)
+    expect(page.locator("#kept-adds")).to_be_hidden()
+
+
+KEPT = [_isbn13(f"97840099887{n}") for n in range(4)]
+
+
+def _server_add(stack, add_id: int) -> tuple:
+    """(state, next_retry_at, the 出版社 chosen) of the add `add_id`."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT s.state, s.next_retry_at, c.出版社_id FROM shop_add_state AS s "
+            "LEFT JOIN shop_add_publisher_choice AS c USING (shop_add_id) "
+            "WHERE s.shop_add_id = %s",
+            (add_id,),
+        ).fetchone()
+
+
+def _await_add_state(
+    page, stack, add_id: int, state: str, timeout: float = 15
+) -> tuple:
+    deadline = time.monotonic() + timeout
+    while (row := _server_add(stack, add_id))[0] != state:
+        assert time.monotonic() < deadline, row
+        page.wait_for_timeout(200)
+    return row
+
+
+def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
+    """Kept adds are counted and listed first, newest first; a not_found add
+    says when it is next looked up; a 出版社 is chosen from the app, and an
+    add withdrawn offline shows so at once and is sent online."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        p_a = _publisher(conn, PUBLISHER, "Kaimono")
+        p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
+        ids, ops = [], []
+        for n, isbn in enumerate(KEPT):
+            add_id, op = conn.execute(
+                "INSERT INTO shop_add (op_id, isbn, created_at) "
+                "VALUES (gen_random_uuid(), %s, now() - make_interval(days => %s)) "
+                "RETURNING id, op_id",
+                (isbn, 3 - n),
+            ).fetchone()
+            ids.append(add_id)
+            ops.append(str(op))
+        conn.execute(
+            "INSERT INTO shop_add_added (shop_add_id, 個別資料_id) VALUES (%s, %s)",
+            (ids[0], world["d"]),
+        )
+        conn.execute("SELECT keep_add(%s, 'already_tracked')", (ids[1],))
+        conn.execute(
+            "INSERT INTO shop_add_kept (shop_add_id, reason, created_at, modified_at) "
+            "VALUES (%s, 'not_found', now() - interval '2 days', "
+            "now() - interval '2 days')",
+            (ids[2],),
+        )
+        conn.execute(
+            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s])",
+            (ids[3], p_a, p_b),
+        )
+    _fresh(page)
+    _open_search(page)
+    item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
+    count = page.locator("#kept-adds-count")
+    # Kept adds counted and listed first.
+    expect(page.locator("#kept-adds")).to_be_visible()
+    expect(count).to_have_text("2")
+    listed = page.locator("#adds li")
+    expect(listed.nth(0)).to_have_attribute("data-op-id", ops[3])
+    expect(listed.nth(1)).to_have_attribute("data-op-id", ops[2])
+    expect(item[1]).to_contain_text("登録済み")
+    # Its status choice stays (spec: each add not bought, added or withdrawn
+    # shows its status); it gets no action.
+    expect(item[1].locator(".actions")).to_have_count(0)
+    # Next retry shown, as the device's local date.
+    _, next_retry, _ = _server_add(stack, ids[2])
+    assert abs(next_retry.timestamp() - (time.time() + 5 * 86400)) < 60
+    date = page.evaluate(
+        "(iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; }",
+        next_retry.isoformat(),
+    )
+    expect(item[2].locator(".next")).to_have_text(f"次回照会 {date}")
+    # Review Focus 5: past its time and still kept, it reads まもなく照会.
+    text = page.evaluate(
+        """async (op) => {
+          const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
+          const add = (await knownAdds()).find((a) => a.op_id === op);
+          const past = new Date(Date.now() - 3600 * 1000).toISOString();
+          return renderAdds([{ ...add, next_retry_at: past }])[0].textContent;
+        }""",
+        ops[2],
+    )
+    assert "まもなく照会" in text
+    assert not re.search(r"\d+/\d+", text), text
+    # 出版社 chosen from the app.
+    expect(item[3]).to_contain_text("出版社を選ぶ")
+    expect(item[3].locator("button.publisher")).to_have_count(2)
+    item[3].get_by_role("button", name=PUBLISHER_B, exact=True).click()
+    deadline = time.monotonic() + 15
+    while _server_add(stack, ids[3])[0::2] != ("queued", p_b):
+        assert time.monotonic() < deadline, _server_add(stack, ids[3])
+        page.wait_for_timeout(200)
+    expect(count).to_have_text("1")
+    # Withdrawn offline: shown at once, sent online.
+    context = page.context
+    context.set_offline(True)
+    try:
+        page.once("dialog", lambda d: d.accept())
+        item[2].get_by_role("button", name="取り下げる").click()
+        expect(page.locator("#kept-adds")).to_be_hidden()
+        expect(item[2]).to_have_attribute("data-action", "withdraw")
+        assert _server_add(stack, ids[2])[0] == "kept"
+    finally:
+        context.set_offline(False)
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    _await_add_state(page, stack, ids[2], "withdrawn")
+    expect(item[2]).to_have_attribute("data-state", "withdrawn")
+    expect(page.locator("#kept-adds")).to_be_hidden()
 
 
 # Circles and the market's 同人誌 (plan Task 14) -----------------------------

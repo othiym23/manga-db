@@ -36,11 +36,14 @@ export async function withRetry(request) {
 //             under this op id (D4), so the write is done;
 //   attention a data error, which no retry fixes: SQLSTATE class 22 or 23
 //             (such as 23505 on 購入_natural_key, Review Focus 1), P0001,
-//             or 55000 (record_purchase: a copy no longer buyable, D4).
+//             55000 (record_purchase: a copy no longer buyable, D4; an add
+//             in no state the owner's action applies to), or P0002 (an
+//             action on an add the server never had, because its insert was
+//             refused: settle-kept-adds D12).
 // Anything else keeps the write and stops: 404 and PostgREST's own PGRST
 // codes (a function or table missing from a stale schema cache, or a client
 // ahead of `deploy:migrate`) say nothing about the data.
-const DATA_ERROR = /^(22|23)[0-9A-Z]{3}$|^P0001$|^55000$/;
+const DATA_ERROR = /^(22|23)[0-9A-Z]{3}$|^P0001$|^55000$|^P0002$/;
 
 export function classifyError(error, status) {
   if (error instanceof TypeError || error?.name === "AbortError" || status === 0) {
@@ -251,11 +254,26 @@ async function replayAddStatus({ payload: { add_op_id, status } }) {
   return error ? failure(error, http) : DONE;
 }
 
+// The owner's actions on a kept add (settle-kept-adds D12): retry_add,
+// choose_add_publisher and withdraw_add, each idempotent (a repeat writes
+// nothing), sent with the payload as their arguments. A refusal (55000: the
+// add is no longer kept, or is bought; 22023: a 出版社 it doesn't name)
+// goes to attention.
+const replayRpc = (fn) => async ({ payload }) => {
+  const { error, status } = await withRetry(
+    timedRequest((signal) => db.rpc(fn, payload).abortSignal(signal)),
+  );
+  return error ? failure(error, status) : DONE;
+};
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
 const REPLAY = { status: replayStatus, purchase: replayPurchase,
   add: replayAdd,
   add_status: replayAddStatus,
+  add_retry: replayRpc("retry_add"),
+  add_publisher: replayRpc("choose_add_publisher"),
+  add_withdraw: replayRpc("withdraw_add"),
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot.
@@ -267,6 +285,11 @@ const REAPPLY = {
     }
   },
 };
+
+// Whether the server has the add `opId` and it is no longer kept.
+function addLeftKept(opId, rows) {
+  return (rows.shop_add_state ?? []).some((row) => row.op_id === opId && row.state !== "kept");
+}
 
 // Whether the fresh snapshot (name → rows, as the server has it) shows that
 // a write needing attention took effect another way: a copy now at the
@@ -284,6 +307,12 @@ const SETTLED = {
   add_status: ({ add_op_id, status }, rows) =>
     (rows.shop_add_state ?? []).some(
       (row) => row.op_id === add_op_id && row.copy_status === status,
+    ),
+  add_retry: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
+  add_publisher: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
+  add_withdraw: ({ add_op_id }, rows) =>
+    (rows.shop_add_state ?? []).some(
+      (row) => row.op_id === add_op_id && row.state === "withdrawn",
     ),
 };
 
