@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(155);
+SELECT plan(182);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -1637,12 +1637,12 @@ SELECT hasnt_function(
     'record_purchase without store_transaction_id is dropped (no overload)'
 );
 SELECT has_function(
-    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]', 'text'],
-    'save_discount_program takes member_number, last'
+    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]', 'text', 'text', 'jsonb'],
+    'save_discount_program takes member_number, then notes and fee_changes, last (plan-fees D1)'
 );
 SELECT hasnt_function(
-    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]'],
-    'save_discount_program without member_number is dropped (no overload)'
+    'public', 'save_discount_program', ARRAY['integer', 'text', 'numeric', 'integer[]', 'text'],
+    'save_discount_program without notes and fee_changes is dropped (no overload)'
 );
 SELECT is(
     (SELECT array_agg(p.proname::text || '=' || has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY p.proname)
@@ -1810,6 +1810,302 @@ SELECT matches(
     )),
     '^23514 .*discount_program_member_number_member_number_length',
     'A member number of 41 characters: 23514 on discount_program_member_number_member_number_length'
+);
+
+--
+-- Plan fees: a program's paid periods and notes, saved by
+-- save_discount_program (plan-fees D1, D2, D8)
+--
+
+-- Runs a statement and returns "SQLSTATE HINT | message" of the error it
+-- raises, or 'ok': the HINT names the fee_changes entry refused.
+CREATE FUNCTION pg_temp.err_hint(statement text)
+RETURNS text
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_hint text;
+    v_message text;
+    v_state text;
+BEGIN
+    EXECUTE statement;
+    RETURN 'ok';
+EXCEPTION
+    WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS
+            v_hint = PG_EXCEPTION_HINT, v_message = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+        RETURN v_state || ' ' || coalesce(v_hint, '') || ' | ' || v_message;
+END;
+$$;
+
+-- Saves the Kinokuniya member program as it stands (no rate, Kinokuniya SF,
+-- member number 0001-23) with the given fee changes and notes; returns
+-- pg_temp.err_hint's result.
+CREATE FUNCTION pg_temp.save_plan(fee_changes text, notes text DEFAULT NULL)
+RETURNS text
+LANGUAGE sql
+AS $$
+    SELECT pg_temp.err_hint(format(
+        $f$ SELECT save_discount_program(%s, 'Kinokuniya member', NULL, ARRAY[30091],
+                member_number => '0001-23', notes => %L, fee_changes => %L::jsonb) $f$,
+        (SELECT v FROM r WHERE k = 'plan'), notes, fee_changes
+    ));
+$$;
+
+-- The program's periods, oldest first, as text.
+CREATE FUNCTION pg_temp.plan_fees()
+RETURNS text
+LANGUAGE sql
+AS $$
+    SELECT coalesce(string_agg(
+        format('%s..%s %s %s%s', f.period_start, f.period_end, f.currency, f.amount, coalesce(' ' || f.notes, '')),
+        '; ' ORDER BY f.period_start
+    ), '')
+    FROM discount_program_fee AS f
+    WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+$$;
+
+-- F1: a year's membership recorded.
+SELECT is(
+    pg_temp.save_plan($$ [{"period_start": "2026-12-19", "period_end": "2027-12-18", "currency": "usd",
+                          "amount": 25.00, "notes": "renewed at SF"}] $$),
+    'ok',
+    'F1: a period added to the Kinokuniya member program: the call succeeds'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-19..2027-12-18 usd 25.00 renewed at SF',
+    'F1: the program has the period 2026-12-19 to 2027-12-18, $25.00, with its notes'
+);
+SELECT is(
+    (SELECT s.fees FROM discount_program_savings AS s
+     WHERE s.discount_program_id = (SELECT v FROM r WHERE k = 'plan') AND s.year = 2026 AND s.currency = 'usd'),
+    25.00,
+    'F1: discount_program_savings gives fees of 25.00 for the program in 2026 in usd'
+);
+
+-- F2: the next year renewed.
+SELECT is(
+    pg_temp.save_plan($$ [{"period_start": "2027-12-19", "period_end": "2028-12-18", "currency": "usd",
+                          "amount": 25.00}] $$),
+    'ok',
+    'F2: the next year added: the call succeeds'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-19..2027-12-18 usd 25.00 renewed at SF; 2027-12-19..2028-12-18 usd 25.00',
+    'F2: the program has both periods'
+);
+
+-- F3: an overlapping period refused, by the function and by the constraint.
+SELECT matches(
+    pg_temp.save_plan($$ [{"period_start": "2027-06-01", "period_end": "2028-05-31", "currency": "usd",
+                          "amount": 25.00}] $$),
+    '^23P01 fee_changes\[0\] ',
+    'F3: a period overlapping another: 23P01, HINT fee_changes[0]'
+);
+SELECT matches(
+    pg_temp.err(format(
+        $$ INSERT INTO discount_program_fee (discount_program_id, period_start, period_end, currency, amount)
+           VALUES (%s, '2027-06-01', '2028-05-31', 'usd', 25.00) $$,
+        (SELECT v FROM r WHERE k = 'plan')
+    )),
+    '^23P01 .*discount_program_fee_no_overlap',
+    'F3: an overlapping period inserted directly: 23P01 on discount_program_fee_no_overlap'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-19..2027-12-18 usd 25.00 renewed at SF; 2027-12-19..2028-12-18 usd 25.00',
+    'F3: an overlapping period refused: nothing written'
+);
+
+-- F4: a period that ends before it starts, or costs nothing, or a fraction of
+-- a yen.
+SELECT is(
+    ARRAY[
+        pg_temp.save_plan($$ [{"period_start": "2027-01-01", "period_end": "2026-12-31", "currency": "usd",
+                              "amount": 25.00}] $$) ~ '^23514 fee_changes\[0\] ',
+        pg_temp.save_plan($$ [{"period_start": "2030-02-01", "period_end": "2031-01-31", "currency": "usd",
+                              "amount": 0}] $$) ~ '^23514 fee_changes\[0\] ',
+        pg_temp.save_plan($$ [{"period_start": "2030-02-01", "period_end": "2031-01-31", "currency": "jpy",
+                              "amount": 1000.50}] $$) ~ '^23514 fee_changes\[0\] '
+    ],
+    ARRAY[true, true, true],
+    'F4: a period ending before it starts, an amount of 0, ¥1000.50: each 23514, HINT fee_changes[0]'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-19..2027-12-18 usd 25.00 renewed at SF; 2027-12-19..2028-12-18 usd 25.00',
+    'F4: those periods refused: nothing written'
+);
+
+-- F5: a mistaken period corrected, its start included; then, in one call, a
+-- period changed onto the days of one deleted after it in the list.
+SELECT is(
+    ARRAY[
+        pg_temp.save_plan($$ [{"original_start": "2026-12-19", "period_start": "2026-12-19", "period_end": "2027-12-18",
+                              "currency": "usd", "amount": 52.00, "notes": "renewed at SF"}] $$),
+        pg_temp.save_plan($$ [{"original_start": "2026-12-19", "period_start": "2026-12-11", "period_end": "2027-12-10",
+                              "currency": "usd", "amount": 25.00}] $$)
+    ],
+    ARRAY['ok', 'ok'],
+    'F5: a period changed to $52.00, then to start 2026-12-11, end 2027-12-10, $25.00: both calls succeed'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-11..2027-12-10 usd 25.00; 2027-12-19..2028-12-18 usd 25.00',
+    'F5: the corrected period is the only one in its place, at $25.00; the next year untouched'
+);
+SELECT is(
+    pg_temp.save_plan($$ [{"original_start": "2026-12-11", "period_start": "2026-12-11", "period_end": "2028-01-31",
+                          "currency": "usd", "amount": 25.00},
+                         {"original_start": "2027-12-19", "delete": true}] $$),
+    'ok',
+    'F5: in one call, a period extended over the days of one deleted: the call succeeds (the final set is checked)'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-11..2028-01-31 usd 25.00',
+    'F5: the extended period alone remains'
+);
+
+-- F6: a period deleted; the others and the program's purchases unchanged.
+SELECT is(
+    pg_temp.save_plan($$ [{"period_start": "2028-02-01", "period_end": "2029-01-31", "currency": "usd", "amount": 25.00},
+                         {"period_start": "2029-02-01", "period_end": "2030-01-31", "currency": "usd", "amount": 25.00}] $$),
+    'ok',
+    'F6: two periods added in one call'
+);
+CREATE TEMP TABLE fee_kept AS
+SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan') AND f.period_start <> '2028-02-01'
+UNION ALL
+SELECT pp.ctid::text || ' ' || pp.xmin::text FROM purchase_discount_program AS pp
+WHERE pp.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+SELECT is(
+    pg_temp.save_plan($$ [{"original_start": "2028-02-01", "delete": true}] $$),
+    'ok',
+    'F6: the period starting 2028-02-01 deleted: the call succeeds'
+);
+SELECT set_eq(
+    $$ SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+       WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan')
+       UNION ALL
+       SELECT pp.ctid::text || ' ' || pp.xmin::text FROM purchase_discount_program AS pp
+       WHERE pp.discount_program_id = (SELECT v FROM r WHERE k = 'plan') $$,
+    $$ SELECT c FROM fee_kept $$,
+    'F6: the deleted period is gone; the other periods and the program''s purchases are the same rows, unwritten'
+);
+
+-- F7: an unknown program, an unknown period, an entry repeated or malformed.
+SELECT is(
+    ARRAY[
+        pg_temp.err_hint($$ SELECT save_discount_program(30999, 'Nobody', NULL, NULL, NULL, NULL,
+            '[{"period_start": "2031-01-01", "period_end": "2031-12-31", "currency": "usd", "amount": 25.00}]') $$)
+        ~ '^22023 ',
+        pg_temp.save_plan($$ [{"original_start": "2020-01-01", "period_start": "2020-01-01", "period_end": "2020-12-31",
+                              "currency": "usd", "amount": 25.00}] $$) ~ '^22023 fee_changes\[0\] ',
+        pg_temp.save_plan($$ [{"original_start": "2020-01-01", "delete": true}] $$) ~ '^22023 fee_changes\[0\] ',
+        pg_temp.save_plan($$ [{"original_start": "2026-12-11", "delete": true},
+                             {"original_start": "2026-12-11", "delete": true}] $$) ~ '^22023 fee_changes\[1\] ',
+        pg_temp.save_plan($$ [{"period_start": "2031-01-01", "currency": "usd", "amount": 25.00}] $$)
+        ~ '^22023 fee_changes\[0\] '
+    ],
+    ARRAY[true, true, true, true, true],
+    'F7: an unknown program, a change or delete of a period the program lacks, one original_start twice, an entry with no end: each 22023, HINT the entry'
+);
+SELECT is(
+    pg_temp.plan_fees(),
+    '2026-12-11..2028-01-31 usd 25.00; 2029-02-01..2030-01-31 usd 25.00',
+    'F7: those calls refused: nothing written'
+);
+
+-- F8: the same change sent twice writes nothing the second time.
+SELECT is(
+    pg_temp.save_plan($$ [{"original_start": "2029-02-01", "period_start": "2029-02-01", "period_end": "2030-01-31",
+                          "currency": "usd", "amount": 25, "notes": "renewed online"}] $$),
+    'ok',
+    'F8: a period''s notes changed: the call succeeds'
+);
+CREATE TEMP TABLE fee_rows AS
+SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+SELECT is(
+    pg_temp.save_plan($$ [{"original_start": "2029-02-01", "period_start": "2029-02-01", "period_end": "2030-01-31",
+                          "currency": "usd", "amount": 25.00, "notes": "renewed online"}] $$),
+    'ok',
+    'F8: the same change sent again: the call succeeds'
+);
+SELECT set_eq(
+    $$ SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+       WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan') $$,
+    $$ SELECT c FROM fee_rows $$,
+    'F8: the same change sent again: no period row written (ctid and xmin unchanged)'
+);
+
+-- N1: notes saved, trimmed, and removed by a blank.
+SELECT pg_temp.save_plan(NULL, chr(12288) || 'card in wallet ');
+SELECT is(
+    (SELECT p.notes FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')),
+    'card in wallet',
+    'N1: a program''s notes saved, trimmed of white space'
+);
+SELECT pg_temp.save_plan(NULL, chr(12288));
+SELECT is(
+    (SELECT p.notes FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')),
+    NULL,
+    'N1: notes saved as U+3000 alone are removed (NULL)'
+);
+
+-- N2: the earlier app's five-argument call leaves notes and periods alone.
+SELECT pg_temp.save_plan(NULL, 'card in wallet');
+CREATE TEMP TABLE fee_rows_n2 AS
+SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+SELECT pg_temp.err(format(
+    $$ SELECT save_discount_program(%s, 'Kinokuniya member', NULL, ARRAY[30091], '0001-23') $$,
+    (SELECT v FROM r WHERE k = 'plan')
+));
+SELECT is(
+    ARRAY[
+        (SELECT p.notes FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')),
+        (SELECT string_agg(x.c, ',' ORDER BY x.c) FROM (
+            SELECT f.ctid::text || ' ' || f.xmin::text AS c FROM discount_program_fee AS f
+            WHERE f.discount_program_id = (SELECT v FROM r WHERE k = 'plan')
+        ) AS x)
+    ],
+    ARRAY['card in wallet', (SELECT string_agg(c, ',' ORDER BY c) FROM fee_rows_n2)],
+    'N2: saved by five arguments, as the earlier app does: the notes and periods are unchanged'
+);
+
+-- Grants: the owner's role writes periods only through inserts and deletes.
+SELECT is(
+    ARRAY[
+        has_table_privilege('authenticated', 'discount_program_fee', 'INSERT'),
+        has_table_privilege('authenticated', 'discount_program_fee', 'DELETE'),
+        has_table_privilege('authenticated', 'discount_program_fee', 'UPDATE'),
+        has_table_privilege('anon', 'discount_program_fee', 'SELECT'),
+        has_table_privilege('anon', 'discount_program_fee', 'INSERT'),
+        has_table_privilege('anon', 'discount_program_fee', 'DELETE'),
+        has_table_privilege('anon', 'discount_program_fee', 'UPDATE'),
+        (SELECT bool_and(has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+         FROM pg_proc AS p WHERE p.proname = 'save_discount_program' AND p.pronargs = 7)
+    ],
+    ARRAY[true, true, false, false, false, false, false, true],
+    'grants: authenticated inserts and deletes discount_program_fee but does not update it, and executes the seven-argument save_discount_program; anon has none'
+);
+SELECT is(
+    pg_temp.err(format(
+        $$ SELECT pg_temp.as_role('authenticated', '{"role":"authenticated","aal":"aal2"}', %L) $$,
+        format(
+            $q$ SELECT save_discount_program(%s, 'Kinokuniya member', NULL, ARRAY[30091], member_number => '0001-23',
+                   notes => 'card in wallet',
+                   fee_changes => '[{"original_start": "2029-02-01", "period_start": "2029-02-01", "period_end": "2030-01-31", "currency": "usd", "amount": 30.00}]') $q$,
+            (SELECT v FROM r WHERE k = 'plan')
+        )
+    )),
+    'ok',
+    'grants: as authenticated, a period changed (deleted and inserted) through save_discount_program'
 );
 
 --

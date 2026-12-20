@@ -137,8 +137,10 @@ purchase date (on the store's clock), the board SHALL say beside the plan that
 the membership has lapsed, with the last day of the latest period ended before
 that date. The plan SHALL stay chosen, stay the store's default, and still
 prefill the percentage; recording the purchase SHALL NOT be refused or asked
-about. A plan with no paid periods SHALL never show it. Changing the purchase
-date, the plan, or the plan's periods SHALL update it at once.
+about. A plan with no paid periods SHALL never show it, and neither SHALL a
+purchase date before the plan's first period, since nothing had lapsed yet
+(owner, Gate 2–3, 2026-12-20). Changing the purchase date, the plan, or the
+plan's periods SHALL update it at once.
 
 #### Scenario: Shopping under a lapsed membership
 
@@ -159,6 +161,12 @@ date, the plan, or the plan's periods SHALL update it at once.
 #### Scenario: A past receipt inside an old period
 
 - **GIVEN** the program's periods ended 2026-12-18
+- **WHEN** the board's purchase date is set to 2026-12-04
+- **THEN** no lapsed note is shown
+
+#### Scenario: A purchase dated before the first period
+
+- **GIVEN** the program's first period starts 2026-12-19
 - **WHEN** the board's purchase date is set to 2026-12-04
 - **THEN** no lapsed note is shown
 

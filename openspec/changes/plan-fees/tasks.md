@@ -7,7 +7,7 @@ is implemented and tested. Estimates are for the work itself (design.md,
 
 ## 1. Schema (about 1.25 hours)
 
-- [ ] 1.1 pgTAP F1–F8, N1, N2 and the grants in `300_purchases.test.sql`,
+- [x] 1.1 pgTAP F1–F8, N1, N2 and the grants in `300_purchases.test.sql`,
       failing first; migration `20261221000700_plan_fees.sql` (renumbered at
       rebase to the next free slot): btree_gist, the no-overlap constraint,
       `save_discount_program` with `notes` and `fee_changes`, grants, comments;
