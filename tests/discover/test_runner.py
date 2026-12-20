@@ -279,7 +279,7 @@ def test_unwritable_report_exits_1(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.docker
-def test_ndl_down_exits_zero_with_report(migrated_db, tmp_path, monkeypatch):
+def test_ndl_down_exits_zero_with_report(migrated_db, tmp_path, monkeypatch, capsys):
     seed(migrated_db)
     cli = load_cli()
     monkeypatch.setenv("DISCOVER_DSN", worker_dsn(migrated_db))
@@ -292,6 +292,8 @@ def test_ndl_down_exits_zero_with_report(migrated_db, tmp_path, monkeypatch):
     [path] = tmp_path.glob("discover-*.csv")
     kinds = {row["kind"] for row in csv.DictReader(path.open(encoding="utf-8"))}
     assert {"summary", "request-failed"} <= kinds
+    assert "pending-released" not in kinds
+    assert "release: 0 moved (0 want, 0 queued)" in capsys.readouterr().out
 
 
 @pytest.mark.docker
@@ -345,6 +347,45 @@ def test_runs_directly_as_a_script(tmp_path):
     assert done.returncode == 2 and "DISCOVER_DSN" in done.stderr
 
 
+def released_copy(db, run) -> int:
+    """A pending discovered copy of 巻 2, released yesterday (Japan), after an
+    owned 巻 1: it moves to want. Returns its id. One transaction, as
+    check_origin writes a `manual` origin at commit for a copy without one."""
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute(
+            'INSERT INTO "個別資料" ("体現形_id", status) VALUES (%s, \'shelved\')',
+            (run.latest_manifestation_id,),
+        )
+    with psycopg.connect(db) as c:
+        vid = c.execute(
+            'INSERT INTO "巻" ("表現形_id", edition_type, "巻次") '
+            "VALUES (%s, %s, '2') RETURNING id",
+            (run.expression_id, run.edition_type),
+        ).fetchone()[0]
+        tid = c.execute(
+            'INSERT INTO "体現形" ("巻_id", "キャリア種別", isbn, "出版社_id", '
+            "\"版表示\", release_date) VALUES (%s, '冊子', '9784063600025', %s, "
+            "'通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1) RETURNING id",
+            (vid, run.publisher_id),
+        ).fetchone()[0]
+        c.execute(
+            'INSERT INTO release_origin ("体現形_id", source, originated_at) '
+            "VALUES (%s, 'discovery', now())",
+            (tid,),
+        )
+        copy = c.execute(
+            'INSERT INTO "個別資料" ("体現形_id", status) VALUES (%s, \'pending\') '
+            "RETURNING id",
+            (tid,),
+        ).fetchone()[0]
+        c.execute(
+            'INSERT INTO item_origin ("個別資料_id", source, originated_at) '
+            "VALUES (%s, 'discovery', now())",
+            (copy,),
+        )
+    return copy
+
+
 def run_rows(db):
     """(client, how) of every NDL run, oldest first (how None while running)."""
     return q(
@@ -390,8 +431,9 @@ def test_turn_waits_expire(migrated_db, tmp_path, monkeypatch, capsys):
     import locks
     from tests.load.test_locks import Background, wait_for_waiters
 
-    seed(migrated_db)
+    run = seed(migrated_db)
     twelve_days_back(migrated_db)
+    copy = released_copy(migrated_db, run)
     cli = load_cli()
     assert cli.WAIT == 3600.0
     monkeypatch.setattr(cli, "WAIT", 1.0)
@@ -403,15 +445,30 @@ def test_turn_waits_expire(migrated_db, tmp_path, monkeypatch, capsys):
     with psycopg.connect(migrated_db, autocommit=True) as other:
         assert locks.try_lock(other, locks.NDL)
         assert cli.main(["run", "--report-dir", str(first)]) == 0
+    out = capsys.readouterr().out
     rows = csv_rows(first)
-    assert [r["kind"] for r in rows] == ["ndl-lock-held"]
+    # Spec "Released copies move without NDL": no turn, yet the copy moves.
+    assert [r["kind"] for r in rows] == ["ndl-lock-held", "pending-released"]
+    [(released,)] = q(
+        migrated_db,
+        "SELECT release_date::text FROM \"体現形\" WHERE isbn = '9784063600025'",
+    )
+    assert rows[1]["source_table"] == "discover"
+    assert rows[1]["source_record"] == str(copy)
+    assert rows[1]["target"] == "冷たくて 柔らか 2"
+    assert rows[1]["detail"] == f"released {released}: pending -> want"
+    assert q(migrated_db, 'SELECT status FROM "個別資料" WHERE id = %s', copy) == [
+        ("want",)
+    ]
     assert rows[0]["source_table"] == "discover"
     assert (
         "for the NDL lock held by another NDL client; nothing was requested"
         in (rows[0]["detail"])
     )
     assert session.urls == []
-    assert "ndl-lock-held: 1" in capsys.readouterr().out
+    assert "ndl-lock-held: 1" in out
+    assert "pending-released: 1" in out
+    assert "release: 1 moved (1 want, 0 queued)" in out
     assert run_rows(migrated_db) == [("discover", "lock-wait-expired")]
 
     # (2) During the ninth request another session queues; it is granted when
@@ -622,7 +679,10 @@ def test_long_named_wait_stops_the_run(migrated_db, tmp_path, monkeypatch):
     assert cli.main(["run", "--report-dir", str(again)]) == 0
     assert session.urls == []
     rows = csv_rows(again)
-    assert [r["kind"] for r in rows] == ["request-failed"]
+    # The OAI fixtures' dcterms:issued dates (2027-01-02 to 2027-01-23) pass
+    # soon, after which a harvested copy is released and moved in a later run.
+    kinds = [r["kind"] for r in rows if r["kind"] != "pending-released"]
+    assert kinds == ["request-failed"]
     assert rows[0]["detail"].startswith("NDL asked every client to wait until ")
     assert run_rows(migrated_db)[-1] == ("discover", "ndl-wait-too-long")
 

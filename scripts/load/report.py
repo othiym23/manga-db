@@ -59,6 +59,9 @@ class Kind(StrEnum):
     ADD_ADDED = "add-added"  # a shop add that became a copy (#83)
     NAME_MISMATCH = "name-mismatch"  # a purchase's typed name vs its date and store
     ADD_KEPT = "add-kept"  # a shop add kept for the owner, with its reason
+    PENDING_RELEASED = (
+        "pending-released"  # a released discovered copy moved to want or queued (#282)
+    )
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

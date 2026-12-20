@@ -10,7 +10,7 @@ implemented and tested.
 
 ## 2. Worker
 
-- [ ] 2.1 `release.py`; the daily run calls it after the NDL phases, with or
+- [x] 2.1 `release.py`; the daily run calls it after the NDL phases, with or
       without a turn, and reports each copy moved (plan Task 2)
 
 ## 3. Docs and verify

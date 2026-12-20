@@ -20,7 +20,8 @@ changes the exit status; a database failure does (1). The DSN is never
 printed. A run sends its requests in turns at the NDL lock with every other
 NDL client (#237, ADR-012): it waits at most WAIT seconds for each turn, and
 NDL's shared wait at most an hour; past either it sends no more and says so
-in the report (a first turn not obtained skips the run).
+in the report (a first turn not obtained skips the NDL phases; the release
+of pending copies still runs).
 """
 
 import argparse
@@ -50,6 +51,7 @@ import db  # noqa: E402
 import isbn as isbn_mod  # noqa: E402
 import locks  # noqa: E402
 import ndl  # noqa: E402
+import release  # noqa: E402
 import report as report_mod  # noqa: E402
 import runner  # noqa: E402
 import schedule  # noqa: E402
@@ -160,11 +162,13 @@ def run_discover(args: argparse.Namespace) -> int:
                         client.gate.take(client)
                     except (locks.LockWaitExpired, locks.NdlWaitTooLong) as stop:
                         # The first turn: nothing was requested, and the
-                        # database-only phases are skipped too (design D6).
+                        # NDL phases are skipped (design D6).
                         client.stopped = stop
                         runner.stopped(client, rep, first=True)
                     else:
                         runner.run(conn, client, rep)
+                # No NDL request and no lock: runs whether or not the run got a turn (design D4).
+                release.run(conn, rep)
     except psycopg.Error as err:
         print(f"discover: failed ({type(err).__name__})", file=sys.stderr)
         status = 1
