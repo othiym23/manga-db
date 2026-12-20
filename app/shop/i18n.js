@@ -54,6 +54,8 @@ export const LABELS = {
     dismiss: "消去",
     backToBoard: "ボードに戻す",
     notReturned: "戻せなかった明細（要確認に残しています）：{n}",
+    timeClash:
+      "同じ店・同じ日時（秒まで）の購入がすでに記録されています。同じ分の別のレシートなら、日時の秒を変えて記録してください。",
     confirmReplaceBoard: "入力中の会計を、この購入の内容で置き換えますか？",
     confirmDismissPurchase:
       "この購入は記録されていません。消去するとレシートの内容はこの端末からも消えます。消去しますか？",
@@ -207,6 +209,8 @@ export const LABELS = {
     dismiss: "Dismiss",
     backToBoard: "Back to the board",
     notReturned: "Not put back (kept under Needs attention): {n}",
+    timeClash:
+      "A purchase at the same store and time (to the second) is already recorded. If this is another receipt from the same minute, change the time's seconds and record it.",
     confirmReplaceBoard: "Replace the receipt being entered with this purchase?",
     confirmDismissPurchase:
       "This purchase was not recorded. Dismissing it deletes the receipt from this device too. Dismiss it?",

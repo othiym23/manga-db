@@ -374,6 +374,7 @@ export function resetBoard(filter) {
   ]) {
     delete el.dataset.touched;
   }
+  clashedTime = null;
   prefillBoard(filter);
 }
 
@@ -387,15 +388,28 @@ export function resetBoard(filter) {
 let restoredStore = null;
 const restoredFields = new Map();
 
+// A time refused because a purchase at the board's store and that time is
+// already recorded (23505 on 購入_natural_key, #307), in whole seconds since
+// the epoch, or null. The board holds it invalid until the owner changes the
+// time or the store, or the board is reset, so 「購入を記録」 can't send the
+// same clash again.
+let clashedTime = null;
+
+export function clearTimeClash() {
+  clashedTime = null;
+}
+
 // The board's store, set as the owner's own choice: a store just added.
 export function chooseBoardStore(id) {
+  clashedTime = null;
   restoredStore = String(id);
   boardForm().store.dataset.touched = "1";
 }
 
 // `payload` is in record_purchase's shape (sync.js translates an old one);
-// `zone` is its store's, for its time.
-export function restoreBoard(payload, fields, zone) {
+// `zone` is its store's, for its time. `timeClash`: it was refused for its
+// store and time (#307), so that time is held invalid.
+export function restoreBoard(payload, fields, zone, { timeClash = false } = {}) {
   const form = boardForm();
   const { currency } = payload;
   const money = (value) => (value == null ? "" : formatMoney(value, currency));
@@ -405,9 +419,11 @@ export function restoreBoard(payload, fields, zone) {
       : storeKey(payload.new_store_english_name, payload.new_store_location);
   form.store.dataset.touched = "1";
   const when = new Date(payload.purchased_at);
+  clashedTime = null;
   if (!Number.isNaN(when.getTime())) {
     form.purchased_at.value = boardTime(when, zone);
     form.purchased_at.dataset.touched = "1";
+    if (timeClash) clashedTime = Math.floor(when.getTime() / 1000);
   }
   form.currency.value = currency;
   form.total.value = money(payload.total);
@@ -637,6 +653,9 @@ function readAll() {
   const rate = /^[0-9]{1,2}(\.[0-9]{1,3})?$/.test(rateText) ? Number(rateText) : null;
   if (tax !== null && rate === null) invalid.push(form.tax_rate);
   const when = wallTimeToInstant(form.purchased_at.value, boardZone());
+  if (clashedTime !== null && Math.floor(when.getTime() / 1000) === clashedTime) {
+    invalid.push(form.purchased_at);
+  }
   const pricesExcludeTax = form.prices_exclude_tax.checked;
   const sum = { lines: read, tax, pricesExcludeTax, currency };
   if (!store || read.length === 0 || Number.isNaN(when.getTime()) || invalid.length > 0) {
@@ -678,6 +697,7 @@ export function refreshBoard() {
     if (input.type === "checkbox") continue;
     input.setAttribute("aria-invalid", String(invalid.includes(input)));
   }
+  form.purchased_at.setAttribute("aria-invalid", String(invalid.includes(form.purchased_at)));
   const { currency } = sum;
   const net = boardTotal(sum.lines, null, false, currency);
   const total = boardTotal(sum.lines, sum.tax, sum.pricesExcludeTax, currency);

@@ -179,3 +179,9 @@ export function translateQueuedPurchase(payload) {
   }
   return out;
 }
+
+// A purchase refused because a 購入 at its store and time is already
+// recorded (23505 on 購入_natural_key, #307): resending the same time is
+// refused again, so the board asks for another.
+export const isTimeClash = (reason) =>
+  reason?.code === "23505" && String(reason?.message ?? "").includes("購入_natural_key");

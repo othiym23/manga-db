@@ -26,6 +26,7 @@ import {
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
+  clearTimeClash,
   confirmCount,
   discountEveryLine,
   dropLocalStores,
@@ -64,7 +65,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { formatMoney, instantToWallTime } from "./receipt.js";
+import { formatMoney, instantToWallTime, isTimeClash } from "./receipt.js";
 import {
   ownedIsbns,
   pauseCamera,
@@ -347,6 +348,8 @@ $("#board").addEventListener("input", (event) => {
 $("#board").addEventListener("change", (event) => {
   if (event.target.matches("input.money")) tidyMoney(event.target);
   if (setsBoard(event.target)) event.target.dataset.touched = "1";
+  // Another store has no purchase at the refused time (#307).
+  if (event.target.id === "board-store" && setsBoard(event.target)) clearTimeClash();
   if (event.target.id === "board-currency") tidyAllMoney();
   refreshBoard();
 });
@@ -820,6 +823,7 @@ function attentionText(item) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
   }
+  if (item.kind === "purchase" && isTimeClash(reason)) return `${name}: ${t("timeClash")}`;
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
@@ -952,6 +956,8 @@ document.addEventListener("shop:queue", () => renderQueue());
 // - a copy no longer listed, or bought by another queued purchase, or with a
 //   toggle already running, can't: the item stays, and the board names each
 //   such line. The item goes only when every line went back.
+// A purchase refused for its store and time (23505 on 購入_natural_key) comes
+// back with that time held invalid and a notice asking for another (#307).
 // A receipt being typed on the board (store, time or currency set by the
 // owner, a total or tax, a discount, or an uncatalogued line) is replaced only
 // after a confirm. The payload is in
@@ -1024,7 +1030,8 @@ async function backToBoard(opId) {
       await snapshot("小売店"),
     );
   }
-  restoreBoard(payload, fields, (await purchaseStore(payload)).zone);
+  const timeClash = isTimeClash(item.reason);
+  restoreBoard(payload, fields, (await purchaseStore(payload)).zone, { timeClash });
   if (skipped.length === 0) await dismissAttention(opId);
   await renderList();
   showPanel("checkout");
@@ -1032,7 +1039,7 @@ async function backToBoard(opId) {
     const names = await Promise.all(skipped.map((line) => lineText(item, line)));
     showBoardNotice("notReturned", names.join("、"));
   } else {
-    showBoardNotice(null);
+    showBoardNotice(timeClash ? "timeClash" : null);
   }
   if (queued) await sync();
 }
