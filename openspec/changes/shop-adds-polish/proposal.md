@@ -74,8 +74,8 @@ there.
   repeats the owner's (owner, 2026-12-19: "eschew duplication when possible").
 - **Optional, if time allows: an Amazon cover on add cards,** loaded by the
   phone straight from Amazon's image host by ISBN-10, online only, never stored
-  by the app. Its URL pattern is unverified and is checked by one live request
-  in the task before anything relies on it.
+  by the app. Its URL pattern was checked live on 2026-12-20 (design D13): it
+  serves covers by ISBN-10, and a 1 × 1 placeholder when it has none.
 - **One button size, and statuses as labels (#333).** A shared button rule in
   `shop.css` gives every button in a row the same height, padding and radius. A
   copy's status on a card is plain text, not an outlined pill.

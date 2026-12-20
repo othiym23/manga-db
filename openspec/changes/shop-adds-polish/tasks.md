@@ -150,21 +150,24 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 Done only if groups 1–8 are merged-ready with time to spare before the trip.
 Otherwise leave these boxes empty, say so in the PR, and file a follow-up.
 
-- [ ] 9.1 Confirm the source (D13; `~/.claude/rules/live-api-shapes.md`). Make
-      one live GET for ISBN-10 4825101210 with the legacy pattern
-      `https://images-na.ssl-images-amazon.com/images/P/4825101210.09.LZZZZZZZ.jpg`,
-      and one for an ISBN-10 that has no cover. Record each reply's status,
-      `content-type`, size and pixel size in the test's comments, and save the
-      two bodies as fixtures under `tests/deploy/fixtures/`. If the pattern
-      doesn't hold, stop group 9 and report. Verify: two fixtures, the
-      placeholder's size noted. (0.25 h)
-- [ ] 9.2 Test first, in `test_kept_adds_ask_for_owner`, with the Amazon host
+- [x] 9.1 Confirm the source (D13; `~/.claude/rules/live-api-shapes.md`). The
+      owner made the live GETs with curl on 2026-12-20, using the legacy pattern
+      `https://images-na.ssl-images-amazon.com/images/P/<ISBN-10>.09.LZZZZZZZ.jpg`:
+      4088725093 gave 200, `image/jpeg`, 61608 bytes, 299 × 475 px, no redirect,
+      so the pattern holds; 4825101210 (the ISBN first named here) and a made-up
+      ISBN-10, 4999999994, each gave 200, `image/gif`, 43 bytes, 1 × 1, the
+      host's placeholder. The repository is public, so no real cover is
+      committed: `tests/deploy/make_cover_fixtures.py` writes a plain 299 × 475
+      JPEG and the 43-byte 1 × 1 GIF89a to `tests/deploy/fixtures/`, and its
+      comments and the stack test's record the live facts. Verify: two fixtures,
+      the placeholder's size noted. (0.25 h)
+- [x] 9.2 Test first, in `test_kept_adds_ask_for_owner`, with the Amazon host
       routed to the fixtures (no network). Online, the add with ISBN
-      9784825101210 shows the cover in its fixed box. The no-cover fixture
+      9784088725093 shows the cover in its fixed box. The no-cover fixture
       leaves no visible image and the same card height. Offline, no request
       reaches the host. `caches` holds no Amazon URL, and `sw.js`'s precache
       list has none. Verify: it fails on the first expectation. (0.25 h)
-- [ ] 9.3 `app/shop/adds.js` and `shop.css`: ISBN-13 (978) to ISBN-10, and a
+- [x] 9.3 `app/shop/adds.js` and `shop.css`: ISBN-13 (978) to ISBN-10, and a
       lazy, no-referrer `<img>` in a fixed 52 × 74 px box, set only when online.
       `onerror` or `naturalWidth <= 1` hides it. A 979 ISBN gets no image.
       Verify: the test green; `mise run check` clean. (0.5 h)

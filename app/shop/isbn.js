@@ -38,6 +38,18 @@ export function normalizeIsbn(raw) {
   return body + eanCheck(body);
 }
 
+// The ISBN-10 of a 978 ISBN-13, which is usually the ASIN of a Japanese
+// printed book (shop-adds-polish D13); null for anything else, a 979 ISBN
+// included, since it has no ISBN-10.
+export function isbn10(isbn) {
+  const code = String(isbn ?? "");
+  if (!/^978\d{10}$/.test(code)) return null;
+  const body = code.slice(3, 12);
+  const total = [...body].reduce((sum, d, i) => sum + Number(d) * (10 - i), 0);
+  const check = (11 - (total % 11)) % 11;
+  return body + (check === 10 ? "X" : String(check));
+}
+
 // One read from the camera, given the previous one (`last`). An ISBN is
 // accepted only when read twice in a row; 192 and 491 codes are dropped, and
 // a 192 code asks for the upper barcode.

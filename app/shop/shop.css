@@ -806,9 +806,26 @@ select {
 /* What the worker's record said (shop-adds-polish D3): muted lines, set off
    from the owner's own ISBN, title and note above them. */
 #adds .found {
+  display: flow-root;
   margin: 0.2rem 0 0.3rem;
   padding-left: 0.6rem;
   border-left: 2px solid var(--line);
+}
+
+/* The add's cover (D13): a box of fixed size, there whether or not the image
+   loads, so a missing or placeholder cover moves nothing. */
+#adds .found .cover {
+  float: right;
+  width: 52px;
+  height: 74px;
+  margin-left: 0.5rem;
+}
+
+#adds .found .cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* The 出版社 to choose among, then 再照会 and 取り下げる, each in a row of

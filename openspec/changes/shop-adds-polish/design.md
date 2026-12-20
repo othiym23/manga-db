@@ -248,11 +248,12 @@ the delta before archive, so the spec never claims what wasn't built.
 - **Source.** Amazon's image host, keyed by the ISBN-10, which is usually the
   ASIN of a Japanese printed book. The commonly cited legacy pattern is
   `https://images-na.ssl-images-amazon.com/images/P/<ISBN-10>.09.LZZZZZZZ.jpg`.
-  This is **unverified**: no request was made while writing this design. Task
-  9.1 confirms it with one live request for a known ISBN (4825101210), saves the
-  reply's status, type and size as the test fixture, and checks what an unknown
-  ISBN returns (reportedly a 1 × 1, 43-byte GIF). A 979 ISBN has no ISBN-10 and
-  gets no cover.
+  The owner verified it live on 2026-12-20 (task 9.1): 4088725093 returns 200,
+  `image/jpeg`, 61608 bytes, 299 × 475 px, with no redirect. 4825101210, the
+  ISBN this design first named, returns the host's placeholder, as does a
+  made-up ISBN-10: 200, `image/gif`, 43 bytes, 1 × 1. The test fixtures are
+  generated stand-ins of the same shapes, since the repository is public. A 979
+  ISBN has no ISBN-10 and gets no cover.
 - **Loading.**
   `<img loading="lazy" referrerpolicy="no-referrer" decoding="async">` in a
   fixed 52 × 74 px box on the `.found` block, set only when `navigator.onLine`.

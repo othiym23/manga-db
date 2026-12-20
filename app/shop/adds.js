@@ -13,7 +13,7 @@
 import { snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all } from "./idb.js";
-import { ISBN_CODE, normalizeIsbn } from "./isbn.js";
+import { ISBN_CODE, isbn10, normalizeIsbn } from "./isbn.js";
 import { enqueue, syncNow } from "./sync.js";
 
 // The statuses an add can give its copy (spec: Default is want), in the order
@@ -274,7 +274,7 @@ function line(className, text, key) {
 
 // What the worker's record said (shop-adds-polish D3): its title, its
 // creators joined with 「、」 and its 出版者 as printed, as muted lines under
-// the owner's own ISBN, title and note. A record title that repeats the
+// the owner's own ISBN, title and note, beside the add's cover box. A record title that repeats the
 // owner's `title`, after NFKC and white-space folding, is left out (owner's
 // answer 5: no duplication).
 const sameText = (a, b) => {
@@ -282,9 +282,41 @@ const sameText = (a, b) => {
   return fold(a) !== "" && fold(a) === fold(b);
 };
 
-function foundNode(found, title) {
+// The add's cover (shop-adds-polish D13; spec: An add's cover, when shown, is
+// never stored): a fixed 52 × 74 box, always drawn so the card's layout never
+// depends on the image, holding an <img> from Amazon's host by the ISBN-10,
+// set only while online and only for a 978 ISBN. The host answers a book it
+// has no image for with a 1 × 1 GIF (checked live, 2026-12-20), so that, or a
+// failed load, hides the image and leaves the box empty. The service worker
+// ignores cross-origin requests and the precache never names the host, so the
+// app stores no cover; the browser's own HTTP cache is not the app's.
+const COVER_HOST = "https://images-na.ssl-images-amazon.com";
+
+function coverNode(isbn) {
+  const box = document.createElement("div");
+  box.className = "cover";
+  const code = isbn10(isbn);
+  if (!code || !navigator.onLine) return box;
+  const img = document.createElement("img");
+  img.alt = "";
+  img.setAttribute("loading", "lazy");
+  img.setAttribute("decoding", "async");
+  img.setAttribute("referrerpolicy", "no-referrer");
+  img.addEventListener("load", () => {
+    if (img.naturalWidth <= 1) img.hidden = true;
+  });
+  img.addEventListener("error", () => {
+    img.hidden = true;
+  });
+  img.src = `${COVER_HOST}/images/P/${code}.09.LZZZZZZZ.jpg`;
+  box.append(img);
+  return box;
+}
+
+function foundNode(found, title, isbn) {
   const block = document.createElement("div");
   block.className = "found";
+  block.append(coverNode(isbn));
   if (found.title && !sameText(found.title, title)) {
     block.append(line("found-title", found.title));
   }
@@ -316,7 +348,7 @@ export function renderAdds(adds, now = new Date()) {
     if (add.isbn) li.append(line("isbn", add.isbn));
     if (add.title) li.append(line("title", add.title));
     if (add.note) li.append(line("note", add.note));
-    if (add.found) li.append(foundNode(add.found, add.title));
+    if (add.found) li.append(foundNode(add.found, add.title, add.isbn));
     li.append(line("state", null, add.action ? "addState.unsent" : `addState.${add.state}`));
     if (add.reason) li.append(line("reason", null, `reason.${add.reason}`));
     const several = (add.publishers ?? []).length >= 2;

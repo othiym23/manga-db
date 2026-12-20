@@ -49,6 +49,8 @@ from tests.deploy.conftest import (
 from tests.deploy.make_barcode_fixture import FIXTURE as FIXTURE_PNG
 from tests.deploy.make_barcode_fixture import ISBN as FIXTURE_ISBN
 from tests.deploy.make_barcode_fixture import PRICE_CODE
+from tests.deploy.make_cover_fixtures import COVER as FIXTURE_COVER
+from tests.deploy.make_cover_fixtures import PLACEHOLDER as FIXTURE_PLACEHOLDER
 
 pytestmark = [
     pytest.mark.stack,
@@ -67,6 +69,21 @@ MIME = {
     ".png": "image/png",
     ".wasm": "application/wasm",
 }
+
+
+# Amazon's cover host (shop-adds-polish D13). No test reaches it: every
+# context answers it with the placeholder fixture, and a test that wants a
+# cover routes its own page. The fixtures stand in for the live replies the
+# owner checked with curl on 2026-12-20 (tests/deploy/make_cover_fixtures.py):
+# …/P/4088725093.09.LZZZZZZZ.jpg gave 200, image/jpeg, 61608 bytes, 299 × 475
+# px, no redirect; …/P/4825101210.09.LZZZZZZZ.jpg and a made-up ISBN-10's
+# gave 200, image/gif, 43 bytes, 1 × 1, the host's "no image" placeholder.
+COVER_HOST = "https://images-na.ssl-images-amazon.com"
+COVER_ROUTE = f"{COVER_HOST}/**"
+
+
+def _placeholder(route) -> None:
+    route.fulfill(body=FIXTURE_PLACEHOLDER.read_bytes(), content_type="image/gif")
 
 
 def _isbn13(stem: str) -> str:
@@ -450,6 +467,7 @@ def _shop_context(webkit, stack, **options):
 
     context = webkit.new_context(service_workers="block", **options)
     context.route(f"{API}/shop/**", serve)
+    context.route(COVER_ROUTE, _placeholder)
     return context
 
 
@@ -2676,6 +2694,8 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
 
 
 KEPT = [_isbn13(f"97840099887{n}") for n in range(4)]
+# An add whose ISBN-10 (4088725093) the cover fixture answers.
+COVERED = "9784088725093"
 
 
 def _server_add(stack, add_id: int) -> tuple:
@@ -2703,8 +2723,25 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     """Kept adds are counted and listed first, newest first; a not_found add
     says when it is next looked up; the record decides the 出版社, chosen from
     its own row; and an add withdrawn offline shows so at once and is sent
-    online."""
+    online. Covers (D13): the add with a record shows its ISBN's cover, online
+    only, in a box of fixed size that a 1 × 1 placeholder leaves empty; none is
+    stored."""
     page = shop_signed_in
+    covers = []
+    page.on(
+        "request",
+        lambda request: (
+            covers.append(request.url) if request.url.startswith(COVER_HOST) else None
+        ),
+    )
+
+    def cover(route):
+        if route.request.url.endswith("/P/4088725093.09.LZZZZZZZ.jpg"):
+            route.fulfill(body=FIXTURE_COVER.read_bytes(), content_type="image/jpeg")
+        else:
+            _placeholder(route)
+
+    page.route(COVER_ROUTE, cover)
     with psycopg.connect(stack["dsn"]) as conn:
         p_a = _publisher(conn, PUBLISHER, "Kaimono")
         p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
@@ -2712,7 +2749,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         # Days ago: the already_tracked add (not kept) is the newest, so the
         # kept ones list first only because they are kept.
         age = [3, 0, 2, 1]
-        for n, isbn in enumerate(KEPT):
+        for n, isbn in enumerate([*KEPT[:3], COVERED]):
             add_id, op = conn.execute(
                 "INSERT INTO shop_add (op_id, isbn, created_at) "
                 "VALUES (gen_random_uuid(), %s, now() - make_interval(days => %s)) "
@@ -2753,6 +2790,38 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     _open_search(page)
     item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
     count = page.locator("#kept-adds-count")
+    # Online, the add with a record shows its ISBN's cover, straight from the
+    # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
+    # shown, is never stored).
+    img = item[3].locator(".found .cover img")
+    expect(img).to_be_visible()
+    expect(img).to_have_js_property("naturalWidth", 299)
+    assert f"{COVER_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg" in covers, covers
+    assert img.get_attribute("referrerpolicy") == "no-referrer"
+    assert img.get_attribute("loading") == "lazy"
+    box = item[3].locator(".found .cover").bounding_box()
+    assert (box["width"], box["height"]) == (52, 74), box
+    # A placeholder is no cover: the 1 × 1 reply leaves the box empty, and the
+    # card is as tall as the same add with a cover.
+    blank = item[2].locator(".found .cover img")
+    expect(blank).to_have_js_property("complete", True)
+    expect(blank).to_be_hidden()
+    expect(item[2].locator(".found .cover")).to_have_count(1)
+    page.evaluate(
+        """async ([op, isbn]) => {
+          const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
+          const add = (await knownAdds()).find((a) => a.op_id === op);
+          const [li] = renderAdds([{ ...add, isbn, op_id: "twin" }]);
+          document.querySelector("#adds ul").append(li);
+        }""",
+        [ops[2], COVERED],
+    )
+    twin = page.locator('#adds li[data-op-id="twin"]')
+    twin.scroll_into_view_if_needed()  # its cover is lazy
+    expect(twin.locator(".found .cover img")).to_be_visible()
+    expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
+    assert twin.bounding_box()["height"] == item[2].bounding_box()["height"]
+    twin.evaluate("(li) => li.remove()")
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_be_visible()
     expect(count).to_have_text("2")
@@ -2822,13 +2891,33 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     context = page.context
     context.set_offline(True)
     try:
+        covers.clear()
         page.once("dialog", lambda d: d.accept())
         item[2].get_by_role("button", name="取り下げる").click()
         expect(page.locator("#kept-adds")).to_be_hidden()
         expect(item[2]).to_have_attribute("data-action", "withdraw")
         assert _server_add(stack, ids[2])[0] == "kept"
+        # No cover offline: the list drawn again offline asks the host for
+        # nothing and holds no image; the empty box keeps the layout.
+        expect(item[2].locator(".found .cover")).to_have_count(1)
+        expect(page.locator("#adds .cover img")).to_have_count(0)
+        page.wait_for_timeout(300)
+        assert covers == []
     finally:
         context.set_offline(False)
+    # Nothing stored: no cache holds a cover, and the precache names none.
+    cached = page.evaluate(
+        """async () => {
+          const urls = [];
+          for (const name of await caches.keys()) {
+            const cache = await caches.open(name);
+            urls.push(...(await cache.keys()).map((r) => r.url));
+          }
+          return urls;
+        }"""
+    )
+    assert not [url for url in cached if url.startswith(COVER_HOST)], cached
+    assert COVER_HOST.removeprefix("https://") not in (APP / "sw.js").read_text()
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")
