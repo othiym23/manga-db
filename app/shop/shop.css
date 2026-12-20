@@ -537,6 +537,25 @@ select {
   width: 100%;
 }
 
+/* The time takes its content's width, not the whole column, and never more
+   than the column: iOS draws datetime-local as a native control whose
+   intrinsic width ignores width: 100% and spilled under the currency
+   (owner's iPhone, 2026-12-20). Without its native look it sizes like a text
+   field, left-aligned. */
+.board-head input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  justify-self: start;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+.board-head input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: start;
+}
+
 .board-head span,
 #board-totals > span,
 #board-totals > label {

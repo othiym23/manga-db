@@ -2145,7 +2145,12 @@ def _assert_board_fits(page, form: str) -> None:
                     .map((el) => el.outerHTML.slice(0, 60));
                   const store = document.querySelector("#board-store")
                     .getBoundingClientRect().width;
-                  return {outside, wide, store, board: board.getBoundingClientRect().width};
+                  const time = document.querySelector("#board [name=purchased_at]")
+                    .getBoundingClientRect();
+                  const currency = document.querySelector("#board-currency")
+                    .getBoundingClientRect();
+                  return {outside, wide, store, board: board.getBoundingClientRect().width,
+                          timeRight: time.right, currencyLeft: currency.left};
                 }""",
                 [form, width],
             )
@@ -2159,6 +2164,10 @@ def _assert_board_fits(page, form: str) -> None:
             assert out["wide"] == [], (form, width, out)
             # A store name needs most of a row, not a share beside the time.
             assert out["store"] >= 0.6 * out["board"], (form, width, out)
+            # The time sits clear of the currency. On the owner's iPhone it
+            # spilled under it (2026-12-20); desktop WebKit doesn't draw the
+            # native control, so this guards the layout, not the iOS case.
+            assert out["timeRight"] <= out["currencyLeft"], (form, width, out)
     finally:
         page.set_viewport_size(original)
 
