@@ -2582,6 +2582,18 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     )
     assert "まもなく照会" in text
     assert not re.search(r"\d+/\d+", text), text
+    # A bought add offers no 取り下げる; a title_only add, no 再照会.
+    buttons = page.evaluate(
+        """async (op) => {
+          const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
+          const add = (await knownAdds()).find((a) => a.op_id === op);
+          const names = (a) => [...renderAdds([a])[0].querySelectorAll("button.withdraw, button.retry")]
+            .map((b) => b.className);
+          return [names({ ...add, bought: true }), names({ ...add, reason: "title_only" })];
+        }""",
+        ops[2],
+    )
+    assert buttons == [["retry primary"], ["withdraw"]], buttons
     # 出版社 chosen from the app.
     expect(item[3]).to_contain_text("出版社を選ぶ")
     expect(item[3].locator("button.publisher")).to_have_count(2)

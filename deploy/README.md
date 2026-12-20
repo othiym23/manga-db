@@ -771,6 +771,42 @@ INSERT INTO release_origin_airtable (体現形_id, source_table, airtable_record
 COMMIT;
 ```
 
+### 17. Settling kept adds
+
+The `settle-kept-adds` change adds one migration
+(`20261220000100_settle_kept_adds.sql`): an add's status, withdrawn adds, the
+出版社 an ambiguous add names and the owner's choice among them, and four
+functions the app calls. The new worker calls `keep_add` with four arguments and
+reads `next_retry_at`, so the schema goes first; the old worker runs fine on the
+new schema meanwhile. Every command is one line.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected: `20261220000100_settle_kept_adds.sql` listed,
+   nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync` (the shop files and the worker's build context).
+4. Owner, on euterpe (as in step 12):
+   `cd /volume1/docker/manga-megami && sudo /usr/local/bin/docker compose build worker && sudo /usr/local/bin/docker compose up -d worker`,
+   then `sudo /usr/local/bin/docker compose logs --tail 20 worker`. Expected:
+   `schedule: next run <date>T03:30:00+09:00`, and within a minute an `adds: …`
+   summary line, never `adds: failed`.
+5. Owner, on the phone: the shop updates through its version check. The strip
+   shows 要確認の追加 with a count. The add for 9784065462263 shows its 次回照会
+   date; set it to 調査中. The add for 9784825101210: 再照会. After the next add
+   tick (a minute), it names its two 出版社: choose one, or, if they are one
+   publisher entered twice, say so and they are merged first. The add form and
+   an untracked scan offer 買いたい / 購入保留中 / 調査中.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
