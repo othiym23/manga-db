@@ -1476,7 +1476,10 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                         "小売店_id": store,
                         "purchased_at": "2026-12-14T03:04:00.000Z",
                         "currency": "jpy",
+                        # The ISBN-only line first: put back, it stays
+                        # first (D29), above the copies.
                         "lines": [
+                            {"isbn": UNTRACKED, "price": 770},
                             {
                                 "個別資料_id": in_cart,
                                 "price": 660,
@@ -1489,7 +1492,6 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                                 ],
                             },
                             {"個別資料_id": want, "price": None},
-                            {"isbn": UNTRACKED, "price": 770},
                         ],
                         "total": 1430,
                         "taxes": [],
@@ -1524,7 +1526,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
         f"割引プラン: {TITLE} 会員"
     )
     expect(lines).to_have_text(
-        [f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+        [f"{UNTRACKED} ¥770", f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力"]
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"
@@ -1547,6 +1549,13 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#board")).to_be_visible()
     expect(_price(page, in_cart)).to_have_value("¥660")
     expect(_board_line(page, in_cart).locator("input.discount")).to_have_value("¥66")
+    # Back in the receipt's line order (D29): not the shelf's (A 2 before C),
+    # nor with C first for having no time in the cart (it was only unmarked).
+    assert _board_order(page) == [
+        f"isbn:{UNTRACKED}",
+        f"copy:{in_cart}",
+        f"copy:{want}",
+    ]
     expect(page.locator("#board-plan")).to_have_value(str(program))
     # 「新しいプラン…」 then キャンセル puts the restored plan back.
     page.select_option("#board-plan", "new")
@@ -2664,6 +2673,9 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     ]
     assert _board_order(page) == placed
     _assert_one_line_layout(page)
+    other = page.locator("#board-lines li[data-other]")
+    for caption in ("種類", "数量", "品名", "コード（任意）"):
+        expect(other.get_by_label(caption)).to_have_count(1)
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")

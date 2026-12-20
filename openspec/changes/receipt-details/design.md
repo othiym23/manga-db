@@ -2178,6 +2178,12 @@ D26 a scan of a listed ISBN carts its copy, so scans landed in shelf order.
   time record here until carted and uncarted on this device; carted again
   elsewhere, it would be placed by the stale time. It is one small record, and
   nothing reads it while the copy is not `in cart`.
+- **Also left** (review M2, M3): a refused purchase that is dismissed, not put
+  back, has lost its copies' times at recording, so once a refresh shows them
+  `in cart` again they come back first, as untimed lines. A second
+  「ボードに戻す」 of a receipt kept in the attention list (some line couldn't
+  go back) times its lines afresh, so they move below lines added since, in
+  their receipt order still.
 
 ### D30. One layout for every board line (owner, 2026-12-20)
 
