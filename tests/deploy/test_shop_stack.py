@@ -49,6 +49,8 @@ from tests.deploy.conftest import (
 from tests.deploy.make_barcode_fixture import FIXTURE as FIXTURE_PNG
 from tests.deploy.make_barcode_fixture import ISBN as FIXTURE_ISBN
 from tests.deploy.make_barcode_fixture import PRICE_CODE
+from tests.deploy.make_cover_fixtures import COVER as FIXTURE_COVER
+from tests.deploy.make_cover_fixtures import PLACEHOLDER as FIXTURE_PLACEHOLDER
 
 pytestmark = [
     pytest.mark.stack,
@@ -67,6 +69,21 @@ MIME = {
     ".png": "image/png",
     ".wasm": "application/wasm",
 }
+
+
+# Amazon's cover host (shop-adds-polish D13). No test reaches it: every
+# context answers it with the placeholder fixture, and a test that wants a
+# cover routes its own page. The fixtures stand in for the live replies the
+# owner checked with curl on 2026-12-20 (tests/deploy/make_cover_fixtures.py):
+# …/P/4088725093.09.LZZZZZZZ.jpg gave 200, image/jpeg, 61608 bytes, 299 × 475
+# px, no redirect; …/P/4825101210.09.LZZZZZZZ.jpg and a made-up ISBN-10's
+# gave 200, image/gif, 43 bytes, 1 × 1, the host's "no image" placeholder.
+COVER_HOST = "https://images-na.ssl-images-amazon.com"
+COVER_ROUTE = f"{COVER_HOST}/**"
+
+
+def _placeholder(route) -> None:
+    route.fulfill(body=FIXTURE_PLACEHOLDER.read_bytes(), content_type="image/gif")
 
 
 def _isbn13(stem: str) -> str:
@@ -172,6 +189,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_withdrawn WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_publisher_choice WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_found WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add WHERE id IN ({adds})",
         # A purchase's lines and their side rows (receipt-details D3 to D8).
         f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",
@@ -449,6 +467,7 @@ def _shop_context(webkit, stack, **options):
 
     context = webkit.new_context(service_workers="block", **options)
     context.route(f"{API}/shop/**", serve)
+    context.route(COVER_ROUTE, _placeholder)
     return context
 
 
@@ -658,6 +677,28 @@ def test_language_toggle(shop_signed_in):
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
     page.click("#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    # An add waiting for the worker, in English (#329): an add's state never
+    # shares its label with a copy status, in either language.
+    labels = page.evaluate(
+        """async () => {
+          const i18n = await import(new URL("i18n.js", location.href));
+          const was = i18n.currentLang();
+          const out = {};
+          for (const lang of ["ja", "en"]) {
+            i18n.setLang(lang);
+            out[lang] = [i18n.t("addState.queued"), i18n.t("status.queued")];
+          }
+          i18n.setLang("en");
+          out.choice = ["want", "queued", "research"].map((s) => i18n.t(`status.${s}`));
+          i18n.setLang(was);
+          return out;
+        }"""
+    )
+    choice = labels.pop("choice")
+    for lang, (add_state, status) in labels.items():
+        assert add_state != status, (lang, add_state)
+    assert labels["en"][0] == "Waiting for lookup"
+    assert choice == ["Want", "Queued", "Research"]
 
 
 def test_shop_credit_line(shop_page):
@@ -820,6 +861,45 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     assert problems == []
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 320
+    # With a kept add at 320 px, one height per row (#333): the header's
+    # buttons, the outbox row's, and the scan view's ISBN row's. Then the
+    # outbox row (#328): each item on one line with its count, and 同期 one
+    # control high.
+    with psycopg.connect(stack["dsn"]) as conn:
+        (add_id,) = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id",
+            (KEPT[0],),
+        ).fetchone()
+        conn.execute("SELECT keep_add(%s, 'not_found')", (add_id,))
+    page.click("#send")
+    expect(page.locator("#kept-adds")).to_be_visible()
+    _open_scan(page)
+    for row in ("header nav", "#queue", "#isbn-form"):
+        heights = page.locator(f"{row} button:visible").evaluate_all(
+            "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
+        )
+        assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
+    # One line: a text item under 1.5 line-heights; #kept-adds, which holds
+    # its count as a button, under the control height plus half a line; 同期
+    # the control height (a second line would add a whole one).
+    tall = page.evaluate(
+        """() => {
+          const control = parseFloat(getComputedStyle(document.querySelector("#send")).minHeight);
+          const limits = {
+            "#pending summary": (lh) => 1.5 * lh,
+            "#unsent": (lh) => 1.5 * lh,
+            "#kept-adds": (lh) => control + 0.5 * lh,
+            "#send": () => control + 1, // WebKit may round it to 44.5
+          };
+          return Object.entries(limits).map(([sel, limit]) => {
+            const el = document.querySelector(sel);
+            const lh = parseFloat(getComputedStyle(el).lineHeight);
+            return [sel, el.getBoundingClientRect().height, limit(lh)];
+          }).filter(([, high, limit]) => !(high < limit));
+        }"""
+    )
+    assert tall == []
 
 
 def test_cover_and_mark(stack, world, shop_signed_in):
@@ -1923,6 +2003,13 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "listed")
     expect(result).to_have_attribute("data-status", "want")
     expect(page.locator("#message")).to_be_hidden()  # no camera is no error
+    # One ISBN on a scan result: the card's. A card's status reads as text,
+    # with no border or background; 「カゴに入れる」 is the button (#333).
+    expect(result.locator("article.card")).to_have_count(1)
+    assert (result.text_content() or "").replace("-", "").count(FIXTURE_ISBN) == 1
+    status = result.locator("article.card .status")
+    expect(status).to_have_css("border-top-width", "0px")
+    expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     _cart_from_result(page, stack, result, world["a1"])
 
 
@@ -2226,10 +2313,11 @@ LIVE_ENABLED = (
 )
 
 
-def test_camera_asked_once_per_launch(shop_signed_in):
-    # #277: one stream per launch, so iOS asks at most once. Leaving the scan
-    # view disables the tracks (the camera light goes out) without stopping
-    # them; scanning again re-enables them, with no new getUserMedia call.
+def test_camera_off_away_from_scan(shop_signed_in):
+    # #332 (replacing #277's one stream per launch): iOS keeps the camera light
+    # on while the app holds a stream, even with its tracks disabled. So
+    # leaving the scan view stops every track at once, and opening it again
+    # asks for the camera again, with a new getUserMedia call.
     page = shop_signed_in
     page.add_init_script(FAKE_CAMERA)
     page.reload()
@@ -2242,12 +2330,13 @@ def test_camera_asked_once_per_launch(shop_signed_in):
     assert asked[1] == {"audio": False, "video": {"facingMode": "environment"}}
     assert "min" not in json.dumps(asked)
     page.click('#bar button[data-view="checkout"]')
-    page.wait_for_function(
-        "() => window.__tracks.every((t) => t.readyState === 'live' && !t.enabled)"
-    )
+    # Right after leaving: no wait, every track has ended.
+    assert page.evaluate("() => window.__tracks.every((t) => t.readyState === 'ended')")
     _open_scan(page)
-    page.wait_for_function(LIVE_ENABLED)
-    assert page.evaluate("() => window.__asked.length") == 2
+    page.wait_for_function(
+        "() => window.__asked.length === 3 && window.__tracks.some("
+        "(t) => t.readyState === 'live' && t.enabled)"
+    )
 
 
 # Title search and adds (plan Task 12) -------------------------------------
@@ -2420,8 +2509,39 @@ def test_add_online_sent(stack, world, shop_signed_in):
     expect(_attention_item(page, orphan)).to_have_attribute("data-kind", "add_status")
 
 
-def test_manual_sync(stack, world, shop_signed_in):
-    page = shop_signed_in
+PULLED = _isbn13("978400998886")  # a second untracked ISBN
+
+# A pull made of synthetic touch events: a touch at y 20, moved down `distance`
+# px in 10 px steps, and let go if `release`. Playwright's WebKit has TouchEvent
+# and Touch, but both constructors throw (checked 2026-12-20, has_touch), so
+# each is an Event of the touch type carrying touches and changedTouches.
+PULL = """([distance, release]) => {
+  const target = document.querySelector("#app");
+  const fire = (type, y, down) => {
+    const event = new Event(type, { bubbles: true });
+    const touch = { identifier: 1, target, clientX: 100, clientY: y };
+    Object.defineProperty(event, "touches", { value: down ? [touch] : [] });
+    Object.defineProperty(event, "changedTouches", { value: [touch] });
+    target.dispatchEvent(event);
+  };
+  if (distance >= 0) {
+    fire("touchstart", 20, true);
+    for (let y = 30; y <= 20 + distance; y += 10) fire("touchmove", y, true);
+  }
+  if (release) fire("touchend", 20 + Math.max(distance, 0), false);
+}"""
+
+
+def test_manual_sync(stack, world, shop_aal2_context, webkit):
+    """同期 sends an add whose first send failed; so does a pull on the list,
+    but not one on the scan view (shop-adds-polish D7, #325). The aal2
+    session, in a context with touch."""
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state(), has_touch=True
+    )
+    page = context.new_page()
+    page.goto(SHOP)
+    _app_shown(page)
     posts = {"n": 0}
 
     def handle(route):
@@ -2429,18 +2549,21 @@ def test_manual_sync(stack, world, shop_signed_in):
         path = unquote(urlparse(request.url).path)
         if request.method == "POST" and path.endswith("/rest/v1/shop_add"):
             posts["n"] += 1
-            if posts["n"] == 1:
-                route.abort()  # the first send fails
+            if posts["n"] in (1, 3):
+                route.abort()  # the first send of each add fails
                 return
         route.continue_()
+
+    def await_posts(n: int) -> None:
+        deadline = time.monotonic() + 15
+        while posts["n"] < n:
+            assert time.monotonic() < deadline
+            page.wait_for_timeout(100)
 
     page.route(COPY_ROUTE, handle)
     try:
         _add_scanned(page, UNTRACKED)
-        deadline = time.monotonic() + 15
-        while posts["n"] < 1:
-            assert time.monotonic() < deadline
-            page.wait_for_timeout(100)
+        await_posts(1)
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#offline")).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
@@ -2449,8 +2572,33 @@ def test_manual_sync(stack, world, shop_signed_in):
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
         assert posts["n"] == 2
+        # Not on the scan view: a second add fails to send, and a pull there
+        # sends nothing.
+        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        _add_scanned(page, PULLED)
+        await_posts(3)
+        expect(_unsent_adds(page)).to_have_text("1")
+        page.evaluate(PULL, [100, True])
+        page.wait_for_timeout(1000)
+        expect(_unsent_adds(page)).to_have_text("1")
+        assert posts["n"] == 3
+        assert _server_adds(stack, PULLED) == []
+        # Pulled on the list: past 64 px the strip says to let go, and letting
+        # go sends the add.
+        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        expect(page.locator("#view-list")).to_be_visible()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.evaluate(PULL, [100, False])
+        expect(page.locator("#pull")).to_be_visible()
+        expect(page.locator("#pull")).to_have_text("離して同期")
+        page.evaluate(PULL, [-1, True])  # let go
+        adds = _await_server_adds(page, stack, PULLED)
+        assert [state for _, state, _ in adds] == ["queued"]
+        expect(_unsent_adds(page)).to_have_text("0")
+        expect(page.locator("#pull")).to_be_hidden()
     finally:
         page.unroute(COPY_ROUTE, handle)
+        context.close()
 
 
 def test_add_outcome_shown(stack, world, shop_signed_in):
@@ -2491,7 +2639,83 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     expect(page.locator("#kept-adds")).to_be_hidden()
 
 
+def test_add_answer_without_sync(stack, world, shop_signed_in):
+    """While an add waits for the worker (処理待ち), the app syncs by itself
+    every 30 s; with nothing waiting, or with the page hidden, it sends nothing
+    (shop-adds-polish D6, #330). The page's clock is Playwright's fake one,
+    installed before the reload; only the app's API reads (/rest/v1) are
+    counted, since supabase-js's own token refresh may run on its tick."""
+    page = shop_signed_in
+    page.clock.install()
+    page.reload()
+    _app_shown(page)
+    reads = []
+    page.on(
+        "request",
+        lambda request: (
+            reads.append(request.url) if "/rest/v1/" in request.url else None
+        ),
+    )
+    _add_scanned(page, UNTRACKED)
+    ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
+    _open_search(page)
+    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    expect(item).to_have_attribute("data-state", "queued")
+    expect(item).to_contain_text("処理待ち")
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
+    # A pass that throws (a data-error code on the snapshot read) must not end
+    # the repeat: the next 30 s pass still shows the answer.
+    failed = []
+
+    def fail_once(route):
+        path = unquote(urlparse(route.request.url).path)
+        if not failed and route.request.method == "GET" and path.endswith("/小売店"):
+            failed.append(path)
+            route.fulfill(status=400, json={"code": "22P02", "message": "bad input"})
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, fail_once)
+    page.clock.run_for(30_000)
+    deadline = time.monotonic() + 15
+    while not failed:
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(500)
+    expect(item).to_have_attribute("data-state", "queued")
+    # Answer shown without 同期: 30 s on, with no tap, the add is kept.
+    page.clock.run_for(30_000)
+    expect(item).to_have_attribute("data-state", "kept")
+    expect(item).to_contain_text("要確認")
+    expect(item).to_contain_text("該当なし")
+    # Nothing waits, nothing repeats.
+    page.wait_for_timeout(500)  # the redraw's own reads are done
+    reads.clear()
+    page.clock.run_for(60_000)
+    page.wait_for_timeout(500)
+    assert reads == []
+    # Hidden, no repeat: 再照会 makes the add wait again, then the page hides.
+    item.get_by_role("button", name="再照会").click()
+    _await_add_state(page, stack, add_id, "queued")
+    expect(item).to_have_attribute("data-state", "queued")
+    page.wait_for_timeout(500)
+    page.evaluate(
+        """() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true, get: () => "hidden" });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    reads.clear()
+    page.clock.run_for(60_000)
+    page.wait_for_timeout(500)
+    assert reads == []
+
+
 KEPT = [_isbn13(f"97840099887{n}") for n in range(4)]
+# An add whose ISBN-10 (4088725093) the cover fixture answers.
+COVERED = "9784088725093"
 
 
 def _server_add(stack, add_id: int) -> tuple:
@@ -2517,9 +2741,27 @@ def _await_add_state(
 
 def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     """Kept adds are counted and listed first, newest first; a not_found add
-    says when it is next looked up; a 出版社 is chosen from the app, and an
-    add withdrawn offline shows so at once and is sent online."""
+    says when it is next looked up; the record decides the 出版社, chosen from
+    its own row; and an add withdrawn offline shows so at once and is sent
+    online. Covers (D13): the add with a record shows its ISBN's cover, online
+    only, in a box of fixed size that a 1 × 1 placeholder leaves empty; none is
+    stored."""
     page = shop_signed_in
+    covers = []
+    page.on(
+        "request",
+        lambda request: (
+            covers.append(request.url) if request.url.startswith(COVER_HOST) else None
+        ),
+    )
+
+    def cover(route):
+        if route.request.url.endswith("/P/4088725093.09.LZZZZZZZ.jpg"):
+            route.fulfill(body=FIXTURE_COVER.read_bytes(), content_type="image/jpeg")
+        else:
+            _placeholder(route)
+
+    page.route(COVER_ROUTE, cover)
     with psycopg.connect(stack["dsn"]) as conn:
         p_a = _publisher(conn, PUBLISHER, "Kaimono")
         p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
@@ -2527,7 +2769,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         # Days ago: the already_tracked add (not kept) is the newest, so the
         # kept ones list first only because they are kept.
         age = [3, 0, 2, 1]
-        for n, isbn in enumerate(KEPT):
+        for n, isbn in enumerate([*KEPT[:3], COVERED]):
             add_id, op = conn.execute(
                 "INSERT INTO shop_add (op_id, isbn, created_at) "
                 "VALUES (gen_random_uuid(), %s, now() - make_interval(days => %s)) "
@@ -2547,14 +2789,59 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             "now() - interval '2 days')",
             (ids[2],),
         )
+        # Its own title and its record's are the same after NFKC and white
+        # space folding: shown once (owner's answer 5).
+        conn.execute("UPDATE shop_add SET title = '試験　３' WHERE id = %s", (ids[2],))
         conn.execute(
-            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s])",
-            (ids[3], p_a, p_b),
+            "INSERT INTO shop_add_found (shop_add_id, title, 出版者) "
+            "VALUES (%s, '試験 3', %s)",
+            (ids[2], PUBLISHER),
+        )
+        found = {
+            "title": "試験 2",
+            "creators": ["試験, 太郎"],
+            "出版者": f"{PUBLISHER} / {PUBLISHER_B}",
+        }
+        conn.execute(
+            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s], %s::jsonb)",
+            (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
     _open_search(page)
     item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
     count = page.locator("#kept-adds-count")
+    # Online, the add with a record shows its ISBN's cover, straight from the
+    # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
+    # shown, is never stored).
+    img = item[3].locator(".found .cover img")
+    expect(img).to_be_visible()
+    expect(img).to_have_js_property("naturalWidth", 299)
+    assert f"{COVER_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg" in covers, covers
+    assert img.get_attribute("referrerpolicy") == "no-referrer"
+    assert img.get_attribute("loading") == "lazy"
+    box = item[3].locator(".found .cover").bounding_box()
+    assert (box["width"], box["height"]) == (52, 74), box
+    # A placeholder is no cover: the 1 × 1 reply leaves the box empty, and the
+    # card is as tall as the same add with a cover.
+    blank = item[2].locator(".found .cover img")
+    expect(blank).to_have_js_property("complete", True)
+    expect(blank).to_be_hidden()
+    expect(item[2].locator(".found .cover")).to_have_count(1)
+    page.evaluate(
+        """async ([op, isbn]) => {
+          const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
+          const add = (await knownAdds()).find((a) => a.op_id === op);
+          const [li] = renderAdds([{ ...add, isbn, op_id: "twin" }]);
+          document.querySelector("#adds ul").append(li);
+        }""",
+        [ops[2], COVERED],
+    )
+    twin = page.locator('#adds li[data-op-id="twin"]')
+    twin.scroll_into_view_if_needed()  # its cover is lazy
+    expect(twin.locator(".found .cover img")).to_be_visible()
+    expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
+    assert twin.bounding_box()["height"] == item[2].bounding_box()["height"]
+    twin.evaluate("(li) => li.remove()")
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_be_visible()
     expect(count).to_have_text("2")
@@ -2574,6 +2861,8 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         next_retry.isoformat(),
     )
     expect(item[2].locator(".next")).to_have_text(f"次回照会 {date}")
+    expect(item[2].locator(".found p")).to_have_text([PUBLISHER])
+    expect(item[2].locator(".title")).to_have_text("試験　３")
     # Review Focus 5: past its time and still kept, it reads まもなく照会.
     text = page.evaluate(
         """async (op) => {
@@ -2597,10 +2886,21 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         }""",
         ops[2],
     )
-    assert buttons == [["retry primary"], ["withdraw"]], buttons
-    # 出版社 chosen from the app.
+    assert buttons == [["retry"], ["withdraw"]], buttons
+    # The record decides the 出版社: the record's lines, no "2 publishers",
+    # the 出版社 in a row of their own and 再照会 not drawn as one of them.
+    expect(item[3].locator(".found p")).to_have_text(
+        ["試験 2", "試験, 太郎", f"{PUBLISHER} / {PUBLISHER_B}"]
+    )
+    expect(item[3]).not_to_contain_text("publishers")
     expect(item[3]).to_contain_text("出版社を選ぶ")
-    expect(item[3].locator("button.publisher")).to_have_count(2)
+    expect(item[3].locator(".choices button.publisher")).to_have_count(2)
+    actions = item[3].locator(".actions button")
+    assert actions.evaluate_all("(bs) => bs.map((b) => b.className)") == [
+        "retry",
+        "withdraw",
+    ]
+    # 出版社 chosen from the app.
     item[3].get_by_role("button", name=PUBLISHER_B, exact=True).click()
     deadline = time.monotonic() + 15
     while _server_add(stack, ids[3])[0::2] != ("queued", p_b):
@@ -2611,13 +2911,33 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     context = page.context
     context.set_offline(True)
     try:
+        covers.clear()
         page.once("dialog", lambda d: d.accept())
         item[2].get_by_role("button", name="取り下げる").click()
         expect(page.locator("#kept-adds")).to_be_hidden()
         expect(item[2]).to_have_attribute("data-action", "withdraw")
         assert _server_add(stack, ids[2])[0] == "kept"
+        # No cover offline: the list drawn again offline asks the host for
+        # nothing and holds no image; the empty box keeps the layout.
+        expect(item[2].locator(".found .cover")).to_have_count(1)
+        expect(page.locator("#adds .cover img")).to_have_count(0)
+        page.wait_for_timeout(300)
+        assert covers == []
     finally:
         context.set_offline(False)
+    # Nothing stored: no cache holds a cover, and the precache names none.
+    cached = page.evaluate(
+        """async () => {
+          const urls = [];
+          for (const name of await caches.keys()) {
+            const cache = await caches.open(name);
+            urls.push(...(await cache.keys()).map((r) => r.url));
+          }
+          return urls;
+        }"""
+    )
+    assert not [url for url in cached if url.startswith(COVER_HOST)], cached
+    assert COVER_HOST.removeprefix("https://") not in (APP / "sw.js").read_text()
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")

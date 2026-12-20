@@ -95,6 +95,9 @@
       <!-- The app's views; app.js shows one at a time by toggling `hidden`
            (no hash or pushState: design D8). -->
       <div id="app" hidden>
+        <!-- Pull down to sync (shop-adds-polish D7): app.js shows the strip
+             while a pull from the top follows the finger. -->
+        <p id="pull" role="status" aria-live="polite" hidden></p>
         <!-- The outbox (sync.js): writes and adds waiting to be sent, the
              同期 button, and the writes refused for a reason (needing
              attention). -->

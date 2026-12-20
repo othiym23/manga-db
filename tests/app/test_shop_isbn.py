@@ -37,6 +37,11 @@ CASES = [
     ("normalizeIsbn", ["４００９９９９９９４"], None),
     ("normalizeIsbn", ["９７８ー４００９ー９９９９９２"], ISBN),
     ("normalizeIsbn", ["9784009999991"], None),
+    # The cover's key (shop-adds-polish D13): the ISBN-10 the host was checked
+    # with live, an X check digit, and a 979 ISBN, which has none.
+    ("isbn10", ["9784088725093"], "4088725093"),
+    ("isbn10", ["9784000000086"], "400000008X"),
+    ("isbn10", ["9791234567896"], None),
 ]
 
 SCRIPT = """

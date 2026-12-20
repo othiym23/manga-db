@@ -472,6 +472,12 @@ def test_adds_not_found_retried_after_a_week(db):
     )
     assert adds.has_work(conn)
     assert [a.id for a in adds.due_adds(conn)] == [eight]
+    q(
+        dsn,
+        'INSERT INTO shop_add_found (shop_add_id, title, "出版者") '
+        "VALUES (%s, '前回の記録', '集英社')",
+        (eight,),
+    )
     other = add(dsn, ONESHOT)
     q(
         dsn,
@@ -480,6 +486,10 @@ def test_adds_not_found_retried_after_a_week(db):
         (other,),
     )
     assert [a.id for a in adds.due_adds(conn)] == [eight]
+    # Kept again without a record: the one it was kept with before goes.
+    client = StubClient({NOTFOUND: fixture("ndl-isbn-notfound.xml")})
+    assert settle(conn, client, eight) == "not_found"
+    assert found(dsn, eight) is None
 
 
 def kept_ago(dsn, add_id):
@@ -491,14 +501,29 @@ def kept_ago(dsn, add_id):
     )
 
 
+def found(dsn, add_id):
+    return q(dsn, "SELECT found FROM shop_add_state WHERE shop_add_id = %s", (add_id,))[0][0]  # fmt: skip
+
+
 def test_adds_publishers_named(db):
+    """Two 出版社 matched: the add is kept with the record it read (title
+    with its volume, creators without dates, 出版者 as printed), which a
+    retry, a 出版社 choice and the add's settling leave in place."""
     dsn, conn = db
     pid = publisher(dsn, "集英社")
     short = publisher(dsn, "集英")
     add_id = add(dsn, ONESHOT)
-    client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
+    (record,) = ndl.parse(fixture("ndl-isbn-oneshot.xml"))
+    record = dataclasses.replace(record, volume="2", publisher="集英社 / 集英")
+    client = StubClient({ONESHOT: [record]})
     assert settle(conn, client, add_id) == "ambiguous"
     assert state(dsn, add_id) == ("kept", "ambiguous", "2 publishers")
+    seen = {
+        "title": "環と周 2",
+        "creators": ["よしなが, ふみ"],
+        "出版者": "集英社 / 集英",
+    }
+    assert found(dsn, add_id) == seen
     named = q(dsn, "SELECT publishers FROM shop_add_state WHERE shop_add_id = %s", (add_id,))[0][0]  # fmt: skip
     assert [p["出版社_id"] for p in named] == [short, pid]
     q(dsn, "SELECT retry_add(%s)", (op(dsn, add_id),))
@@ -511,6 +536,7 @@ def test_adds_publishers_named(db):
     assert adds.settle(conn, client, due, Report()) == "added"
     (got,) = q(dsn, 'SELECT "出版社_id" FROM "体現形" WHERE isbn = %s', (ONESHOT,))[0]
     assert got == pid
+    assert found(dsn, add_id) == seen
 
 
 def test_adds_withdrawn_not_looked_up(db):
