@@ -180,6 +180,26 @@ deltas archive in either order.
    reports. Recommend **no, not in this change**: the label is read by views and
    reports beyond this change. Alternative: append the number when there is one.
 
+## Owner's answers (2026-12-19)
+
+1. **Label:** open. The owner asked for JPRO's term, if it has one. The JPRO
+   manual (the local copy `data/sources/JPROマニュアル-20240311.pdf`, its
+   入力項目ガイドライン（用語集）) has none: it covers bibliographic,
+   promotional and periodical data, and no term for a receipt or till
+   transaction (searched for レシート, 取引番号, 伝票番号, 売上番号, POS, レジ).
+   Web searches found no trade-standard term either; PayPay's merchant help uses
+   「レシート番号」 for the POS register's number and 「取引番号」 for its own
+   payment id.
+2. **Cleaning:** approved as recommended.
+3. **Format check:** approved (free text).
+4. **Same number, same store, another time:** approved (record it), with a
+   confirmation, because the owner sometimes confuses the receipt number with
+   the member number on Kinokuniya receipts. The form of the confirmation is
+   open (see the controller's question to the owner).
+5. **Clash notice:** approved as recommended.
+6. **receipts:record passes the number:** approved.
+7. **Number in the label:** no: "it's just noise at the label level".
+
 ## Open findings on the files this change touches (workflow rule 6)
 
 Searched open issues for `cart.js`, `receipt.js`, `sync.js`, `record_purchase`,
