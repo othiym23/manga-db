@@ -1,8 +1,10 @@
 """The record run (design D16, D21): dry runs, replays, skips, refusals, and a
 receipt replacing the loaded purchases it matches. Docker; no NDL, no network."""
 
+import json
 import shutil
 from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -33,6 +35,22 @@ ANIMATE = "2026-01-08-animate-umeda"
 MARUZEN = "2026-01-08-maruzen-junkudo-umeda"
 SHOSEN = "2025-12-25-shosen-book-tower"
 BOOKOFF = "2025-12-27-bookoff-akihabara"
+
+
+def test_clean_printed_number_cases(migrated_db):
+    # The server's cleaning, on the cases the board's cleanReceiptNumber runs
+    # (tests/app/test_shop_receipt.py): board and server clean alike, which
+    # the board's clash hold relies on (purchase-transaction-number D2, D8).
+    cases = json.loads(
+        (Path(__file__).parents[1] / "printed_number_cases.json").read_text()
+    )
+    got = sql(
+        migrated_db,
+        "SELECT array_agg(clean_printed_number(c ->> 0) ORDER BY n)"
+        " FROM jsonb_array_elements(%s) WITH ORDINALITY AS e (c, n)",
+        (Jsonb(cases),),
+    )[0][0]
+    assert got == [clean for _, clean in cases]
 
 
 def isbns(rid):

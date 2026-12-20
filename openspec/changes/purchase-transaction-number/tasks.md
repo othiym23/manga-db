@@ -54,7 +54,7 @@ command or Airtable write is part of any task.
 
 ## 3. Cleaning and matching helpers (about 30 minutes)
 
-- [ ] 3.1 Tests first: `tests/printed_number_cases.json` (about ten
+- [x] 3.1 Tests first: `tests/printed_number_cases.json` (about ten
       `[input, expected]` pairs, D12), run through `cleanReceiptNumber` in
       `tests/app/test_shop_receipt.py`'s bun `CASES`, and through
       `clean_printed_number` by one new test in `tests/receipts/test_record.py`
@@ -62,10 +62,13 @@ command or Airtable write is part of any task.
       `memberKey`, `memberPlanFor` and `clashKind` (D12). Verify:
       `uv run --locked pytest tests/app/test_shop_receipt.py tests/receipts/test_record.py`
       fails on the missing exports; the SQL case test passes after 2.2.
-- [ ] 3.2 `app/shop/receipt.js`: `cleanReceiptNumber`, `memberKey` (with
+- [x] 3.2 `app/shop/receipt.js`: `cleanReceiptNumber`, `memberKey` (with
       `SEPARATORS` exported from `app/shop/isbn.js`),
       `memberPlanFor(number, planId, members)` and `clashKind(reason, payload)`
       replacing `isTimeClash` (D2, D8, D9). Verify: the 3.1 tests pass.
+      _`isTimeClash` stayed, as a wrapper of `clashKind`, until 5.2 moved the
+      board to `clashKind`, so no commit leaves the app importing a missing
+      export._
 
 ## 4. receipts:record (about 30 minutes)
 
