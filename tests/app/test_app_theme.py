@@ -1,12 +1,16 @@
 """The two PWAs' shared palette (pwa-theme-and-icons D1, D9): the token maps,
 their contrast, and that every token a file uses is one it defines."""
 
+import hashlib
+import json
 import re
 import shutil
 import struct
 import sys
 import zlib
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 
@@ -172,3 +176,86 @@ def test_sources_recorded(tmp_path):
     problems = icons.source_problems(copy)
     assert len(problems) == 1 and "shop.png" in problems[0]
     assert problems[0].endswith("run mise run icons")
+
+
+APPS = {"shop": "漫画女神", "triage": "新刊候補"}
+
+
+class _Head(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.metas: list[dict] = []
+        self.links: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "meta":
+            self.metas.append(dict(attrs))
+        elif tag == "link":
+            self.links.append(dict(attrs))
+
+
+def _head(app: str) -> _Head:
+    parser = _Head()
+    parser.feed((REPO / "app" / app / "index.html").read_text())
+    return parser
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_head(app):
+    head = _head(app)
+    root = REPO / "app" / app
+    named = {m["name"]: m for m in head.metas if "name" in m and "media" not in m}
+    themes = {
+        (m.get("media"), m["content"])
+        for m in head.metas
+        if m.get("name") == "theme-color"
+    }
+    assert themes == {
+        ("(prefers-color-scheme: light)", "#f6f5f2"),
+        ("(prefers-color-scheme: dark)", "#111113"),
+    }
+    assert named["color-scheme"]["content"] == "light dark"
+    assert named["apple-mobile-web-app-capable"]["content"] == "yes"
+    assert named["apple-mobile-web-app-title"]["content"] == APPS[app]
+    links = {link["rel"]: link for link in head.links}
+    assert links["manifest"]["href"] == "manifest.json"
+    touch = links["apple-touch-icon"]["href"]
+    assert icons.png_info(root / touch)[:2] == (180, 180)
+    assert links["icon"]["href"] == "icon-192.png"
+    assert links["icon"]["sizes"] == "192x192"
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_manifest_icons(app):
+    root = REPO / "app" / app
+    manifest = json.loads((root / "manifest.json").read_text())
+    assert {(i["sizes"], i.get("purpose", "any")) for i in manifest["icons"]} == {
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+    }
+    for icon in manifest["icons"]:
+        side = int(icon["sizes"].split("x")[0])
+        assert icon["type"] == "image/png"
+        assert icons.png_info(root / icon["src"])[:2] == (side, side)
+    assert manifest["background_color"] == manifest["theme_color"] == "#111113"
+
+
+def test_triage_manifest():
+    manifest = json.loads((REPO / "app/triage/manifest.json").read_text())
+    assert manifest["name"] == manifest["short_name"] == "新刊候補"
+    assert manifest["display"] == "standalone"
+    base = "https://h/triage/manifest.json"
+    assert urljoin(base, manifest["start_url"]) == "https://h/triage/"
+    assert urljoin(base, manifest["scope"]) == "https://h/triage/"
+
+
+def test_sources_not_shipped():
+    banned = {
+        hashlib.sha256((REPO / "app/icon-sources" / name).read_bytes()).hexdigest()
+        for name in ("shop.png", "triage.png")
+    }
+    for app in APPS:
+        for path in (REPO / "app" / app).rglob("*"):
+            if path.is_file():
+                assert hashlib.sha256(path.read_bytes()).hexdigest() not in banned, path

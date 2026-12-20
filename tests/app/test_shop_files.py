@@ -5,6 +5,7 @@ content-hash VERSION, and the loader's place in the page.
 """
 
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ SHOP = REPO / "app" / "shop"
 sys.path.insert(0, str(REPO / "scripts" / "app"))
 from shop_files import (  # noqa: E402  (scripts/app is not a package)
     content_version,
+    precache_list,
     precache_problems,
     vendor_problems,
 )
@@ -33,6 +35,19 @@ def test_precache_matches(tmp_path):
     root = _copy(tmp_path)
     (root / "extra.js").write_text("// not listed\n")
     assert precache_problems(root) == ["extra.js is not in PRECACHE"]
+    # The icons the manifest and the head name are cached for offline.
+    listed = precache_list(SHOP)
+    manifest = json.loads((SHOP / "manifest.json").read_text())
+    named = {icon["src"] for icon in manifest["icons"]}
+    html = (SHOP / "index.html").read_text()
+    named |= set(
+        re.findall(r'rel="(?:apple-touch-icon|icon)"[^>]*href="([^"]+)"', html)
+    )
+    named |= set(
+        re.findall(r'href="([^"]+)"[^>]*rel="(?:apple-touch-icon|icon)"', html)
+    )
+    assert len(named) >= 4
+    assert named <= set(listed)
 
 
 def test_vendor_pins(tmp_path):
