@@ -3,8 +3,10 @@ and the computed style of a Playwright locator, shared by the unit test and
 the stack tests."""
 
 import re
+import time
 
 SCHEMES = ("light", "dark")
+STYLE_TRIES = 50
 
 # D1's surface and text values per scheme, for the stack tests' wiring checks.
 THEME = {
@@ -61,7 +63,11 @@ def contrast(a: str, b: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+# A detached element computes every colour as "", and the shop's lists are
+# rebuilt with replaceChildren: the locator can match a node that is replaced
+# before the script runs. The script answers null then, and style() asks again.
 _STYLE = """(el) => {
+  if (!el.isConnected) return null;
   const s = getComputedStyle(el);
   let surface = null;
   for (let n = el; n && !surface; n = n.parentElement) {
@@ -82,4 +88,9 @@ def style(locator) -> dict[str, str]:
     """The computed colours of the element `locator` matches, and the
     background of its nearest ancestor-or-self that paints one (the page's
     if none)."""
-    return locator.evaluate(_STYLE)
+    for _ in range(STYLE_TRIES):
+        got = locator.evaluate(_STYLE)
+        if got is not None:
+            return got
+        time.sleep(0.1)
+    raise AssertionError(f"{locator} was replaced on each of {STYLE_TRIES} reads")
