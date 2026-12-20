@@ -828,8 +828,9 @@ new schema meanwhile. Every command is one line.
 4. Owner, on euterpe (as in step 12):
    `cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker && /usr/local/bin/docker compose up -d worker`,
    then `/usr/local/bin/docker compose logs --tail 20 worker`. Expected:
-   `schedule: next run <date>T03:30:00+09:00`, and within a minute an `adds: …`
-   summary line, never `adds: failed`.
+   `schedule: next run <date>T03:30:00+09:00`, and never `adds: failed`. The add
+   tick is silent when no add is due (`has_work`), so an `adds: …` line appears
+   only after an add is sent or a kept add's retry comes round.
 5. Owner, on the phone: the shop updates through its version check. The strip
    shows 要確認の追加 with a count. The add for 9784065462263 shows its 次回照会
    date; set it to 調査中. The add for 9784825101210: 再照会. After the next add
