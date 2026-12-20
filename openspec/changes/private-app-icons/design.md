@@ -110,3 +110,14 @@ check (tasks 4.2).
 - [The default path names the owner's folder layout in a public repository] → it
   reveals a folder name only, nothing about the art; `MANGA_ICON_SOURCES`
   overrides it.
+
+## Owner's answers (2026-12-19)
+
+One approval for proposal, design and tasks (the light path).
+
+1. **The default path is committed.** `~/projects/manga-db-private/icon-sources`
+   is in `scripts/app/icons.py`, and `MANGA_ICON_SOURCES` overrides it. The
+   committed placeholder images stay as the fallbacks.
+2. **A sync without the owner's art ships the placeholders**, with a warning
+   line for each app.
+3. **`.app-stage/` is left in place** between syncs.
