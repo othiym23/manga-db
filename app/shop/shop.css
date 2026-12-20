@@ -570,6 +570,32 @@ select {
   grid-column: 1 / -1;
 }
 
+/* The plan's member number, muted, under the plan (purchase-transaction-number
+   D6). */
+#board-member {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+#member-check {
+  max-width: min(22rem, calc(100vw - 2rem));
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+#member-check form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#member-check p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 /* 「割引プラン」 takes the row under the store, time and currency. */
 .board-head .plan {
   grid-column: 1 / -1;

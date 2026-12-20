@@ -24,12 +24,18 @@ export const SNAPSHOT_SOURCES = [
   { name: "出版社", select: "*", order: "id" },
   { name: "シリーズ", select: "*", order: "id" },
   { name: "小売店", select: "*", order: "id" },
-  // The discount programs, their rates and the stores each covers: the 会計
-  // board's plan menu lists them, defaults to the one program covering its
-  // store, and prefills the plan's rate (receipt-details D4; discount-plan
-  // D2, D4).
+  // The discount programs, their rates, the owner's member numbers and the
+  // stores each covers: the 会計 board's plan menu lists them, defaults to
+  // the one program covering its store, prefills the plan's rate, and asks
+  // when a receipt number is the plan's member number (receipt-details D4;
+  // discount-plan D2, D4; purchase-transaction-number D5).
   { name: "discount_program", select: "*", order: "id" },
   { name: "discount_program_rate", select: "*", order: "discount_program_id" },
+  {
+    name: "discount_program_member_number",
+    select: "*",
+    order: "discount_program_id",
+  },
   {
     name: "discount_program_store",
     select: "*",

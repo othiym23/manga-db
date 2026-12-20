@@ -223,6 +223,8 @@ def _clear_world(stack) -> None:
         f"DELETE FROM discount_program_store WHERE 小売店_id IN ({stores})",
         "DELETE FROM discount_program_rate WHERE discount_program_id IN "
         "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
+        "DELETE FROM discount_program_member_number WHERE discount_program_id IN "
+        "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
         "DELETE FROM discount_program WHERE name LIKE %(like)s",
         f"DELETE FROM 小売店 WHERE id IN ({stores})",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
@@ -1972,6 +1974,13 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             "VALUES (%s, 10)",
             (program,),
         )
+        # The program's member number (a sample), in full-width digits: the
+        # trigger cleans it (purchase-transaction-number D4).
+        conn.execute(
+            "INSERT INTO discount_program_member_number "
+            "(discount_program_id, member_number) VALUES (%s, %s)",
+            (program, "１２３４\u3000５６７８"),
+        )
         five = [world["a1"], world["a2"], world["b2"], world["b10"]]
         conn.execute(
             "UPDATE 個別資料 SET status = 'in cart' WHERE id = ANY (%s)", (five,)
@@ -2005,6 +2014,10 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         plan = page.locator("#board-plan")
         expect(plan).to_have_value(str(program))
         expect(plan.locator("option:checked")).to_have_text(f"{PROGRAM} (10%)")
+        # The plan's member number, under the plan (D6).
+        member = page.locator("#board-member")
+        expect(member).to_be_visible()
+        expect(member).to_have_text("会員番号 1234 5678")
         percent = page.locator("#discount-all input[name=discount_all_percent]")
         expect(percent).to_have_value("10")
         for copy in five:
@@ -2044,6 +2057,27 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         discounts[0].fill("1.40")
         expect(lines_sum).to_have_text("$87.93")
         page.fill("#board input[name=purchased_at]", "2026-12-04T13:00")
+        # The member number typed as the receipt number, offline: the board
+        # asks, and 「番号を直す」 queues nothing and returns to the field
+        # (purchase-transaction-number D9).
+        number = page.locator("#board input[name=store_transaction_id]")
+        check = page.locator("#member-check")
+        context.set_offline(True)
+        try:
+            waiting = _pending(page).inner_text()
+            number.fill("12345678")
+            page.click("#board button[type=submit]")
+            expect(check).to_be_visible()
+            expect(check).to_contain_text("会員番号ではありませんか？")
+            expect(check).to_contain_text(PROGRAM)
+            check.locator("button[value=fix]").click()
+            expect(check).to_be_hidden()
+            expect(number).to_be_focused()
+            expect(_pending(page)).to_have_text(waiting)
+            expect(number).to_have_value("12345678")
+        finally:
+            context.set_offline(False)
+        number.fill("")
         page.click("#board button[type=submit]")
         # The confirmation, once the server has it (D25).
         recorded_note = page.locator("#board-recorded")
@@ -2175,8 +2209,34 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
         expect(lines_sum).to_have_text("¥607")
         expect(home).not_to_be_checked()  # yen: in luggage by default
+        # Numbered, with no plan: no ask (purchase-transaction-number D9).
+        expect(member).to_be_hidden()
+        number.fill("0123")
         page.click("#board button[type=submit]")
+        expect(check).to_be_hidden()
         _await_status(page, stack, world["f"], "purchased")
+        # "Two receipts in one second": a second bag at the same second,
+        # numbered 0124, records too.
+        page.select_option("#board-store", label=STORE)
+        page.click("#add-other")
+        twin = page.locator("#board-lines li[data-other]")
+        twin.locator('[data-field="kind"]').select_option("bag")
+        twin.locator('[data-field="label"]').fill("レジ袋（中）")
+        twin.locator("input.price").fill("11")
+        page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
+        number.fill("0124")
+        page.click("#board button[type=submit]")
+        expect(check).to_be_hidden()
+        expect(_pending(page)).to_have_text("0", timeout=15_000)
+        with psycopg.connect(stack["dsn"]) as conn:
+            numbered = conn.execute(
+                "SELECT b.store_transaction_id FROM 購入 AS b "
+                "JOIN 小売店 AS s ON b.小売店_id = s.id "
+                "WHERE s.english_name = %s AND b.purchased_at = '2026-12-04 06:00+00' "
+                "ORDER BY 1",
+                (STORE,),
+            ).fetchall()
+        assert numbered == [("0123",), ("0124",)]
         with psycopg.connect(stack["dsn"]) as conn:
             at_store = conn.execute(
                 "SELECT b.status::text, b.currency::text, l.line_number, l.price, "
@@ -2210,6 +2270,19 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 "in luggage",
                 "jpy",
                 2,
+                Decimal("11.00"),
+                False,
+                "bag",
+                "レジ袋（中）",
+                1,
+                None,
+                False,
+            ),
+            # The twin bag, numbered 0124.
+            (
+                "in luggage",
+                "jpy",
+                1,
                 Decimal("11.00"),
                 False,
                 "bag",
@@ -2348,17 +2421,41 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")
     expect(percent).to_have_value("10")
 
-    # A plan's rate set: the old card, with no rate, chosen and edited.
+    # A plan's rate set: the old card, with no rate, chosen and edited; its
+    # member number too (purchase-transaction-number D6), saved cleaned.
     page.select_option("#board-plan", label=OLD_CARD)
     expect(percent).to_have_value("")
+    member = page.locator("#board-member")
+    expect(member).to_be_hidden()
     page.click("#edit-plan")
     expect(name).to_have_value(OLD_CARD)
     expect(rate).to_have_value("")
+    card = form.locator("[name=plan_member]")
+    expect(card).to_have_value("")
     rate.fill("8")
+    card.fill("１２３４\u3000５６７８")
     page.click("#save-plan")
     expect(form).to_be_hidden()
     expect(plan).to_have_value(str(old))
     expect(percent).to_have_value("8")
+    expect(member).to_have_text("会員番号 1234 5678")
+
+    def member_numbers():
+        with psycopg.connect(stack["dsn"]) as conn:
+            return conn.execute(
+                "SELECT member_number FROM discount_program_member_number "
+                "WHERE discount_program_id = %s",
+                (old,),
+            ).fetchall()
+
+    assert member_numbers() == [("1234 5678",)]
+    page.click("#edit-plan")
+    expect(card).to_have_value("1234 5678")
+    card.fill("")  # cleared: removed
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(member).to_be_hidden()
+    assert member_numbers() == []
 
     # A plan name already used: refused, the values kept.
     page.select_option("#board-plan", "new")

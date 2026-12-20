@@ -39,6 +39,7 @@ import {
   boardTotal,
   cleanReceiptNumber,
   currencySign,
+  memberPlanFor,
   discountFor,
   formatMoney,
   instantToWallTime,
@@ -390,8 +391,27 @@ const boardTime = (instant, zone) =>
 const touched = (el) => Boolean(el.dataset.touched);
 
 // The discount programs the plan menu offers (renderBoard): the
-// discount_program, discount_program_rate and discount_program_store rows.
-let plans = { programs: [], rates: [], stores: [] };
+// discount_program, discount_program_rate, discount_program_store and
+// discount_program_member_number rows.
+let plans = { programs: [], rates: [], stores: [], members: [] };
+
+// A program's member-number row, or undefined (purchase-transaction-number
+// D5).
+const planMember = (id) =>
+  (plans.members ?? []).find((m) => String(m.discount_program_id) === String(id));
+
+// The program whose member number the board's receipt number is, as
+// {name, member_number}, or null: asked before recording (D9).
+export function boardMemberPlan(board) {
+  const row = memberPlanFor(
+    board?.store_transaction_id,
+    board?.discount_program_id,
+    plans.members ?? [],
+  );
+  if (!row) return null;
+  const program = plans.programs.find((p) => String(p.id) === String(row.discount_program_id));
+  return { name: program?.name ?? "", member_number: row.member_number };
+}
 
 // A program's rate as the percentage field shows it, or "" with none.
 const planRate = (id) => {
@@ -424,6 +444,11 @@ function applyStoreDefaults() {
   const percent = form.querySelector("#discount-all input[name=discount_all_percent]");
   if (!touched(percent)) percent.value = planRate(form.plan.value);
   document.getElementById("edit-plan").disabled = !/^[0-9]+$/.test(form.plan.value);
+  // The plan's member number under the plan, so it is told from the
+  // receipt's (purchase-transaction-number D6).
+  const member = planMember(form.plan.value);
+  document.getElementById("board-member").hidden = !member;
+  document.querySelector("#board-member .number").textContent = member?.member_number ?? "";
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
   // A store that changes the currency re-reads the money typed, as the
   // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
@@ -1029,6 +1054,7 @@ export function openPlanForm(id) {
   else delete box.dataset.programId;
   planField("plan_title").value = program?.name ?? "";
   planField("plan_rate").value = program ? planRate(program.id) : "";
+  planField("plan_member").value = (program && planMember(program.id)?.member_number) ?? "";
   const covered = new Set(
     plans.stores
       .filter((row) => String(row.discount_program_id) === String(program?.id))
@@ -1089,6 +1115,9 @@ export async function savePlan() {
     name: name.value.trim(),
     rate: rateText === "" ? null : rateValue,
     store_ids: [...planStoreList().querySelectorAll("input:checked")].map((o) => Number(o.value)),
+    // The whole plan each time: none, or blank, removes the member number
+    // (purchase-transaction-number D6).
+    member_number: cleanReceiptNumber(planField("plan_member").value),
   };
   const { error, status } = await withRetry(() =>
     timed(
@@ -1116,7 +1145,12 @@ export async function savePlan() {
     return false;
   }
   try {
-    await refreshSources(["discount_program", "discount_program_rate", "discount_program_store"]);
+    await refreshSources([
+      "discount_program",
+      "discount_program_rate",
+      "discount_program_store",
+      "discount_program_member_number",
+    ]);
   } catch {
     // Saved: the next sync reads the tables again.
   }

@@ -113,7 +113,7 @@ command or Airtable write is part of any task.
 
 ## 6. The member number: plan editor and check (about 1.25 hours)
 
-- [ ] 6.1 Stack assertions first (D12): `test_plan_form` (`:2081`; the editor's
+- [x] 6.1 Stack assertions first (D12): `test_plan_form` (`:2081`; the editor's
       member number saved cleaned, shown on the plan row and on reopening,
       cleared); `test_checkout_dollar_receipt` (`:1820`; the setup inserts the
       member number in full-width digits; the plan row shows it; offline,
@@ -121,8 +121,10 @@ command or Airtable write is part of any task.
       field; at the Japan store with no plan, `0123` and `0124` at one second
       both record, no dialog). The fixture's clean-up (`:206-226`) also deletes
       `discount_program_member_number` rows. Verify: they fail under
-      `mise run check:stack`.
-- [ ] 6.2 The editor, caption and dialog (D5, D6, D9): `app/shop/cache.js` (the
+      `mise run check:stack`. _The member caption is `#board-member`, a
+      full-width row of the board head under the plan row; the twin bag's
+      at-store rows were added to the test's existing expected list._
+- [x] 6.2 The editor, caption and dialog (D5, D6, D9): `app/shop/cache.js` (the
       `discount_program_member_number` source); `index.html` (the `plan_member`
       input and hint in `#plan-form`, the caption in `.plan`, the
       `<dialog id="member-check">`); `cart.js` (`openPlanForm` fills it,
