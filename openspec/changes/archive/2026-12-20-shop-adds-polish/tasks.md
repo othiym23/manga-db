@@ -136,14 +136,16 @@ task 9.1's one live Amazon request, and only if group 9 is done.
       the camera light out as soon as the owner leaves the scan view). One line
       per command. Verify: `mise run check:md-lint -- deploy/README.md`. (0.25
       h)
-- [ ] 8.2 Verify the whole change: `mise run format`, `mise run check`,
+- [x] 8.2 Verify the whole change: `mise run format`, `mise run check`,
       `mise run db:test`, `uv run --locked pytest`, and `mise run check:stack`.
       Write the scenario → test table for every `#### Scenario:` in both spec
       deltas into the PR body. If group 9 was not done, first delete the
       requirement "An add's cover, when shown, is never stored" from the
       shopping-pwa delta (D13). Then run
       `mise exec -- openspec validate shop-adds-polish --strict`. Verify: all
-      green, and the table has no gaps. (0.5 h)
+      green, and the table has no gaps. (0.5 h) Done: the owner approved Gate 4
+      on 2026-12-20 (comment on #336); the record display on a kept add is
+      deferred to #350.
 
 ## 9. Optional, if time allows: an Amazon cover on add cards (answer 2; 1 h)
 

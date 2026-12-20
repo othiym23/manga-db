@@ -166,14 +166,16 @@ online, from the cached data when offline. For a volume not tracked, the app
 SHALL offer to add it. For an owned volume, it SHALL offer to put another copy
 in the cart, behind a confirmation (requirement "An owned volume can be put in
 the cart again"). A listed copy's result SHALL be its card, as the lists show
-it, with 「カゴに入れる」 (#268): one card per listed copy of the volume.
+it, with 「カゴに入れる」 (#268): one card per listed copy of the volume. The
+result SHALL show its ISBN once: in the card, when a card follows.
 
-The camera SHALL be asked for at most once per launch while the app stays in the
-foreground (#277): leaving the scan view SHALL turn the camera off without
-giving it up, and scanning again SHALL reuse it. The ISBN field SHALL start as
-`9784` with the caret after it, SHALL be back at `9784` after each lookup, and
-SHALL have a clear button (×) that empties it, so a 979 ISBN or a magazine code
-can be typed whole (#279).
+The camera SHALL be on only while the scan view is shown: leaving the scan view
+SHALL release the camera at once, and opening the scan view again SHALL ask for
+it again, which may show the system's permission prompt (#332; this replaces
+#277's one request per launch). The ISBN field SHALL start as `9784` with the
+caret after it, SHALL be back at `9784` after each lookup, and SHALL have a
+clear button (×) that empties it, so a 979 ISBN or a magazine code can be typed
+whole (#279).
 
 #### Scenario: Wanted volume scanned online
 
@@ -208,8 +210,13 @@ can be typed whole (#279).
 
 - **WHEN** the owner opens the scan view, goes to another view, and opens the
   scan view again
-- **THEN** the camera is asked for once, and is off while the other view is
-  shown
+- **THEN** the camera is asked for once for each opening of the scan view, and
+  is released (its tracks have ended) as soon as the other view is shown
+
+#### Scenario: One ISBN on a scan result
+
+- **WHEN** the owner scans the ISBN of a 体現形 with a `want` copy
+- **THEN** the result shows the ISBN once, in the copy's card
 
 #### Scenario: ISBN field ready for the next ISBN
 
