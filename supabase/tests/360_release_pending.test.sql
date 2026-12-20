@@ -40,7 +40,7 @@ $$;
 --     13 (36113) J-365, pending, its 体現形 in the load ledger -> stays
 --     14 (36114) J-1, pending, only its copy in the ledger     -> stays
 --     15 (36115) J-1, research          -> stays (the owner decided)
---     16 (36116) J-1, pending, no item_origin row               -> stays
+--     16 (36116) J-1, pending, item_origin manual               -> stays
 --   B 発売試験・別, a 単行本 run and a 新装版 run:
 --     単行本 7 (36207) no date, queued  -> unchanged
 --     新装版 7.5 (36275) no date, shelved -> unchanged (another edition run)
@@ -82,13 +82,13 @@ INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (37115, 36115, 'research'), (37116, 36116, 'pending'),
 (37207, 36207, 'queued'), (37275, 36275, 'shelved'), (37208, 36208, 'pending');
 -- Discovery made 36101 and 36108 to 36116, and their copies, except that
--- 37116 has no item_origin row (check_origin runs only at commit, which this
--- file never reaches).
+-- 37116 was made by hand (item_origin manual).
 INSERT INTO release_origin (体現形_id, source, originated_at)
 SELECT n, 'discovery', '2026-12-01 03:40+09' FROM unnest(ARRAY[36101, 36108, 36109, 36110, 36111, 36112, 36113, 36114, 36115, 36116, 36208]) AS n;
 INSERT INTO item_origin (個別資料_id, source, originated_at)
 SELECT n + 1000, 'discovery', '2026-12-01 03:40+09'
 FROM unnest(ARRAY[36101, 36108, 36109, 36110, 36111, 36112, 36113, 36114, 36115, 36208]) AS n;
+INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (37116, 'manual', '2026-12-01 03:40+09');
 -- The loader took over 36113 (its 体現形) and 37114 (the copy alone).
 INSERT INTO ingest.load_target (target_table, target_key, from_source, written) VALUES
 ('体現形', '{"id": 36113}', '{"isbn": null}', '{"isbn": null}'),
@@ -111,8 +111,9 @@ SELECT set_config(
 );
 CREATE TEMP TABLE moved AS SELECT * FROM pg_temp.release_as_worker();
 
+-- No ORDER BY: the rows are compared in the order the function judged them.
 SELECT results_eq(
-    $$ SELECT * FROM moved ORDER BY 個別資料_id $$,
+    $$ SELECT * FROM moved $$,
     $$ VALUES
         (37101, '発売試験', '1', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1, 'queued'::item_status),
         (37108, '発売試験', '8', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1, 'want'),
