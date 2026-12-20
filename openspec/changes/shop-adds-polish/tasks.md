@@ -47,7 +47,7 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 3. The add card (#331, #326, #327; 1 h)
 
-- [ ] 3.1 Test first. `test_kept_adds_ask_for_owner` seeds its ambiguous add
+- [x] 3.1 Test first. `test_kept_adds_ask_for_owner` seeds its ambiguous add
       with `found` (`keep_add(…, '2 publishers', ARRAY[…], '{…}'::jsonb)`) and
       asserts the following: the `.found` lines show the title, creator and
       出版者; the item doesn't contain "publishers"; `.choices` holds 2 buttons;
@@ -55,7 +55,7 @@ task 9.1's one live Amazon request, and only if group 9 is done.
       `.choices` share one computed height, as do those in `.actions`. The
       bought and title_only check becomes `[["retry"], ["withdraw"]]`. Verify:
       the test fails on these assertions. (0.25 h)
-- [ ] 3.2 `app/shop/adds.js`: `knownAdds` carries `found`; `renderAdds` adds the
+- [x] 3.2 `app/shop/adds.js`: `knownAdds` carries `found`; `renderAdds` adds the
       `.found` block (D3) and leaves out `.detail` when the add names two or
       more 出版社 (D4); `ownerNodes` splits `.choices` from `.actions`, with
       `retry` not `primary` (D5). Add `shop.css` rules for `.found` and

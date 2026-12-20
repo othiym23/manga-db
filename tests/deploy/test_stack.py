@@ -299,6 +299,7 @@ def test_worker_settles_title_only_add(stack, owner):
                 "shop_add_purchase",
                 "shop_add_withdrawn",
                 "shop_add_publisher_choice",
+                "shop_add_found",
             ):
                 conn.execute(
                     sql.SQL("DELETE FROM {} WHERE shop_add_id = %s").format(

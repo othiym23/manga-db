@@ -147,9 +147,11 @@ export function needsOwner(add) {
 // rows (the server's word, adds made elsewhere and at checkout included), and
 // the local adds the snapshot doesn't have yet. Each is {op_id, isbn, title,
 // note, copy_status, bought, created_at, state, reason, detail, next_retry_at,
-// publishers, action}, with state "unsent" for a local add not yet sent and
-// "refused" for one the API refused; `publishers` is [{出版社_id,
-// native_name}] or null, and `action` the owner's queued action, or null.
+// publishers, found, action}, with state "unsent" for a local add not yet sent
+// and "refused" for one the API refused; `publishers` is [{出版社_id,
+// native_name}] or null, `found` the record the worker read for a kept add
+// ({title, creators, 出版者}; shop-adds-polish D1) or null, and `action` the
+// owner's queued action, or null.
 export async function knownAdds() {
   const [local, server, outbox] = await Promise.all([
     all("adds"),
@@ -172,6 +174,7 @@ export async function knownAdds() {
         detail: row.detail ?? null,
         next_retry_at: row.next_retry_at ?? null,
         publishers: row.publishers ?? null,
+        found: row.found ?? null,
         action: null,
       },
     ]),
@@ -192,6 +195,7 @@ export async function knownAdds() {
       detail: add.detail ?? null,
       next_retry_at: null,
       publishers: null,
+      found: null,
       action: null,
     });
   }
@@ -226,8 +230,10 @@ function button(className, key, text) {
 const monthDay = (date) => `${date.getMonth() + 1}/${date.getDate()}`;
 
 // What a kept add waiting on the owner offers (D11): when a not_found add is
-// next looked up; the 出版社 to choose among, when it names several; 再照会,
-// unless it is title_only; 取り下げる, unless it was bought.
+// next looked up; the 出版社 to choose among, when it names several, in a
+// .choices row of their own; then an .actions row with 再照会, unless it is
+// title_only, and 取り下げる, unless it was bought. Only the choices are drawn
+// primary (shop-adds-polish D5).
 function ownerNodes(add, now) {
   const nodes = [];
   if (add.reason === "not_found") {
@@ -239,17 +245,20 @@ function ownerNodes(add, now) {
     );
   }
   const publishers = add.publishers ?? [];
-  const actions = document.createElement("div");
-  actions.className = "actions";
   if (publishers.length >= 2) {
     nodes.push(line("choose", null, "choosePublisher"));
+    const choices = document.createElement("div");
+    choices.className = "choices";
     for (const publisher of publishers) {
       const el = button("publisher primary", null, publisher.native_name);
       el.dataset.publisherId = String(publisher["出版社_id"]);
-      actions.append(el);
+      choices.append(el);
     }
+    nodes.push(choices);
   }
-  if (add.reason !== "title_only") actions.append(button("retry primary", "retryAdd"));
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  if (add.reason !== "title_only") actions.append(button("retry", "retryAdd"));
   if (!add.bought) actions.append(button("withdraw", "withdrawAdd"));
   if (actions.childElementCount > 0) nodes.push(actions);
   return nodes;
@@ -263,9 +272,23 @@ function line(className, text, key) {
   return p;
 }
 
+// What the worker's record said (shop-adds-polish D3): its title, its
+// creators joined with 「、」 and its 出版者 as printed, as muted lines under
+// the owner's own ISBN, title and note.
+function foundNode(found) {
+  const block = document.createElement("div");
+  block.className = "found";
+  if (found.title) block.append(line("found-title", found.title));
+  const creators = found.creators ?? [];
+  if (creators.length > 0) block.append(line("found-creators", creators.join("、")));
+  if (found["出版者"]) block.append(line("found-publisher", found["出版者"]));
+  return block;
+}
+
 // One <li> per add: data-op-id, data-isbn, data-state and data-reason; the
-// ISBN and title, the note, the state and, for a kept add, its reason and
-// detail. An add not bought and unsent, queued or kept also shows its status
+// ISBN and title, the note, the record the worker read, the state and, for a
+// kept add, its reason and detail, the detail left out when the add names
+// several 出版社, whose buttons already say so (shop-adds-polish D4). An add not bought and unsent, queued or kept also shows its status
 // choice (data-copy-status); app.js sends a press. A kept add waiting on the
 // owner then shows what it offers (ownerNodes), judged against `now`. An add
 // with the owner's action queued has data-action, reads 送信待ち and offers
@@ -283,9 +306,11 @@ export function renderAdds(adds, now = new Date()) {
     if (add.isbn) li.append(line("isbn", add.isbn));
     if (add.title) li.append(line("title", add.title));
     if (add.note) li.append(line("note", add.note));
+    if (add.found) li.append(foundNode(add.found));
     li.append(line("state", null, add.action ? "addState.unsent" : `addState.${add.state}`));
     if (add.reason) li.append(line("reason", null, `reason.${add.reason}`));
-    if (add.detail) li.append(line("detail", add.detail));
+    const several = (add.publishers ?? []).length >= 2;
+    if (add.detail && !several) li.append(line("detail", add.detail));
     if (open) li.append(statusChoice(add.copy_status));
     if (needsOwner(add)) li.append(...ownerNodes(add, now));
     applyLabels(li);

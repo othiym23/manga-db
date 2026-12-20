@@ -172,6 +172,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_withdrawn WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_publisher_choice WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_found WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add WHERE id IN ({adds})",
         # A purchase's lines and their side rows (receipt-details D3 to D8).
         f"DELETE FROM purchase_item WHERE purchase_line_id IN ({lines})",
@@ -2517,8 +2518,9 @@ def _await_add_state(
 
 def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     """Kept adds are counted and listed first, newest first; a not_found add
-    says when it is next looked up; a 出版社 is chosen from the app, and an
-    add withdrawn offline shows so at once and is sent online."""
+    says when it is next looked up; the record decides the 出版社, chosen from
+    its own row; and an add withdrawn offline shows so at once and is sent
+    online."""
     page = shop_signed_in
     with psycopg.connect(stack["dsn"]) as conn:
         p_a = _publisher(conn, PUBLISHER, "Kaimono")
@@ -2547,9 +2549,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             "now() - interval '2 days')",
             (ids[2],),
         )
+        found = {
+            "title": "試験 2",
+            "creators": ["試験, 太郎"],
+            "出版者": f"{PUBLISHER} / {PUBLISHER_B}",
+        }
         conn.execute(
-            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s])",
-            (ids[3], p_a, p_b),
+            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s], %s::jsonb)",
+            (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
     _open_search(page)
@@ -2597,10 +2604,28 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         }""",
         ops[2],
     )
-    assert buttons == [["retry primary"], ["withdraw"]], buttons
-    # 出版社 chosen from the app.
+    assert buttons == [["retry"], ["withdraw"]], buttons
+    # The record decides the 出版社: the record's lines, no "2 publishers",
+    # the 出版社 in a row of their own and 再照会 not drawn as one of them.
+    expect(item[3].locator(".found p")).to_have_text(
+        ["試験 2", "試験, 太郎", f"{PUBLISHER} / {PUBLISHER_B}"]
+    )
+    expect(item[3]).not_to_contain_text("publishers")
     expect(item[3]).to_contain_text("出版社を選ぶ")
-    expect(item[3].locator("button.publisher")).to_have_count(2)
+    expect(item[3].locator(".choices button.publisher")).to_have_count(2)
+    actions = item[3].locator(".actions button")
+    assert actions.evaluate_all("(bs) => bs.map((b) => b.className)") == [
+        "retry",
+        "withdraw",
+    ]
+    for row in (".choices", ".actions"):
+        heights = (
+            item[3]
+            .locator(f"{row} button")
+            .evaluate_all("(bs) => bs.map((b) => b.getBoundingClientRect().height)")
+        )
+        assert len(heights) == 2 and len(set(heights)) == 1, (row, heights)
+    # 出版社 chosen from the app.
     item[3].get_by_role("button", name=PUBLISHER_B, exact=True).click()
     deadline = time.monotonic() + 15
     while _server_add(stack, ids[3])[0::2] != ("queued", p_b):

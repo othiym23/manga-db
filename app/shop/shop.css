@@ -759,14 +759,30 @@ select {
 #adds .detail,
 #adds .next,
 #adds .choose,
+#adds .found,
 #adds li[data-state="withdrawn"] .state {
   color: var(--muted);
 }
 
+/* What the worker's record said (shop-adds-polish D3): muted lines, set off
+   from the owner's own ISBN, title and note above them. */
+#adds .found {
+  margin: 0.2rem 0 0.3rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+/* The 出版社 to choose among, then 再照会 and 取り下げる, each in a row of
+   their own (D5). */
+#adds .choices,
 #adds .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+#adds .choices {
+  margin-bottom: 0.4rem;
 }
 
 .add-status {
