@@ -288,8 +288,9 @@ function foundNode(found) {
 // One <li> per add: data-op-id, data-isbn, data-state and data-reason; the
 // ISBN and title, the note, the record the worker read, the state and, for a
 // kept add, its reason and detail, the detail left out when the add names
-// several 出版社, whose buttons already say so (shop-adds-polish D4). An add not bought and unsent, queued or kept also shows its status
-// choice (data-copy-status); app.js sends a press. A kept add waiting on the
+// several 出版社, whose buttons already say so (shop-adds-polish D4). An add
+// not bought and unsent, queued or kept also shows its status choice
+// (data-copy-status); app.js sends a press. A kept add waiting on the
 // owner then shows what it offers (ownerNodes), judged against `now`. An add
 // with the owner's action queued has data-action, reads 送信待ち and offers
 // nothing until the server answers.

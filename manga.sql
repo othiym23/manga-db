@@ -7607,9 +7607,9 @@ CREATE TABLE public.shop_add_found (
 --
 
 COMMENT ON TABLE public.shop_add_found IS 'The one record the processor read for an add it kept, so the owner can choose its 出版社 from the
-card: written by keep_add, replaced by each keep with a record and deleted by a keep without one;
-retry, a 出版社 choice, apply_add and withdrawal leave it (ADR-006 §3; spec catalog/volume-drafts;
-design D1 of shop-adds-polish)
+card: written by keep_add, replaced by each keep with a record and deleted by every keep without
+one, apply_add''s already_tracked keep included; apply_add''s adding, retry, a 出版社 choice and
+withdrawal leave it (ADR-006 §3; spec catalog/volume-drafts; design D1 of shop-adds-polish)
 FD: shop_add_id -> title, creators, 出版者';
 
 

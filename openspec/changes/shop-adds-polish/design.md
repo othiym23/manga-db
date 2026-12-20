@@ -69,9 +69,11 @@ uses.
 deletes the row, because the add was kept without a single record. The function
 is dropped and recreated in the new migration, keeping its grants (EXECUTE for
 `discovery_worker` only) and its four-argument calls, which still work. Nothing
-else deletes the row: retry, publisher choice, `apply_add` and withdrawal leave
-it, so a 処理待ち card after 再照会 still shows the title. `authenticated` and
-`discovery_worker` get SELECT only, like `shop_add_kept_publisher`.
+else deletes the row: `apply_add`'s adding, retry, publisher choice and
+withdrawal leave it, so a 処理待ち card after 再照会 still shows the title.
+Every keep without a record deletes it, `apply_add`'s `already_tracked` keep
+included (that keep reads no record). `authenticated` and `discovery_worker` get
+SELECT only, like `shop_add_kept_publisher`.
 
 `shop_add_state` gets one new column at the end, `found jsonb`, built from the
 row (`CREATE OR REPLACE VIEW` can only append). It is one jsonb column, like
