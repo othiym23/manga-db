@@ -17,6 +17,20 @@ CHECKLIST = "## Before this closes"
 OWNER, PROJECT, REPO = "othiym23", "8", "othiym23/manga-db"
 
 
+TRIP_MILESTONE = "Japan trip"
+
+# Status follows Stage, so the board's index shows what is moving without
+# asking (owner, 2026-12-20; docs/workflow.md § Tracking on GitHub).
+STATUS_FOR_STAGE = {
+    "proposed": "Todo",
+    "designed": "In Progress",
+    "planned": "In Progress",
+    "implementing": "In Progress",
+    "verifying": "In Progress",
+    "deploying": "In Progress",
+}
+
+
 def run(*cmd: str) -> str:
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
@@ -68,6 +82,8 @@ def main() -> int:
                 problems.append(f"{where}: change is archived but the issue is {state}")
             if stage != "archived":
                 problems.append(f"{where}: change is archived but Stage is {stage}")
+            if status != "Done":
+                problems.append(f"{where}: change is archived but Status is {status}")
             continue
         # Not archived: the issue must be open and the Stage short of archived.
         if CHECKLIST not in body:
@@ -80,8 +96,11 @@ def main() -> int:
             problems.append(
                 f"{where}: Stage is archived but the change is not in openspec/changes/archive"
             )
-        if status == "Done":
-            problems.append(f"{where}: Status is Done but the change is not archived")
+        want = STATUS_FOR_STAGE.get(stage)
+        if want and status != want:
+            problems.append(
+                f"{where}: Stage is {stage} but Status is {status}; set {want}"
+            )
         if name not in active:
             # Expected until the change's first PR merges, so it is a note.
             notes.append(f"note: {where}: no openspec/changes/{name} on this checkout")
@@ -91,6 +110,37 @@ def main() -> int:
         ):
             done, total = active[name]["completedTasks"], active[name]["totalTasks"]
             problems.append(f"{where}: Stage is {stage} but tasks.md is {done}/{total}")
+
+    # Phase pre-trip and the trip milestone go together (docs/workflow.md),
+    # for every open issue, not only change issues.
+    issues = json.loads(
+        run(
+            "gh",
+            "issue",
+            "list",
+            "-R",
+            REPO,
+            "--state",
+            "open",
+            "--limit",
+            "1000",
+            "--json",
+            "number,milestone",
+        )
+    )
+    phases = {item["content"].get("number"): item.get("phase") for item in items}
+    for issue in issues:
+        number = issue["number"]
+        on_trip = (issue.get("milestone") or {}).get("title") == TRIP_MILESTONE
+        pre_trip = phases.get(number) == "pre-trip"
+        if pre_trip and not on_trip:
+            problems.append(
+                f"#{number}: Phase is pre-trip but not on the {TRIP_MILESTONE} milestone"
+            )
+        elif on_trip and not pre_trip:
+            problems.append(
+                f"#{number}: on the {TRIP_MILESTONE} milestone but Phase is {phases.get(number)}"
+            )
 
     for line in problems + notes:
         print(line)
