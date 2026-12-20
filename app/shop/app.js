@@ -1145,6 +1145,69 @@ window.addEventListener("online", () => {
 });
 $("#send").addEventListener("click", () => sync());
 
+// Pull down to sync (shop-adds-polish D7, #325): passive touch listeners on
+// the document, so iOS's own rubber band stays (no preventDefault). A pull
+// starts only at the top of the page, on the app view with the scan view
+// hidden (the gesture would fight the camera and the ISBN field) and no dialog
+// open. #pull follows the finger, capped, and past PULL_SYNC_PX says to let
+// go; letting go there runs the same sync() as 同期. Touch events, not pointer
+// events: iOS sends pointercancel once a native pan starts.
+const PULL_SYNC_PX = 64;
+const PULL_MAX_PX = 96;
+let pullFrom = null; // the touch's clientY at the start of a pull
+let pulled = 0;
+
+const pullAllowed = () =>
+  appShown() &&
+  $("#view-scan").hidden &&
+  !document.querySelector("dialog[open]") &&
+  (document.scrollingElement?.scrollTop ?? 0) <= 0;
+
+function showPull(distance) {
+  const strip = $("#pull");
+  pulled = distance;
+  strip.hidden = distance <= 0;
+  const ready = distance >= PULL_SYNC_PX;
+  strip.classList.toggle("ready", ready);
+  strip.textContent = t(ready ? "releaseToSync" : "pullToSync");
+  strip.style.height = `${Math.min(distance, PULL_MAX_PX) / 2}px`;
+}
+
+function endPull() {
+  pullFrom = null;
+  showPull(0);
+}
+
+document.addEventListener(
+  "touchstart",
+  (event) => {
+    pullFrom = event.touches.length === 1 && pullAllowed() ? event.touches[0].clientY : null;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchmove",
+  (event) => {
+    if (pullFrom === null) return;
+    if (!pullAllowed()) {
+      endPull();
+      return;
+    }
+    showPull(Math.max(0, event.touches[0].clientY - pullFrom));
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchend",
+  () => {
+    const release = pullFrom !== null && pulled >= PULL_SYNC_PX && pullAllowed();
+    endPull();
+    if (release) sync();
+  },
+  { passive: true },
+);
+document.addEventListener("touchcancel", endPull, { passive: true });
+
 const REPEAT_MS = 30_000;
 
 function stopRepeat() {

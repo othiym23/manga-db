@@ -2421,8 +2421,39 @@ def test_add_online_sent(stack, world, shop_signed_in):
     expect(_attention_item(page, orphan)).to_have_attribute("data-kind", "add_status")
 
 
-def test_manual_sync(stack, world, shop_signed_in):
-    page = shop_signed_in
+PULLED = _isbn13("978400998886")  # a second untracked ISBN
+
+# A pull made of synthetic touch events: a touch at y 20, moved down `distance`
+# px in 10 px steps, and let go if `release`. Playwright's WebKit has TouchEvent
+# and Touch, but both constructors throw (checked 2026-12-20, has_touch), so
+# each is an Event of the touch type carrying touches and changedTouches.
+PULL = """([distance, release]) => {
+  const target = document.querySelector("#app");
+  const fire = (type, y, down) => {
+    const event = new Event(type, { bubbles: true });
+    const touch = { identifier: 1, target, clientX: 100, clientY: y };
+    Object.defineProperty(event, "touches", { value: down ? [touch] : [] });
+    Object.defineProperty(event, "changedTouches", { value: [touch] });
+    target.dispatchEvent(event);
+  };
+  if (distance >= 0) {
+    fire("touchstart", 20, true);
+    for (let y = 30; y <= 20 + distance; y += 10) fire("touchmove", y, true);
+  }
+  if (release) fire("touchend", 20 + Math.max(distance, 0), false);
+}"""
+
+
+def test_manual_sync(stack, world, shop_aal2_context, webkit):
+    """同期 sends an add whose first send failed; so does a pull on the list,
+    but not one on the scan view (shop-adds-polish D7, #325). The aal2
+    session, in a context with touch."""
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state(), has_touch=True
+    )
+    page = context.new_page()
+    page.goto(SHOP)
+    _app_shown(page)
     posts = {"n": 0}
 
     def handle(route):
@@ -2430,18 +2461,21 @@ def test_manual_sync(stack, world, shop_signed_in):
         path = unquote(urlparse(request.url).path)
         if request.method == "POST" and path.endswith("/rest/v1/shop_add"):
             posts["n"] += 1
-            if posts["n"] == 1:
-                route.abort()  # the first send fails
+            if posts["n"] in (1, 3):
+                route.abort()  # the first send of each add fails
                 return
         route.continue_()
+
+    def await_posts(n: int) -> None:
+        deadline = time.monotonic() + 15
+        while posts["n"] < n:
+            assert time.monotonic() < deadline
+            page.wait_for_timeout(100)
 
     page.route(COPY_ROUTE, handle)
     try:
         _add_scanned(page, UNTRACKED)
-        deadline = time.monotonic() + 15
-        while posts["n"] < 1:
-            assert time.monotonic() < deadline
-            page.wait_for_timeout(100)
+        await_posts(1)
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#offline")).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
@@ -2450,8 +2484,33 @@ def test_manual_sync(stack, world, shop_signed_in):
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
         assert posts["n"] == 2
+        # Not on the scan view: a second add fails to send, and a pull there
+        # sends nothing.
+        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        _add_scanned(page, PULLED)
+        await_posts(3)
+        expect(_unsent_adds(page)).to_have_text("1")
+        page.evaluate(PULL, [100, True])
+        page.wait_for_timeout(1000)
+        expect(_unsent_adds(page)).to_have_text("1")
+        assert posts["n"] == 3
+        assert _server_adds(stack, PULLED) == []
+        # Pulled on the list: past 64 px the strip says to let go, and letting
+        # go sends the add.
+        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        expect(page.locator("#view-list")).to_be_visible()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.evaluate(PULL, [100, False])
+        expect(page.locator("#pull")).to_be_visible()
+        expect(page.locator("#pull")).to_have_text("離して同期")
+        page.evaluate(PULL, [-1, True])  # let go
+        adds = _await_server_adds(page, stack, PULLED)
+        assert [state for _, state, _ in adds] == ["queued"]
+        expect(_unsent_adds(page)).to_have_text("0")
+        expect(page.locator("#pull")).to_be_hidden()
     finally:
         page.unroute(COPY_ROUTE, handle)
+        context.close()
 
 
 def test_add_outcome_shown(stack, world, shop_signed_in):

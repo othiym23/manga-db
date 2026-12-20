@@ -386,6 +386,23 @@ select {
 
 /* The outbox line, the attention list and the card's cart button (sync.js,
    cart.js). */
+/* Pull down to sync (shop-adds-polish D7): the strip grows with the pull
+   (app.js sets its height, capped), above the outbox row. */
+#pull {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+#pull.ready {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
 #queue {
   display: flex;
   align-items: center;

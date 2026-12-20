@@ -77,12 +77,12 @@ task 9.1's one live Amazon request, and only if group 9 is done.
 
 ## 5. Pull down to sync (#325; 1 h)
 
-- [ ] 5.1 Test first, in `test_manual_sync` (its context with `has_touch`).
+- [x] 5.1 Test first, in `test_manual_sync` (its context with `has_touch`).
       After its 同期 part, a second add fails to send. A pull on the scan view,
       made with synthetic `TouchEvent`s past 64 px, leaves `#unsent-adds` at 1.
       The same pull on the list sends the add (0 unsent, server `queued`).
       Verify: it fails at the list pull. (0.3 h)
-- [ ] 5.2 `app/shop/app.js`, `index.html`, `shop.css` and `i18n.js` (D7):
+- [x] 5.2 `app/shop/app.js`, `index.html`, `shop.css` and `i18n.js` (D7):
       passive touch listeners, and the `#pull` strip with 「引っぱって同期」 /
       「離して同期」 and English labels. The pull calls `sync()` past 64 px, and
       is off on the scan view, with a dialog open, or when scrolled. Verify:
