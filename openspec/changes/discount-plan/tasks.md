@@ -77,12 +77,12 @@ behaviour is implemented and tested. Estimates are for the work itself.
 
 ## 4. Deploy notes and verify (about 45 minutes)
 
-- [ ] 4.1 `deploy/README.md`: a new step after 17 ("Discount plans":
+- [x] 4.1 `deploy/README.md`: a new step after 17 ("Discount plans":
       `deploy:migrate` dry run then apply, `deploy:stage-apps`, `deploy:sync`,
       the Kinokuniya rate set to 10 in the app, then the #253 smoke test), and
       step 16 item 7 amended (programs and their stores in the app; fees still
       in Studio). Verify: `mise run check:md-lint -- deploy/README.md`.
-- [ ] 4.2 Verify: `mise run check`, `mise run db:test`, `mise run check:stack`,
+- [x] 4.2 Verify: `mise run check`, `mise run db:test`, `mise run check:stack`,
       `uv run --locked pytest`,
       `mise exec -- openspec validate discount-plan     --strict`; the scenario
       → test table for every `#### Scenario:` in both deltas, in the Gate 4

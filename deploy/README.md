@@ -755,8 +755,10 @@ means that guard will not fire).
    mise run load -- --only 購入
    ```
 
-7. The owner records the Kinokuniya member program, its stores and its fee in
-   Studio, then enters the receipts on the board.
+7. The owner records the Kinokuniya member program's fee in Studio; since step
+   19 (`discount-plan`) a program's name, rate and stores are saved in the app,
+   from the 会計 board's plan menu. Then the owner enters the receipts on the
+   board.
 8. Reconciliation, once the transcriptions are in `data/receipts`: the review
    workbook, then the owner fills it in, then a dry run, then the real run. Each
    recorded receipt replaces the loaded purchase it matches. When two receipts
@@ -914,6 +916,54 @@ The OWNER commands are for a root shell on euterpe (`sudo -i`), so they have no
      「同期できませんでした（オフライン）」, then closes, and 「最終同期」 keeps
      the time of the last sync that reached the server, also after closing and
      reopening the app.
+
+### 19. Discount plans
+
+The `discount-plan` change adds one migration
+(`20261221000200_discount_plan.sql`): a purchase's discount program, recorded
+once per purchase (`purchase_discount_program`) in place of the per-discount
+link, which it carries over and drops; a program's rate
+(`discount_program_rate`); the discount's printed name dropped; a new argument
+to `record_purchase`; and `save_discount_program`, which the app calls to save a
+plan. The worker is unchanged. A purchase queued on the phone before the update
+is still recorded. Every command is one line.
+
+**Before deploying, check for a purchase the migration refuses**: one whose
+discounts were given under two programs (expected none: there is one program).
+An empty result, `(0 rows)`, means it will not fire; otherwise move the
+discounts to one program in Studio first.
+
+```sh
+env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT l.購入_id, array_agg(DISTINCT dp.discount_program_id) FROM purchase_line_discount_program AS dp JOIN purchase_line_discount AS d ON d.id = dp.purchase_line_discount_id JOIN purchase_line AS l ON l.id = d.purchase_line_id GROUP BY l.購入_id HAVING count(DISTINCT dp.discount_program_id) > 1"
+```
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected: `20261221000200_discount_plan.sql` listed,
+   nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected:
+   `NOTICE: discount-plan: dropping the printed names of N discounts` (N is
+   probably 0), then `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files).
+4. Owner, on the phone: the shop updates through its version check. On the 会計
+   board, choose Kinokuniya SF: the 割引プラン menu shows the Kinokuniya member
+   program. Tap 「編集」, set the rate to 10, and 「保存」: the menu reads
+   "(10%)", and 「割引を全明細に」's percentage is 10.
+5. Then the receipt-details smoke test (#253) on the new board.
+
+Rolling back is a new migration that recreates the link table and the name
+column from each purchase's program (each name the program's name), and the shop
+files from the previous commit.
 
 ## Studio
 
