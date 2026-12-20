@@ -242,9 +242,20 @@ def _clear_world(stack) -> None:
         "circle": CIRCLE,
         "stores": [NEW_STORE],
     }
-    with psycopg.connect(stack["dsn"]) as conn:
-        for statement in statements:
-            conn.execute(statement, params)
+    # The page may still be syncing when a test ends (a purchase it just
+    # recorded, a refresh), and the stack runs SERIALIZABLE, so the clean-up
+    # can be cancelled as a pivot (40001). It is one transaction of deletes:
+    # retry it (CI, 2026-12-20, after test_checkout_scan_adds_line).
+    for attempt in range(5):
+        try:
+            with psycopg.connect(stack["dsn"]) as conn:
+                for statement in statements:
+                    conn.execute(statement, params)
+            return
+        except psycopg.errors.SerializationFailure:
+            if attempt == 4:
+                raise
+            time.sleep(0.5 * (attempt + 1))
 
 
 def _publisher(conn, native: str, english: str) -> int:
@@ -1476,7 +1487,10 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                         "小売店_id": store,
                         "purchased_at": "2026-12-14T03:04:00.000Z",
                         "currency": "jpy",
+                        # The ISBN-only line first: put back, it stays
+                        # first (D29), above the copies.
                         "lines": [
+                            {"isbn": UNTRACKED, "price": 770},
                             {
                                 "個別資料_id": in_cart,
                                 "price": 660,
@@ -1489,7 +1503,6 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                                 ],
                             },
                             {"個別資料_id": want, "price": None},
-                            {"isbn": UNTRACKED, "price": 770},
                         ],
                         "total": 1430,
                         "taxes": [],
@@ -1524,7 +1537,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
         f"割引プラン: {TITLE} 会員"
     )
     expect(lines).to_have_text(
-        [f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力", f"{UNTRACKED} ¥770"]
+        [f"{UNTRACKED} ¥770", f"{TITLE}C 7 ¥660 割引 −¥66", f"{TITLE}A 2 未入力"]
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"
@@ -1547,6 +1560,13 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#board")).to_be_visible()
     expect(_price(page, in_cart)).to_have_value("¥660")
     expect(_board_line(page, in_cart).locator("input.discount")).to_have_value("¥66")
+    # Back in the receipt's line order (D29): not the shelf's (A 2 before C),
+    # nor with C first for having no time in the cart (it was only unmarked).
+    assert _board_order(page) == [
+        f"isbn:{UNTRACKED}",
+        f"copy:{in_cart}",
+        f"copy:{want}",
+    ]
     expect(page.locator("#board-plan")).to_have_value(str(program))
     # 「新しいプラン…」 then キャンセル puts the restored plan back.
     page.select_option("#board-plan", "new")
@@ -2528,6 +2548,15 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     _fresh(page)
     _shows(page, [world["c"]["in cart"]], [pending])  # the snapshot holds this world
     _open_board(page)
+    # An uncatalogued line on the board first: drawing it once threw in
+    # markDuplicates, which left the ISBN-only lines unlabelled and showed
+    # the error at the top of the page (owner, 2026-12-20).
+    page.click("#add-other")
+    page.locator('#board-lines li[data-other] [data-field="label"]').fill("袋")
+    with psycopg.connect(stack["dsn"]) as conn:  # absent, not known with no copy
+        assert not conn.execute(
+            "SELECT 1 FROM isbn_holding WHERE replace(isbn, '-', '') = %s", (UNTRACKED,)
+        ).fetchone()
     _scan_to_board(page, UNTRACKED)
     line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
     expect(line).to_have_count(1)
@@ -2552,6 +2581,11 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
     assert {"isbn": UNTRACKED, "price": None} in board["lines"]
     expect(page.locator("#board-notice")).to_be_hidden()
+    # Recorded, the board empties with no error shown.
+    page.click("#board button[type=submit]")
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(page.locator("#board-empty")).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
 
 
 def _isbn_of(stack, copy_id: int) -> str:
@@ -2630,20 +2664,128 @@ def test_checkout_same_isbn_twice(stack, world, shop_signed_in):
     carted = _answering(page, accept=False)
     _scan_to_board(page, in_cart)
     assert carted == [asked]
+    # Every line in the order it was put on the board (D29), whatever its
+    # kind: 著作 D sorts before E on the shelf but goes on after E's lines,
+    # and the uncatalogued line last. 著作 C's copy, carted before the board
+    # kept times, comes first.
+    earlier = world["d"]
+    _scan_to_board(page, _isbn_of(stack, earlier))
+    _await_status(page, stack, earlier, "in cart")
+    page.click("#add-other")
+    page.locator('#board-lines li[data-other] [data-field="label"]').fill("袋")
+    expect(page.locator("#board-lines li")).to_have_count(5)
+    c_copy = world["c"]["in cart"]
+    placed = [
+        f"copy:{c_copy}",
+        f"copy:{wanted}",
+        f"isbn:{isbn}",
+        f"copy:{earlier}",
+        "other",
+    ]
+    assert _board_order(page) == placed
+    _assert_one_line_layout(page)
+    other = page.locator("#board-lines li[data-other]")
+    for caption in ("種類", "数量", "品名", "コード（任意）"):
+        expect(other.get_by_label(caption)).to_have_count(1)
     page.select_option("#board-store", label=STORE)
     page.click("#board button[type=submit]")
     _await_status(page, stack, wanted, "purchased")
     expect(page.locator("#board-lines li")).to_have_count(0)
-    # 著作 C's `in cart` copy; the want copy, carted by the first scan; and a
-    # new copy made for the ISBN-only line, which is the duplicate.
-    ((_, _total, _tax, ops, items),) = _purchases(stack)
+    # 著作 C's `in cart` copy; the want copy, carted by the first scan; a new
+    # copy made for the ISBN-only line, which is the duplicate; 著作 D's copy;
+    # and the bag, numbered as the board showed them.
+    ((purchase, _total, _tax, ops, items),) = _purchases(stack)
     assert ops == 1
-    assert len(items) == 3
-    assert {wanted, world["c"]["in cart"]} <= set(items)
+    assert len(items) == 4
+    known = {wanted, c_copy, earlier}
+    assert known <= set(items)
     assert _statuses(stack, items) == {
         wanted: "purchased",
-        world["c"]["in cart"]: "purchased",
-    } | {copy: "duplicate" for copy in set(items) - {wanted, world["c"]["in cart"]}}
+        c_copy: "purchased",
+        earlier: "purchased",
+    } | {copy: "duplicate" for copy in set(items) - known}
+    (made,) = set(items) - known
+    assert _line_order(stack, purchase) == [c_copy, wanted, made, earlier, "袋"]
+
+
+# Each board line measured (D30): the price's left edge, whether its ISBN
+# wraps, and an uncatalogued line's fields (inside the line, overlapping
+# nothing, each with a visible caption); and the two add buttons' heights.
+MEASURE_LINES = """() => {
+  const rect = (el) => el.getBoundingClientRect();
+  const visible = (el) => { const r = rect(el); return r.width > 0 && r.height > 0; };
+  const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1
+    && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const rows = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  };
+  const lines = [...document.querySelectorAll("#board-lines li")];
+  const other = document.querySelector("#board-lines li[data-other]");
+  const fields = [...other.querySelectorAll(".other select, .other input")];
+  const money = [...other.querySelectorAll("input.money")];
+  const box = rect(other);
+  return {
+    priceLefts: lines.map((li) => Math.round(rect(li.querySelector("input.price")).left)),
+    wrapped: [...document.querySelectorAll("#board-lines .isbn")]
+      .filter((el) => visible(el) && rows(el) > 1).map((el) => el.textContent),
+    adds: ["#scan-to-board", "#add-other"].map((id) => Math.round(rect(document.querySelector(id)).height)),
+    outside: fields.filter((el) => { const r = rect(el);
+      return r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom; })
+      .map((el) => el.dataset.field),
+    overlapping: fields.flatMap((a, i) => [...fields.slice(i + 1), ...money]
+      .filter((b) => overlap(rect(a), rect(b)))
+      .map((b) => `${a.dataset.field}/${b.dataset.field}`)),
+    uncaptioned: fields.filter((el) => {
+      const caption = el.closest("label")?.querySelector("span");
+      return !caption || !visible(caption) || caption.textContent.trim() === "";
+    }).map((el) => el.dataset.field),
+  };
+}"""
+
+
+def _assert_one_line_layout(page) -> None:
+    """At phone widths (the owner's iPhone, 2026-12-20; D30), every board
+    line has one layout: prices in one column, no ISBN wrapped, and an
+    uncatalogued line's fields captioned, inside the line and clear of each
+    other and of the prices; the two add buttons are one height."""
+    original = page.viewport_size
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 800})
+            out = page.evaluate(MEASURE_LINES)
+            assert len(set(out["priceLefts"])) == 1, (width, out)
+            assert out["wrapped"] == [], (width, out)
+            assert out["adds"][0] == out["adds"][1], (width, out)
+            assert out["outside"] == [], (width, out)
+            assert out["overlapping"] == [], (width, out)
+            assert out["uncaptioned"] == [], (width, out)
+    finally:
+        page.set_viewport_size(original)
+
+
+def _board_order(page) -> list[str]:
+    """The board's lines, top to bottom: copy:<id>, isbn:<ISBN> or other."""
+    return page.eval_on_selector_all(
+        "#board-lines li",
+        """els => els.map((e) => e.dataset.copyId ? `copy:${e.dataset.copyId}`
+          : e.dataset.isbn ? `isbn:${e.dataset.isbn}` : "other")""",
+    )
+
+
+def _line_order(stack, purchase: int) -> list:
+    """The purchase's lines by line number: each its copy's id, or an
+    uncatalogued line's label."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        rows = conn.execute(
+            "SELECT i.個別資料_id, u.label FROM purchase_line AS l "
+            "LEFT JOIN purchase_item AS i ON i.purchase_line_id = l.id "
+            "LEFT JOIN purchase_line_uncatalogued AS u ON u.purchase_line_id = l.id "
+            "WHERE l.購入_id = %s ORDER BY l.line_number",
+            (purchase,),
+        ).fetchall()
+    return [copy if copy is not None else label for copy, label in rows]
 
 
 def _statuses(stack, ids) -> dict[int, str]:

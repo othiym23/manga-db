@@ -7,7 +7,9 @@
 // 「購入を記録」 queues one record_purchase. All go through the outbox, so they
 // work offline, and a recorded purchase is never lost to a failed request.
 // A row is any snapshot row with 個別資料_id and status: a book copy from
-// shop_copy, or a 同人誌 copy from doujinshi_purchase_list.
+// shop_copy, or a 同人誌 copy from doujinshi_purchase_list. When a copy went
+// into the cart is kept beside it, under "copy:<id>" as {key, copy,
+// added_at} (D29), so the board lists every line in the order put on it.
 // 「＋ スキャンして追加」 puts an ISBN-only line on the board: kept in the
 // `cart` store under its line key "isbn:<ISBN>:<uuid>" as {key, isbn,
 // added_at}, and recorded with the purchase (record_purchase takes a copy of a
@@ -46,7 +48,7 @@ import {
   taxFromTotal,
   wallTimeToInstant,
 } from "./receipt.js";
-import { addLocalCopy, enqueue, setLocalStatus, withRetry } from "./sync.js";
+import { addLocalCopy, copyLineKey, enqueue, setLocalStatus, withRetry } from "./sync.js";
 
 export const IN_CART = "in cart";
 
@@ -79,8 +81,14 @@ export async function toggleCart(row) {
       if (row.unlisted) addLocalCopy(t, { ...row, status: to });
       else setLocalStatus(t, id, to);
       const cart = t.objectStore("cart");
-      if (into) cart.put(from, id);
-      else cart.delete(id);
+      const timeKey = copyLineKey(id);
+      if (into) {
+        cart.put(from, id);
+        cart.put({ key: timeKey, copy: id, added_at: new Date().toISOString() }, timeKey);
+      } else {
+        cart.delete(id);
+        cart.delete(timeKey);
+      }
     });
     return to;
   } finally {
@@ -219,6 +227,37 @@ export const boardIsbns = () => boardEntries((entry) => typeof entry.isbn === "s
 // The board's uncatalogued lines, {key, other, added_at}, in the order added.
 export const boardOthers = () => boardEntries((entry) => entry.other === true);
 
+// When each copy went into the cart on this device (D29): line key
+// ("copy:<id>") → added_at. A copy carted elsewhere, or before D29, has none.
+export async function boardCopyTimes() {
+  const entries = await boardEntries((entry) => entry.copy != null);
+  return new Map(entries.map((entry) => [entry.key, entry.added_at]));
+}
+
+// Lines put back by 「ボードに戻す」 (`keys`, line keys in the receipt's line
+// order) go after what is on the board, in that order (D29): each gets a
+// time a millisecond after the one before, from now. A copy line's time is
+// written whether toggleCart carted it just now or it was in the cart
+// already.
+export function placeBoardLines(keys) {
+  const base = Date.now();
+  return tx(["cart"], "readwrite", (t) => {
+    const cart = t.objectStore("cart");
+    keys.forEach((key, index) => {
+      const added_at = new Date(base + index).toISOString();
+      const copy = /^copy:([0-9]+)$/.exec(key);
+      if (copy) {
+        cart.put({ key, copy: Number(copy[1]), added_at }, key);
+        return;
+      }
+      const request = cart.get(key);
+      request.onsuccess = () => {
+        if (request.result) cart.put({ ...request.result, added_at }, key);
+      };
+    });
+  });
+}
+
 // Adds an ISBN-only line, even when the ISBN is on the board already.
 // Resolves with its line key: a new one, or `key` (an existing line under it
 // is kept, so adding it again adds nothing).
@@ -260,7 +299,7 @@ export function removeBoardIsbn(key) {
 }
 
 // A board line's key: its copy, or its ISBN-only or uncatalogued line's own.
-const lineKey = (li) => li.dataset.lineKey ?? `copy:${li.dataset.copyId}`;
+const lineKey = (li) => li.dataset.lineKey ?? copyLineKey(li.dataset.copyId);
 
 // The line keys of the ISBN-only and uncatalogued lines on the board, for
 // recordPurchase.
@@ -292,9 +331,12 @@ function renderNotice() {
 
 // 「複本」 on a line whose ISBN the snapshot shows owned, or that is a further
 // line of an ISBN already on the board: a hint only, with no dialog (D13).
+// An uncatalogued line has no body, so no mark: it is skipped (D28; reading
+// its mark threw, and the rest of the board was left undrawn).
 function markDuplicates(lines, owned) {
   const seen = new Set();
   for (const li of lines) {
+    if (li.dataset.other) continue;
     const isbn = li.querySelector(".isbn")?.textContent ?? "";
     const further = isbn !== "" && seen.has(isbn);
     if (isbn !== "") seen.add(isbn);
@@ -572,11 +614,24 @@ export function restoreBoard(
 // A line's typed fields, by data-field.
 const fieldsOf = (li) => li.querySelectorAll("[data-field]");
 
-// The board's lines are the copies `in cart`, in the used-bookstore preset's
-// shelf order, then the 同人誌 copies `in cart` (`doujinshi`, rows already in
-// market order), then the ISBN-only lines (`isbnLines`, from boardIsbns), then
-// the uncatalogued lines (`others`, from boardOthers), each in the order
-// added. Fields typed so far are kept across a redraw, and the same lines are
+// Board lines in the order put on the board (D29): those with no time kept
+// first, in their given order, then the rest by time, oldest first; lines of
+// one time keep their given order. Each is {at, ...}, `at` an ISO time or null.
+function byPlaced(a, b) {
+  if (a.at === b.at) return 0;
+  if (a.at === null) return -1;
+  if (b.at === null) return 1;
+  return a.at < b.at ? -1 : 1;
+}
+
+// The board's lines are the copies `in cart` (`copies`), the 同人誌 copies
+// `in cart` (`doujinshi`), the ISBN-only lines (`isbnLines`, from boardIsbns)
+// and the uncatalogued lines (`others`, from boardOthers), all in one order:
+// the order each was put on the board, oldest at the top (D29), so the board
+// reads as the receipt prints. A copy's time is in `times` (boardCopyTimes);
+// copies with none (carted elsewhere, or before D29) go first, the books in
+// the used-bookstore preset's shelf order, then the 同人誌 in market order.
+// Fields typed so far are kept across a redraw, and the same lines are
 // left in place, so a sync finishing mid-entry keeps the focus. `stores` are
 // the menu's stores (lists.js mergeStores); `replaced` maps a device's store
 // that gave way to its 小売店 row, so a board set to it keeps the store;
@@ -591,7 +646,13 @@ export function renderBoard(
   isbnLines = [],
   doujinshi = [],
   replaced = new Map(),
-  { others = [], plans: programs = plans, owned = new Set(), facts = new Map() } = {},
+  {
+    others = [],
+    plans: programs = plans,
+    owned = new Set(),
+    facts = new Map(),
+    times = new Map(),
+  } = {},
 ) {
   const form = boardForm();
   const list = document.getElementById("board-lines");
@@ -604,20 +665,15 @@ export function renderBoard(
     ...copies.filter((row) => row.status === IN_CART).sort(compareRows("used")),
     ...doujinshi.filter((row) => row.status === IN_CART),
   ];
-  const keys = [
-    ...rows.map((row) => `copy:${row["個別資料_id"]}`),
-    ...isbnLines.map((line) => line.key),
-    ...others.map((line) => line.key),
-  ];
-  const same =
-    keys.length === shown.length && keys.every((key, i) => key === lineKey(shown[i]));
   const copyLine = (row) => {
     const li = template.cloneNode(true);
     li.dataset.copyId = row["個別資料_id"];
     li.querySelector(".title").textContent = labelOf(row);
     const isbn = li.querySelector(".isbn");
-    if (row.isbn) isbn.textContent = row.isbn.replace(/-/g, "");
-    else isbn.remove();
+    if (row.isbn) {
+      isbn.textContent = row.isbn.replace(/-/g, "");
+      li.querySelector(".body").prepend(coverNode(isbn.textContent)); // D30
+    } else isbn.remove();
     li.querySelector(".other").remove();
     return li;
   };
@@ -639,9 +695,19 @@ export function renderBoard(
     li.querySelector(".body").remove();
     return li;
   };
+  const placed = [
+    ...rows.map((row) => {
+      const key = copyLineKey(row["個別資料_id"]);
+      return { key, at: times.get(key) ?? null, make: () => copyLine(row) };
+    }),
+    ...isbnLines.map((line) => ({ key: line.key, at: line.added_at ?? null, make: () => isbnLine(line) })),
+    ...others.map((line) => ({ key: line.key, at: line.added_at ?? null, make: () => otherLine(line) })),
+  ].sort(byPlaced);
+  const same =
+    placed.length === shown.length && placed.every(({ key }, i) => key === lineKey(shown[i]));
   const lines = same
     ? shown
-    : [...rows.map(copyLine), ...isbnLines.map(isbnLine), ...others.map(otherLine)].map((li) => {
+    : placed.map(({ make }) => make()).map((li) => {
         const values = typed.get(lineKey(li));
         if (values) {
           for (const el of fieldsOf(li)) {
@@ -1088,6 +1154,7 @@ export async function recordPurchase(board, lineKeys = []) {
       for (const id of ids) {
         setLocalStatus(tr, id, "purchased");
         cart.delete(id);
+        cart.delete(copyLineKey(id));
       }
       for (const key of lineKeys) cart.delete(key);
     },

@@ -2122,10 +2122,106 @@ confirmation before clearing)".
   can race it; a refused status write then goes to the attention list.
 - **A line that fails** to clear (a quota error, say) stops the clear, and the
   board is redrawn with what is left (review M3).
+- **An uncatalogued line has no 複本 mark** (fixed 2026-12-20, after the owner
+  saw
+  `null is not an object (evaluating 'li.querySelector(".mark") .hidden = …')`
+  on the phone): `markDuplicates` read the mark of every line, but an
+  uncatalogued line's body, and the mark in it, is removed when drawn. Each draw
+  with such a line threw there, so the ISBN-only lines' title and label (D27),
+  the store menu and the rest of the draw never ran: an ISBN-only line showed
+  its cover but no 新規, and a scan with such a line on the board never returned
+  to the board. It now skips uncatalogued lines.
 - **What reaches the server** (Claude's reading of "nothing is sent"): no
   purchase and no deletion. The copies' way back out of the cart is the only
   write, the same one 「カゴから外す」 queues; without it they would stay
   `in cart` and come straight back onto the board.
+
+### D29. Board lines in the order put on the board (owner, 2026-12-20)
+
+The owner, at the smoke test: "items seem to be sorted in no particular order in
+the receipt. my expectation is that each newly-added item is added to below the
+previously-added item, so I can compare the checkout view to the receipt for
+reconciliation". The board drew the copies `in cart` first, in the
+used-bookstore preset's shelf order, then the 同人誌 copies, then the ISBN-only
+lines, then the uncatalogued lines, only the last two in the order added. Since
+D26 a scan of a listed ISBN carts its copy, so scans landed in shelf order.
+
+- **One order:** every line, of every kind, in the order it was put on the
+  board, oldest at the top. `renderBoard` sorts all lines by their time, stably,
+  so lines of one time keep the order they are given in.
+- **Where a copy's time is kept** (Claude's call): in the `cart` store, under
+  `copy:<id>` (the copy's board line key) as `{key, copy, added_at}`, beside the
+  earlier status, which stays under the copy's id as a plain value, so
+  `get("cart", id)` reads as before. Not in prefs: the `cart` store is in the
+  write queue's transaction (`enqueue`), so `toggleCart` writes the time with
+  the status write and the earlier status, and removes it with them; and the
+  refusal of a cart write (`toAttention`) and `recordPurchase` already delete
+  from it in their own transactions. ISBN-only and uncatalogued lines already
+  carry `added_at`. `boardEntries` skips the time records, which have neither an
+  `isbn` nor `other`.
+- **Removed** with the copy: 「カゴから外す」 and 「会計をクリア」 (both through
+  `toggleCart`), a refused cart write, and a recorded purchase.
+- **A copy with no time** (carted on another device, in Studio, or before this
+  change) goes first, in today's order: books in shelf order, then 同人誌 in
+  market order (decided before the change).
+- **「ボードに戻す」:** the refused receipt's lines come back in its line order,
+  after any lines on the board. `placeBoardLines` gives each a time from now, a
+  millisecond apart, in payload order, after `backToBoard` has put them on: a
+  copy carted again, one put back to `in cart` by `restoreLocalCart`, and one
+  still in the cart all get one.
+- **The purchase's line numbers** were already the board's order: `readAll`
+  reads the lines from the drawn list, and `record_purchase` numbers them by
+  array position (D12). Drawing in the new order is enough.
+- **Typed fields and focus** are kept as before: the redraw leaves the lines in
+  place when the sorted keys match those drawn.
+- **Left as it is:** a copy taken out of the cart on another device leaves its
+  time record here until carted and uncarted on this device; carted again
+  elsewhere, it would be placed by the stale time. It is one small record, and
+  nothing reads it while the copy is not `in cart`.
+- **Also left** (review M2, M3): a refused purchase that is dismissed, not put
+  back, has lost its copies' times at recording, so once a refresh shows them
+  `in cart` again they come back first, as untimed lines. A second
+  「ボードに戻す」 of a receipt kept in the attention list (some line couldn't
+  go back) times its lines afresh, so they move below lines added since, in
+  their receipt order still.
+
+### D30. One layout for every board line (owner, 2026-12-20)
+
+The owner, with an iPhone screenshot: "inconsistent layout between line items",
+and of an uncatalogued line: "awkward input (also unclear of what it's for)". A
+copy line put its title and ISBN in a narrow column beside 価格 and 割引, so the
+ISBN broke mid-number; an ISBN-only line (D27) had its body across the row; an
+uncatalogued line squeezed its four fields, uncaptioned, beside the prices, the
+code field over 「価格」 and the quantity out of sight. 「＋ その他の明細」 was
+taller than 「＋ スキャンして追加」 beside it.
+
+- **One layout** (`shop.css`), for copy, 同人誌, ISBN-only and uncatalogued
+  lines alike: the body across the row (cover box at the right, then title, ISBN
+  and any label, or an uncatalogued line's fields); 価格 and 割引 side by side
+  on the row below, in two equal columns, so every line's price has one left
+  edge; then 「カゴから外す」. An ISBN never breaks (`white-space: nowrap`).
+- **A copy line with an ISBN** gets Amazon's cover through `coverNode`, as an
+  ISBN-only line does (two lines in `copyLine`). A 同人誌 copy has no ISBN, so
+  no box.
+- **An uncatalogued line's fields** each sit under a visible caption, as
+  価格/割引 do, from the existing keys: 種類 (`kind`) and 数量 (`quantity`,
+  about four characters wide) side by side, then 品名 (`itemLabel`; English
+  "Item", was "Label") and コード（任意） (`code`) each across the row. The
+  code's placeholder is a hint, 「JAN・雑誌コード」 ("JAN or magazine code", new
+  key `codeHint`). The captions are the fields' `<label>`s, so the duplicate
+  `aria-label`s and placeholders are dropped.
+- **The add buttons:** the vertical margin was on 「＋ スキャンして追加」, and
+  the flex row stretched 「＋ その他の明細」 beside it to the margin's height;
+  the margin is now the row's (`.board-add`).
+- **The currency menu** (owner, 2026-12-20: "I'd prefer `$ USD` and `¥ JPY` in
+  both languages"): 「¥ JPY」 and 「$ USD」 in Japanese and English alike,
+  replacing ¥ 円 / $ ドル and ¥ yen / $ dollars.
+- **Not in the spec:** the requirement says what a line shows, not where; the
+  layout is design only.
+- **Test:** `_assert_one_line_layout` in `test_checkout_same_isbn_twice`, at 320
+  and 390 px: one left edge for every price, no ISBN on two rows, the add
+  buttons one height, and an uncatalogued line's fields inside the line, clear
+  of each other and of the prices, each with a visible caption.
 
 ## Sizing
 

@@ -277,8 +277,8 @@
               <label>
                 <span data-i18n="currency">通貨</span>
                 <select id="board-currency" name="currency" data-touch>
-                  <option value="jpy" data-i18n="currency.jpy">¥ 円</option>
-                  <option value="usd" data-i18n="currency.usd">$ ドル</option>
+                  <option value="jpy" data-i18n="currency.jpy">¥ JPY</option>
+                  <option value="usd" data-i18n="currency.usd">$ USD</option>
                 </select>
               </label>
               <!-- 「割引プラン」 (discount-plan design D4): one discount
@@ -502,10 +502,11 @@
       </article>
     </template>
 
-    <!-- A line on the 会計 board (cart.js): a copy's title and ISBN, or an
-         ISBN-only line's cover, title, ISBN and シリーズ新刊 or 新規
-         (receipt-details design D27), or an uncatalogued line's kind, label,
-         code and quantity; then its price and discount. -->
+    <!-- A line on the 会計 board (cart.js), one layout for every kind
+         (receipt-details design D30): across the row, a copy's or ISBN-only
+         line's cover, title, ISBN and シリーズ新刊 or 新規 (D27), or an
+         uncatalogued line's captioned kind, quantity, item and code; then
+         its price and discount on the row below. -->
     <template id="board-line">
       <li class="line">
         <div class="body">
@@ -515,35 +516,40 @@
           <p class="kind" hidden></p>
         </div>
         <div class="other">
-          <select data-field="kind" data-i18n-label="kind">
-            <option value="magazine" data-i18n="kind.magazine">雑誌</option>
-            <option value="doujinshi" data-i18n="kind.doujinshi">同人誌</option>
-            <option value="goods" data-i18n="kind.goods">グッズ</option>
-            <option value="bag" data-i18n="kind.bag">袋</option>
-            <option value="unknown" data-i18n="kind.unknown" selected>
-              その他
-            </option>
-          </select>
-          <input
-            data-field="label"
-            autocomplete="off"
-            data-i18n-label="itemLabel"
-            data-i18n-placeholder="itemLabel"
-          />
-          <input
-            data-field="code"
-            inputmode="numeric"
-            autocomplete="off"
-            data-i18n-label="code"
-            data-i18n-placeholder="code"
-          />
-          <input
-            data-field="quantity"
-            inputmode="numeric"
-            autocomplete="off"
-            value="1"
-            data-i18n-label="quantity"
-          />
+          <label>
+            <span data-i18n="kind">種類</span>
+            <select data-field="kind">
+              <option value="magazine" data-i18n="kind.magazine">雑誌</option>
+              <option value="doujinshi" data-i18n="kind.doujinshi">同人誌</option>
+              <option value="goods" data-i18n="kind.goods">グッズ</option>
+              <option value="bag" data-i18n="kind.bag">袋</option>
+              <option value="unknown" data-i18n="kind.unknown" selected>
+                その他
+              </option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="quantity">数量</span>
+            <input
+              data-field="quantity"
+              inputmode="numeric"
+              autocomplete="off"
+              value="1"
+            />
+          </label>
+          <label class="wide">
+            <span data-i18n="itemLabel">品名</span>
+            <input data-field="label" autocomplete="off" />
+          </label>
+          <label class="wide">
+            <span data-i18n="code">コード（任意）</span>
+            <input
+              data-field="code"
+              inputmode="numeric"
+              autocomplete="off"
+              data-i18n-placeholder="codeHint"
+            />
+          </label>
         </div>
         <label class="money-field">
           <span data-i18n="price">価格</span>

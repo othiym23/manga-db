@@ -7,7 +7,11 @@
 //   adds       local adds and their mirrored outcomes (keyPath op_id)
 //   images     Storage path → {type, bytes}         (out-of-line keys)
 //   prefs      name → value: preset, filter, lang   (out-of-line keys)
-//   cart       個別資料 id → the cart entry          (out-of-line keys)
+//   cart       the 会計 board (out-of-line keys; cart.js's header):
+//              個別資料 id → the copy's status before the cart;
+//              "copy:<id>" → {key, copy, added_at}, when it went in;
+//              "isbn:…" → an ISBN-only line {key, isbn, added_at};
+//              "other:…" → an uncatalogued line {key, other, added_at}
 
 const NAME = "shop";
 const VERSION = 1;

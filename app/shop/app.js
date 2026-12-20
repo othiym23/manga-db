@@ -33,6 +33,7 @@ import {
   addBoardIsbn,
   addBoardOther,
   addLocalStore,
+  boardCopyTimes,
   boardIsbns,
   boardLineKeys,
   boardMemoryRead,
@@ -49,6 +50,7 @@ import {
   NEW_PLAN,
   NEW_STORE,
   openPlanForm,
+  placeBoardLines,
   showPlanStores,
   prefillBoard,
   purchaseSummary,
@@ -286,6 +288,7 @@ async function renderList() {
     plans: { programs, rates: programRates, stores: programStores },
     owned: await ownedIsbns(),
     facts: await isbnFacts(isbnLines.map((line) => line.isbn)),
+    times: await boardCopyTimes(),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
   for (const button of document.querySelectorAll("#presets button")) {
@@ -1326,6 +1329,9 @@ async function backToBoard(opId) {
     fields.push([`copy:${id}`, line]);
   }
   await restoreLocalCart(unmark);
+  // The lines come back in the receipt's line order, after any already on
+  // the board (D29).
+  await placeBoardLines(fields.map(([key]) => key));
   // A purchase at a store added on the device: the store is listed again,
   // unless its 小売店 row has arrived (D16).
   if (payload.小売店_id == null && payload.new_store_english_name != null) {

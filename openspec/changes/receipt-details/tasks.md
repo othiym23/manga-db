@@ -71,3 +71,18 @@ implemented and tested.
 - [x] 7.4 `mise run shop:version`, `uv run --locked pytest tests/app`, the
       touched stack tests, `mise run check`, `openspec validate` for this change
       and `discount-plan`.
+
+## 8. After the line-order smoke test (owner, 2026-12-20)
+
+- [x] 8.1 Every board line in the order put on the board, and the purchase's
+      line numbers with it (design D29): the copy's time in the `cart` store,
+      `boardCopyTimes`, `placeBoardLines` for 「ボードに戻す」, red first in
+      `test_checkout_same_isbn_twice`.
+- [x] 8.2 An uncatalogued line no longer stops the board's draw (design D28):
+      `markDuplicates` skips it, red first in `test_checkout_scan_adds_line`.
+- [x] 8.3 One layout for every board line, a copy's cover, captioned
+      uncatalogued fields, add buttons one height (design D30): red first in
+      `test_checkout_same_isbn_twice` (`_assert_one_line_layout`).
+- [x] 8.4 `mise run shop:version`, `uv run --locked pytest tests/app`, the shop
+      stack tests, `mise run check`, `openspec validate` for this change and
+      `discount-plan`.
