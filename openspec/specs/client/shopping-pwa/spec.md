@@ -279,53 +279,59 @@ chosen, the device's clock. The board SHALL take the receipt's currency, yen or
 dollars: when a store is chosen, dollars for a store in the United States and
 yen for any other, unless the owner has switched it for this receipt. Every
 amount on the board SHALL be in that currency, and every price field SHALL be
-labelled with it. Each line SHALL take an optional price, as on the receipt, and
-an optional discount with its name as printed. The board SHALL offer to apply a
-named percentage discount to every priced line at once, rounding each amount
-half up to the currency's unit, after which each line's discount stays editable.
-A discount SHALL be recorded under the store's discount program when exactly one
-program covers the store. The board SHALL let the owner add an uncatalogued line
-with a kind (a magazine, a 同人誌, goods, a bag, or other), a label, an optional
-code, a quantity and a price (spec catalog/purchases). The board SHALL take an
-optional receipt total, an optional tax amount with its rate, whether the line
-prices exclude tax (no by default in yen, yes in dollars), whether the sale was
-tax-free (免税), and whether the books are already home (yes by default in
-dollars, no in yen, unless the owner has set it for this receipt; owner,
-2026-12-20). When the prices exclude tax, a receipt total is entered and every
-line has a price, the board SHALL prefill the tax, while the owner has not typed
-in it, with the total less the lines' net (prices less discounts), and SHALL
-prefill nothing when that is not above zero. When a tax is known, every line has
-a price, and the rate is blank or was itself calculated, the board SHALL
-calculate the rate as the tax over the lines' net (less the tax, when the prices
-include it) × 100, rounded to three decimal places, and show it marked as
-calculated; the purchase SHALL record it as calculated (spec catalog/purchases).
-A rate the owner types SHALL replace it, unmarked, and be recorded as printed. A
-tax with a blank rate that can't be calculated SHALL NOT block recording: the
-purchase SHALL be recorded without that tax, and the board SHALL say so beside
-the rate (owner, 2026-12-20: "not entering a tax rate shouldn't block
-checkout"). The board SHALL remember a store's last dollar rate on the device
-only when the owner typed it. Beside the receipt total it SHALL show 明細の合計:
-the sum of the entered line prices less their discounts, plus the tax when the
-prices exclude it. 「購入を記録」 SHALL be possible with any money field blank.
-It SHALL record one purchase (spec catalog/purchases), `brought home` when the
-board says the books are already home and `in luggage` otherwise, and work
-offline through the write queue. After 「購入を記録」 the board SHALL show, for
-a few seconds and as a polite status announcement, that the purchase is queued
-to send, and once the server has accepted it, while the board is open, that it
-was recorded, with its store, its time on the store's clock and its total
-(owner, 2026-12-20). A line SHALL be removable from the board
-with 「カゴから外す」, which returns the copy to its earlier status. An ISBN
-SHALL be able to go on the board more than once, to buy several copies of one
-volume (owner, 2026-12-18): the first time it is added the board SHALL ask
-nothing, and each time it is added after that, whether scanned or typed, and
-whether the first is an ISBN line or an `in cart` copy, the board SHALL ask for
-confirmation, saying how many are already in the purchase, that the owner wants
-to record multiple copies in this purchase. Cancelling SHALL add nothing. Each
-confirmed line SHALL be a copy of its own, with its own price and discount (spec
-catalog/purchases). A line SHALL be marked 「複本」 when the device's data shows
-an owned copy of its ISBN, or when it is a further line of an ISBN already on
-the board, with no dialog: the purchase records it as a `duplicate` (spec
-catalog/purchases), and the mark is only a hint.
+labelled with it. The board SHALL take one discount program for the whole
+purchase, shown as 「割引プラン」 (English "Discount plan"), chosen from the
+defined programs or none (owner, 2026-12-20, #341). When a store is chosen, the
+program SHALL default to the one program that covers the store, or none when no
+program or several cover it, unless the owner has chosen one for this receipt.
+Each line SHALL take an optional price, as on the receipt, and an optional
+discount amount, with no name. The board SHALL offer to apply a percentage
+discount to every priced line at once, prefilled with the chosen program's rate
+when it has one and editable, rounding each amount half up to the currency's
+unit, after which each line's discount stays editable. The purchase SHALL be
+recorded under the chosen program, and a purchase under none SHALL have its
+discounts outside any program (spec catalog/purchases). The board SHALL let the
+owner add an uncatalogued line with a kind (a magazine, a 同人誌, goods, a bag,
+or other), a label, an optional code, a quantity and a price (spec
+catalog/purchases). The board SHALL take an optional receipt total, an optional
+tax amount with its rate, whether the line prices exclude tax (no by default in
+yen, yes in dollars), whether the sale was tax-free (免税), and whether the
+books are already home (yes by default in dollars, no in yen, unless the owner
+has set it for this receipt; owner, 2026-12-20). When the prices exclude tax, a
+receipt total is entered and every line has a price, the board SHALL prefill the
+tax, while the owner has not typed in it, with the total less the lines' net
+(prices less discounts), and SHALL prefill nothing when that is not above zero.
+When a tax is known, every line has a price, and the rate is blank or was itself
+calculated, the board SHALL calculate the rate as the tax over the lines' net
+(less the tax, when the prices include it) × 100, rounded to three decimal
+places, and show it marked as calculated; the purchase SHALL record it as
+calculated (spec catalog/purchases). A rate the owner types SHALL replace it,
+unmarked, and be recorded as printed. A tax with a blank rate that can't be
+calculated SHALL NOT block recording: the purchase SHALL be recorded without
+that tax, and the board SHALL say so beside the rate (owner, 2026-12-20: "not
+entering a tax rate shouldn't block checkout"). The board SHALL remember a
+store's last dollar rate on the device only when the owner typed it. Beside the
+receipt total it SHALL show 明細の合計: the sum of the entered line prices less
+their discounts, plus the tax when the prices exclude it. 「購入を記録」 SHALL
+be possible with any money field blank. It SHALL record one purchase (spec
+catalog/purchases), `brought home` when the board says the books are already
+home and `in luggage` otherwise, and work offline through the write queue.
+After 「購入を記録」 the board SHALL show, for a few seconds and as a polite
+status announcement, that the purchase is queued to send, and once the server
+has accepted it, while the board is open, that it was recorded, with its store,
+its time on the store's clock and its total (owner, 2026-12-20). A line SHALL be
+removable from the board with 「カゴから外す」, which returns the copy to its
+earlier status. An ISBN SHALL be able to go on the board more than once, to buy
+several copies of one volume (owner, 2026-12-18): the first time it is added the
+board SHALL ask nothing, and each time it is added after that, whether scanned
+or typed, and whether the first is an ISBN line or an `in cart` copy, the board
+SHALL ask for confirmation, saying how many are already in the purchase, that
+the owner wants to record multiple copies in this purchase. Cancelling SHALL add
+nothing. Each confirmed line SHALL be a copy of its own, with its own price and
+discount (spec catalog/purchases). A line SHALL be marked 「複本」 when the
+device's data shows an owned copy of its ISBN, or when it is a further line of
+an ISBN already on the board, with no dialog: the purchase records it as a
+`duplicate` (spec catalog/purchases), and the mark is only a hint.
 
 「＋ スキャンして追加」 on an ISBN of which the device's data holds a listed
 copy not yet `in cart` SHALL put that copy in the cart, as 「カゴに入れる」
@@ -413,10 +419,31 @@ store is listed once. The app SHALL NOT rename or delete stores.
 
 #### Scenario: Discount on every line
 
-- **WHEN** the owner applies "PROM DISC. 10%" at 10% to lines priced $44.99 and
-  $13.99
-- **THEN** the lines' discounts are $4.50 and $1.40, named "PROM DISC. 10%", and
-  either can still be changed
+- **WHEN** the owner chooses Kinokuniya SF, whose one program is the Kinokuniya
+  member program at 10%, and applies the discount to every line with lines
+  priced $44.99 and $13.99
+- **THEN** the plan shows the Kinokuniya member program, the percentage was
+  prefilled with 10, the lines' discounts are $4.50 and $1.40, either can still
+  be changed, and the recorded purchase is under that program
+
+#### Scenario: No program covers the store
+
+- **WHEN** the owner chooses a store no program covers, enters a discount of ¥64
+  on one line by hand and records the purchase
+- **THEN** the plan shows none, the line's discount is ¥64, and the purchase is
+  under no program
+
+#### Scenario: The plan chosen by hand
+
+- **WHEN** the owner chooses Kinokuniya SF, changes the plan to none, and then
+  changes the date
+- **THEN** the plan stays none, and the purchase is recorded under no program
+
+#### Scenario: A program with no rate
+
+- **WHEN** the chosen program has no rate and the owner applies the discount to
+  every line with the percentage blank
+- **THEN** no line's discount changes, and the board asks for the percentage
 
 #### Scenario: An old queued purchase
 
@@ -1180,3 +1207,42 @@ The line SHALL be recorded like any ISBN-only line, so its copy is a `duplicate`
 - **WHEN** the volume is already on the board as an ISBN-only line, and the
   owner taps 「カゴに入れる」 on its lookup and confirms
 - **THEN** the owner was asked once, and the board has two lines of it
+
+### Requirement: Discount plans are managed in the app
+
+The 会計 board SHALL let the owner create a discount program and change an
+existing one, without Studio (owner, 2026-12-20, #341): its name (required), its
+rate as a percentage (optional, above 0 and up to 100), and the stores it
+covers, chosen from the recorded 小売店. 「新しいプラン…」 (English "New plan…")
+in the plan menu SHALL open the form empty, and 「編集」 (English "Edit") beside
+the menu SHALL open it with the chosen program's values. Saving SHALL need the
+network: offline, the form SHALL say so and save nothing. A saved program SHALL
+appear in the plan menu at once, and become the board's plan when the board's
+store is the one store it alone covers, unless the owner has chosen a plan for
+this receipt. A refused save (a name already used, a rate out of range) SHALL be
+shown beside the form, with the values kept. The app SHALL NOT delete a program,
+or record or change its fees.
+
+#### Scenario: A plan created at the board
+
+- **WHEN** online, at Kinokuniya SF with no program covering it, the owner opens
+  「新しいプラン…」, enters "Kinokuniya member" at 10% covering Kinokuniya SF,
+  and saves
+- **THEN** the plan menu lists "Kinokuniya member" and shows it as the board's
+  plan, and the percentage is prefilled with 10
+
+#### Scenario: A plan's rate set
+
+- **WHEN** online, the owner chooses the Kinokuniya member program, which has no
+  rate, opens 「編集」, sets 10% and saves
+- **THEN** the program's rate is 10%, and the percentage is prefilled with 10
+
+#### Scenario: Saving a plan offline
+
+- **WHEN** with no network the owner saves a plan
+- **THEN** the form says the network is needed, and nothing is saved or queued
+
+#### Scenario: A plan name already used
+
+- **WHEN** online, the owner saves a new plan named as an existing one
+- **THEN** the form says the name is taken, and keeps what was typed

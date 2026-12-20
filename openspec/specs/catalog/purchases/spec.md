@@ -24,11 +24,13 @@ the two currencies differ and both amounts are positive, and none otherwise.
 Sums across purchases SHALL be given per currency. The total, the tax, the
 shipping, the duties and the settled amount SHALL be optional, and none SHALL be
 negative. Each line SHALL be able to record its price as printed on the receipt,
-or none, and zero or more discounts printed against it, each with its amount and
-its name as printed. A discount's amount SHALL be positive; a line with a
-discount SHALL have a price, and its discounts SHALL NOT exceed it. A line's net
-price SHALL be derived as its price less its discounts, and SHALL NOT be stored.
-A line with no discount, such as a used copy's, SHALL have its price as its net
+or none, and zero or more discounts printed against it, each an amount; what a
+discount was given under SHALL be recorded once per 購入, as its discount
+program (see "Discount programs and their fees"), and not per discount (owner,
+2026-12-20, #341). A discount's amount SHALL be positive; a line with a discount
+SHALL have a price, and its discounts SHALL NOT exceed it. A line's net price
+SHALL be derived as its price less its discounts, and SHALL NOT be stored. A
+line with no discount, such as a used copy's, SHALL have its price as its net
 price.
 
 #### Scenario: Purchase with no amounts
@@ -100,10 +102,10 @@ price.
 
 #### Scenario: Line with a member discount
 
-- **WHEN** a line is recorded at $13.99 with a discount of $1.40 named "PROM
-  DISC. 10%"
-- **THEN** the line's price is $13.99, its discount is $1.40 with that name, and
-  its net price is $12.59
+- **WHEN** a line of a purchase under the Kinokuniya member program is recorded
+  at $13.99 with a discount of $1.40
+- **THEN** the line's price is $13.99, its discount is $1.40, and its net price
+  is $12.59
 
 #### Scenario: Used copy with a price only
 
@@ -124,16 +126,22 @@ price.
 
 A function SHALL record a purchase from a client operation id, a store, a time,
 one or more lines, an optional total and an optional tax as the receipt prints
-it, and the receipt's currency, yen or dollars, given once for the call. Each
-line SHALL name a 個別資料 or an ISBN, or SHALL be an uncatalogued line, with an
-optional price and zero or more discounts, each with an amount, a name and
-optionally the discount program it was given under. The store SHALL be either an
-existing 小売店 or a new store, given as an English name, an optional Japanese
-name, an optional branch or location, and a country (Japan when not given);
-exactly one of the two SHALL be given, and otherwise the call SHALL be refused,
-naming the problem. A new store's names SHALL be trimmed of white space,
-full-width spaces included, and its English name SHALL NOT be blank; a blank
-Japanese name or location SHALL count as none. In one transaction it SHALL:
+it, the receipt's currency, yen or dollars, given once for the call, and
+optionally the discount program the purchase was made under. Each line SHALL
+name a 個別資料 or an ISBN, or SHALL be an uncatalogued line, with an optional
+price and zero or more discounts, each an amount. A call queued by an earlier
+version of the app, whose discounts each carry a name and optionally a program,
+SHALL still be accepted: the names SHALL be ignored, and the program SHALL be
+the purchase's when the call names no program for the purchase; a call whose
+discounts name two different programs, or one other than the purchase's, SHALL
+be refused, naming the line. An unknown program SHALL refuse the call. The store
+SHALL be either an existing 小売店 or a new store, given as an English name, an
+optional Japanese name, an optional branch or location, and a country (Japan
+when not given); exactly one of the two SHALL be given, and otherwise the call
+SHALL be refused, naming the problem. A new store's names SHALL be trimmed of
+white space, full-width spaces included, and its English name SHALL NOT be
+blank; a blank Japanese name or location SHALL count as none. In one transaction
+it SHALL:
 
 - for a new store, use the 小売店 with that English name and location (a store
   with no location matching only one with none), or create it if there is none,
@@ -142,7 +150,8 @@ Japanese name or location SHALL count as none. In one transaction it SHALL:
   `brought home` when the call says the books are already home, `in luggage`
   when it says they are not, and, when it says nothing (a call queued by an
   earlier version of the app), `in luggage`, or `brought home` for a past
-  receipt (owner, 2026-12-20);
+  receipt (owner, 2026-12-20), and record the discount program it was made
+  under, if one is given;
 - for each 個別資料 line, record the line with its price and discounts, and what
   was known before the purchase, and set the copy's status to `purchased` (or
   `duplicate`, for a further copy of an ISBN already on this purchase, or a copy
@@ -176,10 +185,25 @@ SHALL be written, and the error SHALL name the line.
 
 - **WHEN** a purchase in dollars is recorded at 2026-12-11 12:20 with five lines
   priced $13.99, $26.99, $11.99, $13.99 and $22.99, each with a discount of 10%
-  named "PROM DISC. 10%" ($1.40, $2.70, $1.20, $1.40, $2.30), a tax of $6.98 and
-  a total of $87.93
-- **THEN** one 購入 in dollars exists with total $87.93 and tax $6.98, and its
-  lines sum to $89.95 in price and $9.00 in discounts
+  ($1.40, $2.70, $1.20, $1.40, $2.30), under the Kinokuniya member program, a
+  tax of $6.98 and a total of $87.93
+- **THEN** one 購入 in dollars exists with total $87.93 and tax $6.98, made
+  under the Kinokuniya member program, and its lines sum to $89.95 in price and
+  $9.00 in discounts
+
+#### Scenario: A purchase queued by the earlier app, with named discounts
+
+- **WHEN** a call queued before this change gives two lines each with a discount
+  named "PROM DISC. 10%" under the Kinokuniya member program, and no program for
+  the purchase
+- **THEN** the purchase is recorded under the Kinokuniya member program, with
+  both discounts, and no discount name is stored
+
+#### Scenario: Two programs in one purchase refused
+
+- **WHEN** a call queued before this change gives one line's discount under one
+  program and another line's under a second program
+- **THEN** the call is refused, naming the second line, and nothing is written
 
 #### Scenario: Currency given once
 
@@ -706,10 +730,24 @@ the status it ends in.
 ### Requirement: Discount programs and their fees
 
 The owner SHALL be able to record a discount program (such as a store's member
-card), the fee paid for it with the period the fee covers, in yen or dollars,
-and which discounts were given under it. A view SHALL give, per program and per
-calendar year, the sum of its discounts on lines bought that year and the sum of
-fees whose period starts that year, in each currency.
+card), optionally its rate as a percentage above 0 and up to 100, the stores it
+covers, the fee paid for it with the period the fee covers, in yen or dollars,
+and which purchases were made under it. A 購入 SHALL be made under at most one
+discount program (owner, 2026-12-20, #341: "I can't think of a world where there
+would be two discount plans at play in a single purchase"); every discount on
+its lines SHALL count as given under that program, and a 購入 under no program
+SHALL have its discounts outside any program. A function SHALL create a program,
+or change an existing one, from its name, its rate or none, and the full set of
+stores it covers, in one transaction, and return the program; a name already
+used by another program SHALL refuse the call, and saving a program again with
+the same values SHALL change nothing. A view SHALL give, per program and per
+calendar year, the sum of the discounts on lines of purchases made under it that
+year and the sum of fees whose period starts that year, in each currency.
+
+Discounts recorded before this change under a program SHALL be carried over:
+each 購入 SHALL be made under the program its discounts were given under. The
+change SHALL be refused, naming the 購入, if one 購入's discounts were given
+under two programs.
 
 #### Scenario: A year's savings against the fee
 
@@ -720,9 +758,45 @@ fees whose period starts that year, in each currency.
 
 #### Scenario: Discount outside any program
 
-- **WHEN** a line's discount is recorded with a name and no program
+- **WHEN** a line's discount is recorded on a purchase made under no program
 - **THEN** it is accepted, counts in the line's net price, and appears in no
   program's sums
+
+#### Scenario: A program created with its rate and stores
+
+- **WHEN** the owner creates the program "Kinokuniya member" at 10% covering
+  Kinokuniya SF and Kinokuniya San Jose
+- **THEN** the program exists with rate 10% and covers exactly those two stores
+
+#### Scenario: A program's stores replaced and its rate removed
+
+- **WHEN** the owner saves that program again with no rate, covering only
+  Kinokuniya SF
+- **THEN** it has no rate and covers only Kinokuniya SF, and its earlier
+  purchases are still made under it
+
+#### Scenario: A program name already used
+
+- **WHEN** the owner saves a second program named "Kinokuniya member"
+- **THEN** the call is refused, saying the name is taken, and nothing is written
+
+#### Scenario: A rate out of range
+
+- **WHEN** the owner saves a program with a rate of 0% or 120%
+- **THEN** the call is refused, and nothing is written
+
+#### Scenario: Earlier discounts carried over
+
+- **WHEN** before this change a purchase's two discounts were given under the
+  Kinokuniya member program, and another purchase's discount under none
+- **THEN** after it the first purchase is made under that program and the second
+  under none, and the view's sums are unchanged
+
+#### Scenario: Two programs in one earlier purchase
+
+- **WHEN** before this change one purchase's discounts were given under two
+  programs
+- **THEN** the change is refused, naming the purchase, and nothing is changed
 
 ### Requirement: A store has an English and a Japanese name
 
