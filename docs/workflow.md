@@ -213,6 +213,14 @@ Before claiming completion (superpowers `verification-before-completion`):
 
 Then finish the work as described in [Version control](#version-control-jj).
 
+**The light path.** For a small change, typically operational or UI polish,
+whose design is a few decisions rather than an architecture, the owner may
+approve the proposal, spec deltas, a short design.md and tasks.md together, with
+no plan.md. Gates 1–3 become one approval, recorded on the change issue (Stage
+goes straight to `planned` or `implementing`). Gate 4, the scenario → test table
+and the archive are unchanged. The owner chooses the light path; Claude may
+suggest it.
+
 ## Domain knowledge
 
 `docs/domain/` is the project's industry knowledge base and the source of truth
