@@ -2528,6 +2528,15 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     _fresh(page)
     _shows(page, [world["c"]["in cart"]], [pending])  # the snapshot holds this world
     _open_board(page)
+    # An uncatalogued line on the board first: drawing it once threw in
+    # markDuplicates, which left the ISBN-only lines unlabelled and showed
+    # the error at the top of the page (owner, 2026-12-20).
+    page.click("#add-other")
+    page.locator('#board-lines li[data-other] [data-field="label"]').fill("袋")
+    with psycopg.connect(stack["dsn"]) as conn:  # absent, not known with no copy
+        assert not conn.execute(
+            "SELECT 1 FROM isbn_holding WHERE replace(isbn, '-', '') = %s", (UNTRACKED,)
+        ).fetchone()
     _scan_to_board(page, UNTRACKED)
     line = page.locator(f'#board-lines li[data-isbn="{UNTRACKED}"]')
     expect(line).to_have_count(1)
@@ -2552,6 +2561,11 @@ def test_checkout_scan_adds_line(stack, world, shop_signed_in):
     board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
     assert {"isbn": UNTRACKED, "price": None} in board["lines"]
     expect(page.locator("#board-notice")).to_be_hidden()
+    # Recorded, the board empties with no error shown.
+    page.click("#board button[type=submit]")
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    expect(page.locator("#board-empty")).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
 
 
 def _isbn_of(stack, copy_id: int) -> str:

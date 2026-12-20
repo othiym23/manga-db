@@ -2122,6 +2122,15 @@ confirmation before clearing)".
   can race it; a refused status write then goes to the attention list.
 - **A line that fails** to clear (a quota error, say) stops the clear, and the
   board is redrawn with what is left (review M3).
+- **An uncatalogued line has no 複本 mark** (fixed 2026-12-20, after the owner
+  saw
+  `null is not an object (evaluating 'li.querySelector(".mark") .hidden = …')`
+  on the phone): `markDuplicates` read the mark of every line, but an
+  uncatalogued line's body, and the mark in it, is removed when drawn. Each draw
+  with such a line threw there, so the ISBN-only lines' title and label (D27),
+  the store menu and the rest of the draw never ran: an ISBN-only line showed
+  its cover but no 新規, and a scan with such a line on the board never returned
+  to the board. It now skips uncatalogued lines.
 - **What reaches the server** (Claude's reading of "nothing is sent"): no
   purchase and no deletion. The copies' way back out of the cart is the only
   write, the same one 「カゴから外す」 queues; without it they would stay

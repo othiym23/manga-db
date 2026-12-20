@@ -331,9 +331,12 @@ function renderNotice() {
 
 // 「複本」 on a line whose ISBN the snapshot shows owned, or that is a further
 // line of an ISBN already on the board: a hint only, with no dialog (D13).
+// An uncatalogued line has no body, so no mark: it is skipped (D28; reading
+// its mark threw, and the rest of the board was left undrawn).
 function markDuplicates(lines, owned) {
   const seen = new Set();
   for (const li of lines) {
+    if (li.dataset.other) continue;
     const isbn = li.querySelector(".isbn")?.textContent ?? "";
     const further = isbn !== "" && seen.has(isbn);
     if (isbn !== "") seen.add(isbn);
