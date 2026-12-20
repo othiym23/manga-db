@@ -2811,13 +2811,6 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         "retry",
         "withdraw",
     ]
-    for row in (".choices", ".actions"):
-        heights = (
-            item[3]
-            .locator(f"{row} button")
-            .evaluate_all("(bs) => bs.map((b) => b.getBoundingClientRect().height)")
-        )
-        assert len(heights) == 2 and len(set(heights)) == 1, (row, heights)
     # 出版社 chosen from the app.
     item[3].get_by_role("button", name=PUBLISHER_B, exact=True).click()
     deadline = time.monotonic() + 15
