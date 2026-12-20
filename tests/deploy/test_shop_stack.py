@@ -2261,10 +2261,10 @@ def _unsent_adds(page):
 
 
 def _server_adds(stack, isbn: str) -> list[tuple]:
-    """The adds of `isbn` on the server, as (id, state)."""
+    """The adds of `isbn` on the server, as (id, state, copy_status)."""
     with psycopg.connect(stack["dsn"]) as conn:
         return conn.execute(
-            "SELECT shop_add_id, state FROM shop_add_state WHERE isbn = %s "
+            "SELECT shop_add_id, state, copy_status FROM shop_add_state WHERE isbn = %s "
             "ORDER BY shop_add_id",
             (isbn,),
         ).fetchall()
@@ -2279,12 +2279,15 @@ def _await_server_adds(page, stack, isbn: str, timeout: float = 15) -> list[tupl
     return adds
 
 
-def _add_scanned(page, isbn: str) -> None:
-    """Types an untracked ISBN on the scan view and taps 「追加」."""
+def _add_scanned(page, isbn: str, status: str | None = None) -> None:
+    """Types an untracked ISBN on the scan view, taps the status `status`
+    (its label) if given, and taps 「追加」."""
     _open_scan(page)
     _type_isbn(page, isbn)
     result = page.locator("#scan-result")
     expect(result).to_have_attribute("data-kind", "untracked")
+    if status:
+        result.get_by_role("button", name=status, exact=True).click()
     result.get_by_role("button", name="追加", exact=True).click()
 
 
@@ -2330,20 +2333,27 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
     expect(page.locator("#search-results li")).to_have_count(0)
     form = page.locator("#add-form")
     expect(form.locator("input[name=title]")).to_have_value(title)
+    form.get_by_role("button", name="調査中").click()
     form.get_by_role("button", name="追加", exact=True).click()
-    # A title-only add: the server has it, queued.
+    # A title-only add for research: the server has it, queued.
     deadline = time.monotonic() + 15
     while True:
         with psycopg.connect(stack["dsn"]) as conn:
             rows = conn.execute(
-                "SELECT isbn, state FROM shop_add_state WHERE title = %s", (title,)
+                "SELECT isbn, state, copy_status FROM shop_add_state WHERE title = %s",
+                (title,),
             ).fetchall()
         if rows:
             break
         assert time.monotonic() < deadline
         page.wait_for_timeout(200)
-    assert rows == [(None, "queued")]
+    assert rows == [(None, "queued", "research")]
     expect(_unsent_adds(page)).to_have_text("0")
+    item = page.locator("#adds li", has_text=title)
+    expect(item).to_have_attribute("data-copy-status", "research")
+    expect(item.get_by_role("button", name="調査中")).to_have_attribute(
+        "aria-pressed", "true"
+    )
 
 
 def test_add_offline_sent_online(stack, world, shop_signed_in):
@@ -2351,7 +2361,7 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
     context = page.context
     context.set_offline(True)
     try:
-        _add_scanned(page, UNTRACKED)
+        _add_scanned(page, UNTRACKED, "購入保留中")
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
         # Checked while still offline: going online fires the page's `online`
@@ -2361,7 +2371,7 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
         context.set_offline(False)
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     adds = _await_server_adds(page, stack, UNTRACKED)
-    assert [state for _, state in adds] == ["queued"]
+    assert [(state, status) for _, state, status in adds] == [("queued", "queued")]
     expect(_unsent_adds(page)).to_have_text("0")
 
 
@@ -2369,8 +2379,24 @@ def test_add_online_sent(stack, world, shop_signed_in):
     page = shop_signed_in
     _add_scanned(page, UNTRACKED)
     adds = _await_server_adds(page, stack, UNTRACKED)
-    assert [state for _, state in adds] == ["queued"]
+    assert [(state, status) for _, state, status in adds] == [("queued", "want")]
     expect(_unsent_adds(page)).to_have_text("0")
+    # An add queued by the earlier app has no copy_status: it is sent, as want.
+    old = _isbn13("978400998879")
+    page.evaluate(
+        INJECT_OUTBOX,
+        {
+            "op_id": "00000000-0000-4000-8000-0000000000a2",
+            "kind": "add",
+            "payload": {"isbn": old, "title": None, "note": None},
+            "created_at": "2026-12-19T01:00:00.000Z",
+            "attempts": 0,
+            "last_error": None,
+        },
+    )
+    page.click("#send")
+    ((_, _, status),) = _await_server_adds(page, stack, old)
+    assert status == "want"
 
 
 def test_manual_sync(stack, world, shop_signed_in):
@@ -2399,7 +2425,7 @@ def test_manual_sync(stack, world, shop_signed_in):
         assert _server_adds(stack, UNTRACKED) == []
         page.click("#send")
         adds = _await_server_adds(page, stack, UNTRACKED)
-        assert [state for _, state in adds] == ["queued"]
+        assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
         assert posts["n"] == 2
     finally:
@@ -2409,7 +2435,7 @@ def test_manual_sync(stack, world, shop_signed_in):
 def test_add_outcome_shown(stack, world, shop_signed_in):
     page = shop_signed_in
     _add_scanned(page, UNTRACKED)
-    ((add_id, _),) = _await_server_adds(page, stack, UNTRACKED)
+    ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
     page.click("#send")  # a refresh mirrors the outcome
@@ -2419,7 +2445,14 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
     expect(item).to_contain_text("該当なし")
-    expect(item.locator("button")).to_have_count(0)  # no 取り下げる
+    # Its status can still be set, here to research (spec: A kept add's
+    # status set to research); the add stays kept. (No-button check: Task 4.)
+    item.get_by_role("button", name="調査中").click()
+    deadline = time.monotonic() + 15
+    while _server_adds(stack, UNTRACKED)[0][2] != "research":
+        assert time.monotonic() < deadline
+        page.wait_for_timeout(200)
+    assert _server_adds(stack, UNTRACKED)[0][1] == "kept"
 
 
 # Circles and the market's 同人誌 (plan Task 14) -----------------------------

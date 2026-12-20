@@ -759,6 +759,12 @@ select {
   color: var(--muted);
 }
 
+.add-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
 #adds h3 {
   margin: 1rem 0 0;
   font-size: 1rem;

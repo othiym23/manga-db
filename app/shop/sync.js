@@ -225,21 +225,38 @@ async function replayPurchase({ op_id, payload }) {
 
 // D3: an insert idempotent by op_id. A replay of an add the server already
 // has is ignored (ON CONFLICT DO NOTHING), so it succeeds as the first did.
-async function replayAdd({ op_id, payload: { isbn, title, note } }) {
+// An entry queued before copy_status existed has none, and sends none (the
+// column's default, want, applies).
+async function replayAdd({ op_id, payload: { isbn, title, note, copy_status } }) {
   const { error, status } = await withRetry(
     timedRequest((signal) =>
       db
         .from("shop_add")
-        .upsert({ op_id, isbn, title, note }, { onConflict: "op_id", ignoreDuplicates: true })
+        .upsert({ op_id, isbn, title, note, ...(copy_status ? { copy_status } : {}) }, { onConflict: "op_id", ignoreDuplicates: true })
         .abortSignal(signal),
     ),
   );
   return error ? failure(error, status) : DONE;
 }
 
+// set_add_status is idempotent: setting the status the add has changes
+// nothing. A refusal (55000: the add's copy is bought, added or withdrawn)
+// goes to attention.
+async function replayAddStatus({ payload: { add_op_id, status } }) {
+  const { error, status: http } = await withRetry(
+    timedRequest((signal) =>
+      db.rpc("set_add_status", { add_op_id, status }).abortSignal(signal),
+    ),
+  );
+  return error ? failure(error, http) : DONE;
+}
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
-const REPLAY = { status: replayStatus, purchase: replayPurchase, add: replayAdd };
+const REPLAY = { status: replayStatus, purchase: replayPurchase,
+  add: replayAdd,
+  add_status: replayAddStatus,
+};
 
 // Re-applies a still-queued write to a freshly fetched snapshot.
 const REAPPLY = {
@@ -264,6 +281,10 @@ const SETTLED = {
       (rows[name] ?? []).some((row) => row["個別資料_id"] === id && row.status === to),
     ),
   add: (_payload, rows, opId) => (rows.shop_add_state ?? []).some((row) => row.op_id === opId),
+  add_status: ({ add_op_id, status }, rows) =>
+    (rows.shop_add_state ?? []).some(
+      (row) => row.op_id === add_op_id && row.copy_status === status,
+    ),
 };
 
 // Copies each local add's outcome from the server's row for its op id
@@ -280,6 +301,7 @@ function mirrorAdds(t, rows) {
       const next = {
         ...add,
         sent: true,
+        copy_status: row.copy_status ?? add.copy_status ?? "want",
         state: row.state,
         reason: row.reason ?? null,
         detail: row.detail ?? null,

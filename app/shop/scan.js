@@ -12,6 +12,7 @@
 import { db } from "./auth.js";
 import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
+import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
 import { acceptCode, ISBN_CODE, normalizeIsbn } from "./isbn.js";
 import { renderCard } from "./lists.js";
@@ -451,13 +452,18 @@ function renderResult(isbn, { kind, status: found, title, pending = [] }, copies
     if (status) result.append(line("status", null, `status.${status}`));
   }
   if (kind === "untracked") {
-    // 「追加」: app.js saves the add (adds.js), on this `shop:add` event.
+    // The status the copy gets, then 「追加」: app.js saves the add
+    // (adds.js), on this `shop:add` event.
+    const choice = statusChoice();
+    result.append(choice);
     const add = document.createElement("button");
     add.type = "button";
     add.className = "add";
     add.dataset.i18n = "add";
     add.addEventListener("click", () =>
-      document.dispatchEvent(new CustomEvent("shop:add", { detail: { isbn } })),
+      document.dispatchEvent(
+        new CustomEvent("shop:add", { detail: { isbn, copy_status: chosenStatus(choice) } }),
+      ),
     );
     result.append(add);
   }

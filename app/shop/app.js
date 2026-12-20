@@ -1,7 +1,15 @@
 // The shopping app's boot, views and language toggle (spec client/shopping-pwa;
 // design D8, D9, D12). Cached data renders before auth resolves (D12); the
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
-import { AddError, knownAdds, renderAdds, saveAdd } from "./adds.js";
+import {
+  AddError,
+  chosenStatus,
+  knownAdds,
+  renderAdds,
+  saveAdd,
+  setAddStatus,
+  statusChoice,
+} from "./adds.js";
 import {
   assuranceView,
   db,
@@ -724,6 +732,20 @@ $("#search-form").addEventListener("submit", (event) => {
   renderSearch();
 });
 
+// The status choice sits before 「追加」 on the add form.
+const addFormStatus = statusChoice();
+$("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
+
+// A status pressed on a listed add (adds.js renders the choice): set on the
+// device, then sent, unless it is the one the add has.
+$("#adds").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-status]");
+  const li = button?.closest("li[data-op-id]");
+  if (!li || button.dataset.status === li.dataset.copyStatus) return;
+  const label = li.querySelector(".title")?.textContent || li.dataset.isbn;
+  setAddStatus(li.dataset.opId, button.dataset.status, label, sync);
+});
+
 // 「追加」 on the add form: saved on the device, then sent at once.
 $("#add-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -732,13 +754,22 @@ $("#add-form").addEventListener("submit", (event) => {
     formError(form, "");
     const { isbn, title, note } = form.elements;
     try {
-      await saveAdd({ isbn: isbn.value, title: title.value, note: note.value }, sync);
+      await saveAdd(
+        {
+          isbn: isbn.value,
+          title: title.value,
+          note: note.value,
+          copy_status: chosenStatus(addFormStatus),
+        },
+        sync,
+      );
     } catch (error) {
       if (!(error instanceof AddError)) throw error;
       formError(form, { key: error.key });
       return;
     }
     form.reset();
+    addFormStatus.querySelector('[data-status="want"]').click();
     prefilledFor = null;
     await renderSearch();
   });
@@ -747,11 +778,11 @@ $("#add-form").addEventListener("submit", (event) => {
 // 「追加」 on an untracked scan result (scan.js): saved and sent, then the
 // ISBN is looked up again, so the result shows it waiting to be added.
 document.addEventListener("shop:add", async (event) => {
-  const { isbn } = event.detail;
+  const { isbn, copy_status } = event.detail;
   const button = $("#scan-result button.add");
   if (button) button.disabled = true; // before the first await: one add a tap
   try {
-    await saveAdd({ isbn }, sync);
+    await saveAdd({ isbn, copy_status }, sync);
   } catch (error) {
     if (button) button.disabled = false;
     throw error;
@@ -813,6 +844,7 @@ function attentionText(item) {
   const { payload } = item;
   const name =
     payload?.label ??
+    item.meta?.label ??
     (item.kind === "purchase"
       ? t("purchase")
       : item.kind === "add"
