@@ -252,8 +252,8 @@ The owner answered all six questions on #309.
 3. **Offline: yes**, every action through the outbox.
 4. **The copy's status as `apply_add` gives it today: approved.**
 5. **No ISBN publisher-prefix memory for matching: agreed.** Using prefixes as
-   an extra validation check on the 出版社 is a nice-to-have, deferred (to file
-   as a sub-issue of #309).
+   an extra validation check on the 出版社 is a nice-to-have, deferred (#372, a
+   sub-issue of #309).
 6. **The ambiguous mapping is approved as proposed.** Edition markers: the card
    offers the 著作's existing run of that edition type, or a new run; the
    巻次 comes from NDL or is typed. `volume exists without ISBN`: the scanned
@@ -322,19 +322,18 @@ To search at Gate 2: open issues naming `adds.py`, `series.py`, `apply_add`,
 
 ## Non-goals and deferred
 
-Each is to be filed as a sub-issue of #309 unless marked filed.
+Each is filed as a sub-issue of #309 (2026-12-20), except #366.
 
 - **English and other non-Japanese editions** (add 7): filed, #366.
 - **ISBN publisher prefixes as an extra validation check** on the 出版社 (Q5, a
-  nice-to-have): to file.
+  nice-to-have): #372.
 - **A new 著作 typed by hand**, for a first volume NDL doesn't have yet (the
-  weekly `not_found` retry settles it once NDL catalogues it): to file.
+  weekly `not_found` retry settles it once NDL catalogues it): #373.
 - **Showing NDL's disagreement** with a volume made from the book in the app
-  (Q1; the worker's report has it): to file.
-- **Editing, unlinking or merging 出版社 and linked variants** in the app: to
-  file.
+  (Q1; the worker's report has it): #374.
+- **Editing, unlinking or merging 出版社 and linked variants** in the app: #375.
 - **Using variants in the ISBN-recovery loader** (`ndl.decide`, which matches
-  one row's 出版社 name, `scripts/load/ndl.py:291-317`): to file.
-- **Creators (credits) from NDL**, which no add writes today: to file.
-- **`title_only`**: giving an ISBN to a title-only add: to file.
-- **Actions on the triage page**: to file.
+  one row's 出版社 name, `scripts/load/ndl.py:291-317`): #376.
+- **Creators (credits) from NDL**, which no add writes today: #377.
+- **`title_only`**: giving an ISBN to a title-only add: #378.
+- **Actions on the triage page**: #379.
