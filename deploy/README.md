@@ -1011,6 +1011,61 @@ is: the owner decides about it separately.
 Rolling back is a new migration that drops the column and restores the previous
 `record_purchase`, and the shop files from the previous commit.
 
+### 21. Receipt numbers
+
+The `purchase-transaction-number` change (#316) adds one migration
+(`20261221000400_purchase_transaction_number.sql`): `record_purchase` takes the
+receipt's number (`store_transaction_id`), so two receipts at one store and
+second both record when their numbers differ; a discount program may record the
+owner's member number (`discount_program_member_number`), saved with the plan by
+`save_discount_program`. The 会計 board gets 「レシート番号（任意）」, and the
+plan editor 「会員番号（任意）」. Apply the migration before the shop files: the
+new app reads the member-number table, and without it shows オフライン and sends
+nothing until the migration runs (nothing is lost). A purchase queued on the
+phone before the update is still recorded, with no number. Both numbers are held
+to the board's 40 characters on the server too: should a stored number be
+longer, the migration stops and applies nothing. The worker is unchanged. Every
+command is one line.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected:
+   `20261221000400_purchase_transaction_number.sql` listed, nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac, read-only: the purchases whose stored number is not in cleaned form
+   (entered before this change, from the raw transcription). Expected: no rows.
+   A row listed would not clash with the same number entered now, so a duplicate
+   could be recorded beside it: fix its number before recording that receipt
+   again.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, store_transaction_id FROM 購入 WHERE store_transaction_id IS DISTINCT FROM clean_printed_number(store_transaction_id) ORDER BY id"
+   ```
+
+4. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files). An app still cached from before the sync drops a plan's member number
+   when it saves the plan (it sends no member number, which means none): reload
+   the shop on every device after the sync, before editing plans.
+5. Owner, on the phone, online: the shop updates through its version check. On
+   the 会計 board, choose Kinokuniya SF, tap 「編集」, type the member number
+   under 「会員番号（任意）」 and 「保存」: the plan row shows 「会員番号 …」.
+6. Then a receipt with its number in 「レシート番号（任意）」, as the smoke test
+   asked (2026-12-20). Typing the member number there asks
+   「会員番号ではありませんか？」 first.
+
+Rolling back is a new migration that restores the previous `record_purchase` and
+`save_discount_program` and drops the member-number table, and the shop files
+from the previous commit.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

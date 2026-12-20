@@ -7,7 +7,8 @@ const DROPPED = /^(192|491)/;
 
 // Hyphens, the dashes U+2010–U+2015, the minus sign U+2212, the long vowel
 // mark U+30FC and whitespace: what isbn_normalize removes after NFKC.
-const SEPARATORS = new RegExp(
+// Exported for the member-number check (receipt.js memberKey).
+export const SEPARATORS = new RegExp(
   `[-${String.fromCharCode(0x2010)}-${String.fromCharCode(0x2015)}` +
     `${String.fromCharCode(0x2212)}${String.fromCharCode(0x30fc)}\\s]`,
   "g",

@@ -281,6 +281,19 @@
                   <option value="usd" data-i18n="currency.usd">$ USD</option>
                 </select>
               </label>
+              <!-- The receipt's own number (purchase-transaction-number D3):
+                   optional, never prefilled or remembered, a row of its own
+                   under the time and currency. The number pad (owner answer
+                   4). -->
+              <label class="receipt-number">
+                <span data-i18n="receiptNumber">レシート番号（任意）</span>
+                <input
+                  name="store_transaction_id"
+                  inputmode="numeric"
+                  maxlength="40"
+                  autocomplete="off"
+                />
+              </label>
               <!-- 「割引プラン」 (discount-plan design D4): one discount
                    program for the purchase, or none; the store's own by
                    default. -->
@@ -293,6 +306,12 @@
                   編集
                 </button>
               </div>
+              <!-- The plan's member number, so it is told from the receipt's
+                   (purchase-transaction-number D6). -->
+              <p id="board-member" hidden>
+                <span data-i18n="memberNumberShort">会員番号</span>
+                <span class="number"></span>
+              </p>
             </div>
             <!-- A discount plan's name, rate and stores, saved online in one
                  call (save_discount_program; discount-plan design D5): opened
@@ -306,6 +325,18 @@
               <label>
                 <span data-i18n="planRate">割引率（%・任意）</span>
                 <input name="plan_rate" inputmode="decimal" autocomplete="off" />
+              </label>
+              <!-- The owner's member number for the plan, saved with it
+                   (purchase-transaction-number D6); the number pad. -->
+              <label>
+                <span data-i18n="memberNumber">会員番号（任意）</span>
+                <input
+                  name="plan_member"
+                  inputmode="numeric"
+                  maxlength="40"
+                  autocomplete="off"
+                />
+                <span data-i18n="memberNumberHint">空欄で保存すると削除</span>
               </label>
               <!-- Real checkboxes: iOS draws a multiple select as "6 Items"
                    with round marks (owner, 2026-12-20). -->
@@ -582,6 +613,20 @@
     <!-- A cover or mark full size (the 600 px rendition); a tap closes it. -->
     <dialog id="full">
       <img alt="" />
+    </dialog>
+
+    <!-- 「会員番号ではありませんか？」 (purchase-transaction-number D9): asked
+         when the receipt number is the plan's member number. Escape is
+         「番号を直す」. -->
+    <dialog id="member-check" aria-labelledby="member-check-title" aria-describedby="member-check-plan">
+      <form method="dialog">
+        <p><strong id="member-check-title" data-i18n="memberCheck">会員番号ではありませんか？</strong></p>
+        <p id="member-check-plan"></p>
+        <button value="fix" class="primary" autofocus data-i18n="memberFix">
+          番号を直す
+        </button>
+        <button value="record" data-i18n="memberRecord">このまま記録</button>
+      </form>
     </dialog>
 
     <!-- A dynamic import rejects when app.js or any dependency (config.js,

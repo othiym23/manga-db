@@ -223,6 +223,8 @@ def _clear_world(stack) -> None:
         f"DELETE FROM discount_program_store WHERE 小売店_id IN ({stores})",
         "DELETE FROM discount_program_rate WHERE discount_program_id IN "
         "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
+        "DELETE FROM discount_program_member_number WHERE discount_program_id IN "
+        "(SELECT id FROM discount_program WHERE name LIKE %(like)s)",
         "DELETE FROM discount_program WHERE name LIKE %(like)s",
         f"DELETE FROM 小売店 WHERE id IN ({stores})",
         f"DELETE FROM 統制語 WHERE id IN ({terms})",
@@ -684,6 +686,11 @@ def test_language_toggle(shop_signed_in):
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
     page.click("#lang")
     expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    # The receipt number field (purchase-transaction-number, "Label in
+    # English").
+    expect(page.locator('#board [data-i18n="receiptNumber"]')).to_have_text(
+        "Receipt no. (optional)"
+    )
     page.click("#lang")
     expect(bar).to_have_text(["スキャン", "検索", "会計"])
     # An add waiting for the worker, in English (#329): an add's state never
@@ -1454,11 +1461,12 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     program: it shows and comes back under that plan (discount-plan D3, D6)."""
     page = shop_signed_in
     _fresh(page)
-    status, purchase, receipt, gone = (
+    status, purchase, receipt, gone, numbered = (
         "00000000-0000-4000-8000-000000000003",
         "00000000-0000-4000-8000-000000000004",
         "00000000-0000-4000-8000-000000000005",
         "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007",
     )
     with psycopg.connect(stack["dsn"]) as conn:
         (store,) = conn.execute(
@@ -1528,6 +1536,29 @@ def test_attention_dismiss(stack, world, shop_signed_in):
                 ),
                 "meta": {"store": STORE, "titles": {"2000000000": "消えた本"}},
             },
+            {
+                # A numbered receipt refused for the same store, time and
+                # number (purchase-transaction-number D8).
+                **_refused(
+                    numbered,
+                    "purchase",
+                    {
+                        "小売店_id": store,
+                        "purchased_at": "2026-12-14T03:06:00.000Z",
+                        "currency": "jpy",
+                        "lines": [{"isbn": UNTRACKED, "price": 770}],
+                        "total": None,
+                        "taxes": [],
+                        "prices_exclude_tax": False,
+                        "tax_free": False,
+                        "store_transaction_id": "0123",
+                    },
+                ),
+                "reason": {
+                    "code": "23505",
+                    "message": 'duplicate key value violates unique constraint "購入_natural_key"',
+                },
+            },
         ],
     )
     page.click("#send")  # a pass redraws the list
@@ -1541,6 +1572,17 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     )
     expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
         "同じ店・同じ日時"
+    )
+    # With no number, it asks for the receipt's number (purchase-transaction-
+    # number D8); one numbered says it may be recorded already.
+    expect(_attention_item(page, receipt).locator("span").first).to_contain_text(
+        "レシート番号を入力"
+    )
+    expect(_attention_item(page, numbered).locator("span").first).to_contain_text(
+        "記録済みかもしれません"
+    )
+    expect(_attention_item(page, numbered).locator(".receipt p").first).to_contain_text(
+        "No. 0123"
     )
     _attention_item(page, status).locator("button.dismiss").click()
     expect(_attention_item(page, status)).to_have_count(0)
@@ -1582,9 +1624,18 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     # (#307): the board names the clash, and a second later can be recorded.
     when = page.locator("#board input[name=purchased_at]")
     submit = page.locator("#board button[type=submit]")
+    number = page.locator("#board input[name=store_transaction_id]")
     expect(when).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#board-notice")).to_contain_text("同じ店・同じ日時")
+    expect(page.locator("#board-notice")).to_contain_text("レシート番号を入力")
     expect(submit).to_be_disabled()
+    # A number releases the hold at the same time; blank again, it holds.
+    expect(number).to_have_value("")
+    number.fill("0124")
+    expect(when).to_have_attribute("aria-invalid", "false")
+    expect(submit).to_be_enabled()
+    number.fill("")
+    expect(when).to_have_attribute("aria-invalid", "true")
     when.fill(when.input_value()[:-2] + "01")
     expect(when).to_have_attribute("aria-invalid", "false")
     expect(submit).to_be_enabled()
@@ -1594,6 +1645,19 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator("#board-notice")).to_contain_text("消えた本 ¥500")
     expect(_attention_item(page, gone)).to_have_count(1)
     assert dialogs == ["confirm", "confirm", "confirm"]
+
+    # The numbered one: back with its number, time and number held together;
+    # another number releases both.
+    page.once("dialog", lambda d: d.accept())
+    _attention_item(page, numbered).locator("button.back").click()
+    expect(_attention_item(page, numbered)).to_have_count(0)
+    expect(number).to_have_value("0123")
+    expect(when).to_have_attribute("aria-invalid", "true")
+    expect(number).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#board-notice")).to_contain_text("記録済みかもしれません")
+    number.fill("0124")
+    expect(when).to_have_attribute("aria-invalid", "false")
+    expect(number).to_have_attribute("aria-invalid", "false")
 
 
 # The 会計 board (plan Task 10) -------------------------------------------
@@ -1765,8 +1829,13 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#new-store")).to_be_hidden()
         expect(page.locator("#board-store option:checked")).to_have_text(label)
         expect(page.locator("#store option", has_text=label)).to_have_count(1)
+        # The receipt's number, as typed: cleaned (purchase-transaction-number
+        # D2, D3), and blank again for the next receipt.
+        number = page.locator("#board input[name=store_transaction_id]")
+        number.fill(" ０１２３")
         page.click("#board button[type=submit]")
         expect(_pending(page)).to_have_text("1")
+        expect(number).to_have_value("")
         # Queued, with the API out of reach: the board says so (D25).
         expect(page.locator("#board-recorded")).to_have_text("送信待ちに入れました")
         expect(page.locator("#board-lines li")).to_have_count(0)
@@ -1814,6 +1883,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#pending-purchases")).to_contain_text(
             "レシートの合計 ¥1,430"
         )
+        expect(page.locator("#pending-purchases")).to_contain_text("No. 0123")
         assert _purchases(stack, NEW_STORE) == []
     finally:
         context.set_offline(False)
@@ -1850,6 +1920,21 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     }
     ((total, tax, items),) = [(t, x, i) for (_, t, x, _o, i) in bought if old in i]
     assert (total, tax, items) == (1430, 130, {old: 1300})
+    # Numbered offline: only the first, 0123; the blank one and the earlier
+    # app's have none.
+    with psycopg.connect(stack["dsn"]) as conn:
+        numbers = dict(
+            conn.execute(
+                "SELECT b.id, b.store_transaction_id FROM 購入 AS b "
+                "JOIN 小売店 AS s ON b.小売店_id = s.id WHERE s.english_name = %s",
+                (NEW_STORE,),
+            ).fetchall()
+        )
+    assert {frozenset(i): numbers[b] for (b, *_, i) in bought} == {
+        frozenset({first, second}): "0123",
+        frozenset({wanted}): None,
+        frozenset({old}): None,
+    }
     # The snapshot's row has replaced the device's store: listed once, by id.
     for menu in ("#board-store", "#store"):
         option = page.locator(f"{menu} option", has_text=label)
@@ -1889,6 +1974,13 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
             "VALUES (%s, 10)",
             (program,),
         )
+        # The program's member number (a sample), in full-width digits: the
+        # trigger cleans it (purchase-transaction-number D4).
+        conn.execute(
+            "INSERT INTO discount_program_member_number "
+            "(discount_program_id, member_number) VALUES (%s, %s)",
+            (program, "１２３４\u3000５６７８"),
+        )
         five = [world["a1"], world["a2"], world["b2"], world["b10"]]
         conn.execute(
             "UPDATE 個別資料 SET status = 'in cart' WHERE id = ANY (%s)", (five,)
@@ -1922,6 +2014,10 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         plan = page.locator("#board-plan")
         expect(plan).to_have_value(str(program))
         expect(plan.locator("option:checked")).to_have_text(f"{PROGRAM} (10%)")
+        # The plan's member number, under the plan (D6).
+        member = page.locator("#board-member")
+        expect(member).to_be_visible()
+        expect(member).to_have_text("会員番号 1234 5678")
         percent = page.locator("#discount-all input[name=discount_all_percent]")
         expect(percent).to_have_value("10")
         for copy in five:
@@ -1961,6 +2057,27 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         discounts[0].fill("1.40")
         expect(lines_sum).to_have_text("$87.93")
         page.fill("#board input[name=purchased_at]", "2026-12-04T13:00")
+        # The member number typed as the receipt number, offline: the board
+        # asks, and 「番号を直す」 queues nothing and returns to the field
+        # (purchase-transaction-number D9).
+        number = page.locator("#board input[name=store_transaction_id]")
+        check = page.locator("#member-check")
+        context.set_offline(True)
+        try:
+            waiting = _pending(page).inner_text()
+            number.fill("12345678")
+            page.click("#board button[type=submit]")
+            expect(check).to_be_visible()
+            expect(check).to_contain_text("会員番号ではありませんか？")
+            expect(check).to_contain_text(PROGRAM)
+            check.locator("button[value=fix]").click()
+            expect(check).to_be_hidden()
+            expect(number).to_be_focused()
+            expect(_pending(page)).to_have_text(waiting)
+            expect(number).to_have_value("12345678")
+        finally:
+            context.set_offline(False)
+        number.fill("")
         page.click("#board button[type=submit]")
         # The confirmation, once the server has it (D25).
         recorded_note = page.locator("#board-recorded")
@@ -2092,8 +2209,34 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
         expect(lines_sum).to_have_text("¥607")
         expect(home).not_to_be_checked()  # yen: in luggage by default
+        # Numbered, with no plan: no ask (purchase-transaction-number D9).
+        expect(member).to_be_hidden()
+        number.fill("0123")
         page.click("#board button[type=submit]")
+        expect(check).to_be_hidden()
         _await_status(page, stack, world["f"], "purchased")
+        # "Two receipts in one second": a second bag at the same second,
+        # numbered 0124, records too.
+        page.select_option("#board-store", label=STORE)
+        page.click("#add-other")
+        twin = page.locator("#board-lines li[data-other]")
+        twin.locator('[data-field="kind"]').select_option("bag")
+        twin.locator('[data-field="label"]').fill("レジ袋（中）")
+        twin.locator("input.price").fill("11")
+        page.fill("#board input[name=purchased_at]", "2026-12-04T15:00:00")
+        number.fill("0124")
+        page.click("#board button[type=submit]")
+        expect(check).to_be_hidden()
+        expect(_pending(page)).to_have_text("0", timeout=15_000)
+        with psycopg.connect(stack["dsn"]) as conn:
+            numbered = conn.execute(
+                "SELECT b.store_transaction_id FROM 購入 AS b "
+                "JOIN 小売店 AS s ON b.小売店_id = s.id "
+                "WHERE s.english_name = %s AND b.purchased_at = '2026-12-04 06:00+00' "
+                "ORDER BY 1",
+                (STORE,),
+            ).fetchall()
+        assert numbered == [("0123",), ("0124",)]
         with psycopg.connect(stack["dsn"]) as conn:
             at_store = conn.execute(
                 "SELECT b.status::text, b.currency::text, l.line_number, l.price, "
@@ -2127,6 +2270,19 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
                 "in luggage",
                 "jpy",
                 2,
+                Decimal("11.00"),
+                False,
+                "bag",
+                "レジ袋（中）",
+                1,
+                None,
+                False,
+            ),
+            # The twin bag, numbered 0124.
+            (
+                "in luggage",
+                "jpy",
+                1,
                 Decimal("11.00"),
                 False,
                 "bag",
@@ -2265,17 +2421,41 @@ def test_plan_form(stack, world, shop_signed_in):
     expect(plan.locator("option:checked")).to_have_text(f"{PLAN} (10%)")
     expect(percent).to_have_value("10")
 
-    # A plan's rate set: the old card, with no rate, chosen and edited.
+    # A plan's rate set: the old card, with no rate, chosen and edited; its
+    # member number too (purchase-transaction-number D6), saved cleaned.
     page.select_option("#board-plan", label=OLD_CARD)
     expect(percent).to_have_value("")
+    member = page.locator("#board-member")
+    expect(member).to_be_hidden()
     page.click("#edit-plan")
     expect(name).to_have_value(OLD_CARD)
     expect(rate).to_have_value("")
+    card = form.locator("[name=plan_member]")
+    expect(card).to_have_value("")
     rate.fill("8")
+    card.fill("１２３４\u3000５６７８")
     page.click("#save-plan")
     expect(form).to_be_hidden()
     expect(plan).to_have_value(str(old))
     expect(percent).to_have_value("8")
+    expect(member).to_have_text("会員番号 1234 5678")
+
+    def member_numbers():
+        with psycopg.connect(stack["dsn"]) as conn:
+            return conn.execute(
+                "SELECT member_number FROM discount_program_member_number "
+                "WHERE discount_program_id = %s",
+                (old,),
+            ).fetchall()
+
+    assert member_numbers() == [("1234 5678",)]
+    page.click("#edit-plan")
+    expect(card).to_have_value("1234 5678")
+    card.fill("")  # cleared: removed
+    page.click("#save-plan")
+    expect(form).to_be_hidden()
+    expect(member).to_be_hidden()
+    assert member_numbers() == []
 
     # A plan name already used: refused, the values kept.
     page.select_option("#board-plan", "new")

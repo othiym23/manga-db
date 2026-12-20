@@ -564,6 +564,7 @@ CREATE TABLE public."購入" (
     CONSTRAINT "購入_settled_amount_check" CHECK (((settled_amount >= (0)::numeric) AND ((settled_currency <> 'jpy'::public.currency) OR (settled_amount = trunc(settled_amount))))),
     CONSTRAINT "購入_settled_check" CHECK ((num_nonnulls(settled_amount, settled_currency) = ANY (ARRAY[0, 2]))),
     CONSTRAINT "購入_shipping_check" CHECK (((shipping >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (shipping = trunc(shipping))))),
+    CONSTRAINT "購入_store_transaction_id_length" CHECK ((char_length(store_transaction_id) <= 40)),
     CONSTRAINT "購入_total_check" CHECK (((total >= (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (total = trunc(total)))))
 );
 
@@ -2028,6 +2029,49 @@ requirement)';
 
 
 --
+-- Name: clean_member_number(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clean_member_number() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    -- Cleaned as a receipt's number is; blank becomes NULL, refused by NOT
+    -- NULL (23502).
+    NEW.member_number := clean_printed_number(NEW.member_number);
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION clean_member_number(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.clean_member_number() IS 'Writes member_number cleaned by clean_printed_number; blank becomes NULL, refused by NOT NULL
+(purchase-transaction-number design D4)';
+
+
+--
+-- Name: clean_printed_number(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clean_printed_number(raw text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT
+    AS $$ SELECT nullif(btrim(normalize(raw, NFKC), E' \t\r\n'), '') $$;
+
+
+--
+-- Name: FUNCTION clean_printed_number(raw text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.clean_printed_number(raw text) IS 'A number as printed on a receipt or member card, cleaned: NFKC (full-width digits and letters to
+ASCII, U+3000 and other spaces to U+0020), then trimmed of space, tab, CR and LF; blank is NULL.
+Spaces inside, hyphens and leading zeros are kept. The shop app''s cleanReceiptNumber cleans alike
+(tests/printed_number_cases.json) (purchase-transaction-number design D2)';
+
+
+--
 -- Name: clear_unchecked_rating(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2840,10 +2884,10 @@ stored (ADR-006 §6; spec catalog/purchases; design D4)';
 
 
 --
--- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory, integer, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory, integer, boolean, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory, discount_program_id integer DEFAULT NULL::integer, brought_home boolean DEFAULT NULL::boolean) RETURNS integer
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory, discount_program_id integer DEFAULT NULL::integer, brought_home boolean DEFAULT NULL::boolean, store_transaction_id text DEFAULT NULL::text) RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public', 'pg_temp'
     AS $_$
@@ -2891,6 +2935,9 @@ DECLARE
     v_new_copy boolean;
     v_new_status item_status;
     v_work line_work;
+    -- The receipt's transaction number, cleaned as every caller's is
+    -- (purchase-transaction-number D1, D2).
+    v_number text := clean_printed_number(record_purchase.store_transaction_id);
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -2965,13 +3012,13 @@ BEGIN
     -- SERIALIZABLE reports as 40001 (retried), not on 購入_natural_key, which
     -- neither call read (#245). The op's FK to 購入 waits for the 購入 row.
     -- An unknown 小売店 is 23503, a negative or fractional-yen total 23514,
-    -- and the same store and time under another op_id 23505 on
-    -- 購入_natural_key.
+    -- and the same store, time and number (no number matching no number)
+    -- under another op_id 23505 on 購入_natural_key.
     v_purchase_id := nextval(pg_get_serial_sequence('public.購入', 'id'));
     SET CONSTRAINTS "purchase_op_購入_id_fkey" DEFERRED;
     INSERT INTO purchase_op (op_id, 購入_id) VALUES (record_purchase.op_id, v_purchase_id);
     INSERT INTO 購入 (
-        id, 小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free
+        id, 小売店_id, purchased_at, status, currency, total, prices_exclude_tax, tax_free, store_transaction_id
     )
     VALUES (
         v_purchase_id,
@@ -2983,7 +3030,8 @@ BEGIN
         v_currency,
         record_purchase.total,
         coalesce(record_purchase.prices_exclude_tax, false),
-        coalesce(record_purchase.tax_free, false)
+        coalesce(record_purchase.tax_free, false),
+        v_number
     );
     SET CONSTRAINTS "purchase_op_購入_id_fkey" IMMEDIATE;
 
@@ -3330,10 +3378,10 @@ $_$;
 
 
 --
--- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean, store_transaction_id text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean, store_transaction_id text) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
 購入), in currency (jpy or usd; NULL is 22023), which every amount is in. lines is a JSON array,
 numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
 "quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount"}]; any other line key is
@@ -3345,7 +3393,9 @@ the line (discount-plan D6). taxes is [{"rate", "tax", "base"?, "base_includes_t
 "rate_calculated"? (false)}]; a base writes a purchase_tax_base row, and rate_calculated marks a
 rate the app calculated rather than one the receipt prints (receipt-details D23). The 購入 is brought home when brought_home is true, in luggage when it is false, and when it is
 NULL (a call queued by the earlier app) brought home for a past_receipt and else in luggage;
-brought_home sets only that status (receipt-details D24).
+brought_home sets only that status (receipt-details D24). store_transaction_id, the receipt''s
+transaction number, is cleaned by clean_printed_number (NFKC, trimmed, blank is none) and stored on
+the 購入 (purchase-transaction-number D1).
 Every copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by
 id), and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy
 that is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
@@ -3364,7 +3414,8 @@ followed_series when is_followed holds for its 著作 now, else collected_work (
 copy). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
 lines, a malformed line, a copy named twice, a negative price or discount, fractional yen, a NULL
 time), 23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax),
-23505 (same store and time under another op_id: 購入_natural_key). A concurrent replay of one op_id
+23505 (same store, time and number under another op_id, no number matching no number:
+購入_natural_key; ADR-006 §2, §4). A concurrent replay of one op_id
 is 40001 (SERIALIZABLE), which the client retries; the retry returns the first call''s id (#245).
 The store is 小売店_id, or, with 小売店_id NULL, a new store: new_store_english_name (required),
 new_store_japanese_name, new_store_location (each trimmed of white space, U+3000 included; blank is
@@ -3374,7 +3425,7 @@ queued offline at one new store share one row in any order. Exactly one of 小�
 new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
 or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
 catalog/provenance; ADR-006, ADR-007; receipt-details design D6, D8, D12, D22, D23, D24;
-discount-plan design D6)';
+discount-plan design D6; purchase-transaction-number design D1)';
 
 
 --
@@ -3659,10 +3710,10 @@ display form; ADR-009 §3)';
 
 
 --
--- Name: save_discount_program(integer, text, numeric, integer[]); Type: FUNCTION; Schema: public; Owner: -
+-- Name: save_discount_program(integer, text, numeric, integer[], text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]) RETURNS integer
+CREATE FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[], member_number text DEFAULT NULL::text) RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public', 'pg_temp'
     AS $$
@@ -3673,6 +3724,7 @@ DECLARE
         SELECT DISTINCT s.id FROM unnest(coalesce(save_discount_program.store_ids, '{}')) AS s (id)
         WHERE s.id IS NOT NULL
     );
+    v_member text := clean_printed_number(save_discount_program.member_number);
 BEGIN
     IF v_name IS NULL OR v_name = '' THEN
         RAISE EXCEPTION 'a discount program needs a name: the one given is blank' USING ERRCODE = '22023';
@@ -3704,6 +3756,18 @@ BEGIN
             WHERE x.rate IS DISTINCT FROM excluded.rate;
     END IF;
 
+    -- Its member number, set or removed (none or blank removes it), written
+    -- only when it changes.
+    IF v_member IS NULL THEN
+        DELETE FROM discount_program_member_number AS x WHERE x.discount_program_id = v_id;
+    ELSE
+        INSERT INTO discount_program_member_number AS x (discount_program_id, member_number)
+        VALUES (v_id, v_member)
+        ON CONFLICT ON CONSTRAINT discount_program_member_number_pkey DO UPDATE
+            SET member_number = excluded.member_number
+            WHERE x.member_number IS DISTINCT FROM excluded.member_number;
+    END IF;
+
     -- Its stores, replaced: the missing inserted, the rest deleted. An
     -- unknown store is 23503 on the FK.
     DELETE FROM discount_program_store AS s
@@ -3718,16 +3782,18 @@ $$;
 
 
 --
--- Name: FUNCTION save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION save_discount_program(program_id integer, name text, rate numeric, store_ids integer[], member_number text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]) IS 'Creates a discount program (program_id NULL) or changes program_id, in one transaction, and
+COMMENT ON FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[], member_number text) IS 'Creates a discount program (program_id NULL) or changes program_id, in one transaction, and
 returns its id: name trimmed of white space, U+3000 included (blank is 22023; another program''s is
 23505); rate a percentage above 0 and up to 100 (else 23514), or NULL for none, which removes it;
 store_ids the full set of 小売店 it covers (NULL is none), the missing inserted and the rest deleted
-(unknown is 23503). An unknown program_id is 22023. Saving the same values again writes no row.
-Fees and notes are not changed here. Runs as the caller, SERIALIZABLE as every writer (ADR-007);
-the app retries 40001 (spec catalog/purchases; design D5 of discount-plan)';
+(unknown is 23503); member_number the owner''s member number, cleaned by clean_printed_number, or
+NULL or blank for none, which removes it (discount_program_member_number). An unknown program_id is
+22023. Saving the same values again writes no row. Fees and notes are not changed here. Runs as the
+caller, SERIALIZABLE as every writer (ADR-007); the app retries 40001 (spec catalog/purchases;
+design D5 of discount-plan; purchase-transaction-number design D6)';
 
 
 --
@@ -5318,6 +5384,31 @@ CREATE SEQUENCE public.discount_program_id_seq
 --
 
 ALTER SEQUENCE public.discount_program_id_seq OWNED BY public.discount_program.id;
+
+
+--
+-- Name: discount_program_member_number; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discount_program_member_number (
+    discount_program_id integer NOT NULL,
+    member_number text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discount_program_member_number_member_number_check CHECK ((member_number <> ''::text)),
+    CONSTRAINT discount_program_member_number_member_number_length CHECK ((char_length(member_number) <= 40))
+);
+
+
+--
+-- Name: TABLE discount_program_member_number; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discount_program_member_number IS 'The owner''s member number for a discount program, as printed on the member card; a program
+without one has no row. Saved with the program by save_discount_program; the 会計 board asks when
+a receipt number matches the purchase''s plan''s (ADR-006 §3; spec catalog/purchases;
+purchase-transaction-number design D4)
+FD: discount_program_id -> member_number';
 
 
 --
@@ -9882,6 +9973,14 @@ ALTER TABLE ONLY public.discount_program_fee
 
 
 --
+-- Name: discount_program_member_number discount_program_member_number_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_member_number
+    ADD CONSTRAINT discount_program_member_number_pkey PRIMARY KEY (discount_program_id);
+
+
+--
 -- Name: discount_program discount_program_name_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11696,6 +11795,13 @@ CREATE CONSTRAINT TRIGGER circle_link_check AFTER INSERT OR DELETE OR UPDATE ON 
 
 
 --
+-- Name: discount_program_member_number clean_member_number; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER clean_member_number BEFORE INSERT OR UPDATE OF member_number ON public.discount_program_member_number FOR EACH ROW EXECUTE FUNCTION public.clean_member_number();
+
+
+--
 -- Name: 同人誌 clear_unchecked_rating; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11931,6 +12037,13 @@ CREATE TRIGGER set_digital_release_details_modified_at BEFORE UPDATE ON public.d
 --
 
 CREATE TRIGGER set_discount_program_fee_modified_at BEFORE UPDATE ON public.discount_program_fee FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: discount_program_member_number set_discount_program_member_number_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discount_program_member_number_modified_at BEFORE UPDATE ON public.discount_program_member_number FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -12807,6 +12920,14 @@ ALTER TABLE ONLY public.digital_release_details
 
 ALTER TABLE ONLY public.discount_program_fee
     ADD CONSTRAINT discount_program_fee_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: discount_program_member_number discount_program_member_number_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_member_number
+    ADD CONSTRAINT discount_program_member_number_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
 
 
 --

@@ -435,6 +435,10 @@ def call_for(
         "prices_exclude_tax": receipt.prices_exclude_tax,
         "tax_free": receipt.tax_free,
         "past_receipt": True,
+        # The receipt's transaction number, cleaned by record_purchase, in
+        # the insert itself, so two receipts at one store and minute with
+        # different numbers both record (purchase-transaction-number D10).
+        "store_transaction_id": receipt.store_transaction_id,
     } | where
 
 
@@ -505,8 +509,11 @@ def _retire(conn: psycopg.Connection, replaced: list[int]) -> list[dict[str, Any
 def _copy_over(
     conn: psycopg.Connection, purchase: int, receipt: Receipt, facts: list[dict]
 ) -> None:
-    """The receipt's transaction id and notes, and the replaced purchases'
-    order id, order URL, shipping method, notes and a later status (D21)."""
+    """The receipt's notes, and the replaced purchases' order id (when the
+    receipt has no number: record_purchase stored the receipt's, cleaned;
+    an order id is cleaned alike, since older rows may hold it raw), order
+    URL, shipping method, notes and a later status (D21;
+    purchase-transaction-number D10)."""
 
     def first(column: str) -> Any:
         return next((f[column] for f in facts if f[column]), None)
@@ -516,13 +523,14 @@ def _copy_over(
     conn.execute(
         """
         UPDATE 購入 SET
-            store_transaction_id = %s, order_url = %s, shipping_method = %s,
+            store_transaction_id = coalesce(store_transaction_id, clean_printed_number(%s)),
+            order_url = %s, shipping_method = %s,
             notes = %s,
             status = (SELECT max(s) FROM unnest(%s::text[]::purchase_status[] || status) AS s)
         WHERE id = %s
         """,
         (
-            receipt.store_transaction_id or first("store_transaction_id"),
+            first("store_transaction_id"),
             first("order_url"),
             first("shipping_method"),
             joined,
@@ -533,15 +541,19 @@ def _copy_over(
 
 
 def _holder(conn: psycopg.Connection, call: dict[str, Any]) -> str:
-    """The label of the 購入 already at the call's store and time."""
+    """The label of the 購入 already at the call's store, time and number
+    (none matching none), the number cleaned by the server's own rule
+    (purchase-transaction-number D10)."""
     found = conn.execute(
         """
         SELECT label(b) FROM 購入 AS b INNER JOIN 小売店 AS s ON b.小売店_id = s.id
-        WHERE b.purchased_at = %s AND b.store_transaction_id IS NULL
+        WHERE b.purchased_at = %s
+            AND b.store_transaction_id IS NOT DISTINCT FROM clean_printed_number(%s)
             AND (s.id = %s OR (s.english_name = %s AND s.store_location IS NOT DISTINCT FROM %s))
         """,
         (
             call["purchased_at"],
+            call.get("store_transaction_id"),
             call.get("小売店_id"),
             call.get("new_store_english_name"),
             call.get("new_store_location"),
@@ -615,7 +627,13 @@ def record(
             and e.diag.constraint_name == "購入_natural_key"
         ):
             with read_only(conn):
-                reason = f"same store and minute as {_holder(conn, call)}"
+                # The number as the server cleaned it: a blank one is none.
+                (numbered,) = conn.execute(
+                    "SELECT clean_printed_number(%s) IS NOT NULL",
+                    (call.get("store_transaction_id"),),
+                ).fetchone()
+                same = "store, minute and number" if numbered else "store and minute"
+                reason = f"same {same} as {_holder(conn, call)}"
         else:
             reason = f"{e.sqlstate}: {e.diag.message_primary}" + (
                 f" ({e.diag.message_detail})" if e.diag.message_detail else ""

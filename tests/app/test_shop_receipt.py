@@ -2,7 +2,9 @@
 money, discounts, clocks, store names and the translation of a purchase
 queued by the earlier app, and the store's default discount plan (spec
 client/shopping-pwa: Checkout records the purchase; receipt-details design D9,
-D13; plan Review Focus 1 and 5; discount-plan design D4, D6). One bun
+D13; plan Review Focus 1 and 5; discount-plan design D4, D6), and the
+receipt number's cleaning, the member-number check and the clash's kind
+(purchase-transaction-number design D2, D8, D9, D12). One bun
 process answers every case. NaN comes back as "NaN" (JSON has none), and a
 Date as its ISO string."""
 
@@ -18,6 +20,9 @@ RECEIPT_JS = REPO / "app" / "shop" / "receipt.js"
 # D9's three name cases, shared with the migration test and the stores loader
 # (pre-flight D7).
 NAME_CASES = json.loads((REPO / "tests" / "store_name_cases.json").read_text())
+# The receipt number's cleaning, shared with clean_printed_number's test in
+# tests/receipts/test_record.py: board and server must clean alike (D2, D8).
+NUMBER_CASES = json.loads((REPO / "tests" / "printed_number_cases.json").read_text())
 
 LA = "America/Los_Angeles"
 
@@ -82,6 +87,17 @@ PROGRAM_STORES = [
     {"discount_program_id": 6, "小売店_id": 7},
 ]
 
+# discount_program_member_number rows: program 4's card, and program 5's; 6
+# has none (purchase-transaction-number D5, D9).
+MEMBERS = [
+    {"discount_program_id": 4, "member_number": "1234 5678"},
+    {"discount_program_id": 5, "member_number": "9999 0000"},
+]
+NATURAL_KEY = {
+    "code": "23505",
+    "message": 'duplicate key value violates unique constraint "購入_natural_key"',
+}
+
 # Board lines ({price, discount}) for the tax and rate helpers.
 WORKED = [{"price": 11.99, "discount": 1.20}, {"price": 8.99, "discount": 0.90}]
 WORKED_BLANK = [*WORKED, {"price": None, "discount": None}]
@@ -97,6 +113,68 @@ YEN_LINES = [{"price": 7557, "discount": None}]
 
 # (case id, function, arguments, expected result)
 CASES = [
+    *(
+        (f"cleanReceiptNumber {raw!r}", "cleanReceiptNumber", [raw], clean)
+        for raw, clean in NUMBER_CASES
+    ),
+    ("memberKey digits", "memberKey", ["12345678"], "12345678"),
+    ("memberKey a space", "memberKey", ["1234 5678"], "12345678"),
+    ("memberKey a hyphen", "memberKey", ["1234-5678"], "12345678"),
+    ("memberKey full-width", "memberKey", ["１２３４－５６７８"], "12345678"),
+    ("memberKey letters upper-cased", "memberKey", ["ab-12"], "AB12"),
+    (
+        "memberPlanFor the plan's number",
+        "memberPlanFor",
+        ["12345678", 4, MEMBERS],
+        MEMBERS[0],
+    ),
+    (
+        "memberPlanFor the plan as a menu value",
+        "memberPlanFor",
+        ["1234-5678", "4", MEMBERS],
+        MEMBERS[0],
+    ),
+    (
+        "memberPlanFor another plan's number",
+        "memberPlanFor",
+        ["99990000", 4, MEMBERS],
+        None,
+    ),
+    ("memberPlanFor no plan", "memberPlanFor", ["12345678", None, MEMBERS], None),
+    (
+        "memberPlanFor a plan without a member number",
+        "memberPlanFor",
+        ["12345678", 6, MEMBERS],
+        None,
+    ),
+    (
+        "fillLabel takes a plan's name literally",
+        "fillLabel",
+        ["{plan} の会員番号と同じです。", "plan", "A$&B$'"],
+        "A$&B$' の会員番号と同じです。",
+    ),
+    (
+        "clashKind no number",
+        "clashKind",
+        [NATURAL_KEY, {"小売店_id": 3}],
+        "timeClash",
+    ),
+    (
+        "clashKind numbered",
+        "clashKind",
+        [NATURAL_KEY, {"小売店_id": 3, "store_transaction_id": "0123"}],
+        "numberClash",
+    ),
+    (
+        "clashKind purchase_op_pkey",
+        "clashKind",
+        [
+            {"code": "23505", "message": 'unique constraint "purchase_op_pkey"'},
+            {"store_transaction_id": "0123"},
+        ],
+        None,
+    ),
+    ("clashKind another code", "clashKind", [{"code": "23503"}, {}], None),
     ("storePlan one program covers", "storePlan", ["3", PROGRAM_STORES], 4),
     ("storePlan two cover", "storePlan", ["7", PROGRAM_STORES], None),
     ("storePlan none covers", "storePlan", ["9", PROGRAM_STORES], None),

@@ -1,8 +1,10 @@
 """The record run (design D16, D21): dry runs, replays, skips, refusals, and a
 receipt replacing the loaded purchases it matches. Docker; no NDL, no network."""
 
+import json
 import shutil
 from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -33,6 +35,22 @@ ANIMATE = "2026-01-08-animate-umeda"
 MARUZEN = "2026-01-08-maruzen-junkudo-umeda"
 SHOSEN = "2025-12-25-shosen-book-tower"
 BOOKOFF = "2025-12-27-bookoff-akihabara"
+
+
+def test_clean_printed_number_cases(migrated_db):
+    # The server's cleaning, on the cases the board's cleanReceiptNumber runs
+    # (tests/app/test_shop_receipt.py): board and server clean alike, which
+    # the board's clash hold relies on (purchase-transaction-number D2, D8).
+    cases = json.loads(
+        (Path(__file__).parents[1] / "printed_number_cases.json").read_text()
+    )
+    got = sql(
+        migrated_db,
+        "SELECT array_agg(clean_printed_number(c ->> 0) ORDER BY n)"
+        " FROM jsonb_array_elements(%s) WITH ORDINALITY AS e (c, n)",
+        (Jsonb(cases),),
+    )[0][0]
+    assert got == [clean for _, clean in cases]
 
 
 def isbns(rid):
@@ -208,7 +226,8 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
     volume = [rec(f"M{n}")["id"] for n in range(1, 44)]
     a = _loaded(
         "Shosen Book Tower", "PA", volume[:20],
-        **{"store order ID": "ORD-1", "order page": "https://example.com/o/1",
+        # loaded raw (full-width, a U+3000 after): the receipt takes it cleaned
+        **{"store order ID": "ＯＲＤ－１\u3000", "order page": "https://example.com/o/1",
            "notes": "first half", "status": "brought home", "total ¥": 30000,
            "Created": "2025-12-25T10:00:00.000Z"},
     )  # fmt: skip
@@ -368,7 +387,8 @@ def test_same_day_no_shared_copy_left(migrated_db, dirs, monkeypatch):
 
 def test_same_store_and_minute_refused(migrated_db, dirs, monkeypatch):
     # Review Focus 4: an unreplaced 購入 holds the receipt's store and minute;
-    # the receipt is refused with its label, and the run goes on
+    # the receipt is refused with its label, and the run goes on ("The same
+    # minute without numbers", purchase-transaction-number)
     d, out = dirs
     copies = build(migrated_db, isbns(ANIMATE) + isbns(MARUZEN)[3:])
     (store,) = sql(
@@ -397,6 +417,48 @@ def test_same_store_and_minute_refused(migrated_db, dirs, monkeypatch):
         "2026-01-08 16:29 animate Umeda",
         "2026-01-08 17:23 Maruzen & Junkudo Umeda",
     ]
+
+    # purchase-transaction-number D10, D12. "A numbered receipt clashes": the
+    # receipt and the 購入 both numbered 0012 (sample numbers). Editing the
+    # transcription's number between runs does not make the run skip it as
+    # changed since the review (it compares lines only).
+    csv = d / "receipts.csv"
+    rows = csv.read_text(encoding="utf-8").splitlines()
+    header = rows[0].split(",")
+    at = header.index("store_transaction_id")
+    for i, row in enumerate(rows):
+        cells = row.split(",")
+        if cells[0] == ANIMATE:
+            cells[at] = "0012"
+            rows[i] = ",".join(cells)
+    csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    sql(
+        migrated_db,
+        "UPDATE 購入 SET store_transaction_id = '0012'"
+        " WHERE 小売店_id = %s AND purchased_at = %s",
+        (store, datetime(2026, 1, 8, 7, 29, tzinfo=UTC)),
+    )
+    numbered = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert (numbered.status, numbered.reason) == (
+        "refused",
+        "same store, minute and number as 2026-01-08 16:29 animate Umeda",
+    )
+    # "Two receipts in one minute": the 購入 renumbered 0011, the receipt
+    # (0012) records beside it, with its number.
+    sql(
+        migrated_db,
+        "UPDATE 購入 SET store_transaction_id = '0011'"
+        " WHERE 小売店_id = %s AND purchased_at = %s",
+        (store, datetime(2026, 1, 8, 7, 29, tzinfo=UTC)),
+    )
+    second = record(migrated_db, path, d, out, apply=True)[ANIMATE]
+    assert second.status == "recorded", second.reason
+    assert sql(
+        migrated_db,
+        "SELECT store_transaction_id FROM 購入 WHERE 小売店_id = %s"
+        " AND purchased_at = %s ORDER BY 1",
+        (store, datetime(2026, 1, 8, 7, 29, tzinfo=UTC)),
+    ) == [("0011",), ("0012",)]
 
 
 def test_accepted_isbn_proposal_lands_on_the_proposed_copy(

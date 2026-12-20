@@ -36,10 +36,11 @@ import {
   boardCopyTimes,
   boardIsbns,
   boardLineKeys,
+  boardMemberPlan,
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
-  clearTimeClash,
+  clearClash,
   closePlanForm,
   confirmCount,
   discountEveryLine,
@@ -85,7 +86,7 @@ import {
   storeLabel,
   storeValue,
 } from "./lists.js";
-import { formatMoney, instantToWallTime, isTimeClash } from "./receipt.js";
+import { clashKind, fillLabel, formatMoney, instantToWallTime } from "./receipt.js";
 import {
   boardCopy,
   isbnFacts,
@@ -248,6 +249,7 @@ async function renderList() {
     programs,
     programRates,
     programStores,
+    programMembers,
   ] = await Promise.all(
       [
         "shop_copy",
@@ -261,6 +263,7 @@ async function renderList() {
         "discount_program",
         "discount_program_rate",
         "discount_program_store",
+        "discount_program_member_number",
       ].map(snapshot),
     );
   // The 小売店 rows and the stores added on this device (D16). One whose row
@@ -285,7 +288,12 @@ async function renderList() {
   const isbnLines = await boardIsbns();
   renderBoard(copies, stores, filter, isbnLines, doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
-    plans: { programs, rates: programRates, stores: programStores },
+    plans: {
+      programs,
+      rates: programRates,
+      stores: programStores,
+      members: programMembers,
+    },
     owned: await ownedIsbns(),
     facts: await isbnFacts(isbnLines.map((line) => line.isbn)),
     times: await boardCopyTimes(),
@@ -402,7 +410,7 @@ $("#board").addEventListener("change", (event) => {
     event.target.dataset.calculated = "1";
   }
   // Another store has no purchase at the refused time (#307).
-  if (event.target.id === "board-store" && setsBoard(event.target)) clearTimeClash();
+  if (event.target.id === "board-store" && setsBoard(event.target)) clearClash();
   if (event.target.id === "board-currency") tidyAllMoney();
   refreshBoard();
 });
@@ -657,12 +665,23 @@ $("#clear-board").addEventListener("click", async () => {
 let recording = false;
 $("#board").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
   const board = readBoard();
   const lineKeys = boardLineKeys();
   if (!board || recording) return;
   recording = true;
-  event.currentTarget.querySelector("button[type=submit]").disabled = true;
+  form.querySelector("button[type=submit]").disabled = true;
   try {
+    // A receipt number that is the plan's member number: asked first, and
+    // 「番号を直す」 returns to the field with nothing queued. Asked after
+    // `recording` is set, so a second tap meanwhile records nothing
+    // (purchase-transaction-number D9).
+    const member = boardMemberPlan(board);
+    if (member && (await askMemberNumber(member.name)) !== "record") {
+      form.store_transaction_id.focus();
+      form.store_transaction_id.select();
+      return;
+    }
     // Before the board resets; a summary that can't be read must not stop
     // the purchase from being queued.
     let summary = null;
@@ -683,6 +702,23 @@ $("#board").addEventListener("submit", async (event) => {
   }
   await sync();
 });
+
+// 「会員番号ではありませんか？」 (purchase-transaction-number D9): resolves
+// "record" for 「このまま記録」, else "fix" (「番号を直す」, or Escape).
+function askMemberNumber(planName) {
+  const dialog = $("#member-check");
+  applyLabels(dialog);
+  $("#member-check-plan").textContent = fillLabel(t("memberCheckPlan"), "plan", planName);
+  dialog.returnValue = "";
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "record" ? "record" : "fix"),
+      { once: true },
+    );
+    dialog.showModal();
+  });
+}
 
 // The confirmation under 「購入を記録」 (D25): 送信待ちに入れました once
 // queued, then 記録しました：<store> <M/D HH:mm> · <total> once a sync pass
@@ -1122,7 +1158,10 @@ function attentionText(item) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
   }
-  if (item.kind === "purchase" && isTimeClash(reason)) return `${name}: ${t("timeClash")}`;
+  // A clash of store, time and number: asks for the number, or says this
+  // receipt may be recorded already (purchase-transaction-number D8).
+  const clash = item.kind === "purchase" ? clashKind(reason, payload) : null;
+  if (clash) return `${name}: ${t(clash)}`;
   return `${name}: ${reason?.message ?? ""}${reason?.code ? ` (${reason.code})` : ""}`;
 }
 
@@ -1193,7 +1232,10 @@ async function receiptNodes(item) {
     planId == null ? null : (await snapshot("discount_program")).find((r) => r.id === planId);
   const box = document.createElement("div");
   box.className = "receipt";
-  const head = `${where} ${time}`;
+  // The receipt's number, as receipts print it (purchase-transaction-number
+  // D3).
+  const number = payload?.store_transaction_id;
+  const head = `${where} ${time}${number ? ` No. ${number}` : ""}`;
   box.append(p(plan ? `${head} ${t("discountPlan")}: ${plan.name}` : head), lines);
   if (payload?.total != null) {
     box.append(p(`${t("receiptTotal")} ${formatMoney(payload.total, payload.currency)}`));
@@ -1287,6 +1329,7 @@ async function backToBoard(opId) {
     form.currency.dataset.touched ||
     form.total.value !== "" ||
     form.tax.value !== "" ||
+    form.store_transaction_id.value.trim() !== "" ||
     typedDiscount ||
     form.querySelector("#board-lines li[data-other]") !== null;
   if (typing && !window.confirm(t("confirmReplaceBoard"))) return;
@@ -1345,9 +1388,9 @@ async function backToBoard(opId) {
       await snapshot("小売店"),
     );
   }
-  const timeClash = isTimeClash(item.reason);
+  const clash = clashKind(item.reason, payload);
   restoreBoard(payload, fields, (await purchaseStore(payload)).zone, {
-    timeClash,
+    clash: clash !== null,
     unrecordedTax: item.meta?.unrecorded_tax,
   });
   if (skipped.length === 0) await dismissAttention(opId);
@@ -1357,7 +1400,7 @@ async function backToBoard(opId) {
     const names = await Promise.all(skipped.map((line) => lineText(item, line)));
     showBoardNotice("notReturned", names.join("、"));
   } else {
-    showBoardNotice(timeClash ? "timeClash" : null);
+    showBoardNotice(clash);
   }
   if (queued) await sync();
 }

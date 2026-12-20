@@ -2,6 +2,8 @@
 // Checkout records the purchase; receipt-details design D9, D12, D13). Pure:
 // no DOM and no IndexedDB, so bun runs it (tests/app/test_shop_receipt.py).
 
+import { SEPARATORS } from "./isbn.js";
+
 // Each currency's minor units per unit: whole yen, and cents.
 const MINOR = { jpy: 1, usd: 100 };
 
@@ -263,8 +265,52 @@ export function storePlan(store, programStores) {
   return covering.length === 1 ? covering[0].discount_program_id : null;
 }
 
-// A purchase refused because a 購入 at its store and time is already
-// recorded (23505 on 購入_natural_key, #307): resending the same time is
-// refused again, so the board asks for another.
-export const isTimeClash = (reason) =>
-  reason?.code === "23505" && String(reason?.message ?? "").includes("購入_natural_key");
+// Receipt and member numbers (purchase-transaction-number) ------------------
+
+// A number as printed on a receipt or member card, cleaned as the server's
+// clean_printed_number cleans it: NFKC, then space, tab, CR and LF trimmed
+// from both ends; blank is null (design D2). Not String.prototype.trim(),
+// which also strips U+FEFF and U+0085, which the server keeps: the board's
+// clash hold compares this with the refused number, so the two must agree
+// (tests/printed_number_cases.json).
+export function cleanReceiptNumber(raw) {
+  if (raw == null) return null;
+  const clean = String(raw)
+    .normalize("NFKC")
+    .replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+  return clean === "" ? null : clean;
+}
+
+// A member number as compared: cleaned, upper case, without white space or
+// hyphens (the separators isbn.js drops), so 「12345678」, 「1234 5678」 and
+// 「1234-5678」 are one number (design D9, owner answer 3).
+export const memberKey = (raw) =>
+  (cleanReceiptNumber(raw) ?? "").toUpperCase().replace(SEPARATORS, "");
+
+// The member-number row of the board's plan (`planId`, a menu value or an id)
+// when `number` is that plan's member number, else null: no plan, a plan with
+// no member number, or another number (design D9). `members` are the
+// discount_program_member_number rows the device holds.
+export function memberPlanFor(number, planId, members) {
+  if (planId == null || planId === "") return null;
+  const key = memberKey(number);
+  if (key === "") return null;
+  const row = (members ?? []).find((m) => String(m.discount_program_id) === String(planId));
+  return row && memberKey(row.member_number) === key ? row : null;
+}
+
+// `template` with its "{name}" filled by `value` taken literally: a string
+// replacement would read $& or $' in a plan's name as a pattern.
+export const fillLabel = (template, name, value) => template.split(`{${name}}`).join(String(value));
+
+// A purchase refused because a 購入 at its store, time and number is already
+// recorded (23505 on 購入_natural_key, #307): "timeClash" when the refused
+// payload has no number (ask for one, or another time), "numberClash" when it
+// has one (this receipt may be recorded already); else null. The 23505 names
+// only the constraint, so the payload decides (design D8).
+export function clashKind(reason, payload) {
+  if (reason?.code !== "23505" || !String(reason?.message ?? "").includes("購入_natural_key")) {
+    return null;
+  }
+  return payload?.store_transaction_id != null ? "numberClash" : "timeClash";
+}
