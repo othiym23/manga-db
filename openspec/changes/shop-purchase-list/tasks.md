@@ -12,7 +12,7 @@ task it names.
 
 ## 1. The spec's sent mark (Gate 2 call 3; 0.1 h)
 
-- [ ] 1.1 In `specs/client/shopping-pwa/spec.md`, "Purchases waiting to be sent
+- [x] 1.1 In `specs/client/shopping-pwa/spec.md`, "Purchases waiting to be sent
       are listed as queued": add that a purchase the server has accepted, and
       that the snapshot does not yet hold, stays listed, marked 「同期待ち」,
       and add the scenario "Sent, not yet refreshed". Verify:
@@ -21,7 +21,7 @@ task it names.
 
 ## 2. The line view (D1, D2; 0.75 h)
 
-- [ ] 2.1 pgTAP first, in `supabase/tests/350_purchase_facts.test.sql`: one more
+- [x] 2.1 pgTAP first, in `supabase/tests/350_purchase_facts.test.sql`: one more
       `record_purchase` (a copy line from a `want` copy, a line with a discount,
       and a bag); `results_eq` on its three `shop_purchase_line` rows (kind,
       title, 巻次, price, discount, ISBN, status, prior status, label);
@@ -29,7 +29,7 @@ task it names.
       (42501) on `shop_purchase_line` and `purchase_summary`, and the
       "authenticated reads the six views" assertion reading seven. Update
       `plan()`. Verify: `mise run db:test` fails only on these. (0.25 h)
-- [ ] 2.2 `supabase/migrations/20261221000700_shop_purchase_line.sql`: the view
+- [x] 2.2 `supabase/migrations/20261221000500_shop_purchase_line.sql` (renumbered at the rebase): the view
       (D2), `COMMENT ON VIEW`, the REVOKE and GRANT; renumber it if a later
       migration has landed on `main` first. Then `mise run db:dump`. Verify:
       `mise run db:test` green, including the harness's security_invoker and

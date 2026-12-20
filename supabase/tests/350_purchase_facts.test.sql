@@ -1,11 +1,13 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(42);
+SELECT plan(46);
 
 -- The derived totals, a purchase's label, the why-bought views and what a
 -- discount program saved (migration 20261219000300; change receipt-details,
--- design D2, D4, D5, D7, D8, D11; spec catalog/purchases, catalog/volume-drafts).
+-- design D2, D4, D5, D7, D8, D11; spec catalog/purchases, catalog/volume-drafts),
+-- and the app's line view (migration 20261221000500; change
+-- shop-purchase-list, design D2).
 -- check_purchase_line and check_origin run from deferred constraint triggers:
 -- pg_temp.at_commit fires them as a commit would.
 
@@ -635,6 +637,46 @@ SELECT results_eq(
 );
 
 --
+-- The app's line view (shop-purchase-list D2)
+--
+
+-- One receipt with a copy bought from want, an unknown ISBN with a discount
+-- (an add) and a bag. 巻 23 is the copy's.
+INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES (35062, 35020, '単行本', '23');
+INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示)
+VALUES (35062, 35062, '冊子', '9784093600026', 35000, '通常版');
+INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (35117, 35062, 'want');
+SELECT pg_temp.at_commit('SELECT 1');
+INSERT INTO r
+SELECT 'review', record_purchase(
+    op_id => '35000000-0000-4000-8000-000000000020', 小売店_id => 35091,
+    purchased_at => '2026-12-22 15:00+09', currency => 'jpy',
+    lines => '[
+        {"個別資料_id": 35117, "price": 748},
+        {"isbn": "9784093510110", "price": 990, "discounts": [{"amount": 99}]},
+        {"uncatalogued": {"kind": "bag", "label": "レジ袋（小）"}, "price": 5}
+    ]'
+);
+SELECT pg_temp.at_commit('SELECT 1');
+SELECT results_eq(
+    $$ SELECT line_number, kind, title, 巻次 COLLATE "default", 出版社, price, discount, isbn, 個別資料_id,
+           status::text, prior_status::text, quantity
+       FROM shop_purchase_line WHERE 購入_id = (SELECT v FROM r WHERE k = 'review')
+       ORDER BY line_number $$,
+    $$ VALUES
+        (1, 'copy', '購入事実・連載中', '23', '小学館', 748.00::numeric, 0::numeric, '9784093600026', 35117,
+            'purchased', 'want', NULL::integer),
+        (2, 'add', NULL, NULL, NULL, 990.00, 99.00, '9784093510110', NULL, NULL, NULL, NULL),
+        (3, 'bag', 'レジ袋（小）', NULL, NULL, 5.00, 0, NULL, NULL, NULL, NULL, 1) $$,
+    'shop_purchase_line: a copy with its title, 巻次, ISBN and statuses; an add with its discount; a bag'
+);
+SELECT is(
+    (SELECT count(*) FROM shop_purchase_line),
+    (SELECT count(*) FROM purchase_line),
+    'shop_purchase_line: one row per purchase_line'
+);
+
+--
 -- Grants
 --
 
@@ -643,9 +685,20 @@ SELECT is(
         SELECT (SELECT count(*) FROM purchase_line_listing) + (SELECT count(*) FROM purchase_line_discovery)
             + (SELECT count(*) FROM purchase_line_why) + (SELECT count(*) FROM purchase_line_unresolved)
             + (SELECT count(*) FROM purchase_summary) + (SELECT count(*) FROM discount_program_savings)
+            + (SELECT count(*) FROM shop_purchase_line)
     $q$) $$),
     'ok',
-    'authenticated reads the six views, and the functions they call'
+    'authenticated reads the seven views, and the functions they call'
+);
+SELECT matches(
+    pg_temp.err($$ SELECT pg_temp.as_role('anon', '{"role":"anon"}', 'SELECT count(*) FROM shop_purchase_line') $$),
+    '^42501 ',
+    'anon cannot read shop_purchase_line'
+);
+SELECT matches(
+    pg_temp.err($$ SELECT pg_temp.as_role('anon', '{"role":"anon"}', 'SELECT count(*) FROM purchase_summary') $$),
+    '^42501 ',
+    'anon cannot read purchase_summary'
 );
 SELECT is(
     ARRAY(
