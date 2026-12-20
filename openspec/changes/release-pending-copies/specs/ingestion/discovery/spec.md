@@ -16,7 +16,9 @@ copy that discovery did not create, a `pending` copy whose 体現形 has no rele
 date or a release date after the run's date in Japan, or a copy in any other
 status. The move SHALL send no NDL request, and SHALL happen even when the run
 gets no turn at the NDL lock or NDL does not answer. The run's report SHALL list
-each copy moved, with its 著作 title, 巻次, release date and new status.
+each copy moved, with its 著作 title, 巻次, release date and new status. A copy
+the run moved SHALL be read, when later bought, as any copy in its new status
+is: a `want` copy's purchase line is on the list (spec catalog/purchases).
 
 #### Scenario: A released volume of a series being bought becomes wanted
 
@@ -29,6 +31,12 @@ each copy moved, with its 著作 title, 巻次, release date and new status.
 - **WHEN** a discovered `pending` copy of 巻 8 has release date today in Japan,
   and 巻 7's only copy is `queued`
 - **THEN** after the run the copy is `queued`
+
+#### Scenario: A moved copy, bought, was on the list
+
+- **WHEN** the run moved a discovered copy to `want`, and the owner then buys it
+  at checkout
+- **THEN** its purchase line reads `on_list`
 
 #### Scenario: A first volume is queued
 

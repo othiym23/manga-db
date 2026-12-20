@@ -7,10 +7,11 @@ release date passes). Related: #17 (automate pending → want, covered here), #1
 
 **Supersedes part of `add-status-and-pending-release`.** That Gate 1 proposal
 (2026-12-18, workspace `manga-db-workspaces/propose-shop-status`, unpushed, its
-questions unanswered) covered #280, #281 and #282 in one change. This change
-takes #282 alone, rewritten against `main` after receipt-details (#306), which
-gave every discovered copy an origin record and made `pending` part of the
-purchase-line facts.
+questions unanswered) covered #280, #281 and #282 in one change. At Gate 1 the
+owner chose to split it into two changes: this one takes #282, rewritten against
+`main` after receipt-details (#306), which gave every discovered copy an origin
+record and made `pending` part of the purchase-line facts; #280 and #281 are the
+change `settle-kept-adds`.
 
 ## Why
 
@@ -71,11 +72,11 @@ list, and not on the want list, until the owner opens the triage page.
 
 ## What Changes
 
-The owner asked whether `pending` is still needed. There are two options. The
-spec deltas are written for **Option B, recommended** (question 1); if the owner
-chooses A, they are rewritten before Gate 2.
+The owner asked whether `pending` is still needed. At Gate 1 they chose **Option
+B**: keep it, with the system moving copies on in the worker's daily run
+(question 1). Option A is kept below as the alternative considered.
 
-### Option B (recommended): keep `pending`, and move it on at release
+### Option B (chosen at Gate 1): keep `pending`, and move it on at release
 
 `pending` keeps one meaning, "discovered, not yet decided", and the daily run
 decides for the owner once the volume is out.
@@ -88,7 +89,9 @@ decides for the owner once the volume is out.
   - `queued` otherwise, including when there is no earlier 巻.
 - **Left alone:** a copy whose release date is unknown or still ahead, a
   `pending` copy loaded from Airtable (the owner's own 保留), and any copy the
-  owner has already triaged.
+  owner has already triaged. A one-off clean-up of the Airtable 保留 copies is
+  out of scope here; the owner would find it helpful, and it is tracked in a
+  follow-up issue (to be filed).
 - **No NDL needed.** The move is a database step, and runs even when the run
   gets no turn at the NDL lock. Today a run that misses its first turn skips its
   database phases too (`scripts/discover/__main__.py:158-166`); this step is not
@@ -100,9 +103,13 @@ decides for the owner once the volume is out.
 - **ADR-003 §8 is amended** at Gate 2: discovery still enters a copy only as
   `pending`, and release moves it on by the owner's rule.
 - **No data migration.** The first run after the deploy moves every discovered
-  copy already released (question 5).
+  copy already released, after a read-only count the owner runs in Studio before
+  the deploy (question 5).
+- **A copy the run moved to `want`, then bought, reads `on_list`** (question 4),
+  as receipt-details' rule already gives for any `want` copy; no change to the
+  purchase facts.
 
-### Option A: retire `pending`
+### Option A (not chosen): retire `pending`
 
 Discovery would create copies as `want` or `queued`, and the lists would hide or
 mark unreleased copies by date.
@@ -147,42 +154,30 @@ archived, and adds a requirement to `ingestion/discovery`. This change only adds
 another, and modifies `platform/deployment`, which receipt-details doesn't
 touch, so the two archive in either order.
 
-## Open questions for the owner (Gate 1)
+## Gate 1 (owner, 2026-12-19)
 
-1. **Keep or retire `pending`?** Recommend **B: keep it and move it on at
-   release**. It fixes #282 with no data migration and no change to triage, the
-   loaders or the purchase facts before the trip. A removes the overlap between
-   "pending" and "unreleased", but the release-date filter it relies on doesn't
-   exist in the shop app yet (only the triage page and Studio show the date),
-   and it needs a new "unreviewed" marker and a live-data migration.
-2. **Which status at release?** Recommend **`want` when the nearest earlier 巻
-   is owned or on its way (`want`, `in cart`, `proxy request`, `ordered`), else
-   `queued`**. It follows your "volume 1 now, the rest later" habit. Trade-off:
-   it guesses from one neighbour, so a series you stopped buying with the last
-   volume owned gets `want`. Alternatives: always `queued` (you promote to
-   `want` yourself; nothing joins the want list unasked), always `want`, or a
-   status you choose per copy at triage and applied at release, as #282 hints
-   ("that status needs storing"), which needs a stored status per copy and a
-   triage control.
-3. **Which `pending` copies does the run touch?** Recommend **discovered ones
-   with a full release date only**. The Airtable 保留 copies are your own
-   decision and stay put; undated copies stay on the triage page. Trade-off: a
-   volume whose record gives only a month never moves on by itself. The
-   alternative, treating a month as its last day, needs the month stored, since
-   `release_date` is NULL for it today.
+**Approach:** two separate changes, this one and `settle-kept-adds`, replace
+`add-status-and-pending-release` (Approach A).
+
+1. **Keep or retire `pending`?** **B: keep it**, with the system moving copies
+   on in the worker's daily run. The owner: "As long as that's handled by the
+   system, I'm fine with this."
+2. **Which status at release?** Accepted as recommended: `want` when the nearest
+   earlier 巻 of the same 表現形 and edition run has a copy that is owned or on
+   its way (`want`, `in cart`, `proxy request`, `ordered`), else `queued`.
+3. **Which `pending` copies does the run touch?** Accepted: discovered copies
+   with a full release date only; the Airtable 保留 copies and undated copies
+   stay `pending`. The owner added that a one-off clean-up of the `pending`
+   copies loaded from Airtable (保留) would be helpful: out of scope here, and
+   tracked in a follow-up issue (to be filed).
 4. **A copy the run moved to `want`, then bought: on the list or not?**
-   receipt-details records a line whose copy was `pending` as `not_on_list`, and
-   `want` as `on_list`. Recommend **`on_list`**: the copy was on the want list
-   in the shop. The alternative records each move (copy, time, status) and reads
-   such a line as `not_on_list` until you touch the copy, which keeps "bought a
-   new volume I hadn't listed myself" countable.
-5. **The first run's backlog.** Every discovered copy already released moves on
-   at the first run after the deploy, in one report; how many is unknown here,
-   since this proposal reads nothing on euterpe. Recommend **move them all**,
-   with a read-only count you run in Studio before deploying (the design gives
-   the query). The alternative is to move only copies released after the deploy.
-6. **Which day is "released"?** Recommend **the run's date in Japan**: the run
-   is at 03:30 JST, so a volume is moved on the morning of its release date.
+   **`on_list`**, as recommended.
+5. **The first run's backlog.** Accepted: move them all, with a read-only count
+   run in Studio before the deploy. The owner's caveat: "running SQL in Studio
+   is only a bridge strategy until the whole app is built out."
+6. **Which day is "released"?** Accepted with the rest: the run's date in Japan
+   (the run is at 03:30 JST, so a volume moves on the morning of its release
+   date).
 
 ## Open findings on the files this change touches (workflow rule 6)
 
@@ -190,6 +185,8 @@ Searched open issues for `pending`, `release`, `discovery_candidates`,
 `create.py` and `runner.py` (2026-12-19).
 
 - **#17:** covered by Option B; closed by this change.
+- **Airtable 保留 copies:** a one-off clean-up, follow-up issue (to be filed;
+  Gate 1 question 3).
 - **#178:** left open; Option B doesn't change how a pending copy gets purchase
   rows.
 - **#280, #281:** the add queue, change `settle-kept-adds`; no overlap in files
@@ -211,8 +208,8 @@ Searched open issues for `pending`, `release`, `discovery_candidates`,
 ## Relies on / affects
 
 - **ADR-003 §8:** discovered copies enter as `pending`; kept, and amended.
-- **ADR-006:** no new nullable column; under question 2's per-copy alternative
-  or question 4's move record, a side table.
+- **ADR-006:** no new column or table: questions 2 and 4 were answered without
+  the per-copy status or the move record.
 - **ADR-007:** the function runs SERIALIZABLE; the worker retries on 40001.
 - **ADR-012:** untouched: the step sends no NDL request.
 - **`docs/domain/bibliographic-data.md`:** JPRO's `issued` date, unverified as
@@ -220,8 +217,10 @@ Searched open issues for `pending`, `release`, `discovery_candidates`,
 
 ## Non-goals
 
-- A release-date filter in the shop app (Option A only).
+- Retiring `pending`, and a release-date filter in the shop app (Option A, not
+  chosen).
 - Changing how discovery finds volumes, or its schedule.
-- Moving the Airtable-loaded `pending` copies.
+- Moving the Airtable-loaded `pending` copies, by the run or once: the one-off
+  clean-up is the follow-up issue (to be filed).
 - #178's investigation.
 - Kept adds and an add's status (#281, #280).
