@@ -374,9 +374,9 @@ def _line(p: Proposal, ln: Line, lr: LineReview | None) -> dict[str, Any] | str:
         out = {"uncatalogued": _uncatalogued(ln, "unknown", quantity)}
     out["price"] = _amount(p.price)
     if p.discount:
-        out["discounts"] = [
-            {"amount": _amount(p.discount), "name": ln.discount_name or "discount"}
-        ]
+        # An amount only: what it was given under is the purchase's program
+        # (discount-plan D3); the transcript's discount_name is not read.
+        out["discounts"] = [{"amount": _amount(p.discount)}]
     return out
 
 
@@ -473,7 +473,6 @@ def recorded(conn: psycopg.Connection, receipt: Receipt) -> int | None:
 
 _CHILDREN = (
     # Children first: every FK is RESTRICT. (table, how its rows reach 購入)
-    ("purchase_line_discount_program", "purchase_line_discount_id IN (SELECT d.id FROM purchase_line_discount AS d JOIN purchase_line AS l ON d.purchase_line_id = l.id WHERE l.購入_id = ANY(%s))"),
     ("purchase_line_discount", "purchase_line_id IN (SELECT id FROM purchase_line WHERE 購入_id = ANY(%s))"),
     ("purchase_line_prior_status", "purchase_line_id IN (SELECT id FROM purchase_line WHERE 購入_id = ANY(%s))"),
     ("purchase_line_prior_kind", "purchase_line_id IN (SELECT id FROM purchase_line WHERE 購入_id = ANY(%s))"),
@@ -482,6 +481,7 @@ _CHILDREN = (
     ("purchase_line_uncatalogued", "purchase_line_id IN (SELECT id FROM purchase_line WHERE 購入_id = ANY(%s))"),
     ("purchase_line", "購入_id = ANY(%s)"),
     ("purchase_tax_base", "購入_id = ANY(%s)"),
+    ("purchase_discount_program", "購入_id = ANY(%s)"),
     ("purchase_tax", "購入_id = ANY(%s)"),
     ("購入", "id = ANY(%s)"),
 )  # fmt: skip

@@ -6,7 +6,7 @@ behaviour is implemented and tested. Estimates are for the work itself.
 
 ## 1. Schema (about 1.5 hours)
 
-- [ ] 1.1 pgTAP first, in `supabase/tests/300_purchases.test.sql` (and the
+- [x] 1.1 pgTAP first, in `supabase/tests/300_purchases.test.sql` (and the
       savings cases in `350_purchase_facts.test.sql` moved to the purchase's
       program): `purchase_discount_program` and `discount_program_rate` exist
       with their keys, RESTRICT FKs, audit triggers and `FD:` lines;
@@ -20,7 +20,7 @@ behaviour is implemented and tested. Estimates are for the work itself.
       program; the grants of D5. Update the existing cases that send discount
       names (`300`, `310_add_processing.test.sql:484`). Verify:
       `mise run db:test` fails on the new assertions before the migration.
-- [ ] 1.2 The migration `supabase/migrations/<timestamp>_discount_plan.sql`
+- [x] 1.2 The migration `supabase/migrations/<timestamp>_discount_plan.sql`
       (design D1–D3, D5, D6): the two side tables, the carry-over (refusing a
       購入 with two programs, 23514, naming it), the redefined
       `discount_program_savings`, dropping the link table and the name (with the
@@ -29,14 +29,14 @@ behaviour is implemented and tested. Estimates are for the work itself.
       `COMMENT … (ADR-006 §3)` on the side tables; then `mise run db:dump`.
       Verify: `mise run db:test` passes (forward and `--reverse`),
       `mise run check:sql` is clean.
-- [ ] 1.3 The carry-over test, `tests/load/test_discount_plan_migration.py`, on
+- [x] 1.3 The carry-over test, `tests/load/test_discount_plan_migration.py`, on
       the pattern of `test_receipt_details_migration.py`: before the migration,
       one 購入 with two discounts linked to one program and one 購入
       with an unlinked discount; after it, the first is under the program, the
       second under none, and the savings view's sums are the same. A second
       world with two programs in one 購入 is refused, naming it. Verify:
       `uv run --locked pytest tests/load/test_discount_plan_migration.py`.
-- [ ] 1.4 `scripts/receipts/record.py`: its delete list (`record.py:476`) names
+- [x] 1.4 `scripts/receipts/record.py`: its delete list (`record.py:476`) names
       `purchase_discount_program` instead of the dropped link table, and it
       sends discounts as amounts only (the server ignores a name, so no new
       test). Verify: `uv run --locked pytest tests/receipts/test_record.py`,

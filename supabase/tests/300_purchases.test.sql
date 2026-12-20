@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(113);
+SELECT plan(126);
 
 -- record_purchase, the receipt's amounts, lines and stores, and the add queue
 -- (migrations 20261215000100 and 20261219000200; changes shopping-pwa and
@@ -177,7 +177,8 @@ VALUES (30170, '購入試験の同人誌', '購入試験. 購入試験の同人�
 INSERT INTO 個別資料 (id, 同人誌_id, status) VALUES (30171, 30170, 'want');
 INSERT INTO 小売店 (id, english_name) VALUES (30090, '試験書店');
 INSERT INTO 小売店 (id, english_name, country) VALUES (30091, 'Kinokuniya SF', 'us');
-INSERT INTO discount_program (id, name) VALUES (30095, 'Kinokuniya Rewards');
+INSERT INTO 小売店 (id, english_name, country) VALUES (30093, 'Kinokuniya San Jose', 'us');
+INSERT INTO discount_program (id, name) VALUES (30095, 'Kinokuniya Rewards'), (30096, 'Book Club');
 INSERT INTO discount_program_store (discount_program_id, 小売店_id) VALUES (30095, 30091);
 -- The fixtures have no origin written: manual from here, as at a commit.
 SELECT pg_temp.at_commit('SELECT 1');
@@ -233,19 +234,21 @@ SELECT throws_ok(
 );
 
 -- Receipt A (Kinokuniya SF, 2026-12-11 12:20 PST): five lines, each with a
--- 10% member discount, the tax added at 8.625%.
+-- 10% member discount, the tax added at 8.625%, under the member program
+-- (discount-plan D6: the program once, discounts as amounts).
 INSERT INTO r
 SELECT 'receipt_a', record_purchase(
     op_id => '30000000-0000-4000-8000-000000000300', 小売店_id => 30091,
     purchased_at => '2026-12-11 20:20+00', currency => 'usd',
     lines => '[
-        {"個別資料_id": 30075, "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%", "program_id": 30095}]},
-        {"個別資料_id": 30076, "price": 26.99, "discounts": [{"amount": 2.70, "name": "PROM DISC. 10%"}]},
-        {"個別資料_id": 30077, "price": 11.99, "discounts": [{"amount": 1.20, "name": "PROM DISC. 10%"}]},
-        {"個別資料_id": 30078, "price": 13.99, "discounts": [{"amount": 1.40, "name": "PROM DISC. 10%"}]},
-        {"個別資料_id": 30079, "price": 22.99, "discounts": [{"amount": 2.30, "name": "PROM DISC. 10%"}]}
+        {"個別資料_id": 30075, "price": 13.99, "discounts": [{"amount": 1.40}]},
+        {"個別資料_id": 30076, "price": 26.99, "discounts": [{"amount": 2.70}]},
+        {"個別資料_id": 30077, "price": 11.99, "discounts": [{"amount": 1.20}]},
+        {"個別資料_id": 30078, "price": 13.99, "discounts": [{"amount": 1.40}]},
+        {"個別資料_id": 30079, "price": 22.99, "discounts": [{"amount": 2.30}]}
     ]',
-    total => 87.93, taxes => '[{"rate": 8.625, "tax": 6.98}]', prices_exclude_tax => true
+    total => 87.93, taxes => '[{"rate": 8.625, "tax": 6.98}]', prices_exclude_tax => true,
+    discount_program_id => 30095
 );
 SELECT results_eq(
     $$ SELECT p.currency::text, p.total, p.prices_exclude_tax, t.rate, t.currency::text, t.tax
@@ -264,13 +267,181 @@ SELECT results_eq(
     'Dollar receipt recorded: receipt A''s five lines sum to 89.95 and 9.00 in discounts; total 87.93, tax 6.98'
 );
 SELECT results_eq(
-    $$ SELECT l.currency::text, l.price, d.position::integer, d.currency::text, d.amount, d.name, dp.discount_program_id
+    $$ SELECT l.currency::text, l.price, d.position::integer, d.currency::text, d.amount, pp.discount_program_id
        FROM purchase_line AS l
        JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
-       LEFT JOIN purchase_line_discount_program AS dp ON dp.purchase_line_discount_id = d.id
+       LEFT JOIN purchase_discount_program AS pp ON pp.購入_id = l.購入_id
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'receipt_a') AND l.line_number = 1 $$,
-    $$ VALUES ('usd', 13.99::numeric, 1, 'usd', 1.40::numeric, 'PROM DISC. 10%', 30095) $$,
-    'Line with a member discount: price 13.99, one discount 1.40 named PROM DISC. 10%, under its program'
+    $$ VALUES ('usd', 13.99::numeric, 1, 'usd', 1.40::numeric, 30095) $$,
+    'Line with a member discount: price 13.99, one discount 1.40, the purchase under its program'
+);
+
+--
+-- One discount program per purchase (discount-plan D1, D2, D3, D6)
+--
+
+SELECT is(
+    ARRAY[
+        to_regclass('purchase_line_discount_program') IS NULL,
+        NOT EXISTS (
+            SELECT 1 FROM information_schema.columns AS c
+            WHERE c.table_schema = 'public' AND c.table_name = 'purchase_line_discount' AND c.column_name = 'name'
+        ),
+        coalesce(obj_description(to_regclass('purchase_discount_program'), 'pg_class') ~ 'FD: 購入_id -> discount_program_id', false),
+        coalesce(obj_description(to_regclass('discount_program_rate'), 'pg_class') ~ 'FD: discount_program_id -> rate', false),
+        coalesce(obj_description(to_regclass('purchase_line_discount'), 'pg_class') ~ 'FD: id -> purchase_line_id, position, currency, amount\n', false)
+    ],
+    ARRAY[true, true, true, true, true],
+    'discount-plan tables: the link table and the discount''s name are gone; the purchase''s program and the rate have their FD: lines'
+);
+SELECT is(
+    ARRAY(
+        SELECT format('%s(%s)', c.conrelid::regclass, array_to_string(ARRAY(
+            SELECT a.attname FROM pg_attribute AS a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey) ORDER BY a.attnum
+        ), ','))
+        FROM pg_constraint AS c
+        WHERE c.contype = 'p' AND c.conrelid IN (to_regclass('purchase_discount_program'), to_regclass('discount_program_rate'))
+        ORDER BY 1
+    )
+    || ARRAY(
+        SELECT t.tgname::text FROM pg_trigger AS t
+        WHERE t.tgrelid IN (to_regclass('purchase_discount_program'), to_regclass('discount_program_rate'))
+            AND NOT t.tgisinternal
+        ORDER BY 1
+    ),
+    ARRAY[
+        'discount_program_rate(discount_program_id)', 'purchase_discount_program(購入_id)',
+        'set_discount_program_rate_modified_at', 'set_purchase_discount_program_modified_at'
+    ],
+    'discount-plan tables: keyed by their owner (one program per purchase, one rate per program), with audit triggers'
+);
+
+-- A call queued by the earlier app: named discounts with their program, no
+-- program for the purchase.
+INSERT INTO r
+SELECT 'old_named', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003d0', 小売店_id => 30091,
+    purchased_at => '2026-12-04 20:00+00', currency => 'usd',
+    lines => '[
+        {"uncatalogued": {"kind": "magazine", "label": "NEWTYPE"}, "price": 8.99,
+         "discounts": [{"amount": 0.90, "name": "PROM DISC. 10%", "program_id": 30095}]},
+        {"uncatalogued": {"kind": "magazine", "label": "ANIMAGE"}, "price": 9.99,
+         "discounts": [{"amount": 1.00, "name": "PROM DISC. 10%", "program_id": 30095}]}
+    ]'
+);
+SELECT results_eq(
+    $$ SELECT (SELECT pp.discount_program_id FROM purchase_discount_program AS pp WHERE pp.購入_id = r.v),
+           (SELECT count(*)::integer FROM purchase_line_discount AS d
+            JOIN purchase_line AS l ON l.id = d.purchase_line_id WHERE l.購入_id = r.v)
+       FROM r WHERE r.k = 'old_named' $$,
+    $$ VALUES (30095, 2) $$,
+    'A purchase queued by the earlier app, with named discounts: under their program, both discounts, names ignored'
+);
+SELECT matches(
+    pg_temp.err($$ SELECT record_purchase(
+        op_id => '30000000-0000-4000-8000-0000000003d1', 小売店_id => 30091,
+        purchased_at => '2026-12-04 20:01+00', currency => 'usd',
+        lines => '[
+            {"uncatalogued": {"kind": "magazine", "label": "NEWTYPE"}, "price": 8.99,
+             "discounts": [{"amount": 0.90, "name": "PROM DISC. 10%", "program_id": 30095}]},
+            {"uncatalogued": {"kind": "magazine", "label": "ANIMAGE"}, "price": 9.99,
+             "discounts": [{"amount": 1.00, "name": "BOOK CLUB", "program_id": 30096}]}
+        ]'
+    ) $$),
+    '^22023 .*line 2',
+    'Two programs in one purchase refused: 22023 naming line 2'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.err($$ SELECT record_purchase(
+            op_id => '30000000-0000-4000-8000-0000000003d2', 小売店_id => 30091,
+            purchased_at => '2026-12-04 20:02+00', currency => 'usd',
+            lines => '[{"uncatalogued": {"kind": "bag", "label": "BAG"}, "price": 1.00, "discounts": [{"amount": 0.10, "program_id": 30096}]}]',
+            discount_program_id => 30095
+        ) $$) ~ '^22023 .*line 1',
+        pg_temp.err($$ SELECT record_purchase(
+            op_id => '30000000-0000-4000-8000-0000000003d3', 小売店_id => 30091,
+            purchased_at => '2026-12-04 20:03+00', currency => 'usd',
+            lines => '[{"uncatalogued": {"kind": "bag", "label": "BAG"}, "price": 1.00}]',
+            discount_program_id => 30999
+        ) $$) ~ '^23503 '
+    ],
+    ARRAY[true, true],
+    'record_purchase refuses a discount under another program than the purchase''s (22023, naming the line) and an unknown program (23503)'
+);
+SELECT is(
+    (SELECT count(*)::integer FROM 購入 WHERE 小売店_id = 30091 AND purchased_at BETWEEN '2026-12-04 20:01+00' AND '2026-12-04 20:03+00'),
+    0,
+    'Two programs in one purchase refused: nothing written by the refused calls'
+);
+
+-- save_discount_program (D5)
+INSERT INTO r
+SELECT 'plan', save_discount_program(NULL, ' Kinokuniya member ', 10, ARRAY[30091, 30093]);
+SELECT results_eq(
+    $$ SELECT p.name, (SELECT x.rate FROM discount_program_rate AS x WHERE x.discount_program_id = p.id),
+           ARRAY(SELECT s.小売店_id FROM discount_program_store AS s WHERE s.discount_program_id = p.id ORDER BY 1)
+       FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan') $$,
+    $$ VALUES ('Kinokuniya member', 10::numeric, ARRAY[30091, 30093]) $$,
+    'A program created with its rate and stores: the name trimmed, 10%, exactly the two stores'
+);
+INSERT INTO r
+SELECT 'under_plan', record_purchase(
+    op_id => '30000000-0000-4000-8000-0000000003d4', 小売店_id => 30093,
+    purchased_at => '2026-12-05 20:00+00', currency => 'usd',
+    lines => '[{"uncatalogued": {"kind": "magazine", "label": "NEWTYPE"}, "price": 10.00, "discounts": [{"amount": 1.00}]}]',
+    discount_program_id => (SELECT v FROM r WHERE k = 'plan')
+);
+CREATE TEMP TABLE plan_rows AS
+SELECT p.ctid::text AS c FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')
+UNION ALL
+SELECT x.ctid::text FROM discount_program_rate AS x WHERE x.discount_program_id = (SELECT v FROM r WHERE k = 'plan')
+UNION ALL
+SELECT s.ctid::text FROM discount_program_store AS s WHERE s.discount_program_id = (SELECT v FROM r WHERE k = 'plan');
+SELECT is(
+    save_discount_program((SELECT v FROM r WHERE k = 'plan'), 'Kinokuniya member', 10.0, ARRAY[30093, 30091]),
+    (SELECT v FROM r WHERE k = 'plan'),
+    'save_discount_program saved again with the same values: returns the program'
+);
+SELECT set_eq(
+    $$ SELECT p.ctid::text AS c FROM discount_program AS p WHERE p.id = (SELECT v FROM r WHERE k = 'plan')
+       UNION ALL
+       SELECT x.ctid::text FROM discount_program_rate AS x WHERE x.discount_program_id = (SELECT v FROM r WHERE k = 'plan')
+       UNION ALL
+       SELECT s.ctid::text FROM discount_program_store AS s WHERE s.discount_program_id = (SELECT v FROM r WHERE k = 'plan') $$,
+    $$ SELECT c FROM plan_rows $$,
+    'save_discount_program saved again with the same values: no row written'
+);
+SELECT save_discount_program((SELECT v FROM r WHERE k = 'plan'), 'Kinokuniya member', NULL, ARRAY[30091]);
+SELECT results_eq(
+    $$ SELECT (SELECT count(*)::integer FROM discount_program_rate AS x WHERE x.discount_program_id = r.v),
+           ARRAY(SELECT s.小売店_id FROM discount_program_store AS s WHERE s.discount_program_id = r.v ORDER BY 1),
+           (SELECT pp.discount_program_id FROM purchase_discount_program AS pp
+            WHERE pp.購入_id = (SELECT u.v FROM r AS u WHERE u.k = 'under_plan')) = r.v
+       FROM r WHERE r.k = 'plan' $$,
+    $$ VALUES (0, ARRAY[30091], true) $$,
+    'A program''s stores replaced and its rate removed: no rate, only Kinokuniya SF, its purchase still under it'
+);
+CREATE TEMP TABLE program_count AS SELECT count(*) AS programs FROM discount_program;
+SELECT is(
+    ARRAY[
+        pg_temp.err($$ SELECT save_discount_program(NULL, 'Kinokuniya Rewards', NULL, ARRAY[30091]) $$) ~ '^23505 ',
+        pg_temp.err(format($$ SELECT save_discount_program(%s, 'Kinokuniya Rewards', 5, ARRAY[30090]) $$, (SELECT v FROM r WHERE k = 'plan'))) ~ '^23505 ',
+        pg_temp.err($$ SELECT save_discount_program(NULL, '　', NULL, NULL) $$) ~ '^22023 ',
+        pg_temp.err($$ SELECT save_discount_program(NULL, 'Zero', 0, NULL) $$) ~ '^23514 ',
+        pg_temp.err($$ SELECT save_discount_program(NULL, 'Too much', 120, NULL) $$) ~ '^23514 ',
+        pg_temp.err($$ SELECT save_discount_program(30999, 'Nobody', NULL, NULL) $$) ~ '^22023 '
+    ],
+    ARRAY[true, true, true, true, true, true],
+    'save_discount_program refuses a taken name (23505, new or renamed), a blank name (22023), a rate of 0% or 120% (23514), an unknown program (22023)'
+);
+SELECT results_eq(
+    $$ SELECT (SELECT count(*) FROM discount_program) = (SELECT programs FROM program_count),
+           (SELECT count(*)::integer FROM discount_program_rate AS x WHERE x.discount_program_id = r.v),
+           ARRAY(SELECT s.小売店_id FROM discount_program_store AS s WHERE s.discount_program_id = r.v ORDER BY 1)
+       FROM r WHERE r.k = 'plan' $$,
+    $$ VALUES (true, 0, ARRAY[30091]) $$,
+    'A program name already used, a rate out of range: nothing is written'
 );
 SELECT results_eq(
     $$ SELECT l.line_number,
@@ -343,7 +514,7 @@ SELECT matches(
         $$ SELECT pg_temp.at_commit($s$
             INSERT INTO purchase_line (id, 購入_id, currency, line_number, price) VALUES (30500, %1$s, 'usd', 90, 8.99);
             INSERT INTO purchase_line_uncatalogued (purchase_line_id, kind, label) VALUES (30500, 'magazine', 'NEWTYPE');
-            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name) VALUES (30500, 1, 'usd', 9.00, 'PROM DISC.');
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount) VALUES (30500, 1, 'usd', 9.00);
         $s$) $$,
         (SELECT v FROM r WHERE k = 'receipt_a')
     )),
@@ -355,7 +526,7 @@ SELECT matches(
         $$ SELECT pg_temp.at_commit($s$
             INSERT INTO purchase_line (id, 購入_id, currency, line_number) VALUES (30501, %1$s, 'usd', 91);
             INSERT INTO purchase_line_uncatalogued (purchase_line_id, kind, label) VALUES (30501, 'magazine', 'NEWTYPE');
-            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name) VALUES (30501, 1, 'usd', 1.40, 'PROM DISC.');
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount) VALUES (30501, 1, 'usd', 1.40);
         $s$) $$,
         (SELECT v FROM r WHERE k = 'receipt_a')
     )),
@@ -597,19 +768,19 @@ SELECT 'dollar_add', record_purchase(
     op_id => '30000000-0000-4000-8000-000000000061', 小売店_id => 30091,
     purchased_at => '2026-12-04 21:00+00', currency => 'usd',
     lines => '[
-        {"isbn": "9784065308004", "price": 44.99, "discounts": [{"amount": 4.50, "name": "PROM DISC. 10%"}]},
+        {"isbn": "9784065308004", "price": 44.99, "discounts": [{"amount": 4.50}]},
         {"uncatalogued": {"kind": "magazine", "label": "NEWTYPE", "code": "4912186330177"}, "price": 8.99,
-         "discounts": [{"amount": 0.90, "name": "PROM DISC. 10%"}]}
+         "discounts": [{"amount": 0.90}]}
     ]'
 );
 SELECT results_eq(
-    $$ SELECT a.isbn, l.currency::text, l.price, d.amount, d.name
+    $$ SELECT a.isbn, l.currency::text, l.price, d.amount
        FROM shop_add AS a
        JOIN shop_add_purchase AS p ON p.shop_add_id = a.id
        JOIN purchase_line AS l ON l.id = p.purchase_line_id
        JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
        WHERE l.購入_id = (SELECT v FROM r WHERE k = 'dollar_add') $$,
-    $$ VALUES ('9784065308004', 'usd', 44.99::numeric, 4.50::numeric, 'PROM DISC. 10%') $$,
+    $$ VALUES ('9784065308004', 'usd', 44.99::numeric, 4.50::numeric) $$,
     'Unknown ISBN on a dollar receipt: the add''s line is usd 44.99 with its discount'
 );
 SELECT results_eq(
@@ -1177,20 +1348,19 @@ SELECT pg_temp.as_role(
         op_id => '30000000-0000-4000-8000-000000000200', 小売店_id => 30090,
         purchased_at => '2026-12-20 18:00+09', currency => 'jpy',
         lines => '[
-            {"個別資料_id": 30066, "price": 300, "discounts": [{"amount": 30, "name": "会員割引", "program_id": 30095}]},
+            {"個別資料_id": 30066, "price": 300, "discounts": [{"amount": 30}]},
             {"isbn": "9784065304006"},
             {"isbn": "9784065303009", "price": 400},
             {"uncatalogued": {"kind": "bag", "label": "レジ袋"}, "price": 5}
         ]',
-        taxes => '[{"rate": 10, "tax": 64, "base": 705, "base_includes_tax": true}]'
+        taxes => '[{"rate": 10, "tax": 64, "base": 705, "base_includes_tax": true}]',
+        discount_program_id => 30095
     ) $q$
 );
 SELECT results_eq(
     $$ SELECT
            (SELECT count(*)::integer FROM purchase_item AS i JOIN purchase_line AS l ON l.id = i.purchase_line_id WHERE l.購入_id = o.購入_id),
-           (SELECT count(*)::integer FROM purchase_line_discount_program AS dp
-            JOIN purchase_line_discount AS d ON d.id = dp.purchase_line_discount_id
-            JOIN purchase_line AS l ON l.id = d.purchase_line_id WHERE l.購入_id = o.購入_id),
+           (SELECT count(*)::integer FROM purchase_discount_program AS pp WHERE pp.購入_id = o.購入_id),
            (SELECT count(*)::integer FROM purchase_line_uncatalogued AS u JOIN purchase_line AS l ON l.id = u.purchase_line_id WHERE l.購入_id = o.購入_id),
            (SELECT row(b.base, b.base_includes_tax)::text FROM purchase_tax_base AS b WHERE b.購入_id = o.購入_id)
        FROM purchase_op AS o WHERE o.op_id = '30000000-0000-4000-8000-000000000200' $$,
@@ -1220,10 +1390,39 @@ SELECT is(
         has_table_privilege('authenticated', 'purchase_line', 'UPDATE'),
         has_table_privilege('authenticated', 'discount_program', 'INSERT'),
         has_table_privilege('discovery_worker', 'purchase_line', 'SELECT'),
-        has_table_privilege('discovery_worker', 'purchase_line', 'INSERT')
+        has_table_privilege('discovery_worker', 'purchase_line', 'INSERT'),
+        -- discount-plan D5: programs saved in the app, through
+        -- save_discount_program, which runs as the caller.
+        has_table_privilege('authenticated', 'discount_program', 'UPDATE'),
+        has_table_privilege('authenticated', 'discount_program', 'DELETE'),
+        -- (has_table_privilege with a list is true if any one is held.)
+        has_table_privilege('authenticated', 'discount_program_rate', 'SELECT')
+        AND has_table_privilege('authenticated', 'discount_program_rate', 'INSERT')
+        AND has_table_privilege('authenticated', 'discount_program_rate', 'UPDATE')
+        AND has_table_privilege('authenticated', 'discount_program_rate', 'DELETE'),
+        has_table_privilege('authenticated', 'discount_program_store', 'INSERT')
+        AND has_table_privilege('authenticated', 'discount_program_store', 'DELETE'),
+        has_table_privilege('authenticated', 'discount_program_store', 'UPDATE'),
+        has_table_privilege('authenticated', 'purchase_discount_program', 'SELECT')
+        AND has_table_privilege('authenticated', 'purchase_discount_program', 'INSERT'),
+        has_table_privilege('authenticated', 'purchase_discount_program', 'UPDATE'),
+        has_table_privilege('discovery_worker', 'discount_program_rate', 'SELECT'),
+        has_function_privilege('authenticated', 'save_discount_program(integer, text, numeric, integer[])', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'save_discount_program(integer, text, numeric, integer[])', 'EXECUTE')
     ],
-    ARRAY[true, true, true, false, false, true, false],
-    'grants: the owner reads programs and inserts lines; the worker reads lines only'
+    ARRAY[true, true, true, false, true, true, false, true, false, true, true, false, true, false, false, true, false],
+    'grants: the owner reads and saves programs and inserts lines; the worker reads lines only'
+);
+SELECT pg_temp.as_role(
+    'authenticated', '{"role":"authenticated","aal":"aal2"}',
+    $q$ SELECT save_discount_program(NULL, 'Owner''s plan', 5, ARRAY[30090]) $q$
+);
+SELECT results_eq(
+    $$ SELECT x.rate, ARRAY(SELECT s.小売店_id FROM discount_program_store AS s WHERE s.discount_program_id = p.id)
+       FROM discount_program AS p JOIN discount_program_rate AS x ON x.discount_program_id = p.id
+       WHERE p.name = 'Owner''s plan' $$,
+    $$ VALUES (5::numeric, ARRAY[30090]) $$,
+    'grants save_discount_program: the owner (aal2) saves a plan with its rate and store'
 );
 SELECT is(
     pg_temp.err($$ SELECT pg_temp.as_role('anon', '{"role":"anon"}', $q$ SELECT record_purchase(op_id => '30000000-0000-4000-8000-000000000201', 小売店_id => 30090, purchased_at => '2026-12-20 18:01+09', currency => 'jpy', lines => '[{"個別資料_id": 30067}]') $q$) $$) ~ '^42501 ',

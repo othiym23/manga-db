@@ -2840,10 +2840,10 @@ stored (ADR-006 §6; spec catalog/purchases; design D4)';
 
 
 --
--- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory); Type: FUNCTION; Schema: public; Owner: -
+-- Name: record_purchase(uuid, integer, timestamp with time zone, public.currency, jsonb, numeric, jsonb, boolean, boolean, boolean, text, text, text, public.territory, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory) RETURNS integer
+CREATE FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric DEFAULT NULL::numeric, taxes jsonb DEFAULT '[]'::jsonb, prices_exclude_tax boolean DEFAULT false, tax_free boolean DEFAULT false, past_receipt boolean DEFAULT false, new_store_english_name text DEFAULT NULL::text, new_store_japanese_name text DEFAULT NULL::text, new_store_location text DEFAULT NULL::text, new_store_country public.territory DEFAULT NULL::public.territory, discount_program_id integer DEFAULT NULL::integer) RETURNS integer
     LANGUAGE plpgsql
     SET search_path TO 'public', 'pg_temp'
     AS $_$
@@ -2865,7 +2865,11 @@ DECLARE
     v_discount jsonb;
     v_d integer;
     v_amount numeric;
-    v_discount_id integer;
+    -- The purchase's program (D6): the argument, else the one its discounts
+    -- name on a call queued by the earlier app; and the line that named it.
+    v_program integer := record_purchase.discount_program_id;
+    v_program_line integer;
+    v_discount_program integer;
     v_tax jsonb;
     v_uncatalogued jsonb;
     v_store_id integer := record_purchase.小売店_id;
@@ -3022,9 +3026,32 @@ BEGIN
                 USING ERRCODE = '22023';
         END IF;
         IF v_line ? 'discounts' AND jsonb_typeof(v_line -> 'discounts') NOT IN ('array', 'null') THEN
-            RAISE EXCEPTION 'line %: discounts is an array of {"amount", "name", "program_id"}: %', v_n, v_line
+            RAISE EXCEPTION 'line %: discounts is an array of {"amount"}: %', v_n, v_line
                 USING ERRCODE = '22023';
         END IF;
+        -- A call queued by the earlier app gives each discount a name, which
+        -- is ignored, and may give its program, which is the purchase's: one
+        -- program per purchase (D6).
+        FOR v_discount IN
+            SELECT e.value FROM jsonb_array_elements(coalesce(nullif(v_line -> 'discounts', 'null'), '[]')) AS e
+            WHERE jsonb_typeof(e.value) = 'object' AND e.value ->> 'program_id' IS NOT NULL
+        LOOP
+            v_discount_program := (v_discount ->> 'program_id')::integer;
+            IF record_purchase.discount_program_id IS NOT NULL
+                AND v_discount_program <> record_purchase.discount_program_id
+            THEN
+                RAISE EXCEPTION 'line %: its discount is under program %, the purchase under program %',
+                    v_n, v_discount_program, record_purchase.discount_program_id
+                    USING ERRCODE = '22023';
+            ELSIF v_program IS NULL THEN
+                v_program := v_discount_program;
+                v_program_line := v_n;
+            ELSIF v_discount_program <> v_program THEN
+                RAISE EXCEPTION 'line %: its discount is under program %, line %''s under program %: a purchase is made under one',
+                    v_n, v_discount_program, v_program_line, v_program
+                    USING ERRCODE = '22023';
+            END IF;
+        END LOOP;
 
         IF v_line ? '個別資料_id' THEN
             v_copy_id := (v_line ->> '個別資料_id')::integer;
@@ -3073,6 +3100,13 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
+
+    -- The program the purchase was made under, if any; an unknown one is
+    -- 23503 on the FK.
+    IF v_program IS NOT NULL THEN
+        INSERT INTO purchase_discount_program (購入_id, discount_program_id)
+        VALUES (v_purchase_id, v_program);
+    END IF;
 
     -- 6. Lock every copy a line names and every copy of every ISBN line's
     -- 体現形, by id, and read under those locks which 体現形 had an owned copy
@@ -3270,19 +3304,13 @@ BEGIN
             IF jsonb_typeof(v_discount) IS DISTINCT FROM 'object'
                 OR v_amount IS NULL OR v_amount <= 0 OR v_amount <> round(v_amount, 2)
                 OR (v_currency = 'jpy' AND v_amount <> trunc(v_amount))
-                OR btrim(coalesce(v_discount ->> 'name', ''), v_space) = ''
             THEN
-                RAISE EXCEPTION 'line %, discount %: an amount above 0 (whole yen on a yen receipt) and a name: %',
+                RAISE EXCEPTION 'line %, discount %: an amount above 0 (whole yen on a yen receipt): %',
                     v_n, v_d, v_discount
                     USING ERRCODE = '22023';
             END IF;
-            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount, name)
-            VALUES (v_line_id, v_d, v_currency, v_amount, btrim(v_discount ->> 'name', v_space))
-            RETURNING id INTO v_discount_id;
-            IF v_discount ->> 'program_id' IS NOT NULL THEN
-                INSERT INTO purchase_line_discount_program (purchase_line_discount_id, discount_program_id)
-                VALUES (v_discount_id, (v_discount ->> 'program_id')::integer);
-            END IF;
+            INSERT INTO purchase_line_discount (purchase_line_id, position, currency, amount)
+            VALUES (v_line_id, v_d, v_currency, v_amount);
         END LOOP;
     END LOOP;
 
@@ -3292,18 +3320,22 @@ $_$;
 
 
 --
--- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory); Type: COMMENT; Schema: public; Owner: -
+-- Name: FUNCTION record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
+COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
 購入), in currency (jpy or usd; NULL is 22023), which every amount is in. lines is a JSON array,
 numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
-"quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount", "name", "program_id"?}];
-any other key is 22023. taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false)}]; a base
-writes a purchase_tax_base row. The 購入 is in luggage, or brought home when past_receipt. Every
-copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by id),
-and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy that
-is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
+"quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount"}]; any other line key is
+22023. discount_program_id is the program the purchase was made under (purchase_discount_program;
+unknown is 23503), or none. A call queued by the earlier app gives discounts as {"amount", "name",
+"program_id"?}: the name is ignored, and with no discount_program_id the purchase is under the
+program its discounts give; two programs, or one other than discount_program_id, is 22023 naming
+the line (discount-plan D6). taxes is [{"rate", "tax", "base"?, "base_includes_tax"? (false)}]; a
+base writes a purchase_tax_base row. The 購入 is in luggage, or brought home when past_receipt.
+Every copy a line names, and every copy of an ISBN line''s 体現形, is locked first (FOR UPDATE, by
+id), and under those locks the call reads which 体現形 had an owned copy. A copy line takes a copy
+that is pending, research, queued, want, in cart or out of print, or on a past receipt an owned one
 (purchased, shelved, boxed, stored, superseded), which keeps its status and its purchase date when
 it has one; else 55000 with DETAIL 個別資料_id=N status=S. A copy with a purchase line is 55000
 with DETAIL 個別資料_id=N has a purchase line (one line per copy). Named copies are reserved first;
@@ -3328,7 +3360,8 @@ location (NULL-safe), else one created in this transaction with its country''s z
 queued offline at one new store share one row in any order. Exactly one of 小売店_id and
 new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
 or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
-catalog/provenance; ADR-006, ADR-007; design D6, D8, D12, D22)';
+catalog/provenance; ADR-006, ADR-007; receipt-details design D6, D8, D12, D22; discount-plan design
+D6)';
 
 
 --
@@ -3610,6 +3643,78 @@ $$;
 COMMENT ON FUNCTION public.romaji_display(p public."個人") IS 'The ローマ字読み形 in display form: 「Surname, Given」 shows as 「SURNAME Given」, and a
 name without 「, 」 is unchanged. Computed, not stored (collection-model: Romaji
 display form; ADR-009 §3)';
+
+
+--
+-- Name: save_discount_program(integer, text, numeric, integer[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_id integer := save_discount_program.program_id;
+    v_name text := btrim(save_discount_program.name, E' \t\r\n' || chr(12288));
+    v_stores integer[] := ARRAY(
+        SELECT DISTINCT s.id FROM unnest(coalesce(save_discount_program.store_ids, '{}')) AS s (id)
+        WHERE s.id IS NOT NULL
+    );
+BEGIN
+    IF v_name IS NULL OR v_name = '' THEN
+        RAISE EXCEPTION 'a discount program needs a name: the one given is blank' USING ERRCODE = '22023';
+    END IF;
+
+    -- The program: created, or renamed only when its name changes, so saving
+    -- the same values again writes nothing. A name another program has is
+    -- 23505 on discount_program_name_key.
+    IF v_id IS NULL THEN
+        INSERT INTO discount_program (name) VALUES (v_name) RETURNING id INTO v_id;
+    ELSE
+        PERFORM 1 FROM discount_program AS p WHERE p.id = v_id FOR UPDATE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'no discount program %', v_id USING ERRCODE = '22023';
+        END IF;
+        UPDATE discount_program AS p
+        SET name = v_name
+        WHERE p.id = v_id AND p.name IS DISTINCT FROM v_name;
+    END IF;
+
+    -- Its rate, set or removed; out of range is the CHECK's 23514.
+    IF save_discount_program.rate IS NULL THEN
+        DELETE FROM discount_program_rate AS x WHERE x.discount_program_id = v_id;
+    ELSE
+        INSERT INTO discount_program_rate AS x (discount_program_id, rate)
+        VALUES (v_id, save_discount_program.rate)
+        ON CONFLICT ON CONSTRAINT discount_program_rate_pkey DO UPDATE
+            SET rate = excluded.rate
+            WHERE x.rate IS DISTINCT FROM excluded.rate;
+    END IF;
+
+    -- Its stores, replaced: the missing inserted, the rest deleted. An
+    -- unknown store is 23503 on the FK.
+    DELETE FROM discount_program_store AS s
+    WHERE s.discount_program_id = v_id AND s.小売店_id <> ALL (v_stores);
+    INSERT INTO discount_program_store (discount_program_id, 小売店_id)
+    SELECT v_id, s.id FROM unnest(v_stores) AS s (id)
+    ON CONFLICT DO NOTHING;
+
+    RETURN v_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.save_discount_program(program_id integer, name text, rate numeric, store_ids integer[]) IS 'Creates a discount program (program_id NULL) or changes program_id, in one transaction, and
+returns its id: name trimmed of white space, U+3000 included (blank is 22023; another program''s is
+23505); rate a percentage above 0 and up to 100 (else 23514), or NULL for none, which removes it;
+store_ids the full set of 小売店 it covers (NULL is none), the missing inserted and the rest deleted
+(unknown is 23503). An unknown program_id is 22023. Saving the same values again writes no row.
+Fees and notes are not changed here. Runs as the caller, SERIALIZABLE as every writer (ADR-007);
+the app retries 40001 (spec catalog/purchases; design D5 of discount-plan)';
 
 
 --
@@ -5148,8 +5253,9 @@ CREATE TABLE public.discount_program (
 -- Name: TABLE discount_program; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.discount_program IS 'A member card or other program discounts are given under; the owner records it in Studio (spec
-catalog/purchases; design D4)
+COMMENT ON TABLE public.discount_program IS 'A member card or other program discounts are given under, which a 購入 is made under; the owner
+saves its name, rate and stores in the app (save_discount_program), its fees and notes in Studio
+(spec catalog/purchases; receipt-details design D4; discount-plan design D5)
 FD: id -> name, notes
 FD: name -> id';
 
@@ -5202,6 +5308,51 @@ ALTER SEQUENCE public.discount_program_id_seq OWNED BY public.discount_program.i
 
 
 --
+-- Name: discount_program_rate; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discount_program_rate (
+    discount_program_id integer NOT NULL,
+    rate numeric(6,3) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT discount_program_rate_rate_check CHECK (((rate > (0)::numeric) AND (rate <= (100)::numeric)))
+);
+
+
+--
+-- Name: TABLE discount_program_rate; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.discount_program_rate IS 'A discount program''s rate, as a percentage above 0 and up to 100 (10 is 10%), which the 会計 board
+prefills into 「割引を全明細に」; a program with no single rate has no row (ADR-006 §3, §5; spec
+catalog/purchases; design D2 of discount-plan)
+FD: discount_program_id -> rate';
+
+
+--
+-- Name: purchase_discount_program; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_discount_program (
+    "購入_id" integer NOT NULL,
+    discount_program_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE purchase_discount_program; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.purchase_discount_program IS 'The discount program a 購入 was made under: every discount on its lines counts as given under it. A
+購入 under no program has no row, and its discounts are outside any program; one program per 購入,
+by the key (ADR-006 §3; spec catalog/purchases; design D1, D4 of discount-plan)
+FD: 購入_id -> discount_program_id';
+
+
+--
 -- Name: purchase_line_discount; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5211,12 +5362,9 @@ CREATE TABLE public.purchase_line_discount (
     "position" smallint NOT NULL,
     currency public.currency NOT NULL,
     amount numeric(10,2) NOT NULL,
-    name text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT purchase_line_discount_amount_check CHECK (((amount > (0)::numeric) AND ((currency <> 'jpy'::public.currency) OR (amount = trunc(amount))))),
-    CONSTRAINT purchase_line_discount_name_check CHECK ((btrim(name, (' 	
-'::text || chr(12288))) <> ''::text)),
     CONSTRAINT purchase_line_discount_position_check CHECK (("position" > 0))
 );
 
@@ -5225,10 +5373,11 @@ CREATE TABLE public.purchase_line_discount (
 -- Name: TABLE purchase_line_discount; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.purchase_line_discount IS 'A discount printed against a receipt line, in the line''s currency, with its name as printed (such
-as PROM DISC. 10%). A line with a discount has a price, and its discounts do not exceed it
-(check_purchase_line) (spec catalog/purchases; design D4)
-FD: id -> purchase_line_id, position, currency, amount, name
+COMMENT ON TABLE public.purchase_line_discount IS 'A discount printed against a receipt line, as an amount in the line''s currency; what it was given
+under is its 購入''s program (purchase_discount_program). A line with a discount has a price, and
+its discounts do not exceed it (check_purchase_line) (spec catalog/purchases; receipt-details design
+D4; discount-plan design D3)
+FD: id -> purchase_line_id, position, currency, amount
 FD: purchase_line_id, position -> id
 FD: purchase_line_id -> currency';
 
@@ -5241,42 +5390,21 @@ COMMENT ON COLUMN public.purchase_line_discount.currency IS 'The line''s currenc
 
 
 --
--- Name: purchase_line_discount_program; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_line_discount_program (
-    purchase_line_discount_id integer NOT NULL,
-    discount_program_id integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE purchase_line_discount_program; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.purchase_line_discount_program IS 'The program a discount was given under; a discount outside any program has no row (ADR-006 §3;
-design D4)
-FD: purchase_line_discount_id -> discount_program_id';
-
-
---
 -- Name: discount_program_savings; Type: VIEW; Schema: public; Owner: -
 --
 
 CREATE VIEW public.discount_program_savings WITH (security_invoker='true') AS
  WITH given AS (
-         SELECT dp.discount_program_id,
+         SELECT pp.discount_program_id,
             (EXTRACT(year FROM public.local_purchased_at(b.*)))::integer AS year,
             d.currency,
             sum(d.amount) AS discounts
-           FROM (((public.purchase_line_discount_program dp
-             JOIN public.purchase_line_discount d ON ((dp.purchase_line_discount_id = d.id)))
-             JOIN public.purchase_line l ON ((d.purchase_line_id = l.id)))
-             JOIN public."購入" b ON ((l."購入_id" = b.id)))
+           FROM (((public.purchase_discount_program pp
+             JOIN public."購入" b ON ((pp."購入_id" = b.id)))
+             JOIN public.purchase_line l ON ((b.id = l."購入_id")))
+             JOIN public.purchase_line_discount d ON ((l.id = d.purchase_line_id)))
           WHERE (b.purchased_at IS NOT NULL)
-          GROUP BY dp.discount_program_id, (EXTRACT(year FROM public.local_purchased_at(b.*))), d.currency
+          GROUP BY pp.discount_program_id, (EXTRACT(year FROM public.local_purchased_at(b.*))), d.currency
         ), paid AS (
          SELECT f.discount_program_id,
             (EXTRACT(year FROM f.period_start))::integer AS year,
@@ -5298,10 +5426,11 @@ CREATE VIEW public.discount_program_savings WITH (security_invoker='true') AS
 -- Name: VIEW discount_program_savings; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.discount_program_savings IS 'Per discount program, calendar year and currency: the sum of its discounts on lines bought that
-year (the year of local_purchased_at) and the sum of its fees whose period starts that year; 0
-where there are none, so a year with fees and no discounts shows. A discount outside any program
-is in no row (spec catalog/purchases; design D4)';
+COMMENT ON VIEW public.discount_program_savings IS 'Per discount program, calendar year and currency: the sum of the discounts on lines of purchases
+made under it that year (the year of local_purchased_at) and the sum of its fees whose period starts
+that year; 0 where there are none, so a year with fees and no discounts shows. A discount on a
+purchase under no program is in no row (spec catalog/purchases; receipt-details design D4;
+discount-plan design D1)';
 
 
 --
@@ -9746,6 +9875,14 @@ ALTER TABLE ONLY public.discount_program
 
 
 --
+-- Name: discount_program_rate discount_program_rate_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_rate
+    ADD CONSTRAINT discount_program_rate_pkey PRIMARY KEY (discount_program_id);
+
+
+--
 -- Name: discount_program_store discount_program_store_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9913,6 +10050,14 @@ ALTER TABLE ONLY public.publisher_relationships
 
 
 --
+-- Name: purchase_discount_program purchase_discount_program_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_discount_program
+    ADD CONSTRAINT purchase_discount_program_pkey PRIMARY KEY ("購入_id");
+
+
+--
 -- Name: purchase_item purchase_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9942,14 +10087,6 @@ ALTER TABLE ONLY public.purchase_line_discount
 
 ALTER TABLE ONLY public.purchase_line_discount
     ADD CONSTRAINT purchase_line_discount_pkey PRIMARY KEY (id);
-
-
---
--- Name: purchase_line_discount_program purchase_line_discount_program_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.purchase_line_discount_program
-    ADD CONSTRAINT purchase_line_discount_program_pkey PRIMARY KEY (purchase_line_discount_id);
 
 
 --
@@ -11075,10 +11212,10 @@ CREATE INDEX "publisher_relationships_関連先_出版社_id_idx" ON public.publ
 
 
 --
--- Name: purchase_line_discount_program_discount_program_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: purchase_discount_program_discount_program_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX purchase_line_discount_program_discount_program_id_idx ON public.purchase_line_discount_program USING btree (discount_program_id);
+CREATE INDEX purchase_discount_program_discount_program_id_idx ON public.purchase_discount_program USING btree (discount_program_id);
 
 
 --
@@ -11781,6 +11918,13 @@ CREATE TRIGGER set_discount_program_modified_at BEFORE UPDATE ON public.discount
 
 
 --
+-- Name: discount_program_rate set_discount_program_rate_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_discount_program_rate_modified_at BEFORE UPDATE ON public.discount_program_rate FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: discount_program_store set_discount_program_store_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11900,6 +12044,13 @@ CREATE TRIGGER set_publisher_relationships_modified_at BEFORE UPDATE ON public.p
 
 
 --
+-- Name: purchase_discount_program set_purchase_discount_program_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_purchase_discount_program_modified_at BEFORE UPDATE ON public.purchase_discount_program FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: purchase_item set_purchase_item_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11911,13 +12062,6 @@ CREATE TRIGGER set_purchase_item_modified_at BEFORE UPDATE ON public.purchase_it
 --
 
 CREATE TRIGGER set_purchase_line_discount_modified_at BEFORE UPDATE ON public.purchase_line_discount FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
-
-
---
--- Name: purchase_line_discount_program set_purchase_line_discount_program_modified_at; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER set_purchase_line_discount_program_modified_at BEFORE UPDATE ON public.purchase_line_discount_program FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -12643,6 +12787,14 @@ ALTER TABLE ONLY public.discount_program_fee
 
 
 --
+-- Name: discount_program_rate discount_program_rate_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discount_program_rate
+    ADD CONSTRAINT discount_program_rate_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: discount_program_store discount_program_store_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12787,6 +12939,22 @@ ALTER TABLE ONLY public.publisher_relationships
 
 
 --
+-- Name: purchase_discount_program purchase_discount_program_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_discount_program
+    ADD CONSTRAINT purchase_discount_program_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_discount_program purchase_discount_program_購入_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_discount_program
+    ADD CONSTRAINT "purchase_discount_program_購入_id_fkey" FOREIGN KEY ("購入_id") REFERENCES public."購入"(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: purchase_item purchase_item_purchase_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12800,22 +12968,6 @@ ALTER TABLE ONLY public.purchase_item
 
 ALTER TABLE ONLY public.purchase_item
     ADD CONSTRAINT "purchase_item_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
-
-
---
--- Name: purchase_line_discount_program purchase_line_discount_program_discount_program_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.purchase_line_discount_program
-    ADD CONSTRAINT purchase_line_discount_program_discount_program_id_fkey FOREIGN KEY (discount_program_id) REFERENCES public.discount_program(id) ON DELETE RESTRICT;
-
-
---
--- Name: purchase_line_discount_program purchase_line_discount_program_purchase_line_discount_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.purchase_line_discount_program
-    ADD CONSTRAINT purchase_line_discount_program_purchase_line_discount_id_fkey FOREIGN KEY (purchase_line_discount_id) REFERENCES public.purchase_line_discount(id) ON DELETE RESTRICT;
 
 
 --

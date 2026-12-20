@@ -482,7 +482,7 @@ INSERT INTO r
 SELECT 'usd_purchase', record_purchase(
     op_id => '31000000-0000-4000-8000-000000000300', 小売店_id => 31090,
     purchased_at => '2026-12-11 12:20-08', currency => 'usd',
-    lines => '[{"isbn": "9784758000345", "price": 44.99, "discounts": [{"amount": 4.50, "name": "PROM DISC. 10%"}]}]'
+    lines => '[{"isbn": "9784758000345", "price": 44.99, "discounts": [{"amount": 4.50}]}]'
 );
 INSERT INTO r
 SELECT 'usd_line_work', count(*) FROM purchase_line_work AS w
@@ -495,14 +495,14 @@ SELECT 'usd_copy', pg_temp.worker_apply(
       "巻次": "20", "出版社_id": 31000}'
 );
 SELECT results_eq(
-    $$ SELECT c.status::text, l.currency::text, l.price, d.amount, d.name, k.kind::text
+    $$ SELECT c.status::text, l.currency::text, l.price, d.amount, k.kind::text
        FROM 個別資料 AS c
        JOIN purchase_item AS i ON i.個別資料_id = c.id
        JOIN purchase_line AS l ON l.id = i.purchase_line_id
        JOIN purchase_line_discount AS d ON d.purchase_line_id = l.id
        JOIN purchase_line_prior_kind AS k ON k.purchase_line_id = l.id
        WHERE c.id = (SELECT v FROM r WHERE k = 'usd_copy') $$,
-    $$ VALUES ('purchased', 'usd', 44.99::numeric, 4.50::numeric, 'PROM DISC. 10%', 'isbn_not_in_database') $$,
+    $$ VALUES ('purchased', 'usd', 44.99::numeric, 4.50::numeric, 'isbn_not_in_database') $$,
     'Bought add on a dollar receipt processed: the line keeps usd 44.99 and its discount, prior isbn_not_in_database'
 );
 SELECT results_eq(
