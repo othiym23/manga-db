@@ -137,3 +137,54 @@ task it names.
       passed 3 of 3 alone (a WebKit timing test; the branch's `sw.js` change is
       the file list, not that test). A first stack run died at setup on a port
       clash with another session's stack.
+
+## 8. Gate 4 fixes (owner, 2026-12-20, on the phone; #354)
+
+The owner's eight items, in their order; item 5 (sync) needs nothing. Design:
+"Gate 4 changes". Tests first, red for the right reason, as above. Work in
+`../manga-db-workspaces/gate4-purchase-list`.
+
+- [x] 8.1 Item 1, a row's fixed layout: the store, then line 1 (date and time,
+      the total at its right) and line 2 (tax, discount, mark, status), with a
+      missing value leaving no gap. Test first in `test_purchase_list`: at 320
+      and 390 px, in both languages, `.when` and `.total` share line 1 and line
+      2's items share one line below it. `purchases.js` (`summaryNode`),
+      `shop.css`.
+- [x] 8.2 Item 2, a tap that doesn't open a row: find the cause (systematic
+      debugging) and pin it with a test that fails first, in
+      `test_purchase_list`: a tap that lands while a redraw is being built
+      leaves the row open. Then the fix in `purchases.js`.
+- [x] 8.3 Item 3, navigation: the bottom bar goes; 検索 and 会計 join the ☰
+      menu; a round floating scan button (`#scan-fab`, barcode icon, labelled
+      from i18n) opens the scanner as スキャン did, and is hidden off the app
+      view and on the scan view (design). Tests first: `test_language_toggle`
+      (the menu's entries, the button), `test_isbn_not_truncated_320px` (the
+      button, not the bar), and every test that pressed a bar button moved to
+      the menu or the button. `index.html`, `app.js`, `shop.css`, `i18n.js`.
+- [x] 8.4 Item 4, an open purchase set off: its detail drawn on a tinted
+      background (`--card`), in both schemes. Test first in
+      `test_purchase_list`. `shop.css`.
+- [x] 8.5 Item 6, a line with no title shows 「-」, not its ISBN twice. Test
+      first in `test_purchase_list` (an ISBN-only line on the recent receipt).
+      `purchases.js` (`lineNode`).
+- [x] 8.6 Item 7, language: the toggle becomes two menu entries, 「日本語」 and
+      "English", each in its own language, the active one marked `aria-current`
+      and highlighted; choosing one switches and closes the menu. Test first in
+      `test_language_toggle`; the shop tests that pressed `#lang` choose the
+      entry instead. `index.html`, `app.js`, `i18n.js`, `shop.css`.
+- [x] 8.7 Item 8, the purchase list's tax reads 「消費税」/"Tax", not
+      「うち消費税」; the 会計 board's `taxIncluded` is unchanged. Test first in
+      `test_purchase_list`. `purchases.js`.
+- [x] 8.8 Verify: spec deltas amended and
+      `mise exec -- openspec validate shop-purchase-list --strict`;
+      `mise run shop:version`; `uv run --locked pytest tests/app`;
+      `mise run check`; `mise run format`; `mise run check:stack`. The scenario
+      → test table updated. Run 2026-12-20: `openspec validate --strict`,
+      `uv run --locked pytest tests/app` (122 passed), `mise run check` and
+      `mise run format` clean. `check:stack`: 94 passed; the first run failed
+      `test_manual_sync` (a test edit of mine left it on the scan view; fixed),
+      the second failed `test_checkout_same_isbn_twice` once (a cart write not
+      sent within its wait, load average about 8), which then passed 3 of 3
+      alone, with `test_manual_sync`. Red checks: each item's mechanism switched
+      off alone failed its test (item 3's padding through the credit line; item
+      2 as design G2 says).
