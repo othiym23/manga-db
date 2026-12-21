@@ -69,6 +69,12 @@ cases use the stub NDL client.
 
 ## 6. Verify
 
+- [x] 6.0 Gate 4 fix (owner, 2026-12-21: 「新しい著作」 was easy to overlook as
+      an item in the list): it is its own full-width primary button above the
+      list, with a 「既存の著作から選ぶ」 heading and a divider over the list.
+      Verify: the kept-add stack test checks the button is outside the list and
+      precedes it.
+
 - [x] 6.1 Write the scenario → test map for every scenario in both spec deltas;
       run `mise run check`, `mise run db:test`, `uv run --locked pytest` and
       `mise exec -- openspec validate kept-add-new-work --strict`. Verify: all
