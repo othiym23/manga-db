@@ -265,7 +265,8 @@ async function replayAddStatus({ payload: { add_op_id, status } }) {
 // The owner's actions on a kept add (settle-kept-adds D12): retry_add,
 // choose_add_publisher and withdraw_add; and kept-add-actions D12's
 // make_add_from_book, choose_add_separate_work, file_add_under_run,
-// link_publisher_variant and create_publisher_for_variant. Each is
+// link_publisher_variant and create_publisher_for_variant; and
+// kept-add-new-work D5's choose_add_new_work. Each is
 // idempotent (a repeat writes nothing; D15), sent with the payload as its
 // arguments. A refusal (55000: the add is no longer kept, or is bought;
 // 22023: an action or 出版社 it doesn't offer; 23505: the ISBN is on a
@@ -289,6 +290,7 @@ const REPLAY = {
   add_withdraw: replayRpc("withdraw_add"),
   add_make: replayRpc("make_add_from_book"),
   add_separate: replayRpc("choose_add_separate_work"),
+  add_new: replayRpc("choose_add_new_work"),
   add_run: replayRpc("file_add_under_run"),
   variant_link: replayRpc("link_publisher_variant"),
   variant_create: replayRpc("create_publisher_for_variant"),
@@ -341,6 +343,7 @@ const SETTLED = {
   add_make: ({ add_op_id }, rows) =>
     (rows.shop_add_state ?? []).some((row) => row.op_id === add_op_id && row.state === "added"),
   add_separate: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
+  add_new: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
   add_run: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
   variant_link: ({ variant_id }, rows) => variantLinked(variant_id, rows),
   variant_create: ({ variant_id }, rows) => variantLinked(variant_id, rows),

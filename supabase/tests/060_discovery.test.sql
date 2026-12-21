@@ -411,6 +411,8 @@ SELECT set_eq(
         -- kept-add-actions part 2: the owner's work choices.
         'shop_add_separate_work:SELECT', 'shop_add_run_choice:SELECT',
         'shop_add_run_volume:SELECT',
+        -- kept-add-new-work (20261222000100): the owner's new-著作 choice.
+        'shop_add_new_work:SELECT',
         -- kept-add-actions part 3: read through shop_add_state.
         'release_awaiting_ndl:SELECT', 'shop_add_warning:SELECT',
         -- receipt-details (20261219000200): shop_add_state reads the add's line.

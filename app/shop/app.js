@@ -1145,8 +1145,9 @@ function onVariantButton(button, name) {
 // the device and sent unless it is the one the add has; or the owner's
 // action on a kept add (settle-kept-adds D11, kept-add-actions D12), queued
 // and sent: 再照会, a 出版社, 取り下げる once confirmed (withdrawn is
-// final), 別の作品, the variant's link; or the settle form, for
-// 本から作成, 版に追加 and 「出版社を選ぶ」.
+// final), 別の著作, the variant's link; or the settle form, for
+// 本から作成 (given the add's record and offers, for 「新しい著作」;
+// kept-add-new-work D5), 版に追加 and 「出版社を選ぶ」.
 $("#adds").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   const li = button?.closest("li[data-op-id]");
@@ -1170,7 +1171,12 @@ $("#adds").addEventListener("click", (event) => {
   } else if (button.classList.contains("withdraw")) {
     if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) withdrawAdd(opId, label, sync);
   } else if (button.classList.contains("make")) {
-    settle({ mode: "make" });
+    knownAdds()
+      .then((known) => {
+        const add = known.find((a) => a.op_id === opId);
+        settle({ mode: "make", found: add?.found ?? null, offers: add?.offers ?? [] });
+      })
+      .catch((error) => console.error(error));
   } else if (button.classList.contains("separate")) {
     if (window.confirm(`${label}\n${t("confirmSeparate")}`)) chooseSeparateWork(opId, label, sync);
   } else if (button.classList.contains("run")) {

@@ -956,6 +956,167 @@ def test_adds_run_typed_volume(db):
     assert released(dsn, ONESHOT) == [(wid, "愛蔵版", "2", shueisha, "集英社")]
 
 
+def choose_new(dsn, add_id, title, number):
+    """The owner's new-著作 choice (kept-add-new-work D3)."""
+    q(
+        dsn,
+        "SELECT choose_add_new_work(%s, %s, %s)",
+        (op(dsn, add_id), title, number),
+    )
+
+
+def new_work(dsn, isbn):
+    """(title, 読み, access point, the ja 表現形's access point) of the 著作
+    holding the ISBN."""
+    return q(
+        dsn,
+        'SELECT w.title, w."読み", w."典拠形アクセス・ポイント", '
+        'e."典拠形アクセス・ポイント" FROM "体現形" AS t '
+        'JOIN "巻" AS k ON k.id = t."巻_id" '
+        'JOIN "表現形" AS e ON e.id = k."表現形_id" '
+        'JOIN "著作" AS w ON w.id = e."著作_id" WHERE t.isbn = %s',
+        (isbn,),
+    )[0]
+
+
+def test_adds_new_work_chosen_glued_volume(db):
+    """A glued volume number (「管狐のモナカ２」, no dcndl:volume) is kept
+    volume unclear; the owner's new 著作 is made on the next pass, under the
+    出版社 a linked variant names, with the record's reading fitted to the
+    owner's title, and the receipt line gets its copy (kept-add-new-work D4;
+    spec catalog/volume-drafts, "A glued volume number made into a new
+    著作")."""
+    dsn, conn = db
+    kadokawa = publisher(dsn, "角川書店")
+    link(dsn, "ＫＡＤＯＫＡＷＡ", kadokawa)
+    add_id = add(dsn, ONESHOT)
+    store = q(
+        dsn, "INSERT INTO \"小売店\" (english_name) VALUES ('試験書店') RETURNING id"
+    )[0][0]
+    bought = q(
+        dsn,
+        'INSERT INTO "購入" ("小売店_id", purchased_at, currency) '
+        "VALUES (%s, now(), 'jpy') RETURNING id",
+        (store,),
+    )[0][0]
+    line = q(
+        dsn,
+        "WITH l AS (INSERT INTO purchase_line "
+        '("購入_id", currency, line_number, price) '
+        "VALUES (%s, 'jpy', 1, 700) RETURNING id) "
+        "INSERT INTO shop_add_purchase (shop_add_id, purchase_line_id) "
+        "SELECT %s, l.id FROM l RETURNING purchase_line_id",
+        (bought, add_id),
+    )[0][0]
+    record = oneshot(
+        title="管狐のモナカ２",
+        volume=None,
+        publisher="ＫＡＤＯＫＡＷＡ",
+        title_reading="クダギツネ ノ モナカ ２",
+    )
+    client = StubClient({ONESHOT: [record]})
+    assert settle(conn, client, add_id) == "ambiguous"
+    assert state(dsn, add_id) == ("kept", "ambiguous", "volume unclear")
+    choose_new(dsn, add_id, "管狐のモナカ", "2")
+    assert settle(conn, client, add_id) == "added"
+    assert new_work(dsn, ONESHOT) == (
+        "管狐のモナカ",
+        "クダギツネ ノ モナカ",
+        "よしなが, ふみ. 管狐のモナカ",
+        "よしなが, ふみ. 管狐のモナカ. 日本語",
+    )
+    ((_, edition, number, pid, statement),) = released(dsn, ONESHOT)
+    assert (edition, number, pid, statement) == (
+        "単行本",
+        "2",
+        kadokawa,
+        "ＫＡＤＯＫＡＷＡ",
+    )
+    assert q(
+        dsn,
+        'SELECT c.status::text FROM "個別資料" AS c '
+        'JOIN purchase_item AS p ON p."個別資料_id" = c.id '
+        "WHERE p.purchase_line_id = %s",
+        (line,),
+    ) == [("purchased",)]
+    assert state(dsn, add_id)[0] == "added"
+
+
+def test_adds_new_work_access_point_qualified(db):
+    """The owner's title collides with an existing access point: qualified
+    " (2)", as any new 著作 is; 「第02巻」 is reduced to 2; and a reading of a
+    record whose title is not the owner's is left out (D4; spec "Access points
+    as the processor forms them", "The owner's 巻次 is reduced to its
+    number")."""
+    dsn, conn = db
+    publisher(dsn, "集英社")
+    work(dsn, "試験", "よしなが, ふみ. 試験")
+    add_id = add(dsn, ONESHOT)
+    record = oneshot(title="別題３", volume=None, title_reading="ベツダイ")
+    client = StubClient({ONESHOT: [record]})
+    assert settle(conn, client, add_id) == "ambiguous"
+    assert state(dsn, add_id) == ("kept", "ambiguous", "volume unclear")
+    choose_new(dsn, add_id, "試験", "第02巻")
+    assert settle(conn, client, add_id) == "added"
+    assert new_work(dsn, ONESHOT) == (
+        "試験",
+        None,
+        "よしなが, ふみ. 試験 (2)",
+        "よしなが, ふみ. 試験 (2). 日本語",
+    )
+    assert released(dsn, ONESHOT)[0][2] == "2"
+
+
+def test_adds_new_work_reading_keeps_its_number_with_the_title(db):
+    """The owner keeps the number in the title (「管狐のモナカ２」, volume 1):
+    the reading's number stays too, so it is not katakana and is left out
+    rather than stored cut (review M2; kept-add-new-work D4)."""
+    dsn, conn = db
+    link(dsn, "ＫＡＤＯＫＡＷＡ", publisher(dsn, "角川書店"))
+    add_id = add(dsn, ONESHOT)
+    record = oneshot(
+        title="管狐のモナカ２",
+        volume=None,
+        publisher="ＫＡＤＯＫＡＷＡ",
+        title_reading="クダギツネ ノ モナカ ２",
+    )
+    client = StubClient({ONESHOT: [record]})
+    assert settle(conn, client, add_id) == "ambiguous"
+    choose_new(dsn, add_id, "管狐のモナカ２", "1")
+    assert settle(conn, client, add_id) == "added"
+    assert new_work(dsn, ONESHOT)[:2] == ("管狐のモナカ２", None)
+
+
+def test_adds_new_work_unknown_publisher_waits(db):
+    """An unknown 出版者: kept naming the variant, the choice kept; once the
+    variant is linked, added under the owner's title and 巻次 (spec "An unknown
+    出版者 waits for its link")."""
+    dsn, conn = db
+    shinsei = publisher(dsn, "新星社")
+    add_id = add(dsn, ONESHOT)
+    record = oneshot(title="新星作品２", volume=None, publisher="新星出版")
+    client = StubClient({ONESHOT: [record]})
+    # An unknown 出版者 is kept before the volume is read: the keep comes
+    # from the worker's function directly.
+    q(
+        dsn,
+        "SELECT keep_add(%s, 'ambiguous', 'volume unclear', NULL, NULL, NULL)",
+        (add_id,),
+    )
+    choose_new(dsn, add_id, "新星作品", "2")
+    before = counts(dsn)
+    assert settle(conn, client, add_id) == "unknown_publisher"
+    assert state(dsn, add_id) == ("kept", "unknown_publisher", "新星出版")
+    assert counts(dsn) == before
+    choice = q(dsn, "SELECT work_choice FROM shop_add_state WHERE shop_add_id = %s", (add_id,))[0][0]  # fmt: skip
+    assert choice == {"kind": "new", "title": "新星作品", "巻次": "2"}
+    link(dsn, "新星出版", shinsei)
+    assert settle(conn, client, add_id) == "added"
+    assert new_work(dsn, ONESHOT)[0] == "新星作品"
+    ((_, _, number, pid, _),) = released(dsn, ONESHOT)
+    assert (number, pid) == ("2", shinsei)
+
+
 AWAITING = "9784253000000"
 
 
