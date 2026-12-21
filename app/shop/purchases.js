@@ -5,7 +5,7 @@
 // written with textContent only: no row's data is parsed as HTML.
 import { snapshot } from "./cache.js";
 import { labelOf, storeZone } from "./cart.js";
-import { applyLabels, t } from "./i18n.js";
+import { applyLabels, currentLang, t } from "./i18n.js";
 import { tx } from "./idb.js";
 import { storeLabel } from "./lists.js";
 import { purchaseRows } from "./purchase-rows.js";
@@ -150,7 +150,14 @@ async function summaryNode(row, stores) {
   } else {
     store = row.item.meta?.store || (await purchaseStore(row.item.payload)).label;
   }
-  summary.append(element("span", "store", store));
+  // The store, with a queued, sent or refused row's mark at its right, so
+  // the line below keeps to one line (review M6).
+  const head = element("span", "summary-line head");
+  head.append(element("span", "store", store));
+  if (row.kind !== "recorded") {
+    head.append(element("span", "mark", t(`purchaseMark.${row.kind}`)));
+  }
+  summary.append(head);
   const first = element("span", "summary-line first");
   if (row.wall) {
     const when = element("time", "when", wallText(row.wall));
@@ -173,9 +180,6 @@ async function summaryNode(row, stores) {
     second.append(
       element("span", "discounts", `${t("discount")} −${money(row.discounts, row.currency)}`),
     );
-  }
-  if (row.kind !== "recorded") {
-    second.append(element("span", "mark", t(`purchaseMark.${row.kind}`)));
   }
   if (row.status !== null) {
     second.append(element("span", "status", t(`purchaseStatus.${row.status}`)));
@@ -264,9 +268,26 @@ async function rowNode(row, stores) {
   const details = document.createElement("details");
   const summary = await summaryNode(row, stores);
   details.append(summary);
+  // A queued, sent or refused row's receipt is drawn now, since it names
+  // copies and the plan from the snapshot: a redraw after they change
+  // redraws the row (review M5).
+  const receipt = row.kind === "recorded" ? null : await receiptNodes(row.item);
+  // The key that decides whether a redraw keeps the element: the language
+  // (a summary can read the same in both, its detail not: review I1), the
+  // summary, the row's data, and the receipt's text. An outbox entry's
+  // payload and meta only: its attempts and last error change on every
+  // failed pass, and show nothing here (review M4).
   drawnFrom.set(
     li,
-    summary.outerHTML + JSON.stringify([row.row ?? null, row.lines, row.item ?? null]),
+    currentLang() +
+      summary.outerHTML +
+      JSON.stringify([
+        row.row ?? null,
+        row.lines,
+        row.item?.payload ?? null,
+        row.item?.meta ?? null,
+        receipt?.textContent ?? null,
+      ]),
   );
   let drawn = false;
   details.addEventListener("toggle", async () => {
@@ -279,7 +300,7 @@ async function rowNode(row, stores) {
     drawn = true;
     const body = element("div", "purchase-detail");
     if (row.kind === "recorded") body.append(...recordedDetail(row));
-    else body.append(await receiptNodes(row.item));
+    else body.append(receipt);
     details.append(body);
   });
   li.append(details); // opened, or not, by renderPurchases
@@ -364,9 +385,12 @@ export async function renderPurchases(list) {
     }
     return node;
   });
-  // In place: only elements out of place move, and those no longer listed go.
+  // In place: the elements no longer listed (gone, or replaced) go first,
+  // so the kept ones after them are not moved; then only what is out of
+  // place moves (review M3).
+  const keep = new Set(nodes);
+  for (const li of [...list.children]) if (!keep.has(li)) li.remove();
   nodes.forEach((node, i) => {
     if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null);
   });
-  while (list.children.length > nodes.length) list.lastElementChild.remove();
 }

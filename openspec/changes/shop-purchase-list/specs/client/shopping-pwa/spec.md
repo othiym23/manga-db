@@ -61,12 +61,13 @@ time on the store's clock, the printed total in the purchase's currency, the tax
 and the discounts when they are not zero, and the purchase's status
 (`in luggage` or `brought home`) in Japanese first. The tax SHALL be labelled
 「消費税」 ("Tax"), here and in the detail. Every row SHALL be laid out alike
-(owner, Gate 4): the store, then one line with the date and time and the total,
-then one line with the tax, the discounts and the status (and a queued, sent or
-refused row's mark), where a value left out leaves no gap. A row whose printed
-total differs from the total derived from its lines (`total_differs`) SHALL
-carry a warning. The list SHALL only read: no row, and nothing in its detail,
-changes a purchase.
+(owner, Gate 4): the store (with a queued, sent or refused row's mark), then one
+line with the date and time and the total, then one line with the tax, the
+discounts and the status, where a value left out leaves no gap. Each of those
+two lines SHALL stay one line; when the second has no room, the status MAY be
+shortened with an ellipsis. A row whose printed total differs from the total
+derived from its lines (`total_differs`) SHALL carry a warning. The list SHALL
+only read: no row, and nothing in its detail, changes a purchase.
 
 #### Scenario: A recorded purchase appears
 
@@ -77,10 +78,11 @@ changes a purchase.
 
 #### Scenario: Every row laid out alike
 
-- **WHEN** the list holds a purchase with tax, a discount and a status, and one
-  with only a status, shown 320 or 390 CSS pixels wide, in either language
+- **WHEN** the list holds a purchase with four-digit tax and discount amounts
+  and a status, one with only a status, and queued ones with a mark, shown 320
+  or 390 CSS pixels wide, in either language
 - **THEN** on each row the date and time and the total share one line, and the
-  tax, the discount and the status share the next one
+  tax, the discount and the status share the next one, each line one line high
 
 #### Scenario: A total that does not match its lines
 

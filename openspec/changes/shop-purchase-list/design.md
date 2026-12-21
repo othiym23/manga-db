@@ -59,9 +59,13 @@ fixes (#354; tasks group 8). Item 5 (sync: no flicker, an open purchase stays
 open) needs nothing. The decisions:
 
 - **G1. A row's layout (item 1).** The summary is a column: the store (bold),
-  then `.summary-line.first` with the time and the total pushed to the right,
-  then `.summary-line.second` with the tax, the discounts, a queued, sent or
-  refused row's mark and the status, slightly smaller. A value left out is no
+  with a queued, sent or refused row's mark at its right (this line may wrap
+  with a long store name); then `.summary-line.first` with the time and the
+  total pushed to the right; then `.summary-line.second` with the tax, the
+  discounts and the status, at 0.85 em with tight gaps. Line 2 never wraps
+  (review M6): with four-digit amounts in English at 320 px it is about as wide
+  as the line, so the status, last, is shortened with an ellipsis rather than
+  wrap; its full text stays in the DOM for VoiceOver. A value left out is no
   element, so it leaves no gap; a row with none of its values has no second
   line. The ⚠ warning of a total that differs stays on a line of its own below,
   since it is long and rare (old Airtable receipts). Checked at 320 and 390 px
@@ -83,13 +87,22 @@ open) needs nothing. The decisions:
   its new element's `toggle` drew them. How iOS drops a tap whose element is
   replaced mid-gesture cannot be emulated in Playwright (its tap is atomic), so
   the phone check at Gate 4 confirms it. **Fix:** `renderPurchases` keeps the
-  element of a row whose summary markup and data are unchanged (`drawnFrom`),
-  and moves or removes only what changed, in place; a changed row's new element
-  opens as its old one is open in the DOM at that moment (so a tap whose
-  `toggle` has not run yet is kept). **Pinned by** `test_purchase_list`
-  (`REDRAW_KEEPS`): after concurrent redraws, both rows are the same elements,
-  the open one still open with its line (red before the fix:
-  `same: [False, False]`, `lines: 0`).
+  element of a row whose key is unchanged (`drawnFrom`): the language (a summary
+  can read the same in both, its detail not), the summary's markup, the row's
+  data (an outbox entry's payload and meta, not its `attempts` and `last_error`,
+  which change on every failed pass), and for a queued, sent or refused row its
+  receipt's text, drawn with the row, since it names copies and the plan from
+  the snapshot (review I1, M4, M5). It first removes the elements no longer
+  listed, then moves only what is out of place, so kept rows after a departed
+  one stay attached (review M3); a changed row's new element opens as its old
+  one is open in the DOM at that moment (so a tap whose `toggle` has not run yet
+  is kept). **Pinned by** `test_purchase_list` (`REDRAW_KEEPS`): after
+  concurrent redraws, both rows are the same elements, the open one still open
+  with its line (red before the fix: `same: [False, False]`, `lines: 0`); after
+  a made-up departed row at the top, none of the kept rows was detached (red
+  with removal last: `detached: 2`); and a row whose summary reads the same in
+  both languages (no status, tax, discount or warning) shows its open detail in
+  English after the switch.
 - **G3. Navigation (item 3).** The bottom bar is gone. 検索 and 会計 are menu
   entries between 買い物リスト and 購入履歴, marked `aria-current="page"` like
   them. Scanning starts from `#scan-fab`, a round button 3.5 rem (59.5 px)
@@ -104,14 +117,24 @@ open) needs nothing. The decisions:
   "tap the pressed button again to go back to the list". It **stays** on the
   list, 検索, 会計 and 購入履歴 (owner, 2026-12-20, replacing the first plan to
   hide it where it collides): it floats on its own layer, fixed, above the views
-  (`z-index` 2, over the content; the menu's 3 stays above it), and may cover
-  what is beneath it while the page scrolls. The views share one scroll
-  container, the document, whose bottom padding is the button's size, two gaps
-  and `env(safe-area-inset-bottom)`, so at the end of any view, the
+  (`z-index` 2, over the content), and may cover what is beneath it while the
+  page scrolls. The views share one scroll container, the document, whose bottom
+  padding is the button's size, two gaps and `env(safe-area-inset-bottom)`, so
+  at the end of any view, the
   会計 board's bottom controls and the purchase list's last row included, the
   last control scrolls clear of it. `test_isbn_not_truncated_320px` pins it on
-  the board at 320 px. The 会計 board's own 「＋ スキャンして追加」 still scans
-  onto the board; the floating button always looks a volume up.
+  the board at 320 px: scrolled to the end, neither the board's last control nor
+  the credit line under every view intersects the button (the footer alone keeps
+  the board's last control clear, so the credit line is what fails without the
+  padding). The sticky header is a stacking context, so the ☰ menu inside it
+  paints over the button only if the header does: the header's `z-index` is 3
+  (review I2; the first version had 1, and the menu's own 3 ranked only inside
+  it). `test_language_toggle` checks it in a 390 × 320 viewport, where the open
+  menu reaches the button: the element at the button's centre is the menu.
+  Tapping the button hides it, so focus goes to the scan view's heading (not the
+  ISBN field, whose keyboard would cover the camera; review M7).
+  The 会計 board's own 「＋ スキャンして追加」 still scans onto the board; the
+  floating button always looks a volume up.
 - **G4. An open purchase set off (item 4).** `.purchase-detail` is drawn on
   `--card` with a `--line` border and the control radius, so its lines are a
   panel whose end is visible: `#ffffff` on `#f6f5f2` in the light theme,
@@ -563,19 +586,19 @@ client/shopping-pwa), checked against the tests as built.
 
 Gate 4 (tasks group 8) changed or added these scenarios (client/shopping-pwa):
 
-| #   | Scenario (delta)                          | Test                                                                                                                                                                        |
-| --- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3   | Opening the list                          | `test_shop_stack.py::test_language_toggle`: 「購入履歴」 shows the view, closes the menu and is marked current                                                              |
-| 4   | Views from the menu (was "Bottom bar")    | `test_language_toggle`: no `#bar`; the menu's four views; 検索 and 会計 shown from it, each marked current                                                                  |
-| 18  | Scan from the floating button             | `test_language_toggle`: `#scan-fab` labelled スキャン/"Scan" opens the scan view and is hidden there; `test_camera_off_away_from_scan`: the camera is asked for from it     |
-| 19  | Clear of the content's end                | `test_isbn_not_truncated_320px`: at 320 px, ≥ 56 px, round, inside the viewport, over no card; on the 会計 board at its end, clear of the last control and the credit line  |
-| 20  | Every row laid out alike                  | `test_purchase_list` (`_assert_two_lines`): both rows at 320 and 390 px, in English and Japanese                                                                            |
-| 21  | A line with no title                      | `test_purchase_list`: the ISBN-only line's title 「-」, its ISBN once                                                                                                       |
-| 22  | An open purchase set off                  | `test_purchase_list`: `.purchase-detail` painted `--card`, not `--bg`, in both schemes                                                                                      |
-| 23  | A tap during a sync                       | `test_purchase_list` (`REDRAW_KEEPS`): redraws keep the rows' elements, the open one open with its line                                                                     |
-| 24  | Language toggle (MODIFIED Japanese first) | `test_language_toggle`: "English" switches, is marked `aria-current`, both entries keep their own language and `lang`; `_check_theme_offline`: the active entry highlighted |
-| 25  | Back to Japanese                          | `test_language_toggle`: 「日本語」 switches back, is marked current, and the menu closes                                                                                    |
-| 26  | An add waiting for the worker, in English | `test_language_toggle` (unchanged)                                                                                                                                          |
+| #   | Scenario (delta)                          | Test                                                                                                                                                                                                                                                    |
+| --- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3   | Opening the list                          | `test_shop_stack.py::test_language_toggle`: 「購入履歴」 shows the view, closes the menu and is marked current                                                                                                                                          |
+| 4   | Views from the menu (was "Bottom bar")    | `test_language_toggle`: no `#bar`; the menu's four views; 検索 and 会計 shown from it, each marked current                                                                                                                                              |
+| 18  | Scan from the floating button             | `test_language_toggle`: `#scan-fab` labelled スキャン/"Scan" opens the scan view and is hidden there; `test_camera_off_away_from_scan`: the camera is asked for from it                                                                                 |
+| 19  | Clear of the content's end                | `test_isbn_not_truncated_320px`: at 320 px, ≥ 56 px, round, inside the viewport, over no card; on the 会計 board at its end, clear of the last control and the credit line                                                                              |
+| 20  | Every row laid out alike                  | `test_purchase_list` (`_assert_two_lines`): both rows, with four-digit amounts, at 320 and 390 px, in English and Japanese, each summary line one line high; `test_checkout_offline_once`: the three queued rows (mark and status) at 320 px in English |
+| 21  | A line with no title                      | `test_purchase_list`: the ISBN-only line's title 「-」, its ISBN once                                                                                                                                                                                   |
+| 22  | An open purchase set off                  | `test_purchase_list`: `.purchase-detail` painted `--card`, not `--bg`, in both schemes                                                                                                                                                                  |
+| 23  | A tap during a sync                       | `test_purchase_list` (`REDRAW_KEEPS`): redraws keep the rows' elements, the open one open with its line; a departed row's removal detaches none of them; a row whose summary reads the same in both languages has its detail redrawn in English         |
+| 24  | Language toggle (MODIFIED Japanese first) | `test_language_toggle`: "English" switches, is marked `aria-current`, both entries keep their own language and `lang`; `_check_theme_offline`: the active entry highlighted                                                                             |
+| 25  | Back to Japanese                          | `test_language_toggle`: 「日本語」 switches back, is marked current, and the menu closes                                                                                                                                                                |
+| 26  | An add waiting for the worker, in English | `test_language_toggle` (unchanged)                                                                                                                                                                                                                      |
 
 The tax label (「消費税」 in the detail) is part of scenario 5's requirement
 text; `test_purchase_list` checks it ("消費税 ¥149", no 「うち」, "Tax ¥149").

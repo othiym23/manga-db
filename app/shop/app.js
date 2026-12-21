@@ -304,6 +304,12 @@ document.addEventListener("click", (event) => {
 $("#scan-fab").addEventListener("click", () => {
   scanInto(null); // the scan button looks volumes up, as スキャン did
   showPanel("scan");
+  // The button hides on the scan view: focus goes to the view's heading,
+  // not <body> (review M7). Not the ISBN field: on a phone that would open
+  // the keyboard over the camera.
+  const heading = $("#view-scan h2");
+  heading.tabIndex = -1;
+  heading.focus();
 });
 
 // The list: the chosen preset over the snapshot, under the store filter

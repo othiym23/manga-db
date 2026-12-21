@@ -62,10 +62,13 @@ body {
     max(1rem, env(safe-area-inset-left));
 }
 
+/* Above the scan button (z-index 2): the sticky header is a stacking
+   context, so the ☰ menu inside it paints over the button only if the
+   header does (review I2). */
 header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1331,12 +1334,30 @@ select {
   gap: 0 0.6rem;
 }
 
-#purchase-list .summary-line .total {
+#purchase-list .summary-line .total,
+#purchase-list .summary-line .mark {
   margin-left: auto;
 }
 
+/* The second line stays one line (owner's item 1, review M6): a little
+   smaller, tight gaps, and the status, last, shortened with an ellipsis
+   when four-digit amounts leave it no room. */
 #purchase-list .summary-line.second {
-  font-size: 0.9em;
+  flex-wrap: nowrap;
+  gap: 0 0.45rem;
+  font-size: 0.85em;
+}
+
+#purchase-list .summary-line.second > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+#purchase-list .summary-line.second > .status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #purchase-list .tax,

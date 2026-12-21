@@ -793,13 +793,30 @@ def test_language_toggle(shop_signed_in):
     expect(menu.locator('[data-menu="list"]')).not_to_have_attribute(
         "aria-current", "page"
     )
+    # The open menu paints above the scan button where they overlap (a low
+    # viewport, as in landscape): the button's centre is the menu's (review
+    # I2).
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 320})
+    try:
+        on_top = page.evaluate(
+            """() => {
+              const r = document.querySelector("#scan-fab").getBoundingClientRect();
+              const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return el?.closest("#menu, #scan-fab")?.id ?? null;
+            }"""
+        )
+    finally:
+        page.set_viewport_size(viewport)
+    assert on_top == "menu", on_top
     # The scan button closes an open menu and opens the scan view, where it
-    # is hidden; the menu leaves it.
+    # is hidden; focus goes to the view's heading, not <body> (review M7).
     fab.click()
     expect(menu).to_be_hidden()
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(page.locator("#view-scan")).to_be_visible()
     expect(fab).to_be_hidden()
+    expect(page.locator("#view-scan h2")).to_be_focused()
     # 検索 and 会計 from the menu (Gate 4), each marked current; the scan
     # button is back off the scan view.
     for name, view in (("search", "#view-search"), ("checkout", "#view-checkout")):
@@ -2069,11 +2086,12 @@ def _record(conn, at, lines: list, **options) -> int:
 
 def _assert_two_lines(summary, where) -> None:
     """A purchase row's summary (Gate 4 item 1): the date and the total on one
-    line, and the tax, discounts, mark and status present on one line below
-    it."""
+    line, and the tax, discounts and status present on one line below it;
+    each summary line is one line high and nothing in it overflows (review
+    M6)."""
     boxes = summary.evaluate(
         """(s) => Object.fromEntries(
-          [".when", ".total", ".tax", ".discounts", ".mark", ".status"]
+          [".when", ".total", ".tax", ".discounts", ".status"]
             .map((sel) => [sel, s.querySelector(sel)])
             .filter(([, el]) => el)
             .map(([sel, el]) => {
@@ -2083,18 +2101,29 @@ def _assert_two_lines(summary, where) -> None:
     )
     first = [boxes.pop(".when"), boxes.pop(".total")]
     second = list(boxes.values())
-    assert second, (where, boxes)
 
     def same_line(a, b):
         return a[0] < b[1] and b[0] < a[1]
 
     assert same_line(*first), (where, first)
-    assert all(same_line(second[0], box) for box in second), (where, second)
-    assert min(top for top, _ in second) >= max(bottom for _, bottom in first) - 1, (
-        where,
-        first,
-        second,
+    if second:
+        assert all(same_line(second[0], box) for box in second), (where, second)
+        assert min(top for top, _ in second) >= max(b for _, b in first) - 1, (
+            where,
+            first,
+            second,
+        )
+    tall = summary.evaluate(
+        """(s) => [...s.querySelectorAll(".summary-line.first, .summary-line.second")]
+          .map((line) => {
+            const lh = parseFloat(getComputedStyle(line).lineHeight);
+            return [line.className, line.getBoundingClientRect().height,
+              lh, line.scrollWidth, line.clientWidth];
+          })
+          .filter(([, high, lh, scroll, client]) =>
+            high >= 1.5 * lh || scroll > client + 1)"""
     )
+    assert tall == [], (where, tall)
 
 
 # test_purchase_list's redraw: whether each row (by key) is the same element
@@ -2106,9 +2135,22 @@ REDRAW_KEEPS = """async (keys) => {
   const row = (key) => list.querySelector(`li[data-key="${key}"]`);
   const before = keys.map(row);
   await Promise.all([renderPurchases(list), renderPurchases(list)]);
+  // A row that leaves (a 同期待ち row its recorded row replaces, here one
+  // made up at the top): the kept rows below it stay attached (review M3).
+  const gone = document.createElement("li");
+  gone.dataset.key = "op:gone";
+  list.prepend(gone);
+  const removed = [];
+  const watch = new MutationObserver((records) => {
+    for (const r of records) removed.push(...r.removedNodes);
+  });
+  watch.observe(list, { childList: true });
   await renderPurchases(list);
+  watch.takeRecords().forEach((r) => removed.push(...r.removedNodes));
+  watch.disconnect();
   const after = keys.map(row);
   return {
+    detached: before.filter((li) => removed.includes(li)).length,
     same: keys.map((_, i) => before[i] === after[i]),
     open: after.map((li) => li.querySelector("details").open),
     lines: after[1].querySelectorAll(".purchase-line").length,
@@ -2135,18 +2177,18 @@ def test_purchase_list(stack, world, shop_signed_in):
             conn,
             now,
             [
-                {"個別資料_id": world["a1"], "price": 748},
+                {"個別資料_id": world["a1"], "price": 10748},
                 {
                     "個別資料_id": world["a2"],
-                    "price": 990,
-                    "discounts": [{"amount": 99}],
+                    "price": 1990,
+                    "discounts": [{"amount": 1099}],
                 },
                 {"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5},
                 # An ISBN-only line, its title not yet known (Gate 4 item 6).
                 {"isbn": UNTRACKED, "price": 770},
             ],
-            total=2414,
-            taxes=json.dumps([{"rate": 10, "tax": 149}]),
+            total=12414,
+            taxes=json.dumps([{"rate": 10, "tax": 1122}]),
             brought_home=False,
         )
         past = _record(
@@ -2156,6 +2198,16 @@ def test_purchase_list(stack, world, shop_signed_in):
             total=700,
             past_receipt=True,
         )
+        # A receipt with no status, tax, discount or warning: its summary
+        # reads the same in both languages (review I1).
+        bare = _record(
+            conn,
+            datetime(2018, 4, 1, 12, 0, tzinfo=tokyo),
+            [{"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5}],
+            total=5,
+            past_receipt=True,
+        )
+        conn.execute("UPDATE 購入 SET status = NULL WHERE id = %s", (bare,))
     _fresh(page)
     expect(_card(page, world["d"])).to_be_visible()  # this world's snapshot
     _from_menu(page, '[data-menu="purchases"]')
@@ -2168,9 +2220,9 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(first.locator(".when")).to_have_text(
         f"{now.year}/{now.month}/{now.day} {now:%H:%M}"
     )
-    expect(first.locator(".total")).to_have_text("¥2,414")
-    expect(first.locator(".tax")).to_have_text("消費税 ¥149")
-    expect(first.locator(".discounts")).to_have_text("割引 −¥99")
+    expect(first.locator(".total")).to_have_text("¥12,414")
+    expect(first.locator(".tax")).to_have_text("消費税 ¥1,122")
+    expect(first.locator(".discounts")).to_have_text("割引 −¥1,099")
     expect(first.locator(".status")).to_have_text("持ち帰り中")
     expect(first.locator(".differs")).to_have_count(0)
     # The 2019 one below, with the warning; no tax or discount to show.
@@ -2211,13 +2263,13 @@ def test_purchase_list(stack, world, shop_signed_in):
     copy, discounted, bag, isbn_only = (lines.nth(i) for i in range(4))
     expect(copy.locator(".title")).to_have_text(f"{TITLE}A 1")
     expect(copy.locator(".publisher")).to_have_text(PUBLISHER)
-    expect(copy.locator(".price")).to_have_text("¥748")
+    expect(copy.locator(".price")).to_have_text("¥10,748")
     expect(copy.locator(".discount")).to_have_count(0)
     expect(copy.locator(".isbn")).to_have_text(f"ISBN {_isbn_of(stack, world['a1'])}")
     expect(copy.locator(".statuses")).to_have_text("記録時 買いたい → 現在 購入済み")
     expect(discounted.locator(".title")).to_have_text(f"{TITLE}A 2")
-    expect(discounted.locator(".price")).to_have_text("¥990")
-    expect(discounted.locator(".discount")).to_have_text("割引 −¥99")
+    expect(discounted.locator(".price")).to_have_text("¥1,990")
+    expect(discounted.locator(".discount")).to_have_text("割引 −¥1,099")
     expect(bag.locator(".title")).to_have_text(f"{BAG} ×1")
     expect(bag.locator(".price")).to_have_text("¥5")
     expect(bag.locator(".isbn")).to_have_count(0)
@@ -2227,10 +2279,10 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(isbn_only.locator(".isbn")).to_have_text(f"ISBN {UNTRACKED}")
     assert (isbn_only.text_content() or "").count(UNTRACKED) == 1
     totals = rows.first.locator(".purchase-totals")
-    expect(totals).to_contain_text("レシートの合計 ¥2,414")
+    expect(totals).to_contain_text("レシートの合計 ¥12,414")
     expect(totals).not_to_contain_text("明細から計算")
     # The tax as 「消費税」, not 「うち消費税」 (Gate 4 item 8).
-    expect(totals).to_contain_text("消費税 ¥149")
+    expect(totals).to_contain_text("消費税 ¥1,122")
     expect(totals).not_to_contain_text("うち")
     # An open purchase's lines are set off from the list (Gate 4 item 4).
     detail = rows.first.locator(".purchase-detail")
@@ -2246,11 +2298,20 @@ def test_purchase_list(stack, world, shop_signed_in):
     totals = old.locator(".purchase-totals")
     expect(totals).to_contain_text("レシートの合計 ¥700")
     expect(totals).to_contain_text("明細から計算 ¥600")
+    expect(lines_of(_purchase_row(page, bare))).to_have_count(1)
+    expect(_purchase_row(page, bare).locator(".purchase-totals")).to_contain_text(
+        "レシートの合計 ¥5"
+    )
     # In English, the open row is redrawn and stays open.
     _from_menu(page, '[data-lang="en"]')
     expect(old.locator("summary .status")).to_have_text("Already home")
     expect(old.locator(".purchase-totals")).to_contain_text("From the lines ¥600")
-    expect(rows.first.locator(".purchase-totals")).to_contain_text("Tax ¥149")
+    expect(rows.first.locator(".purchase-totals")).to_contain_text("Tax ¥1,122")
+    # A row whose summary is the same in both languages is redrawn too: its
+    # open detail follows the language (review I1).
+    expect(_purchase_row(page, bare).locator(".purchase-totals")).to_contain_text(
+        "Receipt total ¥5"
+    )
     _from_menu(page, '[data-lang="ja"]')
 
     # A sync's redraw keeps the rows it does not change (Gate 4 item 2): the
@@ -2260,7 +2321,12 @@ def test_purchase_list(stack, world, shop_signed_in):
     rows.first.locator("summary").click()  # closed
     expect(rows.first.locator("details")).not_to_have_attribute("open", "")
     kept = page.evaluate(REDRAW_KEEPS, [f"p:{recent}", f"p:{past}"])
-    assert kept == {"same": [True, True], "open": [False, True], "lines": 1}, kept
+    assert kept == {
+        "detached": 0,
+        "same": [True, True],
+        "open": [False, True],
+        "lines": 1,
+    }, kept
 
     # Offline after the sync: a reload, and the same row opens from the
     # snapshot, with the time of the last sync.
@@ -2526,6 +2592,14 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(queued_rows.locator(".store")).to_have_text([re.compile(NEW_STORE)] * 3)
         expect(queued_rows.locator("time.when").nth(1)).to_have_text("2026/12/20 10:00")
         expect(queued_rows.locator("time.when").nth(2)).to_have_text("2026/12/19 10:00")
+        # A queued row's mark and status at 320 px, in English (review M6).
+        viewport = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 640})
+        _from_menu(page, '[data-lang="en"]')
+        for i in range(3):
+            _assert_two_lines(queued_rows.nth(i).locator("summary"), ("queued", i))
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size(viewport)
         for i in range(3):
             queued_rows.nth(i).locator("summary").click()
         for i, count in enumerate((2, 1, 1)):
