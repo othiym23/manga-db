@@ -96,6 +96,12 @@ CASES = [
     ("isbn", "findIsbns", ["電話 03-5395-3606 販売 03-5395-5817"], []),
     # Live Text's digits glued to the ISBN field's 9784 (review, Important 1).
     ("isbn", "typedIsbns", ["97849784065443576"], ["9784065443576"]),
+    # Only a 13-digit 978/979 tail is retried: 9784 before a valid ISBN-10 is
+    # a mistyped number, not that volume (re-review).
+    ("isbn", "typedIsbns", ["97844065460794"], []),
+    # An ISBN-10 hyphenated in 3 groups, the check digit joined to the title
+    # (406544357's check digit is 1, computed).
+    ("isbn", "findIsbns", ["ISBN4-06-5443571"], ["9784065443576"]),
 ]
 
 SCRIPT = """

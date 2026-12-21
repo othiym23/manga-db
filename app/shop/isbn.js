@@ -103,9 +103,13 @@ export function findIsbns(text) {
           const before = tokens[start - 1]?.digits;
           if (before === "978" || before === "979") continue;
           // One hyphenated token is an ISBN-10 only in its 4 groups, the check
-          // digit alone last: a phone number (03-5395-3606) has 3.
+          // digit alone last, or in 3 with the check digit joined to a 7-
+          // character last group (4-06-5443571): a phone number
+          // (03-5395-3606) has a 4-digit last group.
           const whole = candidate === digits && groups.length > 1;
-          if (whole && (groups.length !== 4 || groups[3].length !== 1)) continue;
+          const four = groups.length === 4 && groups[3].length === 1;
+          const three = groups.length === 3 && /^\d{6}[\dX]$/.test(groups[2]);
+          if (whole && !four && !three) continue;
           const isbn = normalizeIsbn(candidate);
           if (isbn) found.add(isbn);
         }
@@ -116,12 +120,14 @@ export function findIsbns(text) {
 }
 
 // The ISBNs in what was typed or put into the ISBN field (shop-read-printed-
-// isbn D3). When none is found and the field's 9784 is still in front, as
-// when Live Text's digits were inserted after it with no beforeinput to
-// replace it, the rest is searched too; a check digit still guards it.
+// isbn D3). When none is found and the field's 9784 is still in front of a
+// whole ISBN-13, as when Live Text's digits were inserted after it with no
+// beforeinput to replace it, that ISBN-13 is taken. Only a 13-digit 978/979
+// tail: 9784 before ten digits is a mistyped number, which an ISBN-10's
+// check would let through once in 11.
 export function typedIsbns(raw) {
   const found = findIsbns(raw);
-  const text = String(raw ?? "");
-  if (found.length > 0 || !text.startsWith("9784")) return found;
-  return findIsbns(text.slice(4));
+  const tail = String(raw ?? "").slice(4);
+  if (found.length > 0 || !String(raw ?? "").startsWith("9784")) return found;
+  return /^97[89]\d{10}$/.test(tail) ? findIsbns(tail) : [];
 }

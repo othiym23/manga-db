@@ -274,12 +274,14 @@ The owner, 2026-12-20, in the installed shop app, iOS in English (comments on
 - **Review fixes (2026-12-20).**
   - D2: a 10-character candidate from one hyphenated token must have 4 groups
     with a one-character last group, so a 奥付's phone number (`03-5395-3606`)
-    is never an ISBN-10.
+    is never an ISBN-10; or 3 groups whose last is 7 characters, the check digit
+    joined (`4-06-5443571`).
   - D3: when nothing is found and the typed text starts with `9784`, the rest is
     searched too (`typedIsbns`), so Live Text's digits glued to the 9784
     (`97849784065443576`) still find the ISBN if no `beforeinput` replaced it.
-    The insertion rule acts only on insert `inputType`s outside an IME
-    composition.
+    Only a 13-digit 978/979 rest is taken: `9784` before a valid ISBN-10 is a
+    mistyped number. The insertion rule acts only on insert `inputType`s outside
+    an IME composition.
   - D4: the text field waits for a composition to end before looking up; it lets
     go of the keyboard after a read (an ISBN taken or a choice shown) and keeps
     focus when none is found; a camera grant that arrives while text is read
