@@ -530,34 +530,6 @@ def _app_shown(page) -> None:
     expect(page.locator("#scan-fab")).to_be_visible()
 
 
-# A sync pass that finds the lock held is skipped, not retried (#314). A page
-# reloaded or closed during its pass can still hold the lock as the next page
-# starts, so that page never syncs (seen on Linux WebKit: its pass logged the
-# lock busy). The fixtures and _fresh therefore let a page's launch pass end
-# (prefs.lastSync written after `since`) before it is reloaded or closed.
-LAST_SYNC_SINCE = """(since) => new Promise((resolve, reject) => {
-  const open = indexedDB.open("shop");
-  open.onerror = () => reject(open.error);
-  open.onsuccess = () => {
-    const t = open.result.transaction("prefs", "readonly");
-    const request = t.objectStore("prefs").get("lastSync");
-    t.oncomplete = () => { open.result.close(); resolve((request.result ?? 0) >= since); };
-    t.onerror = () => reject(t.error);
-  };
-})"""
-
-NO_PASS = """async () =>
-  !(await navigator.locks.query()).held.some((lock) => lock.name === "shop-sync")"""
-
-
-def _launch_synced(page, since: float) -> None:
-    """The app view is up and its launch pass has ended, after `since` (the
-    page's Date.now() before it loaded)."""
-    _app_shown(page)
-    page.wait_for_function(LAST_SYNC_SINCE, arg=since, polling=100)
-    page.wait_for_function(NO_PASS, polling=100)
-
-
 @pytest.fixture
 def shop_page(stack, owner, webkit):
     """The app in a fresh, signed-out context."""
@@ -575,12 +547,11 @@ def shop_aal2_context(stack, owner, webkit):
     tests that need aal2, so each does not wait for a new 30 s window."""
     context = _shop_context(webkit, stack)
     page = context.new_page()
-    since = page.evaluate("Date.now()")
     page.goto(SHOP)
     _password(page)
     page.fill("#otp input[name=code]", fresh_code(owner))
     page.click("#otp button[type=submit]")
-    _launch_synced(page, since)
+    _app_shown(page)
     page.close()
     yield context
     context.close()
@@ -590,9 +561,8 @@ def shop_aal2_context(stack, owner, webkit):
 def shop_signed_in(stack, shop_aal2_context):
     """A new page in the aal2 context, at the app view."""
     page = shop_aal2_context.new_page()
-    since = page.evaluate("Date.now()")
     page.goto(SHOP)
-    _launch_synced(page, since)
+    _app_shown(page)
     yield page
     # The preset, filter, queue and cart are kept on the device; the next
     # test starts from the want list with no filter and nothing queued. A
@@ -898,12 +868,9 @@ def test_shop_credit_line(shop_page):
 
 def _fresh(page) -> None:
     """Reload after the world was made (the fixture's first load predates
-    it), once no pass holds the sync lock, and wait until the reload's pass
-    has refreshed the list."""
-    page.wait_for_function(NO_PASS, polling=100)
-    since = page.evaluate("Date.now()")
+    it), and wait until the refreshed list shows it."""
     page.reload()
-    _launch_synced(page, since)
+    _app_shown(page)
 
 
 def _preset(page, name: str) -> None:
@@ -4396,6 +4363,14 @@ PULL = """([distance, release]) => {
 }"""
 
 
+# Takes the shop-sync Web Lock and keeps it until releaseSyncLock() (#314).
+HOLD_SYNC_LOCK = """() => new Promise((held) => {
+  navigator.locks.request("shop-sync", () => {
+    held();
+    return new Promise((release) => { window.releaseSyncLock = release; });
+  });
+})"""
+
 # Every text #pull is given, in order: it is aria-live, so a write is spoken
 # even when the text is unchanged (shop-adds-polish D15).
 RECORD_PULL = """() => {
@@ -4458,8 +4433,17 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#offline")).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
+        # Another page's pass holds the sync lock: 同期 waits for it to end,
+        # then runs, rather than being skipped (#314).
+        holder = context.new_page()
+        holder.goto(f"{SHOP}manifest.json")  # same origin, without the app
+        holder.evaluate(HOLD_SYNC_LOCK)
         page.evaluate(RECORD_PULL)
         page.click("#send")
+        page.wait_for_timeout(500)
+        assert posts["n"] == 1  # not sent while the lock is held
+        holder.evaluate("() => window.releaseSyncLock()")
+        holder.close()
         adds = _await_server_adds(page, stack, UNTRACKED)
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")

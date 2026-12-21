@@ -449,7 +449,7 @@ function probe() {
 //   offline  no answer: the queue is kept;
 //   auth     the session is no longer at aal2 (auth.js sent `shop:auth`);
 //   refused  401/403 while still at aal2: the queue is kept; see `error`;
-//   busy     another tab's pass holds the lock.
+//   busy     another page's pass held the lock past LOCK_WAIT_MS.
 async function settleAuth(status, reason) {
   return (await leftAfterAuthError(status))
     ? { state: "auth" }
@@ -510,14 +510,24 @@ async function withCount(result) {
   return { ...result, left: (await all("outbox")).length };
 }
 
-// One pass at a time across tabs (Web Locks): another tab's pass makes this
-// call "busy".
+// One pass at a time across tabs (Web Locks). A pass that finds another
+// page's pass holding the lock waits for it to end, then runs: one skipped
+// was never retried, so a write queued meanwhile waited for the next trigger,
+// and a page launched as another closed showed its empty cache (#314). The
+// wait is bounded, so a lock never let go ends the call "busy" rather than
+// holding up every later sync in this page; once granted, a pass runs to its
+// end.
+const LOCK_WAIT_MS = 30_000;
+
 async function lockedPass() {
   if (!navigator.locks?.request) return pass();
-  const result = await navigator.locks.request("shop-sync", { ifAvailable: true }, (lock) =>
-    lock ? pass() : null,
-  );
-  return result ?? { sent: 0, state: "busy" };
+  const signal = AbortSignal.timeout(LOCK_WAIT_MS);
+  try {
+    return await navigator.locks.request("shop-sync", { signal }, pass);
+  } catch (error) {
+    if (signal.aborted && error === signal.reason) return { sent: 0, state: "busy" };
+    throw error;
+  }
 }
 
 // One pass at a time in this page (the module-level fallback): a call made

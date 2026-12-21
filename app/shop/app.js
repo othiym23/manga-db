@@ -1171,8 +1171,8 @@ async function syncPass(verdict) {
     // The confirmation waits for the next pass.
   }
   await scheduleRepeat();
-  // busy: another tab's pass, whose end this tab can't see; auth: the app
-  // leaves for sign-in. Either way the strip just closes.
+  // busy: another page's pass held the lock past LOCK_WAIT_MS (sync.js);
+  // auth: the app leaves for sign-in. Either way the strip just closes.
   if (result.state === "busy" || result.state === "auth") {
     verdict(null);
     return;
