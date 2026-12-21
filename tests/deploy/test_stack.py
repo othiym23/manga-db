@@ -41,6 +41,9 @@ from tests.deploy.conftest import (
     fresh_code,
 )
 
+from tests.deploy.make_cover_fixtures import COVER as FIXTURE_COVER
+from tests.deploy.make_cover_fixtures import PLACEHOLDER as FIXTURE_PLACEHOLDER
+
 pytestmark = [
     pytest.mark.stack,
     pytest.mark.skipif(not docker_available(), reason="Docker is not available"),
@@ -807,6 +810,10 @@ def test_storage_preflight_against_live_stack(stack, owner):
 # reaches Kong. Candidates are inserted as postgres, as discovery would.
 
 APP = (REPO / "app" / "triage").resolve()
+# The page imports ../shop/cover.js, which imports ./isbn.js (pwa-amazon-covers
+# D1); both folders are deployed together, so the context serves just these.
+SHOP_SHARED = {"cover.js", "isbn.js"}
+SHOP = (REPO / "app" / "shop").resolve()
 TRIAGE = f"{API}/triage/"
 TRIAGE_TITLE = "トリアージ試験"
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -917,8 +924,16 @@ def _triage_context(webkit, stack):
             content_type=MIME.get(path.suffix, "application/octet-stream"),
         )
 
+    def serve_shared(route):
+        name = urlparse(route.request.url).path.removeprefix("/shop/")
+        if name not in SHOP_SHARED:
+            route.fulfill(status=404, body="not found")
+            return
+        route.fulfill(body=(SHOP / name).read_bytes(), content_type=MIME[".js"])
+
     context = webkit.new_context()
     context.route(f"{API}/triage/**", serve)
+    context.route(f"{API}/shop/**", serve_shared)
     return context
 
 
@@ -1149,6 +1164,63 @@ def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
     expect(card).to_have_count(0)
     expect(signed_in.locator("#notice")).to_have_text("他で処理済み")
     assert _copy_status(stack, copy_id) == "research"
+
+
+# Amazon's cover host answers with the fixture JPEG for one ISBN-10 and the
+# 1 x 1 placeholder for the rest; no test reaches it (pwa-amazon-covers D8).
+AMAZON_HOST = "https://images-na.ssl-images-amazon.com"
+COVERED = "9784088725093"  # ISBN-10 4088725093, which the JPEG answers
+NOT_COVERED = _isbn13("978400000019")
+NO_ISBN10 = _isbn13("979100000001")  # a 979 ISBN has no ISBN-10
+
+
+def _isbn10(isbn13: str) -> str:
+    total = sum((10 - i) * int(d) for i, d in enumerate(isbn13[3:12]))
+    check = -total % 11
+    return isbn13[3:12] + ("X" if check == 10 else str(check))
+
+
+def test_triage_amazon_cover(stack, signed_in):
+    """A 978 candidate shows Amazon's cover with the tag, a placeholder shows
+    an empty box and no tag, and a 979 candidate has no box and no request
+    (spec: A stand-in cover from Amazon)."""
+    requests_made = []
+
+    def host(route):
+        requests_made.append((route.request.url, route.request.headers.get("referer")))
+        covered = "/4088725093." in route.request.url
+        route.fulfill(
+            body=(FIXTURE_COVER if covered else FIXTURE_PLACEHOLDER).read_bytes(),
+            content_type="image/jpeg" if covered else "image/gif",
+            headers={"access-control-allow-origin": "*"},
+        )
+
+    signed_in.route(f"{AMAZON_HOST}/**", host)
+    covered = _add_candidate(stack, "20", COVERED)
+    blank = _add_candidate(stack, "21", NOT_COVERED)
+    none = _add_candidate(stack, "22", NO_ISBN10)
+    signed_in.reload()
+
+    def card(copy_id):
+        return signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+    expect(card(covered)).to_be_visible()
+    expect(card(covered).locator(".cover-box img")).to_have_js_property(
+        "naturalWidth", 299
+    )
+    expect(card(covered).locator(".amazon-tag")).to_have_text("Amazon")
+    # The placeholder: the box stays, the image and the tag are hidden.
+    expect(card(blank).locator(".cover-box")).to_have_count(1)
+    expect(card(blank).locator(".cover-box img")).to_be_hidden()
+    expect(card(blank).locator(".amazon-tag")).to_be_hidden()
+    expect(card(none)).to_be_visible()
+    expect(card(none).locator(".cover-box")).to_have_count(0)
+    signed_in.wait_for_load_state("networkidle")
+    assert {url for url, _ in requests_made} == {
+        f"{AMAZON_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg",
+        f"{AMAZON_HOST}/images/P/{_isbn10(NOT_COVERED)}.09.LZZZZZZZ.jpg",
+    }
+    assert all(not referer for _, referer in requests_made)
 
 
 def test_triage_credit_line(triage_page):

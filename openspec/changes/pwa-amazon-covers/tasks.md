@@ -78,10 +78,10 @@ Not taken: 1.1 found `access-control-allow-origin: *` on both replies
 
 ## 5. Triage (about 1 hour with the test)
 
-- [ ] 5.1 Test first: the triage test in `tests/deploy/test_stack.py` (D8), with
+- [x] 5.1 Test first: the triage test in `tests/deploy/test_stack.py` (D8), with
       `_triage_context` also serving `/shop/cover.js` and `/shop/isbn.js` and
       answering the host. Verify: it fails.
-- [ ] 5.2 `app/triage/triage.js` imports `../shop/cover.js`; `renderCard` adds
+- [x] 5.2 `app/triage/triage.js` imports `../shop/cover.js`; `renderCard` adds
       the box with `amazonImg(row.isbn)` and the tag for a 978 ISBN (D7);
       `LABELS` gains the tag; `app/triage/index.html`'s card template gets the
       box's slot; `app/triage/triage.css` the box and tag. Verify: the test

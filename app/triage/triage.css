@@ -162,6 +162,33 @@ input {
   background: var(--card);
 }
 
+.candidate {
+  display: flow-root;
+}
+
+/* Amazon's cover in a fixed box on the right, with no border or fill, so an
+   empty one (no image, or a placeholder) is no placeholder. */
+.candidate .cover-box {
+  float: right;
+  width: 52px;
+  margin: 0 0 0.25rem 0.75rem;
+}
+
+.candidate .cover-box img {
+  display: block;
+  width: 52px;
+  height: 74px;
+  object-fit: contain;
+}
+
+.candidate .amazon-tag {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
 .candidate dl {
   display: flex;
   flex-wrap: wrap;
