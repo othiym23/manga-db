@@ -216,6 +216,30 @@ D8)';
 
 
 --
+-- Name: magazine_code_reading; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.magazine_code_reading AS (
+	"雑誌コード" text,
+	"増刊" boolean,
+	"月号" integer,
+	year integer,
+	year_inferred boolean
+);
+
+
+--
+-- Name: TYPE magazine_code_reading; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.magazine_code_reading IS 'A 491 code read as its fields (雑誌コード 手引き 2025 pp. 1, 2, 4–5, 10): the printed 雑誌コード;
+増刊 when its last digit is even (a 増刊 of the 本誌 one less); 月号 1–12, or NULL outside the
+月刊誌 range (first digit 0 or 1), outside 01–12, or with no year; year, or NULL when unreadable;
+year_inferred when the code is pre-2026 (digit 4 is 0), so only the year''s ones digit is printed
+(spec catalog/magazines; shop-magazines design D4)';
+
+
+--
 -- Name: name_reading; Type: DOMAIN; Schema: public; Owner: -
 --
 
@@ -251,7 +275,8 @@ CREATE TYPE public.origin_source AS ENUM (
     'shop_add',
     'checkout',
     'reconciliation',
-    'manual'
+    'manual',
+    'shop_issue'
 );
 
 
@@ -260,8 +285,10 @@ CREATE TYPE public.origin_source AS ENUM (
 --
 
 COMMENT ON TYPE public.origin_source IS 'What created a 体現形 or 個別資料: the Airtable loaders, the discovery worker, a shop add settled by
-apply_add, record_purchase at checkout or for a past receipt (copies only), or anything else
-(manual: Studio, SQL by hand) (spec catalog/provenance; design D22)';
+apply_add, record_purchase at checkout or for a past receipt (copies only), the shop from a
+magazine issue''s 491 code when the owner wanted or bought it (shop_issue; its source record is the
+体現形''s own 書籍JANコード), or anything else (manual: Studio, SQL by hand) (spec
+catalog/provenance; receipt-details design D22; shop-magazines design D7)';
 
 
 --
@@ -1328,6 +1355,39 @@ $$;
 COMMENT ON FUNCTION public.check_circle_links() IS 'Constraint trigger, deferred to commit: each 同人誌 touched that still exists has
 at least one サークル link, and a stand-in link only alone (catalog/doujinshi:
 Every 同人誌 links at least one サークル; ADR-010 §2)';
+
+
+--
+-- Name: check_jan_codes(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.check_jan_codes() RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_ids text;
+BEGIN
+    SELECT string_agg(t.id::text, ', ' ORDER BY t.id) INTO v_ids
+    FROM 体現形 AS t
+    WHERE t."書籍JANコード" IS NOT NULL AND NOT isbn13_is_valid(t."書籍JANコード");
+    IF v_ids IS NOT NULL THEN
+        RAISE EXCEPTION '書籍JANコード with a bad check digit: fix these 体現形 (Studio), then migrate again'
+            USING ERRCODE = '55000', DETAIL = '体現形_id: ' || v_ids;
+    END IF;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION check_jan_codes(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.check_jan_codes() IS 'The guard before 体現形_書籍JANコード_check gains the check digit: raises 55000, DETAIL
+体現形_id: <ids>, when any 書籍JANコード fails isbn13_is_valid (the EAN-13 check, モジュラス10
+ウエイト3, 雑誌コード 手引き 2025 p. 10), so the migration stops naming the rows to fix rather
+than failing on the first. The prefix needs no guard: the old CHECK held it. Kept for a re-check
+by hand; no API role runs it (shop-magazines design D3)';
 
 
 --
@@ -3481,6 +3541,106 @@ Editing the store''s zone moves it (ADR-006 §6; spec catalog/purchases; design 
 
 
 --
+-- Name: 体現形; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形" (
+    id integer NOT NULL,
+    "巻_id" integer NOT NULL,
+    "キャリア種別" public."キャリア種別" NOT NULL,
+    isbn text,
+    "書籍JANコード" text,
+    "出版者" text,
+    "頒布者" text,
+    "出版社_id" integer NOT NULL,
+    "成年コミック" boolean DEFAULT false NOT NULL,
+    publication_date date,
+    release_date date,
+    publisher_url text,
+    amazon_url text,
+    cdjapan_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    "版表示" text NOT NULL,
+    CONSTRAINT "体現形_isbn_check" CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
+    CONSTRAINT "体現形_書籍JANコード_check" CHECK ((public.isbn13_is_valid("書籍JANコード") AND ("書籍JANコード" ~ '^(192|491)[0-9]{10}$'::text))),
+    CONSTRAINT "体現形_版表示_check" CHECK ((btrim("版表示") <> ''::text))
+);
+
+
+--
+-- Name: COLUMN "体現形".isbn; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形".isbn IS 'ISBN-13 only, normalized on write by 体現形_isbn_正規化(); ISBN-10 is converted';
+
+
+--
+-- Name: COLUMN "体現形"."書籍JANコード"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."書籍JANコード" IS 'The second barcode: a book''s 192 price and classification code (ADR-001 §12), or a magazine
+issue''s 491 code (定期刊行物JANコード, ADR-001 §14), 13 digits with a valid EAN-13 check digit.
+Not unique: a pre-2026 491 code repeats every ten years (spec catalog/magazines; shop-magazines
+design D3)';
+
+
+--
+-- Name: COLUMN "体現形"."出版者"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."出版者" IS 'Publisher statement transcribed as printed (NCR2018 §2.5.3); independent of 出版社_id';
+
+
+--
+-- Name: COLUMN "体現形"."頒布者"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."頒布者" IS 'Distributor statement transcribed as printed (NCR2018 §2.6.3); independent of 出版社_id';
+
+
+--
+-- Name: COLUMN "体現形"."出版社_id"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."出版社_id" IS 'The house its シリーズ belongs to now, or, with no シリーズ, the house that publishes it now; absorbed houses map to the absorbing one. Used for filtering; 出版者 keeps the printed name (design: What 体現形.出版社_id means; ADR-001 §8)';
+
+
+--
+-- Name: COLUMN "体現形"."成年コミック"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."成年コミック" IS 'The 成年コミック mark is printed on the cover or obi; independent of any 対象利用者 term';
+
+
+--
+-- Name: COLUMN "体現形"."版表示"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printed or assigned (NCR2018 #2.3 版表示): 通常版, 特装版, 限定版, …; 通常版 when nothing else is known';
+
+
+--
+-- Name: magazine_issue(public."体現形"); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.magazine_issue(public."体現形") RETURNS public.magazine_code_reading
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$ SELECT read_magazine_code($1."書籍JANコード", coalesce($1.publication_date, $1.release_date)) $_$;
+
+
+--
+-- Name: FUNCTION magazine_issue(public."体現形"); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.magazine_issue(public."体現形") IS 'The reading of a 体現形''s stored 491 code, its decade taken from the issue''s own publication or
+sale date; NULL for no code or a 192 one. A computed field under PostgREST, and what ad-hoc
+queries for missing issues use (ADR-006 §6; spec catalog/magazines; shop-magazines design D4)';
+
+
+--
 -- Name: make_add_from_book(uuid, integer, text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3746,6 +3906,75 @@ space removed, as the worker''s ndl._norm does. publisher_variant is unique on i
 catalog/collection-model, "A variant is recorded once"; D1 of kept-add-actions). IMMUTABLE and not
 SECURITY DEFINER, since it reads no table and is an index expression: like add_retry_interval, the
 one exception to "every function SECURITY DEFINER" (preflight F18)';
+
+
+--
+-- Name: read_magazine_code(text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.read_magazine_code(code text, near date DEFAULT NULL::date) RETURNS public.magazine_code_reading
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+    v_y1 integer;
+    v_y2 integer;
+    v_year integer;
+    v_month integer;
+    v_latest integer;
+    v_near integer;
+    v_below integer;
+BEGIN
+    -- 491 Y1 Z1–Z5 V1V2 Y2 C: a valid EAN-13 starting 491, else no reading.
+    IF code IS NULL OR code !~ '^491[0-9]{10}$' OR NOT isbn13_is_valid(code) THEN
+        RETURN NULL;
+    END IF;
+    v_y1 := substr(code, 4, 1)::integer;
+    v_y2 := substr(code, 12, 1)::integer;
+    IF v_y1 >= 2 THEN
+        -- From 2026: the year's tens and ones digits.
+        v_year := 2000 + 10 * v_y1 + v_y2;
+        IF v_year < 2026 THEN
+            v_year := NULL;
+        END IF;
+    ELSIF v_y1 = 0 THEN
+        -- Before 2026: the ones digit only. The latest such year no later
+        -- than 2025, or, given a date, the one nearest its year (ties: the
+        -- later).
+        v_latest := 2020 + v_y2 - CASE WHEN v_y2 > 5 THEN 10 ELSE 0 END;
+        v_near := extract(YEAR FROM near)::integer;
+        IF v_near IS NULL OR v_near >= v_latest THEN
+            v_year := v_latest;
+        ELSE
+            v_below := v_near - (v_near - v_y2) % 10;
+            v_year := CASE WHEN v_near - v_below < v_below + 10 - v_near THEN v_below ELSE v_below + 10 END;
+        END IF;
+    END IF;
+    IF v_year IS NOT NULL AND substr(code, 5, 1) IN ('0', '1') AND substr(code, 10, 2)::integer BETWEEN 1 AND 12 THEN
+        v_month := substr(code, 10, 2)::integer;
+    END IF;
+    RETURN row(
+        substr(code, 5, 5),
+        substr(code, 9, 1)::integer % 2 = 0,
+        v_month,
+        v_year,
+        v_y1 = 0
+    )::magazine_code_reading;
+END;
+$_$;
+
+
+--
+-- Name: FUNCTION read_magazine_code(code text, near date); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.read_magazine_code(code text, near date) IS 'Reads a 491 code as magazine_code_reading, or NULL when it is not 13 digits starting 491 with a
+valid check digit. From 2026 the year is 20 and digits 4 and 12, and must be 2026 or later (else
+year and 月号 are NULL; digit 4 = 1 likewise). Before 2026 (digit 4 is 0) it is the year ending in
+digit 12, no later than 2025, nearest near''s year (ties: the later), or with no near the latest
+such year, and year_inferred is true. The 月号 is the year of the 月号, not of the sale. The same
+rule as isbn.js readMagazineCode and scripts/load/magazine_codes.py read, over
+tests/magazine_code_cases.json (spec catalog/magazines; shop-magazines design D4)';
 
 
 --
@@ -5745,84 +5974,6 @@ COMMENT ON COLUMN public.authority_reply.isbn IS 'The ISBN asked about, as store
 
 COMMENT ON COLUMN public.authority_reply.record_count IS 'How many bibliographic records the reply held, creators or not; 0 when NDL
 has none for the ISBN (design D9)';
-
-
---
--- Name: 体現形; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形" (
-    id integer NOT NULL,
-    "巻_id" integer NOT NULL,
-    "キャリア種別" public."キャリア種別" NOT NULL,
-    isbn text,
-    "書籍JANコード" text,
-    "出版者" text,
-    "頒布者" text,
-    "出版社_id" integer NOT NULL,
-    "成年コミック" boolean DEFAULT false NOT NULL,
-    publication_date date,
-    release_date date,
-    publisher_url text,
-    amazon_url text,
-    cdjapan_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    "版表示" text NOT NULL,
-    CONSTRAINT "体現形_isbn_check" CHECK ((public.isbn13_is_valid(isbn) AND (isbn ~ '^97[89]'::text))),
-    CONSTRAINT "体現形_書籍JANコード_check" CHECK (("書籍JANコード" ~ '^(192|491)[0-9]{10}$'::text)),
-    CONSTRAINT "体現形_版表示_check" CHECK ((btrim("版表示") <> ''::text))
-);
-
-
---
--- Name: COLUMN "体現形".isbn; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形".isbn IS 'ISBN-13 only, normalized on write by 体現形_isbn_正規化(); ISBN-10 is converted';
-
-
---
--- Name: COLUMN "体現形"."書籍JANコード"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."書籍JANコード" IS 'The second (price and classification) barcode (ADR-001 §12)';
-
-
---
--- Name: COLUMN "体現形"."出版者"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."出版者" IS 'Publisher statement transcribed as printed (NCR2018 §2.5.3); independent of 出版社_id';
-
-
---
--- Name: COLUMN "体現形"."頒布者"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."頒布者" IS 'Distributor statement transcribed as printed (NCR2018 §2.6.3); independent of 出版社_id';
-
-
---
--- Name: COLUMN "体現形"."出版社_id"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."出版社_id" IS 'The house its シリーズ belongs to now, or, with no シリーズ, the house that publishes it now; absorbed houses map to the absorbing one. Used for filtering; 出版者 keeps the printed name (design: What 体現形.出版社_id means; ADR-001 §8)';
-
-
---
--- Name: COLUMN "体現形"."成年コミック"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."成年コミック" IS 'The 成年コミック mark is printed on the cover or obi; independent of any 対象利用者 term';
-
-
---
--- Name: COLUMN "体現形"."版表示"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形"."版表示" IS 'Edition statement as printed or assigned (NCR2018 #2.3 版表示): 通常版, 特装版, 限定版, …; 通常版 when nothing else is known';
 
 
 --
@@ -11121,6 +11272,30 @@ both directions; ADR-011 §1)';
 
 
 --
+-- Name: 著作_雑誌コード; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作_雑誌コード" (
+    "著作_id" integer NOT NULL,
+    "雑誌コード" text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "著作_雑誌コード_雑誌コード_check" CHECK (("雑誌コード" ~ '^[0-9]{5}$'::text))
+);
+
+
+--
+-- Name: TABLE "著作_雑誌コード"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."著作_雑誌コード" IS 'A magazine''s 雑誌コード: the 本誌''s 5-digit code, as its issues print it in their 491 code
+(雑誌コード 手引き 2025 pp. 1, 2). A magazine without one has no row (ADR-006 §3); the key goes
+to magazine_details, so only a magazine has one (ADR-001 §14). A code belongs to one magazine. A
+増刊 prints the code plus 1 and has no row of its own (spec catalog/magazines; shop-magazines
+design D2)';
+
+
+--
 -- Name: 著作間の関連_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -12908,6 +13083,22 @@ COMMENT ON CONSTRAINT "著作_典拠形アクセス・ポイント_key" ON publi
 
 
 --
+-- Name: 著作_雑誌コード 著作_雑誌コード_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作_雑誌コード"
+    ADD CONSTRAINT "著作_雑誌コード_pkey" PRIMARY KEY ("著作_id");
+
+
+--
+-- Name: 著作_雑誌コード 著作_雑誌コード_雑誌コード_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作_雑誌コード"
+    ADD CONSTRAINT "著作_雑誌コード_雑誌コード_key" UNIQUE ("雑誌コード");
+
+
+--
 -- Name: 著作間の関連 著作間の関連_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13253,6 +13444,13 @@ CREATE INDEX "体現形_出版社_id_idx" ON public."体現形" USING btree ("�
 --
 
 CREATE INDEX "体現形_巻_id_idx" ON public."体現形" USING btree ("巻_id");
+
+
+--
+-- Name: 体現形_書籍JANコード_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "体現形_書籍JANコード_idx" ON public."体現形" USING btree ("書籍JANコード");
 
 
 --
@@ -14522,6 +14720,13 @@ CREATE TRIGGER "set_著作_modified_at" BEFORE UPDATE ON public."著作" FOR EAC
 
 
 --
+-- Name: 著作_雑誌コード set_著作_雑誌コード_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "set_著作_雑誌コード_modified_at" BEFORE UPDATE ON public."著作_雑誌コード" FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: 著作間の関連 set_著作間の関連_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15766,6 +15971,14 @@ ALTER TABLE ONLY public."結合商標"
 
 ALTER TABLE ONLY public."統制語"
     ADD CONSTRAINT "統制語_vocabulary_id_role_fkey" FOREIGN KEY (vocabulary_id, role) REFERENCES public.vocabulary(id, role) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: 著作_雑誌コード 著作_雑誌コード_著作_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."著作_雑誌コード"
+    ADD CONSTRAINT "著作_雑誌コード_著作_id_fkey" FOREIGN KEY ("著作_id") REFERENCES public.magazine_details("著作_id") ON DELETE RESTRICT;
 
 
 --

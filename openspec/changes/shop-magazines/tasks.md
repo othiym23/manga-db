@@ -54,7 +54,7 @@ Files: `supabase/migrations/<ts>_shop_issue_origin.sql` (the enum value alone,
 D7), `supabase/migrations/<ts>_shop_magazines.sql` (the rest, written across
 groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
-- [ ] 2.1 Tests first, in `380`: the world (百合姫 `13739`: 2026年4月号 owned
+- [x] 2.1 Tests first, in `380`: the world (百合姫 `13739`: 2026年4月号 owned
       with its code, 2026年5月号 `want` with its code, 2025年12月号 with no
       code; Kiss `02993` with `613号`; two issues ten years apart sharing a
       pre-2026 code). Assertions: a code recorded and read back, a 4-digit and a
@@ -65,28 +65,28 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       magazine's code is recorded; Malformed code refused; One code, one
       magazine; Bad check digit refused; Valid magazine code stored; A repeated
       pre-2026 code is allowed.)
-- [ ] 2.2 The enum migration: `ALTER TYPE origin_source ADD VALUE 'shop_issue'`
+- [x] 2.2 The enum migration: `ALTER TYPE origin_source ADD VALUE 'shop_issue'`
       in its own file, with the comment from D7.
-- [ ] 2.3 `著作_雑誌コード` (D2): PK `著作_id` to `magazine_details`,
+- [x] 2.3 `著作_雑誌コード` (D2): PK `著作_id` to `magazine_details`,
       `雑誌コード` UNIQUE with the `^[0-9]{5}$` CHECK, audit columns and
       trigger, `COMMENT ON` citing ADR-006 §3.
-- [ ] 2.4 The CHECK on `体現形.書籍JANコード` (D3): the guard that raises 55000
+- [x] 2.4 The CHECK on `体現形.書籍JANコード` (D3): the guard that raises 55000
       with the failing ids, then drop and re-add as
       `isbn13_is_valid(…) AND … ~ '^(192|491)[0-9]{10}$'`; the index on
       `体現形 (書籍JANコード)`.
-- [ ] 2.5 `magazine_code_reading`, `read_magazine_code(text, date)` and
+- [x] 2.5 `magazine_code_reading`, `read_magazine_code(text, date)` and
       `magazine_issue(体現形)` (D4), IMMUTABLE, with explicit `GRANT EXECUTE` to
       `authenticated` and
       `REVOKE … FROM PUBLIC, anon, service_role, discovery_worker`.
-- [ ] 2.6 `tests/load/test_magazine_codes.py`, written first: the case file
+- [x] 2.6 `tests/load/test_magazine_codes.py`, written first: the case file
       through `scripts/load/magazine_codes.py` (`read`, `compose`,
       `designation`) and, in one query on the pytest database fixture, through
       `read_magazine_code`. Then `scripts/load/magazine_codes.py`. This is the
       Python and SQL half of D4's three implementations.
-- [ ] 2.7 Glossary Schema column: fill 雑誌コード, 月号, 増刊 and the other rows
+- [x] 2.7 Glossary Schema column: fill 雑誌コード, 月号, 増刊 and the other rows
       D14 names with the identifiers now that they exist
       (`docs/domain/glossary.md`); the `db:test` glossary check needs them.
-- [ ] 2.8 `mise run db:test` (forward) and the case-file pytest green for this
+- [x] 2.8 `mise run db:test` (forward) and the case-file pytest green for this
       group.
 
 ## 3. Schema 2: lookup, issues made on demand, origins (about 1.5 h)
