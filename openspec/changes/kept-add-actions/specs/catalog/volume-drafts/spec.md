@@ -226,11 +226,11 @@ The owner SHALL be able, for a kept add, to:
     add SHALL be settled on it as requirement "A volume known without its ISBN
     takes the scanned ISBN" says;
   - otherwise, the 巻 (unless the 表現形 has that 単行本 巻次) and a 体現形 with
-    the add's ISBN, that 出版社, 版表示 通常版 and the シリーズ of the 著作's
-    latest 体現形 of that 出版社, if it has one (else unconfirmed), SHALL be
-    created, and the add SHALL be settled as the processor settles a found
-    volume (a bought add's line gets its copy, any other add's copy gets the
-    add's status);
+    the add's ISBN, that 出版社, 版表示 通常版 and the シリーズ of the latest
+    単行本 体現形 of that 出版社 under the 著作's ja 表現形, if it has one (else
+    unconfirmed), SHALL be created, and the add SHALL be settled as the
+    processor settles a found volume (a bought add's line gets its copy, any
+    other add's copy gets the add's status);
 
   either way the add SHALL become `added`, and the 体現形 SHALL await NDL
   (requirement "A volume made from the book awaits NDL"). An ISBN not beginning

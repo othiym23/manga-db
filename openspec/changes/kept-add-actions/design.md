@@ -294,8 +294,10 @@ or keeps `ambiguous`, `volume exists without ISBN` when several have none.
    (D17) and goes on; it does not refuse. Several such 体現形: 22023, named in
    the message (the processor keeps the same case `ambiguous`, D4); the owner
    accepted that the add then needs attention (answer d). None: steps 4 and 5.
-4. The シリーズ: the one シリーズ of the 著作's latest 体現形 of that 出版社
-   (`_LATEST`'s order), if that 体現形 has exactly one; else NULL (未確認).
+4. The シリーズ: the one シリーズ of the latest 単行本 体現形 of that 出版社
+   under the 著作's ja 表現形 (`_LATEST`'s order), if that 体現形 has exactly
+   one; else NULL (未確認). Only the 単行本 run is read, because the volume is
+   a 単行本, and a 文庫 or 新装版 label must not land on it.
 5. `clear_kept`, then `apply_add(add_id, volume)` with
    `{著作_id, 巻次, 出版社_id, 出版者: null, release_date: null, シリーズ_id, 版表示: '通常版', edition_type: '単行本', awaiting_ndl: true}`.
    `apply_add` runs as postgres inside this SECURITY DEFINER function, finds or
@@ -334,7 +336,10 @@ step 2 (the ISBN is on a 体現形) and step 3 (a new 体現形):
 The wider owned set is used in the existing bought branch too, so a
 duplicate-only 体現形 also makes a bought copy `duplicate`. This changes the
 existing bought branch for one case (a 体現形 whose only owned copy is
-`duplicate`); reading (d) is that case, and a pgTAP case pins it.
+`duplicate`); reading (d) is that case, and a pgTAP case pins it. A `duplicate`
+copy on a later line of the same purchase does not count: two copies bought at
+once are not "already owned", so the earlier line stays `purchased` (310, "Two
+bought adds of one ISBN").
 
 ### D9. Edition types through `apply_add`
 
