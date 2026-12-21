@@ -407,3 +407,9 @@ offline proof moves to the device.
   scenario. _Recommendation:_ yes.
 - **C5. Light path.** _Recommendation:_ approve Gates 2 and 3 together, with
   `tasks.md` as the plan.
+
+## Later notes
+
+- 2026-12-20: the caption is a small Amazon mark (owner's file, staged like the
+  app icons; placeholder in the repository). It replaces the 「Amazon」 text
+  under the image on shop and triage cards; `alt` and `title` stay "Amazon".

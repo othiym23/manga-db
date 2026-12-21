@@ -3,6 +3,7 @@
 // on the device; the filter is never sent to the server. Cards are built with
 // textContent only.
 import { amazonOf, coverOf, imageKey, imageUrl, markOf } from "./cache.js";
+import { amazonMark } from "./cover.js";
 import { applyLabels, t } from "./i18n.js";
 
 // The statuses each preset lists. `in cart` copies stay in every preset
@@ -312,13 +313,13 @@ async function addImage(card, image, className) {
     card.prepend(img);
     return;
   }
-  // Amazon's image, marked as Amazon's: a small caption under it
+  // Amazon's image, marked as Amazon's: a small Amazon mark under it
   // (pwa-amazon-covers D5).
   const box = document.createElement("div");
   box.className = "cover-box";
   const tag = document.createElement("p");
   tag.className = "amazon-tag";
-  tag.dataset.i18n = "amazonTag";
+  tag.append(amazonMark("amazon-mark.png", t("amazonTag")));
   box.append(img, tag);
   applyLabels(box);
   card.dataset.coverSource = "amazon";

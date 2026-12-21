@@ -8,7 +8,8 @@ owner's default art folder (~/projects/manga-db-private/app-stage). When the
 owner's source for an app exists in `icons.private_sources()`, generates that
 app's four icons from it over the placeholders. The staged shop's sw.js VERSION
 is always rewritten from the staged files. The owner's art is never copied:
-only the icons made from it land in the stage, and being outside the checkout
+only the icons made from it land in the stage (plus the Amazon mark, a file
+the owner supplies, copied as is), and being outside the checkout
 no jj snapshot at any revision can pick them up (I1, 2026-12-19).
 """
 
@@ -23,6 +24,7 @@ import icons  # noqa: E402
 import shop_files  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
+AMAZON_MARK = "amazon-mark.png"  # optional owner source, copied as is (32×32)
 
 
 def app_stage() -> Path:
@@ -43,10 +45,22 @@ def _copy_app(src: Path, dst: Path) -> None:
         shutil.copy2(path, dst / rel)
 
 
+def _mark_problem(path: Path) -> str | None:
+    """The owner's Amazon mark must be a PNG (magic bytes only: it is not resized)."""
+    with path.open("rb") as handle:
+        if handle.read(8) != icons.PNG_MAGIC:
+            return f"{path}: not a PNG"
+    return None
+
+
 def stage(app_root: Path, stage_root: Path, sources: Path, make=icons.make_icons):
     """Stage each app; returns {app: True if the owner's icons were made}.
-    Both sources are checked before the stage is touched."""
+    All sources are checked before the stage is touched. The owner's
+    amazon-mark.png, when present, replaces the shop's placeholder as is."""
     owners = {}
+    mark = sources / AMAZON_MARK
+    if mark.exists() and (problem := _mark_problem(mark)) is not None:
+        raise SystemExit(problem)
     for app in icons.APPS:
         src = sources / f"{app}.png"
         owners[app] = src.exists()
@@ -61,6 +75,8 @@ def stage(app_root: Path, stage_root: Path, sources: Path, make=icons.make_icons
         _copy_app(app_root / app, out)
         if owners[app]:
             make(src, out)
+        if app == "shop" and mark.exists():
+            shutil.copyfile(mark, out / AMAZON_MARK)
     shop_files.write_version(stage_root / "shop")
     return owners
 
@@ -97,6 +113,11 @@ def main() -> int:
                 f"warning: {app}: placeholder icons (no {sources / (app + '.png')})",
                 file=sys.stderr,
             )
+    mark = sources / AMAZON_MARK
+    if mark.exists():
+        print(f"shop: owner's Amazon mark from {sources}")
+    else:
+        print(f"warning: shop: placeholder Amazon mark (no {mark})", file=sys.stderr)
     print(f"staged in {target}")
     return 0
 

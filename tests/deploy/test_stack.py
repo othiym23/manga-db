@@ -38,6 +38,7 @@ from tests.deploy.conftest import (
     REPO,
     compose,
     docker_available,
+    expect_amazon_mark,
     fresh_code,
 )
 
@@ -1205,14 +1206,14 @@ def test_triage_amazon_cover(stack, signed_in):
         return signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
 
     expect(card(covered)).to_be_visible()
-    expect(card(covered).locator(".cover-box img")).to_have_js_property(
+    expect(card(covered).locator(".cover-box > img")).to_have_js_property(
         "naturalWidth", 299
     )
-    expect(card(covered).locator(".amazon-tag")).to_have_text("Amazon")
+    expect_amazon_mark(card(covered))
     # The placeholder: the box stays, the image and the tag are hidden.
     expect(card(blank).locator(".cover-box")).to_have_count(1)
-    expect(card(blank).locator(".cover-box img")).to_be_hidden()
-    expect(card(blank).locator(".amazon-tag")).to_be_hidden()
+    expect(card(blank).locator(".cover-box > img")).to_be_hidden()
+    expect(card(blank).locator(".amazon-tag img.amazon-mark")).to_be_hidden()
     expect(card(none)).to_be_visible()
     expect(card(none).locator(".cover-box")).to_have_count(0)
     signed_in.wait_for_load_state("networkidle")

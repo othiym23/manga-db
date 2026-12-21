@@ -2,7 +2,7 @@
 // No build step: supabase-js is the vendored UMD bundle (window.supabase), and
 // config.js, which is not in git, exports the anon key (design D2).
 import { anonKey } from "./config.js";
-import { amazonImg } from "../shop/cover.js";
+import { amazonImg, amazonMark } from "../shop/cover.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -274,6 +274,7 @@ function addCover(card, isbn) {
     return;
   }
   const tag = box.querySelector(".amazon-tag");
+  tag.replaceChildren(amazonMark("../shop/amazon-mark.png", t("amazonTag")));
   tag.hidden = true;
   img.addEventListener("load", () => {
     tag.hidden = img.hidden; // amazonImg's own listener has run by now

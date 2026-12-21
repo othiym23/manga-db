@@ -351,3 +351,15 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "stack" in item.keywords:
             item.add_marker(skip)
+
+
+def expect_amazon_mark(card) -> None:
+    """The card's Amazon mark shows: an img with alt "Amazon", drawn 16×16
+    (pwa-amazon-covers)."""
+    from playwright.sync_api import expect
+
+    mark = card.locator(".amazon-tag img.amazon-mark")
+    expect(mark).to_be_visible()
+    expect(mark).to_have_attribute("alt", "Amazon")
+    box = mark.bounding_box()
+    assert box is not None and (round(box["width"]), round(box["height"])) == (16, 16)

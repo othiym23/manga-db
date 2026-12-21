@@ -46,6 +46,7 @@ from tests.deploy.conftest import (
     PASSWORD,
     REPO,
     docker_available,
+    expect_amazon_mark,
     fresh_code,
 )
 from tests.deploy.make_barcode_fixture import FIXTURE as FIXTURE_PNG
@@ -1137,7 +1138,7 @@ def test_amazon_cover_on_cards(stack, world, shop_signed_in):
     expect(covered.locator("img.cover")).to_have_count(1)
     expect(covered.locator("img.cover")).to_have_js_property("naturalWidth", 299)
     expect(covered).to_have_attribute("data-cover-source", "amazon")
-    expect(covered.locator(".amazon-tag")).to_have_text("Amazon")
+    expect_amazon_mark(covered)
 
     blank = _card(page, world["b2"])
     expect(blank.locator("img.mark")).to_have_count(1)  # the images are cached
@@ -1184,7 +1185,11 @@ def test_amazon_cover_offline(stack, world, shop_signed_in):
         expect(page.locator("#offline")).to_be_visible()
         expect(covered.locator("img.cover")).to_have_count(1)
         expect(covered.locator("img.cover")).to_have_js_property("naturalWidth", 299)
-        expect(covered.locator(".amazon-tag")).to_have_text("Amazon")
+        expect_amazon_mark(covered)
+        # precached, so it loads with no network
+        expect(covered.locator("img.amazon-mark")).not_to_have_js_property(
+            "naturalWidth", 0
+        )
     finally:
         page.context.set_offline(False)
     assert requests == []

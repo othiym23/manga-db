@@ -365,6 +365,35 @@ def test_stage_owners_icons(tmp_path, monkeypatch):
     assert not (tmp_path / "stage2").exists()
 
 
+def test_stage_amazon_mark(tmp_path):
+    """The owner's amazon-mark.png replaces the placeholder as is, VERSION
+    follows, a non-PNG stops the stage; without one the placeholder stays
+    (pwa-amazon-covers)."""
+    src = tmp_path / "owner"
+    src.mkdir()
+    mark = _png(32, 32, 6)
+    (src / "amazon-mark.png").write_bytes(mark)
+    out = tmp_path / "stage"
+    stage_apps.stage(REPO / "app", out, src, make=_fake_make)
+    assert (out / "shop" / "amazon-mark.png").read_bytes() == mark
+    assert (REPO / "app/shop/amazon-mark.png").read_bytes() != mark
+    assert not (out / "triage" / "amazon-mark.png").exists()
+    shop = out / "shop"
+    assert shop_files.precache_problems(shop) == []
+    assert f'"{shop_files.content_version(shop)}"' in (shop / "sw.js").read_text()
+    # no mark: the placeholder is staged unchanged
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    stage_apps.stage(REPO / "app", tmp_path / "stage2", bare, make=_fake_make)
+    assert (tmp_path / "stage2/shop/amazon-mark.png").read_bytes() == (
+        REPO / "app/shop/amazon-mark.png"
+    ).read_bytes()
+    (src / "amazon-mark.png").write_bytes(b"GIF89a")
+    with pytest.raises(SystemExit, match="amazon-mark.png: not a PNG"):
+        stage_apps.stage(REPO / "app", tmp_path / "stage3", src, make=_fake_make)
+    assert not (tmp_path / "stage3").exists()
+
+
 def test_stage_never_tracked(monkeypatch):
     """The default stage lies outside the repository and holds no tracked file
     (D4.3, D5, review I1)."""

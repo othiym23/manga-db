@@ -26,6 +26,18 @@ export function isPlaceholder(width, height) {
   return width <= 1 && height <= 1;
 }
 
+// The small Amazon mark under Amazon's image (the owner's file, staged like
+// the app icons; a grey placeholder in the repository).
+export function amazonMark(src, label) {
+  const img = document.createElement("img");
+  img.className = "amazon-mark";
+  img.src = src;
+  img.alt = label;
+  img.title = label;
+  img.setAttribute("decoding", "async");
+  return img;
+}
+
 // The <img> for an ISBN: lazy, async, no Referer, hidden on a failed load or
 // the placeholder; null when the ISBN has no address. It does not check
 // navigator.onLine: the add card does, and the triage page is online only.

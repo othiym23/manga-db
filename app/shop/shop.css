@@ -385,10 +385,14 @@ select {
 
 .card .amazon-tag {
   margin: 0.15rem 0 0;
-  color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 1.2;
-  text-align: center;
+  line-height: 0;
+}
+
+.card img.amazon-mark {
+  display: block;
+  width: 16px;
+  height: 16px;
+  cursor: auto;
 }
 
 .card img.mark {
