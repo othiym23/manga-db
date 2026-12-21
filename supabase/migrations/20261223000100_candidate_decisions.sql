@@ -50,7 +50,8 @@ copy, because only the latest release matters; a copy released again updates its
 is current while nothing else has touched the copy since: status = the copy''s status and
 released_at = the copy''s modified_at (the release''s UPDATE sets modified_at to the same
 transaction timestamp, and any later UPDATE of the copy moves it). decide_candidate overrides a
-current release, and deletes the row when it does, or when it dismisses the copy (unified-app D18)
+current release, and deletes the copy''s row whenever it applies a decision, so a release counts
+for one decision only (unified-app D18)
 FD: 個別資料_id -> status, released_at';
 
 CREATE TRIGGER set_copy_release_modified_at BEFORE UPDATE ON copy_release
@@ -76,6 +77,7 @@ DECLARE
     v_prior_decision text;
     v_status item_status;
     v_manifestation_id integer;
+    v_already boolean;
 BEGIN
     -- 1. Replay: the op already applied returns, writing nothing; an op id
     -- reused for another decision is a client bug.
@@ -120,46 +122,48 @@ BEGIN
     END IF;
 
     -- 5. Already at the decision (the worker or another device chose the
-    -- same): the owner's intent holds, so record it without an UPDATE.
-    IF decide_candidate.decision = 'dismiss' OR v_status::text <> decide_candidate.decision THEN
-        IF v_status <> 'pending' THEN
-            -- 6. Released by the worker, and untouched since (D18): the
-            -- owner's decision overrides the release.
-            IF EXISTS (
-                SELECT 1
-                FROM copy_release AS r
-                WHERE
-                    r.個別資料_id = decide_candidate.copy_id
-                    AND r.status = v_status
-                    AND r.released_at = (
-                        SELECT c.modified_at FROM 個別資料 AS c WHERE c.id = decide_candidate.copy_id
-                    )
-            ) THEN
-                DELETE FROM copy_release AS r WHERE r.個別資料_id = decide_candidate.copy_id;
-                IF decide_candidate.decision = 'dismiss' THEN
-                    UPDATE 個別資料 AS c
-                    SET status = 'pending'
-                    WHERE c.id = decide_candidate.copy_id;
-                END IF;
-            ELSE
-                -- 7. Moved on, by another device or by hand.
-                RAISE EXCEPTION 'copy % is no longer pending', decide_candidate.copy_id
-                    USING ERRCODE = '55000', HINT = 'handled_elsewhere', DETAIL = v_status::text;
-            END IF;
-        END IF;
+    -- same): the owner's intent holds, so it is recorded without an UPDATE.
+    v_already := decide_candidate.decision <> 'dismiss' AND v_status::text = decide_candidate.decision;
 
-        -- 8. Apply.
-        IF decide_candidate.decision = 'dismiss' THEN
-            -- A stale release row (a copy released, then reset to pending by
-            -- hand) would make the copy's DELETE hit its foreign key, which
-            -- dismiss_discovered reports as has_records.
-            DELETE FROM copy_release AS r WHERE r.個別資料_id = decide_candidate.copy_id;
-            PERFORM dismiss_discovered(decide_candidate.copy_id);
+    IF NOT v_already AND v_status <> 'pending' THEN
+        -- 6. Released by the worker, and untouched since (D18): the owner's
+        -- decision overrides the release.
+        IF EXISTS (
+            SELECT 1
+            FROM copy_release AS r
+            WHERE
+                r.個別資料_id = decide_candidate.copy_id
+                AND r.status = v_status
+                AND r.released_at = (
+                    SELECT c.modified_at FROM 個別資料 AS c WHERE c.id = decide_candidate.copy_id
+                )
+        ) THEN
+            IF decide_candidate.decision = 'dismiss' THEN
+                UPDATE 個別資料 AS c
+                SET status = 'pending'
+                WHERE c.id = decide_candidate.copy_id;
+            END IF;
         ELSE
-            UPDATE 個別資料 AS c
-            SET status = decide_candidate.decision::item_status
-            WHERE c.id = decide_candidate.copy_id;
+            -- 7. Moved on, by another device or by hand.
+            RAISE EXCEPTION 'copy % is no longer pending', decide_candidate.copy_id
+                USING ERRCODE = '55000', HINT = 'handled_elsewhere', DETAIL = v_status::text;
         END IF;
+    END IF;
+
+    -- 8. Apply. Every applied decision first deletes the copy's release row:
+    -- an overridden release can't be overridden twice; a release the
+    -- decision matched (step 5) stops being current, so another device's
+    -- later decision is handled elsewhere (D18); and a stale row (a copy
+    -- released, then reset to pending by hand) would make the copy's DELETE
+    -- hit its foreign key, which dismiss_discovered reports as has_records.
+    DELETE FROM copy_release AS r WHERE r.個別資料_id = decide_candidate.copy_id;
+
+    IF decide_candidate.decision = 'dismiss' THEN
+        PERFORM dismiss_discovered(decide_candidate.copy_id);
+    ELSIF NOT v_already THEN
+        UPDATE 個別資料 AS c
+        SET status = decide_candidate.decision::item_status
+        WHERE c.id = decide_candidate.copy_id;
     END IF;
 
     -- 9. Record.
@@ -178,11 +182,12 @@ for another copy or decision; (2) an unknown decision raises 22023; (3) the copy
 missing copy raises P0002 with HINT handled_elsewhere; (4) a copy with no 体現形, or a loaded one
 (is_loaded_manifestation), raises 55000 with no hint; (5) a copy already at a want, queued or
 research decision is recorded without an update; (6) a copy whose copy_release row is current
-(status and released_at equal the copy''s status and modified_at) takes the decision, and the
-row is deleted (for dismiss the copy is first set back to pending); (7) any other copy that is
-not pending raises 55000 with HINT handled_elsewhere and DETAIL its status; (8) the status is
-set, or for dismiss any copy_release row is deleted and dismiss_discovered runs, whose refusals
-pass through (55000 HINT has_records among them); (9) the op is recorded in candidate_decision.
+(status and released_at equal the copy''s status and modified_at) takes the decision (for
+dismiss the copy is first set back to pending); (7) any other copy that is not pending raises
+55000 with HINT handled_elsewhere and DETAIL its status; (8) the copy''s copy_release row is
+deleted, so a release counts for one decision only, then the status is set, or for dismiss
+dismiss_discovered runs, whose refusals pass through (55000 HINT has_records among them); (9) the
+op is recorded in candidate_decision.
 A refusal aborts the transaction, so it records nothing. SECURITY INVOKER: the owner may do
 each step itself. Spec client/triage-page, "A candidate can be kept or dismissed" (unified-app
 D10, D18); the caller retries 40001 (ADR-007)';

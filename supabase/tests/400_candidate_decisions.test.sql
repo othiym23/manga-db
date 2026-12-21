@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(36);
+SELECT plan(38);
 
 -- decide_candidate, candidate_decision, copy_release, and the re-created
 -- release_pending_copies (migration 20261223000100; change unified-app, design
@@ -70,7 +70,7 @@ $$;
 --   4 (40304) pending, set to want below: already there
 --   5 (40305) pending, its 体現形 in the load ledger: loaded
 --   10 (40310) shelved: owned, so the released copies after it become want
---   11 to 14 (40311 to 40314) pending, discovered, released yesterday in Japan
+--   11 to 15 (40311 to 40315) pending, discovered, released yesterday in Japan
 --   and a pending copy 40306 of the 同人誌 40400, which has no 体現形
 INSERT INTO 出版社 (id, native_name, english_name) VALUES (40000, '判断出版社', 'Decision Test Press');
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES (40010, '判断試験', '判断試験');
@@ -79,7 +79,7 @@ VALUES (40020, 40010, 'ja', true, '判断試験. ja');
 INSERT INTO edition_run (表現形_id, edition_type) VALUES (40020, '単行本');
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次)
 SELECT 40100 + n, 40020, '単行本', n::text
-FROM unnest(ARRAY[1, 2, 3, 4, 5, 10, 11, 12, 13, 14]) AS n;
+FROM unnest(ARRAY[1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15]) AS n;
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版表示, release_date) VALUES
 (40201, 40101, '冊子', '9784065400012', 40000, '通常版', NULL),
 (40202, 40102, '冊子', '9784065400029', 40000, '通常版', NULL),
@@ -90,17 +90,18 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, isbn, 出版社_id, 版�
 (40211, 40111, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1),
 (40212, 40112, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1),
 (40213, 40113, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1),
-(40214, 40114, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1);
+(40214, 40114, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1),
+(40215, 40115, '冊子', NULL, 40000, '通常版', (now() AT TIME ZONE 'Asia/Tokyo')::date - 1);
 INSERT INTO 個別資料 (id, 体現形_id, status)
 SELECT 40300 + n, 40200 + n, CASE WHEN n = 10 THEN 'shelved' ELSE 'pending' END::item_status
-FROM unnest(ARRAY[1, 2, 3, 4, 5, 10, 11, 12, 13, 14]) AS n;
+FROM unnest(ARRAY[1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15]) AS n;
 INSERT INTO 同人誌 (id, title, 典拠形アクセス・ポイント, 成人指定)
 VALUES (40400, '判断試験の同人誌', '判断試験. 判断試験の同人誌', '指定なし');
 INSERT INTO 個別資料 (id, 同人誌_id, status) VALUES (40306, 40400, 'pending');
 INSERT INTO seen_identifier (source_kind, identifier) VALUES ('ndl_search', '9784065400029');
 INSERT INTO physical_item_details (個別資料_id) VALUES (40303);
 INSERT INTO item_origin (個別資料_id, source, originated_at)
-SELECT n, 'discovery', '2026-12-01 03:40+09' FROM unnest(ARRAY[40311, 40312, 40313, 40314]) AS n;
+SELECT n, 'discovery', '2026-12-01 03:40+09' FROM unnest(ARRAY[40311, 40312, 40313, 40314, 40315]) AS n;
 INSERT INTO ingest.load_target (target_table, target_key, from_source, written) VALUES
 ('体現形', '{"id": 40205}', '{"isbn": null}', '{"isbn": null}');
 INSERT INTO ingest.load_source (source_table, source_record, target_table, target_key) VALUES
@@ -251,7 +252,7 @@ SELECT is(
     'bad input: op reused'
 );
 
--- release (D18). Copies 11 to 14 follow the owned 巻 10, so each becomes want.
+-- release (D18). Copies 11 to 15 follow the owned 巻 10, so each becomes want.
 
 DO $$
 BEGIN
@@ -271,7 +272,8 @@ SELECT results_eq(
         (40311, 'want'::item_status, true, true),
         (40312, 'want'::item_status, true, true),
         (40313, 'want'::item_status, true, true),
-        (40314, 'want'::item_status, true, true) $$,
+        (40314, 'want'::item_status, true, true),
+        (40315, 'want'::item_status, true, true) $$,
     'release: one copy_release row per moved copy'
 );
 
@@ -311,6 +313,19 @@ SELECT is(
     pg_temp.decide('40000000-0000-4000-8000-000000000011', 40311, 'queued'),
     '{"decision": "queued", "replayed": true}'::jsonb,
     'release then replay: replayed'
+);
+
+-- A release the owner's decision matched (step 5) counts for that decision
+-- only: a second device's decision is handled elsewhere, not applied over it.
+SELECT is(
+    pg_temp.decide('40000000-0000-4000-8000-000000000015', 40315, 'want'),
+    '{"decision": "want", "replayed": false}'::jsonb,
+    'release then the same decision: recorded'
+);
+SELECT is(
+    pg_temp.err_hint($$ SELECT pg_temp.decide('40000000-0000-4000-8000-000000000016', 40315, 'queued') $$),
+    '55000|handled_elsewhere|want',
+    'release then the same decision, then another device: refused'
 );
 
 -- A copy released, then reset to pending by hand (in a later transaction, as
