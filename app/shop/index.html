@@ -340,6 +340,9 @@
                 <span data-i18n="memberNumberShort">会員番号</span>
                 <span class="number"></span>
               </p>
+              <!-- The plan's membership ended before the purchase date (plan-fees
+                   D4); the plan stays chosen. -->
+              <p id="board-lapsed" hidden></p>
             </div>
             <!-- A discount plan's name, rate and stores, saved online in one
                  call (save_discount_program; discount-plan design D5): opened
@@ -366,12 +369,30 @@
                 />
                 <span data-i18n="memberNumberHint">空欄で保存すると削除</span>
               </label>
+              <!-- The plan's notes (plan-fees D5): always sent, so saved
+                   blank they are removed. -->
+              <label class="notes">
+                <span data-i18n="planNotes">メモ（任意）</span>
+                <textarea name="plan_notes" rows="2"></textarea>
+                <span data-i18n="memberNumberHint">空欄で保存すると削除</span>
+              </label>
               <!-- Real checkboxes: iOS draws a multiple select as "6 Items"
                    with round marks (owner, 2026-12-20). -->
               <details class="stores" id="plan-stores">
                 <summary></summary>
                 <div class="store-list"></div>
               </details>
+              <!-- The plan's paid periods (plan-fees D5), for a saved plan
+                   only: the status line, 「次の期間を追加」, and the periods
+                   newest first, built by cart.js. -->
+              <section id="plan-fees" hidden>
+                <h3 data-i18n="planFees">会費</h3>
+                <p id="plan-fee-status" hidden></p>
+                <button type="button" id="add-plan-fee" data-i18n="planFeeAdd">
+                  次の期間を追加
+                </button>
+                <ol id="plan-fee-list"></ol>
+              </section>
               <p id="plan-message" role="status" hidden></p>
               <button type="button" id="save-plan" data-i18n="savePlan">
                 保存

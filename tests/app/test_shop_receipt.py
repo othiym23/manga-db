@@ -392,6 +392,245 @@ CASES = [
     ),
 ]
 
+
+def P(start, end, amount=25, currency="usd", notes=None):
+    return {
+        "period_start": start,
+        "period_end": end,
+        "currency": currency,
+        "amount": amount,
+        "notes": notes,
+    }
+
+
+Y1 = P("2025-12-19", "2026-12-18")
+Y2 = P("2026-12-19", "2027-12-18")
+GAP_A = P("2025-01-01", "2025-06-30")
+GAP_B = P("2025-09-01", "2025-12-31")
+
+# Plan fees (plan-fees design D3, D4, D6; plan Task 2). A date before the
+# first period is neither covered nor lapsed (beforeFirst), so the board
+# shows no note for it.
+PLAN_FEE_CASES = [
+    (
+        "periodsOf newest first, this program's only",
+        "periodsOf",
+        [
+            [
+                {**Y1, "discount_program_id": 4},
+                {**Y2, "discount_program_id": 4},
+                {**GAP_A, "discount_program_id": 5},
+            ],
+            4,
+        ],
+        [{**Y2, "discount_program_id": 4}, {**Y1, "discount_program_id": 4}],
+    ),
+    (
+        "periodStatus covered by the second",
+        "periodStatus",
+        [[Y1, Y2], "2027-03-01"],
+        {"current": Y2, "lapsedAfter": None, "beforeFirst": False},
+    ),
+    (
+        "periodStatus first day of a period",
+        "periodStatus",
+        [[Y2, Y1], "2026-12-19"],
+        {"current": Y2, "lapsedAfter": None, "beforeFirst": False},
+    ),
+    (
+        "periodStatus lapsed",
+        "periodStatus",
+        [[Y1, Y2], "2028-01-10"],
+        {"current": None, "lapsedAfter": "2027-12-18", "beforeFirst": False},
+    ),
+    (
+        "periodStatus covered by the first",
+        "periodStatus",
+        [[Y1, Y2], "2026-12-04"],
+        {"current": Y1, "lapsedAfter": None, "beforeFirst": False},
+    ),
+    (
+        "periodStatus before the first period",
+        "periodStatus",
+        [[Y1, Y2], "2025-01-01"],
+        {"current": None, "lapsedAfter": None, "beforeFirst": True},
+    ),
+    (
+        "periodStatus no periods",
+        "periodStatus",
+        [[], "2026-12-04"],
+        {"current": None, "lapsedAfter": None, "beforeFirst": False},
+    ),
+    (
+        "periodStatus in a gap",
+        "periodStatus",
+        [[GAP_B, GAP_A], "2025-07-15"],
+        {"current": None, "lapsedAfter": "2025-06-30", "beforeFirst": False},
+    ),
+    (
+        "nextPeriod after the latest",
+        "nextPeriod",
+        [[Y1, Y2], "2026-12-21", "usd"],
+        {
+            "period_start": "2027-12-19",
+            "period_end": "2028-12-18",
+            "currency": "usd",
+            "amount": 25,
+        },
+    ),
+    (
+        "nextPeriod out of order uses the latest start",
+        "nextPeriod",
+        [[Y2, Y1], "2026-12-21", "jpy"],
+        {
+            "period_start": "2027-12-19",
+            "period_end": "2028-12-18",
+            "currency": "usd",
+            "amount": 25,
+        },
+    ),
+    (
+        "nextPeriod none, from today",
+        "nextPeriod",
+        [[], "2026-12-21", "usd"],
+        {
+            "period_start": "2026-12-21",
+            "period_end": "2027-12-20",
+            "currency": "usd",
+            "amount": None,
+        },
+    ),
+    (
+        "nextPeriod starting on a leap day",
+        "nextPeriod",
+        [[P("2027-02-28", "2028-02-28")], "2026-12-21", "usd"],
+        {
+            "period_start": "2028-02-29",
+            "period_end": "2029-02-28",
+            "currency": "usd",
+            "amount": 25,
+        },
+    ),
+    (
+        "nextPeriod ending before a leap day",
+        "nextPeriod",
+        [[P("2026-02-28", "2027-02-27")], "2026-12-21", "usd"],
+        {
+            "period_start": "2027-02-28",
+            "period_end": "2028-02-27",
+            "currency": "usd",
+            "amount": 25,
+        },
+    ),
+    ("periodProblem good", "periodProblem", [Y1], None),
+    (
+        "periodProblem end before start",
+        "periodProblem",
+        [P("2026-12-19", "2026-12-18")],
+        "planFeeDates",
+    ),
+    ("periodProblem no date", "periodProblem", [P("", "2026-12-18")], "planFeeDates"),
+    (
+        "periodProblem no amount",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", None)],
+        "planFeeAmountMissing",
+    ),
+    (
+        "periodProblem zero",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 0)],
+        "planFeeAmountMissing",
+    ),
+    (
+        "periodProblem rounds to no cents",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 0.004)],
+        "planFeeAmountMissing",
+    ),
+    (
+        "periodProblem fraction of a yen",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 1000.5, "jpy")],
+        "planFeeYen",
+    ),
+    (
+        "periodProblem yen",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 1000, "jpy")],
+        None,
+    ),
+    (
+        "periodProblem cents",
+        "periodProblem",
+        [P("2026-12-19", "2027-12-18", 25.5)],
+        None,
+    ),
+    (
+        "feeChanges untouched",
+        "feeChanges",
+        [[Y1, Y2], [{"original_start": "2025-12-19", "deleted": False, "period": Y1}]],
+        [],
+    ),
+    (
+        "feeChanges amount changed",
+        "feeChanges",
+        [
+            [P("2025-12-19", "2026-12-18", 52)],
+            [{"original_start": "2025-12-19", "deleted": False, "period": Y1}],
+        ],
+        [{"original_start": "2025-12-19", **Y1}],
+    ),
+    (
+        "feeChanges blank notes are no change",
+        "feeChanges",
+        [
+            [Y1],
+            [
+                {
+                    "original_start": "2025-12-19",
+                    "deleted": False,
+                    "period": {**Y1, "notes": " "},
+                }
+            ],
+        ],
+        [],
+    ),
+    (
+        "feeChanges deleted, changed, added in that order",
+        "feeChanges",
+        [
+            [Y1, Y2],
+            [
+                {
+                    "original_start": None,
+                    "deleted": False,
+                    "period": P("2027-12-19", "2028-12-18"),
+                },
+                {
+                    "original_start": "2026-12-19",
+                    "deleted": False,
+                    "period": P("2026-12-20", "2027-12-18"),
+                },
+                {"original_start": "2025-12-19", "deleted": True, "period": Y1},
+            ],
+        ],
+        [
+            {"original_start": "2025-12-19", "delete": True},
+            {"original_start": "2026-12-19", **P("2026-12-20", "2027-12-18")},
+            P("2027-12-19", "2028-12-18"),
+        ],
+    ),
+    (
+        "feeChanges a new row deleted is nothing",
+        "feeChanges",
+        [[], [{"original_start": None, "deleted": True, "period": Y1}]],
+        [],
+    ),
+]
+
+CASES += PLAN_FEE_CASES
+
 # {"date": iso} arguments are Dates; answers are JSON with NaN as "NaN".
 SCRIPT = """
 const receipt = await import(process.argv[1]);

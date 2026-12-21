@@ -42,9 +42,15 @@ import {
   deviceZone,
   memberPlanFor,
   discountFor,
+  feeChanges,
+  fillLabel,
   formatMoney,
   instantToWallTime,
+  nextPeriod,
   parseMoney,
+  periodProblem,
+  periodsOf,
+  periodStatus,
   rateFromTax,
   splitStoreName,
   storePlan,
@@ -388,8 +394,9 @@ const touched = (el) => Boolean(el.dataset.touched);
 
 // The discount programs the plan menu offers (renderBoard): the
 // discount_program, discount_program_rate, discount_program_store and
-// discount_program_member_number rows.
-let plans = { programs: [], rates: [], stores: [], members: [] };
+// discount_program_member_number rows, and the discount_program_fee rows
+// (plan-fees D6).
+let plans = { programs: [], rates: [], stores: [], members: [], fees: [] };
 
 // A program's member-number row, or undefined (purchase-transaction-number
 // D5).
@@ -414,6 +421,19 @@ const planRate = (id) => {
   const row = plans.rates.find((r) => String(r.discount_program_id) === String(id));
   return row ? String(Number(row.rate)) : "";
 };
+
+// 「会員期限切れ（2027/12/18まで）」 under the plan when its periods ended
+// before the purchase date, which is the date the board shows (the store's
+// clock; plan-fees D4). Nothing for a plan with no periods or a date before
+// its first; the plan stays chosen. Written again when the language changes.
+export function showPlanLapsed() {
+  const note = document.getElementById("board-lapsed");
+  const form = boardForm();
+  const periods = /^[0-9]+$/.test(form.plan.value) ? periodsOf(plans.fees, form.plan.value) : [];
+  const { lapsedAfter } = periodStatus(periods, form.purchased_at.value.slice(0, 10));
+  note.hidden = !lapsedAfter;
+  note.textContent = lapsedAfter ? fillLabel(t("planFeeLapsed"), "date", slashDate(lapsedAfter)) : "";
+}
 
 // The board's defaults for its store, for each field the owner has not set
 // (D13): the store's currency; prices excluding tax in dollars; a tax rate of
@@ -446,6 +466,7 @@ function applyStoreDefaults() {
   document.getElementById("board-member").hidden = !member;
   document.querySelector("#board-member .number").textContent = member?.member_number ?? "";
   if (!touched(form.purchased_at)) form.purchased_at.value = boardTime(new Date(), boardZone());
+  showPlanLapsed();
   // A store that changes the currency re-reads the money typed, as the
   // switch does, so ¥1,430 shows as $1,430.00 rather than passing unseen.
   const before = form.dataset.currency;
@@ -1014,6 +1035,15 @@ export function discountEveryLine() {
 
 // The plan form (discount-plan D5) --------------------------------------------
 
+// The tables a plan save writes, read again after it.
+const PLAN_SOURCES = [
+  "discount_program",
+  "discount_program_rate",
+  "discount_program_store",
+  "discount_program_member_number",
+  "discount_program_fee",
+];
+
 // The plan menu's last entry, which opens the form empty.
 export const NEW_PLAN = "new";
 
@@ -1039,6 +1069,235 @@ export function showPlanStores() {
   document.querySelector("#plan-stores summary").textContent = `${t("planStores")}${t("colon")}${label}`;
 }
 
+// The plan's paid periods (plan-fees design D5) ------------------------------
+// The form's rows, newest first, each {original_start (null for one added
+// here), deleted, editing, period, problem}; `feeOriginal` is the snapshot's
+// periods the rows were made from, which feeChanges compares against.
+let feeRows = [];
+let feeOriginal = [];
+let feeProgram = null;
+
+const feeList = () => document.getElementById("plan-fee-list");
+const slashDate = (text) => text.replaceAll("-", "/");
+
+// The device's date, YYYY-MM-DD: the form's "today" (D4).
+function deviceToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+// An amount as its field shows it: 25.00 in dollars, 1000 in yen.
+const amountText = (amount, currency) =>
+  amount == null || Number.isNaN(amount)
+    ? ""
+    : currency === "usd"
+      ? Number(amount).toFixed(2)
+      : String(Number(amount));
+
+// 「有効期限 2027/12/18」 or 「会員期限切れ（2027/12/18まで）」 from the
+// saved periods and the device's date (D4); none for a plan with no periods,
+// or a date before its first. Written again when the language changes.
+export function showPlanFeeStatus() {
+  const status = document.getElementById("plan-fee-status");
+  const { current, lapsedAfter } = periodStatus(feeOriginal, deviceToday());
+  const [key, date] = current
+    ? ["planFeeValidUntil", current.period_end]
+    : lapsedAfter
+      ? ["planFeeLapsed", lapsedAfter]
+      : [null, null];
+  status.hidden = !key;
+  status.textContent = key ? fillLabel(t(key), "date", slashDate(date)) : "";
+}
+
+function labelled(key, control) {
+  const label = document.createElement("label");
+  const caption = document.createElement("span");
+  caption.dataset.i18n = key;
+  label.append(caption, control);
+  return label;
+}
+
+function feeInput(name, value, type = "text") {
+  const input = document.createElement("input");
+  input.name = name;
+  input.type = type;
+  input.autocomplete = "off";
+  input.value = value ?? "";
+  return input;
+}
+
+function feeButton(className, key, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.dataset.i18n = key;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// A period's fields (D5): 開始日 and 終了日 as dates, 会費 with the
+// currency's sign, 通貨 as the board's menu, メモ.
+function feeFields(period) {
+  const amount = feeInput("fee_amount", amountText(period.amount, period.currency));
+  amount.inputMode = "decimal";
+  amount.placeholder = currencySign(period.currency);
+  const currency = document.createElement("select");
+  currency.name = "fee_currency";
+  for (const code of ["jpy", "usd"]) {
+    const option = document.createElement("option");
+    option.value = code;
+    option.dataset.i18n = `currency.${code}`;
+    currency.append(option);
+  }
+  currency.value = period.currency;
+  currency.addEventListener("change", () => {
+    amount.placeholder = currencySign(currency.value);
+  });
+  return [
+    labelled("planFeeStart", feeInput("fee_start", period.period_start, "date")),
+    labelled("planFeeEnd", feeInput("fee_end", period.period_end, "date")),
+    labelled("planFeeAmount", amount),
+    labelled("currency", currency),
+    labelled("planNotes", feeInput("fee_notes", period.notes)),
+  ];
+}
+
+// The row's values as typed, read into row.period while it is in fields.
+function readFeeRow(row) {
+  if (!row.editing || !row.el) return;
+  const field = (name) => row.el.querySelector(`[name=${name}]`).value;
+  const currency = field("fee_currency");
+  row.period = {
+    period_start: field("fee_start"),
+    period_end: field("fee_end"),
+    currency,
+    amount: parseMoney(field("fee_amount"), currency),
+    notes: field("fee_notes"),
+  };
+}
+
+// A row: its period as 2026/12/19〜2027/12/18　$25.00 and its notes, or in
+// fields; 「修正」 and 「削除」 (「削除を取り消す」 once struck); the
+// problem beside it.
+function feeRowNode(row) {
+  const li = document.createElement("li");
+  li.className = "plan-fee";
+  li.classList.toggle("deleted", row.deleted);
+  if (row.editing) li.append(...feeFields(row.period));
+  else {
+    const { period_start: start, period_end: end, amount, currency, notes } = row.period;
+    const line = document.createElement("span");
+    line.className = "period";
+    line.textContent = `${slashDate(start)}〜${slashDate(end)}　${formatMoney(Number(amount), currency)}`;
+    li.append(line);
+    if (notes) {
+      const memo = document.createElement("span");
+      memo.className = "notes";
+      memo.textContent = notes;
+      li.append(memo);
+    }
+  }
+  const buttons = document.createElement("div");
+  buttons.className = "fee-buttons";
+  if (!row.editing && !row.deleted) {
+    buttons.append(
+      feeButton("change", "planFeeChange", () => {
+        row.editing = true;
+        drawFeeRow(row);
+        row.el.querySelector("[name=fee_start]").focus();
+      }),
+    );
+  }
+  buttons.append(
+    feeButton("delete", row.deleted ? "planFeeUndelete" : "planFeeDelete", () => {
+      readFeeRow(row);
+      if (row.original_start == null) {
+        // One added here and not saved: gone, with nothing to send.
+        feeRows = feeRows.filter((r) => r !== row);
+        row.el.remove();
+        return;
+      }
+      row.deleted = !row.deleted;
+      row.problem = null;
+      drawFeeRow(row);
+    }),
+  );
+  const problem = document.createElement("p");
+  problem.className = "fee-problem";
+  problem.setAttribute("role", "status");
+  li.append(buttons, problem);
+  row.el = li;
+  showFeeProblem(row);
+  applyLabels(li);
+  return li;
+}
+
+function drawFeeRow(row) {
+  const before = row.el;
+  before.replaceWith(feeRowNode(row));
+}
+
+// Marks the row with its problem (an i18n key, or text when the server's
+// message has no key), or clears it.
+function showFeeProblem(row) {
+  const problem = row.el.querySelector(".fee-problem");
+  const { key, text } = row.problem ?? {};
+  problem.hidden = !row.problem;
+  if (key) problem.dataset.i18n = key;
+  else delete problem.dataset.i18n;
+  problem.textContent = key ? t(key) : (text ?? "");
+  for (const input of row.el.querySelectorAll("input, select")) {
+    if (row.problem) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+}
+
+// Lists program `id`'s periods, newest first (D5); hidden for a new plan,
+// which is saved before its first period.
+function openPlanFees(id) {
+  feeProgram = id ?? null;
+  document.getElementById("plan-fees").hidden = feeProgram == null;
+  feeOriginal = feeProgram == null ? [] : periodsOf(plans.fees, feeProgram);
+  feeRows = feeOriginal.map((p) => ({
+    original_start: p.period_start,
+    deleted: false,
+    editing: false,
+    period: { ...p, amount: Number(p.amount) },
+    problem: null,
+  }));
+  feeList().replaceChildren(...feeRows.map(feeRowNode));
+  showPlanFeeStatus();
+}
+
+// 「次の期間を追加」: a row in fields at the top, one year on from the latest
+// period listed, or from today in the board's currency (D3).
+export function addPlanFee() {
+  for (const row of feeRows) readFeeRow(row);
+  const listed = feeRows.filter((r) => !r.deleted && r.period.period_start && r.period.period_end);
+  const next = nextPeriod(
+    listed.map((r) => r.period),
+    deviceToday(),
+    boardForm().currency.value,
+  );
+  const row = { original_start: null, deleted: false, editing: true, period: { ...next, notes: "" }, problem: null };
+  feeRows.unshift(row);
+  feeList().prepend(feeRowNode(row));
+  row.el.querySelector("[name=fee_start]").focus();
+}
+
+// The row a fee_changes entry came from: by its original start, or, for an
+// add, the add in the same place among the rows added (feeChanges keeps
+// their order).
+function feeRowOf(entries, index) {
+  const entry = entries[index];
+  if (!entry) return null;
+  if (entry.original_start != null) {
+    return feeRows.find((r) => r.original_start === entry.original_start) ?? null;
+  }
+  const nth = entries.slice(0, index).filter((e) => e.original_start == null).length;
+  return feeRows.filter((r) => r.original_start == null && !r.deleted)[nth] ?? null;
+}
+
 // Opens the form: empty for a new plan (`id` null), or with program `id`'s
 // name, rate and stores. The stores offered are the recorded 小売店, as the
 // store menu labels them; a store kept only on the device can't be covered
@@ -1051,6 +1310,8 @@ export function openPlanForm(id) {
   planField("plan_title").value = program?.name ?? "";
   planField("plan_rate").value = program ? planRate(program.id) : "";
   planField("plan_member").value = (program && planMember(program.id)?.member_number) ?? "";
+  planField("plan_notes").value = program?.notes ?? "";
+  openPlanFees(program?.id);
   const covered = new Set(
     plans.stores
       .filter((row) => String(row.discount_program_id) === String(program?.id))
@@ -1087,7 +1348,9 @@ export function closePlanForm() {
 // Saves the form through save_discount_program, online only (D5), then reads
 // the program tables again. Resolves true once saved; otherwise the form
 // stays open with what was typed, and says why: a blank name, a rate out of
-// range, a name another plan has, or no network.
+// range, a name another plan has, a period refused (beside it; plan-fees
+// D5), or no network. Resolves "stale" when a period was changed on another
+// device: the program tables are read again, for the owner to reopen.
 export async function savePlan() {
   const box = planForm();
   const name = planField("plan_title");
@@ -1102,6 +1365,17 @@ export async function savePlan() {
     planMessage(badName ? "planNameBlank" : "planRateRange");
     return false;
   }
+  // Each period in fields checked on the device first (plan-fees D5).
+  let badFee = false;
+  for (const row of feeRows) {
+    readFeeRow(row);
+    const key = row.editing && !row.deleted ? periodProblem(row.period) : null;
+    row.problem = key ? { key } : null;
+    showFeeProblem(row);
+    badFee ||= Boolean(key);
+  }
+  planMessage(null);
+  if (badFee) return false;
   if (!navigator.onLine) {
     planMessage("planOffline");
     return false;
@@ -1114,7 +1388,19 @@ export async function savePlan() {
     // The whole plan each time: none, or blank, removes the member number
     // (purchase-transaction-number D6).
     member_number: cleanReceiptNumber(planField("plan_member").value),
+    // Always a string: blank removes the notes; the previous app sends none,
+    // which leaves them (plan-fees D1).
+    notes: planField("plan_notes").value,
   };
+  // Only the periods added, deleted or changed here (plan-fees D1).
+  const entries =
+    feeProgram == null
+      ? []
+      : feeChanges(
+          feeOriginal,
+          feeRows.map(({ original_start, deleted, period }) => ({ original_start, deleted, period })),
+        );
+  if (entries.length > 0) args.fee_changes = entries;
   const { error, status } = await withRetry(() =>
     timed(
       (signal) => db.rpc("save_discount_program", args).abortSignal(signal),
@@ -1123,6 +1409,33 @@ export async function savePlan() {
   );
   if (error) {
     const noAnswer = status === 0 || error instanceof TypeError || error.name === "AbortError";
+    // A refused period, named by the HINT fee_changes[N] (plan-fees D1): an
+    // overlap (23P01; without a HINT the constraint refused it, so no row is
+    // marked), a period changed on another device (22023), or the row's own
+    // problem (23514).
+    const hint = /^fee_changes\[([0-9]+)\]$/.exec(error.hint ?? "");
+    const row = !noAnswer && hint ? feeRowOf(entries, Number(hint[1])) : null;
+    const feeKey =
+      error.code === "23P01"
+        ? "planFeeOverlap"
+        : row && error.code === "22023"
+          ? "planFeeGone"
+          : row && error.code === "23514"
+            ? periodProblem(row.period)
+            : null;
+    if (!noAnswer && (feeKey || row)) {
+      if (row) {
+        row.problem = feeKey ? { key: feeKey } : { text: error.message ?? "" };
+        showFeeProblem(row);
+      } else planMessage(feeKey);
+      if (feeKey !== "planFeeGone") return false;
+      try {
+        await refreshSources(PLAN_SOURCES);
+      } catch {
+        // The next sync reads them again.
+      }
+      return "stale";
+    }
     const key = noAnswer
       ? "planOffline"
       : error.code === "23505"
@@ -1141,12 +1454,7 @@ export async function savePlan() {
     return false;
   }
   try {
-    await refreshSources([
-      "discount_program",
-      "discount_program_rate",
-      "discount_program_store",
-      "discount_program_member_number",
-    ]);
+    await refreshSources(PLAN_SOURCES);
   } catch {
     // Saved: the next sync reads the tables again.
   }
