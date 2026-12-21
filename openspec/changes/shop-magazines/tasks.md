@@ -202,7 +202,7 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
 ## 7. The shop app: scan, lookup and results (about 2 h)
 
-- [ ] 7.1 Tests first. `tests/app/test_shop_isbn.py`: the case file through
+- [x] 7.1 Tests first. `tests/app/test_shop_isbn.py`: the case file through
       `isbn.js` (`readMagazineCode`, `issueDesignation`), and `acceptCode` and
       `pickCode` cases (a 491 code read twice; 491 with its 192; a ムック's 978
       with its 192; 192 alone still hints `upper`), in the one bun process the
@@ -220,13 +220,13 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       magazine code; Magazine code typed after clearing the default.) The
       existing scan scenarios are covered by the existing tests, which must stay
       green.
-- [ ] 7.2 `app/shop/isbn.js`: `acceptCode`, `pickCode`, `readMagazineCode`,
+- [x] 7.2 `app/shop/isbn.js`: `acceptCode`, `pickCode`, `readMagazineCode`,
       `issueDesignation` (D10, D4).
-- [ ] 7.3 `app/shop/cache.js`: `shop_magazine` in `SNAPSHOT_SOURCES`;
+- [x] 7.3 `app/shop/cache.js`: `shop_magazine` in `SNAPSHOT_SOURCES`;
       `app/shop/scan.js`: `submitTyped` accepts a 491 code, `accept` routes it
       to `lookupMagazine` (online `rpc('magazine_code_lookup')`, offline from
       `isbn_holding` and `shop_magazine`, mirroring D5's steps).
-- [ ] 7.4 The results: a catalogued row renders as a volume's does (owned with
+- [x] 7.4 The results: a catalogued row renders as a volume's does (owned with
       「カゴに入れる」 behind the confirmation); the uncatalogued reading as
       `{magazine} {年月次}`, 「未登録の号」, `yearInferred`, the cart button
       when `creatable`; no row as 「データベースにありません」.

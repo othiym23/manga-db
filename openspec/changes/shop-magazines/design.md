@@ -329,9 +329,14 @@ valid 491 code raises 22023; NULL returns no rows. Rows, in order:
 3. **Otherwise, the uncatalogued reading:** when no row above has the reading's
    year, the magazine is known and the reading has a 月号 and a year, one row
    with every 体現形 column NULL, `catalogued` false, the magazine's `著作_id`
-   and title, the reading, and `creatable` = `numbered_by_date(…)`. So a
-   catalogued 2015年6月号 does not hide an uncatalogued 2025年6月号 that shares
-   its code (Design call 14).
+   and title, the reading, and `creatable`, true exactly when
+   `ensure_magazine_issue` would create the issue: the magazine is
+   `numbered_by_date(…)`, no 冊子 体現形 of that issue's 巻 holds another code
+   (D6 step 4's `code_mismatch`), and some issue of the magazine has a 体現形
+   to copy a 出版社 from (D6 step 5's `no_publisher`). So a catalogued
+   2015年6月号 does not hide an uncatalogued 2025年6月号 that shares its code
+   (Design call 14), and a line the lookup calls creatable is never refused by
+   `ensure_magazine_issue` (groups 1–4 review, I1).
 4. Otherwise nothing: an unknown 雑誌コード, a 増刊 code, or a code with no
    月号.
 
@@ -363,14 +368,17 @@ by `want_magazine_issue` and by `record_purchase` (D8):
    (`is_original` first, then lowest id, as `apply_add` picks).
 4. **Found:** the 巻 exists. Its lowest-id 冊子 体現形 is returned; with no
    `書籍JANコード`, the code is stored; with a different one, 22023, DETAIL
-   `code_mismatch`. A 巻 with no 冊子 体現形 gets one, as in step 5.
+   `code_mismatch`. A 巻 with no 冊子 体現形 gets one, as in step 5, which needs
+   a 出版社 to copy (else 22023, DETAIL `no_publisher`).
 5. **Created:** `edition_run (表現形, '雑誌')` and the 巻 by
    `INSERT … ON CONFLICT DO NOTHING` then a read, so two calls racing for one
    issue meet on the key without a 23505 (SERIALIZABLE turns the collision into
    40001, which the app retries); the 冊子 体現形 with `版表示` `通常版`, the
    code, and the `出版社_id` and `出版者` of the magazine's latest issue
    (greatest `coalesce(publication_date, release_date)`, then highest id); its
-   `release_origin` `shop_issue` (D7).
+   `release_origin` `shop_issue` (D7). When no issue of the magazine has a
+   体現形 to copy them from (its 巻 entered without one), 22023, DETAIL
+   `no_publisher`: the issue would have no 出版社.
 
 **`want_magazine_issue(code text) RETURNS integer`** (the copy id): calls
 `ensure_magazine_issue`; returns an existing copy in a non-owned status
@@ -508,12 +516,21 @@ classified from the snapshot with D5's rows:
   uncatalogued line of kind `magazine` (RD D3) with the code filled in and the
   label prefilled with the magazine's title and 年月次 when the reading names
   them, else empty for the owner to type (Design call 2).
+- **Offline, "creatable" is `shop_magazine.numbered_by_date` alone** (controller
+  ruling, 2026-12-21): the snapshot can't see D5 step 3's other two conditions
+  (another code on that issue's 冊子, no 出版社 to copy). In the rare case they
+  disagree, the server refuses the purchase with DETAIL `not_placeable line=N`,
+  and 「ボードに戻す」 puts line N back as an uncatalogued `magazine` line with
+  its code and label, so nothing is lost and the owner records it again
+  (`invalid_code line=N` comes back the same way).
 - **No chooser** (Design call 3): the deferred 「どの号ですか？」 dialog. The
   line still records the purchase, and its code lets the Q8 follow-up attach it
   to the right issue later.
 - **Refusals** (a stale snapshot placed a code the server can't): the purchase
   is refused whole, goes to 要確認, and 「ボードに戻す」 restores the board, as
-  for any refusal (RD D13). The owner turns the line into an uncatalogued one.
+  for any refusal (RD D13). A refusal naming a `jan` line (`not_placeable` or
+  `invalid_code line=N`) comes back with that line already uncatalogued, as
+  above; the refused entry keeps the refusal's DETAIL for this.
 
 ### D12. The loader step for 雑誌 and 号
 

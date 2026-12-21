@@ -2,7 +2,10 @@
 camera filter and the typed-ISBN normalizer (spec client/shopping-pwa: Scan a
 barcode; design D11) and the cover helper's address and placeholder test
 (change pwa-amazon-covers D1, D8), and the ISBNs found in text (change
-shop-read-printed-isbn D2, D8). One bun process answers every case."""
+shop-read-printed-isbn D2, D8), and magazine codes: the shared case file
+through readMagazineCode and issueDesignation, the frame's pick, the offline
+lookup and an uncatalogued issue's result (change shop-magazines D4, D5, D10).
+One bun process answers every case."""
 
 import json
 import shutil
@@ -18,28 +21,116 @@ HOST = "https://images-na.ssl-images-amazon.com/images/P"
 COVER_4088725093 = f"{HOST}/4088725093.09.LZZZZZZZ.jpg"
 COVER_400000008X = f"{HOST}/400000008X.09.LZZZZZZZ.jpg"
 
+OWNED_ISSUE = "4912137390465"  # コミック百合姫 2026年4月号
+PRICE = "1920979006001"
+
+
+def _read(code, kind, hint, last) -> dict:
+    """acceptCode's answer (shop-magazines D10)."""
+    return {"code": code, "kind": kind, "hint": hint, "last": last}
+
+
+# The offline lookup's snapshot (shop-magazines D5, D9, D11): isbn_holding's
+# issue rows and shop_magazine. 百合姫 2026年4月号 owned with its code,
+# 2025年12月号 catalogued with none, and 2015年6月号 and 2025年6月号 sharing a
+# pre-2026 code; キャラット (by 年月次) and Kiss (by 通巻) with no issue held.
+YURI = {"著作_id": 10, "著作の優先タイトル": "コミック百合姫"}
+HOLDINGS = [
+    {
+        **YURI,
+        "体現形_id": 1,
+        "書籍JANコード": OWNED_ISSUE,
+        "巻次": "2026年4月号",
+        "issue_year": 2026,
+        "item_statuses": ["purchased"],
+    },
+    {
+        **YURI,
+        "体現形_id": 2,
+        "書籍JANコード": None,
+        "巻次": "2025年12月号",
+        "issue_year": None,
+        "item_statuses": [],
+    },
+    {
+        **YURI,
+        "体現形_id": 3,
+        "書籍JANコード": "4910137390652",
+        "巻次": "2015年6月号",
+        "issue_year": 2015,
+        "item_statuses": ["shelved"],
+    },
+    {
+        **YURI,
+        "体現形_id": 4,
+        "書籍JANコード": "4910137390652",
+        "巻次": "2025年6月号",
+        "issue_year": 2025,
+        "item_statuses": ["want"],
+    },
+]
+MAGAZINES = [
+    {**YURI, "雑誌コード": "13739", "numbered_by_date": True},
+    {
+        "著作_id": 11,
+        "著作の優先タイトル": "まんがタイムきららキャラット",
+        "雑誌コード": "18633",
+        "numbered_by_date": True,
+    },
+    {
+        "著作_id": 12,
+        "著作の優先タイトル": "Kiss",
+        "雑誌コード": "02993",
+        "numbered_by_date": False,
+    },
+]
+# What each offline lookup row is checked by.
+ROW_KEYS = ("体現形_id", "catalogued", "creatable", "著作_id", "月号", "year")
+
+
+def _row(manifestation, catalogued, creatable, work, month, year) -> dict:
+    return dict(
+        zip(ROW_KEYS, (manifestation, catalogued, creatable, work, month, year))
+    )
+
+
+MAGAZINE_CASES = json.loads(
+    (SHOP.parents[1] / "tests" / "magazine_code_cases.json").read_text()
+)
+
 # (module, function, arguments, expected result)
 CASES = [
-    ("isbn", "acceptCode", [ISBN, None], {"isbn": None, "hint": None, "last": ISBN}),
-    ("isbn", "acceptCode", [ISBN, ISBN], {"isbn": ISBN, "hint": None, "last": ISBN}),
+    ("isbn", "acceptCode", [ISBN, None], _read(None, None, None, ISBN)),
+    ("isbn", "acceptCode", [ISBN, ISBN], _read(ISBN, "isbn", None, ISBN)),
+    # A 491 code is accepted as an ISBN is, on two reads in a row
+    # (shop-magazines D10); one with a bad check digit is not.
+    ("isbn", "acceptCode", [OWNED_ISSUE, None], _read(None, None, None, OWNED_ISSUE)),
     (
         "isbn",
         "acceptCode",
-        ["4910123450123", "4910123450123"],
-        {"isbn": None, "hint": None, "last": None},
+        [OWNED_ISSUE, OWNED_ISSUE],
+        _read(OWNED_ISSUE, "magazine", None, OWNED_ISSUE),
     ),
     (
         "isbn",
         "acceptCode",
-        ["1920979006003", None],
-        {"isbn": None, "hint": "upper", "last": None},
+        ["4919137391253", "4919137391253"],
+        _read(None, None, None, None),
     ),
+    ("isbn", "acceptCode", [PRICE, None], _read(None, None, "upper", None)),
     (
         "isbn",
         "acceptCode",
         ["9784009999991", "9784009999991"],
-        {"isbn": None, "hint": None, "last": None},
+        _read(None, None, None, None),
     ),
+    # The code a frame is read for: an ISBN, else a 491 code, else the first
+    # (a 192 alone, which asks for the upper barcode). A 491 code with its 192
+    # price bar, a ムック's 978 with its 192, and an empty frame.
+    ("isbn", "pickCode", [[PRICE, OWNED_ISSUE]], OWNED_ISSUE),
+    ("isbn", "pickCode", [[PRICE, ISBN]], ISBN),
+    ("isbn", "pickCode", [[PRICE]], PRICE),
+    ("isbn", "pickCode", [[]], None),
     ("isbn", "normalizeIsbn", ["4-00-999999-3"], ISBN),
     ("isbn", "normalizeIsbn", ["400000008x"], "9784000000086"),
     ("isbn", "normalizeIsbn", ["４００９９９９９９４"], None),
@@ -102,6 +193,85 @@ CASES = [
     # An ISBN-10 hyphenated in 3 groups, the check digit joined to the title
     # (406544357's check digit is 1, computed).
     ("isbn", "findIsbns", ["ISBN4-06-5443571"], ["9784065443576"]),
+    # The shared case file (shop-magazines D4): every read case, `near` as
+    # the ISO date the app holds, and every 年月次 form.
+    *(
+        ("isbn", "readMagazineCode", [case["code"], case["near"]], case["reading"])
+        for case in MAGAZINE_CASES["read"]
+    ),
+    *(
+        ("isbn", "issueDesignation", [case["year"], case["月号"]], case["designation"])
+        for case in MAGAZINE_CASES["designation"]
+    ),
+    # The lookup offline, D5's steps over the snapshot: a catalogued issue;
+    # one catalogued with no code, found by its 巻次; an issue of a 年月次
+    # magazine, creatable; of a 通巻 one (Kiss), not; an unknown 雑誌コード;
+    # and a code two issues ten years apart share (two rows, no reading).
+    (
+        "isbn",
+        "magazineRows",
+        [OWNED_ISSUE, HOLDINGS, MAGAZINES],
+        [_row(1, True, False, 10, 4, 2026)],
+    ),
+    (
+        "isbn",
+        "magazineRows",
+        ["4910137391253", HOLDINGS, MAGAZINES],
+        [_row(2, True, False, 10, 12, 2025)],
+    ),
+    (
+        "isbn",
+        "magazineRows",
+        ["4912186330177", HOLDINGS, MAGAZINES],
+        [_row(None, False, True, 11, 1, 2027)],
+    ),
+    (
+        "isbn",
+        "magazineRows",
+        ["4912029930175", HOLDINGS, MAGAZINES],
+        [_row(None, False, False, 12, 1, 2027)],
+    ),
+    ("isbn", "magazineRows", ["4912099710165", HOLDINGS, MAGAZINES], []),
+    (
+        "isbn",
+        "magazineRows",
+        ["4910137390652", HOLDINGS, MAGAZINES],
+        [_row(3, True, False, 10, 6, 2015), _row(4, True, False, 10, 6, 2025)],
+    ),
+    # An uncatalogued issue's result (D10): its title, the year stated when
+    # inferred, and its buttons; a 通巻 magazine's issue has none.
+    (
+        "isbn",
+        "describeIssue",
+        [
+            {
+                "著作の優先タイトル": "Kiss",
+                "月号": 1,
+                "year": 2027,
+                "year_inferred": False,
+                "creatable": False,
+            }
+        ],
+        {"title": "Kiss 2027年1月号", "yearInferred": None, "actions": []},
+    ),
+    (
+        "isbn",
+        "describeIssue",
+        [
+            {
+                "著作の優先タイトル": "コミック百合姫",
+                "月号": 6,
+                "year": 2025,
+                "year_inferred": True,
+                "creatable": True,
+            }
+        ],
+        {
+            "title": "コミック百合姫 2025年6月号",
+            "yearInferred": 2025,
+            "actions": ["cart"],
+        },
+    ),
 ]
 
 SCRIPT = """
@@ -130,8 +300,16 @@ def answers():
     return json.loads(result.stdout)
 
 
-@pytest.mark.parametrize(
-    "index", range(len(CASES)), ids=[f"{name}-{args[0]}" for _, name, args, _ in CASES]
-)
+def _case_id(index: int) -> str:
+    _, name, args, _ = CASES[index]
+    first = args[0] if isinstance(args[0], (str, int)) or args[0] is None else index
+    return f"{name}-{first}"
+
+
+@pytest.mark.parametrize("index", range(len(CASES)), ids=_case_id)
 def test_isbn_js(answers, index):
-    assert answers[index] == CASES[index][3]
+    _, name, _, expected = CASES[index]
+    answer = answers[index]
+    if name == "magazineRows":  # each row by the columns that decide it
+        answer = [{key: row.get(key) for key in ROW_KEYS} for row in answer]
+    assert answer == expected

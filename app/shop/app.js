@@ -37,6 +37,7 @@ import {
 } from "./cache.js";
 import {
   addBoardIsbn,
+  addBoardJan,
   addBoardOther,
   addLocalStore,
   addPlanFee,
@@ -98,6 +99,7 @@ import {
   endTextRead,
   isbnFacts,
   lookUpText,
+  MAGAZINE_CODE,
   ownedIsbns,
   readBarcodes,
   readText,
@@ -629,16 +631,34 @@ $("#scan-to-board").addEventListener("click", () => {
   showPanel("scan");
 });
 
-// 「カゴに入れる」 on an owned volume's lookup result: one dialog, whatever
-// else it would ask, then an ISBN line and the board (D13).
+// 「カゴに入れる」 on an owned volume's or issue's lookup result: one dialog,
+// whatever else it would ask, then an ISBN line, or a magazine issue's line
+// by its code (shop-magazines D10), and the board (D13).
 document.addEventListener("shop:cart-owned", async (event) => {
-  const { isbn } = event.detail;
-  const held = await confirmCount(isbn);
+  const { code, label } = event.detail;
+  const held = await confirmCount(code);
   const ask =
     t("confirmCartOwned") +
     (held > 0 ? `\n${t("confirmAnotherCopy").replace("{n}", held)}` : "");
   if (!window.confirm(ask)) return;
-  await addBoardIsbn(isbn);
+  if (MAGAZINE_CODE.test(code)) {
+    await addBoardJan(code, label ?? "");
+  } else {
+    await addBoardIsbn(code);
+  }
+  await renderList();
+  showPanel("checkout");
+  showBoardNotice(null);
+});
+
+// 「カゴに入れる」 on an uncatalogued issue's result (shop-magazines D10): a
+// line for it on the board, `jan:<code>:<uuid>`, created in the database only
+// when the purchase is recorded. A further copy of it asks first (D13).
+document.addEventListener("shop:cart-issue", async (event) => {
+  const { code, label } = event.detail;
+  const held = await confirmCount(code);
+  if (held > 0 && !window.confirm(t("confirmAnotherCopy").replace("{n}", held))) return;
+  await addBoardJan(code, label);
   await renderList();
   showPanel("checkout");
   showBoardNotice(null);

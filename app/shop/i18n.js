@@ -187,6 +187,11 @@ export const LABELS = {
     cameraUnavailable: "カメラを使えません。ISBNを入力してください",
     scanUpper: "上段のバーコードをスキャンしてください",
     invalidIsbn: "ISBNが正しくありません",
+    // Magazine codes (shop-magazines D13).
+    invalidCode: "ISBNまたは雑誌コードが正しくありません",
+    issueNotCatalogued: "未登録の号",
+    notInDatabase: "データベースにありません",
+    yearInferred: "{year}年と推定（2025年以前のコード）",
     // Reading a printed ISBN (shop-read-printed-isbn D6): the hint names
     // iOS's own menu path.
     readText: "文字で読む",
@@ -471,6 +476,10 @@ export const LABELS = {
     cameraUnavailable: "The camera is not available. Type the ISBN",
     scanUpper: "Scan the upper barcode",
     invalidIsbn: "Not a valid ISBN",
+    invalidCode: "Not a valid ISBN or magazine code",
+    issueNotCatalogued: "Issue not in the database",
+    notInDatabase: "Not in the database",
+    yearInferred: "Year assumed: {year} (code before 2026)",
     readText: "Read printed ISBN",
     readTextHint: "Tap the field, then AutoFill → Scan Text",
     readTextRetry: "Try again",

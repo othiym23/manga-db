@@ -155,7 +155,8 @@ def _clear_world(stack) -> None:
     (an ISBN-only add has no title; every test ISBN is in 97840099…); and
     the 同人誌 titled 買物試験… with their links and copies, the サークル
     試験サークル with its placements, the 即売会_回次 the tests made
-    (notes 買物試験); and the 出版社 name variants the kept-add tests made
+    (notes 買物試験); the test magazines' codes and details; and the 出版社
+    name variants the kept-add tests made
     (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
     TEST_PUBLISHERS."""
     adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
@@ -245,6 +246,9 @@ def _clear_world(stack) -> None:
         f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})",
         f"DELETE FROM 表現形 WHERE id IN ({expressions})",
         f"DELETE FROM 付与 WHERE 著作_id IN ({works})",
+        # The test magazines (shop-magazines): their codes, then the details.
+        f"DELETE FROM 著作_雑誌コード WHERE 著作_id IN ({works})",
+        f"DELETE FROM magazine_details WHERE 著作_id IN ({works})",
         "DELETE FROM 著作 WHERE title LIKE %(like)s",
         f"DELETE FROM 結合商標 WHERE シリーズ_id IN ({series})",
         "DELETE FROM シリーズ WHERE name LIKE %(like)s",
@@ -5661,3 +5665,248 @@ def test_circles_offline(stack, world, doujinshi, shop_signed_in):
             expect(_circle(page, stand_in)).to_have_count(0)
     finally:
         context.set_offline(False)
+
+
+# Magazines (change shop-magazines, design "Tests") ------------------------
+
+YURI = f"{TITLE}百合姫"  # 13739, numbered by 年月次
+CARAT = f"{TITLE}キャラット"  # 18633, numbered by 年月次
+OWNED_ISSUE = "4912137390465"  # 百合姫 2026年4月号, purchased
+WANTED_ISSUE = "4912137390564"  # 百合姫 2026年5月号, want
+SHARED_ISSUE = "4910137390348"  # 百合姫 2014年3月号 and 2024年3月号
+NEW_ISSUE = "4912186330177"  # キャラット 2027年1月号, not catalogued
+UNKNOWN_MAGAZINE = "4912099710165"  # 雑誌コード 09971: no magazine's
+NEW_DESIGNATION = "2027年1月号"
+
+
+def _magazines(stack) -> dict:
+    """The world's magazines: 百合姫 with 2026年4月号 purchased, 2026年5月号
+    want, and 2014年3月号 and 2024年3月号 shelved under one pre-2026 code;
+    キャラット with 2026年4月号 shelved (a 出版社 to copy). Returns copy ids
+    by 巻次 of 百合姫."""
+    copies = {}
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = _publisher(conn, PUBLISHER, "Kaimono")
+        for title, code, issues in (
+            (
+                YURI,
+                "13739",
+                (
+                    ("2026年4月号", OWNED_ISSUE, "2026-02-18", "purchased"),
+                    ("2026年5月号", WANTED_ISSUE, "2026-03-18", "want"),
+                    ("2014年3月号", SHARED_ISSUE, "2014-01-18", "shelved"),
+                    ("2024年3月号", SHARED_ISSUE, "2024-01-18", "shelved"),
+                ),
+            ),
+            (
+                CARAT,
+                "18633",
+                (("2026年4月号", "4912186330467", "2026-02-28", "shelved"),),
+            ),
+        ):
+            (work,) = conn.execute(
+                "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
+                "RETURNING id",
+                (title, title),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO magazine_details (著作_id, schedule) VALUES (%s, 'monthly')",
+                (work,),
+            )
+            conn.execute(
+                "INSERT INTO 著作_雑誌コード (著作_id, 雑誌コード) VALUES (%s, %s)",
+                (work, code),
+            )
+            (expression,) = conn.execute(
+                "INSERT INTO 表現形 (著作_id, language, is_original, "
+                "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
+                (work, f"{title}. ja"),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '雑誌')",
+                (expression,),
+            )
+            for designation, jan, released, status in issues:
+                (volume,) = conn.execute(
+                    "INSERT INTO 巻 (表現形_id, edition_type, 巻次) "
+                    "VALUES (%s, '雑誌', %s) RETURNING id",
+                    (expression, designation),
+                ).fetchone()
+                (manifestation,) = conn.execute(
+                    "INSERT INTO 体現形 (巻_id, キャリア種別, 出版社_id, 版表示, "
+                    '"書籍JANコード", release_date) '
+                    "VALUES (%s, '冊子', %s, '通常版', %s, %s) RETURNING id",
+                    (volume, publisher, jan, released),
+                ).fetchone()
+                (copy_id,) = conn.execute(
+                    "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, %s) RETURNING id",
+                    (manifestation, status),
+                ).fetchone()
+                if title == YURI:
+                    copies[designation] = copy_id
+    return copies
+
+
+def _new_issue(stack) -> list[tuple]:
+    """キャラット 2027年1月号's 体現形: (書籍JANコード, its copies' statuses)."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            'SELECT t."書籍JANコード", array(SELECT c.status::text FROM 個別資料 AS c '
+            "WHERE c.体現形_id = t.id) "
+            "FROM 体現形 AS t JOIN 巻 AS k ON t.巻_id = k.id "
+            "JOIN 表現形 AS e ON k.表現形_id = e.id JOIN 著作 AS w ON e.著作_id = w.id "
+            "WHERE w.title = %s AND k.巻次 = %s",
+            (CARAT, NEW_DESIGNATION),
+        ).fetchall()
+
+
+def test_magazine_scan(stack, world, shop_signed_in):
+    """The scan view on 491 codes (shop-magazines D10): typed after ×, an
+    owned issue (online); a wanted one's card (offline); an unknown
+    magazine's code; and an issue of a 年月次 magazine not catalogued."""
+    page = shop_signed_in
+    copies = _magazines(stack)
+    _fresh(page)
+    _open_scan(page)
+    result = page.locator("#scan-result")
+    field = page.locator("#isbn-input")
+    # Magazine code typed after clearing the default.
+    page.get_by_role("button", name="ISBNを消す").click()
+    field.press_sequentially(OWNED_ISSUE)
+    with page.expect_request(re.compile(r"/rest/v1/rpc/magazine_code_lookup")):
+        field.press("Enter")
+    # Owned magazine issue scanned: 「カゴに入れる」 behind the confirmation
+    # (test_magazine_till answers it).
+    expect(result).to_have_attribute("data-kind", "owned")
+    expect(result.locator(".title")).to_have_text(f"{YURI} 2026年4月号")
+    expect(result.locator("button.cart-owned")).to_have_text("カゴに入れる")
+    page.context.set_offline(True)
+    try:
+        # Wanted magazine issue scanned offline: its card, from the snapshot.
+        _type_isbn(page, WANTED_ISSUE)
+        card = result.locator(f'article.card[data-copy-id="{copies["2026年5月号"]}"]')
+        expect(card).to_have_count(1)
+        expect(card.locator("button.cart")).to_have_text("カゴに入れる")
+        # Unknown magazine code (offline, from shop_magazine).
+        _type_isbn(page, UNKNOWN_MAGAZINE)
+        expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
+        expect(result.locator(".kind")).to_have_text("データベースにありません")
+        expect(result.locator("button")).to_have_count(0)
+    finally:
+        page.context.set_offline(False)
+    # Issue of a known magazine, not catalogued (online): no add.
+    _type_isbn(page, NEW_ISSUE)
+    expect(result).to_have_attribute("data-kind", "issue")
+    expect(result.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
+    expect(result.locator(".kind")).to_have_text("未登録の号")
+    expect(result.locator("button")).to_have_text(["カゴに入れる"])
+    assert _new_issue(stack) == []
+
+
+def test_magazine_till(stack, world, shop_signed_in):
+    """Magazine codes on the 会計 board (shop-magazines D11): an owned issue
+    put in the cart from its result after the confirmation, the listed
+    issue's code, an uncatalogued creatable issue's, a shared pre-2026 code
+    and an unknown one; recorded, each line's copy or uncatalogued row. A
+    refusal naming a jan line puts it back as an uncatalogued line."""
+    page = shop_signed_in
+    copies = _magazines(stack)
+    wanted, owned = copies["2026年5月号"], copies["2026年4月号"]
+    _fresh(page)
+    _shows(page, [wanted])  # the snapshot holds this world
+    # An owned issue bought again: the result's 「カゴに入れる」 asks first.
+    _open_scan(page)
+    _type_isbn(page, OWNED_ISSUE)
+    asked = _answering(page, accept=True)
+    page.locator("#scan-result button.cart-owned").click()
+    expect(page.locator("#board")).to_be_visible()
+    assert asked and asked[0].startswith("この巻はすでに持っています")
+    again = page.locator(f'#board-lines li[data-jan="{OWNED_ISSUE}"]')
+    expect(again.locator(".title")).to_have_text(f"{YURI} 2026年4月号")
+    expect(again.locator(".mark")).to_be_visible()  # 複本
+    # A listed issue scanned at the till: its want copy goes in the cart.
+    _scan_to_board(page, WANTED_ISSUE)
+    expect(_board_line(page, wanted)).to_have_count(1)
+    _await_status(page, stack, wanted, "in cart")
+    # Into the cart: a line, and nothing written.
+    _scan_to_board(page, NEW_ISSUE)
+    created = page.locator(f'#board-lines li[data-jan="{NEW_ISSUE}"]')
+    expect(created.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
+    # A shared code at the till, and an unknown magazine code: uncatalogued
+    # magazine lines with their codes, the shared one's label prefilled.
+    others = page.locator("#board-lines li[data-other]")
+    _scan_to_board(page, SHARED_ISSUE)
+    _scan_to_board(page, UNKNOWN_MAGAZINE)
+    expect(others).to_have_count(2)
+    shared, unknown = others.nth(0), others.nth(1)
+    for line, code, label in (
+        (shared, SHARED_ISSUE, f"{YURI} 2024年3月号"),
+        (unknown, UNKNOWN_MAGAZINE, ""),
+    ):
+        expect(line.locator('[data-field="kind"]')).to_have_value("magazine")
+        expect(line.locator('[data-field="code"]')).to_have_value(code)
+        expect(line.locator('[data-field="label"]')).to_have_value(label)
+    unknown.locator('[data-field="label"]').fill("雑誌")
+    page.select_option("#board-store", label=STORE)
+    board = page.evaluate('async () => (await import("/shop/cart.js")).readBoard()')
+    assert {"jan": NEW_ISSUE, "price": None} in board["lines"]
+    assert {"jan": OWNED_ISSUE, "price": None} in board["lines"]
+    assert _new_issue(stack) == []  # nothing written before the purchase
+    page.click("#board button[type=submit]")
+    _await_status(page, stack, wanted, "purchased")
+    assert _new_issue(stack) == [(NEW_ISSUE, ["purchased"])]
+    with psycopg.connect(stack["dsn"]) as conn:
+        statuses = conn.execute(
+            "SELECT array_agg(status::text ORDER BY id) FROM 個別資料 WHERE 体現形_id = "
+            "(SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (owned,),
+        ).fetchone()[0]
+        uncatalogued = conn.execute(
+            "SELECT u.kind::text, u.code, u.label FROM purchase_line_uncatalogued AS u "
+            "JOIN purchase_line AS l ON u.purchase_line_id = l.id "
+            "JOIN 購入 AS b ON l.購入_id = b.id JOIN 小売店 AS s ON b.小売店_id = s.id "
+            "WHERE s.english_name = %s ORDER BY l.line_number",
+            (STORE,),
+        ).fetchall()
+    assert statuses == ["purchased", "purchased"]  # a second copy
+    assert uncatalogued == [
+        ("magazine", SHARED_ISSUE, f"{YURI} 2024年3月号"),
+        ("magazine", UNKNOWN_MAGAZINE, "雑誌"),
+    ]
+    # A refusal naming its jan line (a stale snapshot placed the code):
+    # 「ボードに戻す」 puts that line back as an uncatalogued magazine line.
+    op_id = "00000000-0000-4000-8000-000000000009"
+    with psycopg.connect(stack["dsn"]) as conn:
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+        ).fetchone()
+    refused = _refused(
+        op_id,
+        "purchase",
+        {
+            "小売店_id": store,
+            "purchased_at": "2026-12-14T03:04:00.000Z",
+            "currency": "jpy",
+            "lines": [{"jan": SHARED_ISSUE, "price": 780}],
+            "total": None,
+            "taxes": [],
+            "prices_exclude_tax": False,
+            "tax_free": False,
+        },
+    )
+    refused["reason"] = {
+        "code": "22023",
+        "message": "line 1: the code places no issue, or more than one",
+        "details": "not_placeable line=1",
+    }
+    page.evaluate(INJECT_ATTENTION, [refused])
+    _fresh(page)
+    _attention_item(page, op_id).locator("button.back").click()
+    expect(page.locator("#board")).to_be_visible()
+    back = page.locator("#board-lines li[data-other]")
+    expect(back).to_have_count(1)
+    expect(back.locator('[data-field="kind"]')).to_have_value("magazine")
+    expect(back.locator('[data-field="code"]')).to_have_value(SHARED_ISSUE)
+    expect(back.locator('[data-field="label"]')).to_have_value(f"{YURI} 2024年3月号")
+    expect(back.locator("input.price")).to_have_value("¥780")
+    expect(page.locator(f'#board-lines li[data-jan="{SHARED_ISSUE}"]')).to_have_count(0)
