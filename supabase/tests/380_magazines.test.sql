@@ -130,6 +130,8 @@ $$;
 --   Kiss (38011, 02993, numbered by 通巻): 38111 613号
 --   まんがタイムきららキャラット (38012, 18633): 38121 2026年4月号 4912186330467,
 --     a copy in cart (39121)
+--   月刊テスト誌 (38013, 12347, numbered by 年月次): 巻 38131 2026年4月号 and no
+--     体現形, so no 出版社 to copy
 INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (38000, '一迅社', 'Ichijinsha'),
 (38001, '講談社', 'Kodansha'),
@@ -137,15 +139,17 @@ INSERT INTO 出版社 (id, native_name, english_name) VALUES
 INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
 (38010, 'コミック百合姫', 'コミック百合姫'),
 (38011, 'Kiss', 'Kiss'),
-(38012, 'まんがタイムきららキャラット', 'まんがタイムきららキャラット');
+(38012, 'まんがタイムきららキャラット', 'まんがタイムきららキャラット'),
+(38013, '月刊テスト誌', '月刊テスト誌');
 INSERT INTO magazine_details (著作_id, schedule) VALUES
-(38010, 'monthly'), (38011, 'monthly'), (38012, 'monthly');
+(38010, 'monthly'), (38011, 'monthly'), (38012, 'monthly'), (38013, 'monthly');
 INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
 (38020, 38010, 'ja', true, 'コミック百合姫. ja'),
 (38021, 38011, 'ja', true, 'Kiss. ja'),
-(38022, 38012, 'ja', true, 'まんがタイムきららキャラット. ja');
+(38022, 38012, 'ja', true, 'まんがタイムきららキャラット. ja'),
+(38023, 38013, 'ja', true, '月刊テスト誌. ja');
 INSERT INTO edition_run (表現形_id, edition_type) VALUES
-(38020, '雑誌'), (38021, '雑誌'), (38022, '雑誌');
+(38020, '雑誌'), (38021, '雑誌'), (38022, '雑誌'), (38023, '雑誌');
 INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (38101, 38020, '雑誌', '2026年4月号'),
 (38102, 38020, '雑誌', '2026年5月号'),
@@ -156,7 +160,8 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (38107, 38020, '雑誌', '2026年11月号'),
 (38108, 38020, '雑誌', '2026年6月号'),
 (38111, 38021, '雑誌', '613号'),
-(38121, 38022, '雑誌', '2026年4月号');
+(38121, 38022, '雑誌', '2026年4月号'),
+(38131, 38023, '雑誌', '2026年4月号');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 出版者, 版表示, "書籍JANコード", release_date) VALUES
 (38101, 38101, '冊子', 38000, '一迅社', '通常版', '4912137390465', '2026-02-18'),
 (38102, 38102, '冊子', 38000, '一迅社', '通常版', '4912137390564', '2026-03-18'),
@@ -203,7 +208,7 @@ SELECT throws_ok(
     NULL,
     'One code, one magazine: 13739 for a second magazine is 23505'
 );
-INSERT INTO 著作_雑誌コード (著作_id, 雑誌コード) VALUES (38011, '02993'), (38012, '18633');
+INSERT INTO 著作_雑誌コード (著作_id, 雑誌コード) VALUES (38011, '02993'), (38012, '18633'), (38013, '12347');
 
 --
 -- The check on 書籍JANコード (D3; "A 書籍JANコード has a valid check digit")
@@ -284,9 +289,9 @@ SELECT is(
     'An issue of a known magazine, not catalogued: キャラット 2027年1月号, creatable, no 体現形'
 );
 SELECT is(
-    pg_temp.lookup('4912029930175'),
-    ARRAY['(,f,,{},{},38011,1,2027,f)'],
-    'An issue of a magazine numbered by 通巻: Kiss 2027年1月号, not catalogued and not creatable'
+    pg_temp.lookup('4912029930175') || pg_temp.lookup('4912137390663') || pg_temp.lookup('4912123470560'),
+    ARRAY['(,f,,{},{},38011,1,2027,f)', '(,f,,{},{},38010,6,2026,f)', '(,f,,{},{},38013,5,2026,f)'],
+    'Not catalogued and not creatable, as ensure_magazine_issue refuses them: an issue of a magazine numbered by 通巻 (Kiss 2027年1月号), a 巻 whose 体現形 holds another code (百合姫 2026年6月号), a magazine with no 体現形 to copy a 出版社 from'
 );
 SELECT is(
     pg_temp.lookup('4912099710165') || pg_temp.lookup('4912137400560') || pg_temp.lookup(NULL),
@@ -358,13 +363,14 @@ SELECT is(
         pg_temp.error_of($$SELECT ensure_magazine_issue('4912099710165')$$),
         pg_temp.error_of($$SELECT ensure_magazine_issue('4912137400560')$$),
         pg_temp.error_of($$SELECT ensure_magazine_issue('4912137390663')$$),
-        pg_temp.error_of($$SELECT ensure_magazine_issue('4912137391363')$$)
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912137391363')$$),
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912123470560')$$)
     ],
     ARRAY[
         '22023: not_numbered_by_date', '22023: unknown_magazine', '22023: 増刊', '22023: code_mismatch',
-        '22023: not_an_issue'
+        '22023: not_an_issue', '22023: no_publisher'
     ],
-    'ensure_magazine_issue refuses: A 通巻 magazine''s issue, Unknown magazine, a 増刊, a 巻 holding another code, 月号 13'
+    'ensure_magazine_issue refuses: A 通巻 magazine''s issue, Unknown magazine, a 増刊, a 巻 holding another code, 月号 13, no 体現形 to copy a 出版社 from'
 );
 
 --
@@ -441,13 +447,16 @@ SELECT is(
         pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912099710165", "price": 1}]', 'R')$$),
         pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912029930175", "price": 1}]', 'R')$$),
         pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4919137391253", "price": 1}]', 'R')$$),
-        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "1920079006002", "price": 1}]', 'R')$$)
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "1920079006002", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912137390663", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912123470560", "price": 1}]', 'R')$$)
     ],
     ARRAY[
         '22023: not_placeable line=2', '22023: not_placeable line=1', '22023: not_placeable line=1',
-        '22023: invalid_code line=1', '22023: price_barcode'
+        '22023: invalid_code line=1', '22023: price_barcode', '22023: not_placeable line=1',
+        '22023: not_placeable line=1'
     ],
-    'Refused, naming the line: Issues sharing a code, Unknown magazine code, a 通巻 magazine''s issue, Bad check digit, a 192 code'
+    'Refused, naming the line: Issues sharing a code, Unknown magazine code, a 通巻 magazine''s issue, Bad check digit, a 192 code, a 巻 whose 体現形 holds another code, a magazine with no 体現形 to copy a 出版社 from'
 );
 SELECT is(
     (SELECT count(*) FROM 購入 WHERE 小売店_id = 38090) + (SELECT count(*) FROM shop_add WHERE isbn LIKE '491%'),
@@ -477,7 +486,10 @@ SELECT is(
 );
 SELECT is(
     (SELECT array_agg(row(m.著作_id, m.著作の優先タイトル, m.雑誌コード, m.numbered_by_date)::text ORDER BY m.著作_id) FROM shop_magazine AS m),
-    ARRAY['(38010,コミック百合姫,13739,t)', '(38011,Kiss,02993,f)', '(38012,まんがタイムきららキャラット,18633,t)'],
+    ARRAY[
+        '(38010,コミック百合姫,13739,t)', '(38011,Kiss,02993,f)', '(38012,まんがタイムきららキャラット,18633,t)',
+        '(38013,月刊テスト誌,12347,t)'
+    ],
     'shop_magazine: one row per magazine with a 雑誌コード'
 );
 

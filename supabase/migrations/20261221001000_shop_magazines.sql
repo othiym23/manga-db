@@ -398,7 +398,30 @@ BEGIN
         v_reading.月号,
         v_reading.year,
         v_reading.year_inferred,
+        -- Creatable exactly when ensure_magazine_issue would create it: no
+        -- 冊子 体現形 of the issue's 巻 holds another code (code_mismatch),
+        -- and some issue of the magazine has a 出版社 to copy (no_publisher).
         numbered_by_date(m)
+        AND NOT EXISTS (
+            SELECT 1
+            FROM 体現形 AS t
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            WHERE
+                e.著作_id = v_work
+                AND e.language = 'ja'
+                AND k.edition_type = '雑誌'
+                AND k.巻次 = v_designation
+                AND t.キャリア種別 = '冊子'
+                AND t."書籍JANコード" <> magazine_code_lookup.code
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM 体現形 AS t
+            INNER JOIN 巻 AS k ON t.巻_id = k.id
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            WHERE e.著作_id = v_work AND k.edition_type = '雑誌'
+        )
     FROM magazine_details AS m
     INNER JOIN 著作 AS w ON m.著作_id = w.id
     WHERE m.著作_id = v_work;
@@ -413,7 +436,9 @@ issues ten years apart both appear; (2) when the code reads a 月号 and a year 
 本誌 code it is (著作_雑誌コード), that magazine''s Japanese 雑誌 巻 whose 巻次 is the fixed form
 (2027年1月号) and its 冊子 体現形 holding no code, catalogued; (3) otherwise, when no row above is
 of the year read, one uncatalogued row: the magazine''s 著作_id and title, the reading, and
-creatable = numbered_by_date. Else nothing (an unknown 雑誌コード, a 増刊, no 月号). A 192 code is
+creatable, true exactly when ensure_magazine_issue would create the issue: numbered_by_date, no
+冊子 体現形 of the issue''s 巻 holding another code, and a catalogued issue to take a 出版社 from.
+Else nothing (an unknown 雑誌コード, a 増刊, no 月号). A 192 code is
 22023 DETAIL price_barcode; any other code that is not a valid 491 code is 22023 DETAIL
 invalid_code; NULL returns no rows. A sibling of isbn_lookup, whose return type cannot grow
 without breaking a cached shop (spec catalog/magazines; shop-magazines design D5)';
@@ -425,9 +450,12 @@ GRANT EXECUTE ON FUNCTION magazine_code_lookup(text) TO authenticated;
 -- ensure_magazine_issue: an issue's 巻 and 体現形, found or created (D6)
 --
 
--- SECURITY DEFINER, as apply_add is: it writes the 体現形's release_origin,
--- which authenticated may not insert (20261219000100_origins.sql), so an
--- origin is only ever written by a function that checks its source.
+-- SECURITY DEFINER and granted to authenticated, as make_add_from_book
+-- (20261221000800_kept_add_actions.sql) and set_add_status
+-- (20261220000100_settle_kept_adds.sql) are: it writes the 体現形's
+-- release_origin, which authenticated may not insert
+-- (20261219000100_origins.sql), so an origin is only ever written by a
+-- function that checks its source.
 CREATE FUNCTION ensure_magazine_issue(code text)
 RETURNS integer
 LANGUAGE plpgsql
@@ -524,7 +552,7 @@ BEGIN
     LIMIT 1;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'the magazine has no catalogued issue to take a 出版社 from: %', ensure_magazine_issue.code
-            USING ERRCODE = '22023', DETAIL = 'not_numbered_by_date';
+            USING ERRCODE = '22023', DETAIL = 'no_publisher';
     END IF;
 
     INSERT INTO 体現形 (巻_id, キャリア種別, 版表示, "書籍JANコード", 出版社_id, 出版者)
@@ -541,14 +569,16 @@ COMMENT ON FUNCTION ensure_magazine_issue(text) IS
 'The 体現形 id of the issue a 491 code names, found or created in the caller''s transaction:
 used by want_magazine_issue and record_purchase''s jan lines. The code must read as an issue (a
 月号 and a year) of a magazine whose 本誌 code it is, numbered by 年月次 (numbered_by_date); else
-22023 with DETAIL invalid_code, price_barcode, unknown_magazine, 増刊, not_an_issue or
-not_numbered_by_date. Its 巻 (edition_type 雑誌, 巻次 the fixed form 2027年1月号, under the
+22023 with DETAIL invalid_code, price_barcode, unknown_magazine, 増刊, not_an_issue,
+not_numbered_by_date or (no issue of the magazine has a 体現形 to copy a 出版社 from)
+no_publisher. Its 巻 (edition_type 雑誌, 巻次 the fixed form 2027年1月号, under the
 magazine''s Japanese 表現形, is_original first) is found or inserted with ON CONFLICT DO NOTHING.
 The 巻''s lowest-id 冊子 体現形 is returned, given the code if it has none (22023 DETAIL
 code_mismatch if it has another); with none, a 冊子 体現形 通常版 is created with the code and
 the 出版社_id and 出版者 of the magazine''s latest issue, and origin shop_issue (ADR-001 §14; spec
 catalog/magazines, "Acting on an uncatalogued issue creates it"; shop-magazines design D6, D7).
-SECURITY DEFINER, as apply_add, since authenticated may not insert release_origin; the origin''s
+SECURITY DEFINER, as make_add_from_book and set_add_status, since authenticated may not insert
+release_origin; the origin''s
 created_by is still the caller''s role';
 
 REVOKE EXECUTE ON FUNCTION ensure_magazine_issue(text) FROM PUBLIC, anon, service_role, discovery_worker;
@@ -794,6 +824,7 @@ DECLARE
     v_places integer;
     v_catalogued boolean;
     v_creatable boolean;
+    v_refusal text;
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -1025,7 +1056,15 @@ BEGIN
             INTO v_places, v_catalogued, v_creatable, v_manifestation_id
             FROM magazine_code_lookup(v_code) AS l;
             IF v_places = 1 AND NOT v_catalogued AND v_creatable THEN
-                v_manifestation_id := ensure_magazine_issue(v_code);
+                -- The lookup and ensure agree on what is creatable; should
+                -- they ever disagree, the refusal still names the line.
+                BEGIN
+                    v_manifestation_id := ensure_magazine_issue(v_code);
+                EXCEPTION WHEN SQLSTATE '22023' THEN
+                    GET STACKED DIAGNOSTICS v_refusal = PG_EXCEPTION_DETAIL;
+                    RAISE EXCEPTION 'line %: the issue cannot be created (%): %', v_n, v_refusal, v_code
+                        USING ERRCODE = '22023', DETAIL = format('not_placeable line=%s', v_n);
+                END;
             ELSIF v_places <> 1 OR NOT v_catalogued THEN
                 v_manifestation_id := NULL;
             END IF;
@@ -1310,8 +1349,8 @@ copy). A jan line gives a magazine issue''s 491 code: it must place exactly one 
 magazine_code_lookup, a catalogued 体現形 (given the code when it has none) or one that can be
 created (ensure_magazine_issue: its 巻 and 体現形, origin shop_issue); it is then an ISBN line whose
 体現形 was found, and never queues an add. A 192 code is 22023 DETAIL price_barcode, an invalid
-code 22023 DETAIL invalid_code line=N, and a code placing no issue or several 22023 DETAIL
-not_placeable line=N (shop-magazines D8). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
+code 22023 DETAIL invalid_code line=N, and a code placing no issue, several, or one that cannot
+be created 22023 DETAIL not_placeable line=N (shop-magazines D8). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
 lines, a malformed line, a copy named twice, a negative price or discount, fractional yen, a NULL
 time), 23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax),
 23505 (same store, time and number under another op_id, no number matching no number:

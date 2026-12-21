@@ -49,8 +49,9 @@ Dn", discount-plan as "DP Dn", purchase-transaction-number as "PTN Dn".
   links and does not load them (`scripts/load/purchases.py`,
   `NOT_LOADED_LINKS`). Those links wait for the Q8 follow-up, not for this
   change (D16).
-- **pgTAP numbers 340, 350 and 360 are taken** (`340_provenance`,
-  `350_purchase_facts`, `360_release_pending`): this change's file is `370`.
+- **pgTAP numbers 340 to 370 are taken** (`340_provenance`,
+  `350_purchase_facts`, `360_release_pending`, `370_kept_add_actions`): this
+  change's file is `380`.
 
 ## Pre-trip scope
 
@@ -157,8 +158,8 @@ call 21): `tasks.md` is the plan, with no `plan.md`.
 
 ## Schema at a glance
 
-Two migrations, after PTN's (D1): `20261221000500_shop_issue_origin.sql` (the
-enum value alone, D7) and `20261221000600_shop_magazines.sql` (the rest). Names
+Two migrations, after PTN's (D1): `20261221000900_shop_issue_origin.sql` (the
+enum value alone, D7) and `20261221001000_shop_magazines.sql` (the rest). Names
 in **bold** are new.
 
 | Object                                   | Kind     | Key / notes                                                                                     |
@@ -180,8 +181,12 @@ in **bold** are new.
 | `shop_copy`                              | view     | gains `書籍JANコード` (D9)                                                                      |
 | **`shop_magazine`**                      | view     | one row per magazine with a 雑誌コード, for the offline lookup (D9)                             |
 
-Every new function is SECURITY INVOKER, STABLE or IMMUTABLE where it writes
-nothing, and gets explicit `GRANT EXECUTE` to `authenticated` and
+Every new function is SECURITY INVOKER, except `ensure_magazine_issue`, which is
+SECURITY DEFINER (owner `postgres`, as `make_add_from_book` and `set_add_status`
+are): it writes the new 体現形's `release_origin`, which `authenticated` may not
+insert, so an origin is only written by a function that checks its source. Each
+is STABLE or IMMUTABLE where it writes nothing, and gets explicit
+`GRANT EXECUTE` to `authenticated` and
 `REVOKE … FROM PUBLIC, anon, service_role, discovery_worker`, as RD and DP do
 (#114 stays open). Writers run SERIALIZABLE and the app retries 40001 (ADR-007).
 `COMMENT ON` text cites the spec and, where it explains a construct, ADR-001 §14
@@ -203,7 +208,7 @@ others in flight change its signature. This change does not.
 | `shop_copy`        | `20261218000100_shop_pending_copy.sql`            | nothing in flight                                                                        |
 | `体現形` CHECK     | `20261206001100_apply_naming_rule.sql`            | nothing in flight                                                                        |
 
-- **Choice:** both files sort after PTN's (`20261221000500`, `…0600`). The
+- **Choice:** both files sort after PTN's (`20261221000900`, `…1000`). The
   `record_purchase` body is copied from PTN's migration as merged, with the
   `jan` branch added (D8), by `CREATE OR REPLACE` with the same 17 arguments, so
   its grants and comment's signature stay; the comment's text gains the `jan`
@@ -450,8 +455,10 @@ replayed after the copy was bought.
   `著作の優先タイトル`, `雑誌コード`, `numbered_by_date`. About ten rows.
 - `app/shop/cache.js` adds `shop_magazine` to `SNAPSHOT_SOURCES` (order
   `著作_id`). The IndexedDB version doesn't change.
-- `shop_pending_copy` and `体現形_一覧` are unchanged: nothing makes an issue
-  `pending`, and no 体現形_一覧 reader needs the code.
+- `shop_pending_copy` gains `書籍JANコード` too, because `320_shop_views`
+  requires its columns to equal `shop_copy`'s; it is always NULL or a 192 code
+  there, since nothing makes an issue `pending`. `体現形_一覧` is unchanged: no
+  reader needs the code.
 
 ### D10. The shop app: scanning, lookup and the result
 
@@ -718,7 +725,7 @@ value can't be dropped), and the shop files from the previous commit.
 
 ## Tests (each carries its weight)
 
-- **pgTAP, one new file `supabase/tests/370_magazines.test.sql`,** one world:
+- **pgTAP, one new file `supabase/tests/380_magazines.test.sql`,** one world:
   百合姫 (`13739`; 2026年4月号 owned with its code, 2026年5月号 `want` with its
   code, 2025年12月号 with no code), Kiss (`02993`, `613号`), and two issues ten
   years apart sharing a pre-2026 code. Assertions: the side table's keys and
@@ -823,7 +830,7 @@ By the real work:
 | Part                                                                                                                      | Estimate                 |
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | Migrations: enum value; side table, CHECK and guard, reading, lookup, ensure and want, `jan` lines, origins, views        | 3 h                      |
-| pgTAP `370`, the case file and its runners, `manga.sql`                                                                   | 2 h                      |
+| pgTAP `380`, the case file and its runners, `manga.sql`                                                                   | 2 h                      |
 | Loader step, `magazine_codes.py`, report kinds, config, pytest; the discover filter and its test                          | 3.5 h                    |
 | App: `isbn.js`, lookup and results, the `issue_want` op, the board's `jan` line and fallback, i18n, bun, two WebKit tests | 4 h                      |
 | Docs: glossary Schema column, `identifiers.md`, README step 22                                                            | 0.5 h                    |
@@ -837,20 +844,20 @@ extra.
 
 | Delta, scenarios                                                                          | Test                                  |
 | ----------------------------------------------------------------------------------------- | ------------------------------------- |
-| magazines: code recorded, malformed refused, one code one magazine                        | pgTAP 370                             |
-| magazines: bad check digit refused, valid stored, repeated pre-2026 allowed               | pgTAP 370                             |
-| magazines: lookup (catalogued, codeless, uncatalogued, 通巻, unknown, bad, shared, older) | pgTAP 370                             |
+| magazines: code recorded, malformed refused, one code one magazine                        | pgTAP 380                             |
+| magazines: bad check digit refused, valid stored, repeated pre-2026 allowed               | pgTAP 380                             |
+| magazines: lookup (catalogued, codeless, uncatalogued, 通巻, unknown, bad, shared, older) | pgTAP 380                             |
 | magazines: reading (2026, pre-2026, the 月号's year, out of range, 増刊)                  | case file: pytest (Python, SQL), bun  |
-| magazines: acting (want, replay, unknown refused, 通巻 refused)                           | pgTAP 370; WebKit 1                   |
+| magazines: acting (want, replay, unknown refused, 通巻 refused)                           | pgTAP 380; WebKit 1                   |
 | magazines: into the cart (nothing written)                                                | WebKit 2 (no row before recording)    |
-| purchases: wanted, uncatalogued created, shared refused, unknown refused, bad digit       | pgTAP 370; WebKit 2                   |
-| provenance: want, buy, no code refused                                                    | pgTAP 370                             |
+| purchases: wanted, uncatalogued created, shared refused, unknown refused, bad digit       | pgTAP 380; WebKit 2                   |
+| provenance: want, buy, no code refused                                                    | pgTAP 380                             |
 | shopping-pwa: the existing scan scenarios                                                 | existing WebKit and bun tests         |
 | shopping-pwa: owned issue, wanted offline, uncatalogued, unknown, typed after ×           | WebKit 1                              |
 | shopping-pwa: owned issue's cart confirmation; uncatalogued put in the cart               | WebKit 2                              |
-| shopping-pwa: 通巻 magazine's issue                                                       | pgTAP 370 (`creatable`); bun (render) |
+| shopping-pwa: 通巻 magazine's issue                                                       | pgTAP 380 (`creatable`); bun (render) |
 | shopping-pwa: price bar under a magazine code; a ムック                                   | bun (`pickCode`, `acceptCode`)        |
-| shopping-pwa board: listed issue, owned bought again, shared code, unknown                | WebKit 2; pgTAP 370 (duplicate)       |
+| shopping-pwa board: listed issue, owned bought again, shared code, unknown                | WebKit 2; pgTAP 380 (duplicate)       |
 | airtable-loaders: every scenario                                                          | pytest `test_magazines.py`            |
 | (D15, no scenario) worker skips magazines                                                 | pytest, discover                      |
 
