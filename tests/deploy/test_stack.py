@@ -37,6 +37,9 @@ from tests.deploy.conftest import (
     EMAIL,
     PASSWORD,
     REPO,
+    TRIAGE_TITLE,
+    add_candidate,
+    clear_candidates,
     compose,
     docker_available,
     expect_amazon_mark,
@@ -830,7 +833,6 @@ APP = (REPO / "app" / "triage").resolve()
 SHOP_SHARED = {"cover.js", "isbn.js"}
 SHOP = (REPO / "app" / "shop").resolve()
 TRIAGE = f"{API}/triage/"
-TRIAGE_TITLE = "トリアージ試験"
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 
@@ -838,77 +840,6 @@ def _isbn13(stem: str) -> str:
     """A valid ISBN-13 from its first 12 digits."""
     total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(stem))
     return stem + str(-total % 10)
-
-
-def _add_candidate(stack, volume: str, isbn: str, age: str = "0 seconds") -> int:
-    """A discovered volume (表現形 → 巻 → 体現形 → pending 個別資料, created `age`
-    ago) whose ISBN is seen; returns the 個別資料 id."""
-    with psycopg.connect(stack["dsn"]) as conn:
-        publisher = (
-            conn.execute(
-                "INSERT INTO 出版社 (native_name, english_name) VALUES ('試験社', 'Shiken') "
-                "ON CONFLICT DO NOTHING RETURNING id"
-            ).fetchone()
-            or conn.execute(
-                "SELECT id FROM 出版社 WHERE native_name = '試験社'"
-            ).fetchone()
-        )
-        work = conn.execute(
-            "SELECT h.id FROM 表現形 AS h JOIN 著作 AS w ON w.id = h.著作_id "
-            "WHERE w.title = %s",
-            (TRIAGE_TITLE,),
-        ).fetchone()
-        if work is None:
-            (work_id,) = conn.execute(
-                "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
-                "RETURNING id",
-                (TRIAGE_TITLE, TRIAGE_TITLE),
-            ).fetchone()
-            work = conn.execute(
-                "INSERT INTO 表現形 (著作_id, language, is_original, "
-                "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
-                (work_id, f"{TRIAGE_TITLE}. ja"),
-            ).fetchone()
-            conn.execute(
-                "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
-                work,
-            )
-        (volume_id,) = conn.execute(
-            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s) "
-            "RETURNING id",
-            (work[0], volume),
-        ).fetchone()
-        (manifestation,) = conn.execute(
-            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
-            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
-            (volume_id, isbn, publisher[0]),
-        ).fetchone()
-        conn.execute(
-            "INSERT INTO seen_identifier (source_kind, identifier) "
-            "VALUES ('ndl_search', %s) ON CONFLICT DO NOTHING",
-            (isbn,),
-        )
-        (copy_id,) = conn.execute(
-            "INSERT INTO 個別資料 (体現形_id, status, created_at) "
-            "VALUES (%s, 'pending', now() - %s::interval) RETURNING id",
-            (manifestation, age),
-        ).fetchone()
-    return copy_id
-
-
-def _clear_candidates(stack) -> None:
-    """Delete every copy the triage tests made, so each starts from none."""
-    copies = (
-        "SELECT c.id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
-        "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
-        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s"
-    )
-    with psycopg.connect(stack["dsn"]) as conn:
-        # Each copy's origin first (design D22).
-        conn.execute(
-            f"DELETE FROM item_origin WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)
-        )
-        conn.execute(f"DELETE FROM 個別資料 WHERE id IN ({copies})", (TRIAGE_TITLE,))
 
 
 def _copy_status(stack, copy_id: int) -> str | None:
@@ -982,14 +913,14 @@ def _no_cards_once_settled(page, view: str) -> None:
 @pytest.fixture
 def triage_page(stack, owner, webkit):
     """The page in a fresh, signed-out context."""
-    _clear_candidates(stack)
+    clear_candidates(stack)
     context = _triage_context(webkit, stack)
     page = context.new_page()
     page.goto(TRIAGE)
     expect(page.locator("#signin")).to_be_visible()
     yield page
     context.close()
-    _clear_candidates(stack)
+    clear_candidates(stack)
 
 
 @pytest.fixture(scope="module")
@@ -1011,18 +942,18 @@ def aal2_context(stack, owner, webkit):
 @pytest.fixture
 def signed_in(stack, aal2_context):
     """A new page in the aal2 context, with no candidates yet."""
-    _clear_candidates(stack)
+    clear_candidates(stack)
     page = aal2_context.new_page()
     page.goto(TRIAGE)
     _loaded(page)
     yield page
     page.close()
-    _clear_candidates(stack)
+    clear_candidates(stack)
 
 
 def _listed(stack, page, volume: str, isbn: str) -> tuple[int, object]:
     """Insert a candidate, reload, and return its id and card."""
-    copy_id = _add_candidate(stack, volume, isbn)
+    copy_id = add_candidate(stack, volume, isbn)
     page.reload()
     card = page.locator(f'article.candidate[data-copy-id="{copy_id}"]')
     expect(card).to_be_visible()
@@ -1030,13 +961,13 @@ def _listed(stack, page, volume: str, isbn: str) -> tuple[int, object]:
 
 
 def test_triage_password_alone_shows_nothing(stack, triage_page):
-    _add_candidate(stack, "1", _isbn13("978400000001"))
+    add_candidate(stack, "1", _isbn13("978400000001"))
     _password(triage_page)
     _no_cards_once_settled(triage_page, "#otp")
 
 
 def test_triage_aal1_session_asks_for_code(stack, triage_page):
-    _add_candidate(stack, "2", _isbn13("978400000002"))
+    add_candidate(stack, "2", _isbn13("978400000002"))
     _password(triage_page)
     triage_page.reload()
     _no_cards_once_settled(triage_page, "#otp")
@@ -1065,8 +996,8 @@ def test_triage_empty_list_says_so(stack, signed_in):
 def test_triage_lists_candidates_at_aal2(stack, signed_in):
     older = _isbn13("978400000003")
     newer = _isbn13("978400000004")
-    old_id = _add_candidate(stack, "3", older, "1 hour")
-    new_id = _add_candidate(stack, "4", newer)
+    old_id = add_candidate(stack, "3", older, "1 hour")
+    new_id = add_candidate(stack, "4", newer)
     signed_in.reload()
     _loaded(signed_in)
     expect(signed_in.locator("#empty")).to_be_hidden()
@@ -1238,9 +1169,9 @@ def test_triage_amazon_cover(stack, signed_in):
         )
 
     signed_in.route(f"{AMAZON_HOST}/**", host)
-    covered = _add_candidate(stack, "20", COVERED)
-    blank = _add_candidate(stack, "21", NOT_COVERED)
-    none = _add_candidate(stack, "22", NO_ISBN10)
+    covered = add_candidate(stack, "20", COVERED)
+    blank = add_candidate(stack, "21", NOT_COVERED)
+    none = add_candidate(stack, "22", NO_ISBN10)
     signed_in.reload()
 
     def card(copy_id):
@@ -1271,8 +1202,8 @@ def test_triage_credit_line(triage_page):
 
 def test_triage_aal1_cannot_dismiss(stack, owner):
     """The api-access "Other roles cannot dismiss" scenario, aal1 part."""
-    _clear_candidates(stack)
-    copy_id = _add_candidate(stack, "9", _isbn13("978400000009"))
+    clear_candidates(stack)
+    copy_id = add_candidate(stack, "9", _isbn13("978400000009"))
     anon = stack["keys"]["ANON_KEY"]
     aal1 = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
     try:
@@ -1296,7 +1227,7 @@ def test_triage_aal1_cannot_dismiss(stack, owner):
         assert r.status_code == 403, (r.status_code, r.text)
         assert _copy_status(stack, copy_id) == "pending"
     finally:
-        _clear_candidates(stack)
+        clear_candidates(stack)
 
 
 # ---- round 1 owner fixes: error surfacing, load failure, full-width TOTP.
@@ -1432,7 +1363,7 @@ def test_triage_message_follows_language_toggle(stack, signed_in):
         card.locator("button[data-action=want]").click()
         notice = signed_in.locator("#notice")
         expect(notice).to_have_text("他で処理済み")
-        _add_candidate(stack, "13", _isbn13("978400000013"))
+        add_candidate(stack, "13", _isbn13("978400000013"))
         signed_in.reload()
         card = _cards(signed_in).first
         expect(card).to_be_visible()
@@ -1454,7 +1385,7 @@ def test_triage_message_follows_language_toggle(stack, signed_in):
         expect(card.locator("button[data-action=want]")).to_have_text("買いたい")
         # A message shown across the toggle: provoke one, then switch language.
         signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
-        stale = _add_candidate(stack, "14", _isbn13("978400000014"))
+        stale = add_candidate(stack, "14", _isbn13("978400000014"))
         signed_in.reload()
         stale_card = signed_in.locator(f'article.candidate[data-copy-id="{stale}"]')
         expect(stale_card).to_be_visible()

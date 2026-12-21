@@ -29,6 +29,7 @@ import pytest
 import requests
 import smoke
 from playwright.sync_api import expect
+from psycopg.rows import dict_row
 
 from tests.colour import (
     ON_PASTEL,
@@ -45,6 +46,9 @@ from tests.deploy.conftest import (
     EMAIL,
     PASSWORD,
     REPO,
+    TRIAGE_TITLE,
+    add_candidate,
+    clear_candidates,
     docker_available,
     expect_amazon_mark,
     fresh_code,
@@ -1756,6 +1760,7 @@ def test_error_classes(shop_signed_in):
             classifyError(notFound, 404),
             classifyError({ code: "55000", message: "not buyable" }, 400),
             classifyError({ code: "P0002", message: "no add" }, 400),
+            classifyError(unique("candidate_decision_pkey"), 409),
           ];
         }""",
         FUNCTION_NOT_FOUND,
@@ -1770,6 +1775,7 @@ def test_error_classes(shop_signed_in):
         "stop",
         "attention",
         "attention",
+        "replayed",
     ]
 
 
@@ -2096,6 +2102,168 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator(f'#purchase-list li[data-op-id="{gone}"]')).to_have_count(0)
     expect(_attention_item(page, gone)).to_have_count(0)
     assert dialogs == ["confirm", "confirm", "confirm", "confirm"]
+
+
+# The triage kind (unified-app D10, D11, D13) -------------------------------
+
+DECIDE_ROUTE = "**/rest/v1/rpc/decide_candidate"
+
+# Queues a decision on a candidate as 新刊候補 will, applied locally at once.
+ENQUEUE_DECISION = """async ([copyId, decision, label, row]) => {
+  const { applyDecision, enqueue } = await import(new URL("sync.js", location.href));
+  return enqueue(
+    "triage",
+    { copy_id: copyId, decision },
+    (t, e) => applyDecision(t, e.payload, e),
+    { label, row },
+  );
+}"""
+
+# Runs a pass, or waits for the one running and the one queued after it.
+SYNC_NOW = """async () => {
+  const { syncNow } = await import(new URL("sync.js", location.href));
+  return syncNow();
+}"""
+
+# The device's snapshot, for the copies `ids`: shop_copy's status by id, and
+# which of them shop_pending_copy holds.
+READ_SNAPSHOT = """(ids) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const store = open.result.transaction("snapshot").objectStore("snapshot");
+    const copies = store.get("shop_copy");
+    const pending = store.get("shop_pending_copy");
+    pending.onerror = () => reject(pending.error);
+    pending.onsuccess = () => {
+      open.result.close();
+      const mine = (entry) => (entry?.rows ?? []).filter((r) => ids.includes(r["個別資料_id"]));
+      resolve({
+        copy: Object.fromEntries(mine(copies.result).map((r) => [r["個別資料_id"], r.status])),
+        pending: mine(pending.result).map((r) => r["個別資料_id"]),
+      });
+    };
+  };
+})"""
+
+
+def _candidate(stack, copy_id: int) -> dict:
+    """The copy's discovery_candidates row, as the page would read it."""
+    with psycopg.connect(stack["dsn"], row_factory=dict_row) as conn:
+        row = conn.execute(
+            "SELECT * FROM discovery_candidates WHERE 個別資料_id = %s", (copy_id,)
+        ).fetchone()
+    assert row is not None, copy_id
+    return json.loads(json.dumps(row, default=str))
+
+
+def _decide(page, stack, copy_id: int, decision: str, volume: str, row=None) -> str:
+    row = row or _candidate(stack, copy_id)
+    return page.evaluate(
+        ENQUEUE_DECISION, [copy_id, decision, f"{TRIAGE_TITLE} {volume}", row]
+    )
+
+
+def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
+    """Decisions queue, apply at once, survive a refresh while queued (the
+    insert joins the cart toggle's change: D11's hazard), replay, and their
+    refusals read as D13 says; a kept decision's item clears when the copy
+    reaches it elsewhere, a dismissal's never does."""
+    page = shop_signed_in
+    context = page.context
+    volumes = {"a": "50", "b": "51", "c": "52", "d": "53"}
+    clear_candidates(stack)
+    try:
+        ids = {
+            key: add_candidate(stack, volume, _isbn13(f"9784000000{volume}"))
+            for key, volume in volumes.items()
+            if key != "d"
+        }
+        a, b, c = ids["a"], ids["b"], ids["c"]
+        rows = {key: _candidate(stack, copy_id) for key, copy_id in ids.items()}
+        hits = {"n": 0}
+
+        def serialize_failure(route):
+            hits["n"] += 1
+            route.fulfill(
+                status=400,
+                json={"code": "40001", "message": "could not serialize access"},
+            )
+
+        # 1. Offline: 買いたい for A and 見送り for B; A shows on the want
+        # list at once, and goes in the cart.
+        context.set_offline(True)
+        try:
+            _decide(page, stack, a, "want", volumes["a"], rows["a"])
+            _decide(page, stack, b, "dismiss", volumes["b"], rows["b"])
+            _preset(page, "want")
+            expect(_card(page, a).locator(".status")).to_have_text("買いたい")
+            _cart_button(page, a).click()
+            expect(_cart_button(page, a)).to_have_attribute("aria-pressed", "true")
+            expect(_pending(page)).to_have_text("3")
+            page.route(DECIDE_ROUTE, serialize_failure)
+        finally:
+            context.set_offline(False)
+
+        # 2. Each send fails with 40001: all three stay queued, and the
+        # refresh re-applies them over the server's rows.
+        try:
+            page.click("#send")
+            result = page.evaluate(SYNC_NOW)
+            assert result["left"] == 3, result
+            assert hits["n"] >= 4  # withRetry's three retries
+            expect(_pending(page)).to_have_text("3")
+            local = page.evaluate(READ_SNAPSHOT, [a, b])
+            assert local == {"copy": {str(a): "in cart"}, "pending": []}, local
+            expect(_cart_button(page, a)).to_have_attribute("aria-pressed", "true")
+            assert _status(stack, a) == "pending"
+        finally:
+            page.unroute(DECIDE_ROUTE, serialize_failure)
+
+        # 3. Sent: A is want, then in cart; B is gone.
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(_pending(page)).to_have_text("0")
+        assert _status(stack, a) == "in cart"
+        with psycopg.connect(stack["dsn"]) as conn:
+            assert (
+                conn.execute("SELECT 1 FROM 個別資料 WHERE id = %s", (b,)).fetchone()
+                is None
+            )
+        expect(page.locator("#attention li")).to_have_count(0)
+
+        # 4. C was dismissed elsewhere: this device's 見送り needs attention.
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("SELECT dismiss_discovered(%s)", (c,))
+        dismissed = _decide(page, stack, c, "dismiss", volumes["c"], rows["c"])
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(page.locator("#attention li")).to_have_count(1)
+        expect(_attention_item(page, dismissed)).to_contain_text(
+            f"{TRIAGE_TITLE} {volumes['c']}: 他で処理済み（見送り済み）"
+        )
+
+        # 5. D was set to 調査中 elsewhere: 買いたい needs attention, until D
+        # is 買いたい elsewhere too.
+        d = add_candidate(stack, volumes["d"], _isbn13(f"9784000000{volumes['d']}"))
+        row_d = _candidate(stack, d)
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = 'research' WHERE id = %s", (d,))
+        wanted = _decide(page, stack, d, "want", volumes["d"], row_d)
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(page.locator("#attention li")).to_have_count(2)
+        expect(_attention_item(page, wanted)).to_contain_text(
+            f"{TRIAGE_TITLE} {volumes['d']}: 他で処理済み（現在 調査中）"
+        )
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (d,))
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(_attention_item(page, wanted)).to_have_count(0)
+        expect(_attention_item(page, dismissed)).to_have_count(1)
+    finally:
+        clear_candidates(stack)
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------

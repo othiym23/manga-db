@@ -38,7 +38,9 @@ export async function withRetry(request) {
 //   auth      401/403: keep it, check the session, stop the pass;
 //   retry     40001 still failing after withRetry: keep it, stop the pass;
 //   replayed  23505 on purchase_op_pkey: the purchase is already recorded
-//             under this op id (D4), so the write is done;
+//             under this op id (D4), so the write is done; likewise
+//             candidate_decision_pkey, a decision already applied under
+//             this op id (unified-app D10);
 //   attention a data error, which no retry fixes: SQLSTATE class 22 or 23
 //             (such as 23505 on 購入_natural_key, Review Focus 1), P0001,
 //             55000 (record_purchase: a copy no longer buyable, D4; an add
@@ -59,7 +61,9 @@ export function classifyError(error, status) {
   if (code === "40001") return "retry";
   if (code === "23505") {
     const text = `${error.message ?? ""} ${error.details ?? ""}`;
-    if (text.includes("purchase_op_pkey")) return "replayed";
+    if (text.includes("purchase_op_pkey") || text.includes("candidate_decision_pkey")) {
+      return "replayed";
+    }
   }
   return DATA_ERROR.test(code) ? "attention" : "stop";
 }
@@ -101,40 +105,128 @@ function nextCreatedAt() {
 }
 
 // Changes waiting on a snapshot read, by transaction and source name.
-const waitingStatus = new WeakMap();
+const waitingChanges = new WeakMap();
+
+// Changes the snapshot source `name` inside transaction `t` (which must
+// include "snapshot"): change(entry) edits the entry, {rows, fetched_at}, in
+// place and says whether it changed anything. An absent source is given as
+// {rows: [], fetched_at: null}, and put only if a change filled it. Calls
+// made while the source's read is outstanding join that read's one put, in
+// the order made: each call reading and putting on its own would let the
+// last put overwrite the others' changes (two copies bought together; a
+// queued 買いたい and a cart toggle re-applied in one overlay: unified-app
+// D11).
+function changeSource(t, name, change) {
+  if (!waitingChanges.has(t)) waitingChanges.set(t, new Map());
+  const waiting = waitingChanges.get(t);
+  if (waiting.has(name)) {
+    waiting.get(name).push(change);
+    return;
+  }
+  const changes = [change];
+  waiting.set(name, changes);
+  const store = t.objectStore("snapshot");
+  const request = store.get(name);
+  request.onsuccess = () => {
+    waiting.delete(name);
+    const entry = request.result ?? { rows: [], fetched_at: null };
+    let changed = false;
+    for (const apply of changes) changed = apply(entry) || changed;
+    if (changed) store.put(entry, name);
+  };
+}
 
 // Sets a copy's status in the snapshot, inside transaction `t` (which must
-// include "snapshot"). Calls made while a source's read is outstanding join
-// that read's one put: each call reading and putting on its own would let
-// the last put overwrite the others' changes (two copies bought together).
-export function setLocalStatus(t, id, status) {
-  if (!waitingStatus.has(t)) waitingStatus.set(t, new Map());
-  const waiting = waitingStatus.get(t);
-  const store = t.objectStore("snapshot");
+// include "snapshot"). With `insert`, a shop_copy lacking the copy gains
+// {...insert, status} (a decided candidate no snapshot held: unified-app
+// D11a); a copy already there just takes the status (one the worker released
+// after the list was read: D11).
+export function setLocalStatus(t, id, status, { insert = null } = {}) {
   for (const name of COPY_SOURCES) {
-    if (waiting.has(name)) {
-      waiting.get(name).push({ id, status });
-      continue;
-    }
-    const changes = [{ id, status }];
-    waiting.set(name, changes);
-    const request = store.get(name);
-    request.onsuccess = () => {
-      waiting.delete(name);
-      const entry = request.result;
-      if (!entry) return;
+    changeSource(t, name, (entry) => {
+      let found = false;
       let changed = false;
-      for (const change of changes) {
-        for (const row of entry.rows) {
-          if (row["個別資料_id"] === change.id && row.status !== change.status) {
-            row.status = change.status;
-            changed = true;
-          }
+      for (const row of entry.rows) {
+        if (row["個別資料_id"] !== id) continue;
+        found = true;
+        if (row.status !== status) {
+          row.status = status;
+          changed = true;
         }
       }
-      if (changed) store.put(entry, name);
-    };
+      if (!found && insert && name === "shop_copy") {
+        entry.rows.push({ ...insert, status });
+        changed = true;
+      }
+      return changed;
+    });
   }
+}
+
+// Removes a copy from the device's shop_pending_copy, inside transaction `t`
+// (which must include "snapshot"), joined as setLocalStatus's changes are.
+export function dropLocalPending(t, id) {
+  changeSource(t, "shop_pending_copy", (entry) => {
+    const rows = entry.rows.filter((row) => row["個別資料_id"] !== id);
+    if (rows.length === entry.rows.length) return false;
+    entry.rows = rows;
+    return true;
+  });
+}
+
+// shop_copy's columns that a discovery_candidates row carries (D11a).
+const CANDIDATE_COLUMNS = [
+  "個別資料_id",
+  "体現形_id",
+  "著作の優先タイトル",
+  "edition_type",
+  "巻次",
+  "出版社",
+  "isbn",
+];
+
+// Every other shop_copy column, null on a row built from a candidate.
+const SHOP_COPY_COLUMNS = [
+  "notes",
+  "版表示",
+  "language",
+  "著作_id",
+  "シリーズ_id",
+  "シリーズ",
+  "シリーズ内番号",
+  "出版社_id",
+  "出版者",
+  "キャリア種別",
+  "成年コミック",
+  "work_reading",
+  "series_reading",
+  "cover_path",
+  "mark_path",
+  "mark_mime",
+  "書籍JANコード",
+];
+
+// A shop_copy row for a candidate no snapshot holds (unified-app D11a): the
+// candidate's own columns, `status`, no terms or シリーズ, and null for the
+// rest. The next refresh replaces it with the server's row.
+export function copyRowFromCandidate(candidate, status) {
+  const row = Object.fromEntries(SHOP_COPY_COLUMNS.map((column) => [column, null]));
+  for (const column of CANDIDATE_COLUMNS) row[column] = candidate?.[column] ?? null;
+  return { ...row, status, term_ids: [], series_ids: [] };
+}
+
+// A decision on a candidate, applied to the snapshot inside transaction `t`
+// (over "snapshot"): the copy leaves shop_pending_copy, and a kept one (want,
+// queued or research) is put in shop_copy at that status, built from the
+// entry's meta.row when no snapshot has it (unified-app D11). enqueue's
+// applyLocal, and REAPPLY.triage on each fresh snapshot while it is queued.
+export function applyDecision(t, { copy_id, decision }, entry) {
+  dropLocalPending(t, copy_id);
+  if (decision === "dismiss") return;
+  const candidate = entry?.meta?.row;
+  setLocalStatus(t, copy_id, decision, {
+    insert: candidate ? copyRowFromCandidate(candidate, decision) : null,
+  });
 }
 
 // Adds a copy that no snapshot holds (a pending copy put in the cart from a
@@ -182,9 +274,11 @@ const timedRequest = (build) => () => timed(build, REQUEST_TIMEOUT_MS);
 // Replays -------------------------------------------------------------------
 //
 // Each returns {outcome: "done"} or {outcome: a classifyError class, status,
-// reason}. A reason is {code, message, details} for a refusal (details, the
-// error's DETAIL, names a purchase's refused line: shop-magazines D11), or
-// {from, to, actual} for a cart write whose copy changed elsewhere.
+// reason}. A reason is {code, message, details, hint} for a refusal
+// (details, the error's DETAIL, names a purchase's refused line:
+// shop-magazines D11; hint, the error's HINT, tells a decision's refusals
+// apart: unified-app D13), or {from, to, actual} for a cart write whose copy
+// changed elsewhere.
 
 const DONE = { outcome: "done" };
 
@@ -196,6 +290,7 @@ function failure(error, status) {
       code: error?.code ?? null,
       message: String(error?.message ?? error),
       details: error?.details ?? null,
+      hint: error?.hint ?? null,
     },
   };
 }
@@ -283,6 +378,20 @@ const replayRpc = (fn) => async ({ payload }) => {
   return error ? failure(error, status) : DONE;
 };
 
+// A decision on a discovery candidate (unified-app D10): decide_candidate is
+// idempotent by op_id, so a replay of an applied decision returns replayed:
+// true and writes nothing. Its refusals (55000 HINT handled_elsewhere, with
+// the copy's status as DETAIL; P0002 HINT handled_elsewhere, a copy
+// dismissed elsewhere; 55000 HINT has_records; 22023) go to attention.
+async function replayTriage({ op_id, payload: { copy_id, decision } }) {
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db.rpc("decide_candidate", { op_id, copy_id, decision }).abortSignal(signal),
+    ),
+  );
+  return error ? failure(error, status) : DONE;
+}
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
 const REPLAY = {
@@ -304,9 +413,11 @@ const REPLAY = {
   // nothing more; a 22023 refusal (an unknown magazine, one numbered by 通巻,
   // a code another issue holds) goes to attention.
   issue_want: replayRpc("want_magazine_issue"),
+  triage: replayTriage,
 };
 
-// Re-applies a still-queued write to a freshly fetched snapshot.
+// Re-applies a still-queued write to a freshly fetched snapshot, given the
+// transaction, the entry's payload and the entry (for its meta).
 const REAPPLY = {
   status: (t, { id, to }) => setLocalStatus(t, id, to),
   purchase: (t, { lines }) => {
@@ -314,6 +425,7 @@ const REAPPLY = {
       if (line["個別資料_id"] != null) setLocalStatus(t, line["個別資料_id"], "purchased");
     }
   },
+  triage: applyDecision,
 };
 
 // Whether the server has the add `opId` and it is no longer kept.
@@ -357,6 +469,14 @@ const SETTLED = {
   add_run: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
   variant_link: ({ variant_id }, rows) => variantLinked(variant_id, rows),
   variant_create: ({ variant_id }, rows) => variantLinked(variant_id, rows),
+  // A kept decision is settled when the copy is at it elsewhere (unified-app
+  // D11). A dismissal never is: a copy missing from every source can't be
+  // told from one that was bought, so the owner clears it.
+  triage: ({ copy_id, decision }, rows) =>
+    decision !== "dismiss" &&
+    COPY_SOURCES.some((name) =>
+      (rows[name] ?? []).some((row) => row["個別資料_id"] === copy_id && row.status === decision),
+    ),
 };
 
 // Copies each local add's outcome from the server's row for its op id
@@ -408,7 +528,7 @@ const OVERLAY = {
     const outbox = t.objectStore("outbox").getAll();
     outbox.onsuccess = () => {
       for (const entry of outbox.result.sort(byReplayOrder)) {
-        REAPPLY[entry.kind]?.(t, entry.payload);
+        REAPPLY[entry.kind]?.(t, entry.payload, entry);
       }
     };
   },

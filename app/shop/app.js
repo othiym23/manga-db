@@ -1413,7 +1413,21 @@ async function renderLastSync() {
   if (time.textContent !== text) time.textContent = text;
 }
 
-// How the attention list names a write and says why it was refused.
+// Why decide_candidate refused a decision, from its HINT (unified-app D13),
+// or null for a refusal shown as the generic text.
+function triageRefusal(reason) {
+  if (reason?.hint === "handled_elsewhere") {
+    if (reason.code === "55000") {
+      return t("triage.handledNow").replace("{status}", statusLabel(reason.details));
+    }
+    if (reason.code === "P0002") return t("triage.handledDismissed");
+  }
+  if (reason?.hint === "has_records") return t("triage.hasRecords");
+  return null;
+}
+
+// How the attention list names a write and says why it was refused (a
+// decision by its meta.label).
 function attentionText(item) {
   const { payload } = item;
   const name =
@@ -1425,6 +1439,8 @@ function attentionText(item) {
         ? (payload?.title ?? payload?.isbn)
         : item.kind);
   const { reason } = item;
+  const decision = item.kind === "triage" ? triageRefusal(reason) : null;
+  if (decision) return `${name}: ${decision}`;
   if (reason?.to !== undefined) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;

@@ -363,3 +363,98 @@ def expect_amazon_mark(card) -> None:
     expect(mark).to_have_attribute("alt", "Amazon")
     box = mark.bounding_box()
     assert box is not None and (round(box["width"]), round(box["height"])) == (16, 16)
+
+
+# ---- discovery candidates (test_stack.py's triage page, test_shop_stack.py's
+# triage kind): inserted as postgres, as discovery would.
+
+TRIAGE_TITLE = "トリアージ試験"
+
+
+def add_candidate(
+    stack, volume: str, isbn: str, age: str = "0 seconds", released: bool = False
+) -> int:
+    """A discovered volume (表現形 → 巻 → 体現形 → pending 個別資料, created `age`
+    ago) whose ISBN is seen; returns the 個別資料 id. `released` also gives the
+    copy its item_origin (discovery) and sets the 体現形's release_date to
+    yesterday in Japan, so release_pending_copies would take it."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = (
+            conn.execute(
+                "INSERT INTO 出版社 (native_name, english_name) VALUES ('試験社', 'Shiken') "
+                "ON CONFLICT DO NOTHING RETURNING id"
+            ).fetchone()
+            or conn.execute(
+                "SELECT id FROM 出版社 WHERE native_name = '試験社'"
+            ).fetchone()
+        )
+        work = conn.execute(
+            "SELECT h.id FROM 表現形 AS h JOIN 著作 AS w ON w.id = h.著作_id "
+            "WHERE w.title = %s",
+            (TRIAGE_TITLE,),
+        ).fetchone()
+        if work is None:
+            (work_id,) = conn.execute(
+                "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
+                "RETURNING id",
+                (TRIAGE_TITLE, TRIAGE_TITLE),
+            ).fetchone()
+            work = conn.execute(
+                "INSERT INTO 表現形 (著作_id, language, is_original, "
+                "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
+                (work_id, f"{TRIAGE_TITLE}. ja"),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
+                work,
+            )
+        (volume_id,) = conn.execute(
+            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s) "
+            "RETURNING id",
+            (work[0], volume),
+        ).fetchone()
+        (manifestation,) = conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
+            (volume_id, isbn, publisher[0]),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO seen_identifier (source_kind, identifier) "
+            "VALUES ('ndl_search', %s) ON CONFLICT DO NOTHING",
+            (isbn,),
+        )
+        (copy_id,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status, created_at) "
+            "VALUES (%s, 'pending', now() - %s::interval) RETURNING id",
+            (manifestation, age),
+        ).fetchone()
+        if released:
+            conn.execute(
+                "INSERT INTO item_origin (個別資料_id, source, originated_at) "
+                "VALUES (%s, 'discovery', now())",
+                (copy_id,),
+            )
+            conn.execute(
+                "UPDATE 体現形 SET release_date = "
+                "(now() AT TIME ZONE 'Asia/Tokyo')::date - 1 WHERE id = %s",
+                (manifestation,),
+            )
+    return copy_id
+
+
+def clear_candidates(stack) -> None:
+    """Delete every copy the triage tests made, so each starts from none."""
+    copies = (
+        "SELECT c.id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
+        "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
+        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s"
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        # Each copy's release and origin first (unified-app D18; design D22).
+        conn.execute(
+            f"DELETE FROM copy_release WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)
+        )
+        conn.execute(
+            f"DELETE FROM item_origin WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)
+        )
+        conn.execute(f"DELETE FROM 個別資料 WHERE id IN ({copies})", (TRIAGE_TITLE,))
