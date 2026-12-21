@@ -127,6 +127,14 @@ import {
   pendingPurchases,
   syncNow,
 } from "./sync.js";
+import {
+  clearCandidates,
+  lastLoadOffline,
+  loadCandidates,
+  relabelCandidates,
+  showCandidatesLoading,
+  showCandidatesOffline,
+} from "./triage.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -211,11 +219,12 @@ async function refreshStorage() {
 let repeatTimer = null;
 
 // The scan button (Gate 4 changes): shown on the app view, except on the
-// scan view, which it would cover and which it opens.
+// scan view, which it would cover and which it opens, and on 新刊候補,
+// where there is nothing to scan (unified-app D4).
 let appView = false;
 let panelShown = "list";
 function showScanButton() {
-  $("#scan-fab").hidden = !appView || panelShown === "scan";
+  $("#scan-fab").hidden = !appView || panelShown === "scan" || panelShown === "triage";
 }
 
 // The top level: "signin", "otp", "otp-missing" (no factor) or "app".
@@ -224,6 +233,7 @@ function showView(view, message = "") {
   const app = view === "app";
   if (!app) stopRepeat();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
+  if (!app) clearCandidates();
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
@@ -263,6 +273,12 @@ function showPanel(name) {
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
+  // 新刊候補 is read live each time it is shown (unified-app D3); before the
+  // session is known it only says it is loading.
+  if (name === "triage") {
+    if (appView) loadCandidates();
+    else showCandidatesLoading();
+  }
   // The purchases view lists the refused purchases itself (D9).
   $("#attention").hidden =
     name === "purchases" || $("#attention ul").children.length === 0;
@@ -1314,6 +1330,7 @@ async function route() {
     await renderList();
     await renderQueue();
     $("#offline").hidden = false;
+    if (panelShown === "triage") showCandidatesOffline();
   } else {
     showView(view);
     if (view === "otp") $("#otp input[name=code]").focus();
@@ -1383,6 +1400,12 @@ async function syncPass(verdict) {
   }
   $("#offline").hidden = result.state !== "offline";
   await renderList();
+  // 新刊候補 follows the server after each pass that reached it, so also when
+  // the network comes back (unified-app D3).
+  if (panelShown === "triage" && appView) {
+    if (result.state === "ok") await loadCandidates();
+    else if (result.state === "offline" && lastLoadOffline()) showCandidatesOffline();
+  }
   verdict(result.state === "ok" ? "synced" : "syncOffline");
   if (result.state === "ok") await refreshImages();
 }
@@ -1895,6 +1918,7 @@ async function chooseLang(value) {
   if (value === currentLang()) return;
   setLang(value);
   relabel();
+  relabelCandidates();
   await put("prefs", currentLang(), "lang");
   // The filter's option labels ("any store") are written by renderFilter.
   if (!$("#app").hidden) {

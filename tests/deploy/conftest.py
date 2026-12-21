@@ -408,11 +408,20 @@ def add_candidate(
                 "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
                 work,
             )
-        (volume_id,) = conn.execute(
-            "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s) "
-            "RETURNING id",
-            (work[0], volume),
-        ).fetchone()
+        # clear_candidates leaves the 巻, so a 巻次 used earlier in the session
+        # is reused rather than inserted again (its natural key is unique).
+        (volume_id,) = (
+            conn.execute(
+                "SELECT id FROM 巻 WHERE 表現形_id = %s AND edition_type = '単行本' "
+                "AND 巻次 = %s",
+                (work[0], volume),
+            ).fetchone()
+            or conn.execute(
+                "INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (%s, '単行本', %s) "
+                "RETURNING id",
+                (work[0], volume),
+            ).fetchone()
+        )
         (manifestation,) = conn.execute(
             "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
             "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",

@@ -1540,3 +1540,93 @@ select {
   padding: 1rem 0;
   color: var(--muted);
 }
+
+/* 新刊候補 (unified-app D12): triage.css's candidate rules, scoped to the
+   view. Its buttons take the app's button rule (one line, 44 px), so the
+   action row wraps whole buttons rather than squeezing four into a grid. */
+#triage-status,
+#triage-empty {
+  margin: 2rem 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+#triage-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+#view-triage .candidate {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  display: flow-root;
+}
+
+/* Amazon's cover in a fixed box on the right, with no border or fill, so an
+   empty one (no image, or a placeholder) is no placeholder. */
+#view-triage .candidate .cover-box {
+  float: right;
+  width: 52px;
+  margin: 0 0 0.25rem 0.75rem;
+}
+
+#view-triage .candidate .cover-box > img {
+  display: block;
+  width: 52px;
+  height: 74px;
+  object-fit: contain;
+}
+
+#view-triage .candidate .amazon-tag {
+  margin: 0.15rem 0 0;
+  line-height: 0;
+}
+
+#view-triage .candidate .amazon-tag img {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+#view-triage .candidate dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+#view-triage .candidate dl > div {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+#view-triage .candidate dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+#view-triage .candidate dd {
+  margin: 0;
+}
+
+#view-triage .candidate .title {
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 0;
+}
+
+#view-triage .candidate .title dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+#view-triage .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

@@ -781,7 +781,7 @@ def test_language_toggle(shop_signed_in):
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(menu).to_be_visible()
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊候補"])
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-menu="list"]')).to_be_focused()
     expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
@@ -798,7 +798,9 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-lang="en"]')
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "Scan")
-    expect(views).to_have_text(["Shopping list", "Search", "Checkout", "Purchases"])
+    expect(views).to_have_text(
+        ["Shopping list", "Search", "Checkout", "Purchases", "New candidates"]
+    )
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-lang="en"]')).to_have_attribute("aria-current", "true")
     expect(menu.locator('[data-lang="ja"]')).not_to_have_attribute(
@@ -818,7 +820,7 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-lang="ja"]')
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "スキャン")
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊候補"])
     expect(menu.locator('[data-lang="ja"]')).to_have_attribute("aria-current", "true")
     # 購入履歴 shows its own view and closes the menu.
     _from_menu(page, '[data-menu="purchases"]')
@@ -2264,6 +2266,254 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         expect(_attention_item(page, dismissed)).to_have_count(1)
     finally:
         clear_candidates(stack)
+
+
+# 新刊候補, a view of the app (unified-app D2, D4, D12; moved from
+# test_stack.py's triage page, D16). Candidates use 巻次 60 and up, each with
+# its own ISBN: clear_candidates keeps the 体現形, whose ISBN is unique.
+
+TRIAGE_OFFLINE = "オフラインです。接続すると読み込みます"
+
+
+@pytest.fixture
+def no_candidates(stack):
+    clear_candidates(stack)
+    yield
+    clear_candidates(stack)
+
+
+def _open_triage(page) -> None:
+    """☰ → 新刊候補, then wait until the list has loaded."""
+    _from_menu(page, '[data-menu="triage"]')
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+def _candidate_card(page, copy_id: int):
+    return page.locator(f'#view-triage article.candidate[data-copy-id="{copy_id}"]')
+
+
+def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, object]:
+    """Adds a candidate, opens 新刊候補 again, and returns its id and card."""
+    copy_id = add_candidate(stack, volume, isbn)
+    _open_triage(page)
+    card = _candidate_card(page, copy_id)
+    expect(card).to_be_visible()
+    return copy_id, card
+
+
+def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
+    """Signed in, 新刊候補 lists the candidates newest first, each with its
+    title, 巻次 and ISBN, in the app's palette, under the credit line."""
+    page = shop_signed_in
+    older, newer = _isbn13("978400000060"), _isbn13("978400000061")
+    old_id = add_candidate(stack, "60", older, "1 hour")
+    new_id = add_candidate(stack, "61", newer)
+    _open_triage(page)
+    expect(page.locator("#triage-empty")).to_be_hidden()
+    expect(page.locator("#signin")).to_be_hidden()
+    expect(page.locator("#otp")).to_be_hidden()
+    expect(page.locator("#credit")).to_be_visible()
+    expect(page.locator("#credit")).to_have_text(smoke.CREDIT)
+    # Other pending copies may exist: look only at this test's own cards, and
+    # check their order within the whole list.
+    ids = page.eval_on_selector_all(
+        "#view-triage article.candidate",
+        "(cards) => cards.map((c) => Number(c.dataset.copyId))",
+    )
+    assert new_id in ids and old_id in ids
+    assert ids.index(new_id) < ids.index(old_id)
+    for copy_id, volume, isbn in ((new_id, "61", newer), (old_id, "60", older)):
+        card = _candidate_card(page, copy_id)
+        expect(card).to_be_visible()
+        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
+            TRIAGE_TITLE
+        )
+        expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
+        expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
+    card = _candidate_card(page, new_id)
+    for scheme in SCHEMES:
+        page.emulate_media(color_scheme=scheme)
+        t = THEME[scheme]
+        for locator, key, want in (
+            (page.locator("body"), "surface", t["bg"]),  # painted on :root
+            (card, "background", t["card"]),
+            (card.locator(".title dd"), "color", t["text"]),
+            (card.locator("button[data-action=want]"), "background", PRIMARY),
+            (card.locator("button[data-action=want]"), "color", ON_PASTEL),
+            *(
+                (card.locator(f"button[data-action={a}]"), "background", t["card"])
+                for a in ("queued", "research", "dismiss")
+            ),
+        ):
+            assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
+    page.emulate_media(color_scheme="no-preference")
+
+
+def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
+    """The list answers with no rows: other tests (and the worker) may leave
+    pending copies in the module's database, so the reply is the fixture."""
+    page = shop_signed_in
+    page.route(
+        lambda url: urlparse(url).path.endswith("/rest/v1/discovery_candidates"),
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body="[]"
+        ),
+    )
+    _open_triage(page)
+    expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+    expect(page.locator("#triage-empty")).to_be_visible()
+    expect(page.locator("#triage-empty")).to_have_text("候補はありません")
+
+
+def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
+    """D16 new test 1 (Opening 新刊候補 from the menu; Back to shopping from
+    the menu): from 会計, 新刊候補 is listed, marked current, with the menu
+    closed, no scan button and no sign-in form; 買い物リスト brings the scan
+    button back; a copy discovered meanwhile is listed when 新刊候補 opens."""
+    page = shop_signed_in
+    menu, fab = page.locator("#menu"), page.locator("#scan-fab")
+    _from_menu(page, '[data-menu="checkout"]')
+    expect(page.locator("#view-checkout")).to_be_visible()
+    _open_triage(page)
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#view-checkout")).to_be_hidden()
+    expect(menu.locator('[data-menu="triage"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu.locator('[data-menu="checkout"]')).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu).to_be_hidden()
+    expect(fab).to_be_hidden()
+    expect(page.locator("#signin")).to_be_hidden()
+    expect(page.locator("#otp")).to_be_hidden()
+    _from_menu(page, '[data-menu="list"]')
+    expect(menu).to_be_hidden()
+    expect(page.locator("#view-list")).to_be_visible()
+    expect(page.locator("#view-triage")).to_be_hidden()
+    expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
+    expect(fab).to_be_visible()
+    _listed_candidate(stack, page, "62", _isbn13("978400000062"))
+
+
+def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
+    """A 978 candidate shows Amazon's cover with the tag (the app's mark), a
+    placeholder shows an empty box and no tag, and a 979 candidate has no box
+    and no request (spec: A stand-in cover from Amazon)."""
+    page = shop_signed_in
+    covered_isbn = _isbn13("978400000063")
+    blank_isbn = _isbn13("978400000064")
+    requests_made = []
+
+    def host(route):
+        requests_made.append((route.request.url, route.request.headers.get("referer")))
+        covered = route.request.url == _amazon_url(covered_isbn)
+        route.fulfill(
+            body=(FIXTURE_COVER if covered else FIXTURE_PLACEHOLDER).read_bytes(),
+            content_type="image/jpeg" if covered else "image/gif",
+            headers=COVER_CORS,
+        )
+
+    page.route(COVER_ROUTE, host)
+    covered = add_candidate(stack, "63", covered_isbn)
+    blank = add_candidate(stack, "64", blank_isbn)
+    none = add_candidate(stack, "65", _isbn13("979100000065"))
+    _open_triage(page)
+
+    def card(copy_id):
+        return _candidate_card(page, copy_id)
+
+    expect(card(covered)).to_be_visible()
+    expect(card(covered).locator(".cover-box > img")).to_have_js_property(
+        "naturalWidth", 299
+    )
+    expect_amazon_mark(card(covered))
+    expect(card(covered).locator(".amazon-tag img.amazon-mark")).to_have_js_property(
+        "src", f"{SHOP}amazon-mark.png"
+    )
+    # The placeholder: the box stays, the image and the tag are hidden.
+    expect(card(blank).locator(".cover-box")).to_have_count(1)
+    expect(card(blank).locator(".cover-box > img")).to_be_hidden()
+    expect(card(blank).locator(".amazon-tag img.amazon-mark")).to_be_hidden()
+    expect(card(none)).to_be_visible()
+    expect(card(none).locator(".cover-box")).to_have_count(0)
+    page.wait_for_load_state("networkidle")
+    urls = {url for url, _ in requests_made}
+    assert {_amazon_url(covered_isbn), _amazon_url(blank_isbn)} <= urls
+    assert all(not referer for _, referer in requests_made)
+
+
+def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
+    """English from the app's menu: a listed card's buttons, field labels and
+    edition read in English (D2: the app's labels)."""
+    page = shop_signed_in
+    _, card = _listed_candidate(stack, page, "66", _isbn13("978400000066"))
+    expect(card.locator('[data-field="edition_type"]')).to_have_text("単行本")
+    _from_menu(page, '[data-lang="en"]')
+    expect(page.locator('#view-triage h2 [data-i18n="menuTriage"]')).to_have_text(
+        "New candidates"
+    )
+    for action, label in (
+        ("want", "Want"),
+        ("queued", "Later"),
+        ("research", "Research"),
+        ("dismiss", "Dismiss"),
+    ):
+        expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
+    for field, label in (
+        ("title", "Title"),
+        ("edition", "Edition"),
+        ("volume", "Volume"),
+    ):
+        expect(card.locator(f'dt[data-i18n="triage.{field}"]')).to_have_text(label)
+    expect(card.locator('[data-field="edition_type"]')).to_have_text("Tankōbon")
+
+
+def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_signed_in):
+    """At 390 and 320 px, in Japanese and then English from ☰, no action
+    button's label is wider than the button, and each is a 44 px tap area
+    (D12: the row wraps whole buttons)."""
+    page = shop_signed_in
+    _listed_candidate(stack, page, "67", _isbn13("978400000067"))
+    measure = """() => [...document.querySelectorAll("#view-triage .actions button")]
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return [b.textContent.trim(), b.scrollWidth > b.clientWidth, r.width, r.height];
+        })"""
+    try:
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                buttons = page.evaluate(measure)
+                assert buttons, (width, lang)
+                for label, overflows, w, h in buttons:
+                    assert not overflows, (width, lang, label)
+                    assert w >= 44 and h >= 44, (width, lang, label, w, h)
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def test_triage_offline_says_so_and_reloads_on_reconnect(
+    stack, no_candidates, shop_signed_in
+):
+    """Offline, the list says so in words, not Safari's "TypeError: Load
+    failed", and lists nothing; the network back reloads it without a tap
+    (the `online` sync)."""
+    page = shop_signed_in
+    copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
+    status = page.locator("#triage-status")
+    context = page.context
+    try:
+        context.set_offline(True)
+        _from_menu(page, '[data-menu="triage"]')
+        expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
+        expect(status).not_to_contain_text("TypeError")
+        expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+    finally:
+        context.set_offline(False)
+    expect(_candidate_card(page, copy_id)).to_be_visible()
+    expect(status).to_be_hidden()
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------

@@ -31,7 +31,7 @@ import smoke
 from playwright.sync_api import expect
 from psycopg import sql
 
-from tests.colour import ON_PASTEL, PRIMARY, SCHEMES, THEME, contrast, rgb, style
+from tests.colour import SCHEMES, contrast, style
 from tests.deploy.conftest import (
     API,
     EMAIL,
@@ -42,12 +42,9 @@ from tests.deploy.conftest import (
     clear_candidates,
     compose,
     docker_available,
-    expect_amazon_mark,
     fresh_code,
 )
 
-from tests.deploy.make_cover_fixtures import COVER as FIXTURE_COVER
-from tests.deploy.make_cover_fixtures import PLACEHOLDER as FIXTURE_PLACEHOLDER
 
 pytestmark = [
     pytest.mark.stack,
@@ -974,67 +971,6 @@ def test_triage_aal1_session_asks_for_code(stack, triage_page):
     expect(triage_page.locator("#signin")).to_be_hidden()
 
 
-OFFLINE_JA = "オフラインです。接続したら ⟳ で読み込み直します"
-
-
-def test_triage_empty_list_says_so(stack, signed_in):
-    """The list answers with no rows: other tests (and the worker) may leave
-    pending copies in the module's database, so the reply is the fixture."""
-    signed_in.route(
-        lambda url: urlparse(url).path.endswith("/rest/v1/discovery_candidates"),
-        lambda route: route.fulfill(
-            status=200, content_type="application/json", body="[]"
-        ),
-    )
-    signed_in.reload()
-    _loaded(signed_in)
-    expect(_cards(signed_in)).to_have_count(0)
-    expect(signed_in.locator("#empty")).to_be_visible()
-    expect(signed_in.locator("#empty")).to_have_text("候補はありません")
-
-
-def test_triage_lists_candidates_at_aal2(stack, signed_in):
-    older = _isbn13("978400000003")
-    newer = _isbn13("978400000004")
-    old_id = add_candidate(stack, "3", older, "1 hour")
-    new_id = add_candidate(stack, "4", newer)
-    signed_in.reload()
-    _loaded(signed_in)
-    expect(signed_in.locator("#empty")).to_be_hidden()
-    # Other pending copies may exist: look only at this test's own cards, and
-    # check their order within the whole list.
-    ids = signed_in.eval_on_selector_all(
-        "article.candidate", "(cards) => cards.map((c) => Number(c.dataset.copyId))"
-    )
-    assert new_id in ids and old_id in ids
-    assert ids.index(new_id) < ids.index(old_id)
-    for copy_id, volume, isbn in ((new_id, "4", newer), (old_id, "3", older)):
-        card = signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
-        expect(card).to_be_visible()
-        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
-            TRIAGE_TITLE
-        )
-        expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
-        expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
-    card = signed_in.locator(f'article.candidate[data-copy-id="{new_id}"]')
-    for scheme in SCHEMES:
-        signed_in.emulate_media(color_scheme=scheme)
-        t = THEME[scheme]
-        for locator, key, want in (
-            (signed_in.locator("body"), "surface", t["bg"]),  # painted on :root
-            (card, "background", t["card"]),
-            (card.locator(".title dd"), "color", t["text"]),
-            (card.locator("button[data-action=want]"), "background", PRIMARY),
-            (card.locator("button[data-action=want]"), "color", ON_PASTEL),
-            *(
-                (card.locator(f"button[data-action={a}]"), "background", t["card"])
-                for a in ("queued", "research", "dismiss")
-            ),
-        ):
-            assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
-    signed_in.emulate_media(color_scheme="no-preference")
-
-
 def test_triage_want_sets_status(stack, signed_in):
     copy_id, card = _listed(stack, signed_in, "5", _isbn13("978400000005"))
     card.locator("button[data-action=want]").click()
@@ -1103,30 +1039,6 @@ def test_triage_failed_write_keeps_candidate(stack, signed_in):
     assert _copy_status(stack, copy_id) == "pending"
 
 
-def test_triage_offline_says_so_and_reloads_on_reconnect(stack, signed_in):
-    """Offline, the load shows a readable line, not Safari's "TypeError: Load
-    failed"; a decision fails the same way; coming back online reloads the
-    candidates without a tap. The page has no cache, so the load is the
-    reload button's, not a page reload."""
-    copy_id, card = _listed(stack, signed_in, "31", _isbn13("978400000031"))
-    context = signed_in.context
-    try:
-        context.set_offline(True)
-        card.locator("button[data-action=want]").click()
-        expect(card.locator(".error")).to_have_text(OFFLINE_JA)
-        expect(card.locator(".error")).not_to_contain_text("TypeError")
-        expect(card.locator("button[data-action=want]")).to_be_enabled()
-        signed_in.click("#reload")
-        expect(signed_in.locator("#message")).to_have_text(OFFLINE_JA, timeout=20000)
-        expect(signed_in.locator("#message")).not_to_contain_text("TypeError")
-    finally:
-        context.set_offline(False)
-    expect(
-        signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
-    ).to_be_visible()
-    expect(signed_in.locator("#message")).to_be_hidden()
-
-
 def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
     copy_id, card = _listed(stack, signed_in, "8", _isbn13("978400000008"))
     with psycopg.connect(stack["dsn"]) as conn:
@@ -1137,67 +1049,6 @@ def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
     expect(card).to_have_count(0)
     expect(signed_in.locator("#notice")).to_have_text("他で処理済み")
     assert _copy_status(stack, copy_id) == "research"
-
-
-# Amazon's cover host answers with the fixture JPEG for one ISBN-10 and the
-# 1 x 1 placeholder for the rest; no test reaches it (pwa-amazon-covers D8).
-AMAZON_HOST = "https://images-na.ssl-images-amazon.com"
-COVERED = "9784088725093"  # ISBN-10 4088725093, which the JPEG answers
-NOT_COVERED = _isbn13("978400000019")
-NO_ISBN10 = _isbn13("979100000001")  # a 979 ISBN has no ISBN-10
-
-
-def _isbn10(isbn13: str) -> str:
-    total = sum((10 - i) * int(d) for i, d in enumerate(isbn13[3:12]))
-    check = -total % 11
-    return isbn13[3:12] + ("X" if check == 10 else str(check))
-
-
-def test_triage_amazon_cover(stack, signed_in):
-    """A 978 candidate shows Amazon's cover with the tag, a placeholder shows
-    an empty box and no tag, and a 979 candidate has no box and no request
-    (spec: A stand-in cover from Amazon)."""
-    requests_made = []
-
-    def host(route):
-        requests_made.append((route.request.url, route.request.headers.get("referer")))
-        covered = "/4088725093." in route.request.url
-        route.fulfill(
-            body=(FIXTURE_COVER if covered else FIXTURE_PLACEHOLDER).read_bytes(),
-            content_type="image/jpeg" if covered else "image/gif",
-            headers={"access-control-allow-origin": "*"},
-        )
-
-    signed_in.route(f"{AMAZON_HOST}/**", host)
-    covered = add_candidate(stack, "20", COVERED)
-    blank = add_candidate(stack, "21", NOT_COVERED)
-    none = add_candidate(stack, "22", NO_ISBN10)
-    signed_in.reload()
-
-    def card(copy_id):
-        return signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
-
-    expect(card(covered)).to_be_visible()
-    expect(card(covered).locator(".cover-box > img")).to_have_js_property(
-        "naturalWidth", 299
-    )
-    expect_amazon_mark(card(covered))
-    # The placeholder: the box stays, the image and the tag are hidden.
-    expect(card(blank).locator(".cover-box")).to_have_count(1)
-    expect(card(blank).locator(".cover-box > img")).to_be_hidden()
-    expect(card(blank).locator(".amazon-tag img.amazon-mark")).to_be_hidden()
-    expect(card(none)).to_be_visible()
-    expect(card(none).locator(".cover-box")).to_have_count(0)
-    signed_in.wait_for_load_state("networkidle")
-    assert {url for url, _ in requests_made} == {
-        f"{AMAZON_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg",
-        f"{AMAZON_HOST}/images/P/{_isbn10(NOT_COVERED)}.09.LZZZZZZZ.jpg",
-    }
-    assert all(not referer for _, referer in requests_made)
-
-
-def test_triage_credit_line(triage_page):
-    expect(triage_page.locator("#credit")).to_have_text(smoke.CREDIT)
 
 
 def test_triage_aal1_cannot_dismiss(stack, owner):
@@ -1352,57 +1203,6 @@ def test_triage_reload_keeps_in_flight_card_disabled(stack, signed_in):
     assert _copy_status(stack, copy_id) == "want"
 
 
-def test_triage_message_follows_language_toggle(stack, signed_in):
-    """#90 and #98: the toggle switches labels, buttons and a shown message."""
-    copy_id, card = _listed(stack, signed_in, "12", _isbn13("978400000012"))
-    with psycopg.connect(stack["dsn"]) as conn:
-        conn.execute(
-            "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (copy_id,)
-        )
-    try:
-        card.locator("button[data-action=want]").click()
-        notice = signed_in.locator("#notice")
-        expect(notice).to_have_text("他で処理済み")
-        add_candidate(stack, "13", _isbn13("978400000013"))
-        signed_in.reload()
-        card = _cards(signed_in).first
-        expect(card).to_be_visible()
-        signed_in.click("#lang")
-        expect(signed_in.locator("#lang")).to_have_text("日本語")
-        expect(signed_in.locator("h1 [data-i18n=heading]")).to_have_text(
-            "New candidates"
-        )
-        for action, label in (
-            ("want", "Want"),
-            ("queued", "Later"),
-            ("research", "Research"),
-            ("dismiss", "Dismiss"),
-        ):
-            expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
-        expect(signed_in.locator("#signout")).to_have_text("Sign out")
-        signed_in.click("#lang")
-        expect(signed_in.locator("#lang")).to_have_text("EN")
-        expect(card.locator("button[data-action=want]")).to_have_text("買いたい")
-        # A message shown across the toggle: provoke one, then switch language.
-        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
-        stale = add_candidate(stack, "14", _isbn13("978400000014"))
-        signed_in.reload()
-        stale_card = signed_in.locator(f'article.candidate[data-copy-id="{stale}"]')
-        expect(stale_card).to_be_visible()
-        with psycopg.connect(stack["dsn"]) as conn:
-            conn.execute(
-                "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (stale,)
-            )
-        stale_card.locator("button[data-action=want]").click()
-        expect(notice).to_have_text("他で処理済み")
-        signed_in.click("#lang")
-        expect(notice).to_have_text("Already handled elsewhere")
-        signed_in.click("#lang")
-        expect(notice).to_have_text("他で処理済み")
-    finally:
-        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
-
-
 def test_triage_action_auth_error_returns_to_code_prompt(stack, signed_in, aal1_swap):
     """#93 and #91: a 403 on an action, once the session is below aal2, leaves
     the list for the code prompt, and the cards leave the DOM."""
@@ -1470,28 +1270,6 @@ def test_triage_code_submit_disabled_while_running(stack, triage_page):
     expect(triage_page.locator("#otp .error")).not_to_be_empty()
     assert len(challenges) == 1, challenges
     expect(triage_page.locator("#otp button[type=submit]")).to_be_enabled()
-
-
-def test_triage_action_buttons_fit_a_narrow_phone(stack, signed_in):
-    _listed(stack, signed_in, "17", _isbn13("978400000017"))
-    signed_in.set_viewport_size({"width": 390, "height": 844})
-    overflow = """() => [...document.querySelectorAll(".actions button")]
-        .filter((b) => b.scrollWidth > b.clientWidth)
-        .map((b) => b.textContent.trim())"""
-    try:
-        assert signed_in.evaluate(overflow) == []
-        signed_in.click("#lang")
-        expect(signed_in.locator("#lang")).to_have_text("日本語")
-        assert signed_in.evaluate(overflow) == []
-        # two rows of two
-        tops = signed_in.evaluate(
-            """() => [...document.querySelectorAll(".actions button")]
-                .map((b) => Math.round(b.getBoundingClientRect().top))"""
-        )
-        assert len(set(tops)) == 2, tops
-    finally:
-        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
-        signed_in.set_viewport_size({"width": 1280, "height": 720})
 
 
 # ---- round 3 (issues #174, #175, #176).

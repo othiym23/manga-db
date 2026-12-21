@@ -73,6 +73,8 @@
           <button type="button" data-menu="purchases" data-i18n="purchases" hidden>
             購入履歴
           </button>
+          <!-- unified-app D4: the views first, then the settings. -->
+          <button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊候補</button>
           <hr data-menu-rule hidden />
           <button type="button" data-lang="ja" lang="ja" aria-current="true">
             日本語
@@ -582,6 +584,15 @@
           <h2 data-i18n="purchases">購入履歴</h2>
           <ul id="purchase-list"></ul>
         </section>
+        <!-- 新刊候補 (unified-app D2, D3): the discovered volumes, read live
+             from discovery_candidates each time the view is shown (triage.js);
+             never stored, so offline it says so and lists nothing. -->
+        <section id="view-triage" data-view-panel="triage" hidden>
+          <h2><span data-i18n="menuTriage">新刊候補</span> <span id="triage-count"></span></h2>
+          <p id="triage-status" role="status" hidden></p>
+          <div id="triage-list"></div>
+          <p id="triage-empty" data-i18n="triage.empty" hidden>候補はありません</p>
+        </section>
       </div>
     </main>
 
@@ -629,6 +640,54 @@
           <p class="status"></p>
           <button type="button" class="cart primary" data-i18n="addToCart">
             カゴに入れる
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- A 新刊候補 card (triage.js): the cover box is removed for an ISBN
+         with no Amazon address. -->
+    <template id="candidate-card">
+      <article class="candidate">
+        <div class="cover-box">
+          <p class="amazon-tag"></p>
+        </div>
+        <dl>
+          <div class="title">
+            <dt data-i18n="triage.title">書名</dt>
+            <dd data-field="著作の優先タイトル"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.edition">版</dt>
+            <dd data-field="edition_type"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.volume">巻次</dt>
+            <dd data-field="巻次"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.release">発売日</dt>
+            <dd data-field="release_date"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.publisher">出版社</dt>
+            <dd data-field="出版社"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.isbn">ISBN</dt>
+            <dd data-field="isbn"></dd>
+          </div>
+        </dl>
+        <div class="actions">
+          <button type="button" class="primary" data-action="want" data-i18n="triage.want">
+            買いたい
+          </button>
+          <button type="button" data-action="queued" data-i18n="triage.queued">後で</button>
+          <button type="button" data-action="research" data-i18n="triage.research">
+            調べる
+          </button>
+          <button type="button" data-action="dismiss" data-i18n="triage.dismiss">
+            見送り
           </button>
         </div>
       </article>
