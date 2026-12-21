@@ -285,6 +285,14 @@ Searched 2026-12-20 (`gh issue list --state open`, by file name and topic) for
 them. #189 is related and stays open (D7). #356 (one app for shop and triage)
 would remove D1's cross-folder import; nothing here blocks it.
 
+Re-run 2026-12-20 for task 1.2 (`gh issue list --state open`, matching file
+names, `cover`, `Amazon`): one new finding. **#362**, flaky
+`test_kept_adds_ask_for_owner`: the add card's cover box `bounding_box()` read
+as None after a redraw. This change moves `coverNode`'s image into `cover.js`
+without changing the box, and task 2.2 keeps that test passing unchanged; the
+flake is not fixed here. #74 (cover-image source) and #284 (printed-ISBN
+reading) are related, not conflicting.
+
 ## Ordering with the changes in flight
 
 - **PR #355 (receipt-details, `receipt-tax-calc`)** touches `app.js`, `i18n.js`,
@@ -316,7 +324,15 @@ no on-device decision before code).
    `curl -sS -o /dev/null -D - -H 'Origin: https://shop.invalid' https://images-na.ssl-images-amazon.com/images/P/4088725093.09.LZZZZZZZ.jpg`
    and the same for `4825101210`. Look for `access-control-allow-origin` and
    `vary`. Recorded in `docs/domain/source-access.md` and the fixtures' comment,
-   and the stack routes then answer with the same header.
+   and the stack routes then answer with the same header. **Result (measured
+   2026-12-20 with the owner's OK, `Origin: https://shop.invalid`):** 4088725093
+   gave `HTTP/2 200`, `image/jpeg`, 61608 bytes,
+   `cache-control: max-age=86400,public`, `access-control-allow-origin: *`, no
+   `vary`; 4825101210 (the placeholder) gave `HTTP/2 200`, `image/gif`, 43
+   bytes, `cache-control: max-age=300,public`, `access-control-allow-origin: *`,
+   no `vary`. Both carry the header: D3 A applies, B is not taken. The missing
+   `vary` means a cache could replay one origin's reply to another, which is
+   harmless with `*`. The stack routes now send the header.
 2. **On the device (owner, after deploy):** the storage line before and after
    the first run (answer 5); images offline in airplane mode; under B, that
    WebKit shows an opaque reply from the service worker's cache in an `<img>`.

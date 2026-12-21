@@ -80,12 +80,23 @@ MIME = {
 # …/P/4088725093.09.LZZZZZZZ.jpg gave 200, image/jpeg, 61608 bytes, 299 × 475
 # px, no redirect; …/P/4825101210.09.LZZZZZZZ.jpg and a made-up ISBN-10's
 # gave 200, image/gif, 43 bytes, 1 × 1, the host's "no image" placeholder.
+# CORS (pwa-amazon-covers task 1.1, measured 2026-12-20 with `-H 'Origin:
+# https://shop.invalid'`): the jpeg answered `cache-control: max-age=86400,
+# public` and `access-control-allow-origin: *`; the placeholder answered
+# `cache-control: max-age=300,public` and `access-control-allow-origin: *`;
+# neither sent `vary`. So the routes below answer with the same header, and
+# the app may read the bytes with a CORS `fetch` (design D3 A).
 COVER_HOST = "https://images-na.ssl-images-amazon.com"
 COVER_ROUTE = f"{COVER_HOST}/**"
+COVER_CORS = {"access-control-allow-origin": "*"}
 
 
 def _placeholder(route) -> None:
-    route.fulfill(body=FIXTURE_PLACEHOLDER.read_bytes(), content_type="image/gif")
+    route.fulfill(
+        body=FIXTURE_PLACEHOLDER.read_bytes(),
+        content_type="image/gif",
+        headers=COVER_CORS,
+    )
 
 
 def _isbn13(stem: str) -> str:
@@ -4197,7 +4208,11 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
 
     def cover(route):
         if route.request.url.endswith("/P/4088725093.09.LZZZZZZZ.jpg"):
-            route.fulfill(body=FIXTURE_COVER.read_bytes(), content_type="image/jpeg")
+            route.fulfill(
+                body=FIXTURE_COVER.read_bytes(),
+                content_type="image/jpeg",
+                headers=COVER_CORS,
+            )
         else:
             _placeholder(route)
 

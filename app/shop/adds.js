@@ -11,9 +11,10 @@
 // "kept", "withdrawn"), or "refused" when the API refused it. scan.js reads `isbn` and
 // `state` to tell an ISBN waiting to be added.
 import { snapshot } from "./cache.js";
+import { amazonImg } from "./cover.js";
 import { applyLabels, t } from "./i18n.js";
 import { all } from "./idb.js";
-import { ISBN_CODE, isbn10, normalizeIsbn } from "./isbn.js";
+import { ISBN_CODE, normalizeIsbn } from "./isbn.js";
 import { enqueue, syncNow } from "./sync.js";
 
 // The statuses an add can give its copy (spec: Default is want), in the order
@@ -284,33 +285,18 @@ const sameText = (a, b) => {
 
 // The add's cover (shop-adds-polish D13; spec: An add's cover, when shown, is
 // never stored): a fixed 52 × 74 box, always drawn so the card's layout never
-// depends on the image, holding an <img> from Amazon's host by the ISBN-10,
-// set only while online and only for a 978 ISBN. The host answers a book it
-// has no image for with a 1 × 1 GIF (checked live, 2026-12-20), so that, or a
-// failed load, hides the image and leaves the box empty. The service worker
-// ignores cross-origin requests and the precache never names the host, so the
-// app stores no cover; the browser's own HTTP cache is not the app's. The 会計
-// board's ISBN-only lines use it too (receipt-details D27).
-const COVER_HOST = "https://images-na.ssl-images-amazon.com";
-
+// depends on the image, holding Amazon's image (cover.js `amazonImg`: by the
+// ISBN-10, a 978 ISBN only, the host's 1 × 1 "no image" reply hidden), set
+// only while online. The service worker ignores cross-origin requests and the
+// precache never names the host, so the app stores no cover here; the
+// browser's own HTTP cache is not the app's. The 会計 board's ISBN-only lines
+// use it too (receipt-details D27).
 export function coverNode(isbn) {
   const box = document.createElement("div");
   box.className = "cover";
-  const code = isbn10(isbn);
-  if (!code || !navigator.onLine) return box;
-  const img = document.createElement("img");
-  img.alt = "";
-  img.setAttribute("loading", "lazy");
-  img.setAttribute("decoding", "async");
-  img.setAttribute("referrerpolicy", "no-referrer");
-  img.addEventListener("load", () => {
-    if (img.naturalWidth <= 1) img.hidden = true;
-  });
-  img.addEventListener("error", () => {
-    img.hidden = true;
-  });
-  img.src = `${COVER_HOST}/images/P/${code}.09.LZZZZZZZ.jpg`;
-  box.append(img);
+  if (!navigator.onLine) return box;
+  const img = amazonImg(isbn);
+  if (img) box.append(img);
   return box;
 }
 

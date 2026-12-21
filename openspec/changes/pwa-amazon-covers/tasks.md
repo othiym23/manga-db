@@ -10,24 +10,24 @@ euterpe command or Airtable access is part of any task.
 
 ## 1. Before code (about 15 minutes)
 
-- [ ] 1.1 The CORS check (design "Checks left for implementation" 1): the
+- [x] 1.1 The CORS check (design "Checks left for implementation" 1): the
       headers of the checked cover (`4088725093`) and of the placeholder
       (`4825101210`), with an `Origin` header. Record
       `access-control-allow-origin` and `vary` in the fixtures' comment at the
       top of `tests/deploy/test_shop_stack.py` and in
       `tests/deploy/make_cover_fixtures.py`'s docstring. With the header: group
       3A; without: group 3B. Say which in the PR.
-- [ ] 1.2 Rebase onto `main` (after PR #355 if it has merged). Re-run the
+- [x] 1.2 Rebase onto `main` (after PR #355 if it has merged). Re-run the
       open-findings search of design.md for the files below; note any new
       finding there.
 
 ## 2. The helper (about 45 minutes)
 
-- [ ] 2.1 Test first: in `tests/app/test_shop_isbn.py`, let each case name its
+- [x] 2.1 Test first: in `tests/app/test_shop_isbn.py`, let each case name its
       module, and add the `cover.js` cases of design D8 (`amazonCoverUrl`:
       hyphenated 978, `X` check digit, 979, null; `isPlaceholder`: 1 × 1, 1 × 2,
       299 × 475). Verify: they fail (no `cover.js`).
-- [ ] 2.2 `app/shop/cover.js` (D1): `COVER_HOST`, `amazonCoverUrl`,
+- [x] 2.2 `app/shop/cover.js` (D1): `COVER_HOST`, `amazonCoverUrl`,
       `isPlaceholder`, `amazonImg`. `app/shop/adds.js` `coverNode` keeps its box
       and online check and calls `amazonImg`; its `COVER_HOST` goes.
       `mise run shop:version` (PRECACHE gains `cover.js`). Verify: the bun cases
@@ -50,17 +50,18 @@ euterpe command or Airtable access is part of any task.
 
 ## 3B. Saving Amazon images in a Cache API cache (without it; about 2.5 hours)
 
-Only when 1.1 found no CORS header; skip otherwise.
+Not taken: 1.1 found `access-control-allow-origin: *` on both replies
+(2026-12-20), so 3A applies. Skip.
 
-- [ ] 3B.1 Test first: a bun test of `app/shop/sw.js` in the style of
-      `tests/app/test_shop_sw.py` (design D8, "Under D3 B only"). Verify: it
-      fails.
-- [ ] 3B.2 `sw.js`: the read-only branch for cover addresses from
-      `amazon-covers`. `cache.js`: the `amazon` entries fetched `no-cors`, put
-      in `amazon-covers`, sized through an `<img>`, deleted and recorded in
-      `amazonNone` when a placeholder; a `QuotaExceededError` from `put` stops
-      the run as now; pruning deletes `amazon-covers` entries not kept. The bun
-      cache cases of 3A.1, adapted to these stubs. Verify: bun passes.
+- [-] 3B.1 (not taken: CORS header present, 1.1) Test first: a bun test of
+  `app/shop/sw.js` in the style of `tests/app/test_shop_sw.py` (design D8,
+  "Under D3 B only"). Verify: it fails.
+- [-] 3B.2 (not taken: CORS header present, 1.1) `sw.js`: the read-only branch
+  for cover addresses from `amazon-covers`. `cache.js`: the `amazon` entries
+  fetched `no-cors`, put in `amazon-covers`, sized through an `<img>`, deleted
+  and recorded in `amazonNone` when a placeholder; a `QuotaExceededError` from
+  `put` stops the run as now; pruning deletes `amazon-covers` entries not kept.
+  The bun cache cases of 3A.1, adapted to these stubs. Verify: bun passes.
 
 ## 4. Cards (about 1.25 hours with the tests)
 
