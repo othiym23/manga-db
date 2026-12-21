@@ -123,7 +123,7 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
 ## 4. Schema 3: `jan` lines and the snapshot views (about 1.5 h)
 
-- [ ] 4.1 Tests first, in `380`. `record_purchase` with `jan` lines: an
+- [x] 4.1 Tests first, in `380`. `record_purchase` with `jan` lines: an
       uncatalogued creatable issue created and recorded (体現形 origin
       `shop_issue`, copy origin `checkout`, `no_copy_to_attach`); a catalogued
       issue with a copy `in cart` taken, and a bought-again issue as a
@@ -136,15 +136,15 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       its code; Issues sharing a code refused; Unknown magazine code refused;
       Bad check digit refused; Buying an uncatalogued issue. "A wanted issue
       bought by its code" is completed in 9.1.)
-- [ ] 4.2 `record_purchase` by `CREATE OR REPLACE` with the argument list 1.1
+- [x] 4.2 `record_purchase` by `CREATE OR REPLACE` with the argument list 1.1
       found (PTN's 17), copied from the body 1.1 recorded, with
       `ELSIF v_line ? 'jan'` in each pass (D8). Diff the new body against the
       source migration's and confirm only the `jan` branches and the comment
       line differ (the design's risk, three changes re-creating
       `record_purchase`).
-- [ ] 4.3 `isbn_holding` and `shop_copy` by `CREATE OR REPLACE VIEW` (appended
+- [x] 4.3 `isbn_holding` and `shop_copy` by `CREATE OR REPLACE VIEW` (appended
       columns, D9); `shop_magazine` (`security_invoker`) with its grants.
-- [ ] 4.4 `mise run db:test` green, then `mise run db:dump` to regenerate
+- [x] 4.4 `mise run db:test` green, then `mise run db:dump` to regenerate
       `manga.sql`, and `mise run check:sql`.
 
 ## 5. The discovery worker skips magazines (about 0.5 h)

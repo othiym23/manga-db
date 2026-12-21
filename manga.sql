@@ -4506,6 +4506,11 @@ DECLARE
     -- The receipt's transaction number, cleaned as every caller's is
     -- (purchase-transaction-number D1, D2).
     v_number text := clean_printed_number(record_purchase.store_transaction_id);
+    -- A jan line's lookup: how many issues its code places, and whether the
+    -- one it places is catalogued or can be created (shop-magazines D8).
+    v_places integer;
+    v_catalogued boolean;
+    v_creatable boolean;
 BEGIN
     -- 1. A replay returns the 購入 the first call made.
     SELECT o.購入_id INTO v_purchase_id
@@ -4626,21 +4631,22 @@ BEGIN
     END LOOP;
 
     -- 5. Each line's shape, numbered from 1: the copy it names, or its ISBN
-    -- and the 体現形 that has it, or what is not catalogued.
+    -- and the 体現形 that has it, or its magazine code and the issue it
+    -- places (shop-magazines D8), or what is not catalogued.
     FOR v_line, v_n IN
         SELECT e.value, e.n::integer
         FROM jsonb_array_elements(record_purchase.lines) WITH ORDINALITY AS e (value, n)
     LOOP
         IF jsonb_typeof(v_line) IS DISTINCT FROM 'object'
             OR (v_line ? '個別資料_id')::integer + (v_line ? 'isbn')::integer
-            + (v_line ? 'uncatalogued')::integer <> 1
+            + (v_line ? 'jan')::integer + (v_line ? 'uncatalogued')::integer <> 1
         THEN
-            RAISE EXCEPTION 'line % names one of a 個別資料_id, an isbn or uncatalogued: %', v_n, v_line
+            RAISE EXCEPTION 'line % names one of a 個別資料_id, an isbn, a jan or uncatalogued: %', v_n, v_line
                 USING ERRCODE = '22023';
         END IF;
         SELECT string_agg(k, ', ' ORDER BY k) INTO v_keys
         FROM jsonb_object_keys(v_line) AS k
-        WHERE k NOT IN ('個別資料_id', 'isbn', 'uncatalogued', 'price', 'discounts');
+        WHERE k NOT IN ('個別資料_id', 'isbn', 'jan', 'uncatalogued', 'price', 'discounts');
         IF v_keys IS NOT NULL THEN
             RAISE EXCEPTION 'line % has a key record_purchase does not take: %', v_n, v_keys
                 USING ERRCODE = '22023';
@@ -4711,6 +4717,43 @@ BEGIN
                 v_releases[v_n] := v_manifestation_id;
                 v_isbn_releases := v_isbn_releases || v_manifestation_id;
             END IF;
+        ELSIF v_line ? 'jan' THEN
+            -- A magazine issue by its 491 code (shop-magazines D8): accepted
+            -- only when the lookup places exactly one issue, a catalogued
+            -- 体現形 (given the code when it has none) or a creatable one,
+            -- created here; then it is an ISBN line whose 体現形 was found.
+            v_code := v_line ->> 'jan';
+            IF v_code IS NULL THEN
+                RAISE EXCEPTION 'line % needs its jan: %', v_n, v_line USING ERRCODE = '22023';
+            END IF;
+            IF v_code LIKE '192%' THEN
+                RAISE EXCEPTION 'line %: price barcode, not a magazine code: %', v_n, v_code
+                    USING
+                        ERRCODE = '22023',
+                        DETAIL = 'price_barcode',
+                        HINT = '上段のバーコードをスキャンしてください';
+            END IF;
+            IF (read_magazine_code(v_code)).雑誌コード IS NULL THEN
+                RAISE EXCEPTION 'line %: not a valid magazine code: %', v_n, v_code
+                    USING ERRCODE = '22023', DETAIL = format('invalid_code line=%s', v_n);
+            END IF;
+            v_codes[v_n] := v_code;
+            SELECT count(*), bool_and(l.catalogued), bool_and(l.creatable), min(l.体現形_id)
+            INTO v_places, v_catalogued, v_creatable, v_manifestation_id
+            FROM magazine_code_lookup(v_code) AS l;
+            IF v_places = 1 AND NOT v_catalogued AND v_creatable THEN
+                v_manifestation_id := ensure_magazine_issue(v_code);
+            ELSIF v_places <> 1 OR NOT v_catalogued THEN
+                v_manifestation_id := NULL;
+            END IF;
+            IF v_manifestation_id IS NULL THEN
+                RAISE EXCEPTION 'line %: the code places no issue, or more than one: %', v_n, v_code
+                    USING ERRCODE = '22023', DETAIL = format('not_placeable line=%s', v_n);
+            END IF;
+            UPDATE 体現形 AS t SET "書籍JANコード" = v_code
+            WHERE t.id = v_manifestation_id AND t."書籍JANコード" IS NULL;
+            v_releases[v_n] := v_manifestation_id;
+            v_isbn_releases := v_isbn_releases || v_manifestation_id;
         ELSE
             v_uncatalogued := v_line -> 'uncatalogued';
             IF jsonb_typeof(v_uncatalogued) IS DISTINCT FROM 'object'
@@ -4734,8 +4777,8 @@ BEGIN
         VALUES (v_purchase_id, v_program);
     END IF;
 
-    -- 6. Lock every copy a line names and every copy of every ISBN line's
-    -- 体現形, by id, and read under those locks which 体現形 had an owned copy
+    -- 6. Lock every copy a line names and every copy of every ISBN or jan
+    -- line's 体現形, by id, and read under those locks which 体現形 had an owned copy
     -- before this call changes anything (D6, D12). A concurrent call that
     -- read the same "not owned" and wrote a status is a write skew, which
     -- SERIALIZABLE refuses with 40001.
@@ -4802,7 +4845,9 @@ BEGIN
                         ERRCODE = '55000',
                         DETAIL = format('個別資料_id=%s status=%s', v_copy_id, v_status);
             END IF;
-        ELSIF v_line ? 'isbn' THEN
+        ELSIF v_line ? 'isbn' OR v_line ? 'jan' THEN
+            -- A jan line's 体現形 is always found (step 5), so it never
+            -- queues an add.
             v_code := v_codes[v_n];
             v_manifestation_id := v_releases[v_n];
             IF v_manifestation_id IS NULL THEN
@@ -4951,8 +4996,8 @@ $_$;
 
 COMMENT ON FUNCTION public.record_purchase(op_id uuid, "小売店_id" integer, purchased_at timestamp with time zone, currency public.currency, lines jsonb, total numeric, taxes jsonb, prices_exclude_tax boolean, tax_free boolean, past_receipt boolean, new_store_english_name text, new_store_japanese_name text, new_store_location text, new_store_country public.territory, discount_program_id integer, brought_home boolean, store_transaction_id text) IS 'Records one purchase in one transaction, idempotent by op_id (a replay returns the first call''s
 購入), in currency (jpy or usd; NULL is 22023), which every amount is in. lines is a JSON array,
-numbered from 1, of {"個別資料_id": n}, {"isbn": s} or {"uncatalogued": {"kind", "label", "code"?,
-"quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount"}]; any other line key is
+numbered from 1, of {"個別資料_id": n}, {"isbn": s}, {"jan": s} or {"uncatalogued": {"kind", "label",
+"code"?, "quantity"? (1)}}, each with "price": n|null and "discounts": [{"amount"}]; any other line key is
 22023. discount_program_id is the program the purchase was made under (purchase_discount_program;
 unknown is 23503), or none. A call queued by the earlier app gives discounts as {"amount", "name",
 "program_id"?}: the name is ignored, and with no discount_program_id the purchase is under the
@@ -4979,7 +5024,12 @@ sets a status gives its copy purchased, or duplicate when its 体現形 had an o
 call or an earlier line of the call made one purchased. Each copy or ISBN line records the status
 its copy had (purchase_line_prior_status) or its prior kind; each copy line records its work,
 followed_series when is_followed holds for its 著作 now, else collected_work (none for a 同人誌
-copy). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
+copy). A jan line gives a magazine issue''s 491 code: it must place exactly one issue by
+magazine_code_lookup, a catalogued 体現形 (given the code when it has none) or one that can be
+created (ensure_magazine_issue: its 巻 and 体現形, origin shop_issue); it is then an ISBN line whose
+体現形 was found, and never queues an add. A 192 code is 22023 DETAIL price_barcode, an invalid
+code 22023 DETAIL invalid_code line=N, and a code placing no issue or several 22023 DETAIL
+not_placeable line=N (shop-magazines D8). An uncatalogued line makes no copy. Errors: 22023 (bad ISBN, price barcode 192…, empty
 lines, a malformed line, a copy named twice, a negative price or discount, fractional yen, a NULL
 time), 23503 (unknown 小売店, copy or program), 23514 (a negative or fractional-yen total or tax),
 23505 (same store, time and number under another op_id, no number matching no number:
@@ -4993,7 +5043,7 @@ queued offline at one new store share one row in any order. Exactly one of 小�
 new_store_english_name, else 22023 naming the problem; also 22023 for a blank English name (#246),
 or a new store''s other fields with a 小売店_id. Runs as the caller (spec catalog/purchases,
 catalog/provenance; ADR-006, ADR-007; receipt-details design D6, D8, D12, D22, D23, D24;
-discount-plan design D6; purchase-transaction-number design D1)';
+discount-plan design D6; purchase-transaction-number design D1; shop-magazines design D8)';
 
 
 --
@@ -7629,18 +7679,22 @@ COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻
 --
 
 CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
- SELECT isbn,
-    "体現形_id",
-    "著作の優先タイトル",
-    "巻次",
-    "版表示",
-    "出版社",
+ SELECT s.isbn,
+    s."体現形_id",
+    s."著作の優先タイトル",
+    s."巻次",
+    s."版表示",
+    s."出版社",
     ARRAY( SELECT c.status
            FROM public."個別資料" c
           WHERE (c."体現形_id" = s."体現形_id")
-          ORDER BY c.status) AS item_statuses
-   FROM public."体現形_一覧" s
-  WHERE ((isbn IS NOT NULL) OR (EXISTS ( SELECT 1
+          ORDER BY c.status) AS item_statuses,
+    t."書籍JANコード",
+    (public.magazine_issue(t.*)).year AS issue_year,
+    s."著作_id"
+   FROM (public."体現形_一覧" s
+     JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
+  WHERE ((s.isbn IS NOT NULL) OR (t."書籍JANコード" ~~ '491%'::text) OR (EXISTS ( SELECT 1
            FROM public."個別資料" c
           WHERE (c."体現形_id" = s."体現形_id"))));
 
@@ -7649,9 +7703,11 @@ CREATE VIEW public.isbn_holding WITH (security_invoker='true') AS
 -- Name: VIEW isbn_holding; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON VIEW public.isbn_holding IS 'One row per 体現形 that has an ISBN or any copy, with the status of each copy (empty: none
-owned or wanted). The offline answer to a scan; a 体現形 with copies but no ISBN is here for
-title search, with isbn NULL. Runs with the caller''s rights (change shopping-pwa D10)';
+COMMENT ON VIEW public.isbn_holding IS 'One row per 体現形 that has an ISBN, a magazine issue''s 491 code, or any copy, with the status of
+each copy (empty: none owned or wanted). The offline answer to a scan: by isbn, or by
+書籍JANコード for a magazine issue, so a catalogued issue with no copy still answers; a 体現形
+with copies but neither code is here for title search. Runs with the caller''s rights (change
+shopping-pwa D10; shop-magazines design D9)';
 
 
 --
@@ -7659,6 +7715,27 @@ title search, with isbn NULL. Runs with the caller''s rights (change shopping-pw
 --
 
 COMMENT ON COLUMN public.isbn_holding.item_statuses IS 'Status of each 個別資料 of the 体現形, in enum order; empty when none';
+
+
+--
+-- Name: COLUMN isbn_holding."書籍JANコード"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding."書籍JANコード" IS 'The 体現形''s second barcode: a magazine issue''s 491 code, or a book''s 192 code; NULL when none';
+
+
+--
+-- Name: COLUMN isbn_holding.issue_year; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding.issue_year IS 'The year magazine_issue reads from a 491 code, in the issue''s own decade; NULL for any other code';
+
+
+--
+-- Name: COLUMN isbn_holding."著作_id"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.isbn_holding."著作_id" IS 'The 体現形''s 著作, so an issue can be matched to its magazine offline';
 
 
 --
@@ -10147,9 +10224,11 @@ CREATE VIEW public.shop_copy WITH (security_invoker='true') AS
            FROM (public."体現形" b
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
-          ORDER BY ts."シリーズ_id") AS series_ids
-   FROM ((((((((public."個別資料" c
+          ORDER BY ts."シリーズ_id") AS series_ids,
+    t."書籍JANコード"
+   FROM (((((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
      LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
      LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
@@ -10232,6 +10311,61 @@ COMMENT ON COLUMN public.shop_copy.series_ids IS 'シリーズ ids of every 体�
 
 
 --
+-- Name: COLUMN shop_copy."書籍JANコード"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.shop_copy."書籍JANコード" IS 'The 体現形''s 書籍JANコード, so a magazine issue''s cards are found by its 491 code (shop-magazines
+design D9)';
+
+
+--
+-- Name: 著作_雑誌コード; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."著作_雑誌コード" (
+    "著作_id" integer NOT NULL,
+    "雑誌コード" text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "著作_雑誌コード_雑誌コード_check" CHECK (("雑誌コード" ~ '^[0-9]{5}$'::text))
+);
+
+
+--
+-- Name: TABLE "著作_雑誌コード"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."著作_雑誌コード" IS 'A magazine''s 雑誌コード: the 本誌''s 5-digit code, as its issues print it in their 491 code
+(雑誌コード 手引き 2025 pp. 1, 2). A magazine without one has no row (ADR-006 §3); the key goes
+to magazine_details, so only a magazine has one (ADR-001 §14). A code belongs to one magazine. A
+増刊 prints the code plus 1 and has no row of its own (spec catalog/magazines; shop-magazines
+design D2)';
+
+
+--
+-- Name: shop_magazine; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.shop_magazine WITH (security_invoker='true') AS
+ SELECT m."著作_id",
+    w.title AS "著作の優先タイトル",
+    j."雑誌コード",
+    public.numbered_by_date(m.*) AS numbered_by_date
+   FROM ((public.magazine_details m
+     JOIN public."著作_雑誌コード" j ON ((m."著作_id" = j."著作_id")))
+     JOIN public."著作" w ON ((m."著作_id" = w.id)));
+
+
+--
+-- Name: VIEW shop_magazine; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.shop_magazine IS 'One row per magazine with a 雑誌コード: its 著作_id, title, code and numbered_by_date, so the
+shop reads a scanned 491 code offline as magazine_code_lookup does online. Runs with the caller''s
+rights (spec catalog/magazines; shop-magazines design D9)';
+
+
+--
 -- Name: shop_pending_copy; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -10265,9 +10399,11 @@ CREATE VIEW public.shop_pending_copy WITH (security_invoker='true') AS
            FROM (public."体現形" b
              JOIN public."体現形_シリーズ" ts ON ((b.id = ts."体現形_id")))
           WHERE ((b."巻_id" = s."巻_id") AND (b."版表示" = s."版表示"))
-          ORDER BY ts."シリーズ_id") AS series_ids
-   FROM ((((((((public."個別資料" c
+          ORDER BY ts."シリーズ_id") AS series_ids,
+    t."書籍JANコード"
+   FROM (((((((((public."個別資料" c
      JOIN public."体現形_一覧" s ON ((c."体現形_id" = s."体現形_id")))
+     JOIN public."体現形" t ON ((s."体現形_id" = t.id)))
      JOIN public."著作" w ON ((s."著作_id" = w.id)))
      LEFT JOIN public."シリーズ" sr ON ((s."シリーズ_id" = sr.id)))
      LEFT JOIN public."書影" cv ON (((s."体現形_id" = cv."体現形_id") AND cv.is_main)))
@@ -11627,30 +11763,6 @@ COMMENT ON VIEW public."著作_関連先" IS 'Every 著作 related to a 著作, 
 label as seen from 著作_id (the term when it is the 記述対象, else the inverse),
 with the title and access point of the 関連先 (work-relations: Related works read in
 both directions; ADR-011 §1)';
-
-
---
--- Name: 著作_雑誌コード; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."著作_雑誌コード" (
-    "著作_id" integer NOT NULL,
-    "雑誌コード" text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "著作_雑誌コード_雑誌コード_check" CHECK (("雑誌コード" ~ '^[0-9]{5}$'::text))
-);
-
-
---
--- Name: TABLE "著作_雑誌コード"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."著作_雑誌コード" IS 'A magazine''s 雑誌コード: the 本誌''s 5-digit code, as its issues print it in their 491 code
-(雑誌コード 手引き 2025 pp. 1, 2). A magazine without one has no row (ADR-006 §3); the key goes
-to magazine_details, so only a magazine has one (ADR-001 §14). A code belongs to one magazine. A
-増刊 prints the code plus 1 and has no row of its own (spec catalog/magazines; shop-magazines
-design D2)';
 
 
 --

@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(29);
+SELECT plan(37);
 
 -- Magazines in the shop (migrations 20261221000900, 20261221001000; change
 -- shop-magazines, design D2 to D9; specs catalog/magazines,
@@ -83,6 +83,39 @@ AS $$
     FROM magazine_code_lookup(code) WITH ORDINALITY AS l
 $$;
 
+-- A purchase of the given lines at store 38090, in yen, with a receipt
+-- number (another number makes another 購入); returns the 購入 id.
+CREATE FUNCTION pg_temp.buy(lines jsonb, receipt text DEFAULT NULL)
+RETURNS integer
+LANGUAGE sql
+AS $$
+    SELECT record_purchase(
+        op_id => gen_random_uuid(), 小売店_id => 38090, purchased_at => '2026-12-26 14:00+09',
+        currency => 'jpy', lines => lines, store_transaction_id => receipt
+    )
+$$;
+
+-- A purchase line's copy, as text: 体現形_id, 巻次, 書籍JANコード, the
+-- 体現形's origin, the copy's status and origin, and its prior fact.
+CREATE FUNCTION pg_temp.bought(purchase integer, n integer)
+RETURNS text
+LANGUAGE sql
+AS $$
+    SELECT row(
+        t.id, k.巻次, t."書籍JANコード", ro.source, c.status, io.source, coalesce(ps.status::text, pk.kind::text)
+    )::text
+    FROM purchase_line AS l
+    INNER JOIN purchase_item AS pi ON l.id = pi.purchase_line_id
+    INNER JOIN 個別資料 AS c ON pi.個別資料_id = c.id
+    INNER JOIN 体現形 AS t ON c.体現形_id = t.id
+    INNER JOIN 巻 AS k ON t.巻_id = k.id
+    LEFT JOIN release_origin AS ro ON t.id = ro.体現形_id
+    LEFT JOIN item_origin AS io ON c.id = io.個別資料_id
+    LEFT JOIN purchase_line_prior_status AS ps ON l.id = ps.purchase_line_id
+    LEFT JOIN purchase_line_prior_kind AS pk ON l.id = pk.purchase_line_id
+    WHERE l.購入_id = purchase AND l.line_number = n
+$$;
+
 -- The world. Each 巻 has one 冊子 体現形 of the same id (381xx); a copy's id
 -- is its 体現形's plus 1000.
 --   コミック百合姫 (38010, 雑誌コード 13739, numbered by 年月次):
@@ -95,7 +128,8 @@ $$;
 --     38107 2026年11月号  no code
 --     38108 2026年6月号   4912186330665 (キャラット's code, typed in error)
 --   Kiss (38011, 02993, numbered by 通巻): 38111 613号
---   まんがタイムきららキャラット (38012, 18633): 38121 2026年4月号 4912186330467
+--   まんがタイムきららキャラット (38012, 18633): 38121 2026年4月号 4912186330467,
+--     a copy in cart (39121)
 INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (38000, '一迅社', 'Ichijinsha'),
 (38001, '講談社', 'Kodansha'),
@@ -136,7 +170,9 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 出版者, 
 (38121, 38121, '冊子', 38002, '芳文社', '通常版', '4912186330467', '2026-02-28');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
 (39101, 38101, 'purchased'),
-(39102, 38102, 'want');
+(39102, 38102, 'want'),
+(39121, 38121, 'in cart');
+INSERT INTO 小売店 (id, english_name, japanese_name, country) VALUES (38090, 'Toranoana Akihabara', 'とらのあな秋葉原', 'jp');
 SELECT pg_temp.flush();
 
 --
@@ -362,6 +398,90 @@ SELECT lives_ok(
 );
 
 --
+-- record_purchase: jan lines (D8; catalog/purchases, "Lines that give a
+-- magazine code"; catalog/provenance, "Buying an uncatalogued issue")
+--
+
+SELECT is(
+    (SELECT count(*) FROM 巻 WHERE 表現形_id = 38020 AND 巻次 = '2027年1月号'),
+    0::bigint,
+    'Before the purchase, 百合姫 2027年1月号 has no row'
+);
+SELECT pg_temp.as_authenticated($$SELECT pg_temp.buy('[
+    {"jan": "4912137390175", "price": 750},
+    {"jan": "4912186330467", "price": 680},
+    {"jan": "4912137390465", "price": 750},
+    {"jan": "4912137391165", "price": 750}
+]')$$);
+SELECT is(
+    pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 1),
+    (
+        SELECT row(t.id, '2027年1月号', '4912137390175', 'shop_issue', 'purchased', 'checkout', 'no_copy_to_attach')::text
+        FROM 体現形 AS t INNER JOIN 巻 AS k ON t.巻_id = k.id
+        WHERE k.表現形_id = 38020 AND k.巻次 = '2027年1月号'
+    ),
+    'An uncatalogued issue bought by its code: 2027年1月号 created (origin shop_issue) with the code, its one copy purchased (origin checkout, no_copy_to_attach)'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 2),
+        pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 3),
+        pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 4)
+    ],
+    ARRAY[
+        '(38121,2026年4月号,4912186330467,manual,purchased,manual,"in cart")',
+        '(38101,2026年4月号,4912137390465,manual,duplicate,shop_issue,want)',
+        '(38107,2026年11月号,4912137391165,manual,purchased,checkout,no_copy_to_attach)'
+    ],
+    'A catalogued issue''s copy in cart is taken; an owned issue bought again takes its want copy as a duplicate; a catalogued issue with no code is given the line''s code and a new copy'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912137390465", "price": 1}, {"jan": "4910137390348", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912099710165", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4912029930175", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "4919137391253", "price": 1}]', 'R')$$),
+        pg_temp.error_of($$SELECT pg_temp.buy('[{"jan": "1920079006002", "price": 1}]', 'R')$$)
+    ],
+    ARRAY[
+        '22023: not_placeable line=2', '22023: not_placeable line=1', '22023: not_placeable line=1',
+        '22023: invalid_code line=1', '22023: price_barcode'
+    ],
+    'Refused, naming the line: Issues sharing a code, Unknown magazine code, a 通巻 magazine''s issue, Bad check digit, a 192 code'
+);
+SELECT is(
+    (SELECT count(*) FROM 購入 WHERE 小売店_id = 38090) + (SELECT count(*) FROM shop_add WHERE isbn LIKE '491%'),
+    1::bigint,
+    'The refusals leave no 購入 and queue no add: only purchase P is recorded'
+);
+
+--
+-- The snapshot views (D9)
+--
+
+SELECT is(
+    (
+        SELECT array_agg(row(h.体現形_id, h."書籍JANコード", h.issue_year, h.著作_id, h.item_statuses)::text ORDER BY h.体現形_id)
+        FROM isbn_holding AS h WHERE h.体現形_id IN (38101, 38104)
+    ),
+    ARRAY[
+        '(38101,4912137390465,2026,38010,"{purchased,duplicate}")',
+        '(38104,4910137390652,2015,38010,{})'
+    ],
+    'isbn_holding carries 書籍JANコード, issue_year and 著作_id, and keeps a catalogued issue with no copy'
+);
+SELECT is(
+    (SELECT "書籍JANコード" FROM shop_copy WHERE 個別資料_id = 39102),
+    '4912137390564',
+    'shop_copy carries 書籍JANコード, so a wanted issue''s card is found by its code'
+);
+SELECT is(
+    (SELECT array_agg(row(m.著作_id, m.著作の優先タイトル, m.雑誌コード, m.numbered_by_date)::text ORDER BY m.著作_id) FROM shop_magazine AS m),
+    ARRAY['(38010,コミック百合姫,13739,t)', '(38011,Kiss,02993,f)', '(38012,まんがタイムきららキャラット,18633,t)'],
+    'shop_magazine: one row per magazine with a 雑誌コード'
+);
+
+--
 -- Grants (D2, D4): the owner reads and writes; anon and the worker nothing
 --
 
@@ -376,7 +496,13 @@ SELECT is(
     ) + (
         SELECT count(*) FROM unnest(ARRAY['anon', 'discovery_worker']) AS r (name)
         CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p (priv)
-        WHERE has_table_privilege(r.name, '著作_雑誌コード', p.priv)
+        CROSS JOIN unnest(ARRAY['著作_雑誌コード', 'shop_magazine']) AS v (name)
+        WHERE has_table_privilege(r.name, v.name, p.priv)
+    ) + (
+        SELECT count(*) FROM unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) AS p (priv)
+        WHERE has_table_privilege('authenticated', 'shop_magazine', p.priv)
+    ) + (
+        SELECT count(*) WHERE NOT has_table_privilege('authenticated', 'shop_magazine', 'SELECT')
     ) + (
         SELECT count(*) FROM unnest(ARRAY[
             'read_magazine_code(text, date)', 'magazine_issue(体現形)', 'numbered_by_date(magazine_details)',
@@ -391,7 +517,7 @@ SELECT is(
         WHERE has_function_privilege(r.name, 'check_jan_codes()', 'EXECUTE')
     ),
     0::bigint,
-    'Grants: authenticated reads the reading and writes 著作_雑誌コード; anon and discovery_worker get nothing; no API role runs the guard'
+    'Grants: authenticated runs the new functions, writes 著作_雑誌コード and reads shop_magazine; anon and discovery_worker get nothing; no API role runs the guard'
 );
 
 SELECT * FROM finish();
