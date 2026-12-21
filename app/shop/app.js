@@ -122,6 +122,7 @@ import { fold, renderCircles, renderResults, searchCircles, searchTitles } from 
 import {
   attentionList,
   dismissAttention,
+  enqueue,
   pendingCount,
   pendingPurchases,
   syncNow,
@@ -686,6 +687,15 @@ document.addEventListener("shop:cart-issue", async (event) => {
   await renderList();
   showPanel("checkout");
   showBoardNotice(null);
+});
+
+// 「欲しい」 on an uncatalogued issue's result (shop-magazines D10): queued
+// as `issue_want`, {code}, and sent; `label` ({magazine} {年月次}) names it
+// in 要確認 if the server refuses. The copy appears from the next snapshot.
+document.addEventListener("shop:want-issue", async (event) => {
+  const { code, label } = event.detail;
+  await enqueue("issue_want", { code }, () => {}, { label });
+  await sync();
 });
 
 // The ISBN field (design D17, #279): it starts as 9784 (most of what the

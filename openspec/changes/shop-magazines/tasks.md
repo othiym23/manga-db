@@ -263,7 +263,7 @@ If the work runs past 2026-12-23, skip this whole group, say so in the PR, and
 leave a follow-up issue for it (design, "Pre-trip scope"). Everything above
 stands without it.
 
-- [ ] 9.1 Tests first. In `380`: `want_magazine_issue` creates the issue and a
+- [x] 9.1 Tests first. In `380`: `want_magazine_issue` creates the issue and a
       `want` copy with `shop_issue` origins; a replay returns the same copy; an
       existing copy in a non-owned status is returned unchanged; Kiss and an
       unknown code refused; a wanted issue bought by its code takes the `want`
@@ -272,9 +272,9 @@ stands without it.
       an uncatalogued issue, in magazines and in provenance; Repeated operation;
       Unknown magazine refused; A 通巻 magazine's issue refused; A wanted issue
       bought by its code.)
-- [ ] 9.2 `want_magazine_issue(text)` in `<ts>_shop_magazines.sql` (D6), with
+- [x] 9.2 `want_magazine_issue(text)` in `<ts>_shop_magazines.sql` (D6), with
       explicit grants; `mise run db:test` and `db:dump` again.
-- [ ] 9.3 The `issue_want` outbox kind in `app/shop/`, replayed as
+- [x] 9.3 The `issue_want` outbox kind in `app/shop/`, replayed as
       `rpc('want_magazine_issue', payload)` through `withRetry`; a 22023 goes
       to 要確認 labelled `{magazine} {年月次}`; 「欲しい」 and 「欲しい ✓」 on
       the uncatalogued result; `wantIssue` in i18n; `mise run shop:version`.

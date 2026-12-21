@@ -239,7 +239,8 @@ CASES = [
         [_row(3, True, False, 10, 6, 2015), _row(4, True, False, 10, 6, 2025)],
     ),
     # An uncatalogued issue's result (D10): its title, the year stated when
-    # inferred, and its buttons; a 通巻 magazine's issue has none.
+    # inferred, and its buttons, 「欲しい」 and 「カゴに入れる」; a 通巻 magazine's
+    # issue has none.
     (
         "isbn",
         "describeIssue",
@@ -269,7 +270,7 @@ CASES = [
         {
             "title": "コミック百合姫 2025年6月号",
             "yearInferred": 2025,
-            "actions": ["cart"],
+            "actions": ["want", "cart"],
         },
     ),
 ]

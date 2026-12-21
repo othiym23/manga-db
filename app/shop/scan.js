@@ -699,9 +699,11 @@ function renderIssues(code, { kind, issues, issue }, copies) {
 }
 
 // An uncatalogued issue's lines (D10): `{magazine} {年月次}`, 「未登録の号」,
-// the year when it was inferred from a pre-2026 code, and 「カゴに入れる」
-// when the issue can be created, which puts a line for it on the 会計 board
-// (app.js, on `shop:cart-issue`); none for a magazine numbered by 通巻.
+// the year when it was inferred from a pre-2026 code, and, when the issue can
+// be created, 「欲しい」, which queues its want (app.js, on `shop:want-issue`)
+// and then reads 「欲しい ✓」, and 「カゴに入れる」, which puts a line for it
+// on the 会計 board (app.js, on `shop:cart-issue`); none for a magazine
+// numbered by 通巻.
 function issueLines(code, row) {
   const { title, yearInferred, actions } = describeIssue(row);
   const nodes = [line("title", title), line("kind", null, "issueNotCatalogued")];
@@ -710,6 +712,21 @@ function issueLines(code, row) {
     const year = line("year-inferred", null, "yearInferred");
     year.dataset.year = yearInferred;
     nodes.push(year);
+  }
+  if (actions.includes("want")) {
+    const want = document.createElement("button");
+    want.type = "button";
+    want.className = "want-issue";
+    want.dataset.i18n = "wantIssue";
+    want.addEventListener("click", () => {
+      want.disabled = true;
+      want.dataset.i18n = "wantedIssue";
+      applyLabels(want.parentElement);
+      document.dispatchEvent(
+        new CustomEvent("shop:want-issue", { detail: { code, label: title } }),
+      );
+    });
+    nodes.push(want);
   }
   if (actions.includes("cart")) {
     const cart = document.createElement("button");

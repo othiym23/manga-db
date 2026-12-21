@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(37);
+SELECT plan(43);
 
 -- Magazines in the shop (migrations 20261222000200, 20261222000300; change
 -- shop-magazines, design D2 to D9; specs catalog/magazines,
@@ -374,6 +374,57 @@ SELECT is(
 );
 
 --
+-- want_magazine_issue (D6; catalog/magazines, "Acting on an uncatalogued
+-- issue creates it"; catalog/provenance, "Wanting an uncatalogued issue")
+--
+
+SELECT pg_temp.as_authenticated($$SELECT want_magazine_issue('4912186330276')$$);
+SELECT is(
+    (
+        SELECT array_agg(row(k.edition_type, k.巻次, t."書籍JANコード", ro.source, c.status, io.source)::text)
+        FROM 体現形 AS t
+        INNER JOIN 巻 AS k ON t.巻_id = k.id
+        LEFT JOIN release_origin AS ro ON t.id = ro.体現形_id
+        LEFT JOIN 個別資料 AS c ON t.id = c.体現形_id
+        LEFT JOIN item_origin AS io ON c.id = io.個別資料_id
+        WHERE k.表現形_id = 38022 AND k.巻次 = '2027年2月号'
+    ),
+    ARRAY['(雑誌,2027年2月号,4912186330276,shop_issue,want,shop_issue)'],
+    'Wanting an uncatalogued issue (as authenticated): キャラット 2027年2月号''s 巻, a 体現形 with the code and one want copy, both of origin shop_issue'
+);
+SELECT is(
+    (
+        SELECT row(
+            want_magazine_issue('4912186330276') = min(c.id), count(DISTINCT k.id), count(DISTINCT t.id), count(c.id)
+        )::text
+        FROM 巻 AS k
+        INNER JOIN 体現形 AS t ON k.id = t.巻_id
+        INNER JOIN 個別資料 AS c ON t.id = c.体現形_id
+        WHERE k.表現形_id = 38022 AND k.巻次 = '2027年2月号'
+    ),
+    '(t,1,1,1)',
+    'Repeated operation: the want again returns the same copy, and there is still one 巻, one 体現形 and one copy'
+);
+SELECT is(
+    ARRAY[want_magazine_issue('4912137390564'), want_magazine_issue('4912186330467')],
+    ARRAY[39102, 39121],
+    'An issue already listed: want_magazine_issue returns its want copy, or its copy in cart'
+);
+SELECT is(
+    (SELECT string_agg(c.id || ':' || c.status, ',' ORDER BY c.id) FROM 個別資料 AS c WHERE c.体現形_id IN (38102, 38121)),
+    '39102:want,39121:in cart',
+    'An issue already listed: its copies are unchanged, and no copy is added'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.error_of($$SELECT want_magazine_issue('4912029930175')$$),
+        pg_temp.error_of($$SELECT want_magazine_issue('4912099710165')$$)
+    ],
+    ARRAY['22023: not_numbered_by_date', '22023: unknown_magazine'],
+    'want_magazine_issue refuses A 通巻 magazine''s issue (Kiss) and Unknown magazine, as ensure_magazine_issue does'
+);
+
+--
 -- check_origin's shop_issue rule (D7; "Shop issue without a code refused")
 --
 
@@ -417,7 +468,8 @@ SELECT pg_temp.as_authenticated($$SELECT pg_temp.buy('[
     {"jan": "4912137390175", "price": 750},
     {"jan": "4912186330467", "price": 680},
     {"jan": "4912137390465", "price": 750},
-    {"jan": "4912137391165", "price": 750}
+    {"jan": "4912137391165", "price": 750},
+    {"jan": "4912186330276", "price": 750}
 ]')$$);
 SELECT is(
     pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 1),
@@ -440,6 +492,15 @@ SELECT is(
         '(38107,2026年11月号,4912137391165,manual,purchased,checkout,no_copy_to_attach)'
     ],
     'A catalogued issue''s copy in cart is taken; an owned issue bought again takes its want copy as a duplicate; a catalogued issue with no code is given the line''s code and a new copy'
+);
+SELECT is(
+    pg_temp.bought((SELECT id FROM 購入 WHERE 小売店_id = 38090), 5),
+    (
+        SELECT row(t.id, '2027年2月号', '4912186330276', 'shop_issue', 'purchased', 'shop_issue', 'want')::text
+        FROM 体現形 AS t INNER JOIN 巻 AS k ON t.巻_id = k.id
+        WHERE k.表現形_id = 38022 AND k.巻次 = '2027年2月号'
+    ),
+    'A wanted issue bought by its code: the want copy want_magazine_issue made (キャラット 2027年2月号) is purchased by the line'
 );
 SELECT is(
     ARRAY[
@@ -502,7 +563,7 @@ SELECT is(
         SELECT count(*) FROM unnest(ARRAY['anon', 'discovery_worker']) AS r (name)
         CROSS JOIN unnest(ARRAY[
             'read_magazine_code(text, date)', 'magazine_issue(体現形)', 'numbered_by_date(magazine_details)',
-            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)'
+            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)', 'want_magazine_issue(text)'
         ]) AS f (sig)
         WHERE has_function_privilege(r.name, f.sig, 'EXECUTE')
     ) + (
@@ -518,7 +579,7 @@ SELECT is(
     ) + (
         SELECT count(*) FROM unnest(ARRAY[
             'read_magazine_code(text, date)', 'magazine_issue(体現形)', 'numbered_by_date(magazine_details)',
-            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)'
+            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)', 'want_magazine_issue(text)'
         ]) AS f (sig)
         WHERE NOT has_function_privilege('authenticated', f.sig, 'EXECUTE')
     ) + (

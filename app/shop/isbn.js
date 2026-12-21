@@ -183,14 +183,14 @@ export function magazineRows(code, holdings, magazines) {
 }
 
 // An uncatalogued issue's result (D10): `{magazine} {年月次}`, the year when
-// it was inferred from a pre-2026 code, and its buttons: 「カゴに入れる」
-// ("cart") when the issue can be created, none for a magazine numbered by
-// 通巻.
+// it was inferred from a pre-2026 code, and its buttons: 「欲しい」 ("want")
+// and 「カゴに入れる」 ("cart") when the issue can be created, none for a
+// magazine numbered by 通巻.
 export function describeIssue(row) {
   return {
     title: `${row["著作の優先タイトル"]} ${issueDesignation(row.year, row["月号"])}`,
     yearInferred: row.year_inferred ? row.year : null,
-    actions: row.creatable ? ["cart"] : [],
+    actions: row.creatable ? ["want", "cart"] : [],
   };
 }
 

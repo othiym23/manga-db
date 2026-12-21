@@ -299,6 +299,11 @@ const REPLAY = {
   add_run: replayRpc("file_add_under_run"),
   variant_link: replayRpc("link_publisher_variant"),
   variant_create: replayRpc("create_publisher_for_variant"),
+  // 「欲しい」 on an uncatalogued magazine issue (shop-magazines D10):
+  // want_magazine_issue is idempotent on the issue, so a replay writes
+  // nothing more; a 22023 refusal (an unknown magazine, one numbered by 通巻,
+  // a code another issue holds) goes to attention.
+  issue_want: replayRpc("want_magazine_issue"),
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot.

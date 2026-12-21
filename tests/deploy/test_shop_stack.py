@@ -5766,7 +5766,8 @@ def test_magazine_scan(stack, world, shop_signed_in):
     owned issue (online); a shared pre-2026 code, each issue its own result;
     a wanted one's card (offline); a pre-2026 code of an issue not
     catalogued (offline); an unknown magazine's code; and an issue of a
-    年月次 magazine not catalogued. Carting from the shared code's result
+    年月次 magazine not catalogued, wanted offline and created when the
+    outbox is sent. Carting from the shared code's result
     makes an uncatalogued line (D11), never a jan line."""
     page = shop_signed_in
     copies = _magazines(stack)
@@ -5805,7 +5806,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
         expect(result.locator(".year-inferred")).to_have_text(
             "2025年と推定（2025年以前のコード）"
         )
-        expect(result.locator("button")).to_have_text(["カゴに入れる"])
+        expect(result.locator("button")).to_have_text(["欲しい", "カゴに入れる"])
         # Unknown magazine code (offline, from shop_magazine).
         _type_isbn(page, UNKNOWN_MAGAZINE)
         expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
@@ -5818,8 +5819,23 @@ def test_magazine_scan(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "issue")
     expect(result.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
     expect(result.locator(".kind")).to_have_text("未登録の号")
-    expect(result.locator("button")).to_have_text(["カゴに入れる"])
+    expect(result.locator("button")).to_have_text(["欲しい", "カゴに入れる"])
     assert _new_issue(stack) == []
+    # Wanting an uncatalogued issue: 「欲しい」 offline queues issue_want and
+    # writes nothing; online, the outbox creates the 巻, its 体現形 with the
+    # code, and one want copy (D6, D10).
+    page.context.set_offline(True)
+    try:
+        result.locator("button.want-issue").click()
+        expect(result.locator("button.want-issue")).to_have_text("欲しい ✓")
+        expect(result.locator("button.want-issue")).to_be_disabled()
+        expect(_pending(page)).to_have_text("1")
+        assert _new_issue(stack) == []
+    finally:
+        page.context.set_offline(False)
+    page.click("#send")
+    _await_value(page, lambda: _new_issue(stack), [(NEW_ISSUE, ["want"])])
+    expect(_pending(page)).to_have_text("0")
     # 「カゴに入れる」 on the shared code's 2014年3月号: the code places two
     # issues, so the line is uncatalogued, named as the result named it.
     _type_isbn(page, SHARED_ISSUE)

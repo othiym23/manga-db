@@ -589,6 +589,62 @@ REVOKE EXECUTE ON FUNCTION ensure_magazine_issue(text) FROM PUBLIC, anon, servic
 GRANT EXECUTE ON FUNCTION ensure_magazine_issue(text) TO authenticated;
 
 --
+-- want_magazine_issue: 「欲しい」 on an issue, by its code (D6)
+--
+
+-- SECURITY DEFINER as ensure_magazine_issue is: it writes the copy's
+-- item_origin, which authenticated may not insert.
+CREATE FUNCTION want_magazine_issue(code text)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_release integer;
+    v_copy integer;
+BEGIN
+    v_release := ensure_magazine_issue(want_magazine_issue.code);
+
+    -- A copy already tracked and not owned (apply_add's set): a replay, or
+    -- an issue already listed. Idempotent on the issue, not on an op id.
+    SELECT c.id INTO v_copy
+    FROM 個別資料 AS c
+    WHERE
+        c.体現形_id = v_release
+        AND c.status IN (
+            'pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered', 'out of print'
+        )
+    ORDER BY c.copy_number
+    LIMIT 1;
+    IF FOUND THEN
+        RETURN v_copy;
+    END IF;
+
+    INSERT INTO 個別資料 (体現形_id, status) VALUES (v_release, 'want')
+    RETURNING id INTO v_copy;
+    INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (v_copy, 'shop_issue', now());
+    RETURN v_copy;
+END;
+$$;
+
+ALTER FUNCTION want_magazine_issue(text) OWNER TO postgres;
+
+COMMENT ON FUNCTION want_magazine_issue(text) IS
+'「欲しい」 on a magazine issue by its 491 code: the 個別資料 id of its want. The issue is found
+or created by ensure_magazine_issue (whose 22023 refusals it passes on); a copy of its 体現形 in
+a tracked, non-owned status (pending, research, queued, want, in cart, proxy request, ordered,
+out of print; lowest copy_number) is returned unchanged, so a replay or an issue already listed
+writes nothing more; else a want copy is created with item_origin shop_issue (spec
+catalog/magazines, "Acting on an uncatalogued issue creates it"; catalog/provenance;
+shop-magazines design D6, D7). Idempotent on the issue, not on an op id: the outbox sends one write
+at a time. SECURITY DEFINER, as ensure_magazine_issue, since authenticated may not insert
+item_origin';
+
+REVOKE EXECUTE ON FUNCTION want_magazine_issue(text) FROM PUBLIC, anon, service_role, discovery_worker;
+GRANT EXECUTE ON FUNCTION want_magazine_issue(text) TO authenticated;
+
+--
 -- check_origin: the shop_issue rule (D7). Re-created whole from
 -- 20261219000100_origins.sql; its triggers, which also fire on a side row's
 -- DELETE (#302), are unchanged.

@@ -5830,6 +5830,58 @@ $$;
 
 
 --
+-- Name: want_magazine_issue(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.want_magazine_issue(code text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_release integer;
+    v_copy integer;
+BEGIN
+    v_release := ensure_magazine_issue(want_magazine_issue.code);
+
+    -- A copy already tracked and not owned (apply_add's set): a replay, or
+    -- an issue already listed. Idempotent on the issue, not on an op id.
+    SELECT c.id INTO v_copy
+    FROM 個別資料 AS c
+    WHERE
+        c.体現形_id = v_release
+        AND c.status IN (
+            'pending', 'research', 'queued', 'want', 'in cart', 'proxy request', 'ordered', 'out of print'
+        )
+    ORDER BY c.copy_number
+    LIMIT 1;
+    IF FOUND THEN
+        RETURN v_copy;
+    END IF;
+
+    INSERT INTO 個別資料 (体現形_id, status) VALUES (v_release, 'want')
+    RETURNING id INTO v_copy;
+    INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (v_copy, 'shop_issue', now());
+    RETURN v_copy;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION want_magazine_issue(code text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.want_magazine_issue(code text) IS '「欲しい」 on a magazine issue by its 491 code: the 個別資料 id of its want. The issue is found
+or created by ensure_magazine_issue (whose 22023 refusals it passes on); a copy of its 体現形 in
+a tracked, non-owned status (pending, research, queued, want, in cart, proxy request, ordered,
+out of print; lowest copy_number) is returned unchanged, so a replay or an issue already listed
+writes nothing more; else a want copy is created with item_origin shop_issue (spec
+catalog/magazines, "Acting on an uncatalogued issue creates it"; catalog/provenance;
+shop-magazines design D6, D7). Idempotent on the issue, not on an op id: the outbox sends one write
+at a time. SECURITY DEFINER, as ensure_magazine_issue, since authenticated may not insert
+item_origin';
+
+
+--
 -- Name: withdraw_add(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 

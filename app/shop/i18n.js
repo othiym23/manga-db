@@ -190,6 +190,8 @@ export const LABELS = {
     // Magazine codes (shop-magazines D13).
     invalidCode: "ISBNまたは雑誌コードが正しくありません",
     issueNotCatalogued: "未登録の号",
+    wantIssue: "欲しい",
+    wantedIssue: "欲しい ✓",
     notInDatabase: "データベースにありません",
     yearInferred: "{year}年と推定（2025年以前のコード）",
     // Reading a printed ISBN (shop-read-printed-isbn D6): the hint names
@@ -479,6 +481,8 @@ export const LABELS = {
     invalidIsbn: "Not a valid ISBN",
     invalidCode: "Not a valid ISBN or magazine code",
     issueNotCatalogued: "Issue not in the database",
+    wantIssue: "Want",
+    wantedIssue: "Wanted ✓",
     notInDatabase: "Not in the database",
     yearInferred: "Year assumed: {year} (code before 2026)",
     readText: "Read printed ISBN",
