@@ -64,18 +64,23 @@ covers, and asks it for nothing new.
 3. **One sign-in, one language.** 新刊候補 uses the app's session (the shop's)
    and the app's language entries. Its own sign-in forms, EN toggle and sign-out
    button go.
-4. **新刊候補 stays online-only inside the app.** Its candidates are not put in
-   the snapshot, and its decisions are not queued: offline, the view says so and
-   reloads when the network returns, as the page does today. A decision that
-   sets `want` or `queued` is on the shopping list after the app's next sync,
-   which the app runs when the owner leaves 新刊候補 after a decision.
+4. **新刊候補's list stays online-only; its decisions are queued** (revised at
+   Gate 2: the owner chose one write path, design "Approaches" B). Its
+   candidates are not put in the snapshot: offline, the view says so and reloads
+   when the network returns, as the page does today. Each decision is an outbox
+   write, applied to the device's lists at once and sent by the same replay as
+   every other write, so a `want` or `queued` is on the shopping list
+   immediately. A decision another device beat lands in 要確認. A new RPC,
+   idempotent by op id, makes a replay safe (design D10).
 5. **The old address leads to the app.** `/triage/` serves a small page instead
    of the old one. In a browser tab it goes straight to `/shop/#triage`. Opened
    from the old 新刊候補 Home Screen icon, it says 新刊候補 is now in 漫画女神
    and links there, so the owner can delete that icon.
-6. **Deploy:** no route or compose change. `deploy:stage-apps` stages only the
-   moved page for `/triage/`, and makes no 新刊候補 icons. `deploy:smoke`'s
-   `triage page served` check is rewritten for the moved page and the 新刊候補
+6. **Deploy:** one migration, applied by `deploy:migrate` before `deploy:sync`
+   (revised at Gate 2; design D17). No route or compose change.
+   `deploy:stage-apps` stages only the moved page for `/triage/`, and makes
+   no 新刊候補 icons. `deploy:smoke`'s `triage page served` check is rewritten
+   for the moved page and the 新刊候補
    files under `/shop/`. `deploy/README.md` step 13 is rewritten.
 7. **Tests:** the triage WebKit tests in `tests/deploy/test_stack.py` are
    retargeted at the 新刊候補 view of `/shop/`, and the stack tests gain the
@@ -100,8 +105,9 @@ covers, and asks it for nothing new.
   #335's design audit. This change specifies behaviour only.
 - **A navigation bar or switch outside the ☰ menu** (the owner chose the menu
   entry at Gate 1).
-- **Offline 新刊候補** (candidates in the snapshot, decisions in the outbox). A
-  follow-up issue after the trip, if the owner wants it.
+- **Offline 新刊候補 candidates** (the list in the snapshot). A follow-up issue
+  after the trip, if the owner wants it. Decisions are queued (revised at Gate
+  2).
 - **Moving the app to a new path** (`/` or `/app/`). That would start a new
   install with empty storage, losing an unsent outbox. Post-trip at the
   earliest.
@@ -110,7 +116,8 @@ covers, and asks it for nothing new.
 - **#270** (title filter and batch actions on 新刊候補). Its own change; it
   builds on the view this change makes.
 - **A candidate count on the menu entry.**
-- No schema, migration, RPC, loader or worker change.
+- No loader or worker change. (Revised at Gate 2: one migration adds the
+  decision RPC and its op-id table, design D10.)
 
 ## Capabilities
 
@@ -122,12 +129,14 @@ behaviour stays in `client/triage-page`, which now describes a view of that app.
 ### Modified Capabilities
 
 - `client/shopping-pwa`: the ☰ menu gains 新刊候補; the reopen-on-新刊候補 and
-  `#triage` rules; 新刊候補's decisions are the one exception to the offline
-  write queue besides adds; the scan button is hidden on 新刊候補.
+  `#triage` rules; 新刊候補's decisions go through the offline write queue
+  (revised at Gate 2); the scan button is hidden on 新刊候補.
 - `client/triage-page`: 新刊候補 is shown inside the app after the app's own
-  sign-in; it uses the app's language; it is online-only and says so; a kept
-  candidate reaches the shopping list; the old `/triage/` address leads to the
-  app. The page's own install and icons are removed.
+  sign-in; it uses the app's language; its list is online-only and says so; its
+  decisions are queued, and one handled elsewhere lands in 要確認 (revised at
+  Gate 2); a kept candidate reaches the shopping list at once; the old
+  `/triage/` address leads to the app. The page's own install and icons are
+  removed.
 
 At archive, `client/triage-page`'s Purpose is updated by hand to say it is a
 view of the shop app, and "the page" in its unchanged requirements (theme,
@@ -149,9 +158,9 @@ accent button, Amazon covers) reads as that view.
 
 - `app/shop/`: `index.html` (the view's markup and its menu entry), a new module
   for the 新刊候補 view built from `triage.js`, `app.js` (the menu entry,
-  reopening on 新刊候補, `#triage`, sync after leaving), `i18n.js` (triage's
-  labels), CSS from `triage.css`, `sw.js` (`PRECACHE`, `VERSION` by
-  `mise run shop:version`).
+  reopening on 新刊候補, `#triage`; no sync on leaving, revised at Gate 2),
+  `i18n.js` (triage's labels), CSS from `triage.css`, `sw.js` (`PRECACHE`,
+  `VERSION` by `mise run shop:version`).
 - `app/triage/`: replaced by the moved page; its icons, manifest, CSS and JS are
   deleted.
 - `scripts/deploy/stage_apps.py`, `scripts/deploy/smoke.py`, `mise.toml` task
@@ -160,13 +169,18 @@ accent button, Amazon covers) reads as that view.
   `tests/deploy/test_smoke.py`, `tests/deploy/test_deploy_tasks.py`,
   `tests/app/test_shop_files.py`, `tests/app/test_app_theme.py`,
   `tests/app/test_triage_vendor.py`.
-- euterpe: `deploy:sync` only. No root step, no migration, no worker rebuild.
+- `app/shop/sync.js` (the decision kind) and a new migration with its pgTAP file
+  (revised at Gate 2; design D3, D10, D11).
+- euterpe: `deploy:migrate`, then `deploy:sync`. No root step, no worker
+  rebuild.
 
 ## Owner's answers (Gate 1, 2026-12-21)
 
 1. **One install and one service worker:** as proposed, the shop's, at `/shop/`,
    named 漫画女神.
-2. **新刊候補 offline:** not needed; it stays online-only, as proposed.
+2. **新刊候補 offline:** not needed; it stays online-only, as proposed. (Revised
+   at Gate 2: the list stays online-only, but decisions are queued, the owner's
+   approach choice B on 2026-12-21.)
 3. **URLs:** as proposed. The app stays at `/shop/`; `/triage/` becomes the
    moved page.
 4. **Navigation: changed.** 新刊候補 is one more entry in the ☰ menu, with no

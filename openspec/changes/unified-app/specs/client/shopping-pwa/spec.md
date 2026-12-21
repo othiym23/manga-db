@@ -66,15 +66,16 @@ when an entry is chosen or the view changes.
 
 ### Requirement: Offline write queue
 
-Every write the app makes, except adds and 新刊候補's decisions (spec
-`client/triage-page`, which are made online only), SHALL go through a queue
-stored on the device. The queue SHALL survive closing the app and signing in
-again. It SHALL be sent in the order written, whenever the app is opened or
-returns to the foreground, after any successful request, and when the owner
-asks. Each item SHALL be removed only after its own success. A serialization
-failure (40001) SHALL be retried. A refusal that retrying cannot fix SHALL move
-the item to a list of writes needing attention, with the reason, and SHALL NOT
-be dropped. The app SHALL show how many writes are waiting.
+Every write the app makes, except adds, SHALL go through a queue stored on the
+device. 新刊候補's decisions (spec `client/triage-page`, requirement "A
+candidate can be kept or dismissed") SHALL go through it like every other write.
+The queue SHALL survive closing the app and signing in again. It SHALL be sent
+in the order written, whenever the app is opened or returns to the foreground,
+after any successful request, and when the owner asks. Each item SHALL be
+removed only after its own success. A serialization failure (40001) SHALL be
+retried. A refusal that retrying cannot fix SHALL move the item to a list of
+writes needing attention, with the reason, and SHALL NOT be dropped. The app
+SHALL show how many writes are waiting.
 
 #### Scenario: Queue survives a relaunch
 
@@ -98,11 +99,12 @@ be dropped. The app SHALL show how many writes are waiting.
 - **THEN** the write leaves the queue, and is listed as needing attention with
   the reason
 
-#### Scenario: A 新刊候補 decision is not queued
+#### Scenario: A 新刊候補 decision made offline is queued
 
-- **WHEN** the owner marks a candidate `queued` in 新刊候補, online
-- **THEN** the write is sent at once, and the count of waiting writes does not
-  change
+- **WHEN** 新刊候補 lists a candidate, every request then fails, and the owner
+  marks the candidate `queued`
+- **THEN** the candidate leaves the list, one more write is waiting, and once
+  requests succeed again the copy is `queued` and no write is waiting
 
 ### Requirement: Scanning starts from a floating button
 

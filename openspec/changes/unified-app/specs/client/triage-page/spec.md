@@ -37,6 +37,64 @@ shown, and again when the owner pulls it down to sync.
   is discovered meanwhile, and the owner chooses 新刊候補 again
 - **THEN** the new candidate is listed
 
+### Requirement: A candidate can be kept or dismissed
+
+For each candidate 新刊候補 SHALL offer `want`, `queued`, `research` and
+dismiss. `want`, `queued` and `research` SHALL set the 個別資料's status.
+Dismiss SHALL ask for confirmation, then remove the candidate through the
+dismissal function. Each decision SHALL be a write in the app's queue (spec
+`client/shopping-pwa`, requirement "Offline write queue"), sent and retried as
+every other write, and the candidate SHALL leave the list as soon as the
+decision is queued, with or without the network. A candidate SHALL NOT be listed
+while a decision on it waits to be sent. A decision SHALL change the copy only
+while it is still a pending candidate, so a candidate decided elsewhere
+meanwhile (on another device, or by the discovery worker) is not overwritten; a
+decision that finds the copy already at the status it sets SHALL succeed. A
+decision the server refuses SHALL be listed as needing attention, named by the
+candidate's title and 巻次, with the reason, and a candidate still pending after
+its decision was refused SHALL be listed again. A decision the server has
+already applied, when sent again, SHALL succeed and SHALL NOT be listed as
+needing attention.
+
+#### Scenario: Marking a candidate wanted
+
+- **WHEN** the owner chooses `want` on a candidate
+- **THEN** the candidate is no longer listed, and once the queue is sent that
+  個別資料's status is `want`
+
+#### Scenario: Queuing a later volume
+
+- **WHEN** the owner chooses `queued` on a candidate
+- **THEN** the candidate is no longer listed, and once the queue is sent that
+  個別資料's status is `queued`
+
+#### Scenario: Dismissing a candidate
+
+- **WHEN** the owner chooses dismiss on a candidate and confirms
+- **THEN** the candidate is no longer listed, and once the queue is sent its
+  ISBN is still recorded as seen
+
+#### Scenario: Handled elsewhere reaches 要確認
+
+- **WHEN** 新刊候補 lists a candidate, its copy is set to `want` elsewhere, and
+  the owner then chooses `queued` on the stale card
+- **THEN** the copy stays `want`, 要確認 lists the decision by the candidate's
+  title and 巻次 as handled elsewhere, and 買い物リスト shows the copy as `want`
+
+#### Scenario: A replay is not a conflict
+
+- **WHEN** the owner chooses `want` on a candidate, the server applies it but
+  its answer is lost, and the app sends the decision again
+- **THEN** the copy is `want`, no write is waiting, and nothing is listed as
+  needing attention
+
+#### Scenario: A failed write keeps the candidate
+
+- **WHEN** the owner dismisses a candidate whose copy has purchase records, and
+  confirms, and the API refuses the dismissal
+- **THEN** 要確認 lists the decision with that reason, and the candidate is
+  listed again once the list reloads
+
 ### Requirement: The page credits its sources and speaks Japanese first
 
 新刊候補 SHALL show the NDL credit line from `discovery-workers` (design D13).
@@ -60,12 +118,11 @@ control of its own.
 
 ### Requirement: 新刊候補 needs the network
 
-新刊候補 SHALL keep no candidates or decisions on the device. With no network it
-SHALL say it is offline and list no candidates, and SHALL load the list when the
-network returns while the view is shown. A decision that fails for lack of
-network SHALL be shown as offline, and the candidate SHALL stay listed. A
-decision SHALL change the copy only while it is still pending, so a candidate
-decided elsewhere meanwhile is not overwritten.
+新刊候補 SHALL keep no candidates on the device: its list SHALL be read from the
+server each time it is loaded. With no network it SHALL say it is offline and
+list no candidates, and SHALL load the list when the network returns while the
+view is shown. Decisions do not wait for the network (requirement "A candidate
+can be kept or dismissed").
 
 #### Scenario: Shown offline
 
@@ -78,25 +135,20 @@ decided elsewhere meanwhile is not overwritten.
 - **WHEN** 新刊候補 is shown offline and the network returns
 - **THEN** the candidates are listed without the owner asking
 
-#### Scenario: A candidate decided elsewhere
-
-- **WHEN** 新刊候補 lists a candidate, its copy is set to `want` elsewhere, and
-  the owner then chooses `queued` on the stale card
-- **THEN** the copy stays `want`, and the view says the candidate was handled
-  elsewhere
-
 ### Requirement: A kept candidate reaches the shopping list
 
-When the owner has set at least one candidate to `want` or `queued` and leaves
-新刊候補 for a shopping view, the app SHALL run its sync, so the shopping views
-show those copies without the owner asking.
+When the owner sets a candidate to `want`, `queued` or `research`, the shopping
+views SHALL show that copy with that status at once, from the device's copy of
+the lists, before the decision is sent and whether or not there is a network. If
+the server refuses the decision, the shopping views SHALL show the copy as the
+server has it after the next sync.
 
 #### Scenario: Wanted in 新刊候補, listed in the shop
 
-- **WHEN** the owner, online, chooses `want` on a candidate in 新刊候補 and then
-  chooses 買い物リスト in the menu
-- **THEN** 買い物リスト lists that copy as `want` once the sync ends, with no
-  pull or 同期 from the owner
+- **WHEN** 新刊候補 lists a candidate, every request then fails, the owner
+  chooses `want` on it, and then chooses 買い物リスト in the menu
+- **THEN** 買い物リスト lists that copy as `want`, with no pull or 同期 from the
+  owner
 
 ### Requirement: The old address leads to the app
 
