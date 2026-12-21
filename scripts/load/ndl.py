@@ -552,6 +552,8 @@ class Client:
         return found
 
 
+# Not a magazine issue (edition_type 雑誌): its title search can't match a
+# 月号, and it has no ISBN to find (shop-magazines D15).
 _SELECT = """
 SELECT t.id, w.title, k."巻次", p.native_name, t."版表示"
 FROM "体現形" AS t
@@ -560,6 +562,7 @@ INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
 INNER JOIN "著作" AS w ON w.id = e."著作_id"
 INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
 WHERE t.isbn IS NULL AND e.language = 'ja' AND t."キャリア種別" = '冊子'
+    AND k.edition_type <> '雑誌'
 {recent}
 ORDER BY EXISTS (
     SELECT 1 FROM "個別資料" AS i

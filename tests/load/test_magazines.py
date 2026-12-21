@@ -161,7 +161,6 @@ def test_parse_volume_number():
         "2026/04": (2026, 4),
         "2026年4月": (2026, 4),
         "２０２６年４月号": (2026, 4),
-        "25.10": (2025, 10),
         " 2025.6 ": (2025, 6),
     }
     for text, (year, month) in dated.items():
@@ -174,8 +173,11 @@ def test_parse_volume_number():
         assert magazines.parse_volume_number(text) == ("613号", None, None), text
     for text in ("spring special", "2026-13", "C107", "2025.08.08", ""):
         assert magazines.parse_volume_number(text) is None, text
-    # a two-digit year far from the issue's own date is no year (リスアニ！ 50.5)
+    # a two-digit year is a year only within twelve months of the issue's own
+    # date (リスアニ！ 50.5), and never without one (review g5-6 M1)
     assert magazines.parse_volume_number("50.5", date(2023, 3, 23)) is None
+    assert magazines.parse_volume_number("25.10") is None
+    assert magazines.parse_volume_number("26.12", date(2025, 8, 18)) is None
     assert magazines.parse_volume_number("25.10", date(2025, 8, 18)) == (
         "2025年10月号",
         2025,
@@ -331,7 +333,10 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
     world = sample()
     world["出版社"] = world["出版社"] + [p for p in PUBLISHERS if p is not JP_PUB]
     world |= {k: v for k, v in census().items() if k != "出版社"}
-    use(monkeypatch, world)
+    # Kiss 613号 is loaded alone first; 626号, which copies its code, comes in
+    # the third load (review g5-6 I1).
+    later = [i for i in world["号"] if i["id"] == K_626["id"]]
+    use(monkeypatch, world | {"号": [i for i in world["号"] if i not in later]})
     assert cli.main(["load", "--no-images"]) == 1  # the withheld codes and skips
     loaded = rows(migrated_db, LOADED)
     assert (
@@ -363,7 +368,7 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
         "monthly",
         "02993",
         "613号",
-        None,
+        "4910029930447",
         None,
         None,
         "purchased",
@@ -371,8 +376,8 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
         "号",
     ) in loaded
     assert (
-        len(loaded) == 13
-    )  # 18 号 less digital, spring special, ガレット, no link, no status
+        len(loaded) == 12
+    )  # 17 号 less digital, spring special, ガレット, no link, no status
     assert rows(
         migrated_db, "SELECT count(*) FROM \"著作\" WHERE title = 'ガレット'"
     ) == [(0,)]
@@ -410,3 +415,16 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
         rows(migrated_db, TABLES),
         rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2"),
     ) == before
+
+    # 626号 copies 613号's code: both now fail "shared, no pattern", so the
+    # code stored on 613号 by the first load is cleared, not kept.
+    use(monkeypatch, world)
+    assert (
+        cli.main(["load", "--no-images", "--only", "雑誌", "号", "--allow-skips"]) == 0
+    )
+    assert rows(
+        migrated_db,
+        'SELECT k."巻次", t."書籍JANコード" FROM "体現形" AS t '
+        'JOIN "巻" AS k ON k.id = t."巻_id" '
+        "WHERE k.\"巻次\" IN ('613号', '626号') ORDER BY 1",
+    ) == [("613号", None), ("626号", None)]

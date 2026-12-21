@@ -3,7 +3,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
 SELECT plan(37);
 
--- Magazines in the shop (migrations 20261221000900, 20261221001000; change
+-- Magazines in the shop (migrations 20261222000200, 20261222000300; change
 -- shop-magazines, design D2 to D9; specs catalog/magazines,
 -- catalog/purchases, catalog/provenance). One world; the reading of a 491
 -- code itself is tests/magazine_code_cases.json's (tests/load/

@@ -158,8 +158,8 @@ call 21): `tasks.md` is the plan, with no `plan.md`.
 
 ## Schema at a glance
 
-Two migrations, after PTN's (D1): `20261221000900_shop_issue_origin.sql` (the
-enum value alone, D7) and `20261221001000_shop_magazines.sql` (the rest). Names
+Two migrations, after PTN's (D1): `20261222000200_shop_issue_origin.sql` (the
+enum value alone, D7) and `20261222000300_shop_magazines.sql` (the rest). Names
 in **bold** are new.
 
 | Object                                   | Kind     | Key / notes                                                                                     |
@@ -208,7 +208,9 @@ others in flight change its signature. This change does not.
 | `shop_copy`        | `20261218000100_shop_pending_copy.sql`            | nothing in flight                                                                        |
 | `体現形` CHECK     | `20261206001100_apply_naming_rule.sql`            | nothing in flight                                                                        |
 
-- **Choice:** both files sort after PTN's (`20261221000900`, `…1000`). The
+- **Choice:** both files sort after PTN's and after every migration already
+  deployed (`20261222000200`, `…0300`, after kept-add-new-work's deployed
+  `20261222000100`, #406; first named `20261221000900` and `…1000`). The
   `record_purchase` body is copied from PTN's migration as merged, with the
   `jan` branch added (D8), by `CREATE OR REPLACE` with the same 17 arguments, so
   its grants and comment's signature stay; the comment's text gains the `jan`
@@ -551,7 +553,8 @@ counted in the summary (Q8); origins `airtable_load` with side row `号` (RD
 D22's loader rule).
 
 **`parse_volume_number`** (NFKC, trimmed): a year and month (`2026-04`,
-`2026.4`, `2026/04`, `2026年4月`, `2026年4月号`, and `25.10` as 20YY) → 巻次
+`2026.4`, `2026/04`, `2026年4月`, `2026年4月号`, and `25.10` as 20YY when that
+month is within twelve months of the 号's own date, never without one) → 巻次
 `2026年4月号`; a number (`613`, `613号`, `第613号`, `No.613`, `#613`) → `613号`;
 anything else → skipped, detail "volume number not read: enter the year and
 month (2026-04) or the number (613)" (Design call 7).
@@ -626,10 +629,33 @@ and the ムック note, each with its 手引き page (an implementation task).
   Loaded magazines match both: the first 03:30 run after the load would treat
   each magazine as a followed series and look up every ISBN-less issue at NDL,
   dozens of requests that can't match.
-- **Choice:** both queries exclude `edition_type = '雑誌'`. One pytest in the
-  existing discovery tests pins it: a 雑誌 run in the world yields no Run and no
-  awaiting volume. No NDL request is made by the test (the NDL client is faked,
-  as in every discover test).
+- **Two more queries do the same** (found in review, g5–6):
+  `scripts/load/ndl.py` `_SELECT`, the worker's daily ISBN lookup (and
+  `mise run load:isbn`), takes every ISBN-less `ja` 冊子 体現形, so it would
+  search NDL for each issue every 30 days; and `scripts/discover/search.py`
+  `_FOLLOWED` gives every followed `ja` 表現形 a monthly `ndl_search` source,
+  magazines included (they keep the default `連載中`, D12).
+- **Choice:** every query that picks what the worker sends to NDL skips
+  magazines:
+  - `series.py` `_LATEST` (the followed runs) and `_VOLUMES` (the volumes
+    awaiting an ISBN) exclude `edition_type = '雑誌'`;
+  - `ndl.py` `_SELECT` (the ISBN lookup) excludes `edition_type = '雑誌'`;
+  - `search.py` `_FOLLOWED` (the title-search sources) excludes a 著作 with a
+    `magazine_details` row. That row marks a magazine even before any issue is
+    catalogued (a magazine whose 号 were all skipped, or one entered by hand),
+    which a test on its 巻' `edition_type` would miss. `discovery_worker` gains
+    `SELECT` on `magazine_details` for it.
+
+  One pytest in the existing discovery tests pins all four: beside an ordinary
+  series, a magazine with an ISBN-less 雑誌 issue yields no Run, no awaiting
+  volume, no `_SELECT` row and no `ndl_search` source. No NDL request is made by
+  the test (the NDL client is faked, as in every discover test).
+
+- **Not changed, and why:** `adds.py`'s `_DUE_MARKS` reads
+  `release_awaiting_ndl`, whose rows come only from shop adds by ISBN, and only
+  with an ISBN; `adds.py`'s title match over every 著作 sends no request (it
+  reads an add's own NDL record); `authority.py`'s `_ISBNS` takes only 体現形
+  with an ISBN, and is owner-run; the OAI harvest is not driven per series.
 - **Deploy order follows:** the worker is rebuilt before the magazine load runs
   (D19).
 - **Rejected:** setting 連載状況 on loaded magazines (that marks them as not

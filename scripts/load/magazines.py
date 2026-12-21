@@ -91,9 +91,10 @@ def parse_volume_number(text: str, near: date | None = None) -> VolumeNumber | N
     After NFKC and trimming: a year and month (``2026-04``, ``2026.4``,
     ``2026/04``, ``2026年4月``, ``2026年4月号``, and ``25.10`` as 2025) give the
     fixed 年月次 form ``2026年4月号``; a number (``613``, ``613号``,
-    ``第613号``, ``No.613``, ``#613``) gives ``613号``. A two-digit year more
-    than a year from ``near`` (the issue's own date) is not read as a year:
-    リスアニ！'s ``50.5`` is no 2050年5月号.
+    ``第613号``, ``No.613``, ``#613``) gives ``613号``. A two-digit year is
+    read as a year only when its month is within twelve months of ``near``
+    (the issue's own date): リスアニ！'s ``50.5`` is no 2050年5月号, and with
+    no date it is not read at all.
     """
     t = _nfkc(text)
     for pattern in _YEAR_MONTH:
@@ -101,7 +102,8 @@ def parse_volume_number(text: str, near: date | None = None) -> VolumeNumber | N
             return _dated(int(m[1]), int(m[2]))
     if m := _SHORT_YEAR.fullmatch(t):
         year = 2000 + int(m[1])
-        if near is not None and abs(year - near.year) > 1:
+        months = (year - near.year) * 12 + int(m[2]) - near.month if near else None
+        if months is None or abs(months) > 12:
             return None
         return _dated(year, int(m[2]))
     if (m := _NUMBER.fullmatch(t)) and int(m[1]) > 0:
@@ -692,8 +694,19 @@ def load(
             "amazon_url": i.amazon_url,
             "notes": i.notes,
         }
+        # A code withheld on this run is cleared even when an earlier run
+        # stored it (spec ingestion/airtable-loaders: a code that fails any
+        # check is left off the issue). An owner's own edit is still kept.
         manifestation_rows.append(
-            Desired(ISSUE, i.record, MANIFESTATION, "", natural, values)
+            Desired(
+                ISSUE,
+                i.record,
+                MANIFESTATION,
+                "",
+                natural,
+                values,
+                clearable=frozenset({"書籍JANコード"}),
+            )
         )
     manifestation_ids = _ids(ledger.apply(conn, manifestation_rows, report))
 

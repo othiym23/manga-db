@@ -31,8 +31,10 @@ groups 2 to 4 and 9 over one world (design, "Tests").
       `20261221000600`). Done 2026-12-21: both merged; `record_purchase` is last
       defined in `20261221000400_purchase_transaction_number.sql` (17
       arguments); main's highest migration is `20261221000800` (#309), so this
-      change's files are `20261221000900_shop_issue_origin.sql` and
-      `20261221001000_shop_magazines.sql`, and the pgTAP file is `380` (`370` is
+      change's files are `20261222000200_shop_issue_origin.sql` and
+      `20261222000300_shop_magazines.sql` (first named `20261221000900` and
+      `…1000`, renamed in the g5–6 fix round to sort after #406's deployed
+      `20261222000100`), and the pgTAP file is `380` (`370` is
       kept-add-actions').
 - [x] 1.2 `tests/magazine_code_cases.json`: read cases (`code`, `near`,
       `reading` or `null`), compose cases and designation-form cases (D4): the
@@ -155,6 +157,10 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       request).
 - [x] 5.2 `scripts/discover/series.py`: `_LATEST` and `_VOLUMES` exclude
       `edition_type = '雑誌'` (D15).
+- [x] 5.3 (review g5–6) The same test also asserts no `ndl.py` `_SELECT` row and
+      no `ndl_search` source for the magazine; `_SELECT` excludes
+      `edition_type = '雑誌'`, and `search.py` `_FOLLOWED` excludes a 著作 with
+      a `magazine_details` row, which `discovery_worker` may now read (D15).
 
 ## 6. The loader step for 雑誌 and 号 (about 3 h)
 

@@ -30,6 +30,11 @@ MONTHLY = timedelta(days=30)
 KIND = "ndl_search"
 _PUBLISHER = "&publisher="
 
+# Not a magazine (a 著作 with a magazine_details row, ADR-001 §14): its
+# issues have no ISBN and NDL's title search can't match a 月号. The
+# magazine_details row marks a magazine even before its first issue is
+# catalogued, which a test on its 巻' edition_type would miss
+# (shop-magazines D15).
 _FOLLOWED = """
 SELECT DISTINCT ON (e.id) e.id, w.title, p.native_name
 FROM "表現形" AS e
@@ -38,6 +43,7 @@ LEFT JOIN "巻" AS k ON k."表現形_id" = e.id
 LEFT JOIN "体現形" AS t ON t."巻_id" = k.id
 LEFT JOIN "出版社" AS p ON p.id = t."出版社_id"
 WHERE e.language = 'ja' AND w."連載状況" NOT IN ('完結', '打ち切り')
+  AND NOT EXISTS (SELECT 1 FROM magazine_details AS m WHERE m."著作_id" = w.id)
   AND NOT EXISTS (
     SELECT 1 FROM discovery_source AS s
     WHERE s."表現形_id" = e.id AND s.kind = 'ndl_search'

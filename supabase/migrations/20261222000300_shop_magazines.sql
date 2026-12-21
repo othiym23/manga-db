@@ -4,7 +4,7 @@
 -- shop_issue origin's rule (D7), record_purchase's jan lines (D8) and the
 -- snapshot views (D9). Specs catalog/magazines, catalog/purchases and
 -- catalog/provenance. The origin_source value is
--- 20261221000900_shop_issue_origin.sql's.
+-- 20261222000200_shop_issue_origin.sql's.
 
 --
 -- 著作_雑誌コード: a magazine's 雑誌コード (D2)
@@ -31,6 +31,10 @@ FOR EACH ROW EXECUTE FUNCTION update_modified_at();
 -- the owner reads and writes it; the loaders run as postgres.
 REVOKE ALL ON 著作_雑誌コード FROM anon, authenticated, discovery_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON 著作_雑誌コード TO authenticated;
+
+-- The discovery worker's monthly title search skips a 著作 with a
+-- magazine_details row (D15), so the worker reads that table too.
+GRANT SELECT ON magazine_details TO discovery_worker;
 
 --
 -- The check on 書籍JANコード (D3): a valid EAN-13 check digit, after a guard
