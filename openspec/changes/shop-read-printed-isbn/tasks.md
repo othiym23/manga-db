@@ -23,18 +23,18 @@ access is part of any task.
 
 ## 2. Finding ISBNs in text (about 1 hour)
 
-- [ ] 2.1 Test first: the `findIsbns` rows of design D8 in
+- [x] 2.1 Test first: the `findIsbns` rows of design D8 in
       `tests/app/test_shop_isbn.py`, plus a row with the exact text 1.1 (b)
       reported. Verify: they fail (no `findIsbns`).
-- [ ] 2.2 `app/shop/isbn.js` `findIsbns(text)` (design D2). Verify: the rows
+- [x] 2.2 `app/shop/isbn.js` `findIsbns(text)` (design D2). Verify: the rows
       pass, and every existing row still passes.
 
 ## 3. The typed field takes pasted text (about 30 minutes)
 
-- [ ] 3.1 Test first: the pasted step in `test_typed_isbn_owned_offline`
+- [x] 3.1 Test first: the pasted step in `test_typed_isbn_owned_offline`
       (`tests/deploy/test_shop_stack.py`, design D8). Verify: it fails with
       「ISBNが正しくありません」.
-- [ ] 3.2 `app/shop/scan.js` `submitTyped`: the whole-string path first, then
+- [x] 3.2 `app/shop/scan.js` `submitTyped`: the whole-string path first, then
       `findIsbns` (one: `accept`; several: the choice of D5; none: as now).
       `app/shop/app.js`: the `paste` listener on `#isbn-input` that clears a
       field holding only `9784` (D3). Verify: the step passes; the other scan
@@ -42,10 +42,10 @@ access is part of any task.
 
 ## 4. 「文字で読む」 with Live Text (A; about 2 hours with the test)
 
-- [ ] 4.1 Test first: `test_read_printed_isbn` in
+- [x] 4.1 Test first: `test_read_printed_isbn` in
       `tests/deploy/test_shop_stack.py`, and the added assertion in
       `test_scan_wanted_online` (design D8). Verify: they fail (no control).
-- [ ] 4.2 `app/shop/index.html`: the 「文字で読む」 button and the hidden
+- [x] 4.2 `app/shop/index.html`: the 「文字で読む」 button and the hidden
       `#text-read` panel (field, hint, 「もう一度」, 「バーコードに戻る」).
       `app/shop/scan.js`: entering text reading (`stopCamera`, panel shown,
       field focused), the input rule (more than one character at once, or
@@ -60,13 +60,16 @@ access is part of any task.
 
 ## 5. Docs and deploy (about 15 minutes)
 
-- [ ] 5.1 `deploy/README.md` step 26 (design D9; renumber at merge if needed).
+- [x] 5.1 `deploy/README.md` step 26 (design D9; renumber at merge if needed).
       `mise run format`, `mise run check`.
 - [ ] 5.2 Verify: `uv run --locked pytest tests/app`, `mise run check:stack`,
       `mise exec -- openspec validate shop-read-printed-isbn --strict`. The PR
-      says "Part of #284" and which of A or B was built.
+      says "Part of #284" and which of A or B was built. The checks passed on
+      2026-12-20 (173 app tests; stack 100 passed); the PR is not opened yet.
 
 ## 6. Tesseract.js (B; only when 1.1 rules out A; about a day)
+
+Not built: 1.1 confirmed A on both devices.
 
 - [ ] 6.1 Detail this group from design D7 (exact versions, files, sha256s and
       sizes, read from the release, not from memory) and show it to the owner

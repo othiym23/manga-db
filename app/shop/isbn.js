@@ -64,3 +64,49 @@ export function acceptCode(raw, last) {
   }
   return { isbn: code === last ? code : null, hint: null, last: code };
 }
+
+// The dashes normalizeIsbn folds (U+2010–U+2015, U+2212, U+30FC), as "-".
+const DASHES = new RegExp(
+  `[${String.fromCharCode(0x2010)}-${String.fromCharCode(0x2015)}` +
+    `${String.fromCharCode(0x2212)}${String.fromCharCode(0x30fc)}]`,
+  "g",
+);
+// One piece of text at a time: a token (digits joined by hyphens, perhaps an
+// ISBN-10's X last), spaces (which keep a run going), or any other character
+// (which ends the run).
+const PIECES = /(\d+(?:-\d+)*(?:-?X(?!\d))?)|([ \t]+)|[^]/g;
+
+// The valid ISBN-13s in a text (Live Text's insertion, or a paste), in order
+// of first appearance, each once (shop-read-printed-isbn D2): ISBN-13s
+// beginning 978 or 979, and ISBN-10s converted, each with a right check
+// digit. Candidates are whole tokens of one run joined, never a token split,
+// so the 日本図書コード's Cコード and price stay apart from its ISBN, and a
+// misread 13 yields no ISBN-10 from its tail.
+export function findIsbns(text) {
+  const s = String(text ?? "").normalize("NFKC").toUpperCase().replace(DASHES, "-");
+  const runs = [[]];
+  for (const [, token, space] of s.matchAll(PIECES)) {
+    if (token) runs.at(-1).push(token.replace(/-/g, ""));
+    else if (!space) runs.push([]);
+  }
+  const found = new Set();
+  for (const tokens of runs) {
+    tokens.forEach((_, start) => {
+      let candidate = "";
+      for (const token of tokens.slice(start)) {
+        candidate += token;
+        if (candidate.length > 13) break;
+        if (candidate.length === 13 && /^97[89]\d{10}$/.test(candidate)) {
+          if (normalizeIsbn(candidate) === candidate) found.add(candidate);
+        } else if (candidate.length === 10 && /^\d{9}[\dX]$/.test(candidate)) {
+          // The tail of a 13-digit ISBN written with spaces, not an ISBN-10.
+          const before = tokens[start - 1];
+          if (before === "978" || before === "979") continue;
+          const isbn = normalizeIsbn(candidate);
+          if (isbn) found.add(isbn);
+        }
+      }
+    });
+  }
+  return [...found];
+}

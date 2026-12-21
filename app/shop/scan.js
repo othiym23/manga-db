@@ -9,12 +9,14 @@
 // listed volume's result shows its listed copies as the list's cards, with
 // their cart buttons (#268), and its pending copies too (#278): from
 // isbn_lookup online, from the shop_pending_copy snapshot offline.
+// 「文字で読む」 gives the camera up for iOS Live Text and takes the text
+// it inserts (shop-read-printed-isbn D4); the barcode loop never sees it.
 import { db } from "./auth.js";
 import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
 import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
-import { acceptCode, ISBN_CODE, normalizeIsbn } from "./isbn.js";
+import { acceptCode, findIsbns, ISBN_CODE, normalizeIsbn } from "./isbn.js";
 import { renderCard } from "./lists.js";
 
 export { acceptCode, normalizeIsbn };
@@ -71,10 +73,15 @@ export async function detectFrame(source) {
 let stream = null;
 let starting = null;
 let timer = null;
+// Whether the scan view is reading printed text (D4): the camera is
+// Live Text's then, so the view counts as not shown to the barcode loop.
+let reading = false;
 
 const video = () => document.getElementById("camera");
 const scanShown = () =>
-  !document.getElementById("app").hidden && !document.getElementById("view-scan").hidden;
+  !reading &&
+  !document.getElementById("app").hidden &&
+  !document.getElementById("view-scan").hidden;
 
 function showCameraNote(shown) {
   const note = document.getElementById("camera-note");
@@ -454,6 +461,7 @@ function clearResult() {
   lookups += 1; // a lookup still running is no longer wanted
   current = null;
   document.getElementById("scan-result")?.remove();
+  document.getElementById("scan-choice")?.remove();
 }
 
 function line(className, text, key) {
@@ -579,8 +587,88 @@ export function handleCodes(codes) {
   accept(read.isbn);
 }
 
+// Several ISBNs in one text (D5): one button each, in the order found; the
+// one tapped is looked up as a scan's.
+function showChoice(isbns) {
+  clearResult();
+  showHint(null);
+  const choice = document.createElement("div");
+  choice.id = "scan-choice";
+  choice.append(line("choose", null, "chooseIsbn"));
+  for (const isbn of isbns) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "isbn";
+    button.textContent = isbn;
+    button.addEventListener("click", () => {
+      choice.remove();
+      shown = isbn;
+      accept(isbn);
+    });
+    choice.append(button);
+  }
+  applyLabels(choice);
+  document.getElementById("scan-output").replaceChildren(choice);
+}
+
+// Text that may hold ISBNs: Live Text's insertion, or a paste (D2, D3).
+// One is taken as a scan's; several are offered (D5); none says so.
+// Returns whether an ISBN was taken.
+export function lookUpText(raw) {
+  const isbns = findIsbns(raw);
+  if (isbns.length === 1) {
+    [shown] = isbns;
+    accept(shown);
+    return true;
+  }
+  if (isbns.length > 1) {
+    showChoice(isbns);
+    return false;
+  }
+  clearResult();
+  showHint("noIsbnFound");
+  return false;
+}
+
+// Reading printed text (D4): the barcode reader's stream is given up, so
+// iOS Live Text has the camera and the light goes out; the ISBN form and
+// the video give way to the text field (app.js empties and focuses it).
+function showReading(on) {
+  reading = on;
+  document.getElementById("text-read").hidden = !on;
+  document.getElementById("isbn-form").hidden = on;
+  document.getElementById("read-text").hidden = on;
+  if (on) {
+    video().hidden = true;
+    document.getElementById("camera-note").hidden = true;
+  }
+}
+
+export function readText() {
+  stopCamera();
+  showReading(true);
+  showHint(null);
+}
+
+// Back to barcodes, on the scan view (「バーコードに戻る」): the camera is
+// asked for again and the frame loop resumes, as on opening the view.
+export function readBarcodes() {
+  endTextRead();
+  return startCamera();
+}
+
+// Text reading ends (app.js, on any change of view): the scan view opens on
+// barcodes next time.
+export function endTextRead() {
+  if (!reading) return;
+  showReading(false);
+  video().hidden = false;
+}
+
 // A typed ISBN: any form isbn_normalize takes (full-width, hyphenated,
 // ISBN-10). A 192 code asks for the upper barcode, as a scanned one does.
+// Anything else that isn't one ISBN is searched for ISBNs, as a pasted
+// 日本図書コード (shop-read-printed-isbn D3).
 // Returns whether the ISBN was taken (app.js then readies the field).
 export function submitTyped(raw) {
   const isbn = normalizeIsbn(raw);
@@ -590,6 +678,7 @@ export function submitTyped(raw) {
     return false;
   }
   if (!isbn || !ISBN_CODE.test(isbn)) {
+    if (findIsbns(raw).length > 0) return lookUpText(raw);
     clearResult();
     showHint("invalidIsbn");
     return false;

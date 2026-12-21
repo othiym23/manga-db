@@ -250,6 +250,28 @@ The owner, 2026-12-20, in the installed shop app, iOS in English (comments on
 (D4, D6) names iOS's own path, "AutoFill → Scan Text" /
 「自動入力 → テキストをスキャン」.
 
+## Deviations at implementation (2026-12-20, main 76ad2a1)
+
+- **D3's paste rule is an insertion rule.** Not a `paste` listener that clears
+  the field: a `beforeinput` listener notes when the field holds just `9784`
+  with nothing selected, and the `input` that follows, if it inserted more than
+  one character, keeps only the inserted text. Finding (c) showed Live Text
+  inserting into a number-pad field, which a `paste` listener may not see. Text
+  put over a selection (select-all, then paste) is left as it is.
+- **D4's panel** has its own 照会 (submit) beside the field, labelled ISBN, so a
+  typed text can be submitted. 「文字で読む」 sits under the ISBN form. While
+  text is read, `scanShown()` answers false, so a return from the background or
+  a camera grant that arrives late cannot restart the barcode camera under Live
+  Text; the frame loop, decoder, filters and two-read rule are untouched. Since
+  #387 the scan view opens from `#scan-fab`, and any change of view
+  (`showPanel`) ends text reading, so the view reopens on barcodes.
+- **D5's buttons show the 13 digits unhyphenated:** the app has no ISBN range
+  table to hyphenate by.
+- **D8's tests** put text with Playwright's `keyboard.insert_text` (one input
+  event, as a paste or Live Text makes) rather than a dispatched `paste` event;
+  the typed-field step checks the field holds the pasted text alone before 照会.
+- **D9:** `deploy/README.md` step 26, not 21 (renumber at merge if needed).
+
 ## Spec deltas
 
 Unchanged by this design. The three ADDED requirements fit A and B. Their header

@@ -95,8 +95,12 @@ import {
 import { clashKind, fillLabel } from "./receipt.js";
 import {
   boardCopy,
+  endTextRead,
   isbnFacts,
+  lookUpText,
   ownedIsbns,
+  readBarcodes,
+  readText,
   refreshResult,
   scanInto,
   startCamera,
@@ -241,6 +245,7 @@ function showView(view, message = "") {
 function showPanel(name) {
   closeMenu();
   if (name === "checkout") prefillBoard(filter);
+  endTextRead(); // the scan view opens on barcodes (shop-read-printed-isbn D4)
   if (name !== "scan") stopCamera();
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
@@ -644,6 +649,9 @@ document.addEventListener("shop:cart-owned", async (event) => {
 // after each ISBN taken; a refused code stays to be fixed. × empties it, for
 // a 979 ISBN or a magazine code.
 const ISBN_START = "9784";
+// Where text is about to be inserted into the untouched field (its caret,
+// nothing selected), from beforeinput; null otherwise.
+let insertAt = null;
 
 function caretToEnd(field) {
   const end = field.value.length;
@@ -668,6 +676,27 @@ $("#isbn-input").addEventListener("focus", (event) => {
   });
 });
 
+// A paste, or Live Text's insertion, into the untouched field: more than
+// one character inserted at its caret replaces its 9784, so the 9784 is
+// never glued to the text (shop-read-printed-isbn D3; Live Text inserts
+// into a number-pad field too, design "Device findings" (c)). A key
+// typed, or text put over a selection, is left as it is.
+$("#isbn-input").addEventListener("beforeinput", (event) => {
+  const field = event.currentTarget;
+  const untouched = field.value === ISBN_START;
+  const caret = field.selectionStart === field.selectionEnd;
+  insertAt = untouched && caret ? field.selectionStart : null;
+});
+$("#isbn-input").addEventListener("input", (event) => {
+  const field = event.currentTarget;
+  const at = insertAt;
+  insertAt = null;
+  const added = field.value.length - ISBN_START.length;
+  if (at === null || added <= 1) return;
+  field.value = field.value.slice(at, at + added);
+  caretToEnd(field);
+});
+
 $("#isbn-clear").addEventListener("click", () => {
   const field = $("#isbn-input");
   field.value = "";
@@ -678,6 +707,42 @@ $("#isbn-clear").addEventListener("click", () => {
 $("#isbn-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (submitTyped(event.currentTarget.isbn.value)) resetIsbnField();
+});
+
+// 「文字で読む」 (shop-read-printed-isbn D4): the camera is given up for
+// iOS Live Text (AutoFill → Scan Text), and the text field is emptied and
+// focused within the tap, so the keyboard opens. Text that arrives at once
+// (more than one character in one input: Live Text or a paste) is looked
+// up straight away; typing key by key waits for 照会, so a half-typed
+// number never looks up a wrong ISBN-10.
+let textLength = 0;
+
+function readyTextField() {
+  readText();
+  const field = $("#text-input");
+  field.value = "";
+  textLength = 0;
+  field.focus();
+}
+
+$("#read-text").addEventListener("click", readyTextField);
+$("#text-retry").addEventListener("click", readyTextField);
+$("#text-back").addEventListener("click", () => {
+  readBarcodes();
+  // The tapped button hides: focus goes to the view's heading.
+  const heading = $("#view-scan h2");
+  heading.tabIndex = -1;
+  heading.focus();
+});
+$("#text-input").addEventListener("input", (event) => {
+  const { value } = event.currentTarget;
+  const grew = value.length - textLength;
+  textLength = value.length;
+  if (grew > 1) lookUpText(value);
+});
+$("#text-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  lookUpText($("#text-input").value);
 });
 
 // 「カゴから外す」: the copy goes back to the status it had (cart.js); an
