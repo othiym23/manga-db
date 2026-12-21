@@ -290,6 +290,12 @@
             <p class="error" role="alert"></p>
             <button type="submit" data-i18n="add">追加</button>
           </form>
+          <!-- The unlinked 出版社 names no kept add offering a link names
+               (adds.js renderVariants; kept-add-actions D12). -->
+          <section id="variants" hidden>
+            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
+            <ul></ul>
+          </section>
           <section id="adds" hidden>
             <h3 data-i18n="addsHeading">追加した資料</h3>
             <ul></ul>
@@ -702,6 +708,56 @@
           番号を直す
         </button>
         <button value="record" data-i18n="memberRecord">このまま記録</button>
+      </form>
+    </dialog>
+
+    <!-- Settling a kept add or a 出版社 name (adds.js openSettle;
+         kept-add-actions D12): one dialog, a mode per action. -->
+    <dialog id="settle-add" aria-labelledby="settle-title">
+      <form novalidate>
+        <p><strong id="settle-title" class="settle-title"></strong></p>
+        <p class="settle-subject"></p>
+        <div class="settle-work">
+          <label>
+            <span data-i18n="workSearch">作品を検索</span>
+            <input name="workQuery" type="search" autocomplete="off" />
+          </label>
+          <ul class="work-results"></ul>
+          <p class="chosen-work"></p>
+          <p class="edition-offer"></p>
+        </div>
+        <label class="settle-volume">
+          <span data-i18n="volume">巻次</span>
+          <input name="volume" autocomplete="off" />
+        </label>
+        <div class="settle-publisher">
+          <label>
+            <span data-i18n="publisherSearch">出版社を検索</span>
+            <input name="publisherQuery" type="search" autocomplete="off" />
+          </label>
+          <label>
+            <span data-i18n="publisher">出版社</span>
+            <select name="publisher"></select>
+          </label>
+          <button type="button" class="new-publisher" data-i18n="newPublisher">
+            新しい出版社
+          </button>
+        </div>
+        <div class="settle-create">
+          <label>
+            <span data-i18n="nativeName">出版社名</span>
+            <input name="nativeName" autocomplete="off" />
+          </label>
+          <label>
+            <span data-i18n="englishName">英語名</span>
+            <input name="englishName" autocomplete="off" />
+          </label>
+        </div>
+        <p class="error" role="alert"></p>
+        <div class="settle-buttons">
+          <button type="button" class="send primary" data-i18n="settleSend">送信</button>
+          <button type="button" class="cancel" data-i18n="cancel">キャンセル</button>
+        </div>
       </form>
     </dialog>
 

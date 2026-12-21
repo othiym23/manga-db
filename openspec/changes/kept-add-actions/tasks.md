@@ -25,7 +25,7 @@ One item per `plan.md` task (docs/workflow.md step 3).
 
 ## 3. App
 
-- [ ] 3.1 Kept-add actions, forms, variant list, outbox kinds and warning lines
+- [x] 3.1 Kept-add actions, forms, variant list, outbox kinds and warning lines
       in the shop app (plan Task 8)
 
 ## 4. Verify and deploy

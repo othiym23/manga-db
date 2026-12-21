@@ -4,10 +4,16 @@
 import {
   AddError,
   chooseAddPublisher,
+  chooseSeparateWork,
   chosenStatus,
   knownAdds,
-  needsOwner,
+  knownVariants,
+  linkVariant,
+  listedVariants,
+  openSettle,
+  ownerCount,
   renderAdds,
+  renderVariants,
   retryAdd,
   saveAdd,
   setAddStatus,
@@ -952,7 +958,7 @@ function scheduleLookup(needle) {
 async function renderSearch({ lookup = true } = {}) {
   const run = ++searchRuns;
   const query = $("#search-input").value;
-  const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds] =
+  const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds, variants] =
     await Promise.all([
       snapshot("shop_copy"),
       snapshot("shop_pending_copy"),
@@ -963,6 +969,7 @@ async function renderSearch({ lookup = true } = {}) {
       snapshot("サークル_即売会_回次"),
       snapshot("stand_in_circle"),
       knownAdds(),
+      knownVariants(),
     ]);
   if (run !== searchRuns) return; // a later search is drawing
   const matches = searchTitles(query, { copies, pending, holdings, books, wanted, adds });
@@ -990,6 +997,9 @@ async function renderSearch({ lookup = true } = {}) {
   }
   if (!offer) prefilledFor = null;
   form.hidden = !offer;
+  const listed = listedVariants(adds, variants);
+  $("#variants ul").replaceChildren(...renderVariants(listed));
+  $("#variants").hidden = listed.length === 0;
   $("#adds ul").replaceChildren(...renderAdds(adds));
   $("#adds").hidden = adds.length === 0;
 }
@@ -1023,34 +1033,72 @@ $("#search-form").addEventListener("submit", (event) => {
 const addFormStatus = statusChoice();
 $("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
 
+// A 出版社 name's link, from a kept add's card or the list of unlinked names
+// (kept-add-actions D12): the suggested 出版社 in one tap, or the picker,
+// which can also create one. The variant's printed name labels the write.
+function onVariantButton(button, name) {
+  const variantId = Number(button.dataset.variantId);
+  if (button.classList.contains("link-variant")) {
+    linkVariant(variantId, Number(button.dataset.publisherId), name, sync);
+    return true;
+  }
+  if (button.classList.contains("pick")) {
+    openSettle(
+      $("#settle-add"),
+      { mode: "link", variantId, variantName: name, label: name },
+      sync,
+    );
+    return true;
+  }
+  return false;
+}
+
 // A button pressed on a listed add (adds.js renders them): a status, set on
 // the device and sent unless it is the one the add has; or the owner's
-// action on a kept add (settle-kept-adds D11), queued and sent: 再照会, a
-// 出版社, or 取り下げる once confirmed (withdrawn is final).
+// action on a kept add (settle-kept-adds D11, kept-add-actions D12), queued
+// and sent: 再照会, a 出版社, 取り下げる once confirmed (withdrawn is
+// final), 別の作品, the variant's link; or the settle form, for
+// 本から作成, 版に追加 and 「出版社を選ぶ」.
 $("#adds").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   const li = button?.closest("li[data-op-id]");
   if (!li) return;
   const label = li.querySelector(".title")?.textContent || li.dataset.isbn;
   const opId = li.dataset.opId;
+  const settle = (request) => openSettle($("#settle-add"), { addOpId: opId, label, ...request }, sync);
   if (button.dataset.status) {
     if (button.dataset.status !== li.dataset.copyStatus) {
       setAddStatus(opId, button.dataset.status, label, sync);
     }
+  } else if (button.dataset.variantId) {
+    onVariantButton(button, li.dataset.variantName ?? label);
   } else if (button.classList.contains("retry")) {
     retryAdd(opId, label, sync);
   } else if (button.classList.contains("publisher")) {
     chooseAddPublisher(opId, Number(button.dataset.publisherId), label, sync);
   } else if (button.classList.contains("withdraw")) {
     if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) withdrawAdd(opId, label, sync);
+  } else if (button.classList.contains("make")) {
+    settle({ mode: "make" });
+  } else if (button.classList.contains("separate")) {
+    chooseSeparateWork(opId, label, sync);
+  } else if (button.classList.contains("run")) {
+    settle({ mode: "run", editionType: button.dataset.editionType });
   }
 });
 
-// The kept-adds count opens the search view at the adds.
+$("#variants").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-variant-id]");
+  const li = button?.closest("li[data-variant-id]");
+  if (li) onVariantButton(button, li.querySelector(".variant-name")?.textContent ?? "");
+});
+
+// The kept-adds count opens the search view at the unlinked names, or the
+// adds when none is listed.
 $("#kept-adds-count").addEventListener("click", async () => {
   showPanel("search");
   await renderSearch();
-  $("#adds").scrollIntoView();
+  ($("#variants").hidden ? $("#adds") : $("#variants")).scrollIntoView();
 });
 
 // 「追加」 on the add form: saved on the device, then sent at once.
@@ -1240,20 +1288,22 @@ function attentionText(item) {
 // #pending: the writes waiting to be sent, and #pending-purchases their
 // receipts; #unsent-adds: the adds; and #attention: the refused ones, each
 // with a button to dismiss it, and a refused purchase with its receipt and
-// 「ボードに戻す」; #kept-adds: the adds waiting on the owner, hidden at none.
+// 「ボードに戻す」; #kept-adds: the adds and unlinked 出版社 names waiting on
+// the owner (adds.js ownerCount), hidden at none.
 // The search view, when shown, is redrawn too: it lists the adds' states;
 // and the purchase list, when shown (shop-purchase-list D8).
 async function renderQueue() {
-  const [{ writes, adds }, refused, pending, known] = await Promise.all([
+  const [{ writes, adds }, refused, pending, known, variants] = await Promise.all([
     pendingCount(),
     attentionList(),
     pendingPurchases(),
     knownAdds(),
+    knownVariants(),
   ]);
   $("#pending .count").textContent = String(writes);
   $("#unsent-adds").textContent = String(adds);
   await renderLastSync();
-  const kept = known.filter(needsOwner).length;
+  const kept = ownerCount(known, variants);
   $("#kept-adds-count").textContent = String(kept);
   $("#kept-adds").hidden = kept === 0;
   const waiting = [];
