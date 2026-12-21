@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(13);
+SELECT plan(29);
 
 -- Magazines in the shop (migrations 20261221000900, 20261221001000; change
 -- shop-magazines, design D2 to D9; specs catalog/magazines,
@@ -47,6 +47,42 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION pg_temp.at_commit(statements text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    EXECUTE statements;
+    PERFORM pg_temp.flush();
+END;
+$$;
+
+-- Runs a statement as authenticated, as PostgREST would for the owner.
+CREATE FUNCTION pg_temp.as_authenticated(statement text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM set_config('request.jwt.claims', '{"role":"authenticated","aal":"aal2"}', true);
+    SET LOCAL ROLE authenticated;
+    EXECUTE statement;
+    RESET ROLE;
+END;
+$$;
+
+-- magazine_code_lookup's rows as text, in its order: 体現形_id, catalogued,
+-- 書籍JANコード, 個別資料_id, item_statuses, 著作_id, 月号, year, creatable.
+CREATE FUNCTION pg_temp.lookup(code text)
+RETURNS text[]
+LANGUAGE sql
+AS $$
+    SELECT coalesce(array_agg(row(
+        l.体現形_id, l.catalogued, l."書籍JANコード", l.個別資料_id, l.item_statuses, l.著作_id,
+        l.月号, l.year, l.creatable
+    )::text ORDER BY l.ordinality), '{}')
+    FROM magazine_code_lookup(code) WITH ORDINALITY AS l
+$$;
+
 -- The world. Each 巻 has one 冊子 体現形 of the same id (381xx); a copy's id
 -- is its 体現形's plus 1000.
 --   コミック百合姫 (38010, 雑誌コード 13739, numbered by 年月次):
@@ -57,6 +93,7 @@ $$;
 --     38105 2014年3月号   4910137390348  } one pre-2026 code,
 --     38106 2024年3月号   4910137390348  } ten years apart
 --     38107 2026年11月号  no code
+--     38108 2026年6月号   4912186330665 (キャラット's code, typed in error)
 --   Kiss (38011, 02993, numbered by 通巻): 38111 613号
 --   まんがタイムきららキャラット (38012, 18633): 38121 2026年4月号 4912186330467
 INSERT INTO 出版社 (id, native_name, english_name) VALUES
@@ -83,6 +120,7 @@ INSERT INTO 巻 (id, 表現形_id, edition_type, 巻次) VALUES
 (38105, 38020, '雑誌', '2014年3月号'),
 (38106, 38020, '雑誌', '2024年3月号'),
 (38107, 38020, '雑誌', '2026年11月号'),
+(38108, 38020, '雑誌', '2026年6月号'),
 (38111, 38021, '雑誌', '613号'),
 (38121, 38022, '雑誌', '2026年4月号');
 INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 出版者, 版表示, "書籍JANコード", release_date) VALUES
@@ -93,6 +131,7 @@ INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 出版者, 
 (38105, 38105, '冊子', 38000, '一迅社', '通常版', '4910137390348', '2014-01-18'),
 (38106, 38106, '冊子', 38000, '一迅社', '通常版', '4910137390348', '2024-01-18'),
 (38107, 38107, '冊子', 38000, '一迅社', '通常版', NULL, '2026-09-18'),
+(38108, 38108, '冊子', 38000, '一迅社', '通常版', '4912186330665', '2026-04-18'),
 (38111, 38111, '冊子', 38001, '講談社', '通常版', NULL, '2025-11-25'),
 (38121, 38121, '冊子', 38002, '芳文社', '通常版', '4912186330467', '2026-02-28');
 INSERT INTO 個別資料 (id, 体現形_id, status) VALUES
@@ -190,6 +229,139 @@ SELECT is(
 );
 
 --
+-- magazine_code_lookup (D5; "Lookup by magazine code")
+--
+
+SELECT is(
+    pg_temp.lookup('4912137390465'),
+    ARRAY['(38101,t,4912137390465,{39101},{purchased},38010,4,2026,f)'],
+    'Catalogued issue found: 2026年4月号 with its purchased copy'
+);
+SELECT is(
+    pg_temp.lookup('4912137391165'),
+    ARRAY['(38107,t,,{},{},38010,11,2026,f)'],
+    'A catalogued issue with no stored code: 2026年11月号 found by its 巻次, catalogued'
+);
+SELECT is(
+    pg_temp.lookup('4912186330177'),
+    ARRAY['(,f,,{},{},38012,1,2027,t)'],
+    'An issue of a known magazine, not catalogued: キャラット 2027年1月号, creatable, no 体現形'
+);
+SELECT is(
+    pg_temp.lookup('4912029930175'),
+    ARRAY['(,f,,{},{},38011,1,2027,f)'],
+    'An issue of a magazine numbered by 通巻: Kiss 2027年1月号, not catalogued and not creatable'
+);
+SELECT is(
+    pg_temp.lookup('4912099710165') || pg_temp.lookup('4912137400560') || pg_temp.lookup(NULL),
+    '{}'::text[],
+    'Unknown code, a 増刊 code and NULL return no rows'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.error_of($$SELECT magazine_code_lookup('1920079006002')$$),
+        pg_temp.error_of($$SELECT magazine_code_lookup('4919137391253')$$)
+    ],
+    ARRAY['22023: price_barcode', '22023: invalid_code'],
+    'Bad check digit refused as invalid (22023); a 192 code is still the price barcode'
+);
+SELECT is(
+    pg_temp.lookup('4910137390348'),
+    ARRAY['(38105,t,4910137390348,{},{},38010,3,2014,f)', '(38106,t,4910137390348,{},{},38010,3,2024,f)'],
+    'Two issues share a pre-2026 code: both returned, each with its own year, and nothing uncatalogued'
+);
+SELECT is(
+    pg_temp.lookup('4910137390652'),
+    ARRAY['(38104,t,4910137390652,{},{},38010,6,2015,f)', '(,f,,{},{},38010,6,2025,t)'],
+    'An older catalogued issue shares the code: 2015年6月号, and 2025年6月号 named as not catalogued'
+);
+
+--
+-- numbered_by_date and ensure_magazine_issue (D6)
+--
+
+SELECT is(
+    (SELECT array_agg(numbered_by_date(m) ORDER BY m.著作_id) FROM magazine_details AS m WHERE m.著作_id BETWEEN 38010 AND 38012),
+    ARRAY[true, false, true],
+    'numbered_by_date: 百合姫 and キャラット by 年月次, Kiss (613号) not'
+);
+SELECT pg_temp.as_authenticated($$SELECT ensure_magazine_issue('4912186330177')$$);
+SELECT is(
+    (
+        SELECT row(k.edition_type, k.巻次, t.キャリア種別, t.版表示, t."書籍JANコード", t.出版社_id, t.出版者, o.source)::text
+        FROM 体現形 AS t
+        INNER JOIN 巻 AS k ON t.巻_id = k.id
+        INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+        LEFT JOIN release_origin AS o ON t.id = o.体現形_id
+        WHERE e.著作_id = 38012 AND k.巻次 = '2027年1月号'
+    ),
+    '(雑誌,2027年1月号,冊子,通常版,4912186330177,38002,芳文社,shop_issue)',
+    'ensure_magazine_issue (as authenticated) creates the 巻 and a 冊子 体現形 with the code, the latest issue''s 出版社, origin shop_issue'
+);
+SELECT is(
+    (
+        SELECT row(ensure_magazine_issue('4912186330177') = max(t.id), count(*))::text
+        FROM 体現形 AS t INNER JOIN 巻 AS k ON t.巻_id = k.id
+        WHERE k.表現形_id = 38022 AND k.巻次 = '2027年1月号'
+    ),
+    '(t,1)',
+    'ensure_magazine_issue again returns the same 体現形 and makes nothing more'
+);
+SELECT pg_temp.as_authenticated($$SELECT ensure_magazine_issue('4910137391253')$$);
+SELECT is(
+    (
+        SELECT row(t."書籍JANコード", (SELECT count(*) FROM 巻 AS k WHERE k.表現形_id = 38020 AND k.巻次 = '2025年12月号'))::text
+        FROM 体現形 AS t WHERE t.id = 38103
+    ),
+    '(4910137391253,1)',
+    'ensure_magazine_issue reuses a codeless 巻 (2025年12月号) and stores the code on its 体現形'
+);
+SELECT is(
+    ARRAY[
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912029930175')$$),
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912099710165')$$),
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912137400560')$$),
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912137390663')$$),
+        pg_temp.error_of($$SELECT ensure_magazine_issue('4912137391363')$$)
+    ],
+    ARRAY[
+        '22023: not_numbered_by_date', '22023: unknown_magazine', '22023: 増刊', '22023: code_mismatch',
+        '22023: not_an_issue'
+    ],
+    'ensure_magazine_issue refuses: A 通巻 magazine''s issue, Unknown magazine, a 増刊, a 巻 holding another code, 月号 13'
+);
+
+--
+-- check_origin's shop_issue rule (D7; "Shop issue without a code refused")
+--
+
+SELECT throws_ok(
+    $$SELECT pg_temp.at_commit($s$
+        INSERT INTO 体現形 (id, 巻_id, キャリア種別, 出版社_id, 版表示) VALUES (38190, 38111, '冊子', 38001, '特装版');
+        INSERT INTO release_origin (体現形_id, source, originated_at) VALUES (38190, 'shop_issue', now())
+    $s$)$$,
+    '23514',
+    NULL,
+    'Shop issue without a code refused: a shop_issue 体現形 with no 491 書籍JANコード is 23514 at commit'
+);
+SELECT throws_ok(
+    $$SELECT pg_temp.at_commit($s$
+        INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (39190, 38111, 'want');
+        INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (39190, 'shop_issue', now())
+    $s$)$$,
+    '23514',
+    NULL,
+    'A shop_issue copy of a 体現形 with no 491 code is 23514 at commit'
+);
+SELECT lives_ok(
+    $$SELECT pg_temp.at_commit($s$
+        INSERT INTO 個別資料 (id, 体現形_id, status) VALUES (39191, 38101, 'want');
+        INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (39191, 'shop_issue', now())
+    $s$)$$,
+    'A shop_issue copy of a 体現形 with a 491 code commits'
+);
+
+--
 -- Grants (D2, D4): the owner reads and writes; anon and the worker nothing
 --
 
@@ -197,7 +369,8 @@ SELECT is(
     (
         SELECT count(*) FROM unnest(ARRAY['anon', 'discovery_worker']) AS r (name)
         CROSS JOIN unnest(ARRAY[
-            'read_magazine_code(text, date)', 'magazine_issue(体現形)'
+            'read_magazine_code(text, date)', 'magazine_issue(体現形)', 'numbered_by_date(magazine_details)',
+            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)'
         ]) AS f (sig)
         WHERE has_function_privilege(r.name, f.sig, 'EXECUTE')
     ) + (
@@ -206,7 +379,8 @@ SELECT is(
         WHERE has_table_privilege(r.name, '著作_雑誌コード', p.priv)
     ) + (
         SELECT count(*) FROM unnest(ARRAY[
-            'read_magazine_code(text, date)', 'magazine_issue(体現形)'
+            'read_magazine_code(text, date)', 'magazine_issue(体現形)', 'numbered_by_date(magazine_details)',
+            'magazine_code_lookup(text)', 'ensure_magazine_issue(text)'
         ]) AS f (sig)
         WHERE NOT has_function_privilege('authenticated', f.sig, 'EXECUTE')
     ) + (

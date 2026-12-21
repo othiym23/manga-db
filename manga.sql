@@ -1408,6 +1408,7 @@ DECLARE
     v_airtable integer;
     v_shop_add integer;
     v_lanes integer;
+    v_code text;
 BEGIN
     -- The rows to check: an inserted 体現形 or 個別資料, an origin's row, or
     -- a side row's parent; for a side row deleted, the parent it had, and
@@ -1437,7 +1438,7 @@ BEGIN
         IF NOT v_is_item THEN
             -- A row deleted later in the transaction (a dismissal) needs
             -- nothing.
-            SELECT t.created_at INTO v_created FROM 体現形 AS t WHERE t.id = v_key;
+            SELECT t.created_at, t."書籍JANコード" INTO v_created, v_code FROM 体現形 AS t WHERE t.id = v_key;
             CONTINUE WHEN NOT FOUND;
             SELECT o.source INTO v_source FROM release_origin AS o WHERE o.体現形_id = v_key;
             IF NOT FOUND THEN
@@ -1471,6 +1472,10 @@ BEGIN
                     USING ERRCODE = '23514';
             ELSIF v_lanes > 1 THEN
                 RAISE EXCEPTION '体現形 %: a discovery origin has one lane, harvest or search', v_key
+                    USING ERRCODE = '23514';
+            ELSIF v_source = 'shop_issue' AND coalesce(v_code, '') !~ '^491' THEN
+                -- shop-magazines D7: the source record is the 体現形's own 491 code.
+                RAISE EXCEPTION '体現形 %: a shop_issue origin needs a 491 書籍JANコード', v_key
                     USING ERRCODE = '23514';
             END IF;
             CONTINUE;
@@ -1512,6 +1517,12 @@ BEGIN
         THEN
             RAISE EXCEPTION '個別資料 %: a % copy needs its purchase_item row', v_key, v_source
                 USING ERRCODE = '23514';
+        ELSIF v_source = 'shop_issue'
+            AND NOT EXISTS (SELECT 1 FROM 体現形 AS t WHERE t.id = v_parent AND t."書籍JANコード" ~ '^491')
+        THEN
+            -- shop-magazines D7: a want made from a scanned code.
+            RAISE EXCEPTION '個別資料 %: a shop_issue copy''s 体現形 needs a 491 書籍JANコード', v_key
+                USING ERRCODE = '23514';
         END IF;
     END LOOP;
     RETURN NULL;
@@ -1527,11 +1538,13 @@ COMMENT ON FUNCTION public.check_origin() IS 'Deferred check, at commit, of the 
 origin gets manual at its created_at; an airtable_load origin has an Airtable side row, a shop_add
 origin its shop-add side row, and no side row is under another source; a discovery 体現形 has at
 most one lane row (harvest or search); a discovery copy''s 体現形 has origin discovery; a checkout
-or reconciliation copy has its purchase_item row. Runs for an inserted 体現形 or 個別資料, an
-inserted or updated origin, and a side row inserted, updated or deleted: a deleted side row''s
-parent is checked, and a moved one''s old parent as well as its new one. Fails with 23514 naming
-the row. A row deleted before commit is skipped. SECURITY DEFINER, so the writer''s grants do not
-matter (spec catalog/provenance; design D22)';
+or reconciliation copy has its purchase_item row; a shop_issue 体現形, and a shop_issue copy''s
+体現形, holds a 491 書籍JANコード (shop-magazines D7: the code is its source record). Runs for an
+inserted 体現形 or 個別資料, an inserted or updated origin, and a side row inserted, updated or
+deleted: a deleted side row''s parent is checked, and a moved one''s old parent as well as its new
+one. Fails with 23514 naming the row. A row deleted before commit is skipped. SECURITY DEFINER, so
+the writer''s grants do not matter (spec catalog/provenance; receipt-details design D22;
+shop-magazines design D7)';
 
 
 --
@@ -2909,6 +2922,134 @@ differs from the receipt''s and both amounts are positive; NULL otherwise. Compu
 
 
 --
+-- Name: ensure_magazine_issue(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ensure_magazine_issue(code text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_reading magazine_code_reading;
+    v_magazine magazine_details;
+    v_expression integer;
+    v_designation text;
+    v_volume integer;
+    v_release integer;
+    v_stored text;
+    v_publisher integer;
+    v_statement text;
+BEGIN
+    IF ensure_magazine_issue.code LIKE '192%' THEN
+        RAISE EXCEPTION 'price barcode, not a magazine code: %', ensure_magazine_issue.code
+            USING ERRCODE = '22023', DETAIL = 'price_barcode';
+    END IF;
+    v_reading := read_magazine_code(ensure_magazine_issue.code);
+    IF v_reading.雑誌コード IS NULL THEN
+        RAISE EXCEPTION 'not a valid magazine code: %', ensure_magazine_issue.code
+            USING ERRCODE = '22023', DETAIL = 'invalid_code';
+    END IF;
+
+    -- 1. A magazine's 本誌 code, a 月号 and a year; 2. numbered by 年月次.
+    SELECT m.* INTO v_magazine
+    FROM 著作_雑誌コード AS j
+    INNER JOIN magazine_details AS m ON j.著作_id = m.著作_id
+    WHERE j.雑誌コード = v_reading.雑誌コード;
+    IF NOT FOUND THEN
+        IF v_reading.増刊 AND EXISTS (
+            SELECT 1 FROM 著作_雑誌コード AS j
+            WHERE j.雑誌コード = lpad((v_reading.雑誌コード::integer - 1)::text, 5, '0')
+        ) THEN
+            RAISE EXCEPTION 'a 増刊 code: an uncatalogued 増刊 is not created: %', ensure_magazine_issue.code
+                USING ERRCODE = '22023', DETAIL = '増刊';
+        END IF;
+        RAISE EXCEPTION 'no magazine has the 雑誌コード %', v_reading.雑誌コード
+            USING ERRCODE = '22023', DETAIL = 'unknown_magazine';
+    END IF;
+    IF v_reading.月号 IS NULL OR v_reading.year IS NULL THEN
+        RAISE EXCEPTION 'the code reads no 月号 or no year: %', ensure_magazine_issue.code
+            USING ERRCODE = '22023', DETAIL = 'not_an_issue';
+    END IF;
+    IF NOT numbered_by_date(v_magazine) THEN
+        RAISE EXCEPTION 'the magazine''s issues are not numbered by 年月次: %', ensure_magazine_issue.code
+            USING ERRCODE = '22023', DETAIL = 'not_numbered_by_date';
+    END IF;
+
+    -- 3. The 巻次 and the magazine's Japanese 表現形 (as apply_add picks).
+    v_designation := format('%s年%s月号', v_reading.year, v_reading.月号);
+    SELECT e.id INTO v_expression
+    FROM 表現形 AS e
+    WHERE e.著作_id = v_magazine.著作_id AND e.language = 'ja'
+    ORDER BY e.is_original DESC, e.id
+    LIMIT 1;
+
+    -- 4, 5. The 巻, found or created: two calls racing for one issue meet on
+    -- the natural key without a 23505 (SERIALIZABLE turns the collision into
+    -- 40001, which the app retries).
+    INSERT INTO edition_run (表現形_id, edition_type) VALUES (v_expression, '雑誌')
+    ON CONFLICT DO NOTHING;
+    INSERT INTO 巻 (表現形_id, edition_type, 巻次) VALUES (v_expression, '雑誌', v_designation)
+    ON CONFLICT DO NOTHING;
+    SELECT k.id INTO v_volume
+    FROM 巻 AS k
+    WHERE k.表現形_id = v_expression AND k.edition_type = '雑誌' AND k.巻次 = v_designation;
+
+    SELECT t.id, t."書籍JANコード" INTO v_release, v_stored
+    FROM 体現形 AS t
+    WHERE t.巻_id = v_volume AND t.キャリア種別 = '冊子'
+    ORDER BY t.id
+    LIMIT 1;
+    IF FOUND THEN
+        IF v_stored IS NULL THEN
+            UPDATE 体現形 AS t SET "書籍JANコード" = ensure_magazine_issue.code WHERE t.id = v_release;
+        ELSIF v_stored <> ensure_magazine_issue.code THEN
+            RAISE EXCEPTION '体現形 % of % holds another code, %', v_release, v_designation, v_stored
+                USING ERRCODE = '22023', DETAIL = 'code_mismatch';
+        END IF;
+        RETURN v_release;
+    END IF;
+
+    -- The 出版社 and 出版者 of the magazine's latest issue.
+    SELECT t.出版社_id, t.出版者 INTO v_publisher, v_statement
+    FROM 体現形 AS t
+    INNER JOIN 巻 AS k ON t.巻_id = k.id
+    INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+    WHERE e.著作_id = v_magazine.著作_id AND k.edition_type = '雑誌'
+    ORDER BY coalesce(t.publication_date, t.release_date) DESC NULLS LAST, t.id DESC
+    LIMIT 1;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'the magazine has no catalogued issue to take a 出版社 from: %', ensure_magazine_issue.code
+            USING ERRCODE = '22023', DETAIL = 'not_numbered_by_date';
+    END IF;
+
+    INSERT INTO 体現形 (巻_id, キャリア種別, 版表示, "書籍JANコード", 出版社_id, 出版者)
+    VALUES (v_volume, '冊子', '通常版', ensure_magazine_issue.code, v_publisher, v_statement)
+    RETURNING id INTO v_release;
+    INSERT INTO release_origin (体現形_id, source, originated_at) VALUES (v_release, 'shop_issue', now());
+    RETURN v_release;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION ensure_magazine_issue(code text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.ensure_magazine_issue(code text) IS 'The 体現形 id of the issue a 491 code names, found or created in the caller''s transaction:
+used by want_magazine_issue and record_purchase''s jan lines. The code must read as an issue (a
+月号 and a year) of a magazine whose 本誌 code it is, numbered by 年月次 (numbered_by_date); else
+22023 with DETAIL invalid_code, price_barcode, unknown_magazine, 増刊, not_an_issue or
+not_numbered_by_date. Its 巻 (edition_type 雑誌, 巻次 the fixed form 2027年1月号, under the
+magazine''s Japanese 表現形, is_original first) is found or inserted with ON CONFLICT DO NOTHING.
+The 巻''s lowest-id 冊子 体現形 is returned, given the code if it has none (22023 DETAIL
+code_mismatch if it has another); with none, a 冊子 体現形 通常版 is created with the code and
+the 出版社_id and 出版者 of the magazine''s latest issue, and origin shop_issue (ADR-001 §14; spec
+catalog/magazines, "Acting on an uncatalogued issue creates it"; shop-magazines design D6, D7).
+SECURITY DEFINER, as apply_add, since authenticated may not insert release_origin; the origin''s
+created_by is still the caller''s role';
+
+
+--
 -- Name: file_add_under_run(uuid, integer, public.edition_type, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3541,6 +3682,181 @@ Editing the store''s zone moves it (ADR-006 §6; spec catalog/purchases; design 
 
 
 --
+-- Name: magazine_code_lookup(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.magazine_code_lookup(code text) RETURNS TABLE("体現形_id" integer, "書籍JANコード" text, "巻_id" integer, "巻次" text, "版表示" text, edition_type public.edition_type, "表現形_id" integer, language public.language, "著作_id" integer, "著作の優先タイトル" text, "シリーズ" text, "シリーズ内番号" text, "出版社" text, "出版者" text, "キャリア種別" public."キャリア種別", "成年コミック" boolean, "個別資料_id" integer[], item_statuses public.item_status[], catalogued boolean, "雑誌コード" text, "月号" integer, year integer, year_inferred boolean, creatable boolean)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+    v_reading magazine_code_reading;
+    v_work integer;
+    v_designation text;
+    v_this_year boolean;
+BEGIN
+    IF magazine_code_lookup.code IS NULL THEN
+        RETURN;
+    END IF;
+    IF magazine_code_lookup.code LIKE '192%' THEN
+        RAISE EXCEPTION 'price barcode, not a magazine code: %', magazine_code_lookup.code
+            USING
+                ERRCODE = '22023',
+                DETAIL = 'price_barcode',
+                HINT = '上段のバーコードをスキャンしてください';
+    END IF;
+    v_reading := read_magazine_code(magazine_code_lookup.code);
+    IF v_reading.雑誌コード IS NULL THEN
+        RAISE EXCEPTION 'not a valid magazine code: %', magazine_code_lookup.code
+            USING ERRCODE = '22023', DETAIL = 'invalid_code';
+    END IF;
+    SELECT m.著作_id INTO v_work FROM 著作_雑誌コード AS m WHERE m.雑誌コード = v_reading.雑誌コード;
+
+    -- 1. Every 体現形 that holds the code, read in its own decade.
+    RETURN QUERY
+    SELECT
+        s.体現形_id,
+        t."書籍JANコード",
+        s.巻_id,
+        s.巻次::text,
+        s.版表示,
+        s.edition_type,
+        s.表現形_id,
+        s.language,
+        s.著作_id,
+        s.著作の優先タイトル,
+        s.シリーズ,
+        s.シリーズ内番号,
+        s.出版社,
+        s.出版者,
+        s.キャリア種別,
+        s.成年コミック,
+        coalesce(array_agg(c.id ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
+        coalesce(array_agg(c.status ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
+        true,
+        v_reading.雑誌コード,
+        (magazine_issue(t)).月号,
+        (magazine_issue(t)).year,
+        (magazine_issue(t)).year_inferred,
+        false
+    FROM 体現形 AS t
+    INNER JOIN 体現形_一覧 AS s ON t.id = s.体現形_id
+    LEFT JOIN 個別資料 AS c ON t.id = c.体現形_id
+    WHERE t."書籍JANコード" = magazine_code_lookup.code
+    GROUP BY
+        t.id, s.体現形_id, s.巻_id, s.巻次, s.版表示, s.edition_type, s.表現形_id, s.language,
+        s.著作_id, s.著作の優先タイトル, s.シリーズ, s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別,
+        s.成年コミック
+    ORDER BY s.体現形_id;
+
+    IF v_work IS NULL OR v_reading.月号 IS NULL OR v_reading.year IS NULL THEN
+        RETURN;
+    END IF;
+    SELECT exists(
+        SELECT 1 FROM 体現形 AS t
+        WHERE t."書籍JANコード" = magazine_code_lookup.code AND (magazine_issue(t)).year = v_reading.year
+    ) INTO v_this_year;
+
+    -- 2. The issue catalogued without its code, found by its 巻次.
+    v_designation := format('%s年%s月号', v_reading.year, v_reading.月号);
+    RETURN QUERY
+    SELECT
+        s.体現形_id,
+        NULL::text,
+        s.巻_id,
+        s.巻次::text,
+        s.版表示,
+        s.edition_type,
+        s.表現形_id,
+        s.language,
+        s.著作_id,
+        s.著作の優先タイトル,
+        s.シリーズ,
+        s.シリーズ内番号,
+        s.出版社,
+        s.出版者,
+        s.キャリア種別,
+        s.成年コミック,
+        coalesce(array_agg(c.id ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
+        coalesce(array_agg(c.status ORDER BY c.id) FILTER (WHERE c.id IS NOT NULL), '{}'),
+        true,
+        v_reading.雑誌コード,
+        v_reading.月号,
+        v_reading.year,
+        v_reading.year_inferred,
+        false
+    FROM 体現形 AS t
+    INNER JOIN 体現形_一覧 AS s ON t.id = s.体現形_id
+    LEFT JOIN 個別資料 AS c ON t.id = c.体現形_id
+    WHERE
+        s.著作_id = v_work
+        AND s.language = 'ja'
+        AND s.edition_type = '雑誌'
+        AND s.巻次 = v_designation
+        AND s.キャリア種別 = '冊子'
+        AND t."書籍JANコード" IS NULL
+    GROUP BY
+        t.id, s.体現形_id, s.巻_id, s.巻次, s.版表示, s.edition_type, s.表現形_id, s.language,
+        s.著作_id, s.著作の優先タイトル, s.シリーズ, s.シリーズ内番号, s.出版社, s.出版者, s.キャリア種別,
+        s.成年コミック
+    ORDER BY s.体現形_id;
+    IF FOUND OR v_this_year THEN
+        RETURN;
+    END IF;
+
+    -- 3. The uncatalogued reading: the magazine, the 月号 and the year.
+    RETURN QUERY
+    SELECT
+        NULL::integer,
+        NULL::text,
+        NULL::integer,
+        NULL::text,
+        NULL::text,
+        NULL::edition_type,
+        NULL::integer,
+        NULL::language,
+        w.id,
+        w.title,
+        NULL::text,
+        NULL::text,
+        NULL::text,
+        NULL::text,
+        NULL::キャリア種別,
+        NULL::boolean,
+        '{}'::integer[],
+        '{}'::item_status[],
+        false,
+        v_reading.雑誌コード,
+        v_reading.月号,
+        v_reading.year,
+        v_reading.year_inferred,
+        numbered_by_date(m)
+    FROM magazine_details AS m
+    INNER JOIN 著作 AS w ON m.著作_id = w.id
+    WHERE m.著作_id = v_work;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION magazine_code_lookup(code text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.magazine_code_lookup(code text) IS 'Looks up a magazine issue by its 491 code: isbn_lookup''s columns (書籍JANコード for
+normalized_isbn) plus catalogued, the reading (雑誌コード, 月号, year, year_inferred) and creatable.
+Rows, in order: (1) each 体現形 holding the code, read in its own decade (magazine_issue), so two
+issues ten years apart both appear; (2) when the code reads a 月号 and a year of a magazine whose
+本誌 code it is (著作_雑誌コード), that magazine''s Japanese 雑誌 巻 whose 巻次 is the fixed form
+(2027年1月号) and its 冊子 体現形 holding no code, catalogued; (3) otherwise, when no row above is
+of the year read, one uncatalogued row: the magazine''s 著作_id and title, the reading, and
+creatable = numbered_by_date. Else nothing (an unknown 雑誌コード, a 増刊, no 月号). A 192 code is
+22023 DETAIL price_barcode; any other code that is not a valid 491 code is 22023 DETAIL
+invalid_code; NULL returns no rows. A sibling of isbn_lookup, whose return type cannot grow
+without breaking a cached shop (spec catalog/magazines; shop-magazines design D5)';
+
+
+--
 -- Name: 体現形; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3886,6 +4202,75 @@ COMMENT ON FUNCTION public.note_release_unconfirmed("体現形_id" integer) IS '
 (now() + add_retry_interval()). Errors: P0002 (the 体現形 does not await NDL). SECURITY DEFINER,
 for discovery_worker only (spec catalog/volume-drafts, "Still not catalogued"; D6 of
 kept-add-actions)';
+
+
+--
+-- Name: magazine_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.magazine_details (
+    "著作_id" integer NOT NULL,
+    schedule text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE magazine_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.magazine_details IS 'A row: this 著作 is a magazine, whose issues are 巻 of edition_type 雑誌. No discriminator column on 著作 (ADR-001 §14, §16). Its audience is a 対象利用者 term (付与)';
+
+
+--
+-- Name: COLUMN magazine_details.schedule; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.magazine_details.schedule IS 'Publication schedule, free text (weekly, monthly, irregular, …)';
+
+
+--
+-- Name: numbered_by_date(public.magazine_details); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.numbered_by_date(public.magazine_details) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+    SELECT
+        EXISTS (
+            SELECT 1
+            FROM 巻 AS k
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            WHERE
+                e.著作_id = $1.著作_id
+                AND e.language = 'ja'
+                AND k.edition_type = '雑誌'
+                AND k.巻次 ~ '^[0-9]{4}年([1-9]|1[0-2])月号$'
+        )
+        AND NOT EXISTS (
+            SELECT 1
+            FROM 巻 AS k
+            INNER JOIN 表現形 AS e ON k.表現形_id = e.id
+            WHERE
+                e.著作_id = $1.著作_id
+                AND e.language = 'ja'
+                AND k.edition_type = '雑誌'
+                AND k.巻次 ~ '^第?[0-9]+号$'
+        )
+$_$;
+
+
+--
+-- Name: FUNCTION numbered_by_date(public.magazine_details); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.numbered_by_date(public.magazine_details) IS 'True when the magazine''s issues are numbered by 年月次: its Japanese 表現形 has at least one 巻 of
+edition_type 雑誌 whose 巻次 is in the fixed form (2027年1月号) and none whose 巻次 is a number
+alone (613号, 第613号). False with no catalogued issue. Derived from the 巻次, so it cannot
+disagree with them (ADR-006 §6; spec catalog/magazines; shop-magazines design D6)';
 
 
 --
@@ -7634,33 +8019,6 @@ line and 購入 of a checkout or reconciliation copy, the add, the discovery run
 (harvest or search, with the discovery_source searched), and the Airtable records of both levels
 as source_table:record. NULL sources: a row created before origins that the backfill could not
 attribute. Runs with the caller''s rights (spec catalog/provenance; design D22)';
-
-
---
--- Name: magazine_details; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.magazine_details (
-    "著作_id" integer NOT NULL,
-    schedule text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE magazine_details; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.magazine_details IS 'A row: this 著作 is a magazine, whose issues are 巻 of edition_type 雑誌. No discriminator column on 著作 (ADR-001 §14, §16). Its audience is a 対象利用者 term (付与)';
-
-
---
--- Name: COLUMN magazine_details.schedule; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.magazine_details.schedule IS 'Publication schedule, free text (weekly, monthly, irregular, …)';
 
 
 --

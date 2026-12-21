@@ -91,7 +91,7 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
 ## 3. Schema 2: lookup, issues made on demand, origins (about 1.5 h)
 
-- [ ] 3.1 Tests first, in `380`. `magazine_code_lookup`: the four row kinds
+- [x] 3.1 Tests first, in `380`. `magazine_code_lookup`: the four row kinds
       (catalogued; catalogued with no stored code, found by 巻次; uncatalogued
       reading with `creatable`; nothing), the 192 and bad-check-digit errors
       (22023 with DETAIL), NULL input, two issues ten years apart both found, an
@@ -110,16 +110,16 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       ("Unknown magazine refused", "A 通巻 magazine's issue refused") are
       asserted against `ensure_magazine_issue` here, and again through
       `want_magazine_issue` in 9.1.
-- [ ] 3.2 `numbered_by_date(magazine_details)` (D6).
-- [ ] 3.3 `magazine_code_lookup(text)` (D5), STABLE, rows in D5's order;
+- [x] 3.2 `numbered_by_date(magazine_details)` (D6).
+- [x] 3.3 `magazine_code_lookup(text)` (D5), STABLE, rows in D5's order;
       explicit grants.
-- [ ] 3.4 `ensure_magazine_issue(text)` (D6): `INSERT … ON CONFLICT DO NOTHING`
+- [x] 3.4 `ensure_magazine_issue(text)` (D6): `INSERT … ON CONFLICT DO NOTHING`
       then a read, the 出版社 copied from the magazine's latest issue, the
       `shop_issue` origin on the 体現形; explicit grants. `want_magazine_issue`
       is group 9.
-- [ ] 3.5 `check_origin` re-created whole from `20261219000100_origins.sql`,
+- [x] 3.5 `check_origin` re-created whole from `20261219000100_origins.sql`,
       keeping #302's DELETE firing, with the `shop_issue` rules (D7).
-- [ ] 3.6 `mise run db:test` green.
+- [x] 3.6 `mise run db:test` green.
 
 ## 4. Schema 3: `jan` lines and the snapshot views (about 1.5 h)
 
