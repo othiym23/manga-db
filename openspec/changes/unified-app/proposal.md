@@ -74,15 +74,26 @@ covers, and asks it for nothing new.
    idempotent by op id, makes a replay safe (design D10).
 5. **The old address leads to the app.** `/triage/` serves a small page instead
    of the old one. In a browser tab it goes straight to `/shop/#triage`. Opened
-   from the old 新刊候補 Home Screen icon, it says 新刊候補 is now in 漫画女神
-   and links there, so the owner can delete that icon.
-6. **Deploy:** one migration, applied by `deploy:migrate` before `deploy:sync`
-   (revised at Gate 2; design D17). No route or compose change.
-   `deploy:stage-apps` stages only the moved page for `/triage/`, and makes
-   no 新刊候補 icons. `deploy:smoke`'s `triage page served` check is rewritten
-   for the moved page and the 新刊候補
+   from the old 新刊候補 Home Screen icon, it says 新刊候補 is now in 漫画女神,
+   to open 漫画女神 from the Home Screen, and that this icon can be deleted. It
+   shows no link: a link out of an installed app opens Safari, where the owner
+   isn't signed in (Gate 2; design D6).
+6. **Kept adds and unlinked 出版社 names move into 新刊候補** (Gate 2; owner:
+   "yes, consolidate it all"). The list of adds, with every kept-add action, and
+   「未登録の出版社名」 move from 検索 to 新刊候補, above the candidates, and
+   the 要確認の追加 count opens 新刊候補 there. They are moved, not duplicated,
+   and work offline. This fixes #379 (design D19).
+7. **The owner's choice beats the worker's release** (Gate 2; owner: "A"). A
+   decision still applies when only the discovery worker's release has moved the
+   copy since it was pending; the worker's function records its releases so the
+   server can tell (design D18).
+8. **Deploy:** one migration, applied by `deploy:migrate` before `deploy:sync`
+   (revised at Gate 2; design D17), which `deploy:sync` now checks (Gate 2;
+   design D20). No route or compose change. `deploy:stage-apps` stages only the
+   moved page for `/triage/`, and makes no 新刊候補 icons. `deploy:smoke`'s
+   `triage page served` check is rewritten for the moved page and the 新刊候補
    files under `/shop/`. `deploy/README.md` step 13 is rewritten.
-7. **Tests:** the triage WebKit tests in `tests/deploy/test_stack.py` are
+9. **Tests:** the triage WebKit tests in `tests/deploy/test_stack.py` are
    retargeted at the 新刊候補 view of `/shop/`, and the stack tests gain the
    menu-entry, reopen and moved-page scenarios. The CI `stack` workflow runs
    them.
@@ -130,13 +141,16 @@ behaviour stays in `client/triage-page`, which now describes a view of that app.
 
 - `client/shopping-pwa`: the ☰ menu gains 新刊候補; the reopen-on-新刊候補 and
   `#triage` rules; 新刊候補's decisions go through the offline write queue
-  (revised at Gate 2); the scan button is hidden on 新刊候補.
+  (revised at Gate 2); the scan button is hidden on 新刊候補; the kept adds and
+  unlinked 出版社 names are shown in 新刊候補, reached from their count (Gate
+  2).
 - `client/triage-page`: 新刊候補 is shown inside the app after the app's own
   sign-in; it uses the app's language; its list is online-only and says so; its
   decisions are queued, and one handled elsewhere lands in 要確認 (revised at
-  Gate 2); a kept candidate reaches the shopping list at once; the old
-  `/triage/` address leads to the app. The page's own install and icons are
-  removed.
+  Gate 2); the owner's decision beats the worker's release (Gate 2); a kept
+  candidate reaches the shopping list at once; the old `/triage/` address leads
+  to the app, with a message and no link from the old icon (Gate 2). The page's
+  own install and icons are removed.
 
 At archive, `client/triage-page`'s Purpose is updated by hand to say it is a
 view of the shop app, and "the page" in its unchanged requirements (theme,
@@ -171,6 +185,11 @@ accent button, Amazon covers) reads as that view.
   `tests/app/test_triage_vendor.py`.
 - `app/shop/sync.js` (the decision kind) and a new migration with its pgTAP file
   (revised at Gate 2; design D3, D10, D11).
+- (Gate 2) `release_pending_copies` re-created in the same migration with a
+  `copy_release` table; the adds sections moved from 検索 in `index.html` and
+  `app.js`; `scripts/deploy/migrate.py --check` and a `deploy:migrated` task
+  that `deploy:sync` depends on; the kept-add tests in
+  `tests/deploy/test_shop_stack.py`; `tests/deploy/test_migrate.py`.
 - euterpe: `deploy:migrate`, then `deploy:sync`. No root step, no worker
   rebuild.
 
@@ -196,3 +215,13 @@ accent button, Amazon covers) reads as that view.
    reopen rule, the moved page and the kept-candidate sync.
 8. **Process: changed.** The full process: Gate 2 approves `design.md`, written
    through brainstorming, and Gate 3 approves `plan.md`. No light path.
+
+## Owner's answers (Gate 2, 2026-12-21)
+
+1. **Approach:** "B", one write path: decisions are queued (design
+   "Approaches").
+2. **The worker's release:** "A". The owner's decision still applies when only
+   the discovery worker's release has moved the copy; another device's decision
+   still wins (design D18).
+3. **Kept adds:** "yes, consolidate it all". The kept adds and unlinked 出版社
+   names move into 新刊候補 (design D19), fixing #379.

@@ -2,12 +2,15 @@
 
 Change issue: #356. Gate 1 approved the proposal on 2026-12-21; this is the Gate
 2 design. It replaces the Gate 1 stub, whose decisions D1–D9 are kept here, with
-D3 and D4 revised for the owner's approach choice (B, below).
+D3 and D4 revised for the owner's approach choice (B, below). Revisions from the
+owner's Gate 2 answers and the builder check are marked "(Gate 2)".
 
 ## Changed since Gate 1
 
-The owner chose approach B on 2026-12-21: one write path for the whole app. That
-changes what was approved at Gate 1, so the owner should review these first.
+### Approach B (owner, 2026-12-21)
+
+The owner chose approach B: one write path for the whole app. That changes what
+was approved at Gate 1, so the owner should review these first.
 
 **Spec deltas** (`specs/client/…`):
 
@@ -36,7 +39,7 @@ changes what was approved at Gate 1, so the owner should review these first.
 **Proposal** (`proposal.md`). Its passages written for online-only decisions are
 revised in place, each marked "(revised at Gate 2)":
 
-- What Changes items 4 and 6;
+- What Changes items 4 and 8 (numbered 4 and 6 at Gate 1);
 - the non-goal "Offline 新刊候補";
 - "No schema, migration, RPC…";
 - Modified Capabilities;
@@ -46,15 +49,60 @@ revised in place, each marked "(revised at Gate 2)":
 **What B adds to the build:** one migration (a table and an RPC, D10), and one
 new outbox kind in `sync.js` (D3). Gate 1 had neither.
 
+### The owner's Gate 2 answers and the builder check (Gate 2, 2026-12-21)
+
+5. **The owner's choice beats the worker's release** (owner: "A"; D18). A
+   decision still applies when only the discovery worker's
+   `release_pending_copies` has moved the copy since it was pending. Another
+   device's decision still wins. The migration gains a `copy_release` table that
+   the worker's function writes, and `decide_candidate` reads.
+   - Spec: triage-page "A candidate can be kept or dismissed" no longer lists
+     the discovery worker among those whose decision is not overwritten. It
+     gains the scenario "The owner's choice beats the worker's release".
+6. **Kept adds and unlinked 出版社 names move into 新刊候補** (owner: "yes,
+   consolidate it all"; D19). The list of adds (kept adds first, with every
+   kept-add action) and 「未登録の出版社名」 move out of 検索 and into
+   新刊候補, above the candidates: moved, not duplicated. The header's
+   要確認の追加 count opens 新刊候補 there. This fixes #379.
+   - Spec: shopping-pwa "Kept adds ask for the owner" is newly MODIFIED, from
+     main's text, and gains the scenario "The count opens 新刊候補". The
+     shopping-pwa menu requirement names what 新刊候補 holds.
+   - Spec: triage-page "The page lists discovered copies after a second factor"
+     says the adds list is shown above the candidates. "新刊候補 needs the
+     network" says the adds list shows offline.
+7. **The moved page shows only a message** (Claude's call, settled by the
+   coordinator; D6). Opened from the old icon, `/triage/` tells the owner to
+   open 漫画女神 from the Home Screen and delete this icon. It has **no link**:
+   on iOS a link out of a standalone app opens Safari, where the owner is not
+   signed in.
+   - Spec: triage-page "The old address leads to the app": "SHALL link" becomes
+     "SHALL show no link".
+8. **Migration first, enforced** (D20). `deploy:sync` refuses while any
+   migration is unapplied on euterpe. D17's claim that a client arriving first
+   is harmless was wrong: PGRST202 reads as `stop`, which holds the whole queue
+   behind the first decision.
+9. **D16 gains the four triage stack tests it missed**, and settles its
+   conditional rows. The shop has no tests of its own for the sign-in form's
+   details or the loader, so those triage tests are retargeted onto the shop,
+   not dropped.
+
+**Proposal:** What Changes gains items 6 and 7 (items 6 and 5 above), item 5 and
+the Deploy item (now 8) are revised, and Modified Capabilities and Impact
+follow; each is marked "(Gate 2)".
+
+**Size:** about 12.5 hours, up from 9 (see Size).
+
 ## Intent
 
 In the owner's words (2026-12-21): "I want one icon on the homescreen for
 漫画女神, and to unify the data flow for the apps so that they don't end up
-drifting out of currency with each other."
+drifting out of currency with each other." At Gate 2: "yes, consolidate it all".
 
 Two goals, then:
 
-- **One icon.** 新刊候補 becomes a view of the app at `/shop/`.
+- **One icon.** 新刊候補 becomes a view of the app at `/shop/`. Everything that
+  asks the owner to decide (candidates, kept adds, unlinked 出版社 names) is in
+  that one view.
 - **One data flow.** A decision on a candidate is written the way every other
   write in the app is written: queued on the device, applied to the local
   snapshot at once, and sent by the same replay. So the shopping list never
@@ -68,9 +116,14 @@ Two goals, then:
   `withRetry` like every other kind.
 - A 買いたい, 後で or 調べる shows on the shopping views the moment it is made,
   offline included.
-- A decision another device (or the discovery worker) beat lands in 要確認,
-  named by title and 巻次. A replay of this device's own decision never does.
-- The old `/triage/` address and the old Home Screen icon lead to the app.
+- A decision another device beat lands in 要確認, named by title and 巻次. A
+  replay of this device's own decision never does. The worker's release never
+  beats the owner (Gate 2).
+- The kept adds and unlinked 出版社 names sit in 新刊候補, reached from ☰ or
+  the
+  要確認の追加 count, offline too (Gate 2).
+- The old `/triage/` address and the old Home Screen icon lead the owner to the
+  app.
 
 ## Non-goals
 
@@ -78,7 +131,7 @@ Two goals, then:
   owner declined putting it in the snapshot.
 - **The look.** That belongs to Claude Design's audit (#335, and the
   `ui-audit-rules` change). This change only moves triage's styles across,
-  scoped to the view (D12).
+  scoped to the view (D12), and moves the adds sections as they are (D19).
 - **#270** (title filter, batch actions), **#188** (display title), and **#189**
   (書影 covers). Each is its own change, built on this view.
 - **Moving the app off `/shop/`, and retiring `/triage/`** (Gate 1). Both wait
@@ -94,9 +147,12 @@ Things this design must not do:
   view. Nothing in 新刊候補 writes except through `enqueue`.
 - **No conflict shown for the device's own write.** A decision this device
   already applied must never read as "handled elsewhere" (D10).
+- **No second adds list** (Gate 2). The adds and 出版社 names are moved, with
+  their one renderer and one set of handlers.
 - **No candidate in IndexedDB**, beyond the snapshot rows the shop already keeps
   (`shop_pending_copy`, `shop_copy`).
-- **No new navigation** outside the ☰ menu (Gate 1, Q4).
+- **No new navigation** outside the ☰ menu and the existing 要確認の追加 count
+  (Gate 1, Q4).
 - **No control that breaks the audit's rules** (`ui-audit-rules` D2, D5). New
   and moved buttons keep the shop's `white-space: nowrap` and 44 × 44.
 
@@ -104,7 +160,7 @@ Things this design must not do:
 
 - **Deadline: Thursday 2026-12-24.** The owner leaves about 12-25, and the Japan
   trip milestone is due 12-24. Gate 3, the build, Gate 4, the merge and the
-  deploy all fit before then. The size (below) is about one working day.
+  deploy all fit before then. The size (below) is about a day and a half.
 - **Existing installs keep their data.** The scope (`/shop/`), the `storageKey`
   (`manga-megami-shop`) and the IndexedDB database (`shop`, version 1) don't
   change. An unsent outbox survives the update (D1).
@@ -112,14 +168,20 @@ Things this design must not do:
   keys and a new outbox kind fit the existing stores.
 - **Deployed migrations are never edited.** The RPC is a new migration, and
   reaches euterpe only through `deploy:migrate` over `deploy:tunnel`.
+  `release_pending_copies` is re-created by the new migration, not edited in its
+  own (D18).
+- **ADR-006:** natural keys, `FD:` lines, and no NULL marker for a missing
+  relationship: a side table instead (D18).
 - **ADR-007:** SERIALIZABLE everywhere. The RPC can fail with 40001, and
   `withRetry` retries it.
 - **ADR-003 (amended):** every authenticated request needs aal2. PostgREST's
   pre-request `require_second_factor()` covers the new function with no extra
   code.
+- **The outbox is sent strictly in order.** A write that can't be sent holds up
+  every write queued after it. This change keeps that rule (D20).
 - **The discovery worker also moves pending copies** (`release_pending_copies`,
-  daily at 03:30 JST): released ones go to `want` or `queued`. "Handled
-  elsewhere" includes the worker, not only another device.
+  daily at 03:30 JST): released ones go to `want` or `queued`. The owner's
+  decision overrides that (D18).
 - **No NDL request,** even read-only, without the owner's OK. Nothing here needs
   one: the view reads `discovery_candidates` from the database.
 
@@ -172,9 +234,9 @@ A two-way switch in the header, in place of a menu entry.
 
 ## Decisions
 
-D1, D2 and D5–D9 are the Gate 1 decisions, unchanged. D3 and D4 are revised for
-B. D10 onwards are new. Each new choice not made by the owner is marked
-**Claude's call**, with its reason.
+D1, D2 and D5–D9 are the Gate 1 decisions. D3 and D4 are revised for B. D10
+onwards are new. D18–D20 come from the Gate 2 answers. Each choice not made by
+the owner is marked **Claude's call**, with its reason.
 
 ### D1. One install: the shop's (Gate 1, unchanged)
 
@@ -200,6 +262,9 @@ sign-in forms, OTP form, sign-out, EN toggle, ⟳ button, `#notice` toast,
 has each of these. `PRECACHE` gains `triage.js`, and `VERSION` is regenerated by
 `mise run shop:version`.
 
+The view also holds the adds and 出版社 names moved from 検索, above the
+candidates (D19, Gate 2).
+
 ### D3. Decisions are queued; the list is read live (revised for B)
 
 - **The list** is read from `discovery_candidates` with `withRetry`:
@@ -208,7 +273,8 @@ has each of these. `PRECACHE` gains `triage.js`, and `VERSION` is regenerated by
     foreground, `online`, 同期, pull-down);
   - so also when the network returns, since `online` runs a sync.
 
-  It is never stored. Offline, the view says so (D15's label) and lists nothing.
+  It is never stored. Offline, the candidates part of the view says so (D15's
+  label) and lists nothing. The adds above it still show (D19).
 
 - **A decision** is
   `enqueue("triage", {copy_id, decision}, applyLocal, {label, row})`. `decision`
@@ -258,6 +324,8 @@ already holds it (D11), and the decision's own `sync()` sends it.
   `"scan"` or `"triage"`.
 - **The menu marks 新刊候補 current** by the existing `aria-current` loop in
   `showPanel`.
+- **The 要確認の追加 count** in the queue strip also opens 新刊候補 (D19, Gate
+  2).
 
 ### D5. One sign-in: the shop's session (Gate 1, unchanged)
 
@@ -265,16 +333,19 @@ Triage's own forms, EN toggle and sign-out go. Sign-out in the menu signs out of
 the whole app. `showView`, on leaving the app view, empties the candidate list
 as it empties `#list`, so no titles stay behind a sign-in form.
 
-### D6. `/triage/` becomes a moved page (Gate 1, unchanged, plus one cleanup)
+### D6. `/triage/` becomes a moved page (revised at Gate 2)
 
 `app/triage/` keeps only a new `index.html`, with an inline script and no
 `config.js`, `supabase.js`, manifest or icons:
 
 - **In a browser tab:** `location.replace("/shop/#triage")`.
 - **Installed** (`navigator.standalone`, or
-  `matchMedia("(display-mode: standalone)")`): it says, in Japanese and English,
-  that 新刊候補 is now in
-  漫画女神, and links to `/shop/#triage`.
+  `matchMedia("(display-mode: standalone)")`): a message only (Gate 2). In
+  Japanese and English, it says that 新刊候補 is now in 漫画女神, to open
+  漫画女神 from the Home Screen, and that this icon can be deleted.
+  - **No link** (Claude's call, settled by the coordinator). On iOS, a link out
+    of a standalone app opens in Safari, where the owner isn't signed in, so a
+    link would lead to a sign-in form, not to 新刊候補.
 - **The old page's leftovers** (Claude's call). The script removes the old
   page's `localStorage` keys: `triage.lang`, and supabase-js's default session
   key `sb-<first label of the host>-auth-token`. It reads neither.
@@ -295,7 +366,7 @@ as it empties `#list`, so no titles stay behind a sign-in form.
 
 Gate 2 approves this design, and Gate 3 approves `plan.md`.
 
-### D10. An idempotent decision RPC, keyed by op id (Claude's call)
+### D10. An idempotent decision RPC, keyed by op id (Claude's call; steps revised at Gate 2)
 
 **Why it needs a migration.** The obvious alternative is the existing `status`
 kind with `from: 'pending'`, a compare-and-set that reads "already at `to`" as
@@ -310,7 +381,8 @@ Both would show a false "handled elsewhere", which the anti-goals forbid.
 Recording the op id makes the replay exact, as `purchase_op` does for
 `record_purchase`.
 
-**Migration** `supabase/migrations/20261223000100_candidate_decisions.sql`:
+**Migration** `supabase/migrations/20261223000100_candidate_decisions.sql`. It
+also holds D18's `copy_release` and the re-created `release_pending_copies`.
 
 - **Table `candidate_decision`:**
   - `op_id uuid PRIMARY KEY`;
@@ -331,13 +403,13 @@ Recording the op id makes the replay exact, as `purchase_op` does for
     Arguments are qualified as `decide_candidate.op_id` inside, as
     `record_purchase` does.
   - **Why INVOKER:** the owner already has UPDATE and DELETE on 個別資料
-    (`dismiss_discovered` is INVOKER for the same reason). The function only
-    puts the steps in order, inside one transaction. The repository's rule is
-    DEFINER only for what the caller may not do itself (as `want_magazine_issue`
-    writing `item_origin`), and nothing here is such a case.
-    `is_loaded_manifestation`, which reads `ingest`, is already DEFINER and is
-    called as it is.
-- **The function's steps:**
+    (`dismiss_discovered` is INVOKER for the same reason), and is granted DELETE
+    on `copy_release` (D18). The function only puts the steps in order, inside
+    one transaction. The repository's rule is DEFINER only for what the caller
+    may not do itself (as `want_magazine_issue` writing `item_origin`), and
+    nothing here is such a case. `is_loaded_manifestation`, which reads
+    `ingest`, is already DEFINER and is called as it is.
+- **The function's steps** (steps 5–7 revised at Gate 2 for D18):
   1. **Replay.** If a `candidate_decision` row has this `op_id`:
      - when its `copy_id` and `decision` match, return
        `{"decision": …, "replayed": true}`, writing nothing;
@@ -351,21 +423,27 @@ Recording the op id makes the replay exact, as `purchase_op` does for
      `55000` with no hint: it was never a candidate.
   5. **Already at the decision.** If the status already equals a `want`,
      `queued` or `research` decision (the worker or another device chose the
-     same), go to step 7 without an UPDATE. Claude's call: the owner's intent
+     same), go to step 8 without an UPDATE. Claude's call: the owner's intent
      holds, so it isn't a conflict.
-  6. **Moved on.** Otherwise, if the status is not `pending`, raise `55000` with
+  6. **Released by the worker** (Gate 2). If the status is not `pending` but the
+     copy's release is current (D18), the owner's decision overrides it: delete
+     the `copy_release` row, and go on to step 7. For `dismiss`, first set the
+     status back to `pending`, so `dismiss_discovered` accepts the copy.
+  7. **Moved on.** Otherwise, if the status is not `pending`, raise `55000` with
      HINT `handled_elsewhere` and DETAIL the current status (the enum value as
      text).
-  7. **Apply.**
+  8. **Apply.**
      - For `want`, `queued` or `research`: `UPDATE 個別資料 SET status`.
-     - For `dismiss`: `PERFORM dismiss_discovered(copy_id)`. Its refusals pass
-       through, including `55000` with HINT `has_records`. Its own not-pending
-       check can't fire after step 6.
-  8. **Record.** Insert the `candidate_decision` row, and return
+     - For `dismiss`: delete any `copy_release` row of the copy (Gate 2: a stale
+       row, from a copy released and later reset to pending by hand, would make
+       `dismiss_discovered`'s DELETE hit the foreign key, which it reports as
+       `has_records`). Then `PERFORM dismiss_discovered(copy_id)`. Its refusals
+       pass through, including `55000` with HINT `has_records`.
+  9. **Record.** Insert the `candidate_decision` row, and return
      `{"decision": …, "replayed": false}`.
 
-  Every refusal aborts the transaction, so a refused decision records no row,
-  and a later fix (the owner deciding again) is a new op.
+  Every refusal aborts the transaction, so a refused decision records no row and
+  deletes no release, and a later fix (the owner deciding again) is a new op.
 
 - **Grants:**
   - `REVOKE EXECUTE ON FUNCTION decide_candidate(uuid, integer, text) FROM PUBLIC, anon, service_role, discovery_worker`,
@@ -376,7 +454,7 @@ Recording the op id makes the replay exact, as `purchase_op` does for
     UPDATE or DELETE for anyone but `postgres`.
 - **Comments:** `COMMENT ON FUNCTION` states the steps, the refusals with their
   SQLSTATEs and hints, and the spec requirement it serves (`client/triage-page`,
-  "A candidate can be kept or dismissed"; this design D10).
+  "A candidate can be kept or dismissed"; this design D10, D18).
 - **pgTAP,** `supabase/tests/400_candidate_decisions.test.sql`, one transaction.
   Each line is one assertion or one small group:
   - **grants:** `anon`, `service_role` and `discovery_worker` can't execute;
@@ -392,16 +470,16 @@ Recording the op id makes the replay exact, as `purchase_op` does for
     `P0002`, HINT `handled_elsewhere`.
   - **has_records:** a copy with a `purchase_item` row raises `55000`, HINT
     `has_records`, and records no op.
-  - **already there:** a copy the worker already set to `want` (set by hand in
-    the test), decided `want`, succeeds.
+  - **already there:** a copy another device already set to `want`, decided
+    `want`, succeeds.
   - **loaded:** a loaded pending copy raises `55000` with no hint.
   - **bad input:** an unknown decision raises `22023`, and so does an op id
     reused with another decision.
+  - D18's release cases (Gate 2), listed there.
   - **Not tested:** aal1 refusal. `require_second_factor` is PostgREST's, and is
     covered by the stack test (D16).
 - **`manga.sql`:** regenerated by `mise run db:dump`. `db:test` checks the
-  harness rules: the FD line, the natural key (the PK), RESTRICT (no FK here),
-  and the anon grants.
+  harness rules: the FD lines, the natural keys, RESTRICT, and the anon grants.
 
 The old page's direct conditional update stays possible for anyone holding a
 session (the owner has UPDATE on 個別資料). Only the app stops using it.
@@ -418,6 +496,11 @@ spans `snapshot`:
 
 All three kept statuses are in `shop_copy`'s view filter (`research`, `queued`,
 `want`, …), so the copy appears in the right preset at once.
+
+**A copy the worker released after the list was read** (Gate 2) is already in
+`shop_copy` at the worker's status once a refresh has run. The decision then
+sets that row's status (as `setLocalStatus` does), rather than adding a second
+row: `applyLocal` looks in `shop_copy` first.
 
 **D11a. A candidate not in `shop_pending_copy`.** This happens when it was
 discovered after the last snapshot, which is common, since the worker runs at
@@ -494,6 +577,8 @@ The candidate rules of `triage.css` are appended to `shop.css` under a
   `display: flex; flex-wrap: wrap; gap: 0.5rem`, and the 420 px media query
   goes. This is `ui-audit-rules` task 2.2's fix, made here because the move
   would otherwise break its D2. No other restyling.
+- **The moved adds sections** (D19) keep their `shop.css` rules. If any is
+  scoped under `#view-search`, it is rescoped to the sections' own ids.
 
 ### D13. 要確認 for decisions (Claude's call)
 
@@ -526,6 +611,9 @@ kinds, stays in #399.
     panel, scan included, so a launch after the scan view opens on
     買い物リスト as the spec says. The write is not awaited, and a failed write
     is ignored.
+  - 新刊候補 reached through the 要確認の追加 count counts as shown (Gate 2,
+    Claude's call): one rule, "the last view shown", is easier to predict than a
+    rule that depends on how the view was reached.
 - **`#triage`:** `boot()` reads `location.hash`. If it is `#triage`, it clears
   it with `history.replaceState(null, "", location.pathname + location.search)`,
   so a later reload follows the remembered view instead. Then:
@@ -533,14 +621,14 @@ kinds, stays in #399.
     `"triage"`;
   - otherwise it is `"list"`.
 
-  A `hashchange` listener does the same while the app runs (a link to `#triage`
-  tapped from the moved page in the same tab).
+  A `hashchange` listener does the same while the app runs.
 
 - **The first paint:** `boot()` today shows the cached list before `route()`.
-  When the first panel is 新刊候補, it shows that panel with 読み込み中…
-  instead. `route()` loads the candidates once the session is at aal2.
-  - Offline launch (`route()`'s `"offline"` view): the panel says offline. The
-    `online` sync then loads it (D3).
+  When the first panel is 新刊候補, it shows that panel instead: the adds from
+  the cache at once, and 読み込み中… in place of the candidates. `route()` loads
+  the candidates once the session is at aal2.
+  - Offline launch (`route()`'s `"offline"` view): the candidates part says
+    offline. The `online` sync then loads it (D3).
 
 ### D15. Pull-down and the ⟳ button (Claude's call)
 
@@ -560,35 +648,48 @@ kinds, stays in #399.
   It becomes 「オフラインです。接続すると読み込みます」 / "You're offline. The
   list loads when you reconnect." Final wording is #335's.
 
-### D16. Tests (Claude's call on which triage tests survive)
+### D16. Tests (Claude's call on which triage tests survive; revised at Gate 2)
 
-Triage's WebKit tests in `tests/deploy/test_stack.py` move to
+Triage's WebKit tests in `tests/deploy/test_stack.py` (27 of them) move to
 `tests/deploy/test_shop_stack.py`. They then run on the shop's harness
 (`_shop_context`, `shop_signed_in`, `world`), which serves `/shop/**` from the
 files with service workers blocked. Each survivor is retargeted, not copied.
-Tests whose subject is now shop code that already has a test are dropped, per
-`tests-carry-their-weight`.
 
-| Old triage test                                                        | Fate                                                                                                                                                                     |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lists_candidates_at_aal2`                                             | kept; also asserts `#credit` is visible on the view ("Credit line present")                                                                                              |
-| `empty_list_says_so`                                                   | kept                                                                                                                                                                     |
-| `want_sets_status`, `queued_sets_status`                               | merged into one test: two candidates, `want` and `queued`; DB statuses after the sync                                                                                    |
-| `dismiss_removes_candidate`                                            | kept; `seen_identifier` still holds the ISBN                                                                                                                             |
-| `failed_write_keeps_candidate`                                         | retargeted to B's meaning of "A failed write keeps the candidate" (a `purchase_item` row; 要確認 says has_records)                                                       |
-| `offline_says_so_and_reloads_on_reconnect`                             | kept                                                                                                                                                                     |
-| `stale_copy_is_not_overwritten`                                        | becomes "Handled elsewhere reaches 要確認" (and the shopping list then shows `want`)                                                                                     |
-| `amazon_cover`                                                         | kept (the mark's path is now `amazon-mark.png` under `/shop/`)                                                                                                           |
-| `credit_line`                                                          | folded into the first row                                                                                                                                                |
-| `message_follows_language_toggle`                                      | becomes "English from the app's menu"                                                                                                                                    |
-| `list_is_cleared_when_session_drops`                                   | kept, against the view                                                                                                                                                   |
-| `aal1_cannot_dismiss` (API only)                                       | stays in `test_stack.py`; also calls `decide_candidate` at aal1 and expects refusal                                                                                      |
-| `password_alone_shows_nothing`, `aal1_session_asks_for_code`           | dropped: `test_password_alone_shows_nothing` (shop) covers the app's one sign-in; its assertion gains "no candidate card"                                                |
-| `missing_config…`, `slow_config…`                                      | dropped: the shop's loader tests cover `app.js`'s import                                                                                                                 |
-| `full_width_code…`, `signin_submit_disabled…`, `code_submit_disabled…` | dropped if the shop's stack tests already cover `auth.js`'s code normalisation and `whileBusy`; the builder confirms each, and retargets any that has no shop equivalent |
-| `reload_keeps_in_flight_card_disabled`                                 | dropped: decisions are local and instant, so there is no in-flight card                                                                                                  |
-| `action_auth_error_returns_to_code_prompt`                             | dropped: the outbox's auth handling is `test_error_classes`                                                                                                              |
-| `benign_errors_do_not_cover_a_working_page`                            | dropped if the shop has the same test of `app.js`'s identical handler; otherwise retargeted                                                                              |
+**Checked at Gate 2:** the shop's stack tests have no test of their own for:
+
+- the full-width or malformed TOTP code;
+- the sign-in and code submit buttons disabled while running;
+- the loader failing on a missing or slow `config.js`;
+- `app.js`'s error handlers.
+
+The triage tests of those pinned real bugs (#171, #174–#176) in code the shop
+copied. So they are retargeted onto the shop, merged in pairs, rather than
+dropped. Only tests whose subject is gone, or is already tested in the shop, are
+dropped, per `tests-carry-their-weight`.
+
+| Old triage test                                                                            | Fate                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lists_candidates_at_aal2`                                                                 | kept; also asserts `#credit` is visible on the view ("Credit line present")                                                                                                                    |
+| `empty_list_says_so`                                                                       | kept                                                                                                                                                                                           |
+| `want_sets_status`, `queued_sets_status`                                                   | merged into one test: two candidates, `want` and `queued`; DB statuses after the sync                                                                                                          |
+| `dismiss_removes_candidate`                                                                | kept; `seen_identifier` still holds the ISBN                                                                                                                                                   |
+| `dismiss_with_records_keeps_card_and_says_why` (Gate 2)                                    | becomes B's "A failed write keeps the candidate": a `physical_item_details` row; 要確認 says has_records, in Japanese and then English from ☰; the candidate is listed again, still `pending` |
+| `failed_write_keeps_candidate`                                                             | dropped (Gate 2): its 500 `XX000` now keeps the write queued (`stop`), which `test_partial_replay` and `test_error_classes` cover, and its `.error` line has no subject on a queued card       |
+| `offline_says_so_and_reloads_on_reconnect`                                                 | kept                                                                                                                                                                                           |
+| `stale_copy_is_not_overwritten`                                                            | becomes "Handled elsewhere reaches 要確認" (and the shopping list then shows `want`)                                                                                                           |
+| `amazon_cover`                                                                             | kept (the mark's path is now `amazon-mark.png` under `/shop/`)                                                                                                                                 |
+| `credit_line`                                                                              | folded into the first row                                                                                                                                                                      |
+| `message_follows_language_toggle`                                                          | becomes "English from the app's menu"                                                                                                                                                          |
+| `action_buttons_fit_a_narrow_phone` (Gate 2)                                               | kept: at 390 and 320 px, in Japanese and then English from ☰, no action button's content is wider than the button. Its "two rows of two" check goes: the row now wraps whole buttons (D12)    |
+| `list_is_cleared_when_session_drops`                                                       | kept, against the view                                                                                                                                                                         |
+| `action_auth_error_returns_to_code_prompt`                                                 | merged into the row above: the aal1 swap is made during a decision's send, so one test shows the code prompt and the emptied list                                                              |
+| `aal1_cannot_dismiss` (API only)                                                           | stays in `test_stack.py`; also calls `decide_candidate` at aal1 and expects refusal                                                                                                            |
+| `password_alone_shows_nothing`, `aal1_session_asks_for_code`                               | folded into the shop's `test_password_alone_shows_nothing`: after the password, a reload still asks for the code, and no candidate card exists                                                 |
+| `missing_config…`, `slow_config…`                                                          | retargeted as one shop loader test: a missing `/shop/config.js` says "Failed to load", and a slow one still loads                                                                              |
+| `full_width_code…`, `code_format_error_follows_language` (Gate 2)                          | retargeted as one shop `#otp` test: a full-width code reaches verify; 「12」 shows the 6-digit error, which follows English from ☰                                                            |
+| `signin_submit_disabled…`, `code_submit_disabled…`                                         | retargeted as one shop test: each submit button is disabled while its request runs                                                                                                             |
+| `benign_errors_do_not_cover_a_working_page`, `script_error_after_render_is_shown` (Gate 2) | retargeted as one shop test of `app.js`'s handlers: after render, a ResizeObserver or object-less error leaves `#message` alone, and a real error is shown                                     |
+| `reload_keeps_in_flight_card_disabled`                                                     | dropped: decisions are local and instant, so there is no in-flight card                                                                                                                        |
 
 **New stack tests,** each covering several scenarios:
 
@@ -602,17 +703,35 @@ Tests whose subject is now shop code that already has a test are dropped, per
    - 買い物リスト last, open `/shop/#triage`: 新刊候補, and the hash is cleared;
    - 会計 last, open `/shop/`: 買い物リスト.
 3. **Offline decision:**
-   - with the list shown, go offline and choose 買いたい: the card
-     goes, 送信待ち
-     +1, 買い物リスト lists the copy as `want`;
+   - with the list shown, go offline and choose 買いたい: the card goes, one
+     more write waits, 買い物リスト lists the copy as `want`;
    - back online: the DB has `want`, and nothing waits.
 4. **Replay:** route `/rest/v1/rpc/decide_candidate` to pass the request to the
    server and then abort the response. The app retries. The DB has the
    decision, 要確認 is empty, and nothing waits.
-5. **Moved page:**
+5. **Worker release** (Gate 2): with the list shown, call
+   `release_pending_copies()` as the worker (the copy goes to `want`), then
+   choose 後で on the stale card. The copy is `queued`, and 要確認 is empty.
+6. **Moved page** (revised at Gate 2):
    - in a tab, the address becomes `/shop/#triage`;
    - with `navigator.standalone` set true by an init script: it stays, shows the
-     message and the link, and makes no `/rest` or `/auth` request.
+     message, has no `<a>` element, and makes no `/rest` or `/auth` request.
+
+**The kept-add and variant tests** (Gate 2, D19): those that open 検索 to reach
+`#adds` or `#variants` open 新刊候補 instead, through a helper that replaces
+`_open_search` for them. These are:
+
+- `test_kept_adds_ask_for_owner`, which also taps the count: 新刊候補 is shown
+  at the list ("The count opens 新刊候補");
+- `test_kept_add_actions_offline`, which reaches the list offline from the
+  count, at 390 px ("Phone use while shopping");
+- `test_publisher_variants_listed`;
+- `test_add_outcome_shown`;
+- `test_add_answer_without_sync`.
+
+`test_title_search_offers_add`, `test_language_toggle` and
+`test_isbn_not_truncated_320px` also touch 検索. The builder checks whether they
+read the adds sections, and retargets only those that do.
 
 **Unit tests:**
 
@@ -625,24 +744,31 @@ Tests whose subject is now shop code that already has a test are dropped, per
 - `tests/app/test_app_theme.py`: the triage palette pairing, the triage manifest
   test and the `triage.png` staging checks go. A check that staging writes only
   `triage/index.html` replaces them.
-- `tests/deploy/test_smoke.py` and `test_deploy_tasks.py` follow D17.
+- `tests/deploy/test_migrate.py`: `--check` exits 1 naming an unapplied
+  migration, and 0 with none (D20).
+- `tests/deploy/test_smoke.py` and `test_deploy_tasks.py` follow D17 and D20.
 - `test_shop_files.py`'s precache check picks up `triage.js` with no change.
 
 **Scenario → test mapping** goes in the PR, as Gate 4 requires.
 
-### D17. Deploy (Claude's call on the order)
+### D17. Deploy (Claude's call on the order; revised at Gate 2)
 
-1. **Migration first,** by the documented route (`deploy:tunnel`, then
-   `deploy:migrate`, dry run first; `deploy/README.md`).
-   - A client that arrives first is harmless: until the function exists,
-     `decide_candidate` answers PostgREST's PGRST202 (404). `classifyError`
-     reads that as `stop`, so decisions wait in the outbox.
-   - Migration first just avoids that wait.
+1. **Migration first, enforced** (D20): `deploy:tunnel`, then `deploy:migrate`
+   (dry run first; `deploy/README.md`). `deploy:sync` then checks that nothing
+   is left unapplied before it copies anything.
+   - **Why it matters** (Gate 2, correcting the first draft). A client that
+     arrived first would not be harmless. Until the function exists,
+     `decide_candidate` answers PostgREST's PGRST202 (404), and `classifyError`
+     reads that as `stop`. The pass stops at the first decision, and the queue
+     is sent strictly in order. So every cart toggle and purchase queued after
+     it would wait too, until the migration landed.
 2. **Then the apps:** `deploy:stage-apps` and `deploy:sync`. No root step, no
-   compose or route change, no worker rebuild.
+   compose or route change. No worker rebuild either: `release_pending_copies`
+   changes inside the database, and the worker calls it by name.
 3. **`deploy:smoke`'s `triage page served` is rewritten:**
    - `/triage` → 302 → `/triage/`;
-   - `/triage/` 200, linking `/shop/#triage`, and naming no `config.js`;
+   - `/triage/` 200, naming `/shop/#triage` (its redirect target) and no
+     `config.js`;
    - `/shop/triage.js` 200 with a JavaScript type;
    - `/shop/manifest.json` 200 as JSON, named 漫画女神, and one icon it names
      200 as `image/png`. That last check is what #318 asked for, now for the one
@@ -651,17 +777,19 @@ Tests whose subject is now shop code that already has a test are dropped, per
    - step 13 is rewritten: the moved page, nothing to write in
      `triage/config.js`, which stays on euterpe unused until `/triage/` is
      retired;
+   - the sync step says it needs the tunnel and `MIGRATE_DSN` (D20);
    - step 15 is checked for triage mentions.
 
 **Moving the installs over** (owner, after `deploy:sync`):
 
 - **iPhone (漫画女神):** open it online. It finds the new `VERSION` and reloads.
-  The session, snapshot and outbox are kept. ☰ now lists 新刊候補.
+  The session, snapshot and outbox are kept. ☰ now lists 新刊候補, and the
+  要確認の追加 count opens it.
 - **iPad (漫画女神 and 新刊候補):**
   1. Open 漫画女神 online. It reloads into the new version. Choose 新刊候補
-     in ☰: the candidates are listed, with no sign-in.
-  2. Open the old 新刊候補 icon. It should show the moved page (message and
-     link), not redirect.
+     in ☰: the kept adds and the candidates are listed, with no sign-in.
+  2. Open the old 新刊候補 icon. It should show the message (Gate 2: open
+     漫画女神 from the Home Screen, and delete this icon), not redirect.
   3. Delete the old icon.
 
   **Gate 4 check:** step 2 also shows whether the old icon had storage of its
@@ -672,6 +800,144 @@ Tests whose subject is now shop code that already has a test are dropped, per
 
 - **If the iPad has no 漫画女神 icon:** open `/shop/` in Safari, Share → Add to
   Home Screen, sign in once (password and code).
+
+### D18. The owner's choice beats the worker's release (owner, Gate 2)
+
+The owner's answer "A": if `release_pending_copies` moved the copy (pending →
+`want` or `queued`) after the owner tapped, but before the queued decision
+arrived, the decision still applies. Another device's decision still wins, and
+lands in 要確認 as "handled elsewhere".
+
+**How the server tells them apart** (Claude's call). The worker's function
+records each release in a side table, and a release counts as **current** while
+nothing else has touched the copy since:
+
+- **Table `copy_release`**, in D10's migration:
+  - `個別資料_id integer PRIMARY KEY REFERENCES 個別資料 (id) ON DELETE RESTRICT`;
+  - `status item_status NOT NULL CHECK (status IN ('want', 'queued'))`;
+  - `released_at timestamptz NOT NULL`;
+  - `created_at` and `modified_at`, with the `update_modified_at()` trigger.
+  - `COMMENT ON TABLE` carries `FD: 個別資料_id -> status, released_at`, and
+    states the "current" rule below.
+  - One row per copy, the latest release, because only the latest matters to the
+    rule. A copy released, reset to pending by hand and released again updates
+    its row. ADR-006: the release is a row in a side table, not a nullable
+    marker on 個別資料, and the PK is its natural key.
+- **Written by `release_pending_copies`**, re-created whole in the new migration
+  with `CREATE OR REPLACE FUNCTION` (same signature, so the worker's call is
+  unchanged). Its body is copied from
+  `20261220000200_release_pending_copies.sql`, plus, after each copy's UPDATE,
+  `INSERT INTO copy_release … VALUES (copy_id, new status, now()) ON CONFLICT (個別資料_id) DO UPDATE SET status = EXCLUDED.status, released_at = EXCLUDED.released_at`.
+  It stays SECURITY DEFINER, owned by `postgres`, so the worker's role gets no
+  grant on the table. Its `COMMENT ON FUNCTION` gains the sentence "Records each
+  release in copy_release (unified-app D18)".
+- **"Current":** `r.status = c.status AND r.released_at = c.modified_at`.
+  - Why this holds: the release's UPDATE fires `update_modified_at()`, which
+    sets `modified_at = now()`, the same transaction timestamp the release
+    records in `released_at`.
+  - Any later UPDATE of the copy moves `modified_at`, so the release stops being
+    current: another device's decision, a cart toggle, even a note edit.
+  - That errs towards "handled elsewhere", which is the safe side: the owner
+    sees it in 要確認 and decides again.
+- **The tap time is not compared** (Claude's call). A decision overrides any
+  current release, even when the owner tapped a stale card after the release.
+  The owner looked at a pending candidate and chose; the worker's status was a
+  default. The client's clock would be trusted for nothing else, and offline
+  taps make it unreliable.
+- **`decide_candidate`** uses it in D10's step 6. The override deletes the
+  `copy_release` row, so a replay can't override twice, and the row can't block
+  a later dismissal.
+- **Grants:**
+  `REVOKE ALL ON copy_release FROM anon, authenticated, service_role, discovery_worker`,
+  then `GRANT SELECT, DELETE ON copy_release TO authenticated` (for the INVOKER
+  function).
+- **Alternatives rejected:**
+  - a nullable "released by the worker" column on 個別資料: a NULL marker
+    (ADR-006), and every other write path would have to clear it;
+  - comparing statuses alone: a copy another device set to the worker's status
+    would read as a release;
+  - the client's tap time, sent with the decision: see above.
+- **pgTAP** (in `400_candidate_decisions.test.sql`):
+  - `release_pending_copies()` writes one `copy_release` row per moved copy,
+    with `released_at` equal to the copy's `modified_at`;
+  - **a decision after a release applies:** a copy released to `want`, decided
+    `queued`, is `queued`, and its `copy_release` row is gone;
+  - **a dismissal after a release applies:** the copy is deleted;
+  - **a decision after another device's decision is refused:** a released copy
+    then changed by another device raises `55000`, HINT `handled_elsewhere`;
+  - **a replay is not a conflict:** the first decision's op, sent again, returns
+    `replayed: true`.
+
+  **A pgTAP trap:** the test file is one transaction, so `now()` never moves,
+  and a later UPDATE in the test leaves `modified_at` equal to `released_at`. To
+  stand for "another device, in a later transaction", the test moves
+  `copy_release.released_at` back by one second before that UPDATE. The test
+  says so in a comment.
+
+**Spec:** triage-page "A candidate can be kept or dismissed" now says that a
+candidate decided meanwhile on another device is not overwritten, and that a
+copy only the discovery worker's release has moved takes the owner's decision.
+The scenario "The owner's choice beats the worker's release" pins it.
+`ingestion/discovery`'s "Released pending copies move on" is unchanged: the
+release does what it did. The record of it is internal, and named in the
+function's comment.
+
+### D19. Kept adds and 出版社 names move into 新刊候補 (owner, Gate 2)
+
+The owner's answer: "yes, consolidate it all". This fixes #379.
+
+- **What moves:** the `#variants` section (「未登録の出版社名」) and the `#adds`
+  section move out of `#view-search` into `#view-triage`, above the candidates,
+  in that order, with their ids.
+  - The whole adds list moves, not just its kept part (Claude's call). It is one
+    list, which already shows kept adds first ("Kept adds ask for the owner"),
+    and splitting it would make two renderers.
+- **What stays in 検索:**
+  - the search form and its results, which still include adds matching the title
+    ("Search by title");
+  - the circle results;
+  - the add form.
+- **One code path:**
+  - the part of `renderSearch` that draws `#variants` and `#adds` becomes its
+    own function. It is called when 新刊候補 is shown, from `renderQueue`
+    while 新刊候補 is shown (in place of the `renderSearch` redraw), and on a
+    language change;
+  - the click handlers on `#adds` and `#variants`, and the kept-add dialogs, are
+    unchanged, since the ids move with the sections;
+  - `renderSearch` no longer draws them.
+- **Offline:** the sections are drawn from the snapshot and the `adds` store, so
+  they show with no network. Only the candidates part says offline.
+- **The 要確認の追加 count** (`#kept-adds-count`) shows 新刊候補 and scrolls to
+  `#variants` when it is listed, else `#adds`, as it did in 検索.
+  - On the phone in a shop, tapping the count reaches every kept-add action,
+    offline included. The scan button hides there (D4), as it would on any view
+    the owner isn't scanning from.
+- **Styles:** see D12. No new labels: the section headings keep their keys.
+- **Spec:**
+  - shopping-pwa "Kept adds ask for the owner" is MODIFIED from main's text. It
+    says where the list is, what the count does, and that both work offline,
+    with the new scenario "The count opens 新刊候補". Its other scenarios are
+    main's, unchanged.
+  - "Unlinked 出版社 names ask for the owner" already says "with the kept adds",
+    so it follows with no change.
+  - The menu requirement's 新刊候補 entry now names all three things it holds.
+
+### D20. Migration first, enforced (Claude's call, settled by the coordinator; Gate 2)
+
+- **`scripts/deploy/migrate.py --check`:** read-only. It runs the existing
+  `pending()` against the target and prints each unapplied file. It exits 1 when
+  any is unapplied, and 0 when none is. It never writes, so it needs no
+  `--dry-run`.
+- **Task `deploy:migrated`:** runs it. The DSN comes from `MIGRATE_DSN`, set
+  from `op` at call time, never on the command line.
+- **`deploy:sync` depends on `deploy:migrated`,** so no app reaches euterpe
+  while its migrations are missing. The check runs before the staging and the
+  rsync.
+- **Cost:** every `deploy:sync` now needs `deploy:tunnel` running and
+  `MIGRATE_DSN` set. This is an owner question (see the report), since it
+  changes the owner's routine for every sync.
+- **Unchanged:** the queue's in-order rule. A missing function still stops the
+  pass, as any `stop` does.
 
 ## Relation to `ui-audit-rules` (#335)
 
@@ -717,22 +983,31 @@ Audit first costs more:
 - "The header at 320 px" should be reworded to the app's header, or dropped;
 - its tasks 1.1 and 2.2 shrink (the `.actions` row is already a wrapping flex
   row);
-- its D6's "新刊候補's strings" means the shop's `LABELS`.
+- its D6's "新刊候補's strings" means the shop's `LABELS`;
+- (Gate 2) its "Every label in the shop at 320 px" scenario lists 検索 among the
+  views to check. The kept-add cards and the 出版社 names are now in
+  新刊候補, so that view belongs in its list.
 
 **If the audit merges first** instead, this change carries its 新刊候補 fixes
 into the `#view-triage` section and moves its new tests. That is about half an
 hour more here.
 
 **No delta collision.** `ui-audit-rules` modifies shopping-pwa "Cards show every
-value in full". This change doesn't touch that requirement. It modifies "A
-header menu reaches the purchase list", "Offline write queue" and "Scanning
-starts from a floating button", and the audit modifies none of those.
+value in full". This change doesn't touch that requirement. It modifies:
+
+- "A header menu reaches the purchase list";
+- "Offline write queue";
+- "Scanning starts from a floating button";
+- "Kept adds ask for the owner" (Gate 2).
+
+The audit modifies none of those.
 
 **The audit's rules, here:** not applied. Nothing built here breaks them:
 
 - the 新刊候補 menu entry and the moved actions are shop `button`s, so nowrap
   and at least 44 × 44 (D4, D12);
-- the actions row wraps between whole buttons (D12).
+- the actions row wraps between whole buttons (D12);
+- the moved adds sections keep the shop's styles, unchanged (D19).
 
 **The audit's yardstick** (its design, "not added by this change"):
 
@@ -760,15 +1035,9 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
   triage manifest and icons go, and D17's smoke check does the same for the
   shop's manifest and an icon, which the issue also suggested. Closed as done in
   its surviving form.
-- **#379** (Triage page: the kept-add and 出版社 variant actions). Claude's
-  call: closed as superseded.
-  - It asked for the shop's kept-add actions on the triage page because the page
-    had no outbox and the iPad used the page.
-  - After this change, the iPad's 新刊候補 _is_ the shop app, whose 検索
-    view and 要確認の追加 count already offer every one of those actions,
-    through the outbox.
-  - If the owner wants them on the 新刊候補 view itself, say so at Gate 2, and
-    it stays open as a layout question for #270's change instead.
+- **#379** (Triage page: the kept-add and 出版社 variant actions). Fixed by D19
+  (Gate 2, the owner's answer): the kept adds, every kept-add action and the
+  unlinked 出版社 names are in 新刊候補.
 
 **Left open:**
 
@@ -786,10 +1055,12 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
 - **#188** (display title on cards). Needs a schema change to
   `discovery_candidates`. Its own change.
 - **#178** (how a pending discovered copy gets purchase rows). An investigation.
-  This change only routes its symptom (`has_records`) to
-  要確認 (D13).
-- **#362 and #295** (flaky shop stack tests). This change doesn't edit those
-  tests or the code they suspect.
+  This change only routes its symptom (`has_records`) to 要確認 (D13).
+- **#362 and #295** (flaky shop stack tests). #362's test,
+  `test_kept_adds_ask_for_owner`, is retargeted to 新刊候補 here (D19). The
+  builder should read its box only after a retried condition, as #362 says,
+  since the test is being edited anyway. #362 stays open until that flake is
+  seen gone in CI. #295 is untouched.
 - **Matched by the search but not about these files:** #356 is this change.
   #310, #291, #82, #324, #255, #54 and #407 mention triage, `SETTLED` or
   `app.js` in passing.
@@ -800,6 +1071,7 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
   - the i18n keys for 新刊候補's labels (`menuTriage` and the moved triage keys,
     prefixed where they clash with the shop's, such as `title` and `queued`);
   - the CSS selector details under `#view-triage`;
+  - the function split out of `renderSearch` (D19);
   - the new stack tests' names.
 - **Where the "candidates hidden while queued" filter reads the outbox:** one
   `all("outbox")` per list render is enough at this scale.
@@ -810,23 +1082,29 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
 - **The D11 hazard:** how `waitingStatus` is extended so a re-applied insert and
   a status change to `shop_copy` in one transaction both land. It needs a test
   that fails first.
-- **Which dropped triage tests have no shop equivalent** (D16's conditional
-  rows), checked by reading the shop's tests, not assumed.
-- **The `proposal.md` revisions** are done in this commit. `tasks.md` is
-  rewritten at step 3.
+- **The 検索 tests** that may read the adds sections (D16's last paragraph).
+- **`release_pending_copies`'s body:** copied verbatim from its migration, with
+  only the `copy_release` upsert added. A diff of the two bodies goes in the PR.
+- **The `proposal.md` revisions** are done. `tasks.md` is rewritten at step 3.
 
 ## Size
 
-About **9 hours** of work, by part:
+About **12.5 hours** of work, by part (Gate 2: up from 9, by about 3.5 hours for
+D18–D20 and the fuller D16):
 
 | Part                                                                                                                                                                      | Time  |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Migration, pgTAP, `db:dump` (D10)                                                                                                                                         | 1.5 h |
+| Migration: `candidate_decision`, `copy_release`, `decide_candidate`, `release_pending_copies` re-created; pgTAP; `db:dump` (D10, D18)                                     | 2.5 h |
 | `sync.js`: the `triage` kind, local apply and re-apply with the `waitingStatus` join, `SETTLED`, `classifyError`, `failure().hint`, `attentionText` (D3, D11, D13)        | 1.5 h |
 | The view: `triage.js` ported, markup, menu entry, i18n keys, scan hiding, `prefs.view` and `#triage`, sync hooks, CSS fold, `sw.js` and `VERSION` (D2, D4, D12, D14, D15) | 2.5 h |
-| Moved page, `stage_apps.py`, `smoke.py`, README (D6, D7, D17)                                                                                                             | 1 h   |
-| Tests: retargeting about 10 triage tests, 5 new stack tests, unit test edits (D16)                                                                                        | 2 h   |
+| The adds sections moved, `renderSearch` split, the count's target (D19)                                                                                                   | 1 h   |
+| Moved page, `stage_apps.py`, `smoke.py`, `migrate.py --check` and the sync dependency, README (D6, D7, D17, D20)                                                          | 1.5 h |
+| Tests: about 20 triage tests retargeted into about 15, 6 new stack tests, 5 kept-add tests retargeted, unit test edits (D16)                                              | 3 h   |
 | Review fixes and CI                                                                                                                                                       | 0.5 h |
 
-The owner's deploy steps (migration, sync, the two devices) take about 15
-minutes, outside this estimate.
+The coordinator's guess was about 11 hours. The extra 1.5 hours are the test
+work: retargeting the sign-in and loader tests, which the shop turned out not to
+have, rather than dropping them.
+
+The owner's deploy steps (tunnel, migration, sync, the two devices) take about
+15 minutes, outside this estimate.

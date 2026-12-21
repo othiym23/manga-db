@@ -11,7 +11,11 @@ SHALL show candidates only once the session is at `aal2`, and SHALL ask for no
 sign-in of its own once the app is signed in. It SHALL list every row of
 `discovery_candidates`, newest first, with the 著作 title, edition, 巻次,
 release date, publisher and ISBN. The list SHALL be loaded each time the view is
-shown, and again when the owner pulls it down to sync.
+shown, and again when the owner pulls it down to sync. Above the
+candidates, 新刊候補 SHALL show the app's list of adds and its
+unlinked 出版社 names (spec `client/shopping-pwa`, requirements "Kept adds ask
+for the owner" and "Unlinked 出版社 names ask for the owner"; owner, Gate 2,
+2026-12-21).
 
 #### Scenario: Password alone shows nothing
 
@@ -47,14 +51,16 @@ dismissal function. Each decision SHALL be a write in the app's queue (spec
 every other write, and the candidate SHALL leave the list as soon as the
 decision is queued, with or without the network. A candidate SHALL NOT be listed
 while a decision on it waits to be sent. A decision SHALL change the copy only
-while it is still a pending candidate, so a candidate decided elsewhere
-meanwhile (on another device, or by the discovery worker) is not overwritten; a
-decision that finds the copy already at the status it sets SHALL succeed. A
-decision the server refuses SHALL be listed as needing attention, named by the
-candidate's title and 巻次, with the reason, and a candidate still pending after
-its decision was refused SHALL be listed again. A decision the server has
-already applied, when sent again, SHALL succeed and SHALL NOT be listed as
-needing attention.
+while it is still a pending candidate, so a candidate decided meanwhile on
+another device is not overwritten (Gate 2). A copy that only the discovery
+worker's release (spec `ingestion/discovery`, "Released pending copies move on")
+has moved since it was pending SHALL take the owner's decision (owner, Gate 2,
+2026-12-21). A decision that finds the copy already at the status it sets SHALL
+succeed. A decision the server refuses SHALL be listed as needing attention,
+named by the candidate's title and 巻次, with the reason, and a candidate still
+pending after its decision was refused SHALL be listed again. A decision the
+server has already applied, when sent again, SHALL succeed and SHALL NOT be
+listed as needing attention.
 
 #### Scenario: Marking a candidate wanted
 
@@ -80,6 +86,12 @@ needing attention.
   the owner then chooses `queued` on the stale card
 - **THEN** the copy stays `want`, 要確認 lists the decision by the candidate's
   title and 巻次 as handled elsewhere, and 買い物リスト shows the copy as `want`
+
+#### Scenario: The owner's choice beats the worker's release
+
+- **WHEN** 新刊候補 lists a candidate, the discovery worker then releases its
+  copy to `want`, and the owner chooses `queued` on the card (Gate 2)
+- **THEN** the copy is `queued`, and nothing is listed as needing attention
 
 #### Scenario: A replay is not a conflict
 
@@ -122,13 +134,15 @@ control of its own.
 server each time it is loaded. With no network it SHALL say it is offline and
 list no candidates, and SHALL load the list when the network returns while the
 view is shown. Decisions do not wait for the network (requirement "A candidate
-can be kept or dismissed").
+can be kept or dismissed"). The adds and 出版社 names shown above the candidates
+SHALL be shown with no network, from the device's copy of the lists (Gate 2).
 
 #### Scenario: Shown offline
 
 - **WHEN** the app is opened with every request failing and the owner chooses
   新刊候補
-- **THEN** the view says it is offline and lists no candidates
+- **THEN** the view says it is offline and lists no candidates, and still shows
+  the kept adds
 
 #### Scenario: Reloads when the network returns
 
@@ -152,11 +166,13 @@ server has it after the next sync.
 
 ### Requirement: The old address leads to the app
 
-`/triage/` SHALL serve a page that leads to the app's 新刊候補 view and lists no
-candidates. Opened in a browser tab, it SHALL go to `/shop/#triage` at once.
-Opened as an installed Home Screen app, it SHALL say, in Japanese and English,
-that 新刊候補 is now in 漫画女神, and SHALL link to `/shop/#triage`. No
-candidate, session or anon key SHALL be read by it.
+`/triage/` SHALL serve a page that leads the owner to the app's 新刊候補 view
+and lists no candidates. Opened in a browser tab, it SHALL go to `/shop/#triage`
+at once. Opened as an installed Home Screen app, it SHALL say, in Japanese and
+English, that 新刊候補 is now in 漫画女神, to open 漫画女神 from the Home
+Screen, and that this icon can be deleted, and SHALL show no link: a link out of
+an installed app opens the browser, where the owner is not signed in (Gate 2).
+No candidate, session or anon key SHALL be read by it.
 
 #### Scenario: In a browser tab
 
@@ -166,8 +182,8 @@ candidate, session or anon key SHALL be read by it.
 #### Scenario: From the old Home Screen icon
 
 - **WHEN** `/triage/` is opened as an installed Home Screen app
-- **THEN** it stays on `/triage/`, says 新刊候補 is now in 漫画女神, and links
-  to `/shop/#triage`
+- **THEN** it stays on `/triage/`, says 新刊候補 is now in 漫画女神 and to open
+  漫画女神 from the Home Screen, and shows no link
 
 ## REMOVED Requirements
 
