@@ -14,7 +14,10 @@
 // `cart` store under its line key "isbn:<ISBN>:<uuid>" as {key, isbn,
 // added_at}, and recorded with the purchase (record_purchase takes a copy of a
 // known ISBN, makes one, or queues an add). One ISBN may be on several lines:
-// two copies on one receipt. 「＋ その他の明細」 puts an uncatalogued line
+// two copies on one receipt. A magazine issue's line is kept the same way
+// under "jan:<code>:<uuid>" as {key, jan, label, added_at}, and recorded as
+// {"jan": code} (shop-magazines D10, D11): nothing is written for it until
+// the purchase is recorded. 「＋ その他の明細」 puts an uncatalogued line
 // (a bag, goods, a magazine, a 同人誌 with no record) on the board, kept the
 // same way under "other:<uuid>" as {key, other: true, added_at}; its kind,
 // label, code and quantity are typed on the board, as prices are.
@@ -34,7 +37,15 @@ import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSources, snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
-import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
+import {
+  compareRows,
+  issueCode,
+  sameStore,
+  sortStores,
+  storeKey,
+  storeLabel,
+  storeValue,
+} from "./lists.js";
 import {
   boardTotal,
   cleanReceiptNumber,
@@ -225,8 +236,10 @@ async function boardEntries(keep) {
     .sort(byAdded);
 }
 
-// The board's ISBN-only lines, {key, isbn, added_at}, in the order added.
-export const boardIsbns = () => boardEntries((entry) => typeof entry.isbn === "string");
+// The board's ISBN-only lines, {key, isbn, added_at}, and magazine-code
+// lines, {key, jan, label, added_at}, in the order added.
+export const boardIsbns = () =>
+  boardEntries((entry) => typeof entry.isbn === "string" || typeof entry.jan === "string");
 
 // The board's uncatalogued lines, {key, other, added_at}, in the order added.
 export const boardOthers = () => boardEntries((entry) => entry.other === true);
@@ -271,21 +284,35 @@ export async function addBoardIsbn(isbn, key = `isbn:${isbn}:${crypto.randomUUID
   return key;
 }
 
-// How many copies of an ISBN this purchase holds already: its ISBN lines plus
-// the copies of it `in cart` in the snapshot (the board lists those as copy
-// lines). A further copy asks first when this is above zero (D13).
-export async function confirmCount(isbn) {
-  const plain = (code) => String(code ?? "").replace(/-/g, "");
+// Adds a magazine issue's line by its 491 code (shop-magazines D10), `label`
+// its `{magazine} {年月次}`, under `key` as addBoardIsbn does.
+export async function addBoardJan(jan, label, key = `jan:${jan}:${crypto.randomUUID()}`) {
+  if (await get("cart", key)) return key;
+  await put("cart", { key, jan, label, added_at: new Date().toISOString() }, key);
+  return key;
+}
+
+// How many copies of an ISBN or magazine code this purchase holds already:
+// its lines plus the copies of it `in cart` in the snapshot (the board lists
+// those as copy lines). A further copy asks first when this is above zero
+// (D13).
+export async function confirmCount(code) {
+  const plain = (isbn) => String(isbn ?? "").replace(/-/g, "");
   const inCart = (await snapshot("shop_copy")).filter(
-    (row) => row.status === IN_CART && plain(row.isbn) === isbn,
+    (row) => row.status === IN_CART && (plain(row.isbn) === code || row["書籍JANコード"] === code),
   ).length;
-  return inCart + (await boardIsbns()).filter((line) => line.isbn === isbn).length;
+  const lines = await boardIsbns();
+  return inCart + lines.filter((line) => line.isbn === code || line.jan === code).length;
 }
 
 // Adds an uncatalogued line (「＋ その他の明細」), under `key` when given.
-export async function addBoardOther(key = `other:${crypto.randomUUID()}`) {
+// `prefill` ({kind, label, code}) fills its fields when it is drawn: a 491
+// code the board can't place is a `magazine` line with its code and label
+// (shop-magazines D11).
+export async function addBoardOther(key = `other:${crypto.randomUUID()}`, prefill = null) {
   if (await get("cart", key)) return key;
-  await put("cart", { key, other: true, added_at: new Date().toISOString() }, key);
+  const entry = { key, other: true, added_at: new Date().toISOString() };
+  await put("cart", prefill ? { ...entry, prefill } : entry, key);
   return key;
 }
 
@@ -349,12 +376,16 @@ function markDuplicates(lines, owned) {
 }
 
 // An ISBN-only line's title and 巻次 when the snapshot knows the ISBN, and
-// シリーズ新刊 or 新規 (D27); hidden when there is none. Written on every
-// draw, so a refreshed snapshot shows on lines already drawn.
+// シリーズ新刊 or 新規 (D27); hidden when there is none. A magazine issue's
+// line likewise by its code, or the label it was put on with (an issue not
+// catalogued yet, D11). Written on every draw, so a refreshed snapshot shows
+// on lines already drawn.
 function describeIsbnLines(lines, facts) {
   for (const li of lines) {
-    if (li.dataset.isbn === undefined) continue;
-    const { title = null, label = null } = facts.get(li.dataset.isbn) ?? {};
+    const code = li.dataset.isbn ?? li.dataset.jan;
+    if (code === undefined) continue;
+    const { title: known = null, label = null } = facts.get(code) ?? {};
+    const title = known ?? (li.dataset.label || null);
     const titleLine = li.querySelector(".title");
     titleLine.textContent = title ?? "";
     titleLine.hidden = !title;
@@ -726,26 +757,38 @@ export function renderBoard(
     if (row.isbn) {
       isbn.textContent = row.isbn.replace(/-/g, "");
       li.querySelector(".body").prepend(coverNode(isbn.textContent)); // D30
+    } else if (issueCode(row)) {
+      isbn.textContent = issueCode(row); // a magazine issue: no cover
     } else isbn.remove();
     li.querySelector(".other").remove();
     return li;
   };
   // An ISBN-only line: Amazon's cover, then its title, ISBN and label, which
   // describeIsbnLines writes on every draw (D27).
-  const isbnLine = ({ key, isbn }) => {
+  // A magazine issue's line (shop-magazines D11) is drawn as one, by its
+  // code, with no cover.
+  const isbnLine = ({ key, isbn, jan, label }) => {
     const li = template.cloneNode(true);
     li.dataset.lineKey = key;
-    li.dataset.isbn = isbn;
-    li.querySelector(".body").prepend(coverNode(isbn));
-    li.querySelector(".isbn").textContent = isbn;
+    if (jan !== undefined) {
+      li.dataset.jan = jan;
+      li.dataset.label = label ?? "";
+    } else {
+      li.dataset.isbn = isbn;
+      li.querySelector(".body").prepend(coverNode(isbn));
+    }
+    li.querySelector(".isbn").textContent = jan ?? isbn;
     li.querySelector(".other").remove();
     return li;
   };
-  const otherLine = ({ key }) => {
+  const otherLine = ({ key, prefill }) => {
     const li = template.cloneNode(true);
     li.dataset.lineKey = key;
     li.dataset.other = "1";
     li.querySelector(".body").remove();
+    for (const name of ["kind", "label", "code"]) {
+      if (prefill?.[name] != null) li.querySelector(`[data-field="${name}"]`).value = prefill[name];
+    }
     return li;
   };
   const placed = [
@@ -862,7 +905,8 @@ function readLine(li, currency) {
   const price = money("price");
   const amount = money("discount");
   let line;
-  if (li.dataset.isbn) line = { isbn: li.dataset.isbn, price };
+  if (li.dataset.jan) line = { jan: li.dataset.jan, price };
+  else if (li.dataset.isbn) line = { isbn: li.dataset.isbn, price };
   else if (li.dataset.copyId) line = { 個別資料_id: Number(li.dataset.copyId), price };
   else {
     const label = field("label").value.trim();
@@ -1487,9 +1531,9 @@ export function purchaseSummary(board) {
 // Queues the purchase and applies it locally, in one transaction: its copies
 // are `purchased` and leave the cart, and its ISBN-only and uncatalogued lines
 // (`lineKeys`, from boardLineKeys) leave the board. The entry's `meta` keeps
-// the store's and copies' names as the board showed them, so a refused
-// receipt can be read in the attention list after its copies have left the
-// snapshot, and a tax typed with no rate (`unrecorded_tax`: not sent, D23),
+// the store's, copies' and magazine issues' names as the board showed them,
+// so a refused receipt can be read in the attention list after its copies
+// have left the snapshot, and a tax typed with no rate (`unrecorded_tax`: not sent, D23),
 // so 「ボードに戻す」 can put it back. Resolves with the op id, which is record_purchase's op_id.
 export async function recordPurchase(board, lineKeys = []) {
   const ids = board.lines.map((line) => line["個別資料_id"]).filter((id) => id != null);
@@ -1500,7 +1544,14 @@ export async function recordPurchase(board, lineKeys = []) {
       li.querySelector(".title")?.textContent ?? "",
     ]),
   );
-  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles };
+  // A magazine issue's line by its code: its magazine and 号, as the board
+  // showed them, when it named them (purchases.js lineText).
+  const issues = Object.fromEntries(
+    [...document.querySelectorAll("#board-lines li[data-jan]")]
+      .map((li) => [li.dataset.jan, li.querySelector(".title")?.textContent ?? ""])
+      .filter(([, title]) => title !== ""),
+  );
+  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles, issues };
   const typedTax = parseMoney(form.tax.value, board.currency);
   if (board.taxes.length === 0 && typedTax !== null && !Number.isNaN(typedTax)) {
     meta.unrecorded_tax = typedTax;

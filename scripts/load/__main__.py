@@ -33,6 +33,7 @@ import db
 import doujinshi
 import labels
 import locks
+import magazines
 import ndl
 import people
 import publishers
@@ -61,6 +62,8 @@ STEPS: dict[str, Step] = {
     "作品": works.step,
     "紙単行本": volumes.step,
     "書籍": volumes.step,
+    "雑誌": magazines.step,  # both tables, run once (shop-magazines D12)
+    "号": magazines.step,
     "購入": purchases.step,
     "同人誌": doujinshi.step,
 }

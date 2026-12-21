@@ -104,6 +104,8 @@ def sample():
         "紙単行本": vols,
         "書籍": books,
         "同人誌": [],
+        "雑誌": [],
+        "号": [],
         "購入": [],
     }
     assert sum(len(v) for v in all_records.values()) == 20

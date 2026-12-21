@@ -441,6 +441,42 @@ combining:
 Example: 2026 issue → Year fields: 2 (tens) + 6 (ones). Result: unique
 through 2099. [magcodeguide2025 pp. 3–5]
 
+**Before 2026.** Codes for issues before 2026 have `0` in the Y1 position (the
+digit was reserved until the 2026 change), and Y2 is the ones digit of the year.
+Such a code names the year only to within a decade, so the same 13 digits recur
+every ten years: コミック百合姫 2014年3月号 and 2024年3月号 both print
+`4910137390348`. The 2026 change makes the reserved digit the year's tens digit
+so that codes stop recurring. [magcodeguide2025 pp. 1, 4–5]
+
+**Whose year.** The year in the code is the year of the issue's 月号 (the date
+printed on the cover, such as 2027年1月号), not the year it went on sale: a
+2027年1月号 on sale in November 2026 carries `…27…`, as the owner's scan of
+まんがタイムきららキャラット 2027年1月号 (`4912186330177`) shows. A pre-2026
+code is read in the decade of the issue's own date when one is known.
+[magcodeguide2025 pp. 2, 4–5]
+
+**Check digit.** The 13th digit is the EAN-13 check digit (モジュラス10
+ウエイト3), the same algorithm as ISBN-13 and 書籍JANコード. The 手引き's worked
+example: 雑誌コード `09971`, 2026年1月号 → `4912099710165`. [magcodeguide2025 p.
+10]
+
+### 本誌 and 増刊 (the odd/even rule)
+
+A monthly magazine's 本誌 (its regular issues) has a 雑誌コード with an odd last
+digit. Its 増刊 (special issues) use the next even number: 本誌 `13739` →
+増刊 `13740`. A code whose 雑誌コード ends in an even digit is therefore a
+増刊, and its V1V2 is the 月号 of the 本誌 issue it goes with (`13740` with 05
+is the 増刊 of the 本誌's 5月号). For a monthly, V1V2 is the 月号, 01–12.
+[magcodeguide2025 p. 2]
+
+### ムック and 雑誌扱いコミックス carry a 書籍JAN, not a 491 code
+
+A ムック or a 雑誌扱いコミックス has a 雑誌コード (category digits 4–6, its
+issue part a 通巻 of 01–99), but its barcode is the two-tier 書籍JANコード (978…
+above, 192… below), with an ISBN. It does not print a 491 定期刊行物JANコード. A
+scanner reads it as an ISBN, as any book. There is no separate JAN prefix for
+ムック. [magcodeguide2025 pp. 1, 2, 3, 15]
+
 ### 雑誌扱いコミックス (Magazine-Distribution Comics)
 
 **Important distinction:** Manga and comics distributed as magazines differ from

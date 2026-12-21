@@ -10,7 +10,7 @@ import { tx } from "./idb.js";
 import { storeLabel } from "./lists.js";
 import { purchaseRows } from "./purchase-rows.js";
 import { formatMoney, instantToWallTime } from "./receipt.js";
-import { resultCopy } from "./scan.js";
+import { placeMagazine, resultCopy } from "./scan.js";
 import { COPY_SOURCES, SENT_PURCHASES } from "./sync.js";
 
 // A copy by 個別資料_id from the snapshot sources that hold copies (a book in
@@ -32,13 +32,24 @@ export const statusLabel = (status) => (status == null ? "—" : t(`status.${sta
 
 // One line of a purchase as 「title ¥price」, in the purchase's currency:
 // the copy's name from the entry's meta, else the snapshot, else its id; an
-// ISBN-only line's ISBN; an uncatalogued line's label. A discount follows, as
+// ISBN-only line's ISBN; a magazine issue's line's magazine and 号, from
+// the meta, else from the snapshot when it places the code (placeMagazine),
+// else its code; an uncatalogued line's label. A discount follows, as
 // 「割引 −$1.40」 (the plan is named once, on the purchase: discount-plan D3).
 export async function lineText(item, line) {
   const { currency } = item.payload;
   const id = line["個別資料_id"];
   const other = line.uncatalogued;
-  let name = line.isbn ?? (other ? `「${other.label}」×${other.quantity ?? 1}` : undefined);
+  let name =
+    line.isbn ?? line.jan ?? (other ? `「${other.label}」×${other.quantity ?? 1}` : undefined);
+  if (line.jan != null) {
+    let issue = item.meta?.issues?.[line.jan];
+    if (!issue) {
+      const place = await placeMagazine(line.jan);
+      if (place.placed) issue = place.label;
+    }
+    if (issue) name = issue;
+  }
   if (id != null) {
     const row = await findCopy(id);
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);

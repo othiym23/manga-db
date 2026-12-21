@@ -8,8 +8,11 @@ from datetime import date
 import psycopg
 import pytest
 
+import ndl
+import search
 import series
 from oai import Record
+from report import Report
 from series import Run
 
 I1 = "9784088820798"
@@ -354,6 +357,32 @@ def test_load_runs_excludes_completed(conn):
     # a non-Japanese edition of a followed work is not a run either
     volume(conn, expression(conn, "Eng", language="en"), "1", p)
     assert [r.expression_id for r in series.load_runs(conn)] == [live]
+
+
+def test_magazine_issues_are_not_a_run(conn):
+    # shop-magazines D15: a magazine's ISBN-less issues would otherwise be a
+    # followed run, each issue looked up at NDL on every worker run.
+    # The same holds for every other query that sends NDL requests for an
+    # ISBN-less 体現形 or a followed 著作: ndl._SELECT (the worker's ISBN
+    # lookup, and load:isbn) and search._FOLLOWED (the monthly title search).
+    p = pub(conn)
+    series_expr = expression(conn, "X")
+    book = volume(conn, series_expr, "1", p)  # no ISBN: awaiting one
+    magazine = expression(conn, "コミック百合姫")
+    conn.execute(
+        'INSERT INTO magazine_details ("著作_id") '
+        'SELECT "著作_id" FROM "表現形" WHERE id = %s',
+        (magazine,),
+    )
+    issue = volume(conn, magazine, "2026年4月号", p, date(2026, 2, 18), edition="雑誌")
+    (found,) = series.load_runs(conn)
+    assert (found.expression_id, found.volumes_awaiting_isbn) == (series_expr, {"1"})
+    assert magazine not in {r[0] for r in conn.execute(series._VOLUMES)}
+    looked_up = {r[0] for r in conn.execute(ndl._SELECT.format(recent=""))}
+    assert book in looked_up and issue not in looked_up
+    assert search.ensure_sources(conn, Report()) == 1
+    sourced = conn.execute('SELECT "表現形_id" FROM discovery_source').fetchall()
+    assert sourced == [(series_expr,)]
 
 
 def test_series_without_manifestation_has_no_run(conn):

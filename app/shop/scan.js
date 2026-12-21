@@ -3,12 +3,17 @@
 // browser has it, else the vendored ponyfill (vendor/barcode-detector.iife.js,
 // a classic script defining window.BarcodeDetectionAPI) with its wasm from
 // vendor/, never jsDelivr. A 978/979 code is accepted on two identical reads
-// in a row; 192 (the price code under the ISBN) and 491 are dropped, and a
-// 192 code alone asks for the upper barcode. The answer comes from
+// in a row; 192 (the price code under the ISBN) is dropped, and a 192 code
+// alone asks for the upper barcode. The answer comes from
 // isbn_lookup online, and from the snapshot and the local adds offline. A
 // listed volume's result shows its listed copies as the list's cards, with
 // their cart buttons (#268), and its pending copies too (#278): from
 // isbn_lookup online, from the shop_pending_copy snapshot offline.
+// A magazine's 491 code is accepted as an ISBN is, and a frame's 192 price
+// bar never competes with it (pickCode); it is looked up by
+// magazine_code_lookup online, and by D5's steps over isbn_holding and
+// shop_magazine offline (shop-magazines D10). A catalogued issue's result is
+// a volume's; an uncatalogued one is `{magazine} {年月次}`, 「未登録の号」.
 // 「文字で読む」 gives the camera up for iOS Live Text and takes the text
 // it inserts (shop-read-printed-isbn D4); the barcode loop never sees it.
 import { db } from "./auth.js";
@@ -16,10 +21,22 @@ import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
 import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
-import { acceptCode, findIsbns, ISBN_CODE, normalizeIsbn, typedIsbns } from "./isbn.js";
+import {
+  acceptCode,
+  describeIssue,
+  findIsbns,
+  ISBN_CODE,
+  issueDesignation,
+  MAGAZINE_CODE,
+  magazineRows,
+  normalizeIsbn,
+  pickCode,
+  readMagazineCode,
+  typedIsbns,
+} from "./isbn.js";
 import { renderCard } from "./lists.js";
 
-export { acceptCode, normalizeIsbn };
+export { acceptCode, MAGAZINE_CODE, normalizeIsbn };
 
 const LOOKUP_TIMEOUT_MS = 5000;
 const FRAME_INTERVAL_MS = 150;
@@ -378,24 +395,105 @@ export async function lookupIsbn(isbn) {
   return (await lookupOnline(isbn)) ?? lookupOffline(isbn);
 }
 
-// The ISBNs the snapshot shows owned (isbn_holding rows with an owned copy),
-// for the board's 「複本」 hint.
+// magazine_code_lookup's rows for a 491 code (D5): from the API, or, when it
+// doesn't answer, D5's steps over the snapshot (isbn.js magazineRows).
+async function magazineLookup(code) {
+  const found = await withTimeout((signal) =>
+    db.rpc("magazine_code_lookup", { code }).abortSignal(signal),
+  );
+  if (!found.error) return found.data ?? [];
+  const [holdings, magazines] = await Promise.all([
+    snapshot("isbn_holding"),
+    snapshot("shop_magazine"),
+  ]);
+  return magazineRows(code, holdings, magazines);
+}
+
+// A magazine code's result (D10): `issues`, each catalogued issue holding
+// the code as a volume's result is (its own kind, status and title, keyed by
+// 体現形_id: a pre-2026 code is shared by issues ten years apart), and
+// `issue`, the uncatalogued reading, when there is one. The result's own
+// kind and status are the issues' together; kind `issue` when only the
+// reading is, and `notInDatabase` when nothing is.
+export async function lookupMagazine(code) {
+  const rows = await magazineLookup(code);
+  const catalogued = rows.filter((row) => row.catalogued);
+  const issue = rows.find((row) => !row.catalogued) ?? null;
+  if (catalogued.length === 0) {
+    return { kind: issue ? "issue" : "notInDatabase", issue, title: null, pending: [] };
+  }
+  return {
+    ...classify(
+      catalogued.flatMap((row) => row.item_statuses ?? []),
+      true,
+      false,
+    ),
+    title: titleOf(catalogued[0]),
+    issues: catalogued.map((row) => ({
+      ...classify(row.item_statuses ?? [], true, false),
+      statuses: row.item_statuses ?? [],
+      title: titleOf(row),
+      id: row["体現形_id"],
+    })),
+    pending: [],
+    issue,
+  };
+}
+
+// How the 会計 board takes a 491 code (D11), from the snapshot: `placed`
+// when it places exactly one issue, catalogued or creatable (a `jan` line);
+// else an uncatalogued `magazine` line. `label` is the issue's title, or the
+// magazine and the 年月次 the code reads as, or "" when it names neither.
+export async function placeMagazine(code) {
+  const [holdings, magazines] = await Promise.all([
+    snapshot("isbn_holding"),
+    snapshot("shop_magazine"),
+  ]);
+  const rows = magazineRows(code, holdings, magazines);
+  const [row] = rows;
+  const placed = rows.length === 1 && (row.catalogued || row.creatable);
+  if (rows.length === 1 && row.catalogued) {
+    return { placed, label: titleOf(row), id: row["体現形_id"] };
+  }
+  const reading = readMagazineCode(code);
+  const magazine = magazines.find((m) => m["雑誌コード"] === reading?.["雑誌コード"]);
+  const named = magazine && reading["月号"] !== null && reading.year !== null;
+  return {
+    placed,
+    label: named
+      ? `${magazine["著作の優先タイトル"]} ${issueDesignation(reading.year, reading["月号"])}`
+      : "",
+  };
+}
+
+// The ISBNs and magazine codes the snapshot shows owned (isbn_holding rows
+// with an owned copy), for the board's 「複本」 hint.
 export async function ownedIsbns() {
   const holdings = await snapshot("isbn_holding");
   return new Set(
     holdings
       .filter((row) => (row.item_statuses ?? []).some((status) => OWNED.has(status)))
-      .map((row) => plainIsbn(row.isbn)),
+      .flatMap((row) => [plainIsbn(row.isbn), row["書籍JANコード"]])
+      .filter((code) => code),
   );
 }
 
-// The listed copies (shop_copy rows) of an ISBN, in copy id order: one card
-// each on a listed volume's result (#268).
-async function listedCopies(isbn) {
+// Whether a snapshot row is the volume or issue of `code`: an ISBN, or a
+// magazine issue's 491 code (D9).
+const hasCode = (row, code) => plainIsbn(row.isbn) === code || row["書籍JANコード"] === code;
+
+// The listed copies (shop_copy rows) of an ISBN or magazine code, in copy id
+// order: one card each on a listed volume's or issue's result (#268). `ids`
+// are 体現形_ids whose copies count too: a magazine issue catalogued with no
+// code (D5 step 2) is found by its 巻次, not its code.
+async function listedCopies(code, ids = []) {
   return (await snapshot("shop_copy"))
-    .filter((row) => plainIsbn(row.isbn) === isbn)
+    .filter((row) => hasCode(row, code) || ids.includes(row["体現形_id"]))
     .sort((a, b) => a["個別資料_id"] - b["個別資料_id"]);
 }
+
+// A result's issues' 体現形_ids (lookupMagazine), for listedCopies.
+const issueIds = (result) => (result.issues ?? []).map((issue) => issue.id);
 
 // The copy 「＋ スキャンして追加」 puts in the cart for a listed ISBN
 // (receipt-details D26): the first of the result's cards with a status
@@ -404,11 +502,14 @@ async function listedCopies(isbn) {
 // `purchased` until the next refresh, and must never be carted again.
 const CARTABLE = new Set(["research", "queued", "want", "out of print"]);
 
-export async function boardCopy(isbn) {
-  return (await listedCopies(isbn)).find((row) => CARTABLE.has(row.status)) ?? null;
+// `id` is a magazine issue's 体現形_id (placeMagazine), when it has one.
+export async function boardCopy(isbn, id = null) {
+  const ids = id === null || id === undefined ? [] : [id];
+  return (await listedCopies(isbn, ids)).find((row) => CARTABLE.has(row.status)) ?? null;
 }
 
-// What the board's ISBN-only lines show (receipt-details D27), by ISBN: the
+// What the board's ISBN-only and magazine-code lines show (receipt-details
+// D27; shop-magazines D11), by ISBN or code: the
 // snapshot's title and 巻次, and a label from the lookup's own classify: a
 // pending copy (a followed series' new volume) is シリーズ新刊; untracked,
 // waiting or known with no copy is 新規; owned has none (the line's 複本 mark
@@ -417,7 +518,7 @@ export async function isbnFacts(isbns) {
   const holdings = await snapshot("isbn_holding");
   const facts = new Map();
   for (const isbn of new Set(isbns)) {
-    const rows = holdings.filter((row) => plainIsbn(row.isbn) === isbn);
+    const rows = holdings.filter((row) => hasCode(row, isbn));
     const { kind, status } = classify(
       rows.flatMap((row) => row.item_statuses ?? []),
       rows.length > 0,
@@ -480,7 +581,15 @@ function line(className, text, key) {
 // the result as it does the list. Otherwise (owned, known only, waiting,
 // untracked, or a listing the snapshot hasn't caught up with) the result is
 // its lines: the ISBN, title, kind and status.
-function renderResult(isbn, { kind, status: found, title, pending = [] }, copies) {
+function renderResult(isbn, found, copies) {
+  if (found.issues) {
+    renderIssues(isbn, found, copies);
+    return;
+  }
+  renderVolume(isbn, found, copies);
+}
+
+function renderVolume(isbn, { kind, status: found, title, pending = [], issue = null }, copies) {
   // The snapshot's row wins: a pending copy put in the cart is in it then.
   const listed = new Set(copies.map((row) => row["個別資料_id"]));
   const extra = pending.filter((row) => !listed.has(row["個別資料_id"]));
@@ -497,11 +606,14 @@ function renderResult(isbn, { kind, status: found, title, pending = [] }, copies
   if (cards.length === 0) result.append(line("isbn", isbn));
   if (cards.length > 0) {
     result.append(...cards.map(renderCard));
-  } else {
+  } else if (kind === "notInDatabase") {
+    result.append(line("kind", null, "notInDatabase"));
+  } else if (kind !== "issue") {
     if (title) result.append(line("title", title));
     result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
     if (status) result.append(line("status", null, `status.${status}`));
   }
+  if (issue) result.append(...issueLines(isbn, issue));
   if (kind === "untracked") {
     // The status the copy gets, then 「追加」: app.js saves the add
     // (adds.js), on this `shop:add` event.
@@ -525,12 +637,110 @@ function renderResult(isbn, { kind, status: found, title, pending = [] }, copies
     cart.className = "cart-owned";
     cart.dataset.i18n = "addToCart";
     cart.addEventListener("click", () =>
-      document.dispatchEvent(new CustomEvent("shop:cart-owned", { detail: { isbn } })),
+      document.dispatchEvent(new CustomEvent("shop:cart-owned", { detail: { code: isbn, label: title } })),
     );
     result.append(cart);
   }
   applyLabels(result);
   document.getElementById("scan-output").replaceChildren(result);
+}
+
+// A catalogued magazine code's result (D10): each issue holding the code
+// as a volume's result is, matched to its copies by 体現形_id (a pre-2026
+// code is shared by issues ten years apart): a listed issue's cards, or its
+// title, kind and status, with 「カゴに入れる」 when owned; then the
+// uncatalogued reading, when there is one. The code once, when no card
+// shows it.
+function renderIssues(code, { kind, issues, issue }, copies) {
+  const blocks = issues.map((one) => ({
+    one,
+    cards:
+      one.kind === "listed" ? copies.filter((row) => row["体現形_id"] === one.id) : [],
+  }));
+  const shown = blocks.flatMap(({ cards }) => cards);
+  const { status } = classify(
+    blocks.flatMap(({ one, cards }) =>
+      cards.length > 0 ? cards.map((row) => row.status) : one.statuses,
+    ),
+    true,
+    false,
+  );
+  const result = document.createElement("div");
+  result.id = "scan-result";
+  result.dataset.kind = kind;
+  result.dataset.isbn = code;
+  if (status) result.dataset.status = status;
+  if (shown.length === 0) result.append(line("isbn", code));
+  for (const { one, cards } of blocks) {
+    if (cards.length > 0) {
+      result.append(...cards.map(renderCard));
+      continue;
+    }
+    result.append(line("title", one.title));
+    result.append(line("kind", null, one.kind === "listed" && !one.status ? "knownOnly" : one.kind));
+    if (one.status) result.append(line("status", null, `status.${one.status}`));
+    if (one.kind === "owned") {
+      // 「カゴに入れる」: app.js asks, then puts another copy on the board.
+      const cart = document.createElement("button");
+      cart.type = "button";
+      cart.className = "cart-owned";
+      cart.dataset.i18n = "addToCart";
+      cart.addEventListener("click", () =>
+        document.dispatchEvent(
+          new CustomEvent("shop:cart-owned", { detail: { code, label: one.title } }),
+        ),
+      );
+      result.append(cart);
+    }
+  }
+  if (issue) result.append(...issueLines(code, issue));
+  applyLabels(result);
+  document.getElementById("scan-output").replaceChildren(result);
+}
+
+// An uncatalogued issue's lines (D10): `{magazine} {年月次}`, 「未登録の号」,
+// the year when it was inferred from a pre-2026 code, and, when the issue can
+// be created, 「欲しい」, which queues its want (app.js, on `shop:want-issue`)
+// and then reads 「欲しい ✓」, and 「カゴに入れる」, which puts a line for it
+// on the 会計 board (app.js, on `shop:cart-issue`); none for a magazine
+// numbered by 通巻.
+function issueLines(code, row) {
+  const { title, yearInferred, actions } = describeIssue(row);
+  const nodes = [line("title", title), line("kind", null, "issueNotCatalogued")];
+  if (yearInferred !== null) {
+    // By key, so a language switch redraws it (applyLabels fills {year}).
+    const year = line("year-inferred", null, "yearInferred");
+    year.dataset.year = yearInferred;
+    nodes.push(year);
+  }
+  if (actions.includes("want")) {
+    const want = document.createElement("button");
+    want.type = "button";
+    want.className = "want-issue";
+    want.dataset.i18n = "wantIssue";
+    want.addEventListener("click", () => {
+      want.disabled = true;
+      want.dataset.i18n = "wantedIssue";
+      applyLabels(want.parentElement);
+      document.dispatchEvent(
+        new CustomEvent("shop:want-issue", { detail: { code, label: title } }),
+      );
+    });
+    nodes.push(want);
+  }
+  if (actions.includes("cart")) {
+    const cart = document.createElement("button");
+    cart.type = "button";
+    cart.className = "cart-issue";
+    cart.dataset.i18n = "addToCart";
+    cart.addEventListener("click", () =>
+      document.dispatchEvent(
+        new CustomEvent("shop:cart-issue", { detail: { code, label: title } }),
+      ),
+    );
+    nodes.push(cart);
+  }
+  return nodes;
 }
 
 async function accept(isbn) {
@@ -550,7 +760,9 @@ async function accept(isbn) {
   }
   clearResult();
   const mine = lookups;
-  const [result, copies] = await Promise.all([lookupIsbn(isbn), listedCopies(isbn)]);
+  const lookup = MAGAZINE_CODE.test(isbn) ? lookupMagazine : lookupIsbn;
+  const result = await lookup(isbn);
+  const copies = await listedCopies(isbn, issueIds(result));
   if (mine !== lookups) return;
   current = { isbn, result };
   renderResult(isbn, result, copies);
@@ -567,15 +779,15 @@ export async function refreshResult() {
   if (!current) return;
   const { isbn, result } = current;
   const mine = lookups;
-  const copies = await listedCopies(isbn);
+  const copies = await listedCopies(isbn, issueIds(result));
   if (mine === lookups && current?.isbn === isbn) renderResult(isbn, result, copies);
 }
 
 // What the camera loop calls with each frame's codes: an ISBN when one is in
-// the frame, else the first code.
+// the frame, else a magazine's 491 code, else the first (pickCode).
 export function handleCodes(codes) {
-  const code = codes.find((c) => ISBN_CODE.test(c)) ?? codes[0];
-  if (code === undefined) return;
+  const code = pickCode(codes);
+  if (code === null) return;
   const read = acceptCode(code, last);
   last = read.last;
   if (read.hint) {
@@ -585,9 +797,9 @@ export function handleCodes(codes) {
     showHint("scanUpper");
     return;
   }
-  if (!read.isbn || read.isbn === shown) return;
-  shown = read.isbn;
-  accept(read.isbn);
+  if (!read.code || read.code === shown) return;
+  shown = read.code;
+  accept(read.code);
 }
 
 // Several ISBNs in one text (D5): one button each, in the order found; the
@@ -672,7 +884,8 @@ export function endTextRead() {
 }
 
 // A typed ISBN: any form isbn_normalize takes (full-width, hyphenated,
-// ISBN-10). A 192 code asks for the upper barcode, as a scanned one does.
+// ISBN-10), or a magazine's 491 code, read as typed (shop-magazines D10). A
+// 192 code asks for the upper barcode, as a scanned one does.
 // Anything else that isn't one ISBN is searched for ISBNs, as a pasted
 // 日本図書コード (shop-read-printed-isbn D3).
 // Returns whether the ISBN was taken (app.js then readies the field).
@@ -683,11 +896,11 @@ export function submitTyped(raw) {
     showHint("scanUpper");
     return false;
   }
-  if (!isbn || !ISBN_CODE.test(isbn)) {
+  if (!isbn || !(ISBN_CODE.test(isbn) || MAGAZINE_CODE.test(isbn))) {
     const found = typedIsbns(raw);
     if (found.length > 0) return takeIsbns(found);
     clearResult();
-    showHint("invalidIsbn");
+    showHint("invalidCode");
     return false;
   }
   shown = isbn;

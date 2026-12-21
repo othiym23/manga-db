@@ -1,0 +1,125 @@
+{
+  "read": [
+    {
+      "title": "手引き's example: 09971, 2026年1月号",
+      "code": "4912099710165",
+      "near": null,
+      "reading": { "雑誌コード": "09971", "増刊": false, "月号": 1, "year": 2026, "year_inferred": false }
+    },
+    {
+      "title": "百合姫 2026年5月号 (A 2026 issue)",
+      "code": "4912137390564",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 5, "year": 2026, "year_inferred": false }
+    },
+    {
+      "title": "キャラット 2027年1月号, on sale in November 2026 (the 月号's year)",
+      "code": "4912186330177",
+      "near": "2026-11-28",
+      "reading": { "雑誌コード": "18633", "増刊": false, "月号": 1, "year": 2027, "year_inferred": false }
+    },
+    {
+      "title": "百合姫 2025年12月号, no date (A pre-2026 issue: the latest year ending in 5)",
+      "code": "4910137391253",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 12, "year": 2025, "year_inferred": true }
+    },
+    {
+      "title": "百合姫 2025年6月号, no date",
+      "code": "4910137390652",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 6, "year": 2025, "year_inferred": true }
+    },
+    {
+      "title": "百合姫 6月号 pre-2026, near 2015-07-01: read in the 2010s",
+      "code": "4910137390652",
+      "near": "2015-07-01",
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 6, "year": 2015, "year_inferred": true }
+    },
+    {
+      "title": "百合姫 6月号 pre-2026, near 2025-05-20: read in the 2020s",
+      "code": "4910137390652",
+      "near": "2025-05-20",
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 6, "year": 2025, "year_inferred": true }
+    },
+    {
+      "title": "pre-2026, near 2020-01-01: 2015 and 2025 tie, the later wins",
+      "code": "4910137390652",
+      "near": "2020-01-01",
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 6, "year": 2025, "year_inferred": true }
+    },
+    {
+      "title": "pre-2026, near a date after 2025: never later than 2025",
+      "code": "4910137390515",
+      "near": "2031-03-01",
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": 5, "year": 2021, "year_inferred": true }
+    },
+    {
+      "title": "百合姫 増刊 of 2026年5月号 (A 増刊 code)",
+      "code": "4912137400560",
+      "near": null,
+      "reading": { "雑誌コード": "13740", "増刊": true, "月号": 5, "year": 2026, "year_inferred": false }
+    },
+    {
+      "title": "weekly-range 雑誌コード 29933: no 月号",
+      "code": "4912299330569",
+      "near": null,
+      "reading": { "雑誌コード": "29933", "増刊": false, "月号": null, "year": 2026, "year_inferred": false }
+    },
+    {
+      "title": "月号 13 (A 月号 out of range)",
+      "code": "4912137391363",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": null, "year": 2026, "year_inferred": false }
+    },
+    {
+      "title": "Y1 = 2 with Y2 = 5: 2025 is not a 2026-or-later year",
+      "code": "4912137390557",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": null, "year": null, "year_inferred": false }
+    },
+    {
+      "title": "Y1 = 1: no year",
+      "code": "4911137390161",
+      "near": null,
+      "reading": { "雑誌コード": "13739", "増刊": false, "月号": null, "year": null, "year_inferred": false }
+    },
+    {
+      "title": "bad check digit (百合姫 2025年12月号 as in Airtable)",
+      "code": "4919137391253",
+      "near": null,
+      "reading": null
+    },
+    {
+      "title": "a 978 ISBN",
+      "code": "9784088820002",
+      "near": null,
+      "reading": null
+    },
+    {
+      "title": "a 192 price code",
+      "code": "1920079006002",
+      "near": null,
+      "reading": null
+    },
+    {
+      "title": "12 digits",
+      "code": "491213739056",
+      "near": null,
+      "reading": null
+    }
+  ],
+  "compose": [
+    { "title": "手引き's example", "雑誌コード": "09971", "月号": 1, "year": 2026, "code": "4912099710165" },
+    { "title": "キャラット 2027年1月号", "雑誌コード": "18633", "月号": 1, "year": 2027, "code": "4912186330177" },
+    { "title": "百合姫 2026年4月号", "雑誌コード": "13739", "月号": 4, "year": 2026, "code": "4912137390465" },
+    { "title": "百合姫 2025年6月号", "雑誌コード": "13739", "月号": 6, "year": 2025, "code": "4910137390652" },
+    { "title": "百合姫 2025年12月号", "雑誌コード": "13739", "月号": 12, "year": 2025, "code": "4910137391253" },
+    { "title": "百合姫 2015年12月号: the 2025 issue's code", "雑誌コード": "13739", "月号": 12, "year": 2015, "code": "4910137391253" }
+  ],
+  "designation": [
+    { "year": 2027, "月号": 1, "designation": "2027年1月号" },
+    { "year": 2026, "月号": 10, "designation": "2026年10月号" },
+    { "year": 2025, "月号": 12, "designation": "2025年12月号" }
+  ]
+}

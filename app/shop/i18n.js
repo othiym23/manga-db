@@ -187,6 +187,13 @@ export const LABELS = {
     cameraUnavailable: "カメラを使えません。ISBNを入力してください",
     scanUpper: "上段のバーコードをスキャンしてください",
     invalidIsbn: "ISBNが正しくありません",
+    // Magazine codes (shop-magazines D13).
+    invalidCode: "ISBNまたは雑誌コードが正しくありません",
+    issueNotCatalogued: "未登録の号",
+    wantIssue: "欲しい",
+    wantedIssue: "欲しい ✓",
+    notInDatabase: "データベースにありません",
+    yearInferred: "{year}年と推定（2025年以前のコード）",
     // Reading a printed ISBN (shop-read-printed-isbn D6): the hint names
     // iOS's own menu path.
     readText: "文字で読む",
@@ -208,6 +215,7 @@ export const LABELS = {
     confirmAnotherCopy:
       "このISBNは、この購入にすでに{n}冊あります。同じ購入に複数冊を記録しますか？",
     confirmCartOwned: "この巻はすでに持っています。もう一冊カゴに入れますか？",
+    confirmCartOwnedIssue: "この号はすでに持っています。もう一冊カゴに入れますか？",
     addFailed: "追加できませんでした",
     knownOnly: "記録あり（リスト外）",
     unsentAdds: "未送信の追加",
@@ -471,6 +479,12 @@ export const LABELS = {
     cameraUnavailable: "The camera is not available. Type the ISBN",
     scanUpper: "Scan the upper barcode",
     invalidIsbn: "Not a valid ISBN",
+    invalidCode: "Not a valid ISBN or magazine code",
+    issueNotCatalogued: "Issue not in the database",
+    wantIssue: "Want",
+    wantedIssue: "Wanted ✓",
+    notInDatabase: "Not in the database",
+    yearInferred: "Year assumed: {year} (code before 2026)",
     readText: "Read printed ISBN",
     readTextHint: "Tap the field, then AutoFill → Scan Text",
     readTextRetry: "Try again",
@@ -490,6 +504,7 @@ export const LABELS = {
     confirmAnotherCopy:
       "This ISBN is already in this purchase ({n}). Record multiple copies in this purchase?",
     confirmCartOwned: "You already own this volume. Put another copy in the cart?",
+    confirmCartOwnedIssue: "You already own this issue. Put another copy in the cart?",
     addFailed: "Could not add it",
     knownOnly: "In the database, not on a list",
     unsentAdds: "Unsent adds",
@@ -599,7 +614,9 @@ export function applyLabels(root = document) {
     }
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
-    el.textContent = t(el.dataset.i18n);
+    // data-year fills a label's {year} (scan.js, an inferred issue year).
+    const text = t(el.dataset.i18n);
+    el.textContent = el.dataset.year === undefined ? text : text.replace("{year}", el.dataset.year);
   }
   for (const el of root.querySelectorAll("[data-error-key]")) {
     el.textContent = t(el.dataset.errorKey);

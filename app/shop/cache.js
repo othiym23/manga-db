@@ -16,6 +16,9 @@ export const SNAPSHOT_SOURCES = [
   // The pending copies with an ISBN, on no list: an offline scan result's
   // cards for them (design D17, #278).
   { name: "shop_pending_copy", select: "*", order: "個別資料_id" },
+  // The magazines with a 雑誌コード: a 491 code read offline as
+  // magazine_code_lookup reads it online (shop-magazines D9).
+  { name: "shop_magazine", select: "*", order: "著作_id" },
   {
     name: "統制語",
     select: "*",

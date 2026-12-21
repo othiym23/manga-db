@@ -15,6 +15,10 @@ AIRTABLE_TABLES = {
     "作品": "tblXcd6NK8KeiblbU",
     "紙単行本": "tblQ9IrSgJvGaxBdW",
     "書籍": "tblRFkA38JTMTPbrs",
+    # One step for both (shop-magazines D12), after the volume tables and
+    # before 購入. Ids re-checked against the 2026-12-21 re-export.
+    "雑誌": "tblLmf6jJQaXMOw8i",
+    "号": "tbln0j9HE34uKopkl",
     # After stores and both volume tables: its step reads their ledger rows.
     "購入": "tblUYSZt2peIFw2Xa",
     # After 作品 and サークル: its step reads both through the ledger.
@@ -32,6 +36,8 @@ PRIMARY_FIELD = {
     "作品": "原題",
     "紙単行本": "単行本のタイトル",
     "書籍": "単行本のタイトル",
+    "雑誌": "雑誌名",
+    "号": "title",
     "購入": "name",
     "同人誌": "同人誌名",
 }
@@ -127,3 +133,22 @@ RATINGS = {
     "R-18": "成人向け（性）",
 }
 DEFAULT_RATING = "成人向け（性）"
+
+# 雑誌 records that are 同人誌 (owner, 2026-12-19, Q11): neither they nor their
+# 号 load; the report lists each as waiting for issue #305. Matched against
+# 雑誌名 after NFKC and trimming, case ignored. In Airtable (2026-12-21) they
+# are recGFRJUMsJgsdOpX, recEHOR2vN3lEVkbj and recsXVDDiJEuxXhBC.
+DOUJINSHI_MAGAZINES = frozenset({"ガレット", "ガレットmeets", "プチガレット"})
+
+# 雑誌 demographic -> the owner's term, as (vocabulary role, label), assigned
+# to the magazine's 著作 (shop-magazines D12, Design call 6). "none / all"
+# assigns nothing; a value not listed here is reported unresolved.
+MAGAZINE_DEMOGRAPHICS: dict[str, tuple[str, str] | None] = {
+    "shounen": ("対象利用者", "少年"),
+    "seinen": ("対象利用者", "青年"),
+    "shoujo": ("対象利用者", "少女"),
+    "josei": ("対象利用者", "女性"),
+    "yuri": ("著作の形式", "百合"),
+    "BL": ("著作の形式", "BL"),
+    "none / all": None,
+}

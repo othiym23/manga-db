@@ -654,6 +654,8 @@ def _source(tag: str, cover_url: str, logo_url: str | None = None) -> dict:
         "紙単行本": [volume],
         "書籍": [],
         "同人誌": [],
+        "雑誌": [],
+        "号": [],
         "購入": [],
     }
 
