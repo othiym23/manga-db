@@ -104,6 +104,7 @@ def check_sources(
     runs: list[Run],
     known: set[str],
     seen: set[str],
+    names: list[tuple[int, str]],
     report: Report,
     tally: harvest.Tally,
     run_id: int,
@@ -126,7 +127,7 @@ def check_sources(
             )
             continue
         for record in found:
-            outcome = classify(record, runs, known, seen)
+            outcome = classify(record, runs, known, seen, names)
             harvest.handle(
                 conn, record, outcome, report, tally, known, seen, source=KIND,
                 origin=create.Origin(run_id, "search", source.id),

@@ -50,6 +50,7 @@ class Tally:
     no_isbn: int = 0
     reviewed: int = 0
     awaiting: int = 0
+    variants: int = 0
 
 
 def _stamp(t: datetime) -> str:
@@ -89,6 +90,24 @@ def handle(
     kind = outcome.kind
     if kind == "unmatched":
         tally.unmatched += 1
+        return
+    if kind == "variant":
+        # Recorded, not seen: once the owner links it, the record is found again
+        # (spec "An unknown 出版者 is recorded").
+        printed = record.publisher.strip()
+        (recorded,) = conn.execute(
+            "SELECT record_publisher_variant(%s, %s)", (printed, outcome.suggested)
+        ).fetchone()
+        conn.commit()
+        if recorded["recorded"]:
+            report.add(
+                Kind.PUBLISHER_VARIANT,
+                source,
+                outcome.isbn or "",
+                target=printed,
+                detail=f"{_describe(record)}; suggested 出版社 {outcome.suggested or '-'}",
+            )
+        tally.variants += 1
         return
     if kind == "no-isbn":
         tally.no_isbn += 1
@@ -165,6 +184,7 @@ class _Walk:
     runs: list[Run]
     known: set[str]
     seen: set[str]
+    names: list[tuple[int, str]]
     report: Report
     tally: Tally
     run_id: int
@@ -198,7 +218,7 @@ class _Walk:
 
     def records(self, page: oai.OaiPage) -> None:
         for record in page.records:
-            outcome = classify(record, self.runs, self.known, self.seen)
+            outcome = classify(record, self.runs, self.known, self.seen, self.names)
             handle(
                 self.conn, record, outcome, self.report, self.tally,
                 self.known, self.seen, origin=create.Origin(self.run_id, "harvest"),
@@ -297,6 +317,7 @@ def harvest(
     runs: list[Run],
     known: set[str],
     seen: set[str],
+    names: list[tuple[int, str]],
     report: Report,
     tally: Tally,
     now: Callable[[], datetime],
@@ -311,7 +332,9 @@ def harvest(
     clock = now()
     stored = None if row is None else row[0]
     start = clock - FIRST_RUN_BACK if stored is None else stored - OVERLAP
-    walk = _Walk(conn, client, runs, known, seen, report, tally, run_id, clock, stored)
+    walk = _Walk(
+        conn, client, runs, known, seen, names, report, tally, run_id, clock, stored
+    )
     try:
         while start + WINDOW < walk.present:
             walk.window(start, start + WINDOW)
