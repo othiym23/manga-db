@@ -1422,6 +1422,169 @@ and `shop_add_state` restored from `20261221000800`), the shop files and the
 worker from the previous commit. A 著作 already made stays, as any the worker
 made does.
 
+### 28. Magazines in the shop
+
+The `shop-magazines` change (#297) adds two migrations
+(`20261222000200_shop_issue_origin.sql`, the `shop_issue` origin, and
+`20261222000300_shop_magazines.sql`): each magazine's 雑誌コード, a check digit
+on every `書籍JANコード`, lookup by a magazine's 491 code, and issues made when
+the owner wants or buys one by its code. The shop scans and looks up 491 codes,
+puts magazine issues on the 会計 board, and offers 「欲しい」 on an issue of a
+known magazine that isn't catalogued. The new worker skips magazines, so the
+daily run sends NDL no request for an issue. The loader gains a step for
+Airtable's 雑誌 and 号 tables.
+
+Order: the migration, then the shop files and the worker's build context, then
+the worker rebuild, then the owner's Airtable fixes, and only then the load:
+first into a throwaway database, then into euterpe. The new app calls
+`magazine_code_lookup`, which the old database lacks, so before the migration it
+shows オフライン for a 491 code and sends nothing. The old worker would treat
+each loaded magazine as a followed series and look its issues up at NDL, so the
+worker is rebuilt before the load. Every command is one line. Run the Mac
+commands from the primary checkout (the loader reads its `.env`). The OWNER
+commands are for a root shell on euterpe, so they have no `sudo`.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected:
+   `would apply 20261222000200_shop_issue_origin.sql` and
+   `would apply 20261222000300_shop_magazines.sql`, and no other file. If
+   another file is listed, stop: apply the step that owns it first, then repeat
+   this dry run.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied` for both files. The
+   second file first checks every `書籍JANコード` on euterpe for a valid check
+   digit. Nothing writes that column today, so it is expected to pass. If it
+   stops with `体現形_id: …`, nothing is applied: fix those 体現形' codes in
+   Studio, and run this command again.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files) and copies the worker's build context.
+4. OWNER, on euterpe (as in step 25.6), before the load in step 7. First the
+   build:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker
+   ```
+
+   Then the restart:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d worker
+   ```
+
+   Then the log:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose logs --tail 20 worker
+   ```
+
+   Expected: `schedule: next run <date>T03:30:00+09:00`, and never
+   `adds: failed`.
+
+5. Owner, in Airtable: the fixes in #54's section 11 ("雑誌 and 号"). Each one
+   left unfixed fails the load in step 7.
+   - コミック百合姫 2025-12: change the code `4919137391253` to `4910137391253`.
+   - コミック百合姫 2026-11, まんがタイムきららキャラット 2026.04 and Kiss
+     626号: type the code printed on each cover (they carry another issue's code
+     now).
+   - まんがタイムきららキャラット 2025.12 and 2025.6: check the sale dates
+     (2024-10-28 and 2024-04-28, a year early). These load either way.
+   - The 号 that don't load: リスアニ！ (`50.5`), YOUNG MAGAZINE USA
+     (`2025.08.08`) and the empty 号. Fix each, or leave it and run step 7 with
+     `--allow-skips`, knowingly.
+
+   Then, on the Mac, re-export the schema, and ask Claude to diff it against the
+   committed `airtable_schema.json` before step 6:
+
+   ```sh
+   uv run python scripts/airtable-schema-export.py
+   ```
+
+6. Mac: the load into a throwaway database first. Start one (`orb start` first
+   if Docker isn't running):
+
+   ```sh
+   docker run -d --name manga-magazine-trial -e POSTGRES_PASSWORD=trial -p 127.0.0.1:35432:5432 supabase/postgres:17.12.0.006
+   ```
+
+   Apply the migrations to it. If it says the connection was refused, wait a few
+   seconds and run it again:
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:trial@127.0.0.1:35432/postgres" mise run deploy:migrate
+   ```
+
+   Load the whole base into it, without images (the 雑誌 step needs the
+   出版社 loaded first). It makes no NDL request:
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:trial@127.0.0.1:35432/postgres" mise run load -- --no-images
+   ```
+
+   Then read the 雑誌 and 号 lines of its report:
+
+   ```sh
+   grep -E '^[^,]+,(雑誌|号),' "$(ls -t data/review/load-*.csv | head -1)"
+   ```
+
+   Expected: ガレット, ガレットmeets and プチガレット, and each of their 号, as
+   `awaiting-doujinshi`; the `digital` 号 as `digital-not-loaded`; and no
+   `code-withheld` or `skipped` line except those step 5 left on purpose. A
+   `code-withheld` line names the code it expected in `candidates`: fix that 号
+   in Airtable and load again. Failing lines from other tables, if any, are
+   euterpe's already. Then remove the throwaway database:
+
+   ```sh
+   docker rm -f manga-magazine-trial
+   ```
+
+7. Mac: the same step into euterpe, with the tunnel from step 1 up. It makes no
+   NDL request. Expected: exit status 0 (add `--allow-skips` only for what step
+   5 left on purpose), and the same 雑誌 and 号 lines as step 6.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images --only 雑誌 号
+   ```
+
+8. Mac, read-only: the magazines' 雑誌コード. Expected: five rows, among them
+   コミック百合姫 `13739`, Kiss `02993` and まんがタイムきららキャラット
+   `18633`.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT w.title, c.雑誌コード FROM 著作_雑誌コード AS c JOIN 著作 AS w ON w.id = c.著作_id ORDER BY 2"
+   ```
+
+9. Owner, on the phone, online, once the shop has updated through its version
+   check: open スキャン and scan the barcode of a コミック百合姫 issue on your
+   shelf. The result shows コミック百合姫 and the issue's 月号 (such as
+   2026年4月号) as 所蔵済み, with 「カゴに入れる」, which asks before anything
+   goes on the board. Tap キャンセル.
+10. OWNER, on euterpe, after the next 03:30 run: its report names no magazine.
+    Expected: `0`. Another number means a line names one of these titles: open
+    the file and read those lines.
+
+    ```sh
+    cd /volume1/docker/manga-megami/volumes/worker-reports && grep -c -e 百合姫 -e キャラット -e きらら -e Kiss -e CUNE "$(ls -t discover-*.csv | head -1)"
+    ```
+
+Rolling back is a new migration that restores `record_purchase`, `check_origin`,
+`isbn_holding`, `shop_copy` and `shop_pending_copy` as they were before step 2;
+drops the new functions (`want_magazine_issue`, `ensure_magazine_issue`,
+`magazine_code_lookup`, `numbered_by_date`, `magazine_issue`,
+`read_magazine_code`, `check_jan_codes`), the `shop_magazine` view, the
+`magazine_code_reading` type and `著作_雑誌コード`; and puts back the old CHECK
+on `書籍JANコード`. The `shop_issue` enum value stays (a value can't be
+dropped). Then the shop files and the worker from the previous commit. Issues
+and copies already made stay, as any the loader made do.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

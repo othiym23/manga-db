@@ -192,7 +192,10 @@ least one of its issues has a 巻次 in the form `2027年1月号`, and none has 
 巻次 that is a number alone (`613号`). Repeating the same want SHALL create
 nothing more. Acting on an issue whose 巻 already exists SHALL reuse it, SHALL
 store the code on its 体現形 if that has none, and a want SHALL give it a copy
-only when it has none in a non-owned status.
+only when it has none in a status a book add counts as already tracked and not
+owned: `pending`, `research`, `queued`, `want`, `in cart`, `proxy request`,
+`ordered` or `out of print`. A copy that is `duplicate`, `damaged` or
+`digital-only` SHALL NOT stop a new want.
 
 #### Scenario: Wanting an uncatalogued issue
 

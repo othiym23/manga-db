@@ -34,6 +34,12 @@ For a 491 code (spec catalog/magazines, "Lookup by magazine code"):
   "Not in the database"), with no add: adds use NDL's ISBN search, which does
   not cover magazine issues.
 
+When the code matches more than one issue, 「カゴに入れる」 on any of its
+results SHALL put an uncatalogued line of kind `magazine` on the 会計 board,
+with the code filled in and its label the issue that result named (requirement
+"Magazine codes on the 会計 board"). This SHALL hold even when one of the
+readings is an issue that could be created.
+
 The camera SHALL be on only while the scan view is shown: leaving the scan view
 SHALL release the camera at once, and opening the scan view again SHALL ask for
 it again, which may show the system's permission prompt (#332; this replaces
@@ -126,6 +132,15 @@ followed by a code.
   まんがタイムきららキャラット 2027年1月号
 - **THEN** the 会計 board lists まんがタイムきららキャラット 2027年1月号, and
   nothing is written to the database until the purchase is recorded
+
+#### Scenario: A shared code's issue put in the cart
+
+- **WHEN** the owner scans `4910137390348`, the code of both コミック百合姫
+  2014年3月号 and 2024年3月号, taps 「カゴに入れる」 on the 2014年3月号 result,
+  and confirms
+- **THEN** the 会計 board gains an uncatalogued line of kind `magazine` with the
+  code `4910137390348` and the label コミック百合姫 2014年3月号, and no line for
+  either issue
 
 #### Scenario: Issue of a magazine numbered by 通巻
 

@@ -381,11 +381,15 @@ by `want_magazine_issue` and by `record_purchase` (D8):
    `no_publisher`: the issue would have no 出版社.
 
 **`want_magazine_issue(code text) RETURNS integer`** (the copy id): calls
-`ensure_magazine_issue`; returns an existing copy in a non-owned status
-unchanged (a replay, or an issue already listed); else creates a `want`
-個別資料 with its `item_origin` `shop_issue`. Idempotent on the issue, not on an
-op id (Design call 16): the outbox sends one write at a time, so a want is never
-replayed after the copy was bought.
+`ensure_magazine_issue`; returns an existing copy unchanged (a replay, or an
+issue already listed) when one is in `apply_add`'s tracked set (`pending`,
+`research`, `queued`, `want`, `in cart`, `proxy request`, `ordered`,
+`out of print`; lowest `copy_number`); else creates a `want` 個別資料 with its
+`item_origin` `shop_issue`. The set is `apply_add`'s, not `NOT is_owned(status)`
+(controller ruling, group 9 review): a `duplicate`, `damaged` or `digital-only`
+copy doesn't absorb a want, as it doesn't stop a book add. Idempotent on the
+issue, not on an op id (Design call 16): the outbox sends one write at a time,
+so a want is never replayed after the copy was bought.
 
 - **Rejected:** creating rows at scan time (Q1 (c)); a stored "numbered by date"
   flag (a second source of truth); `schedule = 'monthly'` (free text, and a
@@ -726,7 +730,7 @@ Validated with `mise exec -- openspec validate shop-magazines --strict`.
 1. **The tax fix (PR #355)** merges and deploys (README step 20).
 2. **PTN (#316)** merges and deploys (README step 21).
 3. **This change** merges with its `record_purchase` copied from PTN's (D1), and
-   deploys (README step 22).
+   deploys (README step 28).
 4. **Archive order: receipt-details before shop-magazines.** RD's delta still
    carries a MODIFIED "Scan a barcode" whose text equals main's today; archived
    after this change, it would overwrite the magazine parts. RD also creates
@@ -739,7 +743,7 @@ change's implementation starts, D1's rule applies: copy the latest body on
 
 ## Deploy
 
-README step 22 (steps 20 and 21 are the tax fix's and PTN's). Each command one
+README step 28 (`main`'s steps run to 27, kept-add-new-work's). Each command one
 line.
 
 1. Mac: `deploy:tunnel`, then `deploy:migrate -- --dry-run` (expected: the two
@@ -748,17 +752,18 @@ line.
 2. Mac: `deploy:sync` (the shop files). The shop updates through its version
    check. The migration goes first: the new app calls `magazine_code_lookup`,
    which the old database lacks.
-3. **Owner on euterpe: rebuild and restart the worker** (step 12's commands), so
-   the discovery run skips magazines (D15). Check: the worker's log shows the
-   next run scheduled.
+3. **Owner on euterpe: rebuild and restart the worker** (step 28.4, as step
+   25.6), so the discovery run skips magazines (D15). Check: the worker's log
+   shows the next run scheduled.
 4. **Owner, Airtable:** the census fixes (D12, #54); then the re-export of
    `airtable_schema.json`, which Claude diffs against the committed one.
-5. **Owner, Mac:** `mise run load -- --only 雑誌 号 --no-images` against a
-   throwaway database, then against euterpe (step 11). The step makes no NDL
-   request. The report lists ガレット's records as `awaiting-doujinshi`. **Only
-   after step 3.**
-6. **Check:** a real 百合姫 issue's code scanned in the shop shows owned;
-   `select count(*) from 著作_雑誌コード` in Studio; the next worker run's
+5. **Owner, Mac:** the whole load (`--no-images`) into a throwaway database
+   (the 雑誌 step needs the 出版社 loaded), then
+   `mise run load -- --no-images --only 雑誌 号` against euterpe (step 11). The
+   step makes no NDL request. The report lists ガレット's records as
+   `awaiting-doujinshi`. **Only after step 3.**
+6. **Check:** a real 百合姫 issue's code scanned in the shop shows owned; a
+   read-only query of `著作_雑誌コード` over the tunnel; the next worker run's
    report has no magazine titles. The change issue gets a "Deployed to euterpe"
    comment.
 
@@ -848,7 +853,7 @@ and `release_pending_copies`.
 - **#291** (a /receipts/ page; names `record_purchase`): unrelated.
 - **#114** (default EXECUTE on new functions): **left open.** Every new function
   here grants explicitly.
-- **#111** (`deploy/README.md`, secrets in `env` argv): **left open.** Step 22
+- **#111** (`deploy/README.md`, secrets in `env` argv): **left open.** Step 28
   uses the same `MIGRATE_DSN` form as steps 20 and 21; the README-wide fix is
   separate.
 - **#282, #350, #253** (`deploy/README`): other steps; not touched.
@@ -876,7 +881,7 @@ By the real work:
 | pgTAP `380`, the case file and its runners, `manga.sql`                                                                   | 2 h                      |
 | Loader step, `magazine_codes.py`, report kinds, config, pytest; the discover filter and its test                          | 3.5 h                    |
 | App: `isbn.js`, lookup and results, the `issue_want` op, the board's `jan` line and fallback, i18n, bun, two WebKit tests | 4 h                      |
-| Docs: glossary Schema column, `identifiers.md`, README step 22                                                            | 0.5 h                    |
+| Docs: glossary Schema column, `identifiers.md`, README step 28                                                            | 0.5 h                    |
 | **Total**                                                                                                                 | **13 h, about 1.5 days** |
 
 Down from the first draft's 2.1 days by dropping the chooser and the outbox cart

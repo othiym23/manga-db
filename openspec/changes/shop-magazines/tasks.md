@@ -265,13 +265,13 @@ stands without it.
 
 - [x] 9.1 Tests first. In `380`: `want_magazine_issue` creates the issue and a
       `want` copy with `shop_issue` origins; a replay returns the same copy; an
-      existing copy in a non-owned status is returned unchanged; Kiss and an
-      unknown code refused; a wanted issue bought by its code takes the `want`
-      copy. WebKit test 1 gains tapping 「欲しい」 on the 2027年1月号 result,
-      going online and reading the new 巻 and `want` copy. (Scenarios: Wanting
-      an uncatalogued issue, in magazines and in provenance; Repeated operation;
-      Unknown magazine refused; A 通巻 magazine's issue refused; A wanted issue
-      bought by its code.)
+      existing copy in apply_add's tracked set is returned unchanged; Kiss and
+      an unknown code refused; a wanted issue bought by its code takes the
+      `want` copy. WebKit test 1 gains tapping 「欲しい」 on the
+      2027年1月号 result, going online and reading the new 巻 and `want` copy.
+      (Scenarios: Wanting an uncatalogued issue, in magazines and in provenance;
+      Repeated operation; Unknown magazine refused; A 通巻 magazine's issue
+      refused; A wanted issue bought by its code.)
 - [x] 9.2 `want_magazine_issue(text)` in `<ts>_shop_magazines.sql` (D6), with
       explicit grants; `mise run db:test` and `db:dump` again.
 - [x] 9.3 The `issue_want` outbox kind in `app/shop/`, replayed as
@@ -281,30 +281,33 @@ stands without it.
 
 ## 10. Docs (about 0.5 h)
 
-- [ ] 10.1 `docs/domain/identifiers.md`: the pre-2026 layout and year rule, the
+- [x] 10.1 `docs/domain/identifiers.md`: the pre-2026 layout and year rule, the
       増刊 odd/even rule and the ムック note, each with its 手引き page (D14).
-- [ ] 10.2 `deploy/README.md`: step 22 (steps 20 and 21 are the tax fix's and
-      PTN's; confirm their numbers on `main`), every command one line, from the
-      design's Deploy section, with the worker rebuild before the load, and a
-      rollback paragraph.
-- [ ] 10.3 `CLAUDE.md`: the `Last verified` date, and the loader command line if
+- [x] 10.2 `deploy/README.md`: step 28 (`main`'s steps run to 27,
+      kept-add-new-work's), every command one line, from the design's Deploy
+      section, with the worker rebuild before the load, and a rollback
+      paragraph.
+- [x] 10.3 `CLAUDE.md`: the `Last verified` date, and the loader command line if
       `--only 雑誌 号` belongs there.
 - [ ] 10.4 `gh`: add this change's census section to #54 (D12), and keep the
       change issue's Stage, Status and `## Before this closes` checklist current
       (docs/workflow.md rule 7). Before Gate 4, append the "Glossary
-      verification (Gate 4)" section for the glossary rows this branch adds.
+      verification (Gate 4)" section for the glossary rows this branch adds
+      (順序表示, 年月次, 月号, 本誌, 増刊 and 通巻) or changes (雑誌コード,
+      定期刊行物JANコード). The census section is on #54 (section 11,
+      2026-12-21).
 
 ## 11. Verify (about 1 h plus the runs)
 
-- [ ] 11.1 `mise run db:test` in both orders (forward, then `--reverse`), green;
+- [x] 11.1 `mise run db:test` in both orders (forward, then `--reverse`), green;
       `mise run db:dump` leaves `manga.sql` unchanged.
 - [ ] 11.2 `uv run --locked pytest` green (load, discover and app tests), and
       the stack tests this change touches (`tests/deploy/test_shop_stack.py`,
       and any other file changed) run locally, then CI's `stack` workflow after
       the push.
-- [ ] 11.3 `mise run check`, `mise run format` (every Markdown file), and
+- [x] 11.3 `mise run check`, `mise run format` (every Markdown file), and
       `mise exec -- openspec validate shop-magazines --strict`.
-- [ ] 11.4 The completion report lists the scenario → test mapping for every
+- [x] 11.4 The completion report lists the scenario → test mapping for every
       `#### Scenario:` in the four spec deltas (catalog/magazines,
       catalog/purchases, catalog/provenance, client/shopping-pwa,
       ingestion/airtable-loaders), checked against the deltas, not this file.
@@ -316,7 +319,7 @@ stands without it.
       CI passes (CLAUDE.md), then run the `tracking-changes-on-github` drift
       check. Archive after receipt-details (design, "Ordering" 4).
 
-## 12. OWNER: deploy (README step 22)
+## 12. OWNER: deploy (README step 28)
 
 Stage is `deploying` (label `owner`) while these wait on the owner.
 
@@ -329,19 +332,23 @@ worker rebuild before the load.
       the 体現形 ids to fix in Studio. Then the real run.
 - [ ] 12.2 OWNER, Mac: `mise run deploy:sync` (the shop files). The shop updates
       through its version check.
-- [ ] 12.3 OWNER, euterpe: rebuild and restart the worker (step 12's commands),
-      so the discovery run skips magazines. Check the worker's log shows the
-      next run scheduled. **Before 12.5.**
+- [ ] 12.3 OWNER, euterpe: rebuild and restart the worker (step 28.4), so the
+      discovery run skips magazines. Check the worker's log shows the next run
+      scheduled. **Before 12.5.**
 - [ ] 12.4 OWNER, Airtable: the census fixes (design D12, #54): 百合姫
       2025年12月号's check digit (`4919137391253` → `4910137391253`); the codes
       on 百合姫 2026年11月号, キャラット 2026.04 and Kiss 626号; キャラット
-      2025.12 and 2025.6's sale dates. Then re-export `airtable_schema.json` for
-      Claude to diff.
-- [ ] 12.5 OWNER, Mac: `mise run load -- --only 雑誌 号 --no-images` against a
-      throwaway database, then against euterpe (step 11). The step makes no NDL
-      request. Read the report: ガレット's records as `awaiting-doujinshi`,
-      nothing failing (or `--allow-skips`, knowingly).
+      2025.12 and 2025.6's sale dates; the three 号 that don't load (リスアニ！
+      `50.5`, YOUNG MAGAZINE USA `2025.08.08`, an empty 号), fixed or left for
+      `--allow-skips` (#54 section 11). Then re-export `airtable_schema.json`
+      for Claude to diff.
+- [ ] 12.5 OWNER, Mac: the whole load (`--no-images`) into a throwaway database
+      (README 28.6: the 雑誌 step needs the 出版社 loaded), then
+      `mise run load -- --no-images --only 雑誌 号` against euterpe (README
+      28.7). The step makes no NDL request. Read the report: ガレット's records
+      as `awaiting-doujinshi`, nothing failing (or `--allow-skips`, knowingly).
 - [ ] 12.6 OWNER, check: a real 百合姫 issue's code scanned in the shop shows
-      owned; `select count(*) from 著作_雑誌コード` in Studio; the next worker
-      run's report names no magazine. Claude then comments "Deployed to euterpe"
-      on the change issue; the archive PR is last.
+      所蔵済み; the read-only query of `著作_雑誌コード` (README 28.8) lists the
+      magazines' codes; the next worker run's report names no magazine. Claude
+      then comments "Deployed to euterpe" on the change issue; the archive PR is
+      last.

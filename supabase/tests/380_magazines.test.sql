@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(43);
+SELECT plan(44);
 
 -- Magazines in the shop (migrations 20261222000200, 20261222000300; change
 -- shop-magazines, design D2 to D9; specs catalog/magazines,
@@ -422,6 +422,26 @@ SELECT is(
     ],
     ARRAY['22023: not_numbered_by_date', '22023: unknown_magazine'],
     'want_magazine_issue refuses A 通巻 magazine''s issue (Kiss) and Unknown magazine, as ensure_magazine_issue does'
+);
+
+-- An issue whose only copy is damaged gets a new want: the copies that stop
+-- a want are apply_add's tracked set, not NOT is_owned (controller ruling,
+-- group 9 review). キャラット 2027年3月号, wanted, its copy damaged, wanted again.
+SELECT want_magazine_issue('4912186330375');
+UPDATE 個別資料 AS c SET status = 'damaged'
+FROM 体現形 AS t
+WHERE c.体現形_id = t.id AND t."書籍JANコード" = '4912186330375';
+SELECT want_magazine_issue('4912186330375');
+SELECT is(
+    (
+        SELECT string_agg(c.status || ':' || io.source, ',' ORDER BY c.copy_number)
+        FROM 個別資料 AS c
+        INNER JOIN 体現形 AS t ON c.体現形_id = t.id
+        LEFT JOIN item_origin AS io ON c.id = io.個別資料_id
+        WHERE t."書籍JANコード" = '4912186330375'
+    ),
+    'damaged:shop_issue,want:shop_issue',
+    'An issue whose only copy is damaged: a want adds a want copy beside it (キャラット 2027年3月号)'
 );
 
 --
