@@ -21,7 +21,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import owner_mfa
 import psycopg
@@ -31,13 +31,11 @@ import smoke
 from playwright.sync_api import expect
 from psycopg import sql
 
-from tests.colour import SCHEMES, contrast, style
 from tests.deploy.conftest import (
     API,
     EMAIL,
     PASSWORD,
     REPO,
-    TRIAGE_TITLE,
     add_candidate,
     clear_candidates,
     compose,
@@ -948,15 +946,6 @@ def signed_in(stack, aal2_context):
     clear_candidates(stack)
 
 
-def _listed(stack, page, volume: str, isbn: str) -> tuple[int, object]:
-    """Insert a candidate, reload, and return its id and card."""
-    copy_id = add_candidate(stack, volume, isbn)
-    page.reload()
-    card = page.locator(f'article.candidate[data-copy-id="{copy_id}"]')
-    expect(card).to_be_visible()
-    return copy_id, card
-
-
 def test_triage_password_alone_shows_nothing(stack, triage_page):
     add_candidate(stack, "1", _isbn13("978400000001"))
     _password(triage_page)
@@ -969,86 +958,6 @@ def test_triage_aal1_session_asks_for_code(stack, triage_page):
     triage_page.reload()
     _no_cards_once_settled(triage_page, "#otp")
     expect(triage_page.locator("#signin")).to_be_hidden()
-
-
-def test_triage_want_sets_status(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "5", _isbn13("978400000005"))
-    card.locator("button[data-action=want]").click()
-    expect(card).to_have_count(0)
-    assert _copy_status(stack, copy_id) == "want"
-
-
-def test_triage_queued_sets_status(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "10", _isbn13("978400000010"))
-    card.locator("button[data-action=queued]").click()
-    expect(card).to_have_count(0)
-    assert _copy_status(stack, copy_id) == "queued"
-
-
-def test_triage_dismiss_removes_candidate(stack, signed_in):
-    isbn = _isbn13("978400000006")
-    copy_id, card = _listed(stack, signed_in, "6", isbn)
-    dialogs = []
-
-    def accept(dialog):
-        dialogs.append((dialog.type, dialog.message))
-        dialog.accept()
-
-    signed_in.once("dialog", accept)
-    card.locator("button[data-action=dismiss]").click()
-    expect(card).to_have_count(0)
-    assert dialogs == [("confirm", f"「{TRIAGE_TITLE}」 6を見送りますか？")]
-    assert _copy_status(stack, copy_id) is None
-    seen = "SELECT count(*) FROM seen_identifier WHERE identifier = %s"
-    with psycopg.connect(stack["dsn"]) as conn:
-        assert conn.execute(seen, (isbn,)).fetchone() == (1,)
-
-
-def test_triage_failed_write_keeps_candidate(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "7", _isbn13("978400000007"))
-
-    def refuse(route):
-        if route.request.method != "PATCH":
-            route.fallback()
-            return
-        route.fulfill(
-            status=500,
-            content_type="application/json",
-            body=json.dumps(
-                {
-                    "code": "XX000",
-                    "message": "stack test: write refused",
-                    "details": None,
-                    "hint": None,
-                }
-            ),
-        )
-
-    signed_in.route(
-        lambda url: unquote(urlparse(url).path).endswith("/rest/v1/個別資料"), refuse
-    )
-    card.locator("button[data-action=want]").click()
-    expect(card.locator(".error")).to_have_text("stack test: write refused")
-    expect(card).to_be_visible()
-    for scheme in SCHEMES:
-        signed_in.emulate_media(color_scheme=scheme)
-        for text in (card.locator(".error"), card.locator("dt").first):
-            got = style(text)
-            assert contrast(got["color"], got["surface"]) >= 4.5, (scheme, got)
-    signed_in.emulate_media(color_scheme="no-preference")
-    assert _copy_status(stack, copy_id) == "pending"
-
-
-def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "8", _isbn13("978400000008"))
-    with psycopg.connect(stack["dsn"]) as conn:
-        conn.execute(
-            "UPDATE 個別資料 SET status = 'research' WHERE id = %s", (copy_id,)
-        )
-    card.locator("button[data-action=want]").click()
-    expect(card).to_have_count(0)
-    expect(signed_in.locator("#notice")).to_have_text("他で処理済み")
-    assert _copy_status(stack, copy_id) == "research"
 
 
 def test_triage_aal1_cannot_dismiss(stack, owner):
@@ -1150,88 +1059,6 @@ def test_triage_full_width_code_reaches_verify(stack, triage_page):
 # ---- round 2 owner fixes (issues #89-#94).
 
 
-def _is_path(suffix: str):
-    return lambda url: unquote(urlparse(url).path).endswith(suffix)
-
-
-class _aal1_session:
-    """Swap the page's stored session for a password-only (aal1) one, and put
-    the aal2 one back afterwards: the context is shared by later tests."""
-
-    def __init__(self, page):
-        self.page = page
-
-    def __enter__(self):
-        page = self.page
-        self.key = page.evaluate(
-            "Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))"
-        )
-        self.saved = page.evaluate("(k) => localStorage.getItem(k)", self.key)
-        session = owner_mfa.sign_in(API, page.context.stack_anon, EMAIL, PASSWORD)
-        page.evaluate(
-            "([k, v]) => localStorage.setItem(k, v)", [self.key, json.dumps(session)]
-        )
-        return self
-
-    def __exit__(self, *exc):
-        self.page.evaluate(
-            "([k, v]) => localStorage.setItem(k, v)", [self.key, self.saved]
-        )
-
-
-@pytest.fixture
-def aal1_swap(stack, signed_in):
-    signed_in.context.stack_anon = stack["keys"]["ANON_KEY"]
-    return lambda: _aal1_session(signed_in)
-
-
-def test_triage_reload_keeps_in_flight_card_disabled(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "11", _isbn13("978400000011"))
-    held = []
-    signed_in.route(_is_path("/rest/v1/個別資料"), lambda r: held.append(r))
-    card.locator("button[data-action=want]").click()
-    expect(card.locator("button[data-action=want]")).to_be_disabled()
-    with signed_in.expect_response(
-        lambda r: r.url.endswith("discovery_candidates?select=*&order=created_at.desc")
-    ):
-        signed_in.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    signed_in.wait_for_timeout(500)
-    for button in card.locator("button").all():
-        expect(button).to_be_disabled()
-    held[0].fallback()
-    expect(card).to_have_count(0)
-    assert _copy_status(stack, copy_id) == "want"
-
-
-def test_triage_action_auth_error_returns_to_code_prompt(stack, signed_in, aal1_swap):
-    """#93 and #91: a 403 on an action, once the session is below aal2, leaves
-    the list for the code prompt, and the cards leave the DOM."""
-    copy_id, card = _listed(stack, signed_in, "15", _isbn13("978400000015"))
-    signed_in.route(
-        _is_path("/rest/v1/個別資料"),
-        lambda r: r.fulfill(
-            status=403,
-            content_type="application/json",
-            body=json.dumps({"code": "42501", "message": "denied"}),
-        ),
-    )
-    with aal1_swap():
-        card.locator("button[data-action=want]").click()
-        expect(signed_in.locator("#otp")).to_be_visible()
-        expect(signed_in.locator("#list")).to_be_hidden()
-        assert signed_in.locator("article.candidate").count() == 0
-    assert _copy_status(stack, copy_id) == "pending"
-
-
-def test_triage_list_is_cleared_when_session_drops(stack, signed_in, aal1_swap):
-    _listed(stack, signed_in, "16", _isbn13("978400000016"))
-    with aal1_swap():
-        signed_in.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        expect(signed_in.locator("#otp")).to_be_visible()
-        assert signed_in.locator("article.candidate").count() == 0
-        assert signed_in.locator("#list").inner_html().strip() == ""
-
-
 def test_triage_signin_submit_disabled_while_running(stack, triage_page):
     posts = []
     triage_page.on(
@@ -1281,30 +1108,6 @@ def test_triage_script_error_after_render_is_shown(stack, signed_in):
             {message: "boom", error: new Error("real failure")}))"""
     )
     expect(signed_in.locator("#message")).to_have_text("real failure")
-
-
-def test_triage_dismiss_with_records_keeps_card_and_says_why(stack, signed_in):
-    copy_id, card = _listed(stack, signed_in, "18", _isbn13("978400000018"))
-    with psycopg.connect(stack["dsn"]) as conn:
-        conn.execute(
-            "INSERT INTO physical_item_details (個別資料_id) VALUES (%s)", (copy_id,)
-        )
-    try:
-        signed_in.once("dialog", lambda dialog: dialog.accept())
-        card.locator("button[data-action=dismiss]").click()
-        error = card.locator(".error")
-        expect(error).to_have_text("購入記録があるため見送りできません")
-        expect(card).to_be_visible()
-        expect(card.locator("button[data-action=want]")).to_be_enabled()
-        assert _copy_status(stack, copy_id) == "pending"
-        signed_in.click("#lang")  # the card's message follows the toggle too
-        expect(error).to_have_text("Has purchase records; can't dismiss")
-    finally:
-        signed_in.evaluate("localStorage.setItem('triage.lang', 'ja')")
-        with psycopg.connect(stack["dsn"]) as conn:
-            conn.execute(
-                "DELETE FROM physical_item_details WHERE 個別資料_id = %s", (copy_id,)
-            )
 
 
 def test_triage_code_format_error_follows_language(stack, triage_page):

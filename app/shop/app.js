@@ -129,6 +129,7 @@ import {
 } from "./sync.js";
 import {
   clearCandidates,
+  initTriage,
   lastLoadOffline,
   loadCandidates,
   relabelCandidates,
@@ -1983,6 +1984,9 @@ async function boot() {
   }
   await route();
 }
+
+// 新刊候補's decisions are sent as a cart toggle's are (unified-app D3).
+initTriage({ send: () => sync() });
 
 showPanel("list");
 boot();

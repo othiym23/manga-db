@@ -376,7 +376,8 @@ def add_candidate(
 ) -> int:
     """A discovered volume (表現形 → 巻 → 体現形 → pending 個別資料, created `age`
     ago) whose ISBN is seen; returns the 個別資料 id. `released` also gives the
-    copy its item_origin (discovery) and sets the 体現形's release_date to
+    copy its item_origin and the 体現形 its release_origin (both discovery:
+    check_origin wants the pair), and sets the 体現形's release_date to
     yesterday in Japan, so release_pending_copies would take it."""
     with psycopg.connect(stack["dsn"]) as conn:
         publisher = (
@@ -438,6 +439,11 @@ def add_candidate(
             (manifestation, age),
         ).fetchone()
         if released:
+            conn.execute(
+                "INSERT INTO release_origin (体現形_id, source, originated_at) "
+                "VALUES (%s, 'discovery', now())",
+                (manifestation,),
+            )
             conn.execute(
                 "INSERT INTO item_origin (個別資料_id, source, originated_at) "
                 "VALUES (%s, 'discovery', now())",
