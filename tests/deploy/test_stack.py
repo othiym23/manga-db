@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlparse
 
@@ -1283,6 +1284,15 @@ def test_triage_aal1_cannot_dismiss(stack, owner):
         )
         # require_second_factor raises 42501, which PostgREST answers with
         # 403 for an authenticated role; the page re-checks assurance on it.
+        assert r.status_code == 403, (r.status_code, r.text)
+        assert _copy_status(stack, copy_id) == "pending"
+        # unified-app D10: decide_candidate is refused at aal1 the same way.
+        r = requests.post(
+            f"{API}/rest/v1/rpc/decide_candidate",
+            headers={"apikey": anon, "Authorization": f"Bearer {aal1}"},
+            json={"op_id": str(uuid.uuid4()), "copy_id": copy_id, "decision": "want"},
+            timeout=20,
+        )
         assert r.status_code == 403, (r.status_code, r.text)
         assert _copy_status(stack, copy_id) == "pending"
     finally:
