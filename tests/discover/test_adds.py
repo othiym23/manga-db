@@ -26,6 +26,11 @@ def fixture(name: str) -> bytes:
     return (FIXTURES / name).read_bytes()
 
 
+def fixture_ndl(name: str) -> bytes:
+    """A stored live NDL reply of the loader tests (tests/load/fixtures/ndl)."""
+    return (FIXTURES.parent.parent / "load" / "fixtures" / "ndl" / name).read_bytes()
+
+
 class StubClient:
     """Answers isbn_search from replies: fixture bytes (parsed), a list of
     candidates, None (no reply), or an exception to raise."""
@@ -96,6 +101,22 @@ def volume(dsn, eid, pid, number, isbn=None):
         "VALUES (%s, '冊子', %s, '通常版', %s) RETURNING id",
         (kid, isbn, pid),
     )[0][0]
+
+
+def label(dsn, pid, name, tid=None):
+    """A シリーズ of the 出版社, printed on the 体現形 tid when given."""
+    sid = q(
+        dsn,
+        'INSERT INTO "シリーズ" ("出版社_id", name) VALUES (%s, %s) RETURNING id',
+        (pid, name),
+    )[0][0]
+    if tid is not None:
+        q(
+            dsn,
+            'INSERT INTO "体現形_シリーズ" ("体現形_id", "シリーズ_id") VALUES (%s, %s)',
+            (tid, sid),
+        )
+    return sid
 
 
 def add(dsn, isbn=None, title=None):
@@ -197,8 +218,10 @@ def test_adds_new_work(db):
 
 def test_adds_known_work(db):
     dsn, conn = db
-    publisher(dsn, "少年画報社")
+    pid = publisher(dsn, "少年画報社")
     _, eid = work(dsn, "サチとユーカ", "詩原, ヒロ. サチとユーカ")
+    # The 出版社 confirms (the record's label YKコミックス is no シリーズ).
+    volume(dsn, eid, pid, "1", "9784785980009")
     add_id = add(dsn, WANTED)
     assert settle(conn, StubClient({WANTED: fixture("ndl-isbn-wanted.xml")}), add_id) == "added"  # fmt: skip
     assert q(dsn, 'SELECT count(*) FROM "著作"') == [(1,)]
@@ -302,14 +325,18 @@ def test_adds_new_work_volume_split(db, title, volume, outcome, written):
 
 def test_adds_volume_in_title(db):
     dsn, conn = db
-    publisher(dsn, "少年画報社")
+    pid = publisher(dsn, "少年画報社")
     _, eid = work(dsn, "サチとユーカ", "サチとユーカ")
+    volume(dsn, eid, pid, "1", "9784785980009")
     (record,) = ndl.parse(fixture("ndl-isbn-wanted.xml"))
     in_title = dataclasses.replace(record, title="サチとユーカ 3", volume=None)
     add_id = add(dsn, WANTED)
     assert settle(conn, StubClient({WANTED: [in_title]}), add_id) == "added"
     assert q(dsn, 'SELECT count(*) FROM "著作"') == [(1,)]
-    assert q(dsn, 'SELECT "表現形_id", "巻次" FROM "巻"') == [(eid, "3")]
+    assert q(dsn, 'SELECT "表現形_id", "巻次" FROM "巻" ORDER BY id') == [
+        (eid, "1"),
+        (eid, "3"),
+    ]
 
 
 def test_adds_spinoff_subtitle_kept(db):
@@ -357,13 +384,38 @@ def test_adds_refused_write_kept_and_logged(db, monkeypatch, capsys):
 
 def test_adds_known_work_no_volume_kept(db):
     dsn, conn = db
-    publisher(dsn, "集英社")
-    work(dsn, "環と周", "環と周")
+    pid = publisher(dsn, "集英社")
+    _, eid = work(dsn, "環と周", "環と周")
+    volume(dsn, eid, pid, "2", "9784088440002")
     before = counts(dsn)
     add_id = add(dsn, ONESHOT)
     client = StubClient({ONESHOT: fixture("ndl-isbn-oneshot.xml")})
     assert settle(conn, client, add_id) == "ambiguous"
     assert state(dsn, add_id) == ("kept", "ambiguous", "no volume")
+    assert counts(dsn) == before
+
+
+KUSURIYA = "9784074108213"  # 薬屋のひとりごと 2, ヒーロー文庫, 主婦の友社
+
+
+@pytest.mark.parametrize("other_label", [False, True], ids=["other_publisher", "same_publisher_other_label"])  # fmt: skip
+def test_adds_title_match_unconfirmed(db, other_label):
+    """#292: the manga 著作 of the same title is no match for the light novel,
+    whether the 出版社 or the label disagrees (live reply, 2026-12-08)."""
+    dsn, conn = db
+    square = publisher(dsn, "スクウェア・エニックス")
+    shufu = publisher(dsn, "主婦の友社")
+    _, eid = work(dsn, "薬屋のひとりごと", "薬屋のひとりごと")
+    owner = shufu if other_label else square
+    tid = volume(dsn, eid, owner, "1", "9784757550001")
+    label(dsn, owner, "ビッグガンガンコミックス", tid)
+    if other_label:
+        label(dsn, shufu, "ヒーロー文庫")
+    before = counts(dsn)
+    add_id = add(dsn, KUSURIYA)
+    reply = fixture_ndl("kusuriya-lightnovel.xml")
+    assert settle(conn, StubClient({KUSURIYA: reply}), add_id) == "ambiguous"
+    assert state(dsn, add_id) == ("kept", "ambiguous", "work unconfirmed")
     assert counts(dsn) == before
 
 

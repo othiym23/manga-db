@@ -29,7 +29,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -287,6 +287,52 @@ def _one_work(
     return wid, _split(c, t)[1] if _norm(title) == _norm(t.proper) else None
 
 
+def _confirmed(
+    conn: psycopg.Connection,
+    work_id: int,
+    c: Candidate,
+    publisher_ids: frozenset[int],
+) -> Literal["label", "出版社", "both"] | None:
+    """D16 (#292): which signals confirm the title match with the 著作, or None
+    when it stands on neither. Each signal agrees, disagrees or is unknown,
+    against the 著作's ja 体現形. The label (seriesTitle) agrees when it names
+    a シリーズ of one of them, disagrees when it names a シリーズ none of them
+    has, and is unknown when it names no シリーズ at all (シリーズ names are
+    spine-logo spellings, which NDL's may not match). The 出版社 agrees when one
+    of them is of one in publisher_ids, disagrees when none is, and is unknown
+    when publisher_ids is empty. The match stands when one signal agrees and
+    neither disagrees; the 出版社 alone is a basis a warning is raised for."""
+    rows = conn.execute(
+        'SELECT t."出版社_id", s.name FROM "表現形" AS h '
+        'JOIN "巻" AS k ON k."表現形_id" = h.id '
+        'JOIN "体現形" AS t ON t."巻_id" = k.id '
+        'LEFT JOIN "体現形_シリーズ" AS ts ON ts."体現形_id" = t.id '
+        'LEFT JOIN "シリーズ" AS s ON s.id = ts."シリーズ_id" '
+        "WHERE h.\"著作_id\" = %s AND h.language = 'ja'",
+        (work_id,),
+    ).fetchall()
+    publisher: bool | None = None
+    if publisher_ids:
+        publisher = any(r[0] in publisher_ids for r in rows)
+    label: bool | None = None
+    if c.series_title:
+        want = _norm(c.series_title)
+        if any(r[1] is not None and _norm(r[1]) == want for r in rows):
+            label = True
+        elif any(
+            _norm(name) == want
+            for (name,) in conn.execute('SELECT name FROM "シリーズ"')
+        ):
+            label = False
+    if publisher is False or label is False:
+        return None
+    if publisher and label:
+        return "both"
+    if label:
+        return "label"
+    return "出版社" if publisher else None
+
+
 def _existing_volume(
     conn: psycopg.Connection, work_id: int, number: str, edition: str
 ) -> str:
@@ -352,6 +398,8 @@ def describe(
     }
     if matched is not None:
         work_id, number = matched
+        if _confirmed(conn, work_id, c, frozenset({publisher_id})) is None:
+            raise _Keep("ambiguous", "work unconfirmed")
         if number is None:
             raise _Keep("ambiguous", "no volume")
         volume["著作_id"] = work_id
