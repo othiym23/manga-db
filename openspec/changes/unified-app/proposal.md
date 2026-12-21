@@ -19,8 +19,8 @@ switch and its own header. The owner wants one app:
 Why now: the owner leaves for Japan about 2026-12-25. Shopping and triage both
 happen on the trip (new volumes keep arriving from the discovery worker), and
 one install with one sign-in is less to carry. The Claude Design audit (#335) is
-reviewing both apps now, so settling the navigation's behaviour before its
-mockups are built avoids designing twice.
+reviewing both apps now; this change adds one entry to the ☰ menu it already
+covers, and asks it for nothing new.
 
 ### What exists today
 
@@ -44,24 +44,29 @@ mockups are built avoids designing twice.
 
 ## What Changes
 
-1. **新刊候補 becomes a section of the shop app.** The triage list, its four
+1. **新刊候補 becomes a view of the shop app.** The triage list, its four
    actions, its Amazon covers and its credit line move into the app at `/shop/`
-   as a second top-level section beside shopping. The app keeps its name
-   (漫画女神), its scope, its manifest, its icon and its service worker, which
-   now precaches the 新刊候補 files as well.
-2. **Top-level navigation.** While signed in, the header always offers the two
-   sections, 買い物 and 新刊候補, one tap apart, with the current one marked.
-   The ☰ menu keeps the shopping views; choosing one while 新刊候補 is shown
-   returns to shopping. The floating scan button is hidden on 新刊候補. Each
-   device reopens on the section it last showed, and `/shop/#triage` opens on
-   新刊候補. The look (tabs, a segmented control, placement) is left to the
-   design audit (#335).
+   as one more view. The app keeps its name (漫画女神), its scope, its manifest,
+   its icon and its service worker, which now precaches the 新刊候補 files as
+   well.
+2. **Navigation: one more ☰ entry** (owner, Gate 1, 2026-12-21). The ☰ menu
+   gains 新刊候補 beside 買い物リスト, 検索, 会計 and 購入履歴. Choosing it
+   shows the candidate list; choosing a shopping view from the menu returns to
+   shopping. There is no other navigation between them. Kept from the first
+   draft, because each still makes sense as a menu entry:
+   - **the scan button hides on 新刊候補**: scanning is a shopping action, and
+     on the iPad the button would cover the candidates' action buttons;
+   - **the app reopens on 新刊候補 when it was shown last**: on the iPad, where
+     triage is the main use, this saves opening the menu on every launch;
+     otherwise the app opens on 買い物リスト, as now;
+   - **`/shop/#triage` opens 新刊候補**: the moved page at `/triage/` (item 5)
+     needs an address that lands on it.
 3. **One sign-in, one language.** 新刊候補 uses the app's session (the shop's)
    and the app's language entries. Its own sign-in forms, EN toggle and sign-out
    button go.
 4. **新刊候補 stays online-only inside the app.** Its candidates are not put in
-   the snapshot, and its decisions are not queued: offline, the section says so
-   and reloads when the network returns, as the page does today. A decision that
+   the snapshot, and its decisions are not queued: offline, the view says so and
+   reloads when the network returns, as the page does today. A decision that
    sets `want` or `queued` is on the shopping list after the app's next sync,
    which the app runs when the owner leaves 新刊候補 after a decision.
 5. **The old address leads to the app.** `/triage/` serves a small page instead
@@ -73,8 +78,9 @@ mockups are built avoids designing twice.
    `triage page served` check is rewritten for the moved page and the 新刊候補
    files under `/shop/`. `deploy/README.md` step 13 is rewritten.
 7. **Tests:** the triage WebKit tests in `tests/deploy/test_stack.py` are
-   retargeted at the 新刊候補 section of `/shop/`, and the stack tests gain the
-   navigation and moved-page scenarios. The CI `stack` workflow runs them.
+   retargeted at the 新刊候補 view of `/shop/`, and the stack tests gain the
+   menu-entry, reopen and moved-page scenarios. The CI `stack` workflow runs
+   them.
 
 ### How an existing install migrates
 
@@ -90,8 +96,10 @@ mockups are built avoids designing twice.
 
 ## Non-goals
 
-- **The look.** Colours, placement and the form of the section switch belong to
+- **The look.** How the new menu entry and the 新刊候補 view look belongs to
   #335's design audit. This change specifies behaviour only.
+- **A navigation bar or switch outside the ☰ menu** (the owner chose the menu
+  entry at Gate 1).
 - **Offline 新刊候補** (candidates in the snapshot, decisions in the outbox). A
   follow-up issue after the trip, if the owner wants it.
 - **Moving the app to a new path** (`/` or `/app/`). That would start a new
@@ -100,8 +108,8 @@ mockups are built avoids designing twice.
 - **Retiring `/triage/` altogether**, and the unused `triage/config.js` on
   euterpe. After the owner has deleted the old icons.
 - **#270** (title filter and batch actions on 新刊候補). Its own change; it
-  builds on the section this change makes.
-- **A candidate count on the section switch.**
+  builds on the view this change makes.
+- **A candidate count on the menu entry.**
 - No schema, migration, RPC, loader or worker change.
 
 ## Capabilities
@@ -109,23 +117,21 @@ mockups are built avoids designing twice.
 ### New Capabilities
 
 None. The navigation is the shop app's (`client/shopping-pwa`), and 新刊候補's
-behaviour stays in `client/triage-page`, which now describes a section of that
-app.
+behaviour stays in `client/triage-page`, which now describes a view of that app.
 
 ### Modified Capabilities
 
-- `client/shopping-pwa`: one app with two sections and top-level navigation; the
-  reopen-on-last-section and `#triage` rules; 新刊候補's decisions are the one
-  exception to the offline write queue besides adds; the scan button is hidden
-  on 新刊候補.
+- `client/shopping-pwa`: the ☰ menu gains 新刊候補; the reopen-on-新刊候補 and
+  `#triage` rules; 新刊候補's decisions are the one exception to the offline
+  write queue besides adds; the scan button is hidden on 新刊候補.
 - `client/triage-page`: 新刊候補 is shown inside the app after the app's own
   sign-in; it uses the app's language; it is online-only and says so; a kept
   candidate reaches the shopping list; the old `/triage/` address leads to the
   app. The page's own install and icons are removed.
 
 At archive, `client/triage-page`'s Purpose is updated by hand to say it is a
-section of the shop app, and "the page" in its unchanged requirements (theme,
-accent button, Amazon covers) reads as that section.
+view of the shop app, and "the page" in its unchanged requirements (theme,
+accent button, Amazon covers) reads as that view.
 
 ## ADRs and docs
 
@@ -136,17 +142,16 @@ accent button, Amazon covers) reads as that section.
   `…/2026-12-13-triage-page/design.md`: reread at design.
 - `…/2026-12-21-shop-purchase-list/design.md` D8 (the ☰ menu).
 - `deploy/README.md` steps 13 and 15; `docs/domain/`: none.
-- **Japanese identifiers:** none in the schema. UI labels 新刊候補 (existing)
-  and
-  買い物 (new) live in `app/shop/i18n.js`; their final wording follows #335's
-  label table.
+- **Japanese identifiers:** none in the schema. the UI label 新刊候補 (existing)
+  moves into `app/shop/i18n.js`; its final wording follows #335's label table.
 
 ## Impact
 
-- `app/shop/`: `index.html` (the section's markup and the switch), a new module
-  for the 新刊候補 section built from `triage.js`, `app.js` (sections, last
-  section, `#triage`, sync after leaving), `i18n.js` (triage's labels), CSS from
-  `triage.css`, `sw.js` (`PRECACHE`, `VERSION` by `mise run shop:version`).
+- `app/shop/`: `index.html` (the view's markup and its menu entry), a new module
+  for the 新刊候補 view built from `triage.js`, `app.js` (the menu entry,
+  reopening on 新刊候補, `#triage`, sync after leaving), `i18n.js` (triage's
+  labels), CSS from `triage.css`, `sw.js` (`PRECACHE`, `VERSION` by
+  `mise run shop:version`).
 - `app/triage/`: replaced by the moved page; its icons, manifest, CSS and JS are
   deleted.
 - `scripts/deploy/stage_apps.py`, `scripts/deploy/smoke.py`, `mise.toml` task
@@ -157,41 +162,23 @@ accent button, Amazon covers) reads as that section.
   `tests/app/test_triage_vendor.py`.
 - euterpe: `deploy:sync` only. No root step, no migration, no worker rebuild.
 
-## Questions for Gate 1
+## Owner's answers (Gate 1, 2026-12-21)
 
-Each with my recommendation; the owner's answer replaces it.
-
-1. **One install and one service worker, or two?** _Recommend one: the shop's,
-   at `/shop/`, named 漫画女神, with its icon._ The shop already has the service
-   worker and the one-version reload, and triage has neither; two workers on one
-   origin would mean two caches and two versions to keep in step.
-2. **Does 新刊候補 work offline?** _Recommend no, not in this change._ It stays
-   online-only inside the app and says so when offline. Making it offline means
-   putting candidates in the snapshot and decisions in the outbox, with a rule
-   for a candidate decided elsewhere meanwhile: about 3–4 more hours, and triage
-   is an iPad-at-home task. File it post-trip if wanted.
-3. **URLs: where does the app live, and what happens to `/triage/`?**
-   _Recommend: the app stays at `/shop/`, and `/triage/` becomes the moved page
-   (redirect in a browser tab, a link from the old icon)._ Moving the app to `/`
-   or `/app/` would mean reinstalling it with empty storage, and an unsent
-   outbox would stay behind in the old install. `/shop/` is a slightly wrong
-   name for an app with two sections; renaming it can wait.
-4. **Top navigation and the ☰ menu.** _Recommend: a two-entry section switch in
-   the header (買い物 / 新刊候補), always visible when signed in; the ☰ menu
-   keeps the shopping views, language and sign-out; the scan button hides on
-   新刊候補; each device reopens on its last section._ Alternative: 新刊候補 as
-   one more ☰ entry and no switch; cheaper by about half an hour, but it is not
-   the "top nav" the owner asked for, and it hides triage two taps deep on the
-   iPad. The switch's look is the design audit's.
-5. **Sign-in.** _Recommend one sign-in: the shop's session._ The old triage
-   session is abandoned; sign-out in the menu signs out of both sections.
-6. **Deploy and icons.** _Recommend: no route change; `/triage/` is staged as
-   the moved page only; the owner's `triage.png` art goes unused (kept in the
-   private folder, not deleted); `triage/config.js` on euterpe stays until
-   `/triage/` is retired._ No root step on euterpe.
-7. **Tests.** _Recommend: move the existing triage WebKit tests onto the section
-   rather than add new ones, and add one test each for the switch, the reopen
-   rule, the moved page and the kept-candidate sync._
-8. **Process.** _Recommend the light path_ (proposal, spec deltas, a short
-   design.md and tasks.md approved together after this gate), so the build can
-   start on 2026-12-22 and be on the devices by 2026-12-23.
+1. **One install and one service worker:** as proposed, the shop's, at `/shop/`,
+   named 漫画女神.
+2. **新刊候補 offline:** not needed; it stays online-only, as proposed.
+3. **URLs:** as proposed. The app stays at `/shop/`; `/triage/` becomes the
+   moved page.
+4. **Navigation: changed.** 新刊候補 is one more entry in the ☰ menu, with no
+   header switch. The scan button stays hidden on 新刊候補, and the reopen rule
+   and `/shop/#triage` are kept (see What Changes, item 2).
+5. **Sign-in:** one, the shop's session, as proposed. Sign-out in the menu signs
+   out of the whole app.
+6. **Icons and deploy:** as proposed. The 漫画女神 icon; the owner's
+   `triage.png` art stays in the private folder, unused; no route change and no
+   root step.
+7. **Tests:** as proposed. The existing triage WebKit tests move onto the view
+   rather than being duplicated, with one new test each for the menu entry, the
+   reopen rule, the moved page and the kept-candidate sync.
+8. **Process: changed.** The full process: Gate 2 approves `design.md`, written
+   through brainstorming, and Gate 3 approves `plan.md`. No light path.

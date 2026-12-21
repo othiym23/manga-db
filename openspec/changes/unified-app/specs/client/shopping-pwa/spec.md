@@ -2,68 +2,67 @@
 
 ## ADDED Requirements
 
-### Requirement: Shopping and 新刊候補 are two sections of one app
+### Requirement: The app reopens on 新刊候補 when it was shown last
 
-The app at `/shop/` SHALL hold two top-level sections: 買い物 ("Shopping"),
-which is every view the shop app had, and 新刊候補 ("New candidates"), the list
-of discovered copies (spec `client/triage-page`). While the app view is shown,
-the header SHALL always offer both sections, each reachable in one tap from any
-view, with the current section marked as current for assistive technology.
-Choosing 新刊候補 SHALL show its list; choosing 買い物 SHALL show the shopping
-view last shown, or 買い物リスト if none was. The ☰ menu SHALL keep the
-shopping views, the language entries and sign-out; choosing a shopping view from
-it while 新刊候補 is shown SHALL switch to 買い物 and show that view. The
-section switch SHALL NOT be shown on the sign-in views. The labels' final
-wording follows the design audit (#335).
-
-#### Scenario: Switching to 新刊候補
-
-- **WHEN** the owner is signed in, the 会計 board is shown, and the owner
-  chooses 新刊候補 in the header
-- **THEN** the candidate list is shown, 新刊候補 is marked as the current
-  section, and 買い物 is not
-
-#### Scenario: Back to shopping where it was
-
-- **WHEN** the owner switches from the 会計 board to 新刊候補 and then chooses
-  買い物
-- **THEN** the 会計 board is shown again, and 買い物 is marked as the current
-  section
-
-#### Scenario: A shopping view from the menu while on 新刊候補
-
-- **WHEN** 新刊候補 is shown and the owner chooses 購入履歴 in the ☰ menu
-- **THEN** the purchase list is shown, 買い物 is marked as the current section,
-  and the menu is closed
-
-#### Scenario: No switch before sign-in
-
-- **WHEN** the app shows the sign-in or TOTP form
-- **THEN** neither section's entry is shown
-
-### Requirement: The app reopens on the section last shown
-
-The app SHALL remember, on the device, which section it last showed, and SHALL
-open on that section at the next launch. Opening `/shop/#triage` SHALL show
-新刊候補, whatever was last shown. Opening `/shop/` on a device that has never
-shown 新刊候補 SHALL show 買い物リスト, as before this change.
+The app SHALL remember, on the device, whether 新刊候補 was the view last shown,
+and if so SHALL open on 新刊候補 at the next launch. Otherwise it SHALL open on
+買い物リスト, as before this change. Opening `/shop/#triage` SHALL show
+新刊候補, whatever was last shown.
 
 #### Scenario: The iPad reopens on 新刊候補
 
 - **WHEN** the owner shows 新刊候補, closes the app and launches it again
 - **THEN** 新刊候補 is shown
 
-#### Scenario: The address names the section
+#### Scenario: The address names 新刊候補
 
 - **WHEN** 買い物リスト was last shown and the app is opened at `/shop/#triage`
 - **THEN** 新刊候補 is shown
 
-#### Scenario: A first launch opens on the shopping list
+#### Scenario: Otherwise the app opens on the shopping list
 
-- **WHEN** the app is opened at `/shop/` with no section remembered
+- **WHEN** the 会計 board was last shown and the app is opened at `/shop/`
 - **THEN** 買い物リスト is shown
 
 ## MODIFIED Requirements
+
+### Requirement: A header menu reaches the purchase list
+
+The shop app's header SHALL have a menu button (a kebab or burger). Its menu
+SHALL hold the app's views, 買い物リスト, 検索, 会計, 購入履歴 (the purchase
+list, as its own view) and 新刊候補 (the list of discovered copies, spec
+`client/triage-page`), and the language entries (requirement "Japanese first"),
+with the current view marked. There SHALL be no bottom bar of buttons: 検索 and
+会計 are reached from the menu, and scanning from a floating button (requirement
+"Scanning starts from a floating button"; owner, Gate 4, 2026-12-20). There
+SHALL be no other navigation between shopping and 新刊候補
+(owner, Gate 1, 2026-12-21). Choosing 新刊候補 SHALL show its list; choosing a
+shopping view while 新刊候補 is shown SHALL show that view. The menu SHALL close
+when an entry is chosen or the view changes.
+
+#### Scenario: Opening the list
+
+- **WHEN** the owner opens the menu and chooses the purchase list
+- **THEN** the purchase list view is shown and the menu is closed
+
+#### Scenario: Views from the menu
+
+- **WHEN** the app is signed in and the owner opens the menu
+- **THEN** it holds 買い物リスト, 検索, 会計, 購入履歴 and 新刊候補, the shown
+  view's entry is marked as current, choosing 検索 or 会計 shows that view, and
+  there is no bottom bar
+
+#### Scenario: 新刊候補 from the menu
+
+- **WHEN** the 会計 board is shown and the owner chooses 新刊候補 in the menu
+- **THEN** the candidate list is shown, 新刊候補 is marked as current, and the
+  menu is closed
+
+#### Scenario: Back to shopping from the menu
+
+- **WHEN** 新刊候補 is shown and the owner chooses 買い物リスト in the menu
+- **THEN** the shopping list is shown, 買い物リスト is marked as current, and
+  the menu is closed
 
 ### Requirement: Offline write queue
 
@@ -134,6 +133,6 @@ scan view, or while 新刊候補 is shown.
 
 #### Scenario: Hidden on 新刊候補
 
-- **WHEN** the owner switches to 新刊候補
+- **WHEN** the owner chooses 新刊候補 in the menu
 - **THEN** the floating scan button is not shown, and it is shown again when the
-  owner switches back to 買い物リスト
+  owner chooses 買い物リスト
