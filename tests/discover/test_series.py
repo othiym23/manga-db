@@ -86,6 +86,13 @@ def test_unknown_publisher_is_variant():
     assert (out.kind, out.suggested) == ("variant", None)
 
 
+def test_unreadable_title_is_no_variant():
+    # A title that names the work but no readable 巻 (M3) is not evidence of a
+    # new name for a followed series' publisher: nothing to record.
+    rec = record("冷たくて 柔らか", publisher="未知出版", volume="完結編")
+    assert classify(rec, [run(publisher_names=("集英社",))]).kind == "unmatched"
+
+
 def test_other_house_is_unmatched():
     # 集英社's own name is in the view: another publisher, not a variant
     assert classify(record(publisher="集英社")).kind == "unmatched"

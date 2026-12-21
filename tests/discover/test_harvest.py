@@ -508,6 +508,12 @@ def test_variant_recorded_then_found(migrated_db):
     (line,) = kinds(report, Kind.PUBLISHER_VARIANT)
     assert "ＫＡＤＯＫＡＷＡ" in line.detail or "ＫＡＤＯＫＡＷＡ" in line.target
     assert tally.variants == 1 and tally.created == 0
+    # The same window again: the variant is already recorded, so it is neither
+    # reported nor counted (M4).
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute("UPDATE discovery_harvest SET harvested_through = %s", (R,))
+    _, report, tally = go(db, [page(text), page()], R, runs=[run], names=names)
+    assert kinds(report, Kind.PUBLISHER_VARIANT) == [] and tally.variants == 0
     with psycopg.connect(db) as c:
         assert c.execute(
             'SELECT count(*) FROM "体現形" WHERE isbn = %s', (isbn,)

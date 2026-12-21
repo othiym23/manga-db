@@ -5092,8 +5092,10 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         dialog.locator("button.send").click()
         expect(dialog).to_be_hidden()
         expect(_add_item(page, run_op)).to_have_attribute("data-action", "run")
-        # 別の作品, in one tap.
+        # 別の作品, after a confirm.
+        seen = _answering(page, accept=True)
         _add_item(page, several_op).locator("button.separate").click()
+        assert len(seen) == 1 and seen[0].endswith("別の作品として追加しますか？"), seen
         expect(_add_item(page, several_op)).to_have_attribute("data-action", "separate")
         # Only the 9798 add still waits on the owner; nothing reached the
         # server.

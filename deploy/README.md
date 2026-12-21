@@ -1165,87 +1165,6 @@ Rolling back is a new migration that restores the five-argument
 `save_discount_program`, drops `discount_program_fee_no_overlap` and the INSERT
 and DELETE grants, and the shop files from the previous commit.
 
-## Studio
-
-Studio is never on the tailnet. On euterpe:
-`/usr/local/bin/docker compose --profile studio up -d studio meta`. On the Mac:
-`ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open <http://127.0.0.1:8001>
-and sign in as `supabase` with `DASHBOARD_PASSWORD` from `.env`. Stop it
-afterwards with `/usr/local/bin/docker compose stop studio meta`.
-
-## Recovery
-
-### Lost TOTP factor
-
-1Password syncs the TOTP, so this needs every device to be lost. On euterpe,
-list the users with the service key from `.env`, through the API listener on
-euterpe's loopback (the host can't reach its own sidecar over the tailnet):
-
-```sh
-cd /volume1/docker/manga-megami
-sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
-```
-
-Note the owner's `id`. With the same two headers, `GET`
-`/auth/v1/admin/users/<id>/factors`, then `DELETE`
-`/auth/v1/admin/users/<id>/factors/<factor_id>` for the TOTP factor. Enroll
-again with `owner_mfa.py` (step 6).
-
-### Restore a backup
-
-`restore.sh` restores a nightly pair into a **fresh** database: roles first
-(`pg_dump` leaves out discovery_worker and the roles' serializable defaults),
-then the dump as `supabase_admin`, in one transaction that stops at the first
-error. `test_stack.py::test_restore_drill` runs this exact pair of scripts.
-Restoring as `postgres` instead fails: it lost every account in the drill.
-
-As root on euterpe:
-
-```sh
-cd /volume1/docker/manga-megami
-/usr/local/bin/docker compose down
-mv volumes/db/data volumes/db/data.before-restore
-mkdir -p volumes/db/data
-/usr/local/bin/docker compose up -d --wait db
-bash restore.sh backups/manga-YYYYMMDD
-/usr/local/bin/docker compose up -d
-```
-
-The dump is custom-format (`pg_dump -Fc`), and `restore.sh` runs
-`pg_restore --single-transaction`. **Keep `--single-transaction`.** Without it,
-a table's rows commit before the origin tables are restored, and the deferred
-`check_origin` trigger can add `manual` origin rows that collide with the
-restored ones and fail the restore. A full restore creates triggers after the
-data, so none fires during the load. A **data-only** restore (a single table,
-say) must also pass `--disable-triggers`. `test_restore_drill` compares the
-origin counts per source before and after, and fails on a `manual` origin the
-dump lacked.
-
-Expected: `restore: restored backups/manga-YYYYMMDD (1 users, N migrations)`.
-Then run the smoke test (step 7). Images come back from HyperBackup's copy of
-`volumes/storage`, not from the dump. Once all is well, delete
-`volumes/db/data.before-restore`.
-
-## Memory
-
-Measured with `docker stats --no-stream`, in MiB. Locally after the stack test,
-and on euterpe idle after the smoke test (2026-12-06):
-
-| Service  | Local | euterpe | Limit |
-| -------- | ----: | ------: | ----: |
-| db       |    73 |     115 |   512 |
-| rest     |    33 |      46 |   128 |
-| auth     |    22 |      11 |    64 |
-| storage  |    84 |      73 |   256 |
-| imgproxy |    29 |      79 |   256 |
-| api-gw   |    54 |      37 |   128 |
-| ts       |     — |      42 |    96 |
-| Total    |   295 |     404 |  1440 |
-
-The limits are ceilings, not reservations: lowering them frees nothing, and only
-risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
-grows. Step 9 raises only a limit that idle use already crowds.
-
 ### 24. Amazon covers
 
 The `pwa-amazon-covers` change (#283) shows Amazon's image on a shop card and a
@@ -1329,7 +1248,10 @@ shell on euterpe (`sudo -i`), so they have no `sudo`.
      ```
 
 2. Mac: a dry run. Expected: `would apply 20261221000800_kept_add_actions.sql`
-   and no other file once steps 22 and 23 are applied, nothing applied.
+   and no other file, nothing applied. If any other migration is listed (for
+   example `20261221000700_plan_fees`, which step 23 should already have
+   applied), stop: do not run the next command. Apply the missing step first
+   (step 22 or 23, whichever owns that file), then repeat this dry run.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
@@ -1400,3 +1322,84 @@ Rolling back is a new migration (the variant, choice, mark and warning tables
 and functions dropped, and the previous `keep_add`, `apply_add` and
 `shop_add_state` restored), the shop files and the worker from the previous
 commit. A link the owner made has no undo in the app.
+
+## Studio
+
+Studio is never on the tailnet. On euterpe:
+`/usr/local/bin/docker compose --profile studio up -d studio meta`. On the Mac:
+`ssh -N -L 8001:127.0.0.1:8001 ogd@euterpe`, then open <http://127.0.0.1:8001>
+and sign in as `supabase` with `DASHBOARD_PASSWORD` from `.env`. Stop it
+afterwards with `/usr/local/bin/docker compose stop studio meta`.
+
+## Recovery
+
+### Lost TOTP factor
+
+1Password syncs the TOTP, so this needs every device to be lost. On euterpe,
+list the users with the service key from `.env`, through the API listener on
+euterpe's loopback (the host can't reach its own sidecar over the tailnet):
+
+```sh
+cd /volume1/docker/manga-megami
+sh -c '. ./.env; curl -sS "http://127.0.0.1:18000/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY"'
+```
+
+Note the owner's `id`. With the same two headers, `GET`
+`/auth/v1/admin/users/<id>/factors`, then `DELETE`
+`/auth/v1/admin/users/<id>/factors/<factor_id>` for the TOTP factor. Enroll
+again with `owner_mfa.py` (step 6).
+
+### Restore a backup
+
+`restore.sh` restores a nightly pair into a **fresh** database: roles first
+(`pg_dump` leaves out discovery_worker and the roles' serializable defaults),
+then the dump as `supabase_admin`, in one transaction that stops at the first
+error. `test_stack.py::test_restore_drill` runs this exact pair of scripts.
+Restoring as `postgres` instead fails: it lost every account in the drill.
+
+As root on euterpe:
+
+```sh
+cd /volume1/docker/manga-megami
+/usr/local/bin/docker compose down
+mv volumes/db/data volumes/db/data.before-restore
+mkdir -p volumes/db/data
+/usr/local/bin/docker compose up -d --wait db
+bash restore.sh backups/manga-YYYYMMDD
+/usr/local/bin/docker compose up -d
+```
+
+The dump is custom-format (`pg_dump -Fc`), and `restore.sh` runs
+`pg_restore --single-transaction`. **Keep `--single-transaction`.** Without it,
+a table's rows commit before the origin tables are restored, and the deferred
+`check_origin` trigger can add `manual` origin rows that collide with the
+restored ones and fail the restore. A full restore creates triggers after the
+data, so none fires during the load. A **data-only** restore (a single table,
+say) must also pass `--disable-triggers`. `test_restore_drill` compares the
+origin counts per source before and after, and fails on a `manual` origin the
+dump lacked.
+
+Expected: `restore: restored backups/manga-YYYYMMDD (1 users, N migrations)`.
+Then run the smoke test (step 7). Images come back from HyperBackup's copy of
+`volumes/storage`, not from the dump. Once all is well, delete
+`volumes/db/data.before-restore`.
+
+## Memory
+
+Measured with `docker stats --no-stream`, in MiB. Locally after the stack test,
+and on euterpe idle after the smoke test (2026-12-06):
+
+| Service  | Local | euterpe | Limit |
+| -------- | ----: | ------: | ----: |
+| db       |    73 |     115 |   512 |
+| rest     |    33 |      46 |   128 |
+| auth     |    22 |      11 |    64 |
+| storage  |    84 |      73 |   256 |
+| imgproxy |    29 |      79 |   256 |
+| api-gw   |    54 |      37 |   128 |
+| ts       |     — |      42 |    96 |
+| Total    |   295 |     404 |  1440 |
+
+The limits are ceilings, not reservations: lowering them frees nothing, and only
+risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
+grows. Step 9 raises only a limit that idle use already crowds.

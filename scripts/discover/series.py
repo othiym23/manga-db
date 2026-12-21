@@ -172,9 +172,11 @@ def classify(
     ]
     if not matched:
         printed = (record.publisher or "").strip()
-        if titled and printed and not matching_publishers(printed, names):
-            # No 出版社 of any name prints so: a variant to record (D10).
-            owners = {run.publisher_id for run, _ in titled}
+        volumes = [run for run, tm in titled if tm.kind == "volume"]
+        if volumes and printed and not matching_publishers(printed, names):
+            # No 出版社 of any name prints so: a variant to record (D10). Only a
+            # title that reads as a volume of the work counts as evidence.
+            owners = {run.publisher_id for run in volumes}
             isbns = sorted(n for i in record.isbns if (n := isbn_mod.normalize(i)))
             return _out(
                 "variant",

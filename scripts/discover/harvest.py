@@ -107,7 +107,7 @@ def handle(
                 target=printed,
                 detail=f"{_describe(record)}; suggested 出版社 {outcome.suggested or '-'}",
             )
-        tally.variants += 1
+            tally.variants += 1
         return
     if kind == "no-isbn":
         tally.no_isbn += 1

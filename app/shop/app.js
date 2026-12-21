@@ -1084,7 +1084,7 @@ $("#adds").addEventListener("click", (event) => {
   } else if (button.classList.contains("make")) {
     settle({ mode: "make" });
   } else if (button.classList.contains("separate")) {
-    chooseSeparateWork(opId, label, sync);
+    if (window.confirm(`${label}\n${t("confirmSeparate")}`)) chooseSeparateWork(opId, label, sync);
   } else if (button.classList.contains("run")) {
     settle({ mode: "run", editionType: button.dataset.editionType });
   }
