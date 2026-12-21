@@ -151,12 +151,16 @@ const prefill = Object.fromEntries([
   ["subtitle", { title: "試験 : 副題" }],
   ["decimal", { title: "試験 2.5" }],
   ["none", { title: "試験" }],
+  ["leading", { title: "新版試験 2" }],
+  ["mid", { title: "試験 新版 2" }],
+  ["midWords", { title: "試験 新版 続き" }],
+  ["wide", { title: "ＳＰＹ×ＦＡＭＩＬＹ　第２巻" }],
   ["noFound", null],
 ].map(([k, found]) => [k, adds.newWorkPrefill(found)]));
-const volumes = ["02", "第２巻", "(2)", "2.5", "別巻", "00", " ２ ", "上"]
+const volumes = ["02", "第２巻", "(2)", "2.5", "別巻", "00", " ２ ", "上", "第 2 巻", "第　２　巻", "( 2 )"]
   .map((v) => adds.normalizeVolume(v));
 globalThis.__queued = [];
-const fresh = { mode: "new", addOpId: "n", title: "管狐のモナカ", volume: "２", label: "本" };
+const fresh = { mode: "new", addOpId: "n", title: "　管狐のモナカＡ ", volume: "２", label: "本" };
 const newWork = {
   blankTitle: await adds.submitSettle({ ...fresh, title: " 　" }, () => {}),
   blankVolume: adds.settleProblem({ ...fresh, volume: "" }),
@@ -302,13 +306,30 @@ def test_new_work_prefill(answers):
     assert p["subtitle"] == {"title": "試験", "volume": ""}
     assert p["decimal"] == {"title": "試験", "volume": "2.5"}
     assert p["none"] == {"title": "試験", "volume": ""}
+    # a leading or mid marker goes as the worker's _strip_marker drops it
+    assert p["leading"] == {"title": "試験", "volume": "2"}
+    assert p["mid"] == {"title": "試験", "volume": "2"}
+    assert p["midWords"] == {"title": "試験 新版 続き", "volume": ""}
+    assert p["wide"] == {"title": "ＳＰＹ×ＦＡＭＩＬＹ", "volume": "2"}  # widths kept
     assert p["noFound"] == {"title": "", "volume": ""}
 
 
 def test_volume_sent_as_its_number(answers):
     # #394 (D6): a bare number in any dress is sent as the number; other
     # forms as typed, NFKC and trimmed.
-    assert answers["volumes"] == ["2", "2", "2", "2.5", "別巻", "0", "2", "上"]
+    assert answers["volumes"] == [
+        "2",
+        "2",
+        "2",
+        "2.5",
+        "別巻",
+        "0",
+        "2",
+        "上",
+        "2",
+        "2",
+        "2",
+    ]
 
 
 def test_new_work_form(answers):
@@ -319,7 +340,7 @@ def test_new_work_form(answers):
     assert [(q["kind"], q["payload"], q["meta"]) for q in n["queued"]] == [
         (
             "add_new",
-            {"add_op_id": "n", "title": "管狐のモナカ", "巻次": "2"},
+            {"add_op_id": "n", "title": "管狐のモナカＡ", "巻次": "2"},
             {"label": "本"},
         )
     ]

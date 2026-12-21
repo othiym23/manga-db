@@ -174,8 +174,8 @@ SELECT is(
     'owner only: discovery_worker cannot choose a new 著作 (42501)'
 );
 
--- chosen: NFKC and trimmed, queued, shown
-INSERT INTO res VALUES ('new1', pg_temp.choose_new(39001, chr(12288) || '管狐のモナカ ', ' ２'));
+-- chosen: title trimmed with its widths kept, 巻次 NFKC and trimmed, queued, shown
+INSERT INTO res VALUES ('new1', pg_temp.choose_new(39001, chr(12288) || '管狐２のモナカ ', ' ２'));
 SELECT is(
     format(
         '%s|%s|%s|%s|%s',
@@ -183,23 +183,23 @@ SELECT is(
         (SELECT title || '/' || 巻次 FROM shop_add_new_work WHERE shop_add_id = 39001),
         (SELECT state FROM shop_add_state WHERE shop_add_id = 39001),
         (SELECT work_choice FROM shop_add_state WHERE shop_add_id = 39001)
-        = jsonb_build_object('kind', 'new', 'title', '管狐のモナカ', '巻次', '2'),
+        = jsonb_build_object('kind', 'new', 'title', '管狐２のモナカ', '巻次', '2'),
         (SELECT offers FROM shop_add_state WHERE shop_add_id = 39001)
     ),
-    'queued|管狐のモナカ/2|queued|t|{}',
-    'chosen: returns queued, stores the title and 巻次 NFKC-normalized and trimmed, the add is queued and shows its choice'
+    'queued|管狐２のモナカ/2|queued|t|{}',
+    'chosen: returns queued, stores the title trimmed (full-width kept) and the 巻次 NFKC-normalized and trimmed, the add is queued and shows its choice'
 );
 
 -- twice: the same choice writes nothing; a different one is refused
 INSERT INTO res SELECT 'newxmin', xmin::text FROM shop_add_new_work WHERE shop_add_id = 39001;
-INSERT INTO res VALUES ('new2', pg_temp.choose_new(39001, '管狐のモナカ', '2'));
+INSERT INTO res VALUES ('new2', pg_temp.choose_new(39001, '管狐２のモナカ', '2'));
 SELECT is(
     format(
         '%s %s %s',
         (SELECT v FROM res WHERE k = 'new2'),
         (SELECT xmin::text FROM shop_add_new_work WHERE shop_add_id = 39001)
         = (SELECT v FROM res WHERE k = 'newxmin'),
-        pg_temp.err($$ SELECT pg_temp.choose_new(39001, '管狐のモナカ', '3') $$)
+        pg_temp.err($$ SELECT pg_temp.choose_new(39001, '管狐２のモナカ', '3') $$)
     ),
     'queued t 55000',
     'twice: the same title and 巻次 return queued with no write; another 巻次 is 55000'

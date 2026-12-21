@@ -243,14 +243,17 @@ def _read_title(title: str) -> _Title:
 def _reading_for(c: Candidate, t: _Title, title: str) -> str | None:
     """The 読み of a new 著作 the owner titled (kept-add-new-work D4): the
     record's title reading only when the owner's title is the record's title
-    proper (with or without its trailing number), that reading's own trailing
-    number dropped; None when it does not fit or is not katakana."""
+    proper (with or without its trailing number); the reading's own trailing
+    number is dropped only when the owner's title drops the number too (a
+    title that keeps it, "NO.6", keeps the reading whole); None when it does
+    not fit or is not katakana."""
     reading = c.title_reading
     if not reading or _norm(title) not in {_norm(t.proper), _norm(t.full)}:
         return None
     reading = reading.strip()
-    if numbered := _TRAILING_VOLUME.fullmatch(reading):
-        reading = numbered["title"].strip()
+    if t.volume is not None and _norm(title) == _norm(t.proper):
+        if numbered := _TRAILING_VOLUME.fullmatch(reading):
+            reading = numbered["title"].strip()
     return reading if _KATAKANA.fullmatch(reading) else None
 
 

@@ -1067,6 +1067,26 @@ def test_adds_new_work_access_point_qualified(db):
     assert released(dsn, ONESHOT)[0][2] == "2"
 
 
+def test_adds_new_work_reading_keeps_its_number_with_the_title(db):
+    """The owner keeps the number in the title (「管狐のモナカ２」, volume 1):
+    the reading's number stays too, so it is not katakana and is left out
+    rather than stored cut (review M2; kept-add-new-work D4)."""
+    dsn, conn = db
+    link(dsn, "ＫＡＤＯＫＡＷＡ", publisher(dsn, "角川書店"))
+    add_id = add(dsn, ONESHOT)
+    record = oneshot(
+        title="管狐のモナカ２",
+        volume=None,
+        publisher="ＫＡＤＯＫＡＷＡ",
+        title_reading="クダギツネ ノ モナカ ２",
+    )
+    client = StubClient({ONESHOT: [record]})
+    assert settle(conn, client, add_id) == "ambiguous"
+    choose_new(dsn, add_id, "管狐のモナカ２", "1")
+    assert settle(conn, client, add_id) == "added"
+    assert new_work(dsn, ONESHOT)[:2] == ("管狐のモナカ２", None)
+
+
 def test_adds_new_work_unknown_publisher_waits(db):
     """An unknown 出版者: kept naming the variant, the choice kept; once the
     variant is linked, added under the owner's title and 巻次 (spec "An unknown

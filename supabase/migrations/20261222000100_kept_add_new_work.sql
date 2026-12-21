@@ -97,7 +97,7 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    v_title text := regexp_replace(normalize(choose_add_new_work.title, NFKC), '^\s+|\s+$', '', 'g');
+    v_title text := regexp_replace(choose_add_new_work.title, '^[\s　]+|[\s　]+$', '', 'g');
     v_volume text := regexp_replace(normalize(choose_add_new_work.巻次, NFKC), '^\s+|\s+$', '', 'g');
     v_id integer;
     v_isbn text;
@@ -129,7 +129,7 @@ BEGIN
     IF v_isbn IS NULL OR v_isbn NOT LIKE '9784%' THEN
         RAISE EXCEPTION 'a new 著作 needs an ISBN beginning 9784' USING ERRCODE = '22023';
     END IF;
-    IF coalesce(v_title, '') = '' THEN
+    IF normalize(coalesce(v_title, ''), NFKC) ~ '^\s*$' THEN
         RAISE EXCEPTION 'the new 著作''s title cannot be blank' USING ERRCODE = '22023';
     END IF;
     IF coalesce(v_volume, '') = '' THEN
@@ -148,8 +148,9 @@ END;
 $$;
 
 COMMENT ON FUNCTION choose_add_new_work(uuid, text, text) IS
-'The owner chooses a new 著作 for a kept add, by its op id, with its title and 巻次 (each
-NFKC-normalized and trimmed; the processor reduces the 巻次 to its number): upserts
+'The owner chooses a new 著作 for a kept add, by its op id, with its title and 巻次 (the
+title trimmed, its widths kept as a worker-made 著作''s are; the 巻次 NFKC-normalized and trimmed, and the
+processor reduces it to its number): upserts
 shop_add_new_work, deletes any separate-work or run choice, queues the add (clear_kept) and returns
 queued. A queued add that already has the same choice returns queued without writing. Errors: P0002
 (no such add), 55000 (the add is added or withdrawn, or queued without that choice), 22023 (its

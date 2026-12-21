@@ -153,14 +153,14 @@ export const chooseSeparateWork = (addOpId, label, send = syncNow) =>
   queueAction("add_separate", { add_op_id: addOpId }, label, send);
 
 // kept-add-new-work D5: a new 著作 the owner names, queued as `add_new`
-// (choose_add_new_work); the title NFKC-normalized and trimmed, the 巻次 as
-// normalizeVolume gives it.
+// (choose_add_new_work); the title trimmed only, so it keeps the record's
+// widths as a worker-made 著作 does; the 巻次 as normalizeVolume gives it.
 export const chooseNewWork = (addOpId, title, volume, label, send = syncNow) =>
   queueAction(
     "add_new",
     {
       add_op_id: addOpId,
-      title: String(title ?? "").normalize("NFKC").trim(),
+      title: String(title ?? "").trim(),
       巻次: normalizeVolume(volume),
     },
     label,
@@ -260,33 +260,49 @@ export async function knownVariants() {
 
 // The 巻次 as sent: NFKC, trimmed (D7 step 2), and a bare number written
 // with 第, 巻, brackets or leading zeros reduced to the number, as the
-// worker's bare_volume does ("02", "第２巻", "(2)" -> "2"; "00" -> "0"); any
-// other form ("2.5", "別巻", "上") as typed (#394; kept-add-new-work D6).
+// worker's bare_volume does ("02", "第２巻", "(2)", "第 2 巻" -> "2"; "00" ->
+// "0"); any other form ("2.5", "別巻", "上") as typed (#394; kept-add-new-work D6).
 const BARE_VOLUME = /^第?[(\[]?(\d+)[)\]]?巻?$/;
 export function normalizeVolume(text) {
   const typed = String(text ?? "").normalize("NFKC").trim();
-  const bare = BARE_VOLUME.exec(typed);
+  // bare_volume's _norm drops all white space before it reads the form.
+  const bare = BARE_VOLUME.exec(typed.replace(/\s+/g, ""));
   return bare ? bare[1].replace(/^0+(?=\d)/, "") : typed;
 }
 
 // 「新しい著作」's prefill from the record a keep read (kept-add-new-work
-// D5): {title, volume}. The record's title, NFKC (JS \d is ASCII only, so
-// this is what makes 「２」 a digit), without a trailing edition marker or the
-// subtitle after an ISBD separator, its trailing number split off as the
-// worker's _TRAILING_VOLUME reads one (第, a bracket or white space allowed
-// before it, 巻 after, decimals allowed), glued or not: the owner confirms
-// what the worker would not guess. No number gives volume ""; no record, both
-// "".
-const EDITION_MARKER = /\s*(新装版|文庫版|完全版|愛蔵版|新版)$/;
-const TRAILING_VOLUME = /^(.*?\D)(?:\s*第|\s*[(\[]|\s+|)(\d+(?:\.\d+)?)[)\]]?巻?$/;
+// D5): {title, volume}. The record's title as published, widths kept (the
+// owner's title is not NFKC-normalized, so a 著作 made here reads as a
+// worker-made one does; only the number is NFKC'd, by normalizeVolume), without
+// an edition marker or the subtitle after an ISBD separator, its trailing
+// number split off as the worker's _TRAILING_VOLUME reads one (第, a bracket
+// or white space allowed before it, 巻 after, decimals allowed, either
+// width), glued or not: the owner confirms what the worker would not guess.
+// No number gives volume ""; no record, both "".
+//
+// The marker is stripped as _strip_marker does: leading, trailing, or a whole
+// token before a volume number ("X 新版 2"); a marker among more title words
+// stays.
+const MARKERS = "新装版|文庫版|完全版|愛蔵版|新版";
+const DIGIT = "[0-9０-９]";
+const NUMBER = `${DIGIT}+(?:[.．]${DIGIT}+)?`;
+const AFTER_LEAD = `第?[(\\[（［]?${NUMBER}[)\\]）］]?巻?`;
+const LEADING_MARKER = new RegExp(`^(?:${MARKERS})\\s*`);
+const TRAILING_MARKER = new RegExp(`\\s*(?:${MARKERS})$`);
+const MID_MARKER = new RegExp(`\\s+(?:${MARKERS})(?=\\s+${AFTER_LEAD}$)`);
+const withoutMarker = (title) =>
+  [LEADING_MARKER, TRAILING_MARKER, MID_MARKER]
+    .map((marker) => title.replace(marker, ""))
+    .find((stripped) => stripped !== title) ?? title;
+const TRAILING_VOLUME = new RegExp(
+  `^(.*?[^0-9０-９])(?:\\s*第|\\s*[(\\[（［]|\\s+|)(${NUMBER})[)\\]）］]?巻?$`,
+);
 export function newWorkPrefill(found) {
   if (!found?.title) return { title: "", volume: "" };
-  const full = String(found.title)
-    .normalize("NFKC")
+  const unmarked = String(found.title)
     .trim()
-    .split(/\s[:=]\s/)[0]
-    .replace(EDITION_MARKER, "")
-    .trim();
+    .split(/\s[:=：＝]\s/)[0];
+  const full = withoutMarker(unmarked).trim();
   const numbered = TRAILING_VOLUME.exec(full);
   if (!numbered) return { title: full, volume: "" };
   return { title: numbered[1].trim(), volume: normalizeVolume(numbered[2]) };

@@ -133,8 +133,11 @@ New migration, one number after main's latest:
   - when the add is not kept: `queued` if it is queued with the **same** title
     and 巻次 (no write), else 55000;
   - 22023 when `kept_add_offers` lacks `new`, or the ISBN doesn't begin 9784;
-  - the title is NFKC-normalized and trimmed, the 巻次 the same; either one
-    blank is 22023;
+  - the title is trimmed but **not** NFKC-normalized (controller's ruling,
+    review M3), so a 著作 made here keeps the record's widths as a worker-made
+    one does, which was the reason for the owner's answer 3; the
+    巻次 is NFKC-normalized and trimmed; either one blank (the title judged
+    after NFKC, so 「　」 is blank) is 22023;
   - then upsert the row, delete any `shop_add_separate_work`,
     `shop_add_run_volume` and `shop_add_run_choice` row, `clear_kept`, and
     return `queued`.
@@ -184,10 +187,10 @@ New migration, one number after main's latest:
 
 ### D5. The app
 
-- **Prefill** (`adds.js`, a pure `newWorkPrefill(found)`): NFKC the record
-  title, then
-  - drop an edition marker, as `_strip_marker` does. In practice the marker
-    keeps never offer `new`, so only the trailing form needs handling;
+- **Prefill** (`adds.js`, a pure `newWorkPrefill(found)`): the record title as
+  published, widths kept (the owner's title is not NFKC-normalized, D3), then
+  - drop an edition marker, as `_strip_marker` does: leading, trailing, or a
+    whole token before a volume number (「X 新版 2」);
   - cut at the ISBD separator (`\s[:=]\s`), which drops the subtitle, as the
     worker's new-著作 title does;
   - split a trailing number with `_TRAILING_VOLUME`'s shape (`第`, brackets or
@@ -196,7 +199,8 @@ New migration, one number after main's latest:
     the worker would not guess.
   - The result is `{title, volume}`, with `volume` `""` when there is no number.
     With no `found`, both are empty.
-  - JS `\d` is ASCII only, so the NFKC step is what makes 「２」 match.
+  - JS `\d` is ASCII only, so the number is matched in either width
+    (`[0-9０-９]`) and NFKC-normalized by `normalizeVolume`.
 - **The form.** In `make` mode, when the add's `offers` has `new`, the 著作
   list starts with a 「新しい著作」 button. Choosing it switches the form to
   mode `new`, which:
@@ -223,7 +227,8 @@ New migration, one number after main's latest:
   full match of `^第?[(\[]?(\d+)[)\]]?巻?$` becomes the digits without leading
   zeros ("0" for all zeros), which is `bare_volume`'s rule. Any other value is
   returned as is. `makeFromBook`, `fileUnderRun` and `chooseNewWork` already
-  call it.
+  call it. White space inside the number's form (「第 2 巻」, ASCII or
+  full-width) is dropped first, as `bare_volume`'s `_norm` does.
 - **Wording** (`i18n.js`, ja only; owner, 2026-12-21, answers 5 and 6):
   - `separateWork` becomes 「別の著作」, and `confirmSeparate` becomes
     「別の著作として追加しますか？」;
@@ -363,23 +368,23 @@ Written at implementation (task 6.1). pgTAP numbers are the assertions of
 `tests/discover/test_adds.py`, `test_shop_adds` is `tests/app/test_shop_adds.py`
 (bun), and the stack test is `tests/deploy/test_shop_stack.py`.
 
-| Scenario (delta)                                          | Test                                                                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| volume-drafts: A glued volume number made into a new 著作 | `test_adds::test_adds_new_work_chosen_glued_volume`                                                          |
-| volume-drafts: Access points as the processor forms them  | `test_adds::test_adds_new_work_access_point_qualified`                                                       |
-| volume-drafts: The owner's 巻次 is reduced to its number  | `test_adds::test_adds_new_work_access_point_qualified` (「第02巻」 → 2); 390 #12 (stored as typed)           |
-| volume-drafts: An unknown 出版者 waits for its link       | `test_adds::test_adds_new_work_unknown_publisher_waits`                                                      |
-| volume-drafts: Not offered without one record             | 390 #1, #2 (offers), #4 (not_found and 2 records refused 22023), #5 (still kept)                             |
-| volume-drafts: A blank title is refused                   | 390 #4 (blank, U+3000 and NULL title or 巻次 22023), #5                                                      |
-| volume-drafts: Choosing a new 著作 twice                  | 390 #7, #8 (same choice: no write; another 巻次 55000)                                                       |
-| volume-drafts: A new 著作 replaces a separate work        | 390 #9; the reverse and the run: #10, #11, #12                                                               |
-| volume-drafts: The worker cannot choose a new 著作        | 390 #6, #14                                                                                                  |
-| shopping-pwa: The glued number split off                  | `test_shop_adds::test_new_work_prefill`; stack `test_kept_add_actions_offline` (prefill read, no 出版社)     |
-| shopping-pwa: No trailing number                          | `test_shop_adds::test_new_work_prefill` (「試験 : 副題」, 「試験」)                                          |
-| shopping-pwa: Chosen offline                              | stack `test_kept_add_actions_offline` (queued offline, `data-action="new"`, then the server's `work_choice`) |
-| shopping-pwa: A blank title, no request                   | `test_shop_adds::test_new_work_form`; stack `test_kept_add_actions_offline`                                  |
-| shopping-pwa: Not offered for a not-found add             | stack `test_kept_add_actions_offline` (no `button.new-work`); 390 #2                                         |
-| shopping-pwa: Leading zeros and 第…巻 are dropped         | `test_shop_adds::test_volume_sent_as_its_number`, `test_empty_volume_blocked` (the make payload)             |
-| shopping-pwa: Other forms are kept                        | `test_shop_adds::test_volume_sent_as_its_number` (「2.5」, 「別巻」, 「上」)                                 |
-| shopping-pwa: Separate work in Japanese                   | stack `test_kept_add_actions_offline` (button text and confirm); `test_shop_adds::test_labels_say_chosaku`   |
-| shopping-pwa: English unchanged                           | `test_shop_adds::test_labels_say_chosaku`                                                                    |
+| Scenario (delta)                                          | Test                                                                                                                                                                                           |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| volume-drafts: A glued volume number made into a new 著作 | `test_adds::test_adds_new_work_chosen_glued_volume`                                                                                                                                            |
+| volume-drafts: Access points as the processor forms them  | `test_adds::test_adds_new_work_access_point_qualified` (the fixture's creator 「よしなが, ふみ, 1971-」 stands for the spec's 「作者, 一, 1980-」: same shape, dates dropped and " (2)" added) |
+| volume-drafts: The owner's 巻次 is reduced to its number  | `test_adds::test_adds_new_work_access_point_qualified` (「第02巻」 → 2); 390 #12 (stored as typed)                                                                                             |
+| volume-drafts: An unknown 出版者 waits for its link       | `test_adds::test_adds_new_work_unknown_publisher_waits`                                                                                                                                        |
+| volume-drafts: Not offered without one record             | 390 #1, #2 (offers), #4 (not_found and 2 records refused 22023), #5 (still kept)                                                                                                               |
+| volume-drafts: A blank title is refused                   | 390 #4 (blank, U+3000 and NULL title or 巻次 22023), #5                                                                                                                                        |
+| volume-drafts: Choosing a new 著作 twice                  | 390 #7, #8 (same choice: no write; another 巻次 55000)                                                                                                                                         |
+| volume-drafts: A new 著作 replaces a separate work        | 390 #9; the reverse and the run: #10, #11, #12                                                                                                                                                 |
+| volume-drafts: The worker cannot choose a new 著作        | 390 #6, #14                                                                                                                                                                                    |
+| shopping-pwa: The glued number split off                  | `test_shop_adds::test_new_work_prefill`; stack `test_kept_add_actions_offline` (prefill read, no 出版社)                                                                                       |
+| shopping-pwa: No trailing number                          | `test_shop_adds::test_new_work_prefill` (「試験 : 副題」, 「試験」)                                                                                                                            |
+| shopping-pwa: Chosen offline                              | stack `test_kept_add_actions_offline` (queued offline, `data-action="new"`, then the server's `work_choice`)                                                                                   |
+| shopping-pwa: A blank title, no request                   | `test_shop_adds::test_new_work_form`; stack `test_kept_add_actions_offline`                                                                                                                    |
+| shopping-pwa: Not offered for a not-found add             | stack `test_kept_add_actions_offline` (no `button.new-work`); 390 #2                                                                                                                           |
+| shopping-pwa: Leading zeros and 第…巻 are dropped         | `test_shop_adds::test_volume_sent_as_its_number`, `test_empty_volume_blocked` (the make payload)                                                                                               |
+| shopping-pwa: Other forms are kept                        | `test_shop_adds::test_volume_sent_as_its_number` (「2.5」, 「別巻」, 「上」)                                                                                                                   |
+| shopping-pwa: Separate work in Japanese                   | stack `test_kept_add_actions_offline` (button text and confirm); `test_shop_adds::test_labels_say_chosaku`                                                                                     |
+| shopping-pwa: English unchanged                           | `test_shop_adds::test_labels_say_chosaku`                                                                                                                                                      |

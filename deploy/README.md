@@ -1309,7 +1309,8 @@ shell on euterpe (`sudo -i`), so they have no `sudo`.
    - Add 11 (9784046604439): its card reads 「表記：ＫＡＤＯＫＡＷＡ」. Tap
      「出版社を選ぶ」, choose 角川書店 and 「送信」. The card reads 送信待ち,
      then 処理待ち: the add is queued, and the worker's next add pass (within a
-     few minutes) makes 管狐のモナカ, its volume 2 and the receipt line's copy.
+     few minutes) keeps it as "volume unclear" (the title ends in the glued 2).
+     Step 27 settles it with 「新しい著作」.
    - Add 10 (9784253021210): tap 「本から作成」, choose ガールズ×ヴァンパイア
      from the list (followed, so it is listed with no search). The 出版社 reads
      秋田書店. Tap 「送信」 with the 巻次 empty: it says 「巻次が必要です」.
