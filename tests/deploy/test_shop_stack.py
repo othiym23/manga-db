@@ -577,12 +577,21 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const stores = ["prefs", "outbox", "attention", "cart", "adds"];
+    const stores = ["prefs", "outbox", "attention", "cart", "adds", "images"];
     const t = open.result.transaction(stores, "readwrite");
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
-    for (const name of stores.slice(1)) t.objectStore(name).clear();
+    // Amazon's images and its "no image" records: each test asks again.
+    t.objectStore("prefs").delete("amazonNone");
+    const images = t.objectStore("images").openKeyCursor();
+    images.onsuccess = () => {
+      const cursor = images.result;
+      if (!cursor) return;
+      if (String(cursor.key).startsWith("amazon/")) t.objectStore("images").delete(cursor.key);
+      cursor.continue();
+    };
+    for (const name of stores.slice(1, -1)) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     t.onerror = () => reject(t.error);
   };
@@ -1044,6 +1053,163 @@ def test_no_cover_no_placeholder(stack, world, shop_signed_in):
     expect(card.locator("img.mark")).to_have_count(1)
     expect(card.locator("img.cover")).to_have_count(0)
     assert card.evaluate("(c) => c.firstElementChild.matches('.body')")
+
+
+# Amazon's cover on a card (pwa-amazon-covers D5, D8) ----------------------
+
+IMAGE_KEYS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("images").objectStore("images").getAllKeys();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      open.result.close();
+      resolve(request.result);
+    };
+  };
+})"""
+
+# An ISBN-10 the fixture JPEG answers (4088725093), as a listed copy's ISBN.
+AMAZON_ISBN = "9784088725093"
+NO_ISBN10 = _isbn13("979100000001")  # a 979 ISBN has no ISBN-10
+
+
+def _isbn10(isbn13: str) -> str:
+    body = isbn13[3:12]
+    total = sum((10 - i) * int(d) for i, d in enumerate(body))
+    check = -total % 11
+    return body + ("X" if check == 10 else str(check))
+
+
+def _amazon_url(isbn13: str) -> str:
+    return f"{COVER_HOST}/images/P/{_isbn10(isbn13)}.09.LZZZZZZZ.jpg"
+
+
+def _amazon_world(stack, page, world) -> tuple[list[str], list]:
+    """Sets the covered copy (a2) and a 979 copy (d), routes the host on this
+    page (the fixture JPEG for AMAZON_ISBN, the placeholder for the rest), and
+    returns the ISBN-13s of the copies that get a request (every listed copy
+    but a1, which has a stored cover, and d) and the list the page's host
+    requests are recorded in (url, referer)."""
+    _set_isbn(stack, world["a2"], AMAZON_ISBN)
+    _set_isbn(stack, world["d"], NO_ISBN10)
+    # shop_copy leaves out the copies being proxied or ordered.
+    unlisted = ("proxy request", "ordered")
+    asked = [world[name] for name in ("a2", "b10", "b2", "e", "f")] + [
+        copy_id for status, copy_id in world["c"].items() if status not in unlisted
+    ]
+    isbns = [_isbn_of(stack, copy_id) for copy_id in asked]
+    requests = []
+
+    def host(route):
+        request = route.request
+        requests.append((request.url, request.headers.get("referer")))
+        if request.url == _amazon_url(AMAZON_ISBN):
+            route.fulfill(
+                body=FIXTURE_COVER.read_bytes(),
+                content_type="image/jpeg",
+                headers=COVER_CORS,
+            )
+        else:
+            _placeholder(route)
+
+    page.route(COVER_ROUTE, host)
+    return isbns, requests
+
+
+def test_amazon_cover_on_cards(stack, world, shop_signed_in):
+    """A listed copy with no 書影 and a 978 ISBN shows Amazon's cover, tagged;
+    the placeholder shows nothing; a stored 書影 and a 979 ISBN make no request
+    (spec: A stand-in cover from Amazon)."""
+    page = shop_signed_in
+    isbns, requests = _amazon_world(stack, page, world)
+    _fresh(page)
+    # 1 stored cover, 2 marks, and every Amazon entry (the placeholder ones
+    # count as done).
+    images = page.locator("#images")
+    expect(images).to_have_text(
+        re.compile(rf"^\s*画像をすべて保存しました（{3 + len(isbns)}）\s*$")
+    )
+
+    covered = _card(page, world["a2"])
+    expect(covered.locator("img.cover")).to_have_count(1)
+    expect(covered.locator("img.cover")).to_have_js_property("naturalWidth", 299)
+    expect(covered).to_have_attribute("data-cover-source", "amazon")
+    expect(covered.locator(".amazon-tag")).to_have_text("Amazon")
+
+    blank = _card(page, world["b2"])
+    expect(blank.locator("img.mark")).to_have_count(1)  # the images are cached
+    expect(blank.locator("img.cover")).to_have_count(0)
+    expect(blank.locator(".amazon-tag")).to_have_count(0)
+    assert blank.get_attribute("data-cover-source") is None
+    assert blank.evaluate("(c) => c.firstElementChild.matches('.body')")
+
+    stored = _card(page, world["a1"])
+    expect(stored.locator("img.cover")).to_have_count(1)
+    expect(stored.locator(".amazon-tag")).to_have_count(0)
+    assert stored.get_attribute("data-cover-source") is None
+    expect(_card(page, world["d"]).locator("img.cover")).to_have_count(0)
+
+    urls = {url for url, _ in requests}
+    assert _amazon_url(AMAZON_ISBN) in urls
+    assert _amazon_url(_isbn_of(stack, world["a1"])) not in urls
+    assert not any(_isbn10(NO_ISBN10) in url for url in urls)
+    assert urls <= {_amazon_url(isbn) for isbn in isbns}, urls
+    assert [url for url, referer in requests if referer] == []
+
+    covered.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    expect(page.locator("#full img")).to_have_attribute("src", re.compile("^blob:"))
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+
+
+def test_amazon_cover_offline(stack, world, shop_signed_in):
+    """Saved Amazon images show with no network, a placeholder is not asked
+    about again the same day, and an image is dropped when its copy leaves the
+    list or was never listed (spec: Amazon images are kept for offline use)."""
+    page = shop_signed_in
+    isbns, requests = _amazon_world(stack, page, world)
+    _fresh(page)
+    expect(page.locator("#images")).to_have_text(re.compile("画像をすべて保存しました"))
+    covered = _card(page, world["a2"])
+    expect(covered.locator("img.cover")).to_have_count(1)
+
+    requests.clear()
+    page.context.set_offline(True)
+    try:
+        page.reload()
+        expect(page.locator("#offline")).to_be_visible()
+        expect(covered.locator("img.cover")).to_have_count(1)
+        expect(covered.locator("img.cover")).to_have_js_property("naturalWidth", 299)
+        expect(covered.locator(".amazon-tag")).to_have_text("Amazon")
+    finally:
+        page.context.set_offline(False)
+    assert requests == []
+
+    # An add is not listed: its ISBN-10 gets no key. A copy taken off the list
+    # loses its key. The poll on the key is the signal that this refresh has
+    # finished, so the requests seen by then are all it made.
+    _add_scanned(page, UNTRACKED)
+    _await_server_adds(page, stack, UNTRACKED)
+    gone = f"amazon/{_isbn10(AMAZON_ISBN)}"
+    assert gone in page.evaluate(IMAGE_KEYS)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (world["a2"],)
+        )
+    requests.clear()
+    page.click("#send")
+    deadline = time.monotonic() + 20
+    while gone in (keys := page.evaluate(IMAGE_KEYS)):
+        assert time.monotonic() < deadline, keys
+        page.wait_for_timeout(200)
+    # Every other ISBN got the placeholder, which is never kept.
+    assert [key for key in keys if key.startswith("amazon/")] == []
+    # The second refresh asked nothing for them (the add card's own cover
+    # excepted).
+    assert [url for url, _ in requests if url != _amazon_url(UNTRACKED)] == []
 
 
 def test_svg_mark_shown_untransformed(stack, world, shop_signed_in):

@@ -2,7 +2,7 @@
 // client/shopping-pwa; design D10). Everything here reads the snapshot's rows
 // on the device; the filter is never sent to the server. Cards are built with
 // textContent only.
-import { coverOf, imageKey, imageUrl, markOf } from "./cache.js";
+import { amazonOf, coverOf, imageKey, imageUrl, markOf } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 
 // The statuses each preset lists. `in cart` copies stay in every preset
@@ -304,8 +304,25 @@ async function addImage(card, image, className) {
   img.src = url;
   img.alt = t(className === "cover" ? "cover" : "mark");
   img.tabIndex = 0;
-  if (className === "cover") card.prepend(img);
-  else card.append(img);
+  if (className !== "cover") {
+    card.append(img);
+    return;
+  }
+  if (image.bucket !== "amazon") {
+    card.prepend(img);
+    return;
+  }
+  // Amazon's image, marked as Amazon's: a small caption under it
+  // (pwa-amazon-covers D5).
+  const box = document.createElement("div");
+  box.className = "cover-box";
+  const tag = document.createElement("p");
+  tag.className = "amazon-tag";
+  tag.dataset.i18n = "amazonTag";
+  box.append(img, tag);
+  applyLabels(box);
+  card.dataset.coverSource = "amazon";
+  card.prepend(box);
 }
 
 // One copy's card: every value in full (the CSS wraps, never elides).
@@ -322,7 +339,8 @@ export function renderCard(row) {
   card.querySelector(".status").dataset.i18n = `status.${row.status}`;
   setCartButton(card, row.status);
   applyLabels(card);
-  addImage(card, coverOf(row), "cover");
+  // A stored 書影 always wins; Amazon's image stands in for a missing one.
+  addImage(card, coverOf(row) ?? amazonOf(row), "cover");
   addImage(card, markOf(row), "mark");
   return card;
 }

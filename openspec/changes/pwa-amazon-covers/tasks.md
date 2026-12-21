@@ -65,12 +65,12 @@ Not taken: 1.1 found `access-control-allow-origin: *` on both replies
 
 ## 4. Cards (about 1.25 hours with the tests)
 
-- [ ] 4.1 Test first: `test_amazon_cover_on_cards` and
+- [x] 4.1 Test first: `test_amazon_cover_on_cards` and
       `test_amazon_cover_offline` in `tests/deploy/test_shop_stack.py` (design
       D8; under 3B, the offline test's reload-offline step is replaced by the
       owner's device check and noted in the test's docstring). Verify: they fail
       on the missing image and tag.
-- [ ] 4.2 `app/shop/lists.js` `renderCard`: `coverOf(row) ?? amazonOf(row)`,
+- [x] 4.2 `app/shop/lists.js` `renderCard`: `coverOf(row) ?? amazonOf(row)`,
       `data-cover-source="amazon"` and the tag (D5); `app/shop/i18n.js`
       `amazonTag` in both languages; `app/shop/shop.css` the tag as a muted
       caption. `mise run shop:version`. Verify: both tests pass, and
