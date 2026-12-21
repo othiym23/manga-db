@@ -578,11 +578,14 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    **The owner's icons.** The icon art is copyrighted, so it is never in the
    repository. It lives in `~/projects/manga-db-private/icon-sources/`
    (`shop.png`, `triage.png`; square, at least 1024 px; `MANGA_ICON_SOURCES`
-   names another folder). `deploy:stage-apps` makes each app's four icons from
-   its source into the stage, over the committed placeholders, and always writes
-   the staged shop's `sw.js` `VERSION` from the staged files, so installed shop
-   apps take the new icons on their next load. It prints one line per app:
-   `shop: owner's icons from <folder>`, or
+   names another folder), and optionally `amazon-mark.png`, the 32×32 Amazon
+   mark shown under Amazon's covers, which `deploy:stage-apps` copies as is over
+   the grey placeholder (`shop: owner's Amazon mark from <folder>`, or a
+   `placeholder Amazon mark` warning). `deploy:stage-apps` makes each app's four
+   icons from its source into the stage, over the committed placeholders, and
+   always writes the staged shop's `sw.js` `VERSION` from the staged files, so
+   installed shop apps take the new icons on their next load. It prints one line
+   per app: `shop: owner's icons from <folder>`, or
    `warning: shop: placeholder icons (no <folder>/shop.png)`, which means the
    placeholders were sent. The stage (`~/projects/manga-db-private/app-stage/`,
    or `$MANGA_APP_STAGE`) stays between syncs and lies outside the repository,
@@ -1246,10 +1249,10 @@ grows. Step 9 raises only a limit that idle use already crowds.
 ### 24. Amazon covers
 
 The `pwa-amazon-covers` change (#283) shows Amazon's image on a shop card and a
-triage candidate that has no stored 書影, tagged 「Amazon」. It changes shop and
-triage files only: no migration, no worker change, nothing to apply on the
-database. Amazon's image host sent `access-control-allow-origin: *` on
-2026-12-20 (`docs/domain/source-access.md`), so the shop saves the images in
+triage candidate that has no stored 書影, marked with a small Amazon mark. It
+changes shop and triage files only: no migration, no worker change, nothing to
+apply on the database. Amazon's image host sent `access-control-allow-origin: *`
+on 2026-12-20 (`docs/domain/source-access.md`), so the shop saves the images in
 IndexedDB. Every command is one line.
 
 1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
@@ -1258,11 +1261,11 @@ IndexedDB. Every command is one line.
    version check: note the storage line's MB, tap the image button once online,
    and note the MB again. If the first run costs more than about 100 MB, say so
    and a cap is proposed.
-3. Owner: a listed volume with no stored cover shows Amazon's image with
-   「Amazon」 beneath it; a volume with a stored cover shows that one.
+3. Owner: a listed volume with no stored cover shows Amazon's image with the
+   Amazon mark beneath it; a volume with a stored cover shows that one.
 4. Owner: switch to airplane mode and reload the shop: the Amazon images still
    show (they live in IndexedDB, which an app update does not clear).
-5. Owner, on the iPad: `/triage` shows Amazon's cover and the tag on a 978
+5. Owner, on the iPad: `/triage` shows Amazon's cover and the mark on a 978
    candidate, an empty box for a book Amazon has no image of, and no box for a
    979 ISBN.
 
