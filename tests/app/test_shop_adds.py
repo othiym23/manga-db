@@ -174,7 +174,7 @@ const newWork = {
 const { LABELS } = await import(process.argv[1].replace(/adds\.js$/, "i18n.js"));
 const labels = Object.fromEntries(["ja", "en"].map((lang) => [lang,
   ["separateWork", "confirmSeparate", "workSearch", "workNeeded", "newWork", "title",
-   "titleNeeded"].map((k) => LABELS[lang][k])]));
+   "titleNeeded", "chooseExistingWork"].map((k) => LABELS[lang][k])]));
 
 console.log(JSON.stringify({ search, results, offer, count, actions, submit, warnings, dollar,
                              prefill, volumes, newWork, labels }));
@@ -361,6 +361,7 @@ def test_labels_say_chosaku(answers):
         "新しい著作",
         "タイトル",
         "タイトルが必要です",
+        "既存の著作から選ぶ",
     ]
     assert answers["labels"]["en"] == [
         "Separate work",
@@ -370,4 +371,5 @@ def test_labels_say_chosaku(answers):
         "New work",
         "Title",
         "A title is needed",
+        "Or choose an existing 著作",
     ]

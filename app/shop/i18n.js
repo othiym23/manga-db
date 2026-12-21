@@ -258,6 +258,8 @@ export const LABELS = {
     workNeeded: "著作を選んでください",
     // kept-add-new-work D5: 「新しい著作」 in 本から作成.
     newWork: "新しい著作",
+    // Gate 4: the heading over the list, apart from 「新しい著作」.
+    chooseExistingWork: "既存の著作から選ぶ",
     title: "タイトル",
     titleNeeded: "タイトルが必要です",
     volumeNeeded: "巻次が必要です",
@@ -535,6 +537,7 @@ export const LABELS = {
     settleSend: "Send",
     workNeeded: "Choose a work",
     newWork: "New work",
+    chooseExistingWork: "Or choose an existing 著作",
     title: "Title",
     titleNeeded: "A title is needed",
     volumeNeeded: "A volume number is needed",

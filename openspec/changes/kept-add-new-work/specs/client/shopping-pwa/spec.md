@@ -6,8 +6,9 @@
 
 For a kept add that offers a new 著作 (spec `catalog/volume-drafts`, "A kept add
 becomes a new 著作 the owner names"), the 本から作成 form SHALL offer
-「新しい著作」 besides the 著作 to choose from. Choosing it SHALL show a title
-and a 巻次, both editable and both required, and no 出版社: the record's 出版者
+「新しい著作」 as its own button above the list of 著作 to choose from, apart
+from the list, which carries its own heading. Choosing it SHALL show a title and
+a 巻次, both editable and both required, and no 出版社: the record's 出版者
 decides it. When the add carries the record its keep read, the title SHALL be
 prefilled with the record's title proper, without an edition marker or a
 subtitle, and with a trailing volume number split off, and the 巻次 with that

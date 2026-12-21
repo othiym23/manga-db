@@ -5250,8 +5250,9 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         # prefills its latest volume's 出版社; an empty 巻次 queues nothing.
         _add_item(page, made_op).locator("button.make").click()
         expect(dialog).to_be_visible()
-        # A not_found add offers no 「新しい著作」.
-        expect(dialog.locator("button.new-work")).to_have_count(0)
+        # A not_found add offers no 「新しい著作」 and no heading for the list.
+        expect(dialog.locator("button.new-work")).to_be_hidden()
+        expect(dialog.locator(".work-existing")).to_be_hidden()
         dialog.locator(f'.work-results button[data-work-id="{work_d}"]').click()
         expect(dialog.locator("select[name=publisher]")).to_have_value(str(p_b))
         dialog.locator("button.send").click()
@@ -5292,7 +5293,25 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         # 出版社 asked for; a cleared title queues nothing.
         _add_item(page, glued_op).locator("button.make").click()
         expect(dialog).to_be_visible()
-        dialog.locator("button.new-work").click()
+        # Gate 4: 「新しい著作」 is a button of its own above the list, not an
+        # item in it, with the heading between them.
+        new_work = dialog.locator("button.new-work")
+        expect(new_work).to_be_visible()
+        expect(dialog.locator(".work-results button.new-work")).to_have_count(0)
+        expect(dialog.locator(".work-existing")).to_have_text("既存の著作から選ぶ")
+        order = dialog.evaluate(
+            """d => {
+              const at = (s) => d.querySelector(s);
+              const before = (a, b) =>
+                !!(at(a).compareDocumentPosition(at(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+              return [before("button.new-work", ".work-existing"),
+                      before(".work-existing", ".work-results"),
+                      at("button.new-work").tagName,
+                      at("button.new-work").closest(".work-results")];
+            }"""
+        )
+        assert order == [True, True, "BUTTON", None], order
+        new_work.click()
         title_field = dialog.locator("input[name=newTitle]")
         expect(title_field).to_have_value(f"{TITLE}モナカ")
         expect(dialog.locator("input[name=volume]")).to_have_value("2")

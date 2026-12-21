@@ -768,7 +768,7 @@ export function renderVariants(variants) {
 // action, drawn from the snapshot, so it works offline.
 //   make    a 著作 (searched; the followed listed first), a required 巻次 and
 //           the 出版社, prefilled from the chosen 著作's latest volume; when
-//           the add offers new, the list starts with 「新しい著作」, which
+//           the add offers new, 「新しい著作」 is a button above the list, which
 //           turns it into
 //   new     a required title and 巻次, prefilled from the record its keep
 //           read (newWorkPrefill), and no 出版社: the record's 出版者
@@ -838,17 +838,13 @@ export async function openSettle(dialog, request, send = syncNow) {
     rest.hidden = more === 0;
     rest.textContent = more === 0 ? "" : fill(t("workMore"), { n: String(more) });
     const offersNew = (request.offers ?? []).includes("new") && ["make", "new"].includes(mode);
-    const fresh = [];
-    if (offersNew) {
-      const li = document.createElement("li");
-      const el = button("new-work", "newWork");
-      el.setAttribute("aria-pressed", String(mode === "new"));
-      li.append(el);
-      applyLabels(li);
-      fresh.push(li);
-    }
+    // 「新しい著作」 is its own button above the list, with a heading over
+    // the list (Gate 4), not an item in it.
+    const fresh = part(".new-work");
+    fresh.hidden = !offersNew;
+    fresh.setAttribute("aria-pressed", String(mode === "new"));
+    part(".work-existing").hidden = !offersNew;
     list.replaceChildren(
-      ...fresh,
       ...shown.map((work) => {
         const li = document.createElement("li");
         const el = button("work", null, work.title);
