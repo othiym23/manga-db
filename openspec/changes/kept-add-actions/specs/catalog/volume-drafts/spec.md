@@ -206,7 +206,9 @@ The owner SHALL be able, for a kept add, to:
   `queued`, and when its record is next read the processor SHALL create a
   new 著作 and 表現形 for it, as when no 著作 matches, instead of matching an
   existing 著作. For a spin-off subtitle, the new 著作's title SHALL be the
-  record's title with its subtitle;
+  record's title with its subtitle, and when the record's title also carries an
+  edition marker, the new 著作's volume SHALL be filed in the edition run of the
+  marker's type;
 - **file it under an edition run**, for an add kept as "ambiguous" because its
   record's title carries an edition marker (新装版, 文庫版, 完全版 or 愛蔵版),
   given an existing 著作 with a ja 表現形 and, optionally, a 巻次: the add SHALL

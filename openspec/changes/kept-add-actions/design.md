@@ -185,14 +185,30 @@ be re-proved through a new seam).
    `ambiguous`, `no volume`; otherwise `_one_work` as today, and then **the
    match is confirmed (D16)** with step 1's 出版社 set: unconfirmed keeps
    `ambiguous`, `work unconfirmed`. When step 1 found no 出版社, the variant is
-   still recorded, with no suggestion (the 著作 is in doubt).
+   still recorded, with no suggestion (the 著作 is in doubt). The same holds for
+   every keep after step 1 that carries a printed 出版者 (an edition marker, a
+   spin-off, no volume, several ISBN-less 体現形): the variant is recorded and
+   the kept add names it, so the owner can link the name and a later pass can
+   settle it.
 5. **Unknown 出版社:** if the 著作 is an existing one (matched and confirmed,
    which with no 出版社 means confirmed by its label; or chosen), the 出版社 is
    that 著作's latest ja 体現形's, in `_LATEST`'s order (release date desc nulls
    last, 巻次 desc, id desc); the add proceeds and the variant is recorded with
    that 出版社 suggested (spec "An unknown 出版者 on a known work"). If
    the 著作 is new: keep `unknown_publisher` with the variant's id, the variant
-   recorded with no suggestion (spec "An unknown 出版者 on a new work").
+   recorded with no suggestion (spec "An unknown 出版者 on a new work"). A run
+   choice on a 著作 with no ja 体現形 has no 出版社 to lend, so with an unknown
+   出版者 it is kept `unknown_publisher` too, and linking the variant settles it
+   (the run choice outlives the kept row, D5).
+
+**A spin-off printed as an edition** (「X 新装版 : 外伝」). Steps 2 and 3 each
+keep it: a run choice passes the marker and the add is kept for the subtitle,
+and the separate-work choice that follows deletes the run choice, so the add is
+kept for the marker again. Make from the book is no exit: it is not offered for
+either reason, and it would file a 新装版 as 単行本. So a separate-work choice
+on a spin-off also passes the marker, and the new
+著作's volume goes in the marker's run (`edition_type` is the marker, which
+`apply_add` supports, D9).
 
 `describe` stays read-only: it returns the volume plus an optional
 `Variant(name, suggested)`, and `_Keep` gains a `variant` name. `_write` calls

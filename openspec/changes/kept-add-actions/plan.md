@@ -489,13 +489,11 @@ deltas are the authority.
   - `test_adds_run_existing` — 「試験 新装版 3」, a run choice for 新装版:
     新装版 巻 3, and the 単行本 巻 are unchanged.
   - `test_adds_run_new` — 「試験 文庫版 1」: a 文庫版 run with 巻 1.
-  - `test_adds_run_typed_volume` — 「試験 愛蔵版」, run volume `2`: 愛蔵版 巻 2.
-  - `test_adds_run_no_volume_kept` — 「試験 愛蔵版」 with no typed 巻次: kept
-    `ambiguous`.
+  - `test_adds_run_typed_volume` — 「試験 愛蔵版」: filed with no typed 巻次,
+    kept `ambiguous`/`edition 愛蔵版` (F25); then filed with `2`: 愛蔵版 巻 2.
   - Rewrite `test_adds_volume_without_isbn_kept` as
-    `test_adds_volume_without_isbn_takes_isbn`, parametrized over the copy
-    statuses that take different branches: `want` and `shelved`. The bought
-    cases are in Task 3's pgTAP.
+    `test_adds_volume_without_isbn_takes_isbn`, one case, `want` (F15). The
+    owned and bought cases are in Task 3's pgTAP.
   - `test_adds_several_without_isbn_kept` — two ISBN-less 通常版 体現形 of 巻
     4: kept `ambiguous`.
 - [ ] **Step 2: Run them and see them fail.** Run

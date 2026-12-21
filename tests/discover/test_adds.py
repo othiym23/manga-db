@@ -867,7 +867,7 @@ def test_adds_separate_work(db):
 def test_adds_separate_work_spinoff_title(db):
     dsn, conn = db
     publisher(dsn, "集英社")
-    work(dsn, "試験", "試験")
+    base, _ = work(dsn, "試験", "試験")
     add_id = add(dsn, ONESHOT)
     client = StubClient({ONESHOT: [oneshot(title="試験 : 外伝")]})
     assert settle(conn, client, add_id) == "ambiguous"
@@ -876,6 +876,26 @@ def test_adds_separate_work_spinoff_title(db):
     assert settle(conn, client, add_id) == "added"
     ((wid, _, _, _, _),) = released(dsn, ONESHOT)
     assert q(dsn, 'SELECT title FROM "著作" WHERE id = %s', (wid,)) == [
+        ("試験 : 外伝",)
+    ]
+    # A spin-off printed as a 新装版: kept for the marker, then for the
+    # subtitle; the separate work files its volume in the 新装版 run (review-5
+    # I1), where a run choice and a separate work would otherwise undo each
+    # other.
+    marked = add(dsn, WANTED)
+    record = oneshot(title="試験 新装版 : 外伝", isbns=frozenset({WANTED}))
+    client = StubClient({WANTED: [record]})
+    assert settle(conn, client, marked) == "ambiguous"
+    assert state(dsn, marked) == ("kept", "ambiguous", "edition 新装版")
+    q(dsn, "SELECT file_add_under_run(%s, %s, '新装版')", (op(dsn, marked), base))
+    assert settle(conn, client, marked) == "ambiguous"
+    assert state(dsn, marked) == ("kept", "ambiguous", "spin-off: 外伝")
+    q(dsn, "SELECT choose_add_separate_work(%s)", (op(dsn, marked),))
+    assert settle(conn, client, marked) == "added"
+    ((spinoff, edition, number, _, _),) = released(dsn, WANTED)
+    assert spinoff not in (base, wid)
+    assert (edition, number) == ("新装版", "1")
+    assert q(dsn, 'SELECT title FROM "著作" WHERE id = %s', (spinoff,)) == [
         ("試験 : 外伝",)
     ]
 

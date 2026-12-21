@@ -464,14 +464,17 @@ def _describe(
     conn: psycopg.Connection, c: Candidate, add: Add, ids: frozenset[int]
 ) -> tuple[dict[str, Any], Variant | None, str | None]:
     t = _read_title(c.title)
-    # D4 step 2: an edition marker is filed only under the run the owner chose
-    # for that marker's type.
-    run = add.run if add.run is not None and add.run.edition_type == t.marker else None
-    if t.marker in _EDITION_TYPES and run is None:
-        raise _Keep("ambiguous", f"edition {t.marker}")
-    # D4 step 3: a spin-off subtitle is a new 著作 only by the owner's choice.
     subtitle = unicodedata.normalize("NFKC", t.subtitle or "")
     spinoff = _spinoff_subtitle(subtitle) is not None
+    # D4 step 2: an edition marker is filed only under the run the owner chose
+    # for that marker's type, or, on a spin-off the owner made a separate
+    # work, in the new 著作's run of that type (a run choice and a separate
+    # work would otherwise undo each other; review-5 I1).
+    run = add.run if add.run is not None and add.run.edition_type == t.marker else None
+    marked_spinoff = spinoff and add.separate_work and t.marker in _EDITION_TYPES
+    if t.marker in _EDITION_TYPES and run is None and not marked_spinoff:
+        raise _Keep("ambiguous", f"edition {t.marker}")
+    # D4 step 3: a spin-off subtitle is a new 著作 only by the owner's choice.
     if spinoff and not add.separate_work:
         raise _Keep("ambiguous", f"spin-off: {t.subtitle}")
     # D4 step 4: the 著作 the owner chose, or a new one, or the one matched.
@@ -510,7 +513,12 @@ def _describe(
         if _norm(c.publisher):
             found_variant = Variant(c.publisher, publisher_id)
     edition = c.edition or "通常版"
-    edition_type = "単行本" if run is None else run.edition_type
+    if run is not None:
+        edition_type = run.edition_type
+    elif marked_spinoff:
+        edition_type = t.marker
+    else:
+        edition_type = "単行本"
     volume: dict[str, Any] = {
         "版表示": edition,
         "出版社_id": publisher_id,
@@ -732,7 +740,9 @@ def settle(
         detail=outcome if detail is None else f"{outcome}: {detail}",
     )
     if warning is not None:
-        report.add(Kind.ADD_WARNING, SOURCE, str(add.id), target=add.isbn or "", detail=warning)  # fmt: skip
+        report.add(
+            Kind.ADD_WARNING, SOURCE, str(add.id), target=add.isbn or "", detail=warning
+        )
     return outcome
 
 
