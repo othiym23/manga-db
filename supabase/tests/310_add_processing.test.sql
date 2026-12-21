@@ -855,9 +855,9 @@ SELECT is(
 SELECT is(
     ARRAY[
         has_function_privilege('service_role', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb)', 'EXECUTE'),
+        has_function_privilege('service_role', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb, integer)', 'EXECUTE'),
         has_function_privilege('discovery_worker', 'apply_add(integer, jsonb)', 'EXECUTE'),
-        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb)', 'EXECUTE')
+        has_function_privilege('discovery_worker', 'keep_add(integer, shop_add_kept_reason, text, integer[], jsonb, integer)', 'EXECUTE')
     ],
     ARRAY[false, false, true, true],
     'grants: EXECUTE on apply_add and keep_add for discovery_worker only'

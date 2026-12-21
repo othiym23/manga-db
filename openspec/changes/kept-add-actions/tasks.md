@@ -4,7 +4,7 @@ One item per `plan.md` task (docs/workflow.md step 3).
 
 ## 1. Schema
 
-- [ ] 1.1 出版社 name variants, the name view, link and create, kept variant,
+- [x] 1.1 出版社 name variants, the name view, link and create, kept variant,
       backfill (plan Task 1)
 - [ ] 1.2 Separate-work and edition-run choices, `kept_add_offers`,
       `shop_add_state` columns (plan Task 2)
