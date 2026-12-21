@@ -289,7 +289,7 @@ stands without it.
       paragraph.
 - [x] 10.3 `CLAUDE.md`: the `Last verified` date, and the loader command line if
       `--only 雑誌 号` belongs there.
-- [ ] 10.4 `gh`: add this change's census section to #54 (D12), and keep the
+- [x] 10.4 `gh`: add this change's census section to #54 (D12), and keep the
       change issue's Stage, Status and `## Before this closes` checklist current
       (docs/workflow.md rule 7). Before Gate 4, append the "Glossary
       verification (Gate 4)" section for the glossary rows this branch adds
