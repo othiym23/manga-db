@@ -61,6 +61,7 @@ def seed(migrated_db, series_count=1):
     return Run(
         eid, "新装版", "冷たくて 柔らか", frozenset({"1"}), tid, pid, "講談社",
         True, tuple(sids), frozenset({"新装版"}),
+        publisher_names=("講談社",),
     )  # fmt: skip
 
 

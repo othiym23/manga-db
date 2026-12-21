@@ -133,8 +133,66 @@ export const chooseAddPublisher = (addOpId, publisherId, label, send = syncNow) 
 export const withdrawAdd = (addOpId, label, send = syncNow) =>
   queueAction("add_withdraw", { add_op_id: addOpId }, label, send);
 
+// kept-add-actions D12: the five owner functions, each its own outbox kind,
+// the payload their arguments. `volume` is sent NFKC-normalized and trimmed;
+// a run's empty 巻次 as null, never '' (file_add_under_run refuses a blank).
+export const makeFromBook = (addOpId, workId, volume, publisherId, label, send = syncNow) =>
+  queueAction(
+    "add_make",
+    {
+      add_op_id: addOpId,
+      著作_id: workId,
+      巻次: normalizeVolume(volume),
+      出版社_id: publisherId,
+    },
+    label,
+    send,
+  );
+
+export const chooseSeparateWork = (addOpId, label, send = syncNow) =>
+  queueAction("add_separate", { add_op_id: addOpId }, label, send);
+
+export const fileUnderRun = (addOpId, workId, editionType, volume, label, send = syncNow) =>
+  queueAction(
+    "add_run",
+    {
+      add_op_id: addOpId,
+      著作_id: workId,
+      edition_type: editionType,
+      巻次: normalizeVolume(volume) || null,
+    },
+    label,
+    send,
+  );
+
+export const linkVariant = (variantId, publisherId, label, send = syncNow) =>
+  queueAction("variant_link", { variant_id: variantId, 出版社_id: publisherId }, label, send);
+
+export const createPublisherForVariant = (variantId, nativeName, englishName, label, send = syncNow) =>
+  queueAction(
+    "variant_create",
+    {
+      variant_id: variantId,
+      native_name: String(nativeName ?? "").trim(),
+      english_name: String(englishName ?? "").trim(),
+    },
+    label,
+    send,
+  );
+
 // The outbox kind of each action, and the action an add shows while one waits.
-const ACTIONS = { add_retry: "retry", add_publisher: "publisher", add_withdraw: "withdraw" };
+const ACTIONS = {
+  add_retry: "retry",
+  add_publisher: "publisher",
+  add_withdraw: "withdraw",
+  add_make: "make",
+  add_separate: "separate",
+  add_run: "run",
+};
+
+// The outbox kinds acting on a 出版社 variant: one waiting marks the variant,
+// and every add naming it, as waiting (D12).
+const VARIANT_KINDS = new Set(["variant_link", "variant_create"]);
 
 // Whether a kept add waits on the owner (spec: Kept adds ask for the owner):
 // kept, for a reason other than already_tracked, and no action of theirs
@@ -143,16 +201,150 @@ export function needsOwner(add) {
   return add.state === "kept" && add.reason !== "already_tracked" && !add.action;
 }
 
+// Whether a kept add names the variant `id` (any reason: a `work unconfirmed`
+// add names one too, preflight F24).
+const keptNaming = (adds, id) => adds.some((add) => add.state === "kept" && add.variant?.id === id);
+
+// The unlinked variants the list above the adds shows (D12, preflight F24):
+// all but those a kept add offering `link` names, which its card shows.
+export function listedVariants(adds, variants) {
+  return variants.filter(
+    (variant) =>
+      !adds.some(
+        (add) =>
+          add.state === "kept" &&
+          (add.offers ?? []).includes("link") &&
+          add.variant?.id === variant.id,
+      ),
+  );
+}
+
+// What waits on the owner (spec: Kept adds ask for the owner; Unlinked 出版社
+// names ask for the owner): the kept adds needsOwner counts, plus the
+// unlinked variants no kept add names and no queued write of theirs acts on.
+// A warning on an added add is not counted (D17).
+export function ownerCount(adds, variants) {
+  return (
+    adds.filter(needsOwner).length +
+    variants.filter((variant) => !variant.waiting && !keptNaming(adds, variant.id)).length
+  );
+}
+
+// The unlinked variants (shop_publisher_variant), each with `waiting` when a
+// variant_* write for it is still queued, by name.
+export async function knownVariants() {
+  const [rows, outbox] = await Promise.all([snapshot("shop_publisher_variant"), all("outbox")]);
+  const waiting = new Set(
+    outbox.filter((entry) => VARIANT_KINDS.has(entry.kind)).map((e) => e.payload?.variant_id),
+  );
+  return rows
+    .map((row) => ({ ...row, waiting: waiting.has(row.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id - b.id);
+}
+
+// The 巻次 as the server reads it: NFKC, trimmed (D7 step 2).
+export const normalizeVolume = (text) => String(text ?? "").normalize("NFKC").trim();
+
+// A title or reading folded for the 著作 search (D12): NFKC, lower case, no
+// white space, and hiragana as katakana, so 「くすりや」 finds 読み
+// 「クスリヤ…」 and "spy ×" finds 「ＳＰＹ×ＦＡＭＩＬＹ」.
+const foldWork = (text) =>
+  String(text ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+
+// The 著作 (shop_work rows) the form offers for `query`: with no query, the
+// followed ones; else those whose title or 読み holds it. The followed first,
+// then by title (spec: Followed series first, 出版社 prefilled; A 著作
+// found by title).
+export function searchWorks(works, query) {
+  const needle = foldWork(query);
+  const hits = works.filter((work) =>
+    needle === ""
+      ? work.followed
+      : foldWork(work.title).includes(needle) || foldWork(work["読み"]).includes(needle),
+  );
+  return hits.sort(
+    (a, b) =>
+      Number(Boolean(b.followed)) - Number(Boolean(a.followed)) ||
+      String(a.title).localeCompare(String(b.title), "ja") ||
+      a["著作_id"] - b["著作_id"],
+  );
+}
+
+// How many 著作 a typed query lists before 「他N件」 (review 8, Important 1).
+export const WORK_CAP = 30;
+
+// The picker's list for `query`: {shown, more}. With no query, every
+// followed 著作, uncut (the owner follows about 100: none may be out of
+// reach); a typed query's matches cut at `cap`, `more` counting the rest.
+export function workResults(works, query, cap = WORK_CAP) {
+  const found = searchWorks(works, query);
+  if (foldWork(query) === "") return { shown: found, more: 0 };
+  return { shown: found.slice(0, cap), more: Math.max(0, found.length - cap) };
+}
+
+// Whether filing under `editionType` adds to the 著作's run or starts one
+// (spec: An existing edition run offered; A new edition run offered).
+export const editionOffer = (work, editionType) =>
+  (work?.edition_types ?? []).includes(editionType) ? "existing" : "new";
+
+// Why the settle form can't be sent, as a label key, or null (D12; spec: No
+// 巻次, no request). `form` is {mode: make | run | link | create, addOpId,
+// variantId, workId, editionType, volume, publisherId, nativeName,
+// englishName, label}.
+export function settleProblem(form) {
+  const blank = (text) => String(text ?? "").trim() === "";
+  switch (form.mode) {
+    case "make":
+      if (form.workId == null) return "workNeeded";
+      if (normalizeVolume(form.volume) === "") return "volumeNeeded";
+      return form.publisherId == null ? "publisherNeeded" : null;
+    case "run":
+      return form.workId == null ? "workNeeded" : null;
+    case "link":
+      return form.publisherId == null ? "publisherNeeded" : null;
+    case "create":
+      return blank(form.nativeName) || blank(form.englishName) ? "namesNeeded" : null;
+    default:
+      return "unknownMode";
+  }
+}
+
+// Sends the settle form: its problem's key, with nothing queued, or null once
+// its write is queued and `send` started.
+export async function submitSettle(form, send = syncNow) {
+  const problem = settleProblem(form);
+  if (problem) return problem;
+  const { label } = form;
+  if (form.mode === "make") {
+    await makeFromBook(form.addOpId, form.workId, form.volume, form.publisherId, label, send);
+  } else if (form.mode === "run") {
+    await fileUnderRun(form.addOpId, form.workId, form.editionType, form.volume, label, send);
+  } else if (form.mode === "link") {
+    await linkVariant(form.variantId, form.publisherId, label, send);
+  } else {
+    await createPublisherForVariant(form.variantId, form.nativeName, form.englishName, label, send);
+  }
+  return null;
+}
+
 // Every add the device knows, those waiting on the owner first, then the
 // rest, each group newest first: the snapshot's shop_add_state
 // rows (the server's word, adds made elsewhere and at checkout included), and
 // the local adds the snapshot doesn't have yet. Each is {op_id, isbn, title,
 // note, copy_status, bought, created_at, state, reason, detail, next_retry_at,
-// publishers, found, action}, with state "unsent" for a local add not yet sent
-// and "refused" for one the API refused; `publishers` is [{出版社_id,
-// native_name}] or null, `found` the record the worker read for a kept add
-// ({title, creators, 出版者}; shop-adds-polish D1) or null, and `action` the
-// owner's queued action, or null.
+// publishers, found, offers, variant, work_choice, awaiting_ndl, warnings,
+// action}, with state "unsent" for a local add not yet sent and "refused" for
+// one the API refused; `publishers` is [{出版社_id, native_name}] or null,
+// `found` the record the worker read for a kept add ({title, creators,
+// 出版者}; shop-adds-polish D1) or null, `offers` the actions it offers
+// besides retry and withdraw, `variant` the printed name it names ({id, name,
+// suggested}) or null, `warnings` [{kind, detail}] (kept-add-actions D5, D6,
+// D17), and `action` the owner's queued action, or null: "link" while a
+// write on its variant waits.
 export async function knownAdds() {
   const [local, server, outbox] = await Promise.all([
     all("adds"),
@@ -176,6 +368,11 @@ export async function knownAdds() {
         next_retry_at: row.next_retry_at ?? null,
         publishers: row.publishers ?? null,
         found: row.found ?? null,
+        offers: row.offers ?? [],
+        variant: row.variant ?? null,
+        work_choice: row.work_choice ?? null,
+        awaiting_ndl: row.awaiting_ndl ?? false,
+        warnings: row.warnings ?? [],
         action: null,
       },
     ]),
@@ -197,6 +394,11 @@ export async function knownAdds() {
       next_retry_at: null,
       publishers: null,
       found: null,
+      offers: [],
+      variant: null,
+      work_choice: null,
+      awaiting_ndl: false,
+      warnings: [],
       action: null,
     });
   }
@@ -206,6 +408,14 @@ export async function knownAdds() {
     a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
   );
   for (const entry of pending) {
+    if (VARIANT_KINDS.has(entry.kind)) {
+      for (const add of byOp.values()) {
+        if (add.state === "kept" && add.variant?.id === entry.payload?.variant_id) {
+          add.action = "link";
+        }
+      }
+      continue;
+    }
     const add = byOp.get(entry.payload?.add_op_id);
     if (!add) continue;
     if (entry.kind === "add_status") add.copy_status = entry.payload.status;
@@ -230,11 +440,91 @@ function button(className, key, text) {
 // the date is what they read).
 const monthDay = (date) => `${date.getMonth() + 1}/${date.getDate()}`;
 
-// What a kept add waiting on the owner offers (D11): when a not_found add is
-// next looked up; the 出版社 to choose among, when it names several, in a
-// .choices row of their own; then an .actions row with 再照会, unless it is
-// title_only, and 取り下げる, unless it was bought. Only the choices are drawn
-// primary (shop-adds-polish D5).
+// `template` with its {key} placeholders filled from `values` (or, given a
+// string, its one placeholder). A function replacer, so a name holding `$&`
+// or `$'` reaches the text as written (review 8, Minor 3).
+const fill = (template, values) =>
+  template.replace(/\{(\w+)\}/g, (match, key) =>
+    typeof values === "string" ? values : String(values[key] ?? match),
+  );
+
+// The actions a kept add waiting on the owner offers (D11; kept-add-actions
+// D12, preflight F21), in drawing order, each {kind, key | text, …}: the
+// 出版社 to choose among when it names several (`publisher`); from its
+// `offers`, the printed name it names (`variant`, a line), a one-tap link to
+// the suggested 出版社 (`link`) and the 出版社 picker (`pick`), then
+// 本から作成 (`make`), 別の作品 (`separate`) and 版に追加 (`run`, with the
+// marker's edition type); then 再照会, unless it is title_only, and
+// 取り下げる, unless it was bought. Read from the server's `offers` alone: no
+// reason logic here.
+export function ownerActions(add) {
+  const actions = [];
+  const publishers = add.publishers ?? [];
+  if (publishers.length >= 2) {
+    for (const publisher of publishers) {
+      actions.push({
+        kind: "publisher",
+        publisherId: publisher["出版社_id"],
+        text: publisher.native_name,
+      });
+    }
+  }
+  const offers = add.offers ?? [];
+  const variant = add.variant;
+  if (offers.includes("link") && variant) {
+    actions.push({ kind: "variant", text: variant.name, variantId: variant.id });
+    if (variant.suggested) {
+      actions.push({
+        kind: "link",
+        variantId: variant.id,
+        publisherId: variant.suggested["出版社_id"],
+        text: fill(t("linkTo"), variant.suggested.native_name),
+      });
+    }
+    actions.push({ kind: "pick", key: "choosePublisher", variantId: variant.id });
+  }
+  if (offers.includes("make")) actions.push({ kind: "make", key: "makeFromBook" });
+  if (offers.includes("separate")) actions.push({ kind: "separate", key: "separateWork" });
+  if (offers.includes("run")) {
+    const editionType = /^edition (\S+)$/.exec(add.detail ?? "")?.[1] ?? null;
+    if (editionType) actions.push({ kind: "run", key: "fileUnderRun", editionType });
+  }
+  if (add.reason !== "title_only") actions.push({ kind: "retry", key: "retryAdd" });
+  if (!add.bought) actions.push({ kind: "withdraw", key: "withdrawAdd" });
+  return actions;
+}
+
+// The 「注意」 lines of an added add (D17), one per warning, each {kind,
+// text}: what the warning is and its detail. None for an add in any other
+// state.
+export function warningLines(add) {
+  if (add.state !== "added") return [];
+  return (add.warnings ?? []).map((warning) => ({
+    kind: warning.kind,
+    text: fill(t("warningLine"), {
+      what: t(`warning.${warning.kind}`),
+      detail: warning.detail ?? "",
+    }),
+  }));
+}
+
+// A button for an action of ownerActions: its kind as its class, plus
+// `primary` for the choices, and its ids as data attributes.
+function actionButton(action) {
+  const primary = !["retry", "withdraw", "pick"].includes(action.kind);
+  const kind = action.kind === "link" ? "link-variant" : action.kind;
+  const el = button(primary ? `${kind} primary` : kind, action.key, action.text);
+  if (action.publisherId != null) el.dataset.publisherId = String(action.publisherId);
+  if (action.variantId != null) el.dataset.variantId = String(action.variantId);
+  if (action.editionType) el.dataset.editionType = action.editionType;
+  return el;
+}
+
+// What a kept add waiting on the owner offers, drawn (D11; kept-add-actions
+// D12): when a not_found add is next looked up; 「出版社を選ぶ」 over the
+// 出版社 it names, in a .choices row of their own; the printed name it names;
+// the other choices in a .choices row; then an .actions row with 再照会 and
+// 取り下げる. Only the choices are drawn primary (shop-adds-polish D5).
 function ownerNodes(add, now) {
   const nodes = [];
   if (add.reason === "not_found") {
@@ -245,23 +535,31 @@ function ownerNodes(add, now) {
         : line("next", null, "lookupSoon"),
     );
   }
-  const publishers = add.publishers ?? [];
-  if (publishers.length >= 2) {
+  const actions = ownerActions(add);
+  const publishers = actions.filter((action) => action.kind === "publisher");
+  if (publishers.length > 0) {
     nodes.push(line("choose", null, "choosePublisher"));
     const choices = document.createElement("div");
     choices.className = "choices";
-    for (const publisher of publishers) {
-      const el = button("publisher primary", null, publisher.native_name);
-      el.dataset.publisherId = String(publisher["出版社_id"]);
-      choices.append(el);
-    }
+    choices.append(...publishers.map(actionButton));
     nodes.push(choices);
   }
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  if (add.reason !== "title_only") actions.append(button("retry", "retryAdd"));
-  if (!add.bought) actions.append(button("withdraw", "withdrawAdd"));
-  if (actions.childElementCount > 0) nodes.push(actions);
+  const variant = actions.find((action) => action.kind === "variant");
+  if (variant) nodes.push(line("variant", fill(t("printedName"), variant.text)));
+  const others = actions.filter((a) => !["publisher", "variant", "retry", "withdraw"].includes(a.kind));
+  if (others.length > 0) {
+    const choices = document.createElement("div");
+    choices.className = "choices settle";
+    choices.append(...others.map(actionButton));
+    nodes.push(choices);
+  }
+  const rest = actions.filter((action) => ["retry", "withdraw"].includes(action.kind));
+  if (rest.length > 0) {
+    const row = document.createElement("div");
+    row.className = "actions";
+    row.append(...rest.map(actionButton));
+    nodes.push(row);
+  }
   return nodes;
 }
 
@@ -321,7 +619,9 @@ function foundNode(found, title, isbn) {
 // (data-copy-status); app.js sends a press. A kept add waiting on the
 // owner then shows what it offers (ownerNodes), judged against `now`. An add
 // with the owner's action queued has data-action, reads 送信待ち and offers
-// nothing until the server answers.
+// nothing until the server answers. One naming a variant has
+// data-variant-name; an added one awaiting NDL reads 「NDL未確認」, and one
+// with warnings a 「注意」 line each (kept-add-actions D12, D17).
 export function renderAdds(adds, now = new Date()) {
   return adds.map((add) => {
     const li = document.createElement("li");
@@ -332,6 +632,7 @@ export function renderAdds(adds, now = new Date()) {
     if (open) li.dataset.copyStatus = add.copy_status;
     if (add.isbn) li.dataset.isbn = add.isbn;
     if (add.reason) li.dataset.reason = add.reason;
+    if (add.variant) li.dataset.variantName = add.variant.name;
     if (add.isbn) li.append(line("isbn", add.isbn));
     if (add.title) li.append(line("title", add.title));
     if (add.note) li.append(line("note", add.note));
@@ -339,10 +640,240 @@ export function renderAdds(adds, now = new Date()) {
     li.append(line("state", null, add.action ? "addState.unsent" : `addState.${add.state}`));
     if (add.reason) li.append(line("reason", null, `reason.${add.reason}`));
     const several = (add.publishers ?? []).length >= 2;
-    if (add.detail && !several) li.append(line("detail", add.detail));
+    // The printed name a kept add names is drawn by ownerNodes; a detail
+    // repeating it is left out.
+    const named = needsOwner(add) && sameText(add.detail, add.variant?.name);
+    if (add.detail && !several && !named) li.append(line("detail", add.detail));
+    // An added add awaiting NDL says so, with its warnings beside it
+    // (kept-add-actions D6, D17).
+    if (add.state === "added" && add.awaiting_ndl) li.append(line("ndl", null, "awaitingNdl"));
+    for (const warning of warningLines(add)) {
+      const p = line("warning", warning.text);
+      p.dataset.kind = warning.kind;
+      li.append(p);
+    }
     if (open) li.append(statusChoice(add.copy_status));
     if (needsOwner(add)) li.append(...ownerNodes(add, now));
     applyLabels(li);
     return li;
   });
+}
+
+// One <li> per listed unlinked variant (D12; spec: Unlinked 出版社 names ask
+// for the owner), data-variant-id: its printed name; while a write on it
+// waits, 送信待ち and nothing else; otherwise a .choices row with the
+// one-tap link to its suggested 出版社, when it has one, and 「出版社を選ぶ」,
+// which opens the picker (with 「新しい出版社」).
+export function renderVariants(variants) {
+  return variants.map((variant) => {
+    const li = document.createElement("li");
+    li.dataset.variantId = String(variant.id);
+    li.append(line("variant-name", variant.name));
+    if (variant.waiting) {
+      li.dataset.waiting = "true";
+      li.append(line("state", null, "addState.unsent"));
+    } else {
+      const row = document.createElement("div");
+      row.className = "choices";
+      if (variant.suggested_publisher_id != null) {
+        row.append(
+          actionButton({
+            kind: "link",
+            variantId: variant.id,
+            publisherId: variant.suggested_publisher_id,
+            text: fill(t("linkTo"), variant.suggested_name ?? ""),
+          }),
+        );
+      }
+      row.append(actionButton({ kind: "pick", key: "choosePublisher", variantId: variant.id }));
+      li.append(row);
+    }
+    applyLabels(li);
+    return li;
+  });
+}
+
+// The settle dialog (D12): one <dialog id="settle-add"> with a mode per
+// action, drawn from the snapshot, so it works offline.
+//   make    a 著作 (searched; the followed listed first), a required 巻次 and
+//           the 出版社, prefilled from the chosen 著作's latest volume;
+//   run     a 著作, the offer it makes for the marker's edition type
+//           (「既存の〇〇に追加」 or 「〇〇を新しく始める」) and an optional 巻次;
+//   link    a 出版社 for the variant, or 「新しい出版社」, which turns it into
+//   create  the native name, prefilled with the printed name, and the
+//           English name, both required.
+// `request` is {mode, addOpId, variantId, variantName, editionType, label}.
+// 「送信」 checks the form (settleProblem), shows the problem's label and
+// queues nothing, or queues the write and closes; it is disabled while a send
+// runs, so a double tap queues one write. A call while the dialog is open, or
+// opening, does nothing (review 8, Minor 4). The chosen 著作 and the run's
+// offer are announced (aria-live in index.html); 「新しい出版社」 moves focus
+// to the English name, the native name being prefilled.
+export async function openSettle(dialog, request, send = syncNow) {
+  if (dialog.open || dialog.dataset.opening) return;
+  dialog.dataset.opening = "true";
+  let works;
+  let publishers;
+  try {
+    [works, publishers] = await Promise.all([snapshot("shop_work"), snapshot("出版社")]);
+  } finally {
+    delete dialog.dataset.opening;
+  }
+  if (dialog.open) return;
+  const sortedPublishers = [...publishers].sort(
+    (a, b) => String(a.native_name).localeCompare(String(b.native_name), "ja") || a.id - b.id,
+  );
+  const form = dialog.querySelector("form");
+  const field = (name) => form.elements[name];
+  const part = (selector) => dialog.querySelector(selector);
+  let mode = request.mode;
+  let workId = null;
+  form.reset();
+  part(".send").disabled = false;
+  part(".error").textContent = "";
+  delete part(".error").dataset.errorKey;
+
+  function show() {
+    const titles = {
+      make: "makeFromBook",
+      run: "fileUnderRun",
+      link: "choosePublisher",
+      create: "newPublisher",
+    };
+    part(".settle-title").dataset.i18n = titles[mode];
+    part(".settle-subject").textContent = request.label ?? "";
+    part(".settle-work").hidden = !["make", "run"].includes(mode);
+    part(".settle-volume").hidden = !["make", "run"].includes(mode);
+    part(".settle-volume span").dataset.i18n = mode === "run" ? "volumeOptional" : "volume";
+    part(".settle-publisher").hidden = !["make", "link"].includes(mode);
+    part(".new-publisher").hidden = mode !== "link";
+    part(".settle-create").hidden = mode !== "create";
+    applyLabels(dialog);
+  }
+
+  function drawWorks() {
+    const list = part(".work-results");
+    const { shown, more } = workResults(works, field("workQuery").value);
+    const rest = part(".work-more");
+    rest.hidden = more === 0;
+    rest.textContent = more === 0 ? "" : fill(t("workMore"), { n: String(more) });
+    list.replaceChildren(
+      ...shown.map((work) => {
+        const li = document.createElement("li");
+        const el = button("work", null, work.title);
+        el.dataset.workId = String(work["著作_id"]);
+        el.setAttribute("aria-pressed", String(work["著作_id"] === workId));
+        li.append(el);
+        return li;
+      }),
+    );
+  }
+
+  function drawPublishers(selected) {
+    const select = field("publisher");
+    const needle = String(field("publisherQuery").value).normalize("NFKC").toLowerCase().trim();
+    const hit = (p) =>
+      p.id === selected ||
+      needle === "" ||
+      `${p.native_name} ${p.english_name ?? ""}`.normalize("NFKC").toLowerCase().includes(needle);
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "—";
+    select.replaceChildren(
+      none,
+      ...sortedPublishers.filter(hit).map((p) => {
+        const option = document.createElement("option");
+        option.value = String(p.id);
+        option.textContent = p.native_name;
+        return option;
+      }),
+    );
+    select.value = selected == null ? "" : String(selected);
+  }
+
+  const chosenPublisher = () => (field("publisher").value === "" ? null : Number(field("publisher").value));
+
+  function chooseWork(id) {
+    workId = id;
+    const work = works.find((w) => w["著作_id"] === id);
+    part(".chosen-work").textContent = work?.title ?? "";
+    if (mode === "make" && work?.["出版社_id"] != null) {
+      field("publisherQuery").value = "";
+      drawPublishers(work["出版社_id"]);
+    }
+    const offer = part(".edition-offer");
+    if (mode === "run" && work) {
+      const key = editionOffer(work, request.editionType) === "existing" ? "runExisting" : "runNew";
+      offer.dataset.offer = editionOffer(work, request.editionType);
+      offer.textContent = fill(t(key), { type: request.editionType });
+    } else {
+      offer.textContent = "";
+      delete offer.dataset.offer;
+    }
+    drawWorks();
+  }
+
+  part(".chosen-work").textContent = "";
+  part(".edition-offer").textContent = "";
+  delete part(".edition-offer").dataset.offer;
+  show();
+  drawWorks();
+  drawPublishers(null);
+  field("workQuery").oninput = drawWorks;
+  field("publisherQuery").oninput = () => drawPublishers(chosenPublisher());
+  // Enter in the 巻次 or a name field sends, through 「送信」 (review 8,
+  // Minor 6); Enter in a search field, or ending an IME composition, sends
+  // nothing. The form itself never submits (no page load).
+  form.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (target.type !== "search") part(".send").click();
+  };
+  form.onsubmit = (event) => event.preventDefault();
+  dialog.onclick = async (event) => {
+    const el = event.target.closest("button");
+    if (!el) return;
+    if (el.dataset.workId) {
+      chooseWork(Number(el.dataset.workId));
+    } else if (el.classList.contains("new-publisher")) {
+      mode = "create";
+      field("nativeName").value = request.variantName ?? "";
+      show();
+      field("englishName").focus();
+    } else if (el.classList.contains("cancel")) {
+      dialog.close();
+    } else if (el.classList.contains("send")) {
+      if (el.disabled) return;
+      el.disabled = true;
+      let problem;
+      try {
+        problem = await submitSettle(
+          {
+            mode,
+            addOpId: request.addOpId,
+            variantId: request.variantId,
+            editionType: request.editionType,
+            workId,
+            volume: field("volume").value,
+            publisherId: chosenPublisher(),
+            nativeName: field("nativeName").value,
+            englishName: field("englishName").value,
+            label: request.label,
+          },
+          send,
+        );
+      } finally {
+        el.disabled = false;
+      }
+      if (problem) {
+        part(".error").dataset.errorKey = problem;
+        part(".error").textContent = t(problem);
+      } else {
+        dialog.close();
+      }
+    }
+  };
+  dialog.showModal();
 }

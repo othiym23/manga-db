@@ -16,6 +16,7 @@ import locks
 import ndl
 import search
 import series
+from publisher_names import load_names
 from report import Kind, Report
 
 SOURCE = "discover"  # report source_table of the summary and refusal lines
@@ -44,9 +45,14 @@ def run(
         search.ensure_sources(conn, report)
         runs = series.load_runs(conn)
         known, seen = series.load_known_isbns(conn)
+        names = load_names(conn)
         conn.commit()
-        harvest.harvest(conn, client, runs, known, seen, report, tally, now, run_id)
-        search.check_sources(conn, client, runs, known, seen, report, tally, run_id)
+        harvest.harvest(
+            conn, client, runs, known, seen, names, report, tally, now, run_id
+        )
+        search.check_sources(
+            conn, client, runs, known, seen, names, report, tally, run_id
+        )
         ndl.run(conn, client, report, None, skip_recent=True)
     finally:
         summarize(client, report, tally)
@@ -95,7 +101,8 @@ def summarize(client: ndl.Client, report: Report, tally: harvest.Tally) -> None:
         detail=(
             f"created {tally.created}, seen {tally.seen}, "
             f"unmatched {tally.unmatched}, no-isbn {tally.no_isbn}, "
-            f"reviewed {tally.reviewed}, awaiting-isbn {tally.awaiting}; "
+            f"reviewed {tally.reviewed}, awaiting-isbn {tally.awaiting}, "
+            f"variants {tally.variants}; "
             f"requests {client.requests_made}, refusals {len(client.refusals)}"
         ),
     )

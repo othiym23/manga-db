@@ -29,6 +29,7 @@ def run(edition_type="単行本", volumes=("1", "2", "3", "4", "5", "6", "7"), *
         adult=False,
         series_ids=(5,),
     )
+    fields["publisher_names"] = (kw.get("publisher_name", "講談社"),)
     fields["edition_types"] = frozenset({kw.get("edition_type", edition_type)})
     # Unless a test says otherwise, every held 巻 still awaits its ISBN.
     fields["volumes_awaiting_isbn"] = frozenset(kw.get("volumes", volumes))
@@ -46,9 +47,12 @@ def record(title="冷たくて 柔らか 8", isbns=(I1,), publisher="講談社",
     return Record(**{**fields, **kw})
 
 
-def classify(rec, runs=None, known=(), seen=()):
+NAMES = [(1, "講談社"), (1, "ＫＡＤＯＫＡＷＡ"), (2, "集英社")]
+
+
+def classify(rec, runs=None, known=(), seen=(), names=NAMES):
     return series.classify(
-        rec, [run()] if runs is None else runs, set(known), set(seen)
+        rec, [run()] if runs is None else runs, set(known), set(seen), names
     )
 
 
@@ -64,6 +68,33 @@ def test_fullwidth_title_matches():
 
 
 def test_other_publisher_unmatched():
+    assert classify(record(publisher="集英社")).kind == "unmatched"
+
+
+def test_linked_variant_creates():
+    runs = [run(publisher_names=("講談社", "ＫＡＤＯＫＡＷＡ"))]
+    out = classify(record(publisher="ＫＡＤＯＫＡＷＡ"), runs)
+    assert (out.kind, out.volume) == ("create", "8")
+
+
+def test_unknown_publisher_is_variant():
+    out = classify(record(publisher="未知出版"), [run(publisher_names=("集英社",))])
+    assert (out.kind, out.suggested) == ("variant", 1)
+    # several 出版社 among the title-matched runs: no suggestion
+    runs = [run(), run("新装版", publisher_id=2, publisher_names=("集英社",))]
+    out = classify(record(publisher="未知出版"), runs)
+    assert (out.kind, out.suggested) == ("variant", None)
+
+
+def test_unreadable_title_is_no_variant():
+    # A title that names the work but no readable 巻 (M3) is not evidence of a
+    # new name for a followed series' publisher: nothing to record.
+    rec = record("冷たくて 柔らか", publisher="未知出版", volume="完結編")
+    assert classify(rec, [run(publisher_names=("集英社",))]).kind == "unmatched"
+
+
+def test_other_house_is_unmatched():
+    # 集英社's own name is in the view: another publisher, not a variant
     assert classify(record(publisher="集英社")).kind == "unmatched"
 
 
@@ -257,6 +288,7 @@ def test_load_runs_latest_by_release_date(conn):
     assert (found.expression_id, found.edition_type) == (e, "単行本")
     assert found.work_title == "冷たくて 柔らか"
     assert found.adult is False
+    assert found.publisher_names == ("小学館",)
 
 
 def test_load_runs_same_date_breaks_on_natural_sort(conn):

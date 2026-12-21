@@ -40,6 +40,7 @@ class World:
     def __init__(self, monkeypatch, work, outcomes):
         self.opened, self.conns, self.budgets, self.limits = [], [], [], []
         self.conn_dsns = []
+        self.confirmed = []
 
         def connect(dsn):
             self.conn_dsns.append(dsn)
@@ -68,6 +69,9 @@ class World:
 
         monkeypatch.setattr(adds, "has_work", lambda conn: work)
         monkeypatch.setattr(adds, "process", process)
+        monkeypatch.setattr(
+            adds, "confirm_releases", lambda *a, **k: self.confirmed.append(k) or {}
+        )
         self.seams = dict(
             connect=connect, lock_connect=lock_connect, make_client=make_client
         )
@@ -99,6 +103,7 @@ def test_settled_adds_write_a_report_with_the_pass_budget(monkeypatch, tmp_path)
     assert run(world, tmp_path, "--limit", "5") == 0
     assert world.budgets == [adds.BUDGET]
     assert world.limits == [5]
+    assert world.confirmed == [{"offline": False}]  # the tick looks up due marks
     assert all(c.closed for c in world.conns) and len(world.conns) == 2
     assert [p.name[:5] for p in tmp_path.iterdir()] == ["adds-"]
 
@@ -214,3 +219,18 @@ def test_failed_ticks_cool_down(monkeypatch, tmp_path):
     # Each tick waits at most adds.LOCK_TIMEOUT, for a turn and for NDL.
     assert {c.max_retry_after for c in clients} == {adds.LOCK_TIMEOUT}
     assert set(LocalOnly.waits) == {adds.LOCK_TIMEOUT}
+
+
+def test_stopped_client_makes_release_lookups_offline(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
+    world = World(monkeypatch, work=True, outcomes={})
+    make = world.seams["make_client"]
+
+    def stopped(budget):
+        client = make(budget)
+        client.stopped = RuntimeError("stopped")
+        return client
+
+    world.seams["make_client"] = stopped
+    assert run(world, tmp_path) == 0
+    assert world.confirmed == [{"offline": True}]

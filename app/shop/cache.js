@@ -55,6 +55,11 @@ export const SNAPSHOT_SOURCES = [
     order: "id",
   },
   { name: "shop_add_state", select: "*", order: "shop_add_id" },
+  // The settle form's 著作 (followed first, with the 出版社 of each one's
+  // latest volume and its edition runs) and the unlinked 出版社 names, so a
+  // kept add is settled offline (kept-add-actions D11).
+  { name: "shop_work", select: "*", order: "著作_id" },
+  { name: "shop_publisher_variant", select: "*", order: "id" },
   // Every recorded purchase and its lines, for the purchase list: read whole
   // and replaced with the rest, so the list works offline (shop-purchase-list
   // D3).

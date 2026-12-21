@@ -15,6 +15,7 @@ import psycopg
 import isbn as isbn_mod
 import ndl
 from ndl import Candidate
+from publisher_names import matching_publishers
 
 # Edition marker in a title -> edition_type. 新版 (revised edition) is still
 # stripped and reported by ndl.match_title, but no edition_type is it, so it
@@ -45,6 +46,9 @@ class Run:
     # only those await one (spec "A volume known without its ISBN is not
     # duplicated").
     volumes_awaiting_isbn: frozenset[str] = frozenset()
+    # Every name in publisher_name of the run's 出版社 (native and linked
+    # variants), which classify matches a record's 出版者 against (D10).
+    publisher_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -57,11 +61,14 @@ class Outcome:
         "known-awaiting-isbn",
         "review",
         "create",
+        "variant",
     ]
     run: Run | None
     volume: str | None
     isbn: str | None
     detail: str
+    # For "variant": the 出版社 to suggest, when the title-matched runs share one.
+    suggested: int | None = None
 
 
 _LATEST = """
@@ -71,6 +78,10 @@ SELECT DISTINCT ON (e.id, k.edition_type)
     ARRAY(
         SELECT s."シリーズ_id" FROM "体現形_シリーズ" AS s
         WHERE s."体現形_id" = t.id ORDER BY s."シリーズ_id"
+    ),
+    ARRAY(
+        SELECT n.name FROM publisher_name AS n
+        WHERE n."出版社_id" = t."出版社_id" ORDER BY n.name
     )
 FROM "体現形" AS t
 INNER JOIN "巻" AS k ON k.id = t."巻_id"
@@ -114,8 +125,9 @@ def load_runs(conn: psycopg.Connection) -> list[Run]:
             tuple(sids),
             frozenset(editions[expr]),
             frozenset(awaiting.get((expr, edition), ())),
+            tuple(pnames),
         )
-        for expr, edition, title, tid, pid, pname, adult, sids in conn.execute(
+        for expr, edition, title, tid, pid, pname, adult, sids, pnames in conn.execute(
             _LATEST
         ).fetchall()
     ]
@@ -135,8 +147,8 @@ def load_known_isbns(conn: psycopg.Connection) -> tuple[set[str], set[str]]:
     return manifested, seen
 
 
-def _out(kind, run=None, volume=None, isbn=None, detail="") -> Outcome:
-    return Outcome(kind, run, volume, isbn, detail)
+def _out(kind, run=None, volume=None, isbn=None, detail="", suggested=None) -> Outcome:
+    return Outcome(kind, run, volume, isbn, detail, suggested)
 
 
 def classify(
@@ -144,15 +156,34 @@ def classify(
     runs: Sequence[Run],
     isbns_on_manifestations: set[str],
     seen: set[str],
+    names: Sequence[tuple[int, str]],
 ) -> Outcome:
-    """Decide what to do with one record (design D2's order)."""
-    matched = [
+    """Decide what to do with one record (design D2's order, D10). names is
+    the view publisher_name as (出版社_id, name)."""
+    titled = [
         (run, tm)
         for run in runs
         if (tm := ndl.match_title(record, run.work_title)).kind != "other"
-        if ndl._publisher_matches(record.publisher, run.publisher_name)
+    ]
+    matched = [
+        (run, tm)
+        for run, tm in titled
+        if any(ndl._publisher_matches(record.publisher, n) for n in run.publisher_names)
     ]
     if not matched:
+        printed = (record.publisher or "").strip()
+        volumes = [run for run, tm in titled if tm.kind == "volume"]
+        if volumes and printed and not matching_publishers(printed, names):
+            # No 出版社 of any name prints so: a variant to record (D10). Only a
+            # title that reads as a volume of the work counts as evidence.
+            owners = {run.publisher_id for run in volumes}
+            isbns = sorted(n for i in record.isbns if (n := isbn_mod.normalize(i)))
+            return _out(
+                "variant",
+                isbn=isbns[0] if isbns else None,
+                detail=f"unknown 出版者 {printed}",
+                suggested=owners.pop() if len(owners) == 1 else None,
+            )
         return _out(
             "unmatched", detail="no followed series matches title and publisher"
         )

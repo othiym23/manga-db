@@ -403,6 +403,16 @@ SELECT set_eq(
         'shop_add_publisher_choice:SELECT',
         -- shop-adds-polish (20261221000100): the record a kept add's lookup read.
         'shop_add_found:SELECT',
+        -- kept-add-actions (20261221000800): 出版社 name variants, their link and
+        -- suggestion, a kept add's variant, and the name view.
+        'publisher_variant:SELECT', 'publisher_variant_link:SELECT',
+        'publisher_variant_suggestion:SELECT', 'shop_add_kept_variant:SELECT',
+        'publisher_name:SELECT',
+        -- kept-add-actions part 2: the owner's work choices.
+        'shop_add_separate_work:SELECT', 'shop_add_run_choice:SELECT',
+        'shop_add_run_volume:SELECT',
+        -- kept-add-actions part 3: read through shop_add_state.
+        'release_awaiting_ndl:SELECT', 'shop_add_warning:SELECT',
         -- receipt-details (20261219000200): shop_add_state reads the add's line.
         'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its

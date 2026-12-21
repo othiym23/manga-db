@@ -1183,6 +1183,7 @@ select {
    every value shown whole. */
 #search-results,
 #circle-results ul,
+#variants ul,
 #adds ul {
   display: grid;
   gap: 0.5rem;
@@ -1193,6 +1194,7 @@ select {
 
 #search-results li,
 #circle-results li,
+#variants li,
 #adds li {
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--line);
@@ -1202,6 +1204,7 @@ select {
 
 #search-results p,
 #circle-results p,
+#variants p,
 #adds p {
   margin: 0 0 0.2rem;
   overflow-wrap: anywhere;
@@ -1233,9 +1236,17 @@ select {
 #adds .detail,
 #adds .next,
 #adds .choose,
+#adds .variant,
+#adds .ndl,
 #adds .found,
 #adds li[data-state="withdrawn"] .state {
   color: var(--muted);
+}
+
+/* A settled add's 「注意」 lines (kept-add-actions D17): worth a look, not a
+   refusal. */
+#adds .warning {
+  color: var(--error);
 }
 
 /* What the worker's record said (shop-adds-polish D3): muted lines, set off
@@ -1266,7 +1277,8 @@ select {
 /* The 出版社 to choose among, then 再照会 and 取り下げる, each in a row of
    their own (D5). */
 #adds .choices,
-#adds .actions {
+#adds .actions,
+#variants .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -1282,9 +1294,60 @@ select {
   gap: 0.4rem;
 }
 
-#adds h3 {
+#adds h3,
+#variants h3 {
   margin: 1rem 0 0;
   font-size: 1rem;
+}
+
+/* The settle form (kept-add-actions D12): one column; the 著作 found, a
+   short list of buttons, each title whole. */
+#settle-add {
+  width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+#settle-add form,
+#settle-add .settle-work,
+#settle-add .settle-publisher,
+#settle-add .settle-create,
+#settle-add label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+#settle-add p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#settle-add .settle-subject,
+#settle-add .work-more,
+#settle-add .edition-offer {
+  color: var(--muted);
+}
+
+#settle-add .work-results {
+  display: grid;
+  gap: 0.3rem;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#settle-add .work-results button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+#settle-add .settle-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 /* A found サークル (search.js): its name, placements, then its 同人誌. */

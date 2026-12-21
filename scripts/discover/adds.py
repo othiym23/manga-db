@@ -13,6 +13,16 @@ any other keep clears it. Both
 are SECURITY DEFINER functions granted only to discovery_worker (D6), so this
 module reads the catalogue and decides, and never writes a table itself.
 
+The record's 出版者 is matched through publisher_name, so a linked variant
+matches its 出版社 (kept-add-actions D4). A 出版者 no name matches is recorded
+as an unlinked variant: on a known 著作 its label confirms, the add is filed
+under that 著作's latest 出版社, which the variant suggests; otherwise the add
+is kept naming the variant. The owner's choices are read with the add: a
+出版社, a separate work, or an edition run under a 著作 (D5). A title match
+with an existing 著作 is confirmed by the label or the 出版社 unless the owner
+chose the 著作 (D16), and one the 出版社 alone confirmed gets a
+publisher_only_match warning on the add and a report line (D17).
+
 Reply traps (live fixtures, 2026-12-14): dc:creator is in 個人 優先名称 form and
 may carry dates ("よしなが, ふみ, 1971-"); seriesTitle is usually the レーベル
 (マーガレットコミックス), so it rarely names a シリーズ; dcterms:issued may be a
@@ -29,7 +39,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -42,12 +52,12 @@ from ndl import (
     Candidate,
     Unreadable,
     _norm,
-    _publisher_matches,
     _spinoff_subtitle,
     _strip_marker,
     bare_volume,
     volume_of,
 )
+from publisher_names import load_names, matching_publishers
 from report import Kind, Report
 
 LIMIT = 20  # adds settled per pass
@@ -71,37 +81,84 @@ _KATAKANA = re.compile("[" + chr(0x30A0) + "-" + chr(0x30FF) + r"\s]+")
 
 
 @dataclass(frozen=True)
+class RunChoice:
+    """The owner filed the add under a 著作's run of an edition type, with the
+    巻次 typed, if any (shop_add_run_choice, shop_add_run_volume; D5)."""
+
+    work_id: int
+    edition_type: str
+    volume: str | None
+
+
+@dataclass(frozen=True)
 class Add:
     id: int
     isbn: str | None
     title: str | None
     publisher_id: int | None = None  # the owner's choice among several 出版社
+    separate_work: bool = False  # the owner chose a new 著作 (D5)
+    run: RunChoice | None = None  # the owner chose an edition run (D5)
+
+
+@dataclass(frozen=True)
+class Variant:
+    """A printed 出版者 no name matched, to record as an unlinked variant,
+    suggesting a 出版社 when the add was filed under one (D4 step 5)."""
+
+    name: str
+    suggested: int | None
 
 
 # Queued adds, and adds whose next_retry_at has come (a not_found add, one
 # interval after its last miss: add_retry_interval(), D7 step 10). No other
-# kept reason is retried. A withdrawn add is neither.
+# kept reason is retried. A withdrawn add is neither. The owner's choices
+# outlive the kept row, so they are read here (D5).
 _DUE = (
     "FROM shop_add_state AS s "
     "LEFT JOIN shop_add_publisher_choice AS c ON c.shop_add_id = s.shop_add_id "
+    "LEFT JOIN shop_add_separate_work AS w ON w.shop_add_id = s.shop_add_id "
+    "LEFT JOIN shop_add_run_choice AS r ON r.shop_add_id = s.shop_add_id "
+    "LEFT JOIN shop_add_run_volume AS v ON v.shop_add_id = s.shop_add_id "
     "WHERE s.state = 'queued' OR s.next_retry_at <= now()"
 )
 
 
+# 体現形 made from the book whose NDL lookup has come due (D6).
+_DUE_MARKS = (
+    'FROM release_awaiting_ndl AS m JOIN "体現形" AS t ON t.id = m."体現形_id" '
+    'JOIN "巻" AS k ON k.id = t."巻_id" '
+    'JOIN "出版社" AS p ON p.id = t."出版社_id" '
+    "WHERE m.next_lookup_at <= now() AND t.isbn IS NOT NULL"
+)
+
+
 def has_work(conn: psycopg.Connection) -> bool:
-    found = conn.execute(f"SELECT EXISTS (SELECT 1 {_DUE})").fetchone()[0]
+    found = conn.execute(
+        f"SELECT EXISTS (SELECT 1 {_DUE}) OR EXISTS (SELECT 1 {_DUE_MARKS})"
+    ).fetchone()[0]
     conn.commit()
     return bool(found)
 
 
 def due_adds(conn: psycopg.Connection, limit: int = LIMIT) -> list[Add]:
     rows = conn.execute(
-        f'SELECT s.shop_add_id, s.isbn, s.title, c."出版社_id" {_DUE} '
-        "ORDER BY s.created_at, s.shop_add_id LIMIT %(limit)s",
+        f'SELECT s.shop_add_id, s.isbn, s.title, c."出版社_id", '
+        'w.shop_add_id IS NOT NULL, r."著作_id", r.edition_type::text, v."巻次" '
+        f"{_DUE} ORDER BY s.created_at, s.shop_add_id LIMIT %(limit)s",
         {"limit": limit},
     ).fetchall()
     conn.commit()
-    return [Add(*row) for row in rows]
+    return [
+        Add(
+            add_id,
+            isbn,
+            title,
+            chosen,
+            separate,
+            None if work_id is None else RunChoice(work_id, edition_type, typed),
+        )
+        for add_id, isbn, title, chosen, separate, work_id, edition_type, typed in rows
+    ]
 
 
 def creator_name(creator: str) -> str:
@@ -212,8 +269,9 @@ def distinct_records(cands: list[Candidate], isbn: str) -> list[Candidate]:
 
 
 class _Keep(Exception):
-    """A decision to keep the add: reason and detail for keep_add, and found,
-    the one record read for it ({title, creators, 出版者}), when there was one."""
+    """A decision to keep the add: reason and detail for keep_add; found, the
+    one record read for it ({title, creators, 出版者}), when there was one;
+    and variant, its printed 出版者 when no name matched it (D3, D4)."""
 
     def __init__(
         self,
@@ -224,6 +282,7 @@ class _Keep(Exception):
         super().__init__(reason)
         self.reason, self.detail, self.publishers = reason, detail, publishers
         self.found: dict[str, Any] | None = None
+        self.variant: str | None = None
 
 
 def found_record(c: Candidate) -> dict[str, Any]:
@@ -239,23 +298,19 @@ def found_record(c: Candidate) -> dict[str, Any]:
     }
 
 
-def _one_publisher(
+def _publishers(
     conn: psycopg.Connection, c: Candidate, chosen: int | None = None
-) -> int:
-    """D7 step 5: the one 出版社 the record names. Never creates one. chosen:
-    the owner's pick among several, used without reading 出版社."""
+) -> frozenset[int]:
+    """D4 step 1: the 出版社 the record's 出版者 names through publisher_name,
+    one or none (unknown for now); several keep the add naming them. Never
+    creates one. chosen: the owner's pick among several, used without reading
+    the names."""
     if chosen is not None:
-        return chosen
-    ids = [
-        pid
-        for pid, name in conn.execute('SELECT id, native_name FROM "出版社"')
-        if _publisher_matches(c.publisher, name)
-    ]
-    if not ids:
-        raise _Keep("unknown_publisher", c.publisher)
+        return frozenset({chosen})
+    ids = matching_publishers(c.publisher, load_names(conn))
     if len(ids) > 1:
-        raise _Keep("ambiguous", f"{len(ids)} publishers", publishers=ids)
-    return ids[0]
+        raise _Keep("ambiguous", f"{len(ids)} publishers", publishers=sorted(ids))
+    return ids
 
 
 def _one_work(
@@ -287,25 +342,96 @@ def _one_work(
     return wid, _split(c, t)[1] if _norm(title) == _norm(t.proper) else None
 
 
-def _existing_volume(
-    conn: psycopg.Connection, work_id: int, number: str, edition: str
-) -> str:
-    """The 巻次 to write under the 著作's ja 表現形 (apply_add's choice): an
-    existing 巻's when its number matches, else number. D7 step 7: a matching
-    巻 whose 体現形 of the same 版表示 has no ISBN is the owner's to link."""
+def _confirmed(
+    conn: psycopg.Connection,
+    work_id: int,
+    c: Candidate,
+    publisher_ids: frozenset[int],
+) -> Literal["label", "出版社", "both"] | None:
+    """D16 (#292): which signals confirm the title match with the 著作, or None
+    when it stands on neither. Each signal agrees, disagrees or is unknown,
+    against the 著作's ja 体現形. The label (seriesTitle) agrees when it names
+    a シリーズ of one of them, disagrees when it names a シリーズ none of them
+    has, and is unknown when it names no シリーズ at all (シリーズ names are
+    spine-logo spellings, which NDL's may not match). The 出版社 agrees when one
+    of them is of one in publisher_ids, disagrees when none is, and is unknown
+    when publisher_ids is empty. The match stands when one signal agrees and
+    neither disagrees; the 出版社 alone is a basis a warning is raised for."""
     rows = conn.execute(
-        'SELECT k."巻次", t."版表示", t.isbn FROM "巻" AS k '
+        'SELECT t."出版社_id", s.name FROM "表現形" AS h '
+        'JOIN "巻" AS k ON k."表現形_id" = h.id '
+        'JOIN "体現形" AS t ON t."巻_id" = k.id '
+        'LEFT JOIN "体現形_シリーズ" AS ts ON ts."体現形_id" = t.id '
+        'LEFT JOIN "シリーズ" AS s ON s.id = ts."シリーズ_id" '
+        "WHERE h.\"著作_id\" = %s AND h.language = 'ja'",
+        (work_id,),
+    ).fetchall()
+    publisher: bool | None = None
+    if publisher_ids:
+        publisher = any(r[0] in publisher_ids for r in rows)
+    label: bool | None = None
+    if c.series_title:
+        want = _norm(c.series_title)
+        if any(r[1] is not None and _norm(r[1]) == want for r in rows):
+            label = True
+        elif any(
+            _norm(name) == want
+            for (name,) in conn.execute('SELECT name FROM "シリーズ"')
+        ):
+            label = False
+    if publisher is False or label is False:
+        return None
+    if publisher and label:
+        return "both"
+    if label:
+        return "label"
+    return "出版社" if publisher else None
+
+
+def _existing_volume(
+    conn: psycopg.Connection,
+    work_id: int,
+    number: str,
+    edition: str,
+    edition_type: str = "単行本",
+) -> str | tuple[Literal["体現形"], int]:
+    """The 巻次 to write in the 著作's run of edition_type under its ja 表現形
+    (apply_add's choice): an existing 巻's when its number matches, else
+    number. D8: when that 巻 has exactly one 体現形 of the same 版表示 without
+    an ISBN, ("体現形", its id), which takes the add's ISBN; several are the
+    owner's to sort out."""
+    rows = conn.execute(
+        'SELECT k."巻次", t.id, t."版表示", t.isbn FROM "巻" AS k '
         'LEFT JOIN "体現形" AS t ON t."巻_id" = k.id '
-        "WHERE k.edition_type = '単行本' AND k.\"表現形_id\" = ("
+        'WHERE k.edition_type = %s AND k."表現形_id" = ('
         '  SELECT h.id FROM "表現形" AS h '
         "  WHERE h.\"著作_id\" = %s AND h.language = 'ja' "
         "  ORDER BY h.is_original DESC, h.id LIMIT 1)",
-        (work_id,),
+        (edition_type, work_id),
     ).fetchall()
-    same = [r for r in rows if bare_volume(r[0]) == number]
-    if any(r[1] is not None and r[1] == edition and r[2] is None for r in same):
+    same = [r for r in rows if bare_volume(r[0]) == bare_volume(number)]
+    bare = sorted(
+        r[1] for r in same if r[1] is not None and r[2] == edition and r[3] is None
+    )
+    if len(bare) > 1:
         raise _Keep("ambiguous", "volume exists without ISBN")
+    if bare:
+        return "体現形", bare[0]
     return same[0][0] if same else number
+
+
+def _latest_publisher(conn: psycopg.Connection, work_id: int) -> int | None:
+    """D4 step 5: the 出版社 of the 著作's latest ja 体現形, in series._LATEST's
+    order (release date, latest first, undated last; then 巻次; then id)."""
+    row = conn.execute(
+        'SELECT t."出版社_id" FROM "表現形" AS h '
+        'JOIN "巻" AS k ON k."表現形_id" = h.id '
+        'JOIN "体現形" AS t ON t."巻_id" = k.id '
+        "WHERE h.\"著作_id\" = %s AND h.language = 'ja' "
+        'ORDER BY t.release_date DESC NULLS LAST, k."巻次" DESC, t.id DESC LIMIT 1',
+        (work_id,),
+    ).fetchone()
+    return None if row is None else row[0]
 
 
 def _series(conn: psycopg.Connection, publisher_id: int, c: Candidate) -> int | None:
@@ -330,37 +456,111 @@ def _taken(conn: psycopg.Connection, table: str) -> set[str]:
 
 
 def describe(
-    conn: psycopg.Connection, c: Candidate, publisher_id: int | None = None
-) -> dict[str, Any]:
-    """apply_add's volume argument for the record (D7 steps 5-8), or _Keep.
-    Reads only; runs inside the caller's transaction."""
-    publisher_id = _one_publisher(conn, c, publisher_id)
+    conn: psycopg.Connection, c: Candidate, add: Add
+) -> tuple[dict[str, Any], Variant | None, str | None]:
+    """(apply_add's volume argument for the record, the variant to record
+    first, the publisher_only_match warning's detail), or _Keep (D4). Reads
+    only; runs inside the caller's transaction. A keep raised after no name
+    matched the 出版者 carries it as the variant to record (D4 step 4)."""
+    ids = _publishers(conn, c, add.publisher_id)
+    try:
+        return _describe(conn, c, add, ids)
+    except _Keep as keep:
+        if not ids and _norm(c.publisher):
+            keep.variant = c.publisher
+        raise
+
+
+def _describe(
+    conn: psycopg.Connection, c: Candidate, add: Add, ids: frozenset[int]
+) -> tuple[dict[str, Any], Variant | None, str | None]:
     t = _read_title(c.title)
-    if t.marker in _EDITION_TYPES:
-        raise _Keep("ambiguous", f"edition {t.marker}")
     subtitle = unicodedata.normalize("NFKC", t.subtitle or "")
-    if _spinoff_subtitle(subtitle):
+    spinoff = _spinoff_subtitle(subtitle) is not None
+    # D4 step 2: an edition marker is filed only under the run the owner chose
+    # for that marker's type, or, on a spin-off the owner made a separate
+    # work, in the new 著作's run of that type (a run choice and a separate
+    # work would otherwise undo each other; review-5 I1).
+    run = add.run if add.run is not None and add.run.edition_type == t.marker else None
+    marked_spinoff = spinoff and add.separate_work and t.marker in _EDITION_TYPES
+    if t.marker in _EDITION_TYPES and run is None and not marked_spinoff:
+        raise _Keep("ambiguous", f"edition {t.marker}")
+    # D4 step 3: a spin-off subtitle is a new 著作 only by the owner's choice.
+    if spinoff and not add.separate_work:
         raise _Keep("ambiguous", f"spin-off: {t.subtitle}")
-    matched = _one_work(conn, c, t)
+    # D4 step 4: the 著作 the owner chose, or a new one, or the one matched.
+    basis = None
+    matched: tuple[int, str | None] | None = None
+    if run is not None:
+        _, number, unclear = _split(c, t)
+        typed = run.volume or (None if unclear else number)
+        if typed is None:
+            # No 巻次 typed or read: the card offers the run again (F25).
+            raise _Keep("ambiguous", f"edition {t.marker}")
+        matched = run.work_id, typed
+    elif not add.separate_work:
+        try:
+            matched = _one_work(conn, c, t)
+        except _Keep:
+            if ids:
+                raise
+            # Several 著作 and no 出版社: the spec's unknown publisher (F26).
+            raise _Keep("unknown_publisher", c.publisher) from None
+        if matched is not None:
+            basis = _confirmed(conn, matched[0], c, ids)
+            if basis is None:
+                raise _Keep("ambiguous", "work unconfirmed")
+            if matched[1] is None:
+                raise _Keep("ambiguous", "no volume")
+    # D4 step 5: no 出版社 matched. An existing 著作 lends its latest 出版社,
+    # which the variant suggests; a new one waits for the owner's link.
+    found_variant = None
+    if ids:
+        (publisher_id,) = ids
+    else:
+        publisher_id = None if matched is None else _latest_publisher(conn, matched[0])
+        if publisher_id is None:
+            raise _Keep("unknown_publisher", c.publisher)
+        if _norm(c.publisher):
+            found_variant = Variant(c.publisher, publisher_id)
     edition = c.edition or "通常版"
+    if run is not None:
+        edition_type = run.edition_type
+    elif marked_spinoff:
+        edition_type = t.marker
+    else:
+        edition_type = "単行本"
     volume: dict[str, Any] = {
         "版表示": edition,
         "出版社_id": publisher_id,
         "出版者": c.publisher or None,
         "release_date": _release_date(c.issued),
         "シリーズ_id": _series(conn, publisher_id, c),
+        "edition_type": edition_type,
     }
     if matched is not None:
         work_id, number = matched
-        if number is None:
-            raise _Keep("ambiguous", "no volume")
+        assert number is not None
+        existing = _existing_volume(conn, work_id, number, edition, edition_type)
+        if isinstance(existing, tuple):
+            volume["体現形_id"] = existing[1]
+        else:
+            volume["巻次"] = existing
         volume["著作_id"] = work_id
-        volume["巻次"] = _existing_volume(conn, work_id, number, edition)
-        return volume
-    # A new 著作, titled as published, its volume split off only by _split.
+        warning = None
+        if basis == "出版社":
+            (name,) = conn.execute(
+                'SELECT native_name FROM "出版社" WHERE id = %s', (publisher_id,)
+            ).fetchone()
+            warning = f"confirmed by the 出版社 {name} alone (printed {c.publisher})"
+        return volume, found_variant, warning
+    # A new 著作, titled as published, its volume split off only by _split;
+    # a spin-off the owner made a separate work keeps its subtitle.
     title, number, unclear = _split(c, t)
     if unclear:
         raise _Keep("ambiguous", "volume unclear")
+    if spinoff:
+        title = f"{title} : {t.subtitle}"
     # A new 著作: works.access_point_base's form, `<first creator>. <title>`,
     # or the title alone without a creator; qualified on collision.
     creator = creator_name(c.creators[0]) if c.creators else ""
@@ -378,7 +578,7 @@ def describe(
         # No readable volume: a one-shot (Gate 2, owner decision 2).
         "巻次": number or "1",
     }
-    return volume
+    return volume, found_variant, None
 
 
 def _keep(
@@ -388,12 +588,30 @@ def _keep(
     detail: str | None,
     publishers: list[int] | None = None,
     found: dict[str, Any] | None = None,
+    variant: int | None = None,
 ) -> None:
-    """keep_add; found None removes any record stored with the add."""
+    """keep_add; found None removes any record stored with the add, variant
+    None the variant it named."""
     conn.execute(
-        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, %s::integer[], %s)",
-        (add.id, reason, detail, publishers, None if found is None else Jsonb(found)),
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, %s::integer[], %s, %s)",
+        (
+            add.id,
+            reason,
+            detail,
+            publishers,
+            None if found is None else Jsonb(found),
+            variant,
+        ),
     )
+
+
+def _record_variant(conn: psycopg.Connection, variant: Variant) -> int:
+    """record_publisher_variant: the variant's id, recorded unless it exists,
+    with the suggestion unless it is linked or suggests one already (D2)."""
+    (recorded,) = conn.execute(
+        "SELECT record_publisher_variant(%s, %s)", (variant.name, variant.suggested)
+    ).fetchone()
+    return int(recorded["id"])
 
 
 def _outcome(conn: psycopg.Connection, add: Add, copy: int | None) -> str:
@@ -410,30 +628,56 @@ def _outcome(conn: psycopg.Connection, add: Add, copy: int | None) -> str:
     return row[1] if row and row[1] else ADDED
 
 
-def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | None]:
-    """Run decide (returning a volume for apply_add, None for none, or raising
-    _Keep) and its write in one transaction, committed; retried on 40001.
-    (outcome, detail)."""
+def _write(
+    conn: psycopg.Connection, add: Add, decide: Any
+) -> tuple[str, str | None, str | None]:
+    """Run decide (returning describe's triple, with a volume of None for
+    none, or raising _Keep) and its write in one transaction, committed;
+    retried on 40001. A variant is recorded first, so keep_add can name it
+    (D4). A warning is recorded once apply_add has added the add (D17).
+    (outcome, detail, warning): the caller reports the warning after the
+    commit, so a retry cannot report it twice (preflight F13)."""
 
-    def work() -> tuple[str, str | None]:
+    def work() -> tuple[str, str | None, str | None]:
         try:
-            volume = decide()
+            volume, variant, warning = decide()
         except _Keep as keep:
-            _keep(conn, add, keep.reason, keep.detail, keep.publishers, keep.found)
+            named = None
+            if keep.variant is not None:
+                # In doubt, the variant suggests nothing (D4 steps 4-5).
+                named = _record_variant(conn, Variant(keep.variant, None))
+            _keep(
+                conn,
+                add,
+                keep.reason,
+                keep.detail,
+                keep.publishers,
+                keep.found,
+                named,
+            )
             # The owner may have withdrawn the add during the lookup: keep_add
             # then wrote nothing, and the add is withdrawn (ruling R2).
             outcome = _outcome(conn, add, None)
             conn.commit()
             if outcome == WITHDRAWN:
-                return WITHDRAWN, None
-            return keep.reason, keep.detail
+                return WITHDRAWN, None, None
+            return keep.reason, keep.detail, None
+        if variant is not None:
+            _record_variant(conn, variant)
         copy = conn.execute(
             "SELECT apply_add(%s, %s)",
             (add.id, None if volume is None else Jsonb(volume)),
         ).fetchone()[0]
+        if copy is None:
+            warning = None  # kept or settled already: only an added add warns
+        elif warning is not None:
+            conn.execute(
+                "SELECT record_add_warning(%s, 'publisher_only_match', %s)",
+                (add.id, warning),
+            )
         outcome = _outcome(conn, add, copy)
         conn.commit()
-        return outcome, None
+        return outcome, None, warning
 
     try:
         return db.retry_serializable(work, on_retry=conn.rollback)
@@ -459,7 +703,7 @@ def _write(conn: psycopg.Connection, add: Add, decide: Any) -> tuple[str, str | 
             lambda: (_keep(conn, add, "ambiguous", detail), conn.commit()),
             on_retry=conn.rollback,
         )
-        return "ambiguous", detail
+        return "ambiguous", detail, None
 
 
 def _tracked(conn: psycopg.Connection, isbn: str) -> bool:
@@ -482,10 +726,10 @@ def settle(
     gave no reply (the add stays queued). offline: an add that needs a request
     is "stopped" without one, as after an earlier stop."""
     if add.isbn is None:
-        outcome, detail = _write(conn, add, _raise(_Keep("title_only")))
+        outcome, detail, warning = _write(conn, add, _raise(_Keep("title_only")))
     elif _tracked(conn, add.isbn):
         # D6 step 2: apply_add decides want or already_tracked; no request.
-        outcome, detail = _write(conn, add, lambda: None)
+        outcome, detail, warning = _write(conn, add, lambda: (None, None, None))
     elif offline:
         return STOPPED
     else:
@@ -496,8 +740,8 @@ def settle(
         else:
             if cands is None:
                 return STOPPED
-            decide = _decision(conn, add.isbn, cands, add.publisher_id)
-        outcome, detail = _write(conn, add, decide)
+            decide = _decision(conn, add.isbn, cands, add)
+        outcome, detail, warning = _write(conn, add, decide)
     kind = Kind.ADD_ADDED if outcome == ADDED else Kind.ADD_KEPT
     report.add(
         kind,
@@ -506,6 +750,10 @@ def settle(
         target=add.isbn or "",
         detail=outcome if detail is None else f"{outcome}: {detail}",
     )
+    if warning is not None:
+        report.add(
+            Kind.ADD_WARNING, SOURCE, str(add.id), target=add.isbn or "", detail=warning
+        )
     return outcome
 
 
@@ -520,7 +768,7 @@ def _decision(
     conn: psycopg.Connection,
     isbn: str,
     cands: list[Candidate],
-    publisher_id: int | None = None,
+    add: Add,
 ) -> Any:
     """D7 step 4: one distinct record is described for apply_add; none or
     several keep the add. A keep raised while describing the one record
@@ -532,9 +780,9 @@ def _decision(
         return _raise(_Keep("ambiguous", f"{len(records)} records"))
     (record,) = records
 
-    def decide() -> dict[str, Any]:
+    def decide() -> tuple[dict[str, Any], Variant | None, str | None]:
         try:
-            return describe(conn, record, publisher_id)
+            return describe(conn, record, add)
         except _Keep as keep:
             keep.found = found_record(record)
             raise
@@ -611,4 +859,113 @@ def process(
                 print("adds: NDL lock held; adds that need NDL stay queued", flush=True)
     summary = ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())) or "none due"
     print(f"adds: {summary}", flush=True)
+    return dict(outcomes)
+
+
+def _call(conn: psycopg.Connection, statement: str, params: tuple[Any, ...]) -> None:
+    """One worker function call, committed; retried on 40001."""
+    db.retry_serializable(
+        lambda: (conn.execute(statement, params), conn.commit()),
+        on_retry=conn.rollback,
+    )
+
+
+def confirm_releases(
+    conn: psycopg.Connection,
+    client: Any,
+    report: Report,
+    limit: int = LIMIT,
+    offline: bool = False,
+) -> dict[str, int]:
+    """D6: look up each 体現形 made from the book that still awaits NDL, oldest
+    due first, with the add tick's client (one turn, one budget, no new
+    client). One record holding the ISBN confirms it through confirm_release,
+    which fills only what is empty; a 巻次 or 出版者 the record reads
+    differently is reported and the owner's values stand. No record, several,
+    or an unreadable reply wait a week (note_release_unconfirmed). No reply at
+    all stops the pass, as for adds; offline sends nothing. Returns the counts
+    of "confirmed", "waiting" and "stopped"."""
+    outcomes: Counter[str] = Counter()
+    if offline:
+        return dict(outcomes)
+    rows = conn.execute(
+        'SELECT t.id, t.isbn, k."巻次", t."出版社_id", p.native_name '
+        f"{_DUE_MARKS} "
+        "ORDER BY m.next_lookup_at, t.id LIMIT %s",
+        (limit,),
+    ).fetchall()
+    conn.commit()
+    names = load_names(conn)
+    conn.commit()
+    for release_id, isbn, number, publisher_id, publisher_name in rows:
+        try:
+            cands = client.isbn_search(isbn)
+        except Unreadable:
+            cands = []
+        if cands is None:
+            outcomes[STOPPED] += 1
+            if isinstance(client.stopped, locks.LockWaitExpired):
+                report.add(
+                    Kind.NDL_LOCK_HELD,
+                    SOURCE,
+                    "",
+                    detail=(
+                        f"waited {round(client.stopped.waited)} s for a turn at "
+                        "the NDL lock; lookups of releases awaiting NDL stay due"
+                    ),
+                )
+                print("adds: NDL lock held; release lookups stay due", flush=True)
+            break
+        records = distinct_records(cands, isbn)
+        if len(records) != 1:
+            _call(conn, "SELECT note_release_unconfirmed(%s)", (release_id,))
+            outcomes["waiting"] += 1
+            continue
+        (c,) = records
+        _, read_volume, _ = _split(c, _read_title(c.title))
+        differs = []
+        if read_volume is not None and read_volume != bare_volume(number):
+            differs.append(f"巻次 {number} → {read_volume}")
+        if _norm(c.publisher) and publisher_id not in matching_publishers(
+            c.publisher, names
+        ):
+            differs.append(f"出版社 {publisher_name} → {c.publisher}")
+        conn.commit()
+        found = {
+            "release_date": _release_date(c.issued),
+            "出版者": c.publisher or None,
+            "シリーズ_id": _series(conn, publisher_id, c),
+        }
+        try:
+            _call(conn, "SELECT confirm_release(%s, %s)", (release_id, Jsonb(found)))
+        except psycopg.Error as err:
+            # Never leave the mark due: the same request would repeat every tick
+            # and block the marks behind it. Look again in a week.
+            conn.rollback()
+            _call(conn, "SELECT note_release_unconfirmed(%s)", (release_id,))
+            outcomes["failed"] += 1
+            report.add(
+                Kind.RELEASE_FAILED,
+                SOURCE,
+                str(release_id),
+                target=isbn,
+                detail=f"confirm_release refused ({err.sqlstate})",
+            )
+            continue
+        outcomes["confirmed"] += 1
+        report.add(Kind.RELEASE_CONFIRMED, SOURCE, str(release_id), target=isbn)
+        if differs:
+            report.add(
+                Kind.RELEASE_DIFFERS,
+                SOURCE,
+                str(release_id),
+                target=isbn,
+                detail="; ".join(differs) + " (the owner's values stand)",
+            )
+    if outcomes:
+        print(
+            "adds: releases "
+            + ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())),
+            flush=True,
+        )
     return dict(outcomes)

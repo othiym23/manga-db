@@ -263,10 +263,13 @@ async function replayAddStatus({ payload: { add_op_id, status } }) {
 }
 
 // The owner's actions on a kept add (settle-kept-adds D12): retry_add,
-// choose_add_publisher and withdraw_add, each idempotent (a repeat writes
-// nothing), sent with the payload as their arguments. A refusal (55000: the
-// add is no longer kept, or is bought; 22023: a 出版社 it doesn't name)
-// goes to attention.
+// choose_add_publisher and withdraw_add; and kept-add-actions D12's
+// make_add_from_book, choose_add_separate_work, file_add_under_run,
+// link_publisher_variant and create_publisher_for_variant. Each is
+// idempotent (a repeat writes nothing; D15), sent with the payload as its
+// arguments. A refusal (55000: the add is no longer kept, or is bought;
+// 22023: an action or 出版社 it doesn't offer; 23505: the ISBN is on a
+// 体現形 already; P0002: no such add or variant) goes to attention.
 const replayRpc = (fn) => async ({ payload }) => {
   const { error, status } = await withRetry(
     timedRequest((signal) => db.rpc(fn, payload).abortSignal(signal)),
@@ -284,6 +287,11 @@ const REPLAY = {
   add_retry: replayRpc("retry_add"),
   add_publisher: replayRpc("choose_add_publisher"),
   add_withdraw: replayRpc("withdraw_add"),
+  add_make: replayRpc("make_add_from_book"),
+  add_separate: replayRpc("choose_add_separate_work"),
+  add_run: replayRpc("file_add_under_run"),
+  variant_link: replayRpc("link_publisher_variant"),
+  variant_create: replayRpc("create_publisher_for_variant"),
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot.
@@ -299,6 +307,12 @@ const REAPPLY = {
 // Whether the server has the add `opId` and it is no longer kept.
 function addLeftKept(opId, rows) {
   return (rows.shop_add_state ?? []).some((row) => row.op_id === opId && row.state !== "kept");
+}
+
+// Whether the variant `id` is linked: absent from shop_publisher_variant,
+// which lists only the unlinked (kept-add-actions D12).
+function variantLinked(id, rows) {
+  return !(rows.shop_publisher_variant ?? []).some((row) => row.id === id);
 }
 
 // Whether the fresh snapshot (name → rows, as the server has it) shows that
@@ -324,6 +338,12 @@ const SETTLED = {
     (rows.shop_add_state ?? []).some(
       (row) => row.op_id === add_op_id && row.state === "withdrawn",
     ),
+  add_make: ({ add_op_id }, rows) =>
+    (rows.shop_add_state ?? []).some((row) => row.op_id === add_op_id && row.state === "added"),
+  add_separate: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
+  add_run: ({ add_op_id }, rows) => addLeftKept(add_op_id, rows),
+  variant_link: ({ variant_id }, rows) => variantLinked(variant_id, rows),
+  variant_create: ({ variant_id }, rows) => variantLinked(variant_id, rows),
 };
 
 // Copies each local add's outcome from the server's row for its op id

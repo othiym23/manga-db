@@ -1165,6 +1165,164 @@ Rolling back is a new migration that restores the five-argument
 `save_discount_program`, drops `discount_program_fee_no_overlap` and the INSERT
 and DELETE grants, and the shop files from the previous commit.
 
+### 24. Amazon covers
+
+The `pwa-amazon-covers` change (#283) shows Amazon's image on a shop card and a
+triage candidate that has no stored 書影, marked with a small Amazon mark. It
+changes shop and triage files only: no migration, no worker change, nothing to
+apply on the database. Amazon's image host sent `access-control-allow-origin: *`
+on 2026-12-20 (`docs/domain/source-access.md`), so the shop saves the images in
+IndexedDB. Every command is one line.
+
+1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   and triage files, with `cover.js`).
+2. Owner, on the phone and the iPad, once the shop has updated through its
+   version check: note the storage line's MB, tap the image button once online,
+   and note the MB again. If the first run costs more than about 100 MB, say so
+   and a cap is proposed.
+3. Owner: a listed volume with no stored cover shows Amazon's image with the
+   Amazon mark beneath it; a volume with a stored cover shows that one.
+4. Owner: switch to airplane mode and reload the shop: the Amazon images still
+   show (they live in IndexedDB, which an app update does not clear).
+5. Owner, on the iPad: `/triage` shows Amazon's cover and the mark on a 978
+   candidate, an empty box for a book Amazon has no image of, and no box for a
+   979 ISBN.
+
+Rolling back is the shop and triage files from the previous commit; the saved
+images stay in IndexedDB until the app prunes them.
+
+### 25. Kept-add actions
+
+The `kept-add-actions` change (#309) adds one migration
+(`20261221000800_kept_add_actions.sql`): 出版社 name variants (a printed
+出版者 the catalogue doesn't know, which the owner links to a 出版社 or creates
+one for), the owner's choices on a kept add (make it from the book, a separate
+work, an edition run), the mark on a volume made from the book until NDL
+confirms it, and the warnings on a settled add. It also gives each add already
+kept as "unknown publisher" an unlinked variant from the 出版者 its record
+printed (add 11: ＫＡＤＯＫＡＷＡ); nothing is linked or seeded. The shop gets
+the actions on a kept add's card, the list of unlinked names above the adds, and
+「NDL未確認」 on a volume made from the book. The new worker matches 出版社
+through the variants, records new ones and looks up the volumes made from the
+book.
+
+Order: the migration, then the shop files and the worker's build context, then
+the worker rebuild, and only then the owner's taps. The new app reads two new
+views, so before the migration it shows オフライン and sends nothing (nothing is
+lost). The new worker calls the new functions, so it needs the migration first.
+The old worker keeps running on the new schema, but it keeps adds without their
+variant: an add it keeps as "unknown publisher" names no variant and offers no
+link, and when it keeps an add again it drops the add's variant, even after a
+link. So rebuild the worker straight after the sync, before linking a name or
+settling an add. Every command is one line; the OWNER commands are for a root
+shell on euterpe (`sudo -i`), so they have no `sudo`.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, three read-only checks of the adds kept as "unknown publisher". They
+   spell out the name key the migration's function will use.
+   - What the migration will record as variants. Expected: add 11 with
+     ＫＡＤＯＫＡＷＡ (in `出版者`, or in `detail` if it has no record). A row
+     with both blank gets no variant, so it offers no link: retry it in the app
+     after step 6. A `detail` that is not a printed name (a sentence) would
+     become a variant of that text: stop here and say so before migrating.
+
+     ```sh
+     env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT k.shop_add_id, k.detail, f.出版者, k.modified_at FROM shop_add_kept AS k LEFT JOIN shop_add_found AS f USING (shop_add_id) WHERE k.reason = 'unknown_publisher' ORDER BY 1"
+     ```
+
+   - Printed names that fold to one variant. Expected: one add per row. Adds
+     sharing a row share one variant, spelled as the lowest add's name; that is
+     right when they are one publisher. A row whose key is empty is the blank
+     case above.
+
+     ```sh
+     env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT regexp_replace(normalize(btrim(coalesce(f.出版者, k.detail)), NFKC), '\s+', '', 'g') AS key, array_agg(k.shop_add_id ORDER BY k.shop_add_id) AS adds, array_agg(DISTINCT coalesce(f.出版者, k.detail)) AS printed FROM shop_add_kept AS k LEFT JOIN shop_add_found AS f USING (shop_add_id) WHERE k.reason = 'unknown_publisher' GROUP BY 1"
+     ```
+
+   - Printed names whose key equals a 出版社's native name. Expected: no rows.
+     Such an add should have matched that 出版社, and wants 再照会 in the app
+     after step 6, not a link.
+
+     ```sh
+     env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT k.shop_add_id, q.id, q.native_name FROM shop_add_kept AS k LEFT JOIN shop_add_found AS f USING (shop_add_id) JOIN 出版社 AS q ON regexp_replace(normalize(q.native_name, NFKC), '\s+', '', 'g') = regexp_replace(normalize(btrim(coalesce(f.出版者, k.detail)), NFKC), '\s+', '', 'g') WHERE k.reason = 'unknown_publisher' ORDER BY 1"
+     ```
+
+2. Mac: a dry run. Expected: `would apply 20261221000800_kept_add_actions.sql`
+   and no other file, nothing applied. If any other migration is listed (for
+   example `20261221000700_plan_fees`, which step 23 should already have
+   applied), stop: do not run the next command. Apply the missing step first
+   (step 22 or 23, whichever owns that file), then repeat this dry run.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+3. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+4. Mac, read-only: the migration's variants. Expected: add 11 with
+   ＫＡＤＯＫＡＷＡ, and every add step 1's first check listed with a name. No
+   such table means the migration did not apply.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT kv.shop_add_id, v.name FROM shop_add_kept_variant AS kv JOIN publisher_variant AS v ON kv.variant_id = v.id ORDER BY 1"
+   ```
+
+5. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files) and copies the worker's build context.
+6. OWNER, on euterpe (as in step 12), before anyone links a name or settles an
+   add in the app. First the build:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker
+   ```
+
+   Then the restart:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d worker
+   ```
+
+   Then the log:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose logs --tail 20 worker
+   ```
+
+   Expected: `schedule: next run <date>T03:30:00+09:00`, and never
+   `adds: failed`.
+
+7. Mac, read-only, after the rebuild: adds kept as "unknown publisher" with no
+   variant (kept by the old worker between steps 3 and 6). Expected: no rows.
+   Retry each add listed (再照会 in the app), and the new worker keeps it again
+   with its variant.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT k.shop_add_id FROM shop_add_kept AS k WHERE k.reason = 'unknown_publisher' AND NOT EXISTS (SELECT 1 FROM shop_add_kept_variant AS v WHERE v.shop_add_id = k.shop_add_id) ORDER BY 1"
+   ```
+
+8. Owner, on the phone, online: the shop updates through its version check. The
+   strip's 要確認の追加 count includes adds 10 and 11.
+   - Add 11 (9784046604439): its card reads 「表記：ＫＡＤＯＫＡＷＡ」. Tap
+     「出版社を選ぶ」, choose 角川書店 and 「送信」. The card reads 送信待ち,
+     then 処理待ち: the add is queued, and the worker's next add pass (within a
+     few minutes) makes 管狐のモナカ, its volume 2 and the receipt line's copy.
+   - Add 10 (9784253021210): tap 「本から作成」, choose ガールズ×ヴァンパイア
+     from the list (followed, so it is listed with no search). The 出版社 reads
+     秋田書店. Tap 「送信」 with the 巻次 empty: it says 「巻次が必要です」.
+     Type 2 and 「送信」. Once synced, the card
+     reads 追加済み and 「NDL未確認」.
+   - Add 7 (9798898630676) still offers only 再照会 and 取り下げる (#366).
+   - No refused write is listed for either add.
+
+Rolling back is a new migration (the variant, choice, mark and warning tables
+and functions dropped, and the previous `keep_add`, `apply_add` and
+`shop_add_state` restored), the shop files and the worker from the previous
+commit. A link the owner made has no undo in the app.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
@@ -1245,29 +1403,3 @@ and on euterpe idle after the smoke test (2026-12-06):
 The limits are ceilings, not reservations: lowering them frees nothing, and only
 risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
 grows. Step 9 raises only a limit that idle use already crowds.
-
-### 24. Amazon covers
-
-The `pwa-amazon-covers` change (#283) shows Amazon's image on a shop card and a
-triage candidate that has no stored 書影, marked with a small Amazon mark. It
-changes shop and triage files only: no migration, no worker change, nothing to
-apply on the database. Amazon's image host sent `access-control-allow-origin: *`
-on 2026-12-20 (`docs/domain/source-access.md`), so the shop saves the images in
-IndexedDB. Every command is one line.
-
-1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   and triage files, with `cover.js`).
-2. Owner, on the phone and the iPad, once the shop has updated through its
-   version check: note the storage line's MB, tap the image button once online,
-   and note the MB again. If the first run costs more than about 100 MB, say so
-   and a cap is proposed.
-3. Owner: a listed volume with no stored cover shows Amazon's image with the
-   Amazon mark beneath it; a volume with a stored cover shows that one.
-4. Owner: switch to airplane mode and reload the shop: the Amazon images still
-   show (they live in IndexedDB, which an app update does not clear).
-5. Owner, on the iPad: `/triage` shows Amazon's cover and the mark on a 978
-   candidate, an empty box for a book Amazon has no image of, and no box for a
-   979 ISBN.
-
-Rolling back is the shop and triage files from the previous commit; the saved
-images stay in IndexedDB until the app prunes them.

@@ -87,6 +87,7 @@ def check(conn, run, client, known=None, seen=None):
         conn, client, [run],
         set() if known is None else known,
         set() if seen is None else seen,
+        [(run.publisher_id, "講談社")],
         report, tally, worker_run(conn),
     )  # fmt: skip
     return report, tally
@@ -217,7 +218,9 @@ def test_same_isbn_in_harvest_and_search_creates_once(env):
     set_source(db)
     known, seen = set(), set()
     harvested = volume()
-    outcome = series.classify(harvested, [run], known, seen)
+    outcome = series.classify(
+        harvested, [run], known, seen, [(run.publisher_id, "講談社")]
+    )
     report, tally = Report(), Tally()
 
     harvest.handle(
@@ -244,8 +247,8 @@ def test_result_matching_two_followed_series_goes_to_review(env):
     )
     report, tally = Report(), Tally()
     search.check_sources(
-        conn, FakeSearch([[volume()]]), [run, other], set(), set(), report, tally,
-        worker_run(conn),
+        conn, FakeSearch([[volume()]]), [run, other], set(), set(),
+        [(run.publisher_id, "講談社")], report, tally, worker_run(conn),
     )  # fmt: skip
     (item,) = kinds(report, Kind.DISCOVERY_REVIEW)
     assert "several edition runs" in item.detail
@@ -263,7 +266,15 @@ def test_search_volume_records_its_source(env):
     report, tally = Report(), Tally()
     run_id = worker_run(conn)
     search.check_sources(
-        conn, FakeSearch([[found]]), [run], set(), set(), report, tally, run_id
+        conn,
+        FakeSearch([[found]]),
+        [run],
+        set(),
+        set(),
+        [(run.publisher_id, "講談社")],
+        report,
+        tally,
+        run_id,
     )
     assert tally.created == 1
     assert q(

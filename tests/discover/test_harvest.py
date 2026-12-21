@@ -20,6 +20,7 @@ import oai
 import series
 from harvest import Tally
 from oai import Record
+from publisher_names import load_names
 from report import Kind, Report
 from tests.discover.conftest import worker_dsn
 from tests.discover.test_create import ISBN, OTHER, make_run, seed, worker_run
@@ -123,7 +124,9 @@ def progress(db) -> datetime | None:
     return None if row is None else row[0]
 
 
-def go(db, pages, now, runs=(), budget=None, known=None, seen=None, client=None):
+def go(
+    db, pages, now, runs=(), budget=None, known=None, seen=None, client=None, names=()
+):
     """One harvest as discovery_worker; return (client, report, tally)."""
     client = client or FakeClient(pages, budget)
     report, tally = Report(), Tally()
@@ -134,6 +137,7 @@ def go(db, pages, now, runs=(), budget=None, known=None, seen=None, client=None)
             list(runs),
             set() if known is None else known,
             set() if seen is None else seen,
+            list(names),
             report,
             tally,
             lambda: now,
@@ -467,7 +471,7 @@ def test_gave_up_client_requests_nothing(db):
     report = Report()
     with psycopg.connect(worker_dsn(db)) as conn:
         harvest.harvest(
-            conn, client, [], set(), set(), report, Tally(), lambda: R, make_run(db)
+            conn, client, [], set(), set(), [], report, Tally(), lambda: R, make_run(db)
         )
     assert client.params == []
     assert progress(db) == R
@@ -478,14 +482,65 @@ def test_records_are_classified(db):
     run = series.Run(
         1, "単行本", "貧乏家族の長男はやがて『魔王』に成り上がる", frozenset({"1"}),
         10, 1, "ＫＡＤＯＫＡＷＡ", False, (), frozenset({"単行本"}),
-        frozenset({"1"}),
+        frozenset({"1"}), publisher_names=("ＫＡＤＯＫＡＷＡ",),
     )  # fmt: skip
     set_progress(db, R)
-    _, report, tally = go(db, [page(PAGE), page()], R, runs=[run])
+    names = [(1, "ＫＡＤＯＫＡＷＡ")]
+    _, report, tally = go(db, [page(PAGE), page()], R, runs=[run], names=names)
     (awaiting,) = kinds(report, Kind.KNOWN_AWAITING_ISBN)
     assert "9784049525755" in awaiting.source_record
     assert tally.awaiting == 1
     assert tally.unmatched == 4
+
+
+def test_variant_recorded_then_found(migrated_db):
+    """An unknown 出版者 for a followed series is recorded, not created, and
+    its ISBN stays unseen; once the owner links it, the same window creates."""
+    db = migrated_db
+    run = replace(seed(db), edition_type="新装版")
+    names = [(run.publisher_id, "講談社")]
+    text = PAGE.replace(
+        "貧乏家族の長男はやがて『魔王』に成り上がる 1", "冷たくて 柔らか 8"
+    )
+    isbn = "9784049525755"
+    set_progress(db, R)
+    _, report, tally = go(db, [page(text), page()], R, runs=[run], names=names)
+    (line,) = kinds(report, Kind.PUBLISHER_VARIANT)
+    assert "ＫＡＤＯＫＡＷＡ" in line.detail or "ＫＡＤＯＫＡＷＡ" in line.target
+    assert tally.variants == 1 and tally.created == 0
+    # The same window again: the variant is already recorded, so it is neither
+    # reported nor counted (M4).
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute("UPDATE discovery_harvest SET harvested_through = %s", (R,))
+    _, report, tally = go(db, [page(text), page()], R, runs=[run], names=names)
+    assert kinds(report, Kind.PUBLISHER_VARIANT) == [] and tally.variants == 0
+    with psycopg.connect(db) as c:
+        assert c.execute(
+            'SELECT count(*) FROM "体現形" WHERE isbn = %s', (isbn,)
+        ).fetchone() == (0,)
+        assert c.execute(
+            "SELECT count(*) FROM seen_identifier WHERE identifier = %s", (isbn,)
+        ).fetchone() == (0,)
+        vid, suggested = c.execute(
+            'SELECT v.id, s."出版社_id" FROM publisher_variant v '
+            "JOIN publisher_variant_suggestion s ON s.variant_id = v.id"
+        ).fetchone()
+        assert suggested == run.publisher_id
+        c.execute("SELECT link_publisher_variant(%s, %s)", (vid, run.publisher_id))
+        c.commit()
+    with psycopg.connect(worker_dsn(db)) as c:
+        names = load_names(c)
+    assert (run.publisher_id, "ＫＡＤＯＫＡＷＡ") in names
+    run = replace(run, publisher_names=("講談社", "ＫＡＤＯＫＡＷＡ"))
+    _, report, tally = go(db, [page(text), page()], R, runs=[run], names=names)
+    assert tally.created == 1 and kinds(report, Kind.PUBLISHER_VARIANT) == []
+    with psycopg.connect(db) as c:
+        assert c.execute(
+            'SELECT count(*) FROM "個別資料" WHERE status = %s', ("pending",)
+        ).fetchone() == (1,)
+        assert c.execute(
+            "SELECT count(*) FROM seen_identifier WHERE identifier = %s", (isbn,)
+        ).fetchone() == (1,)
 
 
 # --- handle: one outcome ---------------------------------------------------
@@ -509,7 +564,7 @@ def q(db, sql, *args):
 
 
 def handle(conn, run, record, known, seen, report, tally):
-    out = series.classify(record, [run], known, seen)
+    out = series.classify(record, [run], known, seen, [(run.publisher_id, "講談社")])
     origin = create.Origin(worker_run(conn), "harvest")
     harvest.handle(conn, record, out, report, tally, known, seen, origin=origin)
     return out
