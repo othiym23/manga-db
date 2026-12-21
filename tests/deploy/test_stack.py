@@ -1029,6 +1029,9 @@ def test_triage_aal1_session_asks_for_code(stack, triage_page):
     expect(triage_page.locator("#signin")).to_be_hidden()
 
 
+OFFLINE_JA = "オフラインです。接続したら ⟳ で読み込み直します"
+
+
 def test_triage_empty_list_says_so(stack, signed_in):
     """The list answers with no rows: other tests (and the worker) may leave
     pending copies in the module's database, so the reply is the fixture."""
@@ -1153,6 +1156,30 @@ def test_triage_failed_write_keeps_candidate(stack, signed_in):
             assert contrast(got["color"], got["surface"]) >= 4.5, (scheme, got)
     signed_in.emulate_media(color_scheme="no-preference")
     assert _copy_status(stack, copy_id) == "pending"
+
+
+def test_triage_offline_says_so_and_reloads_on_reconnect(stack, signed_in):
+    """Offline, the load shows a readable line, not Safari's "TypeError: Load
+    failed"; a decision fails the same way; coming back online reloads the
+    candidates without a tap. The page has no cache, so the load is the
+    reload button's, not a page reload."""
+    copy_id, card = _listed(stack, signed_in, "31", _isbn13("978400000031"))
+    context = signed_in.context
+    try:
+        context.set_offline(True)
+        card.locator("button[data-action=want]").click()
+        expect(card.locator(".error")).to_have_text(OFFLINE_JA)
+        expect(card.locator(".error")).not_to_contain_text("TypeError")
+        expect(card.locator("button[data-action=want]")).to_be_enabled()
+        signed_in.click("#reload")
+        expect(signed_in.locator("#message")).to_have_text(OFFLINE_JA, timeout=20000)
+        expect(signed_in.locator("#message")).not_to_contain_text("TypeError")
+    finally:
+        context.set_offline(False)
+    expect(
+        signed_in.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+    ).to_be_visible()
+    expect(signed_in.locator("#message")).to_be_hidden()
 
 
 def test_triage_stale_copy_is_not_overwritten(stack, signed_in):
