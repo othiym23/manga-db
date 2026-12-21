@@ -2122,7 +2122,7 @@ def _assert_two_lines(summary, where) -> None:
     """A purchase row's summary (Gate 4 item 1): the date and the total on one
     line, and the tax, discounts and status present on one line below it;
     each summary line is one line high and nothing in it overflows (review
-    M6)."""
+    M6), and the status is shown whole."""
     boxes = summary.evaluate(
         """(s) => Object.fromEntries(
           [".when", ".total", ".tax", ".discounts", ".status"]
@@ -2158,6 +2158,14 @@ def _assert_two_lines(summary, where) -> None:
             high >= 1.5 * lh || scroll > client + 1)"""
     )
     assert tall == [], (where, tall)
+    # The status is never shortened: 持ち帰り中 and 持ち帰り済み differ only at
+    # the end, so an ellipsis would hide which one it is (Gate 4 re-review).
+    status = summary.evaluate(
+        """(s) => { const el = s.querySelector(".status");
+          return el && [el.textContent, el.scrollWidth, el.clientWidth]; }"""
+    )
+    if status:
+        assert status[1] <= status[2], (where, status)
 
 
 # test_purchase_list's redraw: whether each row (by key) is the same element
@@ -2242,6 +2250,22 @@ def test_purchase_list(stack, world, shop_signed_in):
             past_receipt=True,
         )
         conn.execute("UPDATE 購入 SET status = NULL WHERE id = %s", (bare,))
+        # Brought home, with four-digit tax and discount: 持ち帰り済み, the
+        # longer status, on the line with them (Gate 4 re-review).
+        home = _record(
+            conn,
+            datetime(2020, 8, 15, 12, 0, tzinfo=tokyo),
+            [
+                {
+                    "uncatalogued": {"kind": "goods", "label": "タペストリー"},
+                    "price": 12980,
+                    "discounts": [{"amount": 1298}],
+                }
+            ],
+            total=12850,
+            taxes=json.dumps([{"rate": 10, "tax": 1168}]),
+            past_receipt=True,
+        )
     _fresh(page)
     expect(_card(page, world["d"])).to_be_visible()  # this world's snapshot
     _from_menu(page, '[data-menu="purchases"]')
@@ -2256,6 +2280,7 @@ def test_purchase_list(stack, world, shop_signed_in):
     )
     expect(first.locator(".total")).to_have_text("¥12,414")
     expect(first.locator(".tax")).to_have_text("消費税 ¥1,122")
+    expect(first.locator(".tax")).to_have_attribute("title", "消費税 ¥1,122")
     expect(first.locator(".discounts")).to_have_text("割引 −¥1,099")
     expect(first.locator(".status")).to_have_text("持ち帰り中")
     expect(first.locator(".differs")).to_have_count(0)
@@ -2282,7 +2307,11 @@ def test_purchase_list(stack, world, shop_signed_in):
                 expect(first.locator(".status")).to_have_text(
                     "In luggage" if lang == "en" else "持ち帰り中"
                 )
-                for row in (first, summary):
+                home_row = _purchase_row(page, home).locator("summary")
+                expect(home_row.locator(".status")).to_have_text(
+                    "Already home" if lang == "en" else "持ち帰り済み"
+                )
+                for row in (first, summary, home_row):
                     _assert_two_lines(row, (width, lang))
     finally:
         page.set_viewport_size(viewport)

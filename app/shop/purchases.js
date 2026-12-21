@@ -173,12 +173,19 @@ async function summaryNode(row, stores) {
   );
   summary.append(first);
   const second = element("span", "summary-line second");
+  // The tax and the discount may give way with an ellipsis (the status
+  // never does), so each carries its full text in a title.
+  const shrinkable = (cls, text) => {
+    const span = element("span", cls, text);
+    span.title = text;
+    return span;
+  };
   if (row.tax !== null) {
-    second.append(element("span", "tax", `${t("tax")} ${money(row.tax, row.currency)}`));
+    second.append(shrinkable("tax", `${t("tax")} ${money(row.tax, row.currency)}`));
   }
   if (row.discounts !== null) {
     second.append(
-      element("span", "discounts", `${t("discount")} −${money(row.discounts, row.currency)}`),
+      shrinkable("discounts", `${t("discount")} −${money(row.discounts, row.currency)}`),
     );
   }
   if (row.status !== null) {

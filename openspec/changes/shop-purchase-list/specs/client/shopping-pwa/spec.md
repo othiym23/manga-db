@@ -64,10 +64,12 @@ and the discounts when they are not zero, and the purchase's status
 (owner, Gate 4): the store (with a queued, sent or refused row's mark), then one
 line with the date and time and the total, then one line with the tax, the
 discounts and the status, where a value left out leaves no gap. Each of those
-two lines SHALL stay one line; when the second has no room, the status MAY be
-shortened with an ellipsis. A row whose printed total differs from the total
-derived from its lines (`total_differs`) SHALL carry a warning. The list SHALL
-only read: no row, and nothing in its detail, changes a purchase.
+two lines SHALL stay one line. The status SHALL never be shortened, since
+「持ち帰り中」 and 「持ち帰り済み」 differ only at the end; when the second line
+has no room, the tax or the discounts MAY be shortened with an ellipsis instead,
+with their full text kept in a title. A row whose printed total differs from the
+total derived from its lines (`total_differs`) SHALL carry a warning. The list
+SHALL only read: no row, and nothing in its detail, changes a purchase.
 
 #### Scenario: A recorded purchase appears
 
@@ -78,11 +80,12 @@ only read: no row, and nothing in its detail, changes a purchase.
 
 #### Scenario: Every row laid out alike
 
-- **WHEN** the list holds a purchase with four-digit tax and discount amounts
-  and a status, one with only a status, and queued ones with a mark, shown 320
+- **WHEN** the list holds purchases with four-digit tax and discount amounts and
+  either status, one with only a status, and queued ones with a mark, shown 320
   or 390 CSS pixels wide, in either language
 - **THEN** on each row the date and time and the total share one line, and the
   tax, the discount and the status share the next one, each line one line high
+- **AND** the status is shown whole
 
 #### Scenario: A total that does not match its lines
 

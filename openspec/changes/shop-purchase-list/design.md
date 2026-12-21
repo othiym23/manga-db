@@ -64,12 +64,15 @@ open) needs nothing. The decisions:
   total pushed to the right; then `.summary-line.second` with the tax, the
   discounts and the status, at 0.85 em with tight gaps. Line 2 never wraps
   (review M6): with four-digit amounts in English at 320 px it is about as wide
-  as the line, so the status, last, is shortened with an ellipsis rather than
-  wrap; its full text stays in the DOM for VoiceOver. A value left out is no
-  element, so it leaves no gap; a row with none of its values has no second
-  line. The ⚠ warning of a total that differs stays on a line of its own below,
-  since it is long and rare (old Airtable receipts). Checked at 320 and 390 px
-  in both languages.
+  as the line. The status keeps its full width (`flex: none`), because
+  持ち帰り中 and 持ち帰り済み differ only at the end (re-review); the tax and
+  the discount give way with an ellipsis instead, each with its full text in a
+  `title` and in the DOM for VoiceOver. `_assert_two_lines` checks the status is
+  never clipped, on a 持ち帰り中 and a 持ち帰り済み row with four-digit tax and
+  discount. A value left out is no element, so it leaves no gap; a row with none
+  of its values has no second line. The ⚠ warning of a total that differs stays
+  on a line of its own below, since it is long and rare (old Airtable receipts).
+  Checked at 320 and 390 px in both languages.
 - **G2. A tap that doesn't open a row (item 2).** **Cause:** every redraw
   replaced every row's element, including the one under the owner's finger, even
   when nothing in it had changed. A sync redraws the list at least twice

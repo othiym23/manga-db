@@ -1340,8 +1340,10 @@ select {
 }
 
 /* The second line stays one line (owner's item 1, review M6): a little
-   smaller, tight gaps, and the status, last, shortened with an ellipsis
-   when four-digit amounts leave it no room. */
+   smaller, tight gaps. The status keeps its full width, because 持ち帰り中
+   and 持ち帰り済み differ only at the end; when four-digit amounts leave no
+   room, the tax and the discount give way with an ellipsis instead (their
+   full text is in a title). */
 #purchase-list .summary-line.second {
   flex-wrap: nowrap;
   gap: 0 0.45rem;
@@ -1353,7 +1355,8 @@ select {
   white-space: nowrap;
 }
 
-#purchase-list .summary-line.second > .status {
+#purchase-list .summary-line.second > .tax,
+#purchase-list .summary-line.second > .discounts {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
