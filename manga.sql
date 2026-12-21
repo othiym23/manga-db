@@ -1694,6 +1694,80 @@ a missing circle; ADR-010 §2)';
 
 
 --
+-- Name: choose_add_new_work(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.choose_add_new_work(add_op_id uuid, title text, "巻次" text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+    v_title text := regexp_replace(normalize(choose_add_new_work.title, NFKC), '^\s+|\s+$', '', 'g');
+    v_volume text := regexp_replace(normalize(choose_add_new_work.巻次, NFKC), '^\s+|\s+$', '', 'g');
+    v_id integer;
+    v_isbn text;
+    v_reason shop_add_kept_reason;
+    v_detail text;
+BEGIN
+    SELECT a.id, a.isbn INTO v_id, v_isbn
+    FROM shop_add AS a WHERE a.op_id = choose_add_new_work.add_op_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no add with op_id %', choose_add_new_work.add_op_id USING ERRCODE = 'P0002';
+    END IF;
+    SELECT k.reason, k.detail INTO v_reason, v_detail FROM shop_add_kept AS k WHERE k.shop_add_id = v_id;
+    IF NOT FOUND THEN
+        IF EXISTS (
+            SELECT 1 FROM shop_add_new_work AS n
+            WHERE n.shop_add_id = v_id AND n.title = v_title AND n.巻次 = v_volume
+        )
+            AND NOT EXISTS (SELECT 1 FROM shop_add_added AS d WHERE d.shop_add_id = v_id)
+            AND NOT EXISTS (SELECT 1 FROM shop_add_withdrawn AS w WHERE w.shop_add_id = v_id)
+        THEN
+            RETURN 'queued';
+        END IF;
+        RAISE EXCEPTION 'add % is not kept', choose_add_new_work.add_op_id USING ERRCODE = '55000';
+    END IF;
+    IF NOT 'new' = ANY(kept_add_offers(v_reason, v_detail)) THEN
+        RAISE EXCEPTION 'an add kept % (%) offers no new 著作', v_reason, v_detail
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_isbn IS NULL OR v_isbn NOT LIKE '9784%' THEN
+        RAISE EXCEPTION 'a new 著作 needs an ISBN beginning 9784' USING ERRCODE = '22023';
+    END IF;
+    IF coalesce(v_title, '') = '' THEN
+        RAISE EXCEPTION 'the new 著作''s title cannot be blank' USING ERRCODE = '22023';
+    END IF;
+    IF coalesce(v_volume, '') = '' THEN
+        RAISE EXCEPTION 'the new 著作''s 巻次 cannot be blank' USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO shop_add_new_work AS n (shop_add_id, title, 巻次) VALUES (v_id, v_title, v_volume)
+    ON CONFLICT ON CONSTRAINT shop_add_new_work_pkey DO UPDATE
+        SET title = excluded.title, 巻次 = excluded.巻次
+        WHERE (n.title, n.巻次) IS DISTINCT FROM (excluded.title, excluded.巻次);
+    DELETE FROM shop_add_separate_work AS s WHERE s.shop_add_id = v_id;
+    DELETE FROM shop_add_run_volume AS rv WHERE rv.shop_add_id = v_id;
+    DELETE FROM shop_add_run_choice AS rc WHERE rc.shop_add_id = v_id;
+    PERFORM clear_kept(v_id);
+    RETURN 'queued';
+END;
+$_$;
+
+
+--
+-- Name: FUNCTION choose_add_new_work(add_op_id uuid, title text, "巻次" text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.choose_add_new_work(add_op_id uuid, title text, "巻次" text) IS 'The owner chooses a new 著作 for a kept add, by its op id, with its title and 巻次 (each
+NFKC-normalized and trimmed; the processor reduces the 巻次 to its number): upserts
+shop_add_new_work, deletes any separate-work or run choice, queues the add (clear_kept) and returns
+queued. A queued add that already has the same choice returns queued without writing. Errors: P0002
+(no such add), 55000 (the add is added or withdrawn, or queued without that choice), 22023 (its
+reason and detail offer no new 著作: kept_add_offers; an ISBN not beginning 9784; a blank title or
+巻次). SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts, "A kept add becomes a
+new 著作 the owner names"; D3 of kept-add-new-work)';
+
+
+--
 -- Name: choose_add_publisher(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1789,6 +1863,7 @@ BEGIN
     ON CONFLICT ON CONSTRAINT shop_add_separate_work_pkey DO NOTHING;
     DELETE FROM shop_add_run_volume AS rv WHERE rv.shop_add_id = v_id;
     DELETE FROM shop_add_run_choice AS rc WHERE rc.shop_add_id = v_id;
+    DELETE FROM shop_add_new_work AS n WHERE n.shop_add_id = v_id;
     PERFORM clear_kept(v_id);
     RETURN 'queued';
 END;
@@ -1800,11 +1875,11 @@ $$;
 --
 
 COMMENT ON FUNCTION public.choose_add_separate_work(add_op_id uuid) IS 'The owner chooses a separate work for a kept add, by its op id: records shop_add_separate_work,
-deletes any run choice, queues the add (clear_kept) and returns queued. A queued add that already
-has the choice returns queued without writing. Errors: P0002 (no such add), 55000 (the add is
-added or withdrawn, or queued without the choice), 22023 (its reason and detail offer no separate
-work: kept_add_offers). SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts, "A
-separate work"; D5, D15 of kept-add-actions)';
+deletes any run or new-work choice, queues the add (clear_kept) and returns queued. A queued add
+that already has the choice returns queued without writing. Errors: P0002 (no such add), 55000 (the
+add is added or withdrawn, or queued without the choice), 22023 (its reason and detail offer no
+separate work: kept_add_offers). SECURITY DEFINER, for authenticated only (spec
+catalog/volume-drafts, "A separate work"; D5, D15 of kept-add-actions; D3 of kept-add-new-work)';
 
 
 --
@@ -2841,6 +2916,7 @@ BEGIN
             WHERE rv.巻次 <> excluded.巻次;
     END IF;
     DELETE FROM shop_add_separate_work AS s WHERE s.shop_add_id = v_id;
+    DELETE FROM shop_add_new_work AS n WHERE n.shop_add_id = v_id;
     PERFORM clear_kept(v_id);
     RETURN 'queued';
 END;
@@ -2852,14 +2928,15 @@ $_$;
 --
 
 COMMENT ON FUNCTION public.file_add_under_run(add_op_id uuid, "著作_id" integer, edition_type public.edition_type, "巻次" text) IS 'The owner files a kept add, by its op id, under a 著作 in the run of its record''s edition type,
-with an optional 巻次 (NFKC-normalized and trimmed, as make_add_from_book''s): upserts shop_add_run_choice and shop_add_run_volume (deleted when
-巻次 is NULL), deletes any separate-work choice, queues the add (clear_kept) and returns queued. A
-queued add that already has that choice returns queued without writing. Errors: P0002 (no such
-add), 55000 (the add is added or withdrawn, or queued without that choice), 22023 (its reason and
-detail offer no run, an edition type other than the detail''s, a 著作 with no ja 表現形, or a blank
-巻次), 23503 (no such 著作). SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts,
-"Filed under an existing edition run", "A new edition run", "An edition run with a typed 巻次"; D5,
-D15 of kept-add-actions)';
+with an optional 巻次 (NFKC-normalized and trimmed, as make_add_from_book''s): upserts
+shop_add_run_choice and shop_add_run_volume (deleted when 巻次 is NULL), deletes any separate-work
+or new-work choice, queues the add (clear_kept) and returns queued. A queued add that already has
+that choice returns queued without writing. Errors: P0002 (no such add), 55000 (the add is added or
+withdrawn, or queued without that choice), 22023 (its reason and detail offer no run, an edition
+type other than the detail''s, a 著作 with no ja 表現形, or a blank 巻次), 23503 (no such 著作).
+SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts, "Filed under an existing
+edition run", "A new edition run", "An edition run with a typed 巻次"; D5, D15 of
+kept-add-actions; D3 of kept-add-new-work)';
 
 
 --
@@ -3305,7 +3382,12 @@ CREATE FUNCTION public.kept_add_offers(reason public.shop_add_kept_reason, detai
                     $2 IN ('several works', 'no volume', 'work unconfirmed') OR $2 ~ '^spin-off:'
                 )
             ),
-            (5, 'run', $1 = 'ambiguous' AND $2 ~ '^edition (新装版|文庫版|完全版|愛蔵版)$')
+            (
+                5, 'new',
+                $1 = 'ambiguous'
+                AND $2 IN ('volume unclear', 'several works', 'no volume', 'work unconfirmed')
+            ),
+            (6, 'run', $1 = 'ambiguous' AND $2 ~ '^edition (新装版|文庫版|完全版|愛蔵版)$')
         ) AS t (n, offer, offered)
         WHERE t.offered
         ORDER BY t.n
@@ -3321,14 +3403,17 @@ COMMENT ON FUNCTION public.kept_add_offers(reason public.shop_add_kept_reason, d
 those named: ambiguous, "N publishers"), link (its variant: unknown_publisher), make (from the book:
 not_found, or ambiguous with "several works", "no volume", "work unconfirmed", "volume unclear" or
 "N records"; the caller also requires an ISBN beginning 9784), separate (a separate work: ambiguous
-with "several works", "no volume", "work unconfirmed" or "spin-off: …") and run (an edition run:
-ambiguous with "edition 新装版|文庫版|完全版|愛蔵版"). Retry and withdraw are always offered and not
-listed. The details are the worker''s own: raised as _Keep, or by a direct _keep, in
-scripts/discover/adds.py (tests/discover/test_offers.py fails when it raises one this does not
-know), and apply_add''s already_tracked (no detail; 370 pins it). No errors. IMMUTABLE and
-not SECURITY DEFINER, since it reads no table: like add_retry_interval and publisher_name_key, the
-exception to "every function SECURITY DEFINER" (preflight F18; spec catalog/volume-drafts, "The
-owner settles a kept add"; D5 of kept-add-actions)';
+with "several works", "no volume", "work unconfirmed" or "spin-off: …"), new (a new 著作 the owner
+names: ambiguous with "volume unclear", "several works", "no volume" or "work unconfirmed", each
+read from one record the processor can read again; the caller also requires an ISBN beginning 9784)
+and run (an edition run: ambiguous with "edition 新装版|文庫版|完全版|愛蔵版"). Retry and withdraw
+are always offered and not listed. The details are the worker''s own: raised as _Keep, or by a
+direct _keep, in scripts/discover/adds.py (tests/discover/test_offers.py fails when it raises one
+this does not know), and apply_add''s already_tracked (no detail; 370 pins it). No errors.
+IMMUTABLE and not SECURITY DEFINER, since it reads no table: like add_retry_interval and
+publisher_name_key, the exception to "every function SECURITY DEFINER" (preflight F18; spec
+catalog/volume-drafts, "The owner settles a kept add", "A kept add becomes a new 著作 the owner
+names"; D5 of kept-add-actions, D2 of kept-add-new-work)';
 
 
 --
@@ -9160,6 +9245,33 @@ FD: shop_add_id -> variant_id';
 
 
 --
+-- Name: shop_add_new_work; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shop_add_new_work (
+    shop_add_id integer NOT NULL,
+    title text NOT NULL,
+    "巻次" text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shop_add_new_work_title_check CHECK ((title ~ '\S'::text)),
+    CONSTRAINT "shop_add_new_work_巻次_check" CHECK (("巻次" ~ '\S'::text))
+);
+
+
+--
+-- Name: TABLE shop_add_new_work; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.shop_add_new_work IS 'The owner chose a new 著作 for an add kept ambiguous, with its title and 巻次: when its record is
+next read, the processor creates the 著作 as when no 著作 matches, with this title and this 巻次
+(reduced to its number) instead of the record''s. Written only by choose_add_new_work; outlives the
+kept row, as shop_add_separate_work does (ADR-006 §3; spec catalog/volume-drafts, "A kept add
+becomes a new 著作 the owner names"; D3 of kept-add-new-work)
+FD: shop_add_id -> title, 巻次';
+
+
+--
 -- Name: shop_add_publisher_choice; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9342,7 +9454,9 @@ CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
            FROM (public.shop_add_kept_variant kv
              JOIN public.publisher_variant v ON ((kv.variant_id = v.id)))
           WHERE (kv.shop_add_id = a.id)) AS variant,
-    COALESCE(( SELECT jsonb_build_object('kind', 'separate') AS jsonb_build_object
+    COALESCE(( SELECT jsonb_build_object('kind', 'new', 'title', nw.title, '巻次', nw."巻次") AS jsonb_build_object
+           FROM public.shop_add_new_work nw
+          WHERE (nw.shop_add_id = a.id)), ( SELECT jsonb_build_object('kind', 'separate') AS jsonb_build_object
            FROM public.shop_add_separate_work sw
           WHERE (sw.shop_add_id = a.id)), ( SELECT jsonb_build_object('kind', 'run', '著作_id', rc."著作_id", 'edition_type', rc.edition_type, '巻次', rv."巻次") AS jsonb_build_object
            FROM (public.shop_add_run_choice rc
@@ -9350,7 +9464,7 @@ CREATE VIEW public.shop_add_state WITH (security_invoker='true') AS
           WHERE (rc.shop_add_id = a.id))) AS work_choice,
     COALESCE(( SELECT array_agg(o.offer ORDER BY o.n) AS array_agg
            FROM unnest(public.kept_add_offers(k.reason, k.detail)) WITH ORDINALITY o(offer, n)
-          WHERE ((o.offer <> 'make'::text) OR (a.isbn ~~ '9784%'::text))), '{}'::text[]) AS offers,
+          WHERE ((o.offer <> ALL (ARRAY['make'::text, 'new'::text])) OR (a.isbn ~~ '9784%'::text))), '{}'::text[]) AS offers,
     ((d.shop_add_id IS NOT NULL) AND (EXISTS ( SELECT 1
            FROM (public.release_awaiting_ndl m
              JOIN public."体現形" t ON ((m."体現形_id" = t.id)))
@@ -9375,13 +9489,13 @@ queued (none); the status its copy gets; the purchase it was bought in, if any; 
 add, when it is next looked up (next_retry_at); the 出版社 a kept add matched, by name
 (publishers); the record its last keep read, as {title, creators, 出版者} (found; D1 of
 shop-adds-polish); the variant a kept add names, as {id, name, suggested: {出版社_id, native_name} |
-null} (variant); the owner''s work choice, as {kind: separate} or {kind: run, 著作_id,
-edition_type, 巻次 | null} (work_choice); the actions a kept add offers besides retry and
-withdraw, kept_add_offers with make only for an ISBN beginning 9784 (offers; empty unless kept);
-whether an added add''s 体現形 (the one holding its ISBN) awaits NDL (awaiting_ndl); and its
-warnings, as [{kind, detail}] by kind (warnings; empty when none). A withdrawn add keeps the reason
-it was kept for. Runs with the caller''s rights (spec catalog/volume-drafts; D3, D5, D6, D17 of
-kept-add-actions)';
+null} (variant); the owner''s work choice, as {kind: new, title, 巻次}, {kind: separate} or {kind:
+run, 著作_id, edition_type, 巻次 | null} (work_choice; at most one exists); the actions a kept add
+offers besides retry and withdraw, kept_add_offers with make and new only for an ISBN beginning
+9784 (offers; empty unless kept); whether an added add''s 体現形 (the one holding its ISBN) awaits
+NDL (awaiting_ndl); and its warnings, as [{kind, detail}] by kind (warnings; empty when none). A
+withdrawn add keeps the reason it was kept for. Runs with the caller''s rights (spec
+catalog/volume-drafts; D3, D5, D6, D17 of kept-add-actions; D3 of kept-add-new-work)';
 
 
 --
@@ -12005,6 +12119,14 @@ ALTER TABLE ONLY public.shop_add_kept_variant
 
 
 --
+-- Name: shop_add_new_work shop_add_new_work_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_new_work
+    ADD CONSTRAINT shop_add_new_work_pkey PRIMARY KEY (shop_add_id);
+
+
+--
 -- Name: shop_add shop_add_op_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14035,6 +14157,13 @@ CREATE TRIGGER set_shop_add_modified_at BEFORE UPDATE ON public.shop_add FOR EAC
 
 
 --
+-- Name: shop_add_new_work set_shop_add_new_work_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_shop_add_new_work_modified_at BEFORE UPDATE ON public.shop_add_new_work FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
 -- Name: shop_add_publisher_choice set_shop_add_publisher_choice_modified_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15084,6 +15213,14 @@ ALTER TABLE ONLY public.shop_add_kept_variant
 
 ALTER TABLE ONLY public.shop_add_kept_variant
     ADD CONSTRAINT shop_add_kept_variant_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.publisher_variant(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: shop_add_new_work shop_add_new_work_shop_add_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shop_add_new_work
+    ADD CONSTRAINT shop_add_new_work_shop_add_id_fkey FOREIGN KEY (shop_add_id) REFERENCES public.shop_add(id) ON DELETE RESTRICT;
 
 
 --

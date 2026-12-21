@@ -283,6 +283,11 @@ word "split" in old loader issues, none of which is about `adds.py`.
 Only #394 is fixed here: the implementation PR says `Fixes #394` and "Part of
 #403".
 
+Re-run at implementation (2026-12-21, open issues created since 2026-12-20, read
+against the touched files): no new finding. #395, #397, #378, #374 and #372 are
+about variants, title-only adds and make-from-book's NDL check, and touch none
+of the lines this change edits.
+
 ## Risks / Trade-offs
 
 - [The NDL record changed between the keep and the choice, for example it now

@@ -8,12 +8,12 @@ cases use the stub NDL client.
 
 ## 1. Before code
 
-- [ ] 1.1 Create the workspace from `main`, and re-run the open-findings search
+- [x] 1.1 Create the workspace from `main`, and re-run the open-findings search
       in `design.md`. Note any new finding there. Verify: the table is current.
 
 ## 2. Schema (design D2, D3)
 
-- [ ] 2.1 Test first, in a new `supabase/tests/NNN_kept_add_new_work.test.sql`:
+- [x] 2.1 Test first, in a new `supabase/tests/NNN_kept_add_new_work.test.sql`:
       the `new` rows of `kept_add_offers`; `choose_add_new_work`'s refusals
       (P0002, 55000, 22023 for the offer, a non-9784 ISBN, a blank title or
       巻次) and its 42501 for `discovery_worker`; same-choice replay writing
@@ -21,7 +21,7 @@ cases use the stub NDL client.
       reverse (through `choose_add_separate_work` and `file_add_under_run`);
       `shop_add_state`'s `work_choice` `{kind: new}` and its `offers` filter.
       Verify: `mise run db:test` fails on them.
-- [ ] 2.2 The migration (one number after main's latest): `shop_add_new_work`,
+- [x] 2.2 The migration (one number after main's latest): `shop_add_new_work`,
       `choose_add_new_work`, the replaced `kept_add_offers`,
       `choose_add_separate_work`, `file_add_under_run` and `shop_add_state`, the
       grants, and the COMMENTs. Add the harness lists if a check names the
@@ -30,14 +30,14 @@ cases use the stub NDL client.
 
 ## 3. Worker (design D4)
 
-- [ ] 3.1 Test first, in `tests/discover/test_adds.py` with the stub: the glued
+- [x] 3.1 Test first, in `tests/discover/test_adds.py` with the stub: the glued
       「管狐のモナカ２」 record with a choice gives the owner's title, 巻次 2
       and the linked variant's 出版社; the access point is qualified " (2)" on a
       collision; 「第02巻」 is reduced to 「2」; the reading is used and its
       trailing number stripped only when it fits the title; an unknown 出版者
       is kept "unknown publisher" and settled once linked. Add one Docker case
       for the first, end to end through `apply_add`. Verify: they fail.
-- [ ] 3.2 `scripts/discover/adds.py`: `NewWork`, `Add.new_work`, the `_DUE`
+- [x] 3.2 `scripts/discover/adds.py`: `NewWork`, `Add.new_work`, the `_DUE`
       join, and `_describe`'s new-work branch and reading rule; update the
       module docstring. Verify: `uv run --locked pytest tests/discover` passes,
       `tests/discover/test_offers.py` included.

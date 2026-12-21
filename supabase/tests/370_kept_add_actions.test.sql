@@ -528,10 +528,11 @@ $$;
 -- checks the worker raises no other).
 SELECT is(kept_add_offers('not_found', NULL), '{make}', 'offers: not_found');
 SELECT is(kept_add_offers('not_found', 'unreadable reply'), '{make}', 'offers: not_found, unreadable reply');
-SELECT is(kept_add_offers('ambiguous', 'several works'), '{make,separate}', 'offers: several works');
-SELECT is(kept_add_offers('ambiguous', 'no volume'), '{make,separate}', 'offers: no volume');
-SELECT is(kept_add_offers('ambiguous', 'work unconfirmed'), '{make,separate}', 'offers: work unconfirmed');
-SELECT is(kept_add_offers('ambiguous', 'volume unclear'), '{make}', 'offers: volume unclear');
+-- kept-add-new-work (20261222000100) adds new to the four one-record keeps.
+SELECT is(kept_add_offers('ambiguous', 'several works'), '{make,separate,new}', 'offers: several works');
+SELECT is(kept_add_offers('ambiguous', 'no volume'), '{make,separate,new}', 'offers: no volume');
+SELECT is(kept_add_offers('ambiguous', 'work unconfirmed'), '{make,separate,new}', 'offers: work unconfirmed');
+SELECT is(kept_add_offers('ambiguous', 'volume unclear'), '{make,new}', 'offers: volume unclear');
 SELECT is(kept_add_offers('ambiguous', '3 records'), '{make}', 'offers: 3 records');
 SELECT is(kept_add_offers('ambiguous', 'spin-off: 外伝'), '{separate}', 'offers: spin-off');
 SELECT is(
@@ -553,7 +554,7 @@ SELECT is(
 -- offers 9798 drops make
 SELECT results_eq(
     $$ SELECT shop_add_id, offers FROM shop_add_state WHERE shop_add_id IN (37201, 37203) ORDER BY 1 $$,
-    $$ VALUES (37201, '{make,separate}'::text[]), (37203, '{}') $$,
+    $$ VALUES (37201, '{make,separate,new}'::text[]), (37203, '{}') $$,
     'offers 9798 drops make: shop_add_state offers make for a 9784 add only'
 );
 

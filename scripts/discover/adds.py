@@ -18,7 +18,9 @@ matches its 出版社 (kept-add-actions D4). A 出版者 no name matches is reco
 as an unlinked variant: on a known 著作 its label confirms, the add is filed
 under that 著作's latest 出版社, which the variant suggests; otherwise the add
 is kept naming the variant. The owner's choices are read with the add: a
-出版社, a separate work, or an edition run under a 著作 (D5). A title match
+出版社, a separate work, an edition run under a 著作 (D5), or a new 著作
+with the owner's title and 巻次 (kept-add-new-work D4), made as a separate
+work is but titled and numbered as the owner said. A title match
 with an existing 著作 is confirmed by the label or the 出版社 unless the owner
 chose the 著作 (D16), and one the 出版社 alone confirmed gets a
 publisher_only_match warning on the add and a report line (D17).
@@ -91,6 +93,15 @@ class RunChoice:
 
 
 @dataclass(frozen=True)
+class NewWork:
+    """The owner chose a new 著作 with this title and 巻次 (shop_add_new_work;
+    kept-add-new-work D4)."""
+
+    title: str
+    volume: str
+
+
+@dataclass(frozen=True)
 class Add:
     id: int
     isbn: str | None
@@ -98,6 +109,7 @@ class Add:
     publisher_id: int | None = None  # the owner's choice among several 出版社
     separate_work: bool = False  # the owner chose a new 著作 (D5)
     run: RunChoice | None = None  # the owner chose an edition run (D5)
+    new_work: NewWork | None = None  # the owner named a new 著作
 
 
 @dataclass(frozen=True)
@@ -119,6 +131,7 @@ _DUE = (
     "LEFT JOIN shop_add_separate_work AS w ON w.shop_add_id = s.shop_add_id "
     "LEFT JOIN shop_add_run_choice AS r ON r.shop_add_id = s.shop_add_id "
     "LEFT JOIN shop_add_run_volume AS v ON v.shop_add_id = s.shop_add_id "
+    "LEFT JOIN shop_add_new_work AS n ON n.shop_add_id = s.shop_add_id "
     "WHERE s.state = 'queued' OR s.next_retry_at <= now()"
 )
 
@@ -143,7 +156,8 @@ def has_work(conn: psycopg.Connection) -> bool:
 def due_adds(conn: psycopg.Connection, limit: int = LIMIT) -> list[Add]:
     rows = conn.execute(
         f'SELECT s.shop_add_id, s.isbn, s.title, c."出版社_id", '
-        'w.shop_add_id IS NOT NULL, r."著作_id", r.edition_type::text, v."巻次" '
+        'w.shop_add_id IS NOT NULL, r."著作_id", r.edition_type::text, v."巻次", '
+        'n.title, n."巻次" '
         f"{_DUE} ORDER BY s.created_at, s.shop_add_id LIMIT %(limit)s",
         {"limit": limit},
     ).fetchall()
@@ -156,8 +170,20 @@ def due_adds(conn: psycopg.Connection, limit: int = LIMIT) -> list[Add]:
             chosen,
             separate,
             None if work_id is None else RunChoice(work_id, edition_type, typed),
+            None if new_title is None else NewWork(new_title, new_volume),
         )
-        for add_id, isbn, title, chosen, separate, work_id, edition_type, typed in rows
+        for (
+            add_id,
+            isbn,
+            title,
+            chosen,
+            separate,
+            work_id,
+            edition_type,
+            typed,
+            new_title,
+            new_volume,
+        ) in rows
     ]
 
 
@@ -212,6 +238,20 @@ def _read_title(title: str) -> _Title:
             marker,
         )
     return _Title(unmarked, full, full, None, False, subtitle, marker)
+
+
+def _reading_for(c: Candidate, t: _Title, title: str) -> str | None:
+    """The 読み of a new 著作 the owner titled (kept-add-new-work D4): the
+    record's title reading only when the owner's title is the record's title
+    proper (with or without its trailing number), that reading's own trailing
+    number dropped; None when it does not fit or is not katakana."""
+    reading = c.title_reading
+    if not reading or _norm(title) not in {_norm(t.proper), _norm(t.full)}:
+        return None
+    reading = reading.strip()
+    if numbered := _TRAILING_VOLUME.fullmatch(reading):
+        reading = numbered["title"].strip()
+    return reading if _KATAKANA.fullmatch(reading) else None
 
 
 def _split(c: Candidate, t: _Title) -> tuple[str, str | None, bool]:
@@ -477,16 +517,18 @@ def _describe(
     t = _read_title(c.title)
     subtitle = unicodedata.normalize("NFKC", t.subtitle or "")
     spinoff = _spinoff_subtitle(subtitle) is not None
+    # The owner's new 著作 acts as a separate work (kept-add-new-work D4).
+    separate = add.separate_work or add.new_work is not None
     # D4 step 2: an edition marker is filed only under the run the owner chose
     # for that marker's type, or, on a spin-off the owner made a separate
     # work, in the new 著作's run of that type (a run choice and a separate
     # work would otherwise undo each other; review-5 I1).
     run = add.run if add.run is not None and add.run.edition_type == t.marker else None
-    marked_spinoff = spinoff and add.separate_work and t.marker in _EDITION_TYPES
+    marked_spinoff = spinoff and separate and t.marker in _EDITION_TYPES
     if t.marker in _EDITION_TYPES and run is None and not marked_spinoff:
         raise _Keep("ambiguous", f"edition {t.marker}")
     # D4 step 3: a spin-off subtitle is a new 著作 only by the owner's choice.
-    if spinoff and not add.separate_work:
+    if spinoff and not separate:
         raise _Keep("ambiguous", f"spin-off: {t.subtitle}")
     # D4 step 4: the 著作 the owner chose, or a new one, or the one matched.
     basis = None
@@ -498,7 +540,7 @@ def _describe(
             # No 巻次 typed or read: the card offers the run again (F25).
             raise _Keep("ambiguous", f"edition {t.marker}")
         matched = run.work_id, typed
-    elif not add.separate_work:
+    elif not separate:
         try:
             matched = _one_work(conn, c, t)
         except _Keep:
@@ -554,13 +596,24 @@ def _describe(
             ).fetchone()
             warning = f"confirmed by the 出版社 {name} alone (printed {c.publisher})"
         return volume, found_variant, warning
-    # A new 著作, titled as published, its volume split off only by _split;
-    # a spin-off the owner made a separate work keeps its subtitle.
-    title, number, unclear = _split(c, t)
-    if unclear:
-        raise _Keep("ambiguous", "volume unclear")
-    if spinoff:
-        title = f"{title} : {t.subtitle}"
+    if add.new_work is not None:
+        # The owner's title and 巻次 stand: no split, no spin-off subtitle,
+        # and the reading only when it fits (kept-add-new-work D4).
+        title = add.new_work.title
+        number = bare_volume(add.new_work.volume)
+        reading = _reading_for(c, t, title)
+    else:
+        # A new 著作, titled as published, its volume split off only by
+        # _split; a spin-off the owner made a separate work keeps its
+        # subtitle.
+        title, number, unclear = _split(c, t)
+        if unclear:
+            raise _Keep("ambiguous", "volume unclear")
+        if spinoff:
+            title = f"{title} : {t.subtitle}"
+        reading = c.title_reading
+        if reading and not _KATAKANA.fullmatch(reading):
+            reading = None
     # A new 著作: works.access_point_base's form, `<first creator>. <title>`,
     # or the title alone without a creator; qualified on collision.
     creator = creator_name(c.creators[0]) if c.creators else ""
@@ -569,10 +622,9 @@ def _describe(
     expression_ap = access_points.assign(
         {"": f"{work_ap}. {LANGUAGE}"}, _taken(conn, "表現形")
     )[""]
-    reading = c.title_reading
     volume |= {
         "title": title,
-        "読み": reading if reading and _KATAKANA.fullmatch(reading) else None,
+        "読み": reading or None,
         "著作_ap": work_ap,
         "表現形_ap": expression_ap,
         # No readable volume: a one-shot (Gate 2, owner decision 2).
