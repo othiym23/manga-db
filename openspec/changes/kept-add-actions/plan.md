@@ -661,7 +661,7 @@ deltas are the authority.
 **Files:**
 
 - Modify: `tests/deploy/test_shop_stack.py`, `deploy/README.md` (the new step
-  23, numbered after main's latest) and
+  25, numbered after main's latest, step 24) and
   `openspec/changes/kept-add-actions/tasks.md`
 
 **Interfaces:**
@@ -702,7 +702,7 @@ deltas are the authority.
 - [ ] **Step 2: Run them and see them pass.** Run
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k "kept_add_actions or publisher_variants" -q`,
       then `mise run check:stack` once for the whole stack. Expected: PASS.
-- [ ] **Step 3: Write the deploy step.** In `deploy/README.md`, add step 23,
+- [ ] **Step 3: Write the deploy step.** In `deploy/README.md`, add step 25,
       "Kept-add actions" (design, "The migration, and its order"): one-line
       commands, no `\` continuations, and no `sudo` (the owner runs as root).
 - [ ] **Step 4: Check the scenarios and format.** Every scenario in the map

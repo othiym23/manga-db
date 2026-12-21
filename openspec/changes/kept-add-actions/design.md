@@ -641,11 +641,14 @@ worker, which does. **One side table serves both, and the card shows it.**
   change (`manga.sql`, `app/shop/cache.js`, `i18n.js`, `index.html`, `sw.js`,
   `app.js`, `deploy/README.md`, `tests/deploy/test_shop_stack.py`) no longer
   conflict: #370 is on main, and the implementation workspace starts from main.
-- **deploy/README step:** main's latest is step 21 (#370, "Receipt numbers");
-  #344 will likely add 22. This change adds **step 23, "Kept-add actions"**
-  (renumbered at rebase): `deploy:migrate`, `deploy:stage-apps` then
-  `deploy:sync`, the worker rebuild (step 12), a check that add 11
-  lists ＫＡＤＯＫＡＷＡ, and the owner's one tap to link it to 角川書店.
+- **deploy/README step:** main's latest is step 24 (#283, "Amazon covers"). This
+  change adds **step 25, "Kept-add actions"**: three read-only pre-checks of the
+  adds kept as "unknown publisher" (review 1), `deploy:migrate` (dry run first),
+  a check that add 11 lists ＫＡＤＯＫＡＷＡ, `deploy:sync` (which runs
+  `deploy:stage-apps`), the worker rebuild (step 12) before the owner links or
+  settles anything, a check for unknown-publisher adds left without a variant,
+  and the owner's checks on the phone: add 11 linked to 角川書店, add 10 made
+  from the book.
 
 ## Open findings on the touched files (workflow rule 6)
 

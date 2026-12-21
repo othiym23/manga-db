@@ -154,8 +154,10 @@ def _clear_world(stack) -> None:
     vocabularies; the adds the tests sent, by title or by ISBN
     (an ISBN-only add has no title; every test ISBN is in 97840099…); and
     the 同人誌 titled 買物試験… with their links and copies, the サークル
-    試験サークル with its placements, and the 即売会_回次 the tests made
-    (notes 買物試験)."""
+    試験サークル with its placements, the 即売会_回次 the tests made
+    (notes 買物試験); and the 出版社 name variants the kept-add tests made
+    (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
+    TEST_PUBLISHERS."""
     adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
@@ -173,6 +175,10 @@ def _clear_world(stack) -> None:
     lines = f"SELECT id FROM purchase_line WHERE 購入_id IN ({purchases})"
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
     circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
+    variants = (
+        "SELECT id FROM publisher_variant "
+        "WHERE name LIKE %(like)s OR name = ANY (%(variants)s)"
+    )
     copies = (
         f"SELECT id FROM 個別資料 WHERE 体現形_id IN ({manifestations}) "
         f"OR 同人誌_id IN ({doujinshi})"
@@ -196,6 +202,13 @@ def _clear_world(stack) -> None:
         f"DELETE FROM shop_add_purchase WHERE shop_add_id IN ({adds}) "
         f"OR purchase_line_id IN ({lines})",
         f"DELETE FROM shop_add_kept_publisher WHERE shop_add_id IN ({adds})",
+        # kept-add-actions (preflight F22): the variant a kept add names, its
+        # warnings and work choices, before the add and the 著作 they name.
+        f"DELETE FROM shop_add_kept_variant WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_warning WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_separate_work WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_run_volume WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_run_choice WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_added WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_withdrawn WHERE shop_add_id IN ({adds})",
@@ -223,6 +236,9 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 個別資料 WHERE 体現形_id IN ({manifestations})",
         f"DELETE FROM 書影 WHERE 体現形_id IN ({manifestations})",
         f"DELETE FROM 体現形_シリーズ WHERE 体現形_id IN ({manifestations})",
+        # A volume made from the book: its シリーズ unconfirmed, awaiting NDL.
+        f"DELETE FROM 体現形_シリーズ_未確認 WHERE 体現形_id IN ({manifestations})",
+        f"DELETE FROM release_awaiting_ndl WHERE 体現形_id IN ({manifestations})",
         f"DELETE FROM 体現形 WHERE id IN ({manifestations})",
         f"DELETE FROM 巻 WHERE id IN ({volumes})",
         f"DELETE FROM edition_run WHERE 表現形_id IN ({expressions})",
@@ -253,12 +269,26 @@ def _clear_world(stack) -> None:
         f"DELETE FROM サークル_即売会_回次 WHERE サークル_id IN ({circles})",
         f"DELETE FROM サークル WHERE id IN ({circles})",
         "DELETE FROM 即売会_回次 WHERE notes LIKE %(like)s",
+        # The test 出版社 name variants, their links and suggestions, then
+        # the 出版社 only the kept-add tests make (角川書店, 新星社).
+        *(
+            f"DELETE FROM {table} WHERE variant_id IN ({variants})"
+            for table in (
+                "shop_add_kept_variant",
+                "publisher_variant_link",
+                "publisher_variant_suggestion",
+            )
+        ),
+        f"DELETE FROM publisher_variant WHERE id IN ({variants})",
+        "DELETE FROM 出版社 WHERE native_name = ANY (%(publishers)s)",
     ]
     params = {
         "like": f"{TITLE}%",
         "isbns": "97840099%",
         "circle": CIRCLE,
         "stores": [NEW_STORE],
+        "variants": TEST_VARIANTS,
+        "publishers": TEST_PUBLISHERS,
     }
     # The page may still be syncing when a test ends (a purchase it just
     # recorded, a refresh), and the stack runs SERIALIZABLE, so the clean-up
@@ -4876,6 +4906,337 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")
     expect(page.locator("#kept-adds")).to_be_hidden()
+
+
+# Kept-add actions and 出版社 variants (kept-add-actions Task 9) ------------
+
+KADOKAWA = "ＫＡＤＯＫＡＷＡ"
+KADOKAWA_SHOTEN = "角川書店"
+SHINSEISHA = "新星社"
+SHOBO = f"{TITLE}書房"  # a variant linked to another 出版社 than suggested
+# The variant names and 出版社 only these tests make: _clear_world deletes
+# them (preflight F22).
+TEST_VARIANTS = [KADOKAWA, SHINSEISHA]
+TEST_PUBLISHERS = [KADOKAWA_SHOTEN, SHINSEISHA]
+SETTLE = [_isbn13(f"97840099884{n}") for n in range(4)]
+# A 9798 ISBN (English-language), titled so _clear_world finds its add.
+FOREIGN = _isbn13("979800998840")
+
+
+def _work_id(conn, title: str) -> int:
+    return conn.execute("SELECT id FROM 著作 WHERE title = %s", (title,)).fetchone()[0]
+
+
+def _kept_add(conn, isbn: str, reason: str, detail=None, variant=None, **add):
+    """An add of `isbn` (with `add`'s other columns), kept by the worker's
+    keep_add; returns (id, op id). A bought add already exists: pass none."""
+    row = conn.execute("SELECT id, op_id FROM shop_add WHERE isbn = %s", (isbn,))
+    found = row.fetchone()
+    if found is None:
+        found = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn, title) "
+            "VALUES (gen_random_uuid(), %s, %s) RETURNING id, op_id",
+            (isbn, add.get("title")),
+        ).fetchone()
+    add_id, op = found
+    conn.execute(
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, NULL, NULL, %s)",
+        (add_id, reason, detail, variant),
+    )
+    return add_id, str(op)
+
+
+def _variant(conn, name: str, suggested: int | None = None) -> int:
+    """A variant recorded as the worker records it; returns its id."""
+    (recorded,) = conn.execute(
+        "SELECT record_publisher_variant(%s, %s)", (name, suggested)
+    ).fetchone()
+    return recorded["id"]
+
+
+def _query(stack, sql: str, *args):
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(sql, args).fetchone()
+
+
+def _add_settled(stack, add_id: int) -> tuple:
+    """(state, work_choice, awaiting_ndl) of the add on the server."""
+    return _query(
+        stack,
+        "SELECT state, work_choice, awaiting_ndl FROM shop_add_state "
+        "WHERE shop_add_id = %s",
+        add_id,
+    )
+
+
+def _link_of(stack, variant_id: int):
+    row = _query(
+        stack,
+        "SELECT 出版社_id FROM publisher_variant_link WHERE variant_id = %s",
+        variant_id,
+    )
+    return row and row[0]
+
+
+def _await_value(page, probe, expected, timeout: float = 15):
+    """Polls `probe()` until it returns `expected`, through the page."""
+    deadline = time.monotonic() + timeout
+    while (got := probe()) != expected:
+        assert time.monotonic() < deadline, (got, expected, _device_queues(page))
+        page.wait_for_timeout(200)
+    return got
+
+
+def _settle(page):
+    return page.locator("#settle-add")
+
+
+def _add_item(page, op: str):
+    return page.locator(f'#adds li[data-op-id="{op}"]')
+
+
+def _make_from_book(page, op: str, work_id: int, volume: str) -> None:
+    """本から作成 on the add's card: the 著作 chosen from the list shown with
+    no query (the followed ones), then the 巻次, then 送信."""
+    _add_item(page, op).locator("button.make").click()
+    dialog = _settle(page)
+    expect(dialog).to_be_visible()
+    dialog.locator(f'.work-results button[data-work-id="{work_id}"]').click()
+    dialog.locator("input[name=volume]").fill(volume)
+    dialog.locator("button.send").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_kept_add_actions_offline(stack, world, shop_signed_in):
+    """Offline, the owner settles four kept adds from their cards, and each
+    reaches the server once online (spec client/shopping-pwa: Made from the
+    book offline; Followed series first, 出版社 prefilled; No 巻次, no
+    request; Printed name linked offline; An existing edition run offered; A
+    separate work from the app; No making from the book for a non-Japanese
+    ISBN; Awaiting NDL shown). No cover is asserted (#362)."""
+    page = shop_signed_in
+    tokyo = ZoneInfo("Asia/Tokyo")
+    with psycopg.connect(stack["dsn"]) as conn:
+        p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
+        kadokawa = _publisher(conn, KADOKAWA_SHOTEN, "Kadokawa Shoten")
+        work_d = _work_id(conn, f"{TITLE}D")
+        work_e = _work_id(conn, f"{TITLE}E")
+        # 著作 E has a 新装版 run beside its 単行本 one.
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) "
+            "SELECT id, '新装版' FROM 表現形 WHERE 著作_id = %s",
+            (work_e,),
+        )
+        # Bought on a receipt's line, then not found.
+        _record(
+            conn,
+            datetime.now(tokyo).replace(microsecond=0) - timedelta(minutes=5),
+            [{"isbn": SETTLE[0], "price": 700}],
+        )
+        made, made_op = _kept_add(conn, SETTLE[0], "not_found")
+        kadokawa_variant = _variant(conn, KADOKAWA)
+        named, named_op = _kept_add(
+            conn, SETTLE[1], "unknown_publisher", KADOKAWA, kadokawa_variant
+        )
+        run, run_op = _kept_add(conn, SETTLE[2], "ambiguous", "edition 新装版")
+        several, several_op = _kept_add(conn, SETTLE[3], "ambiguous", "several works")
+        foreign, foreign_op = _kept_add(
+            conn, FOREIGN, "not_found", title=f"{TITLE}洋書"
+        )
+        (publishers,) = conn.execute("SELECT count(*) FROM 出版社").fetchone()
+    _fresh(page)
+    _open_search(page)
+    count = page.locator("#kept-adds-count")
+    # Five kept adds; the variant a kept add names is not counted again.
+    expect(count).to_have_text("5")
+    # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
+    expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
+    foreign_item = _add_item(page, foreign_op)
+    expect(foreign_item.locator("button.retry")).to_be_visible()
+    expect(foreign_item.locator("button.withdraw")).to_be_visible()
+    expect(foreign_item.locator("button.make")).to_have_count(0)
+    dialog = _settle(page)
+    context = page.context
+    context.set_offline(True)
+    try:
+        # 本から作成: the followed 著作 listed with no query; choosing one
+        # prefills its latest volume's 出版社; an empty 巻次 queues nothing.
+        _add_item(page, made_op).locator("button.make").click()
+        expect(dialog).to_be_visible()
+        dialog.locator(f'.work-results button[data-work-id="{work_d}"]').click()
+        expect(dialog.locator("select[name=publisher]")).to_have_value(str(p_b))
+        dialog.locator("button.send").click()
+        expect(dialog.locator(".error")).to_have_text("巻次が必要です")
+        expect(dialog).to_be_visible()
+        assert [e["kind"] for e in page.evaluate(READ_QUEUES)["outbox"]] == []
+        dialog.locator("input[name=volume]").fill("2")
+        dialog.locator("button.send").click()
+        expect(dialog).to_be_hidden()
+        expect(_add_item(page, made_op)).to_have_attribute("data-action", "make")
+        # The printed name linked to 角川書店 through the picker.
+        _add_item(page, named_op).locator("button.pick").click()
+        expect(dialog).to_be_visible()
+        dialog.locator("select[name=publisher]").select_option(str(kadokawa))
+        dialog.locator("button.send").click()
+        expect(dialog).to_be_hidden()
+        expect(_add_item(page, named_op)).to_have_attribute("data-action", "link")
+        # 版に追加 under 著作 E, which has a 新装版 run: the offer reads existing.
+        _add_item(page, run_op).locator(
+            'button.run[data-edition-type="新装版"]'
+        ).click()
+        expect(dialog).to_be_visible()
+        dialog.locator(f'.work-results button[data-work-id="{work_e}"]').click()
+        offer = dialog.locator(".edition-offer")
+        expect(offer).to_have_attribute("data-offer", "existing")
+        expect(offer).to_have_text("既存の新装版に追加")
+        dialog.locator("button.send").click()
+        expect(dialog).to_be_hidden()
+        expect(_add_item(page, run_op)).to_have_attribute("data-action", "run")
+        # 別の作品, in one tap.
+        _add_item(page, several_op).locator("button.separate").click()
+        expect(_add_item(page, several_op)).to_have_attribute("data-action", "separate")
+        # Only the 9798 add still waits on the owner; nothing reached the
+        # server.
+        expect(count).to_have_text("1")
+        kinds = sorted(e["kind"] for e in page.evaluate(READ_QUEUES)["outbox"])
+        assert kinds == ["add_make", "add_run", "add_separate", "variant_link"]
+        for add_id in (made, named, run, several):
+            assert _add_settled(stack, add_id)[0] == "kept"
+    finally:
+        context.set_offline(False)
+    page.click("#send")
+    _await_value(page, lambda: _add_settled(stack, made), ("added", None, True))
+    _await_value(page, lambda: _link_of(stack, kadokawa_variant), kadokawa)
+    assert _add_settled(stack, named) == ("queued", None, False)
+    assert _query(stack, "SELECT count(*) FROM 出版社")[0] == publishers
+    run_choice = {
+        "kind": "run",
+        "著作_id": work_e,
+        "edition_type": "新装版",
+        "巻次": None,
+    }
+    assert _add_settled(stack, run) == ("queued", run_choice, False)
+    assert _add_settled(stack, several) == ("queued", {"kind": "separate"}, False)
+    assert _add_settled(stack, foreign)[0] == "kept"
+    # The 体現形 made is 巻次 2 of 著作 D under 買物試験社B, awaiting NDL, and
+    # the bought add's copy is purchased.
+    assert _query(
+        stack,
+        "SELECT k.巻次, h.著作_id, t.出版社_id, c.status::text, "
+        "EXISTS (SELECT 1 FROM release_awaiting_ndl AS m WHERE m.体現形_id = t.id) "
+        "FROM shop_add_added AS d "
+        "INNER JOIN 個別資料 AS c ON d.個別資料_id = c.id "
+        "INNER JOIN 体現形 AS t ON c.体現形_id = t.id "
+        "INNER JOIN 巻 AS k ON t.巻_id = k.id "
+        "INNER JOIN 表現形 AS h ON k.表現形_id = h.id "
+        "WHERE d.shop_add_id = %s AND t.isbn = %s",
+        made,
+        SETTLE[0],
+    ) == ("2", work_d, p_b, "purchased", True)
+    page.click("#send")
+    made_item = _add_item(page, made_op)
+    expect(made_item).to_have_attribute("data-state", "added")
+    expect(made_item.locator(".ndl")).to_have_text("NDL未確認")
+    expect(count).to_have_text("1")
+
+
+def test_publisher_variants_listed(stack, world, shop_signed_in):
+    """Unlinked 出版社 names are listed and counted with the kept adds; a
+    suggestion is confirmed in one tap, another 出版社 is chosen offline, a
+    出版社 is created for a printed name, and a make refused when sent goes to
+    attention (spec client/shopping-pwa: Counted with the kept adds; A
+    suggested link confirmed; Another 出版社 chosen offline; A 出版社 created
+    for the printed name; Refused when sent; preflight F23)."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        p_b = _publisher(conn, PUBLISHER_B, "Kaimono B")
+        kadokawa = _publisher(conn, KADOKAWA_SHOTEN, "Kadokawa Shoten")
+        work_d = _work_id(conn, f"{TITLE}D")
+        kept, kept_op = _kept_add(conn, SETTLE[0], "not_found")
+        suggested = _variant(conn, KADOKAWA, kadokawa)
+    _fresh(page)
+    _open_search(page)
+    count = page.locator("#kept-adds-count")
+    expect(count).to_have_text("2")
+    row = page.locator(f'#variants li[data-variant-id="{suggested}"]')
+    expect(row.locator(".variant-name")).to_have_text(KADOKAWA)
+    link = row.locator("button.link-variant")
+    expect(link).to_have_text(f"{KADOKAWA_SHOTEN}にリンク")
+    link.click()
+    _await_value(page, lambda: _link_of(stack, suggested), kadokawa)
+    expect(page.locator("#variants")).to_be_hidden()
+    expect(count).to_have_text("1")
+
+    # A variant suggesting 角川書店, and an add kept naming 「新星社」, whose
+    # variant is not counted again.
+    with psycopg.connect(stack["dsn"]) as conn:
+        other = _variant(conn, SHOBO, kadokawa)
+        shinsei = _variant(conn, SHINSEISHA)
+        named, named_op = _kept_add(
+            conn, SETTLE[1], "unknown_publisher", SHINSEISHA, shinsei
+        )
+    page.click("#send")
+    expect(count).to_have_text("3")
+    row = page.locator(f'#variants li[data-variant-id="{other}"]')
+    expect(row.locator("button.link-variant")).to_have_text(
+        f"{KADOKAWA_SHOTEN}にリンク"
+    )
+    dialog = _settle(page)
+    context = page.context
+    context.set_offline(True)
+    try:
+        # Another 出版社 chosen offline.
+        row.locator("button.pick").click()
+        expect(dialog).to_be_visible()
+        dialog.locator("select[name=publisher]").select_option(str(p_b))
+        dialog.locator("button.send").click()
+        expect(dialog).to_be_hidden()
+        expect(row).to_have_attribute("data-waiting", "true")
+        # A make queued, whose ISBN a 体現形 takes before it is sent.
+        _make_from_book(page, kept_op, work_d, "2")
+        with psycopg.connect(stack["dsn"]) as conn:
+            (expression,) = conn.execute(
+                "SELECT id FROM 表現形 WHERE 著作_id = %s", (work_d,)
+            ).fetchone()
+            (volume,) = conn.execute(
+                "INSERT INTO 巻 (表現形_id, edition_type, 巻次) "
+                "VALUES (%s, '単行本', '3') RETURNING id",
+                (expression,),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+                "VALUES (%s, '冊子', %s, %s, '通常版')",
+                (volume, SETTLE[0], p_b),
+            )
+    finally:
+        context.set_offline(False)
+    page.click("#send")
+    _await_value(page, lambda: _link_of(stack, other), p_b)
+    refused = page.locator('#attention li[data-kind="add_make"]')
+    expect(refused).to_contain_text(SETTLE[0])
+    expect(refused).to_contain_text("(23505)")
+    assert _add_settled(stack, kept)[0] == "kept"
+    expect(_add_item(page, kept_op)).not_to_have_attribute("data-action", "make")
+    expect(_add_item(page, kept_op).locator("button.make")).to_be_visible()
+
+    # A 出版社 created for the printed name, from the add's card.
+    _add_item(page, named_op).locator("button.pick").click()
+    expect(dialog).to_be_visible()
+    dialog.locator(".new-publisher").click()
+    expect(dialog.locator("input[name=nativeName]")).to_have_value(SHINSEISHA)
+    dialog.locator("input[name=englishName]").fill("Shinseisha")
+    dialog.locator("button.send").click()
+    expect(dialog).to_be_hidden()
+    _await_value(page, lambda: _add_settled(stack, named)[0], "queued")
+    created = _query(
+        stack,
+        "SELECT count(*), min(id), min(english_name) FROM 出版社 WHERE native_name = %s",
+        SHINSEISHA,
+    )
+    assert created[0::2] == (1, "Shinseisha"), created
+    assert _link_of(stack, shinsei) == created[1]
+    expect(page.locator("#variants")).to_be_hidden()
+    expect(count).to_have_text("1")
 
 
 # Circles and the market's 同人誌 (plan Task 14) -----------------------------
