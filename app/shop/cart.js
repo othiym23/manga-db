@@ -298,9 +298,13 @@ export async function confirmCount(code) {
 }
 
 // Adds an uncatalogued line (「＋ その他の明細」), under `key` when given.
-export async function addBoardOther(key = `other:${crypto.randomUUID()}`) {
+// `prefill` ({kind, label, code}) fills its fields when it is drawn: a 491
+// code the board can't place is a `magazine` line with its code and label
+// (shop-magazines D11).
+export async function addBoardOther(key = `other:${crypto.randomUUID()}`, prefill = null) {
   if (await get("cart", key)) return key;
-  await put("cart", { key, other: true, added_at: new Date().toISOString() }, key);
+  const entry = { key, other: true, added_at: new Date().toISOString() };
+  await put("cart", prefill ? { ...entry, prefill } : entry, key);
   return key;
 }
 
@@ -364,12 +368,16 @@ function markDuplicates(lines, owned) {
 }
 
 // An ISBN-only line's title and 巻次 when the snapshot knows the ISBN, and
-// シリーズ新刊 or 新規 (D27); hidden when there is none. Written on every
-// draw, so a refreshed snapshot shows on lines already drawn.
+// シリーズ新刊 or 新規 (D27); hidden when there is none. A magazine issue's
+// line likewise by its code, or the label it was put on with (an issue not
+// catalogued yet, D11). Written on every draw, so a refreshed snapshot shows
+// on lines already drawn.
 function describeIsbnLines(lines, facts) {
   for (const li of lines) {
-    if (li.dataset.isbn === undefined) continue;
-    const { title = null, label = null } = facts.get(li.dataset.isbn) ?? {};
+    const code = li.dataset.isbn ?? li.dataset.jan;
+    if (code === undefined) continue;
+    const { title: known = null, label = null } = facts.get(code) ?? {};
+    const title = known ?? (li.dataset.label || null);
     const titleLine = li.querySelector(".title");
     titleLine.textContent = title ?? "";
     titleLine.hidden = !title;
@@ -747,20 +755,30 @@ export function renderBoard(
   };
   // An ISBN-only line: Amazon's cover, then its title, ISBN and label, which
   // describeIsbnLines writes on every draw (D27).
-  const isbnLine = ({ key, isbn }) => {
+  // A magazine issue's line (shop-magazines D11) is drawn as one, by its
+  // code, with no cover.
+  const isbnLine = ({ key, isbn, jan, label }) => {
     const li = template.cloneNode(true);
     li.dataset.lineKey = key;
-    li.dataset.isbn = isbn;
-    li.querySelector(".body").prepend(coverNode(isbn));
-    li.querySelector(".isbn").textContent = isbn;
+    if (jan !== undefined) {
+      li.dataset.jan = jan;
+      li.dataset.label = label ?? "";
+    } else {
+      li.dataset.isbn = isbn;
+      li.querySelector(".body").prepend(coverNode(isbn));
+    }
+    li.querySelector(".isbn").textContent = jan ?? isbn;
     li.querySelector(".other").remove();
     return li;
   };
-  const otherLine = ({ key }) => {
+  const otherLine = ({ key, prefill }) => {
     const li = template.cloneNode(true);
     li.dataset.lineKey = key;
     li.dataset.other = "1";
     li.querySelector(".body").remove();
+    for (const name of ["kind", "label", "code"]) {
+      if (prefill?.[name] != null) li.querySelector(`[data-field="${name}"]`).value = prefill[name];
+    }
     return li;
   };
   const placed = [
@@ -877,7 +895,8 @@ function readLine(li, currency) {
   const price = money("price");
   const amount = money("discount");
   let line;
-  if (li.dataset.isbn) line = { isbn: li.dataset.isbn, price };
+  if (li.dataset.jan) line = { jan: li.dataset.jan, price };
+  else if (li.dataset.isbn) line = { isbn: li.dataset.isbn, price };
   else if (li.dataset.copyId) line = { 個別資料_id: Number(li.dataset.copyId), price };
   else {
     const label = field("label").value.trim();

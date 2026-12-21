@@ -182,8 +182,9 @@ const timedRequest = (build) => () => timed(build, REQUEST_TIMEOUT_MS);
 // Replays -------------------------------------------------------------------
 //
 // Each returns {outcome: "done"} or {outcome: a classifyError class, status,
-// reason}. A reason is {code, message} for a refusal, or {from, to, actual}
-// for a cart write whose copy changed elsewhere.
+// reason}. A reason is {code, message, details} for a refusal (details, the
+// error's DETAIL, names a purchase's refused line: shop-magazines D11), or
+// {from, to, actual} for a cart write whose copy changed elsewhere.
 
 const DONE = { outcome: "done" };
 
@@ -191,7 +192,11 @@ function failure(error, status) {
   return {
     outcome: classifyError(error, status),
     status,
-    reason: { code: error?.code ?? null, message: String(error?.message ?? error) },
+    reason: {
+      code: error?.code ?? null,
+      message: String(error?.message ?? error),
+      details: error?.details ?? null,
+    },
   };
 }
 

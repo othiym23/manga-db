@@ -5868,7 +5868,8 @@ def test_magazine_till(stack, world, shop_signed_in):
             "WHERE s.english_name = %s ORDER BY l.line_number",
             (STORE,),
         ).fetchall()
-    assert statuses == ["purchased", "purchased"]  # a second copy
+    # A second copy, as an ISBN line's second copy is (RD D12).
+    assert statuses == ["purchased", "duplicate"]
     assert uncatalogued == [
         ("magazine", SHARED_ISSUE, f"{YURI} 2024年3月号"),
         ("magazine", UNKNOWN_MAGAZINE, "雑誌"),

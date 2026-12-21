@@ -231,14 +231,14 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       `{magazine} {年月次}`, 「未登録の号」, `yearInferred`, the cart button
       when `creatable`; no row as 「データベースにありません」.
       `app/shop/i18n.js`: the D13 keys except `wantIssue`, and `invalidCode`.
-- [ ] 7.5 「カゴに入れる」 on an uncatalogued issue writes a board line in the
+- [x] 7.5 「カゴに入れる」 on an uncatalogued issue writes a board line in the
       `cart` store as `jan:<code>:<uuid>` (D10); nothing is written to the
       database. (Scenarios: An uncatalogued issue put in the cart; Into the
       cart, asserted in 8.1.)
 
 ## 8. The 会計 board: magazine lines (about 1.5 h)
 
-- [ ] 8.1 Tests first: WebKit test 2 in `tests/deploy/test_shop_stack.py`. On
+- [x] 8.1 Tests first: WebKit test 2 in `tests/deploy/test_shop_stack.py`. On
       the board, scan the listed issue's code, an uncatalogued creatable issue's
       code, the shared pre-2026 code and an unknown one; record; read each
       line's copy or uncatalogued row (the shared and unknown codes become
@@ -248,13 +248,13 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       (Scenarios: A listed issue scanned at the till; An owned issue bought
       again; A shared code at the till; Unknown magazine code at the till; Into
       the cart.)
-- [ ] 8.2 `app/shop/cart.js` and `app/shop/receipt.js`: classify a 491 code from
+- [x] 8.2 `app/shop/cart.js` and `app/shop/receipt.js`: classify a 491 code from
       the snapshot (D11): one row, catalogued or creatable, makes a `jan` line
       with the 「複本」 mark and further-copy confirmation; anything else an
       uncatalogued `magazine` line with the code and a prefilled label. The line
       key is `jan:<code>:<uuid>`, sent as `{"jan": code}`; a refusal goes
       to 要確認 and 「ボードに戻す」 restores the board.
-- [ ] 8.3 `mise run shop:version` (`tests/app/test_shop_files.py` checks it);
+- [x] 8.3 `mise run shop:version` (`tests/app/test_shop_files.py` checks it);
       bun and WebKit stack tests for groups 7 and 8 green.
 
 ## 9. 「欲しい」 (below the cut line; about 1 h)

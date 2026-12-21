@@ -101,6 +101,7 @@ import {
   lookUpText,
   MAGAZINE_CODE,
   ownedIsbns,
+  placeMagazine,
   readBarcodes,
   readText,
   refreshResult,
@@ -392,7 +393,7 @@ async function renderList() {
       fees: programFees,
     },
     owned: await ownedIsbns(),
-    facts: await isbnFacts(isbnLines.map((line) => line.isbn)),
+    facts: await isbnFacts(isbnLines.map((line) => line.isbn ?? line.jan)),
     times: await boardCopyTimes(),
   });
   // Set with the list, so aria-pressed means the preset's list is shown.
@@ -611,9 +612,22 @@ $("#apply-discount").addEventListener("click", () => discountEveryLine());
 // becomes an ISBN-only line, its price blank. A further copy of an ISBN (a
 // line of it on the board, or a copy of it in the cart) asks first, with
 // `confirmAnotherCopy`; cancel adds nothing. The board marks a line 複本 for
-// an owned volume, with no dialog (D13).
+// an owned volume, with no dialog (D13). A magazine's 491 code is classified
+// from the snapshot (shop-magazines D11): one issue placed, catalogued or
+// creatable, is taken as an ISBN is (its listed copy, else a `jan` line);
+// anything else is an uncatalogued `magazine` line with the code and, when
+// the code names them, the magazine and 年月次 as its label. Nothing asks
+// which issue a shared code is.
 $("#scan-to-board").addEventListener("click", () => {
   scanInto(async (isbn) => {
+    const magazine = MAGAZINE_CODE.test(isbn) ? await placeMagazine(isbn) : null;
+    if (magazine && !magazine.placed) {
+      await addBoardOther(undefined, { kind: "magazine", code: isbn, label: magazine.label });
+      await renderList();
+      showPanel("checkout");
+      showBoardNotice(null);
+      return;
+    }
     const held = await confirmCount(isbn);
     if (held > 0 && !window.confirm(t("confirmAnotherCopy").replace("{n}", held))) {
       showPanel("checkout");
@@ -621,6 +635,7 @@ $("#scan-to-board").addEventListener("click", () => {
     }
     const copy = await boardCopy(isbn);
     if (copy) await toggleCart(copy);
+    else if (magazine) await addBoardJan(isbn, magazine.label);
     else await addBoardIsbn(isbn);
     await renderList();
     showPanel("checkout");
@@ -1470,8 +1485,12 @@ document.addEventListener("shop:queue", () => renderQueue());
 //   it); one shown `purchased` only because of this refused receipt (its
 //   refusal came, but the snapshot refresh after it didn't) goes back to `in
 //   cart` locally, as the server still has it;
-// - an ISBN-only or uncatalogued line becomes one keyed by this receipt and
-//   its place, so a second tap adds nothing twice;
+// - an ISBN-only, magazine-code or uncatalogued line becomes one keyed by
+//   this receipt and its place, so a second tap adds nothing twice; a
+//   magazine-code line the refusal names (DETAIL `not_placeable line=N` or
+//   `invalid_code line=N`: the snapshot placed a code the server can't)
+//   comes back as an uncatalogued `magazine` line with its code and label
+//   (shop-magazines D11);
 // - a copy no longer listed, or bought by another queued purchase, or with a
 //   toggle already running, can't: the item stays, and the board names each
 //   such line. The item goes only when every line went back.
@@ -1510,8 +1529,23 @@ async function backToBoard(opId) {
   const skipped = [];
   const unmark = [];
   let queued = false;
+  const named = /(?:not_placeable|invalid_code) line=([0-9]+)/.exec(item.reason?.details ?? "");
+  const refusedLine = named ? Number(named[1]) - 1 : null;
   for (const [index, line] of (payload.lines ?? []).entries()) {
     const id = line["個別資料_id"];
+    if (line.jan != null) {
+      const { label } = await placeMagazine(line.jan);
+      if (index === refusedLine) {
+        const uncatalogued = { kind: "magazine", label, code: line.jan, quantity: 1 };
+        fields.push([
+          await addBoardOther(`other:${opId}:${index}`, uncatalogued),
+          { ...line, uncatalogued },
+        ]);
+      } else {
+        fields.push([await addBoardJan(line.jan, label, `jan:${line.jan}:${opId}:${index}`), line]);
+      }
+      continue;
+    }
     if (line.uncatalogued) {
       fields.push([await addBoardOther(`other:${opId}:${index}`), line]);
       continue;
