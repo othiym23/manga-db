@@ -2532,7 +2532,13 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         number.fill("0124")
         page.click("#board button[type=submit]")
         expect(check).to_be_hidden()
-        expect(_pending(page)).to_have_text("0", timeout=15_000)
+        # Its own confirmation, written once a sync finds it sent (D25). The
+        # count of writes waiting already read 0 before the tap, so it can't
+        # tell a sent receipt from one not yet counted.
+        expect(page.locator("#board-recorded")).to_have_text(
+            f"記録しました：{STORE} 12/4 15:00 · ¥11", timeout=15_000
+        )
+        expect(_pending(page)).to_have_text("0")
         with psycopg.connect(stack["dsn"]) as conn:
             numbered = conn.execute(
                 "SELECT b.store_transaction_id FROM 購入 AS b "
@@ -2902,8 +2908,13 @@ def test_plan_fees(stack, world, shop_signed_in):
     )
     _fresh(page)
     _open_board(page)
-    page.select_option("#board-store", label=US_STORE)
     plan = page.locator("#board-plan")
+    # The reload draws the cached snapshot first, whose 買物試験 Kinokuniya SF
+    # is the last test's (another id, covered by its plan); the refresh then
+    # drops it, and the store chosen with it. This world's plans are drawn in
+    # the same pass as its stores, so wait for them before choosing one.
+    expect(plan.locator(f'option[value="{fees}"]')).to_have_count(1)
+    page.select_option("#board-store", label=US_STORE)
     expect(plan).to_have_value(str(fees))
     note = page.locator("#board-lapsed")
     expect(note).to_be_hidden()
