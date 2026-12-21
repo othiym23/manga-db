@@ -274,6 +274,18 @@ export function searchWorks(works, query) {
   );
 }
 
+// How many 著作 a typed query lists before 「他N件」 (review 8, Important 1).
+export const WORK_CAP = 30;
+
+// The picker's list for `query`: {shown, more}. With no query, every
+// followed 著作, uncut (the owner follows about 100: none may be out of
+// reach); a typed query's matches cut at `cap`, `more` counting the rest.
+export function workResults(works, query, cap = WORK_CAP) {
+  const found = searchWorks(works, query);
+  if (foldWork(query) === "") return { shown: found, more: 0 };
+  return { shown: found.slice(0, cap), more: Math.max(0, found.length - cap) };
+}
+
 // Whether filing under `editionType` adds to the 著作's run or starts one
 // (spec: An existing edition run offered; A new edition run offered).
 export const editionOffer = (work, editionType) =>
@@ -428,8 +440,13 @@ function button(className, key, text) {
 // the date is what they read).
 const monthDay = (date) => `${date.getMonth() + 1}/${date.getDate()}`;
 
-// `template` with {name} filled in.
-const fill = (template, value) => template.replace(/\{\w+\}/, value);
+// `template` with its {key} placeholders filled from `values` (or, given a
+// string, its one placeholder). A function replacer, so a name holding `$&`
+// or `$'` reaches the text as written (review 8, Minor 3).
+const fill = (template, values) =>
+  template.replace(/\{(\w+)\}/g, (match, key) =>
+    typeof values === "string" ? values : String(values[key] ?? match),
+  );
 
 // The actions a kept add waiting on the owner offers (D11; kept-add-actions
 // D12, preflight F21), in drawing order, each {kind, key | text, …}: the
@@ -484,9 +501,10 @@ export function warningLines(add) {
   if (add.state !== "added") return [];
   return (add.warnings ?? []).map((warning) => ({
     kind: warning.kind,
-    text: t("warningLine")
-      .replace("{what}", t(`warning.${warning.kind}`))
-      .replace("{detail}", warning.detail ?? ""),
+    text: fill(t("warningLine"), {
+      what: t(`warning.${warning.kind}`),
+      detail: warning.detail ?? "",
+    }),
   }));
 }
 
@@ -686,11 +704,22 @@ export function renderVariants(variants) {
 //           English name, both required.
 // `request` is {mode, addOpId, variantId, variantName, editionType, label}.
 // 「送信」 checks the form (settleProblem), shows the problem's label and
-// queues nothing, or queues the write and closes.
-const WORK_RESULTS = 30;
-
+// queues nothing, or queues the write and closes; it is disabled while a send
+// runs, so a double tap queues one write. A call while the dialog is open, or
+// opening, does nothing (review 8, Minor 4). The chosen 著作 and the run's
+// offer are announced (aria-live in index.html); 「新しい出版社」 moves focus
+// to the English name, the native name being prefilled.
 export async function openSettle(dialog, request, send = syncNow) {
-  const [works, publishers] = await Promise.all([snapshot("shop_work"), snapshot("出版社")]);
+  if (dialog.open || dialog.dataset.opening) return;
+  dialog.dataset.opening = "true";
+  let works;
+  let publishers;
+  try {
+    [works, publishers] = await Promise.all([snapshot("shop_work"), snapshot("出版社")]);
+  } finally {
+    delete dialog.dataset.opening;
+  }
+  if (dialog.open) return;
   const sortedPublishers = [...publishers].sort(
     (a, b) => String(a.native_name).localeCompare(String(b.native_name), "ja") || a.id - b.id,
   );
@@ -700,6 +729,7 @@ export async function openSettle(dialog, request, send = syncNow) {
   let mode = request.mode;
   let workId = null;
   form.reset();
+  part(".send").disabled = false;
   part(".error").textContent = "";
   delete part(".error").dataset.errorKey;
 
@@ -723,9 +753,12 @@ export async function openSettle(dialog, request, send = syncNow) {
 
   function drawWorks() {
     const list = part(".work-results");
-    const found = searchWorks(works, field("workQuery").value).slice(0, WORK_RESULTS);
+    const { shown, more } = workResults(works, field("workQuery").value);
+    const rest = part(".work-more");
+    rest.hidden = more === 0;
+    rest.textContent = more === 0 ? "" : fill(t("workMore"), { n: String(more) });
     list.replaceChildren(
-      ...found.map((work) => {
+      ...shown.map((work) => {
         const li = document.createElement("li");
         const el = button("work", null, work.title);
         el.dataset.workId = String(work["著作_id"]);
@@ -772,7 +805,7 @@ export async function openSettle(dialog, request, send = syncNow) {
     if (mode === "run" && work) {
       const key = editionOffer(work, request.editionType) === "existing" ? "runExisting" : "runNew";
       offer.dataset.offer = editionOffer(work, request.editionType);
-      offer.textContent = t(key).replace("{type}", request.editionType);
+      offer.textContent = fill(t(key), { type: request.editionType });
     } else {
       offer.textContent = "";
       delete offer.dataset.offer;
@@ -788,11 +821,17 @@ export async function openSettle(dialog, request, send = syncNow) {
   drawPublishers(null);
   field("workQuery").oninput = drawWorks;
   field("publisherQuery").oninput = () => drawPublishers(chosenPublisher());
-  // Enter in a field sends, as 「送信」 does; never a page load.
-  form.onsubmit = (event) => {
+  // Enter in the 巻次 or a name field sends, through 「送信」 (review 8,
+  // Minor 6); Enter in a search field, or ending an IME composition, sends
+  // nothing. The form itself never submits (no page load).
+  form.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
     event.preventDefault();
-    part(".send").click();
+    if (target.type !== "search") part(".send").click();
   };
+  form.onsubmit = (event) => event.preventDefault();
   dialog.onclick = async (event) => {
     const el = event.target.closest("button");
     if (!el) return;
@@ -802,24 +841,32 @@ export async function openSettle(dialog, request, send = syncNow) {
       mode = "create";
       field("nativeName").value = request.variantName ?? "";
       show();
+      field("englishName").focus();
     } else if (el.classList.contains("cancel")) {
       dialog.close();
     } else if (el.classList.contains("send")) {
-      const problem = await submitSettle(
-        {
-          mode,
-          addOpId: request.addOpId,
-          variantId: request.variantId,
-          editionType: request.editionType,
-          workId,
-          volume: field("volume").value,
-          publisherId: chosenPublisher(),
-          nativeName: field("nativeName").value,
-          englishName: field("englishName").value,
-          label: request.label,
-        },
-        send,
-      );
+      if (el.disabled) return;
+      el.disabled = true;
+      let problem;
+      try {
+        problem = await submitSettle(
+          {
+            mode,
+            addOpId: request.addOpId,
+            variantId: request.variantId,
+            editionType: request.editionType,
+            workId,
+            volume: field("volume").value,
+            publisherId: chosenPublisher(),
+            nativeName: field("nativeName").value,
+            englishName: field("englishName").value,
+            label: request.label,
+          },
+          send,
+        );
+      } finally {
+        el.disabled = false;
+      }
       if (problem) {
         part(".error").dataset.errorKey = problem;
         part(".error").textContent = t(problem);

@@ -426,10 +426,12 @@ new edition run").
   出版社 picker, new-出版社 fields. Choosing a 著作 prefills the 出版社 with its
   `出版社_id`. An empty 巻次 blocks submit with 「巻次が必要です」 (spec "No
   巻次, no request"). All from the snapshot, offline.
-- **The variant list:** unlinked variants no kept add names are listed in
-  `#adds` above the adds, with the suggested link as one tap, plus the picker
-  and create form; `needsOwner`'s count adds them (spec "Counted with the kept
-  adds"). A variant a kept add names is shown on that card only.
+- **The variant list:** unlinked variants no kept add names are listed in their
+  own section, `#variants`, just above the kept adds' `#adds` (built so, Task 8:
+  the existing stack tests read `#adds ul` and count `#adds li`, which a second
+  list inside `#adds` would have changed), with the suggested link as one tap,
+  plus the picker and create form; `needsOwner`'s count adds them (spec "Counted
+  with the kept adds"). A variant a kept add names is shown on that card only.
 - **Outbox kinds** (new), each with a `replayRpc` and a SETTLED rule: `add_make`
   → `make_add_from_book` (settled: the add's row is `added`), `add_separate` →
   `choose_add_separate_work` and `add_run` → `file_add_under_run` (settled: the

@@ -51,6 +51,20 @@ const search = {
   katakanaReading: ids(adds.searchWorks(works, "スパイ")),
 };
 
+// The picker's list (review 8, Important 1): every followed 著作 with no
+// query, however many; a typed query cut at the cap, with the rest counted.
+const many = Array.from({ length: 45 }, (_, i) =>
+  work(100 + i, `試験${String(i).padStart(2, "0")}`, null, true));
+const cut = (list, query, cap) => {
+  const { shown, more } = adds.workResults(list, query, cap);
+  return [shown.length, more];
+};
+const results = {
+  emptyAll: cut(many, "", 30),
+  typedCut: cut(many, "試験", 30),
+  typedFits: cut(many, "試験4", 30),
+};
+
 const runs = { edition_types: ["単行本", "新装版"] };
 const offer = [adds.editionOffer(runs, "新装版"), adds.editionOffer(runs, "文庫版")];
 
@@ -109,6 +123,15 @@ const submit = {
   queued: globalThis.__queued,
 };
 
+// `$` patterns in names reach the text as typed (review 8, Minor 3).
+const dollar = {
+  link: adds.ownerActions(kept("$", { reason: "unknown_publisher", offers: ["link"],
+    variant: { id: 8, name: "名$'", suggested: { 出版社_id: 9, native_name: "甲$&乙" } } }))
+    .find((a) => a.kind === "link").text,
+  warning: adds.warningLines({ ...kept("$"), state: "added",
+    warnings: [{ kind: "publisher_differs", detail: "x$&y$'z" }] })[0].text,
+};
+
 const warned = { ...kept("w"), state: "added", awaiting_ndl: true,
   warnings: [{ kind: "publisher_differs", detail: "the volume's 出版社 甲 kept; the form gave 乙" },
              { kind: "publisher_only_match", detail: "confirmed by the 出版社 甲 alone" }] };
@@ -119,7 +142,7 @@ const warnings = {
   count: [adds.ownerCount([kept("a"), warned], []), adds.ownerCount([kept("a")], [])],
 };
 
-console.log(JSON.stringify({ search, offer, count, actions, submit, warnings }));
+console.log(JSON.stringify({ search, results, offer, count, actions, submit, warnings, dollar }));
 """
 
 
@@ -142,6 +165,19 @@ def test_search_followed_first(answers):
     # the followed are offered (spec "Followed series first, 出版社 prefilled").
     assert answers["search"]["both"] == [2, 3, 1]
     assert answers["search"]["empty"] == [2, 3]
+
+
+def test_work_results_cut_only_a_typed_query(answers):
+    # With no query, all 45 followed 著作 are listed; a typed query shows 30
+    # and counts the 15 more (「他N件」).
+    assert answers["results"]["emptyAll"] == [45, 0]
+    assert answers["results"]["typedCut"] == [30, 15]
+    assert answers["results"]["typedFits"] == [5, 0]
+
+
+def test_dollar_patterns_kept(answers):
+    assert answers["dollar"]["link"] == "甲$&乙にリンク"
+    assert "x$&y$'z" in answers["dollar"]["warning"]
 
 
 def test_search_by_reading_and_fullwidth(answers):

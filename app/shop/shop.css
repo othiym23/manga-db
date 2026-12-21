@@ -1323,6 +1323,7 @@ select {
 }
 
 #settle-add .settle-subject,
+#settle-add .work-more,
 #settle-add .edition-offer {
   color: var(--muted);
 }

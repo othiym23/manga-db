@@ -1047,7 +1047,7 @@ function onVariantButton(button, name) {
       $("#settle-add"),
       { mode: "link", variantId, variantName: name, label: name },
       sync,
-    );
+    ).catch((error) => console.error(error));
     return true;
   }
   return false;
@@ -1065,7 +1065,10 @@ $("#adds").addEventListener("click", (event) => {
   if (!li) return;
   const label = li.querySelector(".title")?.textContent || li.dataset.isbn;
   const opId = li.dataset.opId;
-  const settle = (request) => openSettle($("#settle-add"), { addOpId: opId, label, ...request }, sync);
+  const settle = (request) =>
+    openSettle($("#settle-add"), { addOpId: opId, label, ...request }, sync).catch((error) =>
+      console.error(error),
+    );
   if (button.dataset.status) {
     if (button.dataset.status !== li.dataset.copyStatus) {
       setAddStatus(opId, button.dataset.status, label, sync);
