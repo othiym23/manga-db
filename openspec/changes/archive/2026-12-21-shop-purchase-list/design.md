@@ -424,9 +424,9 @@ because Airtable's purchases carry the older ones:
 
 `持ち帰り済み` and "Already home" are #355's labels. A NULL status shows
 nothing. These are UI labels, not schema identifiers, so ADR-008 does not apply;
-the owner reads them at Gate 2 (call 6). A queued purchase shows no status until
-#355 adds `brought_home` to the payload; after that it shows 「持ち帰り済み」 or
-「持ち帰り中」 from the payload.
+the owner reads them at Gate 2 (call 6). A queued purchase's status comes from
+the payload's `brought_home` (「持ち帰り済み」 or 「持ち帰り中」), and it shows
+none for an entry queued by an older app.
 
 ### D8. The header menu: a disclosure button in the header's right corner
 
