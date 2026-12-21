@@ -17,7 +17,7 @@ One item per `plan.md` task (docs/workflow.md step 3).
 
 - [x] 2.1 A title match is confirmed by the label or the 出版社 (#292; plan
       Task 4)
-- [ ] 2.2 The add processor matches through variants, takes the owner's work
+- [x] 2.2 The add processor matches through variants, takes the owner's work
       choice and warns on a 出版社-only match (plan Task 5)
 - [ ] 2.3 The awaiting-NDL lookup in the add tick (plan Task 6)
 - [ ] 2.4 Discovery classifies through the names and records variants (plan
