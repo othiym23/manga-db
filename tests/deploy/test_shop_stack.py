@@ -207,6 +207,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM shop_add_kept_variant WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_warning WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_separate_work WHERE shop_add_id IN ({adds})",
+        f"DELETE FROM shop_add_new_work WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_run_volume WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_run_choice WHERE shop_add_id IN ({adds})",
         f"DELETE FROM shop_add_kept WHERE shop_add_id IN ({adds})",
@@ -5089,7 +5090,7 @@ SHOBO = f"{TITLE}書房"  # a variant linked to another 出版社 than suggested
 # them (preflight F22).
 TEST_VARIANTS = [KADOKAWA, SHINSEISHA]
 TEST_PUBLISHERS = [KADOKAWA_SHOTEN, SHINSEISHA]
-SETTLE = [_isbn13(f"97840099884{n}") for n in range(4)]
+SETTLE = [_isbn13(f"97840099884{n}") for n in range(5)]
 # A 9798 ISBN (English-language), titled so _clear_world finds its add.
 FOREIGN = _isbn13("979800998840")
 
@@ -5098,9 +5099,12 @@ def _work_id(conn, title: str) -> int:
     return conn.execute("SELECT id FROM 著作 WHERE title = %s", (title,)).fetchone()[0]
 
 
-def _kept_add(conn, isbn: str, reason: str, detail=None, variant=None, **add):
+def _kept_add(
+    conn, isbn: str, reason: str, detail=None, variant=None, record=None, **add
+):
     """An add of `isbn` (with `add`'s other columns), kept by the worker's
-    keep_add; returns (id, op id). A bought add already exists: pass none."""
+    keep_add, with the record it read (`record`, a dict) if any; returns (id,
+    op id). A bought add already exists: pass none."""
     row = conn.execute("SELECT id, op_id FROM shop_add WHERE isbn = %s", (isbn,))
     found = row.fetchone()
     if found is None:
@@ -5111,8 +5115,14 @@ def _kept_add(conn, isbn: str, reason: str, detail=None, variant=None, **add):
         ).fetchone()
     add_id, op = found
     conn.execute(
-        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, NULL, NULL, %s)",
-        (add_id, reason, detail, variant),
+        "SELECT keep_add(%s, %s::shop_add_kept_reason, %s, NULL, %s::jsonb, %s)",
+        (
+            add_id,
+            reason,
+            detail,
+            None if record is None else json.dumps(record),
+            variant,
+        ),
     )
     return add_id, str(op)
 
@@ -5179,12 +5189,14 @@ def _make_from_book(page, op: str, work_id: int, volume: str) -> None:
 
 
 def test_kept_add_actions_offline(stack, world, shop_signed_in):
-    """Offline, the owner settles four kept adds from their cards, and each
+    """Offline, the owner settles five kept adds from their cards, and each
     reaches the server once online (spec client/shopping-pwa: Made from the
     book offline; Followed series first, 出版社 prefilled; No 巻次, no
     request; Printed name linked offline; An existing edition run offered; A
     separate work from the app; No making from the book for a non-Japanese
-    ISBN; Awaiting NDL shown). No cover is asserted (#362)."""
+    ISBN; Awaiting NDL shown; kept-add-new-work: The glued number split off,
+    Chosen offline, A blank title, no request, Not offered for a not-found
+    add, Separate work in Japanese). No cover is asserted (#362)."""
     page = shop_signed_in
     tokyo = ZoneInfo("Asia/Tokyo")
     with psycopg.connect(stack["dsn"]) as conn:
@@ -5211,6 +5223,10 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         )
         run, run_op = _kept_add(conn, SETTLE[2], "ambiguous", "edition 新装版")
         several, several_op = _kept_add(conn, SETTLE[3], "ambiguous", "several works")
+        glued_record = {"title": f"{TITLE}モナカ２", "creators": [], "出版者": KADOKAWA}
+        glued, glued_op = _kept_add(
+            conn, SETTLE[4], "ambiguous", "volume unclear", record=glued_record
+        )
         foreign, foreign_op = _kept_add(
             conn, FOREIGN, "not_found", title=f"{TITLE}洋書"
         )
@@ -5218,8 +5234,8 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     _fresh(page)
     _open_search(page)
     count = page.locator("#kept-adds-count")
-    # Five kept adds; the variant a kept add names is not counted again.
-    expect(count).to_have_text("5")
+    # Six kept adds; the variant a kept add names is not counted again.
+    expect(count).to_have_text("6")
     # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
     expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
     foreign_item = _add_item(page, foreign_op)
@@ -5234,6 +5250,8 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         # prefills its latest volume's 出版社; an empty 巻次 queues nothing.
         _add_item(page, made_op).locator("button.make").click()
         expect(dialog).to_be_visible()
+        # A not_found add offers no 「新しい著作」.
+        expect(dialog.locator("button.new-work")).to_have_count(0)
         dialog.locator(f'.work-results button[data-work-id="{work_d}"]').click()
         expect(dialog.locator("select[name=publisher]")).to_have_value(str(p_b))
         dialog.locator("button.send").click()
@@ -5263,17 +5281,42 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         dialog.locator("button.send").click()
         expect(dialog).to_be_hidden()
         expect(_add_item(page, run_op)).to_have_attribute("data-action", "run")
-        # 別の作品, after a confirm.
+        # 別の著作, after a confirm.
+        separate = _add_item(page, several_op).locator("button.separate")
+        expect(separate).to_have_text("別の著作")
         seen = _answering(page, accept=True)
-        _add_item(page, several_op).locator("button.separate").click()
-        assert len(seen) == 1 and seen[0].endswith("別の作品として追加しますか？"), seen
+        separate.click()
+        assert len(seen) == 1 and seen[0].endswith("別の著作として追加しますか？"), seen
         expect(_add_item(page, several_op)).to_have_attribute("data-action", "separate")
+        # 「新しい著作」 in 本から作成: the record's glued number split off, no
+        # 出版社 asked for; a cleared title queues nothing.
+        _add_item(page, glued_op).locator("button.make").click()
+        expect(dialog).to_be_visible()
+        dialog.locator("button.new-work").click()
+        title_field = dialog.locator("input[name=newTitle]")
+        expect(title_field).to_have_value(f"{TITLE}モナカ")
+        expect(dialog.locator("input[name=volume]")).to_have_value("2")
+        expect(dialog.locator(".settle-publisher")).to_be_hidden()
+        title_field.fill(" ")
+        dialog.locator("button.send").click()
+        expect(dialog.locator(".error")).to_have_text("タイトルが必要です")
+        assert len(page.evaluate(READ_QUEUES)["outbox"]) == 4
+        title_field.fill(f"{TITLE}モナカ")
+        dialog.locator("button.send").click()
+        expect(dialog).to_be_hidden()
+        expect(_add_item(page, glued_op)).to_have_attribute("data-action", "new")
         # Only the 9798 add still waits on the owner; nothing reached the
         # server.
         expect(count).to_have_text("1")
         kinds = sorted(e["kind"] for e in page.evaluate(READ_QUEUES)["outbox"])
-        assert kinds == ["add_make", "add_run", "add_separate", "variant_link"]
-        for add_id in (made, named, run, several):
+        assert kinds == [
+            "add_make",
+            "add_new",
+            "add_run",
+            "add_separate",
+            "variant_link",
+        ]
+        for add_id in (made, named, run, several, glued):
             assert _add_settled(stack, add_id)[0] == "kept"
     finally:
         context.set_offline(False)
@@ -5290,6 +5333,8 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     }
     assert _add_settled(stack, run) == ("queued", run_choice, False)
     assert _add_settled(stack, several) == ("queued", {"kind": "separate"}, False)
+    new_choice = {"kind": "new", "title": f"{TITLE}モナカ", "巻次": "2"}
+    assert _add_settled(stack, glued) == ("queued", new_choice, False)
     assert _add_settled(stack, foreign)[0] == "kept"
     # The 体現形 made is 巻次 2 of 著作 D under 買物試験社B, awaiting NDL, and
     # the bought add's copy is purchased.

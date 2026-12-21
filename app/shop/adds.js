@@ -152,6 +152,21 @@ export const makeFromBook = (addOpId, workId, volume, publisherId, label, send =
 export const chooseSeparateWork = (addOpId, label, send = syncNow) =>
   queueAction("add_separate", { add_op_id: addOpId }, label, send);
 
+// kept-add-new-work D5: a new 著作 the owner names, queued as `add_new`
+// (choose_add_new_work); the title NFKC-normalized and trimmed, the 巻次 as
+// normalizeVolume gives it.
+export const chooseNewWork = (addOpId, title, volume, label, send = syncNow) =>
+  queueAction(
+    "add_new",
+    {
+      add_op_id: addOpId,
+      title: String(title ?? "").normalize("NFKC").trim(),
+      巻次: normalizeVolume(volume),
+    },
+    label,
+    send,
+  );
+
 export const fileUnderRun = (addOpId, workId, editionType, volume, label, send = syncNow) =>
   queueAction(
     "add_run",
@@ -187,6 +202,7 @@ const ACTIONS = {
   add_withdraw: "withdraw",
   add_make: "make",
   add_separate: "separate",
+  add_new: "new",
   add_run: "run",
 };
 
@@ -242,8 +258,39 @@ export async function knownVariants() {
     .sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id - b.id);
 }
 
-// The 巻次 as the server reads it: NFKC, trimmed (D7 step 2).
-export const normalizeVolume = (text) => String(text ?? "").normalize("NFKC").trim();
+// The 巻次 as sent: NFKC, trimmed (D7 step 2), and a bare number written
+// with 第, 巻, brackets or leading zeros reduced to the number, as the
+// worker's bare_volume does ("02", "第２巻", "(2)" -> "2"; "00" -> "0"); any
+// other form ("2.5", "別巻", "上") as typed (#394; kept-add-new-work D6).
+const BARE_VOLUME = /^第?[(\[]?(\d+)[)\]]?巻?$/;
+export function normalizeVolume(text) {
+  const typed = String(text ?? "").normalize("NFKC").trim();
+  const bare = BARE_VOLUME.exec(typed);
+  return bare ? bare[1].replace(/^0+(?=\d)/, "") : typed;
+}
+
+// 「新しい著作」's prefill from the record a keep read (kept-add-new-work
+// D5): {title, volume}. The record's title, NFKC (JS \d is ASCII only, so
+// this is what makes 「２」 a digit), without a trailing edition marker or the
+// subtitle after an ISBD separator, its trailing number split off as the
+// worker's _TRAILING_VOLUME reads one (第, a bracket or white space allowed
+// before it, 巻 after, decimals allowed), glued or not: the owner confirms
+// what the worker would not guess. No number gives volume ""; no record, both
+// "".
+const EDITION_MARKER = /\s*(新装版|文庫版|完全版|愛蔵版|新版)$/;
+const TRAILING_VOLUME = /^(.*?\D)(?:\s*第|\s*[(\[]|\s+|)(\d+(?:\.\d+)?)[)\]]?巻?$/;
+export function newWorkPrefill(found) {
+  if (!found?.title) return { title: "", volume: "" };
+  const full = String(found.title)
+    .normalize("NFKC")
+    .trim()
+    .split(/\s[:=]\s/)[0]
+    .replace(EDITION_MARKER, "")
+    .trim();
+  const numbered = TRAILING_VOLUME.exec(full);
+  if (!numbered) return { title: full, volume: "" };
+  return { title: numbered[1].trim(), volume: normalizeVolume(numbered[2]) };
+}
 
 // A title or reading folded for the 著作 search (D12): NFKC, lower case, no
 // white space, and hiragana as katakana, so 「くすりや」 finds 読み
@@ -292,9 +339,9 @@ export const editionOffer = (work, editionType) =>
   (work?.edition_types ?? []).includes(editionType) ? "existing" : "new";
 
 // Why the settle form can't be sent, as a label key, or null (D12; spec: No
-// 巻次, no request). `form` is {mode: make | run | link | create, addOpId,
-// variantId, workId, editionType, volume, publisherId, nativeName,
-// englishName, label}.
+// 巻次, no request; A blank title, no request). `form` is {mode: make | new |
+// run | link | create, addOpId, variantId, workId, editionType, title,
+// volume, publisherId, nativeName, englishName, label}.
 export function settleProblem(form) {
   const blank = (text) => String(text ?? "").trim() === "";
   switch (form.mode) {
@@ -302,6 +349,9 @@ export function settleProblem(form) {
       if (form.workId == null) return "workNeeded";
       if (normalizeVolume(form.volume) === "") return "volumeNeeded";
       return form.publisherId == null ? "publisherNeeded" : null;
+    case "new":
+      if (blank(String(form.title ?? "").normalize("NFKC"))) return "titleNeeded";
+      return normalizeVolume(form.volume) === "" ? "volumeNeeded" : null;
     case "run":
       return form.workId == null ? "workNeeded" : null;
     case "link":
@@ -321,6 +371,8 @@ export async function submitSettle(form, send = syncNow) {
   const { label } = form;
   if (form.mode === "make") {
     await makeFromBook(form.addOpId, form.workId, form.volume, form.publisherId, label, send);
+  } else if (form.mode === "new") {
+    await chooseNewWork(form.addOpId, form.title, form.volume, label, send);
   } else if (form.mode === "run") {
     await fileUnderRun(form.addOpId, form.workId, form.editionType, form.volume, label, send);
   } else if (form.mode === "link") {
@@ -453,8 +505,9 @@ const fill = (template, values) =>
 // 出版社 to choose among when it names several (`publisher`); from its
 // `offers`, the printed name it names (`variant`, a line), a one-tap link to
 // the suggested 出版社 (`link`) and the 出版社 picker (`pick`), then
-// 本から作成 (`make`), 別の作品 (`separate`) and 版に追加 (`run`, with the
-// marker's edition type); then 再照会, unless it is title_only, and
+// 本から作成 (`make`, for an add offering make or new: 「新しい著作」 is in
+// its form; kept-add-new-work D2), 別の著作 (`separate`) and 版に追加 (`run`,
+// with the marker's edition type); then 再照会, unless it is title_only, and
 // 取り下げる, unless it was bought. Read from the server's `offers` alone: no
 // reason logic here.
 export function ownerActions(add) {
@@ -483,7 +536,9 @@ export function ownerActions(add) {
     }
     actions.push({ kind: "pick", key: "choosePublisher", variantId: variant.id });
   }
-  if (offers.includes("make")) actions.push({ kind: "make", key: "makeFromBook" });
+  if (offers.includes("make") || offers.includes("new")) {
+    actions.push({ kind: "make", key: "makeFromBook" });
+  }
   if (offers.includes("separate")) actions.push({ kind: "separate", key: "separateWork" });
   if (offers.includes("run")) {
     const editionType = /^edition (\S+)$/.exec(add.detail ?? "")?.[1] ?? null;
@@ -696,13 +751,20 @@ export function renderVariants(variants) {
 // The settle dialog (D12): one <dialog id="settle-add"> with a mode per
 // action, drawn from the snapshot, so it works offline.
 //   make    a 著作 (searched; the followed listed first), a required 巻次 and
-//           the 出版社, prefilled from the chosen 著作's latest volume;
+//           the 出版社, prefilled from the chosen 著作's latest volume; when
+//           the add offers new, the list starts with 「新しい著作」, which
+//           turns it into
+//   new     a required title and 巻次, prefilled from the record its keep
+//           read (newWorkPrefill), and no 出版社: the record's 出版者
+//           decides it; choosing a listed 著作 returns to make
+//           (kept-add-new-work D5);
 //   run     a 著作, the offer it makes for the marker's edition type
 //           (「既存の〇〇に追加」 or 「〇〇を新しく始める」) and an optional 巻次;
 //   link    a 出版社 for the variant, or 「新しい出版社」, which turns it into
 //   create  the native name, prefilled with the printed name, and the
 //           English name, both required.
-// `request` is {mode, addOpId, variantId, variantName, editionType, label}.
+// `request` is {mode, addOpId, variantId, variantName, editionType, found,
+// offers, label}.
 // 「送信」 checks the form (settleProblem), shows the problem's label and
 // queues nothing, or queues the write and closes; it is disabled while a send
 // runs, so a double tap queues one write. A call while the dialog is open, or
@@ -736,14 +798,16 @@ export async function openSettle(dialog, request, send = syncNow) {
   function show() {
     const titles = {
       make: "makeFromBook",
+      new: "makeFromBook",
       run: "fileUnderRun",
       link: "choosePublisher",
       create: "newPublisher",
     };
     part(".settle-title").dataset.i18n = titles[mode];
     part(".settle-subject").textContent = request.label ?? "";
-    part(".settle-work").hidden = !["make", "run"].includes(mode);
-    part(".settle-volume").hidden = !["make", "run"].includes(mode);
+    part(".settle-work").hidden = !["make", "new", "run"].includes(mode);
+    part(".settle-new-title").hidden = mode !== "new";
+    part(".settle-volume").hidden = !["make", "new", "run"].includes(mode);
     part(".settle-volume span").dataset.i18n = mode === "run" ? "volumeOptional" : "volume";
     part(".settle-publisher").hidden = !["make", "link"].includes(mode);
     part(".new-publisher").hidden = mode !== "link";
@@ -757,7 +821,18 @@ export async function openSettle(dialog, request, send = syncNow) {
     const rest = part(".work-more");
     rest.hidden = more === 0;
     rest.textContent = more === 0 ? "" : fill(t("workMore"), { n: String(more) });
+    const offersNew = (request.offers ?? []).includes("new") && ["make", "new"].includes(mode);
+    const fresh = [];
+    if (offersNew) {
+      const li = document.createElement("li");
+      const el = button("new-work", "newWork");
+      el.setAttribute("aria-pressed", String(mode === "new"));
+      li.append(el);
+      applyLabels(li);
+      fresh.push(li);
+    }
     list.replaceChildren(
+      ...fresh,
       ...shown.map((work) => {
         const li = document.createElement("li");
         const el = button("work", null, work.title);
@@ -794,6 +869,10 @@ export async function openSettle(dialog, request, send = syncNow) {
   const chosenPublisher = () => (field("publisher").value === "" ? null : Number(field("publisher").value));
 
   function chooseWork(id) {
+    if (mode === "new") {
+      mode = "make";
+      show();
+    }
     workId = id;
     const work = works.find((w) => w["著作_id"] === id);
     part(".chosen-work").textContent = work?.title ?? "";
@@ -837,6 +916,16 @@ export async function openSettle(dialog, request, send = syncNow) {
     if (!el) return;
     if (el.dataset.workId) {
       chooseWork(Number(el.dataset.workId));
+    } else if (el.classList.contains("new-work")) {
+      mode = "new";
+      workId = null;
+      const prefill = newWorkPrefill(request.found);
+      field("newTitle").value = prefill.title;
+      field("volume").value = prefill.volume;
+      part(".chosen-work").textContent = "";
+      show();
+      drawWorks();
+      field("newTitle").focus();
     } else if (el.classList.contains("new-publisher")) {
       mode = "create";
       field("nativeName").value = request.variantName ?? "";
@@ -856,6 +945,7 @@ export async function openSettle(dialog, request, send = syncNow) {
             variantId: request.variantId,
             editionType: request.editionType,
             workId,
+            title: field("newTitle").value,
             volume: field("volume").value,
             publisherId: chosenPublisher(),
             nativeName: field("nativeName").value,

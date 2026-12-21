@@ -1315,7 +1315,8 @@ shell on euterpe (`sudo -i`), so they have no `sudo`.
      秋田書店. Tap 「送信」 with the 巻次 empty: it says 「巻次が必要です」.
      Type 2 and 「送信」. Once synced, the card
      reads 追加済み and 「NDL未確認」.
-   - Add 7 (9798898630676) still offers only 再照会 and 取り下げる (#366).
+   - Add 7 (9798898630676) still offers only 再照会 (#366): it was bought, so it
+     can't be withdrawn.
    - No refused write is listed for either add.
 
 Rolling back is a new migration (the variant, choice, mark and warning tables
@@ -1347,6 +1348,78 @@ command is one line.
    9784 is replaced, not glued to the digits).
 
 Rolling back is the shop files from the previous commit.
+
+### 27. A new 著作 from the book
+
+The `kept-add-new-work` change (#403) adds one migration
+(`20261222000100_kept_add_new_work.sql`): the owner's choice of a new 著作, with
+its title and 巻次, for an add kept as "ambiguous" with "volume unclear",
+"several works", "no volume" or "work unconfirmed". The shop's 本から作成 form
+gets 「新しい著作」, prefilled from the record the keep read, and sends a typed
+巻次 such as 「02」 as 「2」 (#394). The new worker reads the choice and makes
+the 著作 on the add's next pass, through the add tick's NDL turn; the labels
+別の作品 and 作品を検索 now say 著作.
+
+Order: the migration, then the shop files and the worker's build context, then
+the worker rebuild, and only then the owner's taps. The old worker ignores the
+choice: an add chosen before the rebuild is kept "volume unclear" again with its
+choice kept, and 再照会 after the rebuild applies it. Every command is one line;
+the OWNER commands are for a root shell on euterpe, so they have no `sudo`.
+
+1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
+   another, a dry run. Expected:
+   `would apply 20261222000100_kept_add_new_work.sql` and no other file. If
+   another file is listed, stop: apply the step that owns it first, then repeat
+   this dry run.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the same without `--dry-run`. Expected: `applied`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
+   files) and copies the worker's build context.
+4. OWNER, on euterpe (as in step 25.6). First the build:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker
+   ```
+
+   Then the restart:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d worker
+   ```
+
+   Then the log:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose logs --tail 20 worker
+   ```
+
+   Expected: `schedule: next run <date>T03:30:00+09:00`, and never
+   `adds: failed`.
+
+5. Owner, on the phone, online, once the shop has updated through its version
+   check:
+   - Add 11 (9784046604439): tap 「本から作成」, then 「新しい著作」 at the top
+     of the list. The title reads 管狐のモナカ and the 巻次 2, and no 出版社 is
+     asked for. Tap 「送信」. The card reads 送信待ち, then 処理待ち, and within
+     a few minutes 追加済み: the worker made 管狐のモナカ under 角川書店, its
+     volume 2 and the receipt line's copy.
+   - On any add offering it, the separate-work button reads 「別の著作」.
+   - No refused write is listed.
+
+Rolling back is a new migration (`shop_add_new_work` and `choose_add_new_work`
+dropped, and `kept_add_offers`, `choose_add_separate_work`, `file_add_under_run`
+and `shop_add_state` restored from `20261221000800`), the shop files and the
+worker from the previous commit. A 著作 already made stays, as any the worker
+made does.
 
 ## Studio
 

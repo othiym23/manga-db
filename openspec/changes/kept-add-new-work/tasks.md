@@ -44,32 +44,41 @@ cases use the stub NDL client.
 
 ## 4. Shop app (design D5, D6)
 
-- [ ] 4.1 Test first, in `tests/app/test_shop_adds.py`: the `newWorkPrefill`
+- [x] 4.1 Test first, in `tests/app/test_shop_adds.py`: the `newWorkPrefill`
       rows (glued full-width number, spaced number, 第3巻, 「試験 : 副題」, a
       decimal, no number, no `found`), the `normalizeVolume` rows (「02」,
       「第２巻」, 「(2)」, 「2.5」, 「別巻」, 「00」), and `settleProblem` for
       mode `new`. Verify: they fail.
-- [ ] 4.2 `app/shop/adds.js` (`newWorkPrefill`, `normalizeVolume`, mode `new` in
+- [x] 4.2 `app/shop/adds.js` (`newWorkPrefill`, `normalizeVolume`, mode `new` in
       `openSettle`, `settleProblem`, `submitSettle`, `chooseNewWork`,
       `ACTIONS`); `sync.js` (`add_new`'s replay and settled rule); `index.html`
       (the title field); `i18n.js` (the four 著作 labels, plus `newWork`,
       `title` and `titleNeeded` in both languages); and the bumped `sw.js` cache
       version. Verify: the bun tests pass.
-- [ ] 4.3 Stack: add the new-著作 flow and the 別の著作 label to the existing
+- [x] 4.3 Stack: add the new-著作 flow and the 別の著作 label to the existing
       kept-add WebKit test in `tests/deploy/test_shop_stack.py`, without reading
       the cover box (#362). Verify: it fails before 4.2 and passes after, under
       `mise run check:stack`.
 
 ## 5. Deploy notes (design "Migration Plan")
 
-- [ ] 5.1 `deploy/README.md`: fix step 25.8's add-7 line, and add step 27 "A
+- [x] 5.1 `deploy/README.md`: fix step 25.8's add-7 line, and add step 27 "A
       new 著作 from the book" before "## Studio", with one-line commands and no
       `sudo` in the OWNER steps. Verify: `mise run check` and `mise run format`
       pass.
 
 ## 6. Verify
 
-- [ ] 6.1 Write the scenario → test map for every scenario in both spec deltas;
+- [x] 6.1 Write the scenario → test map for every scenario in both spec deltas;
       run `mise run check`, `mise run db:test`, `uv run --locked pytest` and
       `mise exec -- openspec validate kept-add-new-work --strict`. Verify: all
-      pass, and the PR says `Fixes #394` and "Part of #403".
+      pass, and the PR says `Fixes #394` and "Part of #403". Run 2026-12-21: the
+      map is in `design.md`; `db:test` and `--reverse` green, `db:dump` current,
+      pytest not stack 1449 passed, `tests/app` 190 passed, `mise run check`,
+      `mise run format` and `openspec validate --strict` clean. `check:stack`:
+      101 passed, 2 failed
+      (`test_cart_undo_unknown_earlier_status_returns_want`, `test_plan_fees`,
+      load average about 5), both passed alone on a rerun with the kept-add
+      test. Red checks: the pgTAP file and the worker and bun cases failed
+      before the code; the reading-fit rule, the 巻次 reduction and the
+      「新しい著作」 button each switched off alone failed their test.

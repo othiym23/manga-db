@@ -355,3 +355,31 @@ Test-first, cheapest test per defect
   read the cover box (#362).
 
 The scenario → test map is written at Gate 4.
+
+## Scenario → test map
+
+Written at implementation (task 6.1). pgTAP numbers are the assertions of
+`supabase/tests/390_kept_add_new_work.test.sql`; `test_adds` is
+`tests/discover/test_adds.py`, `test_shop_adds` is `tests/app/test_shop_adds.py`
+(bun), and the stack test is `tests/deploy/test_shop_stack.py`.
+
+| Scenario (delta)                                          | Test                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| volume-drafts: A glued volume number made into a new 著作 | `test_adds::test_adds_new_work_chosen_glued_volume`                                                          |
+| volume-drafts: Access points as the processor forms them  | `test_adds::test_adds_new_work_access_point_qualified`                                                       |
+| volume-drafts: The owner's 巻次 is reduced to its number  | `test_adds::test_adds_new_work_access_point_qualified` (「第02巻」 → 2); 390 #12 (stored as typed)           |
+| volume-drafts: An unknown 出版者 waits for its link       | `test_adds::test_adds_new_work_unknown_publisher_waits`                                                      |
+| volume-drafts: Not offered without one record             | 390 #1, #2 (offers), #4 (not_found and 2 records refused 22023), #5 (still kept)                             |
+| volume-drafts: A blank title is refused                   | 390 #4 (blank, U+3000 and NULL title or 巻次 22023), #5                                                      |
+| volume-drafts: Choosing a new 著作 twice                  | 390 #7, #8 (same choice: no write; another 巻次 55000)                                                       |
+| volume-drafts: A new 著作 replaces a separate work        | 390 #9; the reverse and the run: #10, #11, #12                                                               |
+| volume-drafts: The worker cannot choose a new 著作        | 390 #6, #14                                                                                                  |
+| shopping-pwa: The glued number split off                  | `test_shop_adds::test_new_work_prefill`; stack `test_kept_add_actions_offline` (prefill read, no 出版社)     |
+| shopping-pwa: No trailing number                          | `test_shop_adds::test_new_work_prefill` (「試験 : 副題」, 「試験」)                                          |
+| shopping-pwa: Chosen offline                              | stack `test_kept_add_actions_offline` (queued offline, `data-action="new"`, then the server's `work_choice`) |
+| shopping-pwa: A blank title, no request                   | `test_shop_adds::test_new_work_form`; stack `test_kept_add_actions_offline`                                  |
+| shopping-pwa: Not offered for a not-found add             | stack `test_kept_add_actions_offline` (no `button.new-work`); 390 #2                                         |
+| shopping-pwa: Leading zeros and 第…巻 are dropped         | `test_shop_adds::test_volume_sent_as_its_number`, `test_empty_volume_blocked` (the make payload)             |
+| shopping-pwa: Other forms are kept                        | `test_shop_adds::test_volume_sent_as_its_number` (「2.5」, 「別巻」, 「上」)                                 |
+| shopping-pwa: Separate work in Japanese                   | stack `test_kept_add_actions_offline` (button text and confirm); `test_shop_adds::test_labels_say_chosaku`   |
+| shopping-pwa: English unchanged                           | `test_shop_adds::test_labels_say_chosaku`                                                                    |

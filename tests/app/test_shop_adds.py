@@ -142,7 +142,38 @@ const warnings = {
   count: [adds.ownerCount([kept("a"), warned], []), adds.ownerCount([kept("a")], [])],
 };
 
-console.log(JSON.stringify({ search, results, offer, count, actions, submit, warnings, dollar }));
+// kept-add-new-work D5, D6: the 「新しい著作」 prefill, the 巻次 sent as
+// its number, the form's checks in mode new, and the four 著作 labels.
+const prefill = Object.fromEntries([
+  ["glued", { title: "管狐のモナカ２" }],
+  ["spaced", { title: "試験 3" }],
+  ["dai", { title: "試験 第3巻" }],
+  ["subtitle", { title: "試験 : 副題" }],
+  ["decimal", { title: "試験 2.5" }],
+  ["none", { title: "試験" }],
+  ["noFound", null],
+].map(([k, found]) => [k, adds.newWorkPrefill(found)]));
+const volumes = ["02", "第２巻", "(2)", "2.5", "別巻", "00", " ２ ", "上"]
+  .map((v) => adds.normalizeVolume(v));
+globalThis.__queued = [];
+const fresh = { mode: "new", addOpId: "n", title: "管狐のモナカ", volume: "２", label: "本" };
+const newWork = {
+  blankTitle: await adds.submitSettle({ ...fresh, title: " 　" }, () => {}),
+  blankVolume: adds.settleProblem({ ...fresh, volume: "" }),
+  sent: await adds.submitSettle(fresh, () => {}),
+  queued: globalThis.__queued,
+  actions: [kinds(kept("n", { reason: "ambiguous", detail: "volume unclear",
+                              offers: ["make", "new"] })),
+            kinds(kept("o", { reason: "ambiguous", detail: "volume unclear",
+                              offers: ["new"] }))],
+};
+const { LABELS } = await import(process.argv[1].replace(/adds\.js$/, "i18n.js"));
+const labels = Object.fromEntries(["ja", "en"].map((lang) => [lang,
+  ["separateWork", "confirmSeparate", "workSearch", "workNeeded", "newWork", "title",
+   "titleNeeded"].map((k) => LABELS[lang][k])]));
+
+console.log(JSON.stringify({ search, results, offer, count, actions, submit, warnings, dollar,
+                             prefill, volumes, newWork, labels }));
 """
 
 
@@ -258,3 +289,64 @@ def test_warning_lines(answers):
     assert answers["warnings"]["kept"] == []
     count = answers["warnings"]["count"]
     assert count[0] == count[1] == 1
+
+
+def test_new_work_prefill(answers):
+    # kept-add-new-work D5 (spec client/shopping-pwa, "The glued number split
+    # off", "No trailing number"): NFKC, the subtitle dropped, a trailing
+    # number split off, glued or not.
+    p = answers["prefill"]
+    assert p["glued"] == {"title": "管狐のモナカ", "volume": "2"}
+    assert p["spaced"] == {"title": "試験", "volume": "3"}
+    assert p["dai"] == {"title": "試験", "volume": "3"}
+    assert p["subtitle"] == {"title": "試験", "volume": ""}
+    assert p["decimal"] == {"title": "試験", "volume": "2.5"}
+    assert p["none"] == {"title": "試験", "volume": ""}
+    assert p["noFound"] == {"title": "", "volume": ""}
+
+
+def test_volume_sent_as_its_number(answers):
+    # #394 (D6): a bare number in any dress is sent as the number; other
+    # forms as typed, NFKC and trimmed.
+    assert answers["volumes"] == ["2", "2", "2", "2.5", "別巻", "0", "2", "上"]
+
+
+def test_new_work_form(answers):
+    n = answers["newWork"]
+    assert n["blankTitle"] == "titleNeeded"
+    assert n["blankVolume"] == "volumeNeeded"
+    assert n["sent"] is None
+    assert [(q["kind"], q["payload"], q["meta"]) for q in n["queued"]] == [
+        (
+            "add_new",
+            {"add_op_id": "n", "title": "管狐のモナカ", "巻次": "2"},
+            {"label": "本"},
+        )
+    ]
+    # 本から作成 opens the form for make or new (D2).
+    assert n["actions"] == [
+        ["make", "retry", "withdraw"],
+        ["make", "retry", "withdraw"],
+    ]
+
+
+def test_labels_say_chosaku(answers):
+    # spec "The kept-add actions say 著作": ja 著作, en unchanged.
+    assert answers["labels"]["ja"] == [
+        "別の著作",
+        "別の著作として追加しますか？",
+        "著作を検索",
+        "著作を選んでください",
+        "新しい著作",
+        "タイトル",
+        "タイトルが必要です",
+    ]
+    assert answers["labels"]["en"] == [
+        "Separate work",
+        "Add as a separate work?",
+        "Search works",
+        "Choose a work",
+        "New work",
+        "Title",
+        "A title is needed",
+    ]
