@@ -1529,7 +1529,19 @@ commands are for a root shell on euterpe, so they have no `sudo`.
    env LOAD_DSN="postgresql://postgres:trial@127.0.0.1:35432/postgres" mise run load -- --no-images
    ```
 
-   Then read the 雑誌 and 号 lines of its report:
+   The 雑誌 step looks up each demographic's term, and only the seed makes those
+   vocabularies. Seed the trial database, then load the magazines again (after
+   the full load, so the seed's 小売店 and シリーズ matches find rows):
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:trial@127.0.0.1:35432/postgres" mise run seed
+   ```
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:trial@127.0.0.1:35432/postgres" mise run load -- --no-images --only 雑誌 号
+   ```
+
+   Then read the 雑誌 and 号 lines of that second report:
 
    ```sh
    grep -E '^[^,]+,(雑誌|号),' "$(ls -t data/review/load-*.csv | head -1)"
@@ -1548,7 +1560,8 @@ commands are for a root shell on euterpe, so they have no `sudo`.
 
 7. Mac: the same step into euterpe, with the tunnel from step 1 up. It makes no
    NDL request. Expected: exit status 0 (add `--allow-skips` only for what step
-   5 left on purpose), and the same 雑誌 and 号 lines as step 6.
+   5 left on purpose), and the same 雑誌 and 号 lines as step 6's second report
+   (euterpe was seeded in step 15.6).
 
    ```sh
    env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images --only 雑誌 号
@@ -1572,17 +1585,22 @@ commands are for a root shell on euterpe, so they have no `sudo`.
     the file and read those lines.
 
     ```sh
-    cd /volume1/docker/manga-megami/volumes/worker-reports && grep -c -e 百合姫 -e キャラット -e きらら -e Kiss -e CUNE "$(ls -t discover-*.csv | head -1)"
+    cd /volume1/docker/manga-megami/volumes/worker-reports && grep -c -e 百合姫 -e キャラット -e きらら -e Kiss -e CUNE -e リスアニ -e コミックマーケット "$(ls -t discover-*.csv | head -1)"
     ```
 
 Rolling back is a new migration that restores `record_purchase`, `check_origin`,
-`isbn_holding`, `shop_copy` and `shop_pending_copy` as they were before step 2;
-drops the new functions (`want_magazine_issue`, `ensure_magazine_issue`,
-`magazine_code_lookup`, `numbered_by_date`, `magazine_issue`,
-`read_magazine_code`, `check_jan_codes`), the `shop_magazine` view, the
-`magazine_code_reading` type and `著作_雑誌コード`; and puts back the old CHECK
-on `書籍JANコード`. The `shop_issue` enum value stays (a value can't be
-dropped). Then the shop files and the worker from the previous commit. Issues
+`isbn_holding`, `shop_copy` and `shop_pending_copy` as they were before step 2
+(each loses columns, so `CREATE OR REPLACE VIEW` can't do it: drop and create
+the three views again, then grant them again as in
+`20261215000300_shop_views.sql`); revokes the worker's SELECT on
+`magazine_details`; drops the new functions (`want_magazine_issue`,
+`ensure_magazine_issue`, `magazine_code_lookup`, `numbered_by_date`,
+`magazine_issue`, `read_magazine_code`, `check_jan_codes`), the `shop_magazine`
+view, the `magazine_code_reading` type and `著作_雑誌コード`; and puts back the
+old CHECK on `書籍JANコード`. The `shop_issue` enum value stays (a value can't
+be dropped). Before it, every phone sends its outbox, because queued
+`issue_want` entries and purchases with `jan` lines would be refused by the old
+functions. Then the shop files and the worker from the previous commit. Issues
 and copies already made stay, as any the loader made do.
 
 ## Studio

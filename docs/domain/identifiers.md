@@ -465,8 +465,9 @@ example: 雑誌コード `09971`, 2026年1月号 → `4912099710165`. [magcodegu
 A monthly magazine's 本誌 (its regular issues) has a 雑誌コード with an odd last
 digit. Its 増刊 (special issues) use the next even number: 本誌 `13739` →
 増刊 `13740`. A code whose 雑誌コード ends in an even digit is therefore a
-増刊, and its V1V2 is not the 本誌's 月号. For a monthly, V1V2 is the 月号,
-01–12. [magcodeguide2025 p. 2]
+増刊, and its V1V2 is the 月号 of the 本誌 issue it goes with (`13740` with 05
+is the 増刊 of the 本誌's 5月号). For a monthly, V1V2 is the 月号, 01–12.
+[magcodeguide2025 p. 2]
 
 ### ムック and 雑誌扱いコミックス carry a 書籍JAN, not a 491 code
 

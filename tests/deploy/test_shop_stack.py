@@ -5821,6 +5821,18 @@ def test_magazine_scan(stack, world, shop_signed_in):
     expect(result.locator(".kind")).to_have_text("未登録の号")
     expect(result.locator("button")).to_have_text(["欲しい", "カゴに入れる"])
     assert _new_issue(stack) == []
+    # 「カゴに入れる」 on it: a line on the board labelled as the result was
+    # (shop:cart-issue), taken off again, and nothing written.
+    result.locator("button.cart-issue").click()
+    expect(page.locator("#board")).to_be_visible()
+    line = page.locator(f'#board-lines li[data-jan="{NEW_ISSUE}"]')
+    expect(line.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
+    line.locator("button.remove").click()
+    expect(line).to_have_count(0)
+    assert _new_issue(stack) == []
+    _open_scan(page)
+    _type_isbn(page, NEW_ISSUE)
+    expect(result.locator(".kind")).to_have_text("未登録の号")
     # Wanting an uncatalogued issue: 「欲しい」 offline queues issue_want and
     # writes nothing; online, the outbox creates the 巻, its 体現形 with the
     # code, and one want copy (D6, D10).
