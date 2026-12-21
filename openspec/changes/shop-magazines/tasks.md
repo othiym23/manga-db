@@ -158,7 +158,7 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
 ## 6. The loader step for 雑誌 and 号 (about 3 h)
 
-- [ ] 6.1 Read Airtable (reads are pre-approved; no `.env`, never a write):
+- [x] 6.1 Read Airtable (reads are pre-approved; no `.env`, never a write):
       re-export the schema to a scratch path and diff it against
       `airtable_schema.json`; read every 号's `volume number` by magazine (the
       Comic Market catalogue's `C107`-style values, Design call 7), the ガレット
@@ -166,7 +166,7 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       whether the census's code errors were fixed and 号 added since 2026-12-18.
       Report the findings in the PR, and add any form the parser needs to the
       cases. No raw data is committed (`data/` is gitignored).
-- [ ] 6.2 Tests first. `tests/load/test_magazines.py`: the step's plan as pure
+- [x] 6.2 Tests first. `tests/load/test_magazines.py`: the step's plan as pure
       functions over the census cases (百合姫 2026年9月号 keeps its code and
       11月号 loses it; Kiss 613号 and 626号 both lose a shared code;
       `parse_volume_number`'s forms; a 増刊; each report kind), and one database
@@ -179,19 +179,19 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
       the same file, Bad check digit; One code on two issues; Shared code with
       no pattern to decide; A sale date a year early; Failing codes fail the
       run.)
-- [ ] 6.3 `scripts/load/config.py`: `AIRTABLE_TABLES` gains `雑誌` and `号` (ids
+- [x] 6.3 `scripts/load/config.py`: `AIRTABLE_TABLES` gains `雑誌` and `号` (ids
       from 6.1), `PRIMARY_FIELD`, `DOUJINSHI_MAGAZINES`, and the `STEPS` entry
       after `書籍` and before `購入`.
-- [ ] 6.4 `scripts/load/magazines.py`: `step(conn, records, report)` and
+- [x] 6.4 `scripts/load/magazines.py`: `step(conn, records, report)` and
       `parse_volume_number` (D12): 著作, 表現形, `magazine_details`,
       classification 付与, `著作_雑誌コード`, 巻 and
       `edition_run`, 体現形, 個別資料
       and origins (`airtable_load`, side row `号`).
-- [ ] 6.5 `scripts/load/report.py`: the kinds `awaiting-doujinshi`,
+- [x] 6.5 `scripts/load/report.py`: the kinds `awaiting-doujinshi`,
       `digital-not-loaded`, `jan-not-stored`, `magazine-code-disagrees`,
       `code-withheld` (failing) and `issue-date-suspect`;
       `scripts/load/__main__.py` accepts `--only 雑誌 号`.
-- [ ] 6.6 `mise run check:py` and
+- [x] 6.6 `mise run check:py` and
       `uv run --locked pytest tests/load tests/discover` green.
 
 ## 7. The shop app: scan, lookup and results (about 2 h)

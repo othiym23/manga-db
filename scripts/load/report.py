@@ -75,10 +75,23 @@ class Kind(StrEnum):
     PENDING_RELEASED = (
         "pending-released"  # a released discovered copy moved to want or queued (#282)
     )
+    # The 雑誌 and 号 step (shop-magazines D12).
+    AWAITING_DOUJINSHI = "awaiting-doujinshi"  # ガレット: moves to 同人誌 in #305
+    DIGITAL_NOT_LOADED = "digital-not-loaded"  # a digital 号, or both's digital half
+    JAN_NOT_STORED = "jan-not-stored"  # a 458 JAN or other code: not stored
+    MAGAZINE_CODE_DISAGREES = "magazine-code-disagrees"  # no 雑誌コード recorded
+    CODE_WITHHELD = "code-withheld"  # a 491 code that failed a check (fails the run)
+    ISSUE_DATE_SUSPECT = "issue-date-suspect"  # a sale date far from its 月号
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
-FAILING = {Kind.SKIPPED, Kind.MERGED, Kind.UNRESOLVED, Kind.EVENT_UNPARSED}
+FAILING = {
+    Kind.SKIPPED,
+    Kind.MERGED,
+    Kind.UNRESOLVED,
+    Kind.EVENT_UNPARSED,
+    Kind.CODE_WITHHELD,
+}
 
 
 @dataclass(frozen=True)
