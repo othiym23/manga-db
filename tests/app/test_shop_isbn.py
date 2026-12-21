@@ -92,6 +92,10 @@ CASES = [
         ["9798898630676"],
     ),
     ("isbn", "findIsbns", ["9784065443576"], ["9784065443576"]),
+    # A 奥付's phone numbers are 3 hyphenated groups, never an ISBN-10 (4).
+    ("isbn", "findIsbns", ["電話 03-5395-3606 販売 03-5395-5817"], []),
+    # Live Text's digits glued to the ISBN field's 9784 (review, Important 1).
+    ("isbn", "typedIsbns", ["97849784065443576"], ["9784065443576"]),
 ]
 
 SCRIPT = """

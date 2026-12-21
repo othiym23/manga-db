@@ -681,16 +681,24 @@ $("#isbn-input").addEventListener("focus", (event) => {
 // never glued to the text (shop-read-printed-isbn D3; Live Text inserts
 // into a number-pad field too, design "Device findings" (c)). A key
 // typed, or text put over a selection, is left as it is.
+// An IME's marked text, not yet chosen (keyCode 229: older WebKit's IME
+// keys); neither field acts on it.
+const composing = (event) => event.isComposing || event.keyCode === 229;
+
 $("#isbn-input").addEventListener("beforeinput", (event) => {
   const field = event.currentTarget;
   const untouched = field.value === ISBN_START;
   const caret = field.selectionStart === field.selectionEnd;
-  insertAt = untouched && caret ? field.selectionStart : null;
+  // Only an insertion (a paste, Live Text, dropped text), never an undo or a
+  // composition (review, Minors 3, 4).
+  const insertion = event.inputType?.startsWith("insert") && !composing(event);
+  insertAt = untouched && caret && insertion ? field.selectionStart : null;
 });
 $("#isbn-input").addEventListener("input", (event) => {
   const field = event.currentTarget;
   const at = insertAt;
   insertAt = null;
+  if (composing(event)) return;
   const added = field.value.length - ISBN_START.length;
   if (at === null || added <= 1) return;
   field.value = field.value.slice(at, at + added);
@@ -734,15 +742,30 @@ $("#text-back").addEventListener("click", () => {
   heading.tabIndex = -1;
   heading.focus();
 });
+// Looks the field's text up; on a read (an ISBN taken, or a choice shown)
+// the field lets go of the keyboard, which would cover the result. With no
+// ISBN found it keeps focus, for another try.
+function lookUpField(field) {
+  const taken = lookUpText(field.value);
+  if (taken || $("#scan-choice")) field.blur();
+}
+
+// A composition is looked up once it ends, by how much it added.
+function textArrived(field) {
+  const grew = field.value.length - textLength;
+  textLength = field.value.length;
+  if (grew > 1) lookUpField(field);
+}
+
 $("#text-input").addEventListener("input", (event) => {
-  const { value } = event.currentTarget;
-  const grew = value.length - textLength;
-  textLength = value.length;
-  if (grew > 1) lookUpText(value);
+  if (!composing(event)) textArrived(event.currentTarget);
+});
+$("#text-input").addEventListener("compositionend", (event) => {
+  textArrived(event.currentTarget);
 });
 $("#text-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  lookUpText($("#text-input").value);
+  lookUpField($("#text-input"));
 });
 
 // 「カゴから外す」: the copy goes back to the status it had (cart.js); an

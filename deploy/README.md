@@ -1342,6 +1342,9 @@ command is one line.
    unchanged.
 4. Owner: in airplane mode, 「文字で読む」 again on a listed volume: the result
    comes from the device's data.
+5. Owner: in スキャン's ISBN field (holding 9784), choose AutoFill → Scan Text
+   and select just a volume's ISBN, then 照会: the lookup shows that volume (the
+   9784 is replaced, not glued to the digits).
 
 Rolling back is the shop files from the previous commit.
 

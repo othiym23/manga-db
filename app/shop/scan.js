@@ -16,7 +16,7 @@ import { snapshot } from "./cache.js";
 import { applyLabels } from "./i18n.js";
 import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
-import { acceptCode, findIsbns, ISBN_CODE, normalizeIsbn } from "./isbn.js";
+import { acceptCode, findIsbns, ISBN_CODE, normalizeIsbn, typedIsbns } from "./isbn.js";
 import { renderCard } from "./lists.js";
 
 export { acceptCode, normalizeIsbn };
@@ -160,7 +160,8 @@ export function startCamera() {
   starting = getCamera()
     .then((media) => {
       stream = media;
-      showCameraNote(false);
+      // While text is read the video stays hidden (review, Minor 5).
+      if (!reading) showCameraNote(false);
       video().srcObject = media;
       // The owner left the scan view while the camera was being asked for:
       // stop it at once. The page went to the background instead: keep the
@@ -169,7 +170,9 @@ export function startCamera() {
       else if (document.visibilityState !== "hidden") resumeStream();
       else setTracks(media, false);
     })
-    .catch(() => showCameraNote(true))
+    .catch(() => {
+      if (!reading) showCameraNote(true);
+    })
     .finally(() => {
       starting = null;
     });
@@ -615,7 +618,10 @@ function showChoice(isbns) {
 // One is taken as a scan's; several are offered (D5); none says so.
 // Returns whether an ISBN was taken.
 export function lookUpText(raw) {
-  const isbns = findIsbns(raw);
+  return takeIsbns(findIsbns(raw));
+}
+
+function takeIsbns(isbns) {
   if (isbns.length === 1) {
     [shown] = isbns;
     accept(shown);
@@ -678,7 +684,8 @@ export function submitTyped(raw) {
     return false;
   }
   if (!isbn || !ISBN_CODE.test(isbn)) {
-    if (findIsbns(raw).length > 0) return lookUpText(raw);
+    const found = typedIsbns(raw);
+    if (found.length > 0) return takeIsbns(found);
     clearResult();
     showHint("invalidIsbn");
     return false;

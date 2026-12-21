@@ -86,22 +86,26 @@ export function findIsbns(text) {
   const s = String(text ?? "").normalize("NFKC").toUpperCase().replace(DASHES, "-");
   const runs = [[]];
   for (const [, token, space] of s.matchAll(PIECES)) {
-    if (token) runs.at(-1).push(token.replace(/-/g, ""));
+    if (token) runs.at(-1).push({ digits: token.replace(/-/g, ""), groups: token.split("-") });
     else if (!space) runs.push([]);
   }
   const found = new Set();
   for (const tokens of runs) {
     tokens.forEach((_, start) => {
       let candidate = "";
-      for (const token of tokens.slice(start)) {
-        candidate += token;
+      for (const { digits, groups } of tokens.slice(start)) {
+        candidate += digits;
         if (candidate.length > 13) break;
         if (candidate.length === 13 && /^97[89]\d{10}$/.test(candidate)) {
           if (normalizeIsbn(candidate) === candidate) found.add(candidate);
         } else if (candidate.length === 10 && /^\d{9}[\dX]$/.test(candidate)) {
           // The tail of a 13-digit ISBN written with spaces, not an ISBN-10.
-          const before = tokens[start - 1];
+          const before = tokens[start - 1]?.digits;
           if (before === "978" || before === "979") continue;
+          // One hyphenated token is an ISBN-10 only in its 4 groups, the check
+          // digit alone last: a phone number (03-5395-3606) has 3.
+          const whole = candidate === digits && groups.length > 1;
+          if (whole && (groups.length !== 4 || groups[3].length !== 1)) continue;
           const isbn = normalizeIsbn(candidate);
           if (isbn) found.add(isbn);
         }
@@ -109,4 +113,15 @@ export function findIsbns(text) {
     });
   }
   return [...found];
+}
+
+// The ISBNs in what was typed or put into the ISBN field (shop-read-printed-
+// isbn D3). When none is found and the field's 9784 is still in front, as
+// when Live Text's digits were inserted after it with no beforeinput to
+// replace it, the rest is searched too; a check digit still guards it.
+export function typedIsbns(raw) {
+  const found = findIsbns(raw);
+  const text = String(raw ?? "");
+  if (found.length > 0 || !text.startsWith("9784")) return found;
+  return findIsbns(text.slice(4));
 }

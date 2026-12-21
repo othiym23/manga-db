@@ -271,6 +271,19 @@ The owner, 2026-12-20, in the installed shop app, iOS in English (comments on
   event, as a paste or Live Text makes) rather than a dispatched `paste` event;
   the typed-field step checks the field holds the pasted text alone before 照会.
 - **D9:** `deploy/README.md` step 26, not 21 (renumber at merge if needed).
+- **Review fixes (2026-12-20).**
+  - D2: a 10-character candidate from one hyphenated token must have 4 groups
+    with a one-character last group, so a 奥付's phone number (`03-5395-3606`)
+    is never an ISBN-10.
+  - D3: when nothing is found and the typed text starts with `9784`, the rest is
+    searched too (`typedIsbns`), so Live Text's digits glued to the 9784
+    (`97849784065443576`) still find the ISBN if no `beforeinput` replaced it.
+    The insertion rule acts only on insert `inputType`s outside an IME
+    composition.
+  - D4: the text field waits for a composition to end before looking up; it lets
+    go of the keyboard after a read (an ISBN taken or a choice shown) and keeps
+    focus when none is found; a camera grant that arrives while text is read
+    leaves the video hidden.
 
 ## Spec deltas
 

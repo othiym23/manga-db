@@ -62,10 +62,11 @@ access is part of any task.
 
 - [x] 5.1 `deploy/README.md` step 26 (design D9; renumber at merge if needed).
       `mise run format`, `mise run check`.
-- [ ] 5.2 Verify: `uv run --locked pytest tests/app`, `mise run check:stack`,
+- [x] 5.2 Verify: `uv run --locked pytest tests/app`, `mise run check:stack`,
       `mise exec -- openspec validate shop-read-printed-isbn --strict`. The PR
       says "Part of #284" and which of A or B was built. The checks passed on
-      2026-12-20 (173 app tests; stack 100 passed); the PR is not opened yet.
+      2026-12-20 (175 app tests; full stack 100 passed, and the scan tests again
+      after the review fixes); the PR says A was built.
 
 ## 6. Tesseract.js (B; only when 1.1 rules out A; about a day)
 
