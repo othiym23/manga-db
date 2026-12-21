@@ -15,6 +15,14 @@ The live replies these copy, checked by the owner with curl on 2026-12-20:
   for that book on this host.
 - `…/P/4999999994.09.LZZZZZZZ.jpg` (a made-up ISBN-10) → the same 43-byte GIF.
 
+Their CORS headers, measured 2026-12-20 with `-H 'Origin: https://shop.invalid'`
+(pwa-amazon-covers task 1.1): 4088725093 → `HTTP/2 200`, `content-type:
+image/jpeg`, `content-length: 61608`, `cache-control: max-age=86400,public`,
+`access-control-allow-origin: *`, no `vary`; 4825101210 → `HTTP/2 200`,
+`content-type: image/gif`, `content-length: 43`, `cache-control:
+max-age=300,public`, `access-control-allow-origin: *`, no `vary`. The stack
+routes send the same `access-control-allow-origin`.
+
     uv run --locked python tests/deploy/make_cover_fixtures.py
 
 Run once; both files are committed. Rerunning writes the same bytes.

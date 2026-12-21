@@ -18,7 +18,9 @@ SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
   build.onLoad({ filter: /\/app\/shop\/auth\.js$/ }, () => ({ loader: "js",
     contents: "export const db = globalThis.__db;" +
-      "export const REQUEST_TIMEOUT_MS = 0; export const timed = null;" }));
+      "export const REQUEST_TIMEOUT_MS = 0;" +
+      "export const timed = async (build) => { try { return await build(new AbortController().signal); }" +
+      " catch (error) { return { error, status: 0 }; } };" }));
   build.onLoad({ filter: /\/app\/shop\/idb\.js$/ }, () => ({ loader: "js",
     contents: "const s = () => globalThis.__idb;" +
       "export const keys = (...a) => s().keys(...a);" +
@@ -36,16 +38,40 @@ globalThis.__db = { storage: { from: () => ({ download: async (path) => {
            error: null };
 } }) } };
 
-const { cacheImages } = await import(process.argv[1]);
+// Amazon (pwa-amazon-covers D4): fetch answers a 978 ISBN-10 from `shelf`
+// (code → {type, w, h}), "cut" with a network failure; createImageBitmap reads
+// the size the stub fetch put in the blob's type ("image/x-WxH").
+const amazonCalls = [];
+let shelf = {};
+globalThis.fetch = async (url, options) => {
+  amazonCalls.push({ url, options });
+  await new Promise((r) => setTimeout(r, 20));
+  const code = url.match(/\/P\/(\w+)\./)[1];
+  if (shelf[code] === "cut") throw new TypeError("Failed to fetch");
+  const [w, h] = shelf[code] ?? [300, 475];
+  return { ok: true, blob: async () => new Blob(["x"], { type: `image/x-${w}x${h}` }) };
+};
+globalThis.createImageBitmap = async (blob) => {
+  const [w, h] = blob.type.slice(8).split("x").map(Number);
+  return { width: w, height: h, close() {} };
+};
+
+const { cacheImages, imagesOf, pruneImages } = await import(process.argv[1]);
 const image = (path) => ({ bucket: "cover_image", path, mime: null });
 
 // have: keys already stored; paths: listed; room: puts accepted before
 // QuotaExceededError (null: no limit).
-async function run({ have, paths, room = null }) {
+async function run({ have, paths, room = null, none = {}, failed = {}, shelf: s = {} }) {
   const stored = [...have];
+  const prefs = { amazonNone: { ...none }, amazonFailed: { ...failed } };
+  shelf = s;
+  amazonCalls.length = 0;
   globalThis.__idb = {
     keys: async () => [...stored],
+    get: async (store, key) => (store === "prefs" ? prefs[key] : undefined),
+    del: async (store, key) => { stored.splice(stored.indexOf(key), 1); },
     put: async (store, entry, key) => {
+      if (store === "prefs") { prefs[key] = entry; return; }
       if (room !== null && stored.length - have.length >= room) {
         throw new DOMException("full", "QuotaExceededError");
       }
@@ -53,12 +79,54 @@ async function run({ have, paths, room = null }) {
     },
   };
   const progress = [];
-  const result = await cacheImages(paths.map(image), (p) => progress.push({ ...p }));
-  return { result, progress };
+  const result = await cacheImages(
+    paths.map((p) => (typeof p === "string" ? image(p) : p)),
+    (p) => progress.push({ ...p }),
+  );
+  return { result, progress, stored, prefs: prefs.amazonNone, state: prefs, calls: [...amazonCalls] };
 }
 
+const amazon = (path) => ({ bucket: "amazon", path, mime: null });
+const HOUR = 3600 * 1000;
+
 const names = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+// The order: stored covers and marks, then Amazon entries, each sorted.
+const rows = [
+  { isbn: "9784088725093", cover_path: null, mark_path: null },
+  { isbn: "9784000000086", cover_path: "c/z.jpg", mark_path: null },
+  { isbn: "9791234567896", cover_path: null, mark_path: null },
+  { isbn: null, cover_path: null, mark_path: "m.png", mark_mime: "image/png" },
+  { isbn: "9784009999992", cover_path: null, mark_path: null },
+  { isbn: "9784088725093", cover_path: null, mark_path: null },
+];
+const listed = imagesOf(rows);
+const order = listed.map((i) => `${i.bucket}/${i.path}`);
+const quota = await run({ have: [], paths: listed, room: 2 });
+
+// "No image": the placeholder is recorded, counted, and asked again after 24 h.
+const now = Date.now();
+const none = await run({
+  have: [], paths: [amazon("1111111111"), amazon("2222222222"), amazon("3333333333"),
+                    amazon("4444444444")],
+  none: { "2222222222": now - 1 * HOUR, "3333333333": now - 25 * HOUR },
+  shelf: { "1111111111": [1, 1], "3333333333": [1, 1], "4444444444": "cut" },
+});
+// A failed download is recorded, asked again after an hour, and five in a row
+// end the run's Amazon downloads.
+const codes = Array.from({ length: 20 }, (_, i) => String(1000000000 + i));
+const down = await run({ have: [], paths: codes.map(amazon),
+                         shelf: Object.fromEntries(codes.map((c) => [c, "cut"])) });
+const later = await run({ have: [], paths: [...codes.map(amazon), amazon("2000000000")],
+                          failed: { ...down.state.amazonFailed, "2000000000": now - 2 * HOUR },
+                          shelf: {} });
+const pruned = await run({ have: ["amazon/1111111111", "amazon/5555555555"], paths: [],
+                           none: { "1111111111": now, "5555555555": now } });
+await pruneImages(["amazon/1111111111"]);
+
 console.log(JSON.stringify({
+  order, quota, none, down: { calls: down.calls.length, failed: Object.keys(down.state.amazonFailed) },
+  later: later.calls.map((c) => c.url.split("/P/")[1].slice(0, 10)),
+  pruned: { stored: pruned.stored, prefs: pruned.state.amazonNone },
   saving: await run({ have: ["cover_image/old0", "cover_image/old1"],
                       paths: [...names(2, "old"), ...names(6, "new")] }),
   full: await run({ have: [], paths: names(10, "new"), room: 3 }),
@@ -112,3 +180,57 @@ def test_failed_download_is_not_counted(answers):
 def test_nothing_to_save_reports_nothing(answers):
     assert answers["nothing"]["progress"] == []
     assert answers["nothing"]["result"]["added"] == 0
+
+
+def test_amazon_entries_follow_stored_and_a_quota_stop_keeps_them(answers):
+    # D4: each sorted, the stored cover and mark first; 979, no-ISBN and
+    # covered copies add no Amazon entry, and one ISBN adds one.
+    assert [k.split("/")[0] for k in answers["order"]] == [
+        "composite_mark",
+        "cover_image",
+        "amazon",
+        "amazon",
+    ]
+    amazon_keys = answers["order"][2:]
+    assert amazon_keys == sorted(amazon_keys) and len(amazon_keys) == 2
+    quota = answers["quota"]
+    assert quota["result"]["full"] is True
+    assert quota["result"]["saved"] == 2
+    assert len(quota["stored"]) == 2 and not any(
+        k.startswith("amazon/") for k in quota["stored"]
+    )
+    # No credentials, no Referer, a CORS read (D3 A).
+    options = quota["calls"][0]["options"]
+    assert options["mode"] == "cors"
+    assert options["credentials"] == "omit"
+    assert options["referrerPolicy"] == "no-referrer"
+
+
+def test_amazon_none_is_recorded_counted_and_asked_after_a_day(answers):
+    none = answers["none"]
+    asked = sorted(c["url"].split("/P/")[1][:10] for c in none["calls"])
+    # 2222 was checked an hour ago: not asked. 3333's check is a day old: asked.
+    assert asked == ["1111111111", "3333333333", "4444444444"]
+    assert none["result"]["added"] == 0
+    # 1111 and 3333 were placeholders (checked now), 2222 stays, 4444 failed.
+    assert set(none["prefs"]) == {"1111111111", "2222222222", "3333333333"}
+    assert none["prefs"]["3333333333"] > none["prefs"]["2222222222"]
+    assert none["result"]["saved"] == 3 and none["result"]["total"] == 4
+    assert none["stored"] == []
+
+
+def test_prune_drops_amazon_none_entries_not_kept(answers):
+    assert set(answers["pruned"]["prefs"]) == {"1111111111"}
+    assert answers["pruned"]["stored"] == ["amazon/1111111111"]
+
+
+def test_failed_amazon_downloads_wait_an_hour_and_stop_the_run(answers):
+    down = answers["down"]
+    # Five failures in a row end the run: the four lanes in flight finish, and
+    # no more start.
+    assert 5 <= down["calls"] <= 8
+    assert len(down["failed"]) == down["calls"]
+    # Each failed ISBN is skipped for an hour; one failed two hours ago is asked.
+    assert set(answers["later"]) == (
+        {f"{1000000000 + i}" for i in range(20)} - set(down["failed"])
+    ) | {"2000000000"}

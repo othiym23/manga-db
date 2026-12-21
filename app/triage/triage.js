@@ -2,6 +2,7 @@
 // No build step: supabase-js is the vendored UMD bundle (window.supabase), and
 // config.js, which is not in git, exports the anon key (design D2).
 import { anonKey } from "./config.js";
+import { amazonImg } from "../shop/cover.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -49,6 +50,7 @@ const LABELS = {
     release: "発売日",
     publisher: "出版社",
     isbn: "ISBN",
+    amazonTag: "Amazon",
     want: "買いたい",
     queued: "後で",
     research: "調べる",
@@ -79,6 +81,7 @@ const LABELS = {
     release: "Release date",
     publisher: "Publisher",
     isbn: "ISBN",
+    amazonTag: "Amazon",
     want: "Want",
     queued: "Later",
     research: "Research",
@@ -259,6 +262,25 @@ async function loadList() {
   updateCount();
 }
 
+// Amazon's cover for a 978 ISBN in the card's box, with the tag under it
+// (pwa-amazon-covers D7). Online only, nothing saved. A 979 or missing ISBN
+// has no address, so its card loses the box; a placeholder or failed load
+// leaves the box empty, and the tag stays hidden until a real image shows.
+function addCover(card, isbn) {
+  const box = card.querySelector(".cover-box");
+  const img = amazonImg(isbn);
+  if (!img) {
+    box.remove();
+    return;
+  }
+  const tag = box.querySelector(".amazon-tag");
+  tag.hidden = true;
+  img.addEventListener("load", () => {
+    tag.hidden = img.hidden; // amazonImg's own listener has run by now
+  });
+  box.prepend(img);
+}
+
 function renderCard(row) {
   const card = $("#card").content.firstElementChild.cloneNode(true);
   card.dataset.copyId = row["個別資料_id"];
@@ -269,6 +291,7 @@ function renderCard(row) {
     }
     dd.textContent = value ?? "—";
   }
+  addCover(card, row.isbn);
   applyLabels(card);
   card.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");

@@ -6,7 +6,9 @@
 //   attention  writes refused for a reason a retry can't fix (keyPath op_id)
 //   adds       local adds and their mirrored outcomes (keyPath op_id)
 //   images     Storage path → {type, bytes}         (out-of-line keys)
-//   prefs      name → value: preset, filter, lang   (out-of-line keys)
+//   prefs      name → value: preset, filter, lang, newStores, lastSync,
+//              amazonNone, amazonFailed (cache.js: ISBN-10 → checked at)
+//              (out-of-line keys)
 //   cart       the 会計 board (out-of-line keys; cart.js's header):
 //              個別資料 id → the copy's status before the cart;
 //              "copy:<id>" → {key, copy, added_at}, when it went in;
