@@ -71,6 +71,8 @@ class Outcome:
     suggested: int | None = None
 
 
+# Both queries skip magazine issues (edition_type 雑誌): a magazine is no
+# followed series, and its issues have no ISBN to find (shop-magazines D15).
 _LATEST = """
 SELECT DISTINCT ON (e.id, k.edition_type)
     e.id, k.edition_type, w.title, t.id, t."出版社_id", p.native_name,
@@ -89,6 +91,7 @@ INNER JOIN "表現形" AS e ON e.id = k."表現形_id"
 INNER JOIN "著作" AS w ON w.id = e."著作_id"
 INNER JOIN "出版社" AS p ON p.id = t."出版社_id"
 WHERE e.language = 'ja' AND w."連載状況" NOT IN ('完結', '打ち切り')
+    AND k.edition_type <> '雑誌'
 ORDER BY e.id, k.edition_type,
     t.release_date DESC NULLS LAST, k."巻次" DESC, t.id DESC
 """
@@ -99,6 +102,7 @@ SELECT k."表現形_id", k.edition_type, k."巻次",
         SELECT 1 FROM "体現形" AS t WHERE t."巻_id" = k.id AND t.isbn IS NULL
     )
 FROM "巻" AS k
+WHERE k.edition_type <> '雑誌'
 """
 
 

@@ -149,11 +149,11 @@ groups 2 to 4 and 9), `supabase/tests/380_magazines.test.sql`.
 
 ## 5. The discovery worker skips magazines (about 0.5 h)
 
-- [ ] 5.1 Test first, in `tests/discover/test_series.py`: a 雑誌 巻 whose
+- [x] 5.1 Test first, in `tests/discover/test_series.py`: a 雑誌 巻 whose
       体現形 has no ISBN yields no Run and no awaiting volume, beside an
       ordinary series that still does (the NDL client faked, as there; no NDL
       request).
-- [ ] 5.2 `scripts/discover/series.py`: `_LATEST` and `_VOLUMES` exclude
+- [x] 5.2 `scripts/discover/series.py`: `_LATEST` and `_VOLUMES` exclude
       `edition_type = '雑誌'` (D15).
 
 ## 6. The loader step for 雑誌 and 号 (about 3 h)

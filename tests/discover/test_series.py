@@ -356,6 +356,19 @@ def test_load_runs_excludes_completed(conn):
     assert [r.expression_id for r in series.load_runs(conn)] == [live]
 
 
+def test_magazine_issues_are_not_a_run(conn):
+    # shop-magazines D15: a magazine's ISBN-less issues would otherwise be a
+    # followed run, each issue looked up at NDL on every worker run.
+    p = pub(conn)
+    series_expr = expression(conn, "X")
+    volume(conn, series_expr, "1", p)  # no ISBN: awaiting one
+    magazine = expression(conn, "コミック百合姫")
+    volume(conn, magazine, "2026年4月号", p, date(2026, 2, 18), edition="雑誌")
+    (found,) = series.load_runs(conn)
+    assert (found.expression_id, found.volumes_awaiting_isbn) == (series_expr, {"1"})
+    assert magazine not in {r[0] for r in conn.execute(series._VOLUMES)}
+
+
 def test_series_without_manifestation_has_no_run(conn):
     e = expression(conn, "X")
     run_row(conn, e, "単行本")
