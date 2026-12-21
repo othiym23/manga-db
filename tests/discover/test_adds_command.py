@@ -40,6 +40,7 @@ class World:
     def __init__(self, monkeypatch, work, outcomes):
         self.opened, self.conns, self.budgets, self.limits = [], [], [], []
         self.conn_dsns = []
+        self.confirmed = []
 
         def connect(dsn):
             self.conn_dsns.append(dsn)
@@ -68,6 +69,9 @@ class World:
 
         monkeypatch.setattr(adds, "has_work", lambda conn: work)
         monkeypatch.setattr(adds, "process", process)
+        monkeypatch.setattr(
+            adds, "confirm_releases", lambda *a, **k: self.confirmed.append(k) or {}
+        )
         self.seams = dict(
             connect=connect, lock_connect=lock_connect, make_client=make_client
         )
@@ -99,6 +103,7 @@ def test_settled_adds_write_a_report_with_the_pass_budget(monkeypatch, tmp_path)
     assert run(world, tmp_path, "--limit", "5") == 0
     assert world.budgets == [adds.BUDGET]
     assert world.limits == [5]
+    assert world.confirmed == [{"offline": False}]  # the tick looks up due marks
     assert all(c.closed for c in world.conns) and len(world.conns) == 2
     assert [p.name[:5] for p in tmp_path.iterdir()] == ["adds-"]
 

@@ -60,6 +60,15 @@ class Kind(StrEnum):
     NAME_MISMATCH = "name-mismatch"  # a purchase's typed name vs its date and store
     ADD_KEPT = "add-kept"  # a shop add kept for the owner, with its reason
     ADD_WARNING = "add-warning"  # a shop add settled with a warning (#309, D17)
+    RELEASE_CONFIRMED = (
+        "release-confirmed"  # a 体現形 awaiting NDL confirmed by its record (#309, D6)
+    )
+    RELEASE_DIFFERS = (
+        "release-differs"  # ... whose record reads another 巻次 or 出版社 (#309, D6)
+    )
+    PUBLISHER_VARIANT = (
+        "publisher-variant"  # a printed 出版者 recorded as a variant (#309, D10)
+    )
     PENDING_RELEASED = (
         "pending-released"  # a released discovered copy moved to want or queued (#282)
     )

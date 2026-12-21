@@ -177,6 +177,7 @@ def test_worker_writes_ndl_records(stack):
             "the worker test') FROM shop_add_state "
             "WHERE isbn IS NOT NULL AND state = 'queued'"
         )
+        conn.execute(PUSH_MARKS)
         assert conn.execute(ISBN_ADDS_DUE).fetchone() == (0,)
     try:
         with psycopg.connect(stack["dsn"], autocommit=True) as conn:
@@ -203,13 +204,22 @@ def test_worker_writes_ndl_records(stack):
     assert ran.stdout.strip() == "ok 1 1 1 1", ran.stderr
 
 
-# Adds the worker would send to NDL: queued with an ISBN, or kept not_found
-# and due for a retry (scripts/discover/adds.py _DUE, any age).
+# What the worker would send to NDL: adds queued with an ISBN, or kept
+# not_found and due for a retry (scripts/discover/adds.py _DUE, any age), and
+# 体現形 awaiting NDL whose lookup is due (adds._DUE_MARKS).
 ISBN_ADDS_DUE = """
-SELECT count(*) FROM shop_add_state
-WHERE isbn IS NOT NULL
-  AND (state = 'queued' OR (state = 'kept' AND reason = 'not_found'))
+SELECT (SELECT count(*) FROM shop_add_state
+        WHERE isbn IS NOT NULL
+          AND (state = 'queued' OR (state = 'kept' AND reason = 'not_found')))
+     + (SELECT count(*) FROM release_awaiting_ndl WHERE next_lookup_at <= now())
 """
+
+# A mark left by another stack test (make from the book) would be looked up at
+# NDL once the role has its password: push it out of reach first.
+PUSH_MARKS = (
+    "UPDATE release_awaiting_ndl SET next_lookup_at = now() + interval '30 days' "
+    "WHERE next_lookup_at <= now()"
+)
 
 
 def _daily_run_too_close(logs: str, now: datetime) -> str | None:
@@ -258,6 +268,7 @@ def test_worker_settles_title_only_add(stack, owner):
             "the worker test') FROM shop_add_state "
             "WHERE isbn IS NOT NULL AND state = 'queued'"
         )
+        conn.execute(PUSH_MARKS)
         assert conn.execute(ISBN_ADDS_DUE).fetchone() == (0,)
         (add_id,) = conn.execute(
             "INSERT INTO shop_add (op_id, title) VALUES (gen_random_uuid(), %s) "

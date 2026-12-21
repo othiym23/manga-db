@@ -235,6 +235,13 @@ def run_adds(
                 try:
                     with locks.ending_run(client):
                         adds.process(conn, client, rep, args.limit)
+                        adds.confirm_releases(
+                            conn,
+                            client,
+                            rep,
+                            args.limit,
+                            offline=client.stopped is not None,
+                        )
                 finally:
                     cooldown.record(client)
         finally:

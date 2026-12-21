@@ -954,3 +954,91 @@ def test_adds_run_typed_volume(db):
     q(dsn, "SELECT file_add_under_run(%s, %s, '愛蔵版', '2')", (op(dsn, add_id), wid))
     assert settle(conn, client, add_id) == "added"
     assert released(dsn, ONESHOT) == [(wid, "愛蔵版", "2", shueisha, "集英社")]
+
+
+AWAITING = "9784253000000"
+
+
+def awaiting(dsn, number="2", name="秋田書店", isbn=AWAITING):
+    """A 体現形 made from the book, awaiting NDL: (体現形 id, 出版社 id)."""
+    pid = publisher(dsn, name)
+    _, eid = work(dsn, "環と周", "環と周")
+    tid = volume(dsn, eid, pid, number, isbn=isbn)
+    q(dsn, 'INSERT INTO release_awaiting_ndl ("体現形_id") VALUES (%s)', (tid,))
+    return tid, pid
+
+
+def record(**fields):
+    return oneshot(**({"isbns": frozenset({AWAITING}), "volume": "2"} | fields))
+
+
+def made(dsn, tid):
+    """(release_date, 出版者, 巻次, 出版社 id, marks left, ISBN seen)."""
+    return q(
+        dsn,
+        'SELECT t.release_date::text, t."出版者", k."巻次", t."出版社_id", '
+        '(SELECT count(*) FROM release_awaiting_ndl WHERE "体現形_id" = t.id), '
+        "(SELECT count(*) FROM seen_identifier WHERE source_kind = 'ndl_search' "
+        'AND identifier = t.isbn) FROM "体現形" AS t JOIN "巻" AS k ON k.id = t."巻_id" '
+        "WHERE t.id = %s",
+        (tid,),
+    )[0]
+
+
+def test_release_confirmed(db):
+    dsn, conn = db
+    tid, pid = awaiting(dsn)
+    client = StubClient({AWAITING: [record(issued="2027-01-09", publisher="秋田書店")]})
+    rep = Report()
+    assert adds.confirm_releases(conn, client, rep) == {"confirmed": 1}
+    assert made(dsn, tid) == ("2027-01-09", "秋田書店", "2", pid, 0, 1)
+    assert [(i.kind, i.target) for i in rep.items] == [
+        (Kind.RELEASE_CONFIRMED, AWAITING)
+    ]
+
+
+def test_release_still_missing_waits(db):
+    dsn, conn = db
+    tid, _ = awaiting(dsn)
+    client = StubClient({AWAITING: []})
+    rep = Report()
+    assert adds.confirm_releases(conn, client, rep) == {"waiting": 1}
+    assert made(dsn, tid)[4] == 1 and made(dsn, tid)[:2] == (None, None)
+    (later,) = q(
+        dsn,
+        "SELECT next_lookup_at > now() + interval '6 days' FROM release_awaiting_ndl",
+    )[0]
+    assert later and not rep.items
+    # Not due for a week: a second pass sends nothing.
+    adds.confirm_releases(conn, client, rep)
+    assert client.calls == [AWAITING]
+    assert not adds.has_work(conn)
+
+
+def test_release_differs_reported(db):
+    dsn, conn = db
+    tid, pid = awaiting(dsn)
+    publisher(dsn, "講談社")
+    client = StubClient({AWAITING: [record(publisher="講談社", volume="3")]})
+    rep = Report()
+    assert adds.confirm_releases(conn, client, rep) == {"confirmed": 1}
+    assert made(dsn, tid) == (None, "講談社", "2", pid, 0, 1)
+    kinds = {i.kind: i for i in rep.items}
+    assert set(kinds) == {Kind.RELEASE_CONFIRMED, Kind.RELEASE_DIFFERS}
+    detail = kinds[Kind.RELEASE_DIFFERS].detail
+    assert "2 → 3" in detail and "秋田書店" in detail and "講談社" in detail
+
+
+def test_release_offline_sends_nothing(db):
+    dsn, conn = db
+    awaiting(dsn)
+    client = StubClient({})
+    assert adds.confirm_releases(conn, client, Report(), offline=True) == {}
+    assert client.calls == []
+
+
+def test_has_work_counts_due_marks(db):
+    dsn, conn = db
+    assert not adds.has_work(conn)
+    awaiting(dsn)
+    assert adds.has_work(conn)

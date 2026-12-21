@@ -123,8 +123,19 @@ _DUE = (
 )
 
 
+# 体現形 made from the book whose NDL lookup has come due (D6).
+_DUE_MARKS = (
+    'FROM release_awaiting_ndl AS m JOIN "体現形" AS t ON t.id = m."体現形_id" '
+    'JOIN "巻" AS k ON k.id = t."巻_id" '
+    'JOIN "出版社" AS p ON p.id = t."出版社_id" '
+    "WHERE m.next_lookup_at <= now() AND t.isbn IS NOT NULL"
+)
+
+
 def has_work(conn: psycopg.Connection) -> bool:
-    found = conn.execute(f"SELECT EXISTS (SELECT 1 {_DUE})").fetchone()[0]
+    found = conn.execute(
+        f"SELECT EXISTS (SELECT 1 {_DUE}) OR EXISTS (SELECT 1 {_DUE_MARKS})"
+    ).fetchone()[0]
     conn.commit()
     return bool(found)
 
@@ -848,4 +859,87 @@ def process(
                 print("adds: NDL lock held; adds that need NDL stay queued", flush=True)
     summary = ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())) or "none due"
     print(f"adds: {summary}", flush=True)
+    return dict(outcomes)
+
+
+def _call(conn: psycopg.Connection, statement: str, params: tuple[Any, ...]) -> None:
+    """One worker function call, committed; retried on 40001."""
+    db.retry_serializable(
+        lambda: (conn.execute(statement, params), conn.commit()),
+        on_retry=conn.rollback,
+    )
+
+
+def confirm_releases(
+    conn: psycopg.Connection,
+    client: Any,
+    report: Report,
+    limit: int = LIMIT,
+    offline: bool = False,
+) -> dict[str, int]:
+    """D6: look up each 体現形 made from the book that still awaits NDL, oldest
+    due first, with the add tick's client (one turn, one budget, no new
+    client). One record holding the ISBN confirms it through confirm_release,
+    which fills only what is empty; a 巻次 or 出版者 the record reads
+    differently is reported and the owner's values stand. No record, several,
+    or an unreadable reply wait a week (note_release_unconfirmed). No reply at
+    all stops the pass, as for adds; offline sends nothing. Returns the counts
+    of "confirmed", "waiting" and "stopped"."""
+    outcomes: Counter[str] = Counter()
+    if offline:
+        return dict(outcomes)
+    rows = conn.execute(
+        'SELECT t.id, t.isbn, k."巻次", t."出版社_id", p.native_name '
+        f"{_DUE_MARKS} "
+        "ORDER BY m.next_lookup_at, t.id LIMIT %s",
+        (limit,),
+    ).fetchall()
+    conn.commit()
+    names = load_names(conn)
+    conn.commit()
+    for release_id, isbn, number, publisher_id, publisher_name in rows:
+        try:
+            cands = client.isbn_search(isbn)
+        except Unreadable:
+            cands = []
+        if cands is None:
+            outcomes[STOPPED] += 1
+            break
+        records = distinct_records(cands, isbn)
+        if len(records) != 1:
+            _call(conn, "SELECT note_release_unconfirmed(%s)", (release_id,))
+            outcomes["waiting"] += 1
+            continue
+        (c,) = records
+        _, read_volume, _ = _split(c, _read_title(c.title))
+        differs = []
+        if read_volume is not None and read_volume != number:
+            differs.append(f"巻次 {number} → {read_volume}")
+        if _norm(c.publisher) and publisher_id not in matching_publishers(
+            c.publisher, names
+        ):
+            differs.append(f"出版社 {publisher_name} → {c.publisher}")
+        conn.commit()
+        found = {
+            "release_date": _release_date(c.issued),
+            "出版者": c.publisher or None,
+            "シリーズ_id": _series(conn, publisher_id, c),
+        }
+        _call(conn, "SELECT confirm_release(%s, %s)", (release_id, Jsonb(found)))
+        outcomes["confirmed"] += 1
+        report.add(Kind.RELEASE_CONFIRMED, SOURCE, str(release_id), target=isbn)
+        if differs:
+            report.add(
+                Kind.RELEASE_DIFFERS,
+                SOURCE,
+                str(release_id),
+                target=isbn,
+                detail="; ".join(differs) + " (the owner's values stand)",
+            )
+    if outcomes:
+        print(
+            "adds: releases "
+            + ", ".join(f"{n} {k}" for k, n in sorted(outcomes.items())),
+            flush=True,
+        )
     return dict(outcomes)
