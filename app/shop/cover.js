@@ -6,11 +6,18 @@ import { isbn10 } from "./isbn.js";
 
 export const COVER_HOST = "https://images-na.ssl-images-amazon.com";
 
-// The address for a 978 ISBN (hyphens allowed), or null: a 979 ISBN and a
-// missing ISBN have no ISBN-10, so no request is made.
+// The ISBN-10 of a 978 ISBN (hyphens allowed), or null: a 979 ISBN and a
+// missing ISBN have none, so no request is made.
+export function amazonCode(isbn) {
+  return isbn10(String(isbn ?? "").replaceAll("-", ""));
+}
+
+// The address of an ISBN-10's image.
+export const coverUrlOf = (code) => `${COVER_HOST}/images/P/${code}.09.LZZZZZZZ.jpg`;
+
 export function amazonCoverUrl(isbn) {
-  const code = isbn10(String(isbn ?? "").replaceAll("-", ""));
-  return code ? `${COVER_HOST}/images/P/${code}.09.LZZZZZZZ.jpg` : null;
+  const code = amazonCode(isbn);
+  return code ? coverUrlOf(code) : null;
 }
 
 // The host answers a book it has no image for with a 1 × 1 GIF (checked live,

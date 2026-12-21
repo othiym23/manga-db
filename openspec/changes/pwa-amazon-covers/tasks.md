@@ -36,10 +36,10 @@ euterpe command or Airtable access is part of any task.
 
 ## 3A. Saving Amazon images in IndexedDB (with the CORS header; about 1 hour)
 
-- [ ] 3A.1 Test first, `tests/app/test_shop_cache.py`: the order and quota case,
+- [x] 3A.1 Test first, `tests/app/test_shop_cache.py`: the order and quota case,
       and the `amazonNone` case (design D8), with `fetch` and
       `createImageBitmap` stubbed. Verify: they fail.
-- [ ] 3A.2 `app/shop/cache.js` (D4): `amazonOf(row)`; `imagesOf` returns the
+- [x] 3A.2 `app/shop/cache.js` (D4): `amazonOf(row)`; `imagesOf` returns the
       stored entries then the Amazon entries, each sorted; `download()`'s
       `amazon` branch (CORS fetch, no credentials, no referrer, `timed()`,
       `createImageBitmap` and `isPlaceholder`); `cacheImages` records a
