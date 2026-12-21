@@ -89,10 +89,11 @@ Not taken: 1.1 found `access-control-allow-origin: *` on both replies
 
 ## 6. Docs and deploy (about 15 minutes)
 
-- [ ] 6.1 `docs/domain/source-access.md`: a row for the image host (address, the
+- [x] 6.1 `docs/domain/source-access.md`: a row for the image host (address, the
       2026-12-20 replies, 1.1's CORS answer). `deploy/README.md` step 20 (design
-      D9), and a line in step 13 that the triage page loads `/shop/cover.js`.
-      `mise run format`, `mise run check`.
-- [ ] 6.2 Verify: `uv run --locked pytest tests/app`, `mise run check:stack`,
+      D9; written as step 23, since 20 to 22 are other changes'), and a line in
+      step 13 that the triage page loads `/shop/cover.js`. `mise run format`,
+      `mise run check`.
+- [x] 6.2 Verify: `uv run --locked pytest tests/app`, `mise run check:stack`,
       `mise exec -- openspec validate pwa-amazon-covers --strict`. The PR says
       "Part of #283", "see #189", and which of 3A or 3B was built.

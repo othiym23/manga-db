@@ -2,7 +2,7 @@
 
 Status: draft
 
-Last verified: 2026-12-13
+Last verified: 2026-12-20
 
 Several Japanese publisher and retailer sites restrict access from IP addresses
 outside Japan. Some state that the restriction is for security
@@ -75,6 +75,27 @@ person and caches replies for the run, so each ISBN costs one request, and
 `--limit N` caps the number of people looked up (people skipped for a lookup in
 the last 30 days that didn't fail, with no new ISBN, don't count); `--all`
 ignores that history.
+
+### Amazon's cover image host (as of 2026-12-20)
+
+`images-na.ssl-images-amazon.com` serves a cover by ISBN-10 with no sign-in, no
+redirect and no country block. The shop and the triage page ask it from the
+browser (`app/shop/cover.js`, change `pwa-amazon-covers`). The owner checked it
+with `curl` on 2026-12-20, sending `Origin: https://shop.invalid`.
+
+| Address (`https://images-na.ssl-images-amazon.com/images/P/…`) | Date       | Result                                                                                                                                   | Type      |
+| -------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `4088725093.09.LZZZZZZZ.jpg` (a book it has)                   | 2026-12-20 | 200, `image/jpeg`, 61608 bytes, 299 × 475 px, `cache-control: max-age=86400,public`, `access-control-allow-origin: *`, no `vary`         | Reachable |
+| `4825101210.09.LZZZZZZZ.jpg` (a book it lacks)                 | 2026-12-20 | 200, `image/gif`, 43 bytes, 1 × 1 px (the placeholder), `cache-control: max-age=300,public`, `access-control-allow-origin: *`, no `vary` | Reachable |
+| `4999999994.09.LZZZZZZZ.jpg` (a made-up ISBN-10)               | 2026-12-20 | The same 43-byte GIF                                                                                                                     | Reachable |
+
+Both replies carry `access-control-allow-origin: *`, so the page can read the
+pixels (`createImageBitmap`) and keep them in IndexedDB; the change took design
+3A, not the Cache API fallback 3B. A missing image is a 200 with a 1 × 1 or 1 ×
+2 pixel image, never a 404, so the app tells it from a cover by its size. The
+host has no published terms or rate limit that Claude has read; the app asks
+once per ISBN per 24 hours for an image it lacks. A real cover is never
+committed (the repository is public): the test fixtures are synthetic.
 
 ### NDL's own terms (read 2026-12-13)
 

@@ -252,12 +252,13 @@ left open: this change shows Amazon's stand-in, not a stored 書影, which
 
 Shop and triage files only: no migration, no worker change.
 `mise run shop:version` after the files change (VERSION and, for `cover.js`,
-PRECACHE). `deploy/README.md` gets a short step 20: Mac `mise run deploy:sync`;
-then, on the phone and the iPad, once the shop has updated: the storage line's
-MB before and after the first image run (answer 5); a listed volume with no
-stored cover shows Amazon's image with 「Amazon」; in airplane mode it still
-shows; the triage page shows covers on its candidates. If the first run costs
-more than about 100 MB, the owner says so and a cap is proposed (answer 5).
+PRECACHE). `deploy/README.md` gets a short step (written as 23, the next after
+main's step 22; renumber at merge): Mac `mise run deploy:sync`; then, on the
+phone and the iPad, once the shop has updated: the storage line's MB before and
+after the first image run (answer 5); a listed volume with no stored cover shows
+Amazon's image with 「Amazon」; in airplane mode it still shows; the triage page
+shows covers on its candidates. If the first run costs more than about 100 MB,
+the owner says so and a cap is proposed (answer 5).
 
 `docs/domain/source-access.md` gets a row for the image host: the address, the
 2026-12-20 replies, and the CORS answer from task 1.1.
@@ -366,26 +367,26 @@ offline proof moves to the device.
 
 ## Scenario → test plan
 
-| Scenario (delta)                              | Test                                                                                                                        |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| shopping-pwa: ISBN whole on a narrow screen   | `test_isbn_not_truncated_320px` (unchanged; runs with the new tag)                                                          |
-| shopping-pwa: Cover and mark                  | `test_cover_and_mark` (unchanged)                                                                                           |
-| shopping-pwa: No cover                        | `test_no_cover_no_placeholder` (unchanged; the context's placeholder)                                                       |
-| shopping-pwa: No cover offline (add)          | `test_kept_adds_ask_for_owner` (unchanged)                                                                                  |
-| shopping-pwa: A placeholder is no cover (add) | `test_kept_adds_ask_for_owner` (unchanged)                                                                                  |
-| shopping-pwa: An add's cover is not saved     | `test_amazon_cover_offline`                                                                                                 |
-| shopping-pwa: Amazon image shown              | `test_amazon_cover_on_cards`                                                                                                |
-| shopping-pwa: Placeholder counts as none      | `test_amazon_cover_on_cards`; bun `isPlaceholder`                                                                           |
-| shopping-pwa: A stored cover wins             | `test_amazon_cover_on_cards` (no request for `a1`)                                                                          |
-| shopping-pwa: No ISBN-10, no request          | `test_amazon_cover_on_cards` (979 copy); bun `amazonCoverUrl`                                                               |
-| shopping-pwa: Amazon image offline            | `test_amazon_cover_offline`                                                                                                 |
-| shopping-pwa: Survives an app update          | A: images in IndexedDB, which no app update clears (owner's device check after this deploy); B: bun `sw.js` `activate` test |
-| shopping-pwa: Stored covers first             | bun `test_shop_cache.py` order and quota case                                                                               |
-| shopping-pwa: Pruned when no longer listed    | `test_amazon_cover_offline`                                                                                                 |
-| shopping-pwa: No image, asked again later     | `test_amazon_cover_offline`; bun `amazonNone` case                                                                          |
-| triage-page: Candidate with an Amazon image   | triage test in `test_stack.py`                                                                                              |
-| triage-page: Candidate with the placeholder   | triage test in `test_stack.py`                                                                                              |
-| triage-page: Candidate with a 979 ISBN        | triage test in `test_stack.py`                                                                                              |
+| Scenario (delta)                              | Test                                                                                                                                                                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| shopping-pwa: ISBN whole on a narrow screen   | `test_isbn_not_truncated_320px` (unchanged; runs with the new tag)                                                                                                                                                   |
+| shopping-pwa: Cover and mark                  | `test_cover_and_mark` (unchanged)                                                                                                                                                                                    |
+| shopping-pwa: No cover                        | `test_no_cover_no_placeholder` (unchanged; the context's placeholder)                                                                                                                                                |
+| shopping-pwa: No cover offline (add)          | `test_kept_adds_ask_for_owner` (unchanged)                                                                                                                                                                           |
+| shopping-pwa: A placeholder is no cover (add) | `test_kept_adds_ask_for_owner` (unchanged)                                                                                                                                                                           |
+| shopping-pwa: An add's cover is not saved     | `test_amazon_cover_offline`                                                                                                                                                                                          |
+| shopping-pwa: Amazon image shown              | `test_amazon_cover_on_cards`                                                                                                                                                                                         |
+| shopping-pwa: Placeholder counts as none      | `test_amazon_cover_on_cards`; bun `isPlaceholder` (`test_isbn_js`)                                                                                                                                                   |
+| shopping-pwa: A stored cover wins             | `test_amazon_cover_on_cards` (no request for `a1`)                                                                                                                                                                   |
+| shopping-pwa: No ISBN-10, no request          | `test_amazon_cover_on_cards` (979 copy); bun `amazonCoverUrl` (`test_isbn_js`)                                                                                                                                       |
+| shopping-pwa: Amazon image offline            | `test_amazon_cover_offline`                                                                                                                                                                                          |
+| shopping-pwa: Survives an app update          | A (built): no automated test; the images are in IndexedDB, which no app update clears, so the owner's device check after deploy (README step 23, item 4) is the evidence; B (not taken): bun `sw.js` `activate` test |
+| shopping-pwa: Stored covers first             | bun `test_amazon_entries_follow_stored_and_a_quota_stop_keeps_them` (`test_shop_cache.py`)                                                                                                                           |
+| shopping-pwa: Pruned when no longer listed    | `test_amazon_cover_offline`                                                                                                                                                                                          |
+| shopping-pwa: No image, asked again later     | `test_amazon_cover_offline`; bun `test_amazon_none_is_recorded_counted_and_asked_after_a_day`                                                                                                                        |
+| triage-page: Candidate with an Amazon image   | `test_triage_amazon_cover` (`test_stack.py`)                                                                                                                                                                         |
+| triage-page: Candidate with the placeholder   | `test_triage_amazon_cover` (`test_stack.py`)                                                                                                                                                                         |
+| triage-page: Candidate with a 979 ISBN        | `test_triage_amazon_cover` (`test_stack.py`)                                                                                                                                                                         |
 
 ## Design calls for Gate 2
 
