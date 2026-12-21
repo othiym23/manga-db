@@ -526,8 +526,8 @@ def _cart_from_result(page, stack, result, copy_id: int) -> None:
 
 
 def _app_shown(page) -> None:
-    """Wait until the app view is up (the bottom bar shows only there)."""
-    expect(page.locator("#bar")).to_be_visible()
+    """Wait until the app view is up (the scan button shows only there)."""
+    expect(page.locator("#scan-fab")).to_be_visible()
 
 
 @pytest.fixture
@@ -583,6 +583,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
+    t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
     t.objectStore("prefs").delete("amazonFailed");
@@ -611,7 +612,7 @@ def test_password_alone_shows_nothing(stack, world, shop_page):
     expect(shop_page.locator("#message")).to_be_hidden()
     shop_page.wait_for_load_state("networkidle")
     expect(_cards(shop_page)).to_have_count(0)
-    expect(shop_page.locator("#bar")).to_be_hidden()
+    expect(shop_page.locator("#scan-fab")).to_be_hidden()
 
 
 # The stored supabase-js session (auth.storageKey "manga-megami-shop"):
@@ -679,7 +680,7 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
 
 
 def _check_theme_offline(page, world) -> None:
-    """The cached list, the offline badge and a pressed bar button follow the
+    """The cached list, the offline badge and the menu's highlights follow the
     scheme (pwa-theme-and-icons D1, D3)."""
     card = _card(page, world["want"][0])
     heading = page.locator("#list h3").first
@@ -695,14 +696,18 @@ def _check_theme_offline(page, world) -> None:
                 colour = style(element)["color"]
                 assert contrast(colour, "#ffffff") >= 2.5
                 assert contrast(colour, "#f6f5f2") >= 2.3
-    page.click('#bar button[data-view="search"]')
-    pressed = page.locator('#bar button[aria-pressed="true"]')
-    expect(pressed).to_have_count(1)
+    # The menu's current view and language are highlighted in the accent
+    # text colour (owner, Gate 4: the active language highlighted), and the
+    # scan button is a pastel accent (shop-purchase-list, Gate 4 changes).
+    page.locator("#menu-button").click()
+    current = page.locator('#menu [data-menu="list"]')
+    active = page.locator('#menu [data-lang="ja"]')
     for scheme, t in _schemes(page):
-        _paints(pressed, border=t["accent-text"])
-        colour, rest = _shadow(pressed)
-        assert rgb(colour) == rgb(t["accent-text"]) and rest.endswith("1px inset")
-    page.click('#bar button[data-view="search"]')  # back to the list
+        _paints(current, color=t["accent-text"])
+        _paints(active, color=t["accent-text"])
+        _paints(page.locator('#menu [data-lang="en"]'), color=t["text"])
+        _paints(page.locator("#scan-fab"), background=PRIMARY)
+    page.keyboard.press("Escape")
     page.emulate_media(color_scheme="no-preference")
 
 
@@ -717,48 +722,71 @@ def _from_menu(page, selector: str) -> None:
 
 
 def test_language_toggle(shop_signed_in):
-    """The language toggle, and the header menu that holds it (spec
-    client/shopping-pwa: A header menu reaches the purchase list; scenarios
-    Opening the list, Bottom bar unchanged; shop-purchase-list D8)."""
+    """The language entries, and the header menu that holds them and the
+    views (spec client/shopping-pwa: A header menu reaches the purchase list;
+    Scanning starts from a floating button; Japanese first; scenarios Opening
+    the list, Views from the menu, Scan from the floating button, Language
+    toggle, Back to Japanese; shop-purchase-list D8, Gate 4 changes)."""
     page = shop_signed_in
-    bar = page.locator("#bar button[data-view]")
-    expect(bar).to_have_text(["スキャン", "検索", "会計"])
+    expect(page.locator("#bar")).to_have_count(0)  # no bottom bar (Gate 4)
+    fab = page.locator("#scan-fab")
+    expect(fab).to_be_visible()
+    expect(fab).to_have_attribute("aria-label", "スキャン")
     # The menu: a disclosure button, closed, then open with focus on its
     # first entry; Escape closes it and focus returns to the button.
     button, menu = page.locator("#menu-button"), page.locator("#menu")
+    views = menu.locator("[data-menu]")
+    langs = menu.locator("[data-lang]")
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(menu).to_be_hidden()
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(menu).to_be_visible()
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-menu="list"]')).to_be_focused()
     expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
+    expect(menu.locator('[data-lang="ja"]')).to_have_attribute("aria-current", "true")
+    expect(menu.locator('[data-lang="en"]')).not_to_have_attribute(
+        "aria-current", "true"
+    )
     page.keyboard.press("Escape")
     expect(menu).to_be_hidden()
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(button).to_be_focused()
-    # The language toggles from inside the menu, both ways, and closes it.
-    _from_menu(page, "#lang")
+    # English from the menu: the menu closes, its entries and the scan
+    # button's label are English, and each language entry keeps its own.
+    _from_menu(page, '[data-lang="en"]')
     expect(menu).to_be_hidden()
-    expect(bar).to_have_text(["Scan", "Search", "Checkout"])
+    expect(fab).to_have_attribute("aria-label", "Scan")
+    expect(views).to_have_text(["Shopping list", "Search", "Checkout", "Purchases"])
+    expect(langs).to_have_text(["日本語", "English"])
+    expect(menu.locator('[data-lang="en"]')).to_have_attribute("aria-current", "true")
+    expect(menu.locator('[data-lang="ja"]')).not_to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(menu.locator('[data-lang="en"]')).to_have_attribute("lang", "en")
+    expect(menu.locator('[data-lang="ja"]')).to_have_attribute("lang", "ja")
     expect(button).to_have_attribute("aria-label", "Menu")
     # The receipt number field (purchase-transaction-number, "Label in
     # English").
     expect(page.locator('#board [data-i18n="receiptNumber"]')).to_have_text(
         "Receipt no. (optional)"
     )
-    _from_menu(page, "#lang")
-    expect(bar).to_have_text(["スキャン", "検索", "会計"])
-    # 購入履歴 shows its own view and closes the menu; the bar keeps its
-    # three buttons, none pressed.
+    # Choosing the active language again changes nothing; back to Japanese.
+    _from_menu(page, '[data-lang="en"]')
+    expect(fab).to_have_attribute("aria-label", "Scan")
+    _from_menu(page, '[data-lang="ja"]')
+    expect(menu).to_be_hidden()
+    expect(fab).to_have_attribute("aria-label", "スキャン")
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(menu.locator('[data-lang="ja"]')).to_have_attribute("aria-current", "true")
+    # 購入履歴 shows its own view and closes the menu.
     _from_menu(page, '[data-menu="purchases"]')
     expect(menu).to_be_hidden()
     expect(page.locator("#view-purchases")).to_be_visible()
     expect(page.locator("#view-purchases h2")).to_be_focused()  # not <body>
     expect(page.locator("#view-list")).to_be_hidden()
-    expect(bar).to_have_count(3)
-    for i in range(3):
-        expect(bar.nth(i)).to_have_attribute("aria-pressed", "false")
     button.click()
     expect(menu.locator('[data-menu="purchases"]')).to_have_attribute(
         "aria-current", "page"
@@ -766,11 +794,39 @@ def test_language_toggle(shop_signed_in):
     expect(menu.locator('[data-menu="list"]')).not_to_have_attribute(
         "aria-current", "page"
     )
-    # A bar button closes an open menu and shows its view.
-    page.locator('#bar button[data-view="search"]').click()
+    # The open menu paints above the scan button where they overlap (a low
+    # viewport, as in landscape): the button's centre is the menu's (review
+    # I2).
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 320})
+    try:
+        on_top = page.evaluate(
+            """() => {
+              const r = document.querySelector("#scan-fab").getBoundingClientRect();
+              const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return el?.closest("#menu, #scan-fab")?.id ?? null;
+            }"""
+        )
+    finally:
+        page.set_viewport_size(viewport)
+    assert on_top == "menu", on_top
+    # The scan button closes an open menu and opens the scan view, where it
+    # is hidden; focus goes to the view's heading, not <body> (review M7).
+    fab.click()
     expect(menu).to_be_hidden()
     expect(button).to_have_attribute("aria-expanded", "false")
-    expect(page.locator("#view-search")).to_be_visible()
+    expect(page.locator("#view-scan")).to_be_visible()
+    expect(fab).to_be_hidden()
+    expect(page.locator("#view-scan h2")).to_be_focused()
+    # 検索 and 会計 from the menu (Gate 4), each marked current; the scan
+    # button is back off the scan view.
+    for name, view in (("search", "#view-search"), ("checkout", "#view-checkout")):
+        _from_menu(page, f'[data-menu="{name}"]')
+        expect(page.locator(view)).to_be_visible()
+        expect(fab).to_be_visible()
+        expect(menu.locator(f'[data-menu="{name}"]')).to_have_attribute(
+            "aria-current", "page"
+        )
     # A tap outside closes it too.
     button.click()
     expect(menu).to_be_visible()
@@ -963,6 +1019,60 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     assert problems == []
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 320
+    # The floating scan button (spec client/shopping-pwa: Scanning starts from
+    # a floating button; scenario Clear of the content's end): a round barcode
+    # icon at least 56 px across, whole inside the viewport, and at the page's
+    # end over no card.
+    fab = page.locator("#scan-fab")
+    expect(fab.locator("svg")).to_have_count(1)
+    page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
+    geometry = page.evaluate(
+        """() => {
+          const fab = document.querySelector("#scan-fab");
+          const r = fab.getBoundingClientRect();
+          const over = [...document.querySelectorAll("#list article.card")]
+            .map((c) => c.getBoundingClientRect())
+            .filter((c) => c.bottom > r.top && c.top < r.bottom
+              && c.right > r.left && c.left < r.right);
+          return {width: r.width, height: r.height, right: r.right,
+            bottom: r.bottom, viewport: innerHeight, over: over.length,
+            round: getComputedStyle(fab).borderRadius};
+        }"""
+    )
+    assert geometry["width"] >= 56 and geometry["height"] >= 56, geometry
+    assert geometry["right"] <= 320 and geometry["bottom"] <= geometry["viewport"], (
+        geometry
+    )
+    assert geometry["over"] == 0, geometry
+    assert geometry["round"] == "50%", geometry
+    # On the 会計 board, scrolled to its end, its last control is clear of the
+    # button, which stays shown there (owner, Gate 4: the page scrolls far
+    # enough to uncover what the button floats over).
+    _open_board(page)
+    expect(fab).to_be_visible()
+    page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
+    clash = page.evaluate(
+        """() => {
+          const r = document.querySelector("#scan-fab").getBoundingClientRect();
+          const hits = (el) => {
+            const c = el.getBoundingClientRect();
+            return c.bottom > r.top && c.top < r.bottom && c.right > r.left
+              && c.left < r.right;
+          };
+          const controls = [...document.querySelectorAll(
+            "#view-checkout button, #view-checkout input, #view-checkout select")]
+            .filter((el) => el.getClientRects().length > 0);
+          const last = controls.reduce((a, b) =>
+            b.getBoundingClientRect().bottom > a.getBoundingClientRect().bottom ? b : a);
+          // The page's last content, below every view: the credit line.
+          const credit = document.querySelector("#credit");
+          return {last: last.outerHTML.slice(0, 60), control: hits(last),
+            credit: hits(credit)};
+        }"""
+    )
+    assert not clash["control"] and not clash["credit"], clash
+    _from_menu(page, '[data-menu="list"]')
+    page.evaluate("() => window.scrollTo(0, 0)")
     # With a kept add at 320 px, one height per row (#333): the header's
     # buttons, the outbox row's, and the scan view's ISBN row's. Then the
     # outbox row (#328): each item on one line with its count, and 同期 one
@@ -977,6 +1087,7 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     page.click("#send")
     expect(page.locator("#kept-adds")).to_be_visible()
     _open_scan(page)
+    expect(page.locator("#scan-fab")).to_be_hidden()  # not over the scanner
     control = set()
     for row in ("#queue", "#isbn-form"):
         heights = page.locator(f"{row} button:visible").evaluate_all(
@@ -1974,6 +2085,88 @@ def _record(conn, at, lines: list, **options) -> int:
     return purchase
 
 
+def _assert_two_lines(summary, where) -> None:
+    """A purchase row's summary (Gate 4 item 1): the date and the total on one
+    line, and the tax, discounts and status present on one line below it;
+    each summary line is one line high and nothing in it overflows (review
+    M6), and the status is shown whole."""
+    boxes = summary.evaluate(
+        """(s) => Object.fromEntries(
+          [".when", ".total", ".tax", ".discounts", ".status"]
+            .map((sel) => [sel, s.querySelector(sel)])
+            .filter(([, el]) => el)
+            .map(([sel, el]) => {
+              const r = el.getBoundingClientRect();
+              return [sel, [r.top, r.bottom]];
+            }))"""
+    )
+    first = [boxes.pop(".when"), boxes.pop(".total")]
+    second = list(boxes.values())
+
+    def same_line(a, b):
+        return a[0] < b[1] and b[0] < a[1]
+
+    assert same_line(*first), (where, first)
+    if second:
+        assert all(same_line(second[0], box) for box in second), (where, second)
+        assert min(top for top, _ in second) >= max(b for _, b in first) - 1, (
+            where,
+            first,
+            second,
+        )
+    tall = summary.evaluate(
+        """(s) => [...s.querySelectorAll(".summary-line.first, .summary-line.second")]
+          .map((line) => {
+            const lh = parseFloat(getComputedStyle(line).lineHeight);
+            return [line.className, line.getBoundingClientRect().height,
+              lh, line.scrollWidth, line.clientWidth];
+          })
+          .filter(([, high, lh, scroll, client]) =>
+            high >= 1.5 * lh || scroll > client + 1)"""
+    )
+    assert tall == [], (where, tall)
+    # The status is never shortened: 持ち帰り中 and 持ち帰り済み differ only at
+    # the end, so an ellipsis would hide which one it is (Gate 4 re-review).
+    status = summary.evaluate(
+        """(s) => { const el = s.querySelector(".status");
+          return el && [el.textContent, el.scrollWidth, el.clientWidth]; }"""
+    )
+    if status:
+        assert status[1] <= status[2], (where, status)
+
+
+# test_purchase_list's redraw: whether each row (by key) is the same element
+# after two redraws, as a sync makes, whether each is open, and the open
+# row's line count.
+REDRAW_KEEPS = """async (keys) => {
+  const { renderPurchases } = await import(new URL("purchases.js", location.href));
+  const list = document.querySelector("#purchase-list");
+  const row = (key) => list.querySelector(`li[data-key="${key}"]`);
+  const before = keys.map(row);
+  await Promise.all([renderPurchases(list), renderPurchases(list)]);
+  // A row that leaves (a 同期待ち row its recorded row replaces, here one
+  // made up at the top): the kept rows below it stay attached (review M3).
+  const gone = document.createElement("li");
+  gone.dataset.key = "op:gone";
+  list.prepend(gone);
+  const removed = [];
+  const watch = new MutationObserver((records) => {
+    for (const r of records) removed.push(...r.removedNodes);
+  });
+  watch.observe(list, { childList: true });
+  await renderPurchases(list);
+  watch.takeRecords().forEach((r) => removed.push(...r.removedNodes));
+  watch.disconnect();
+  const after = keys.map(row);
+  return {
+    detached: before.filter((li) => removed.includes(li)).length,
+    same: keys.map((_, i) => before[i] === after[i]),
+    open: after.map((li) => li.querySelector("details").open),
+    lines: after[1].querySelectorAll(".purchase-line").length,
+  };
+}"""
+
+
 def _purchase_row(page, purchase_id: int):
     return page.locator(f'#purchase-list > li[data-key="p:{purchase_id}"]')
 
@@ -1982,7 +2175,9 @@ def test_purchase_list(stack, world, shop_signed_in):
     """Recorded purchases on their own view, newest first, each opening to
     its lines, and offline from the snapshot (spec client/shopping-pwa:
     Recorded purchases are listed on their own view; A purchase's lines are
-    shown on tap; The purchase list works offline from the snapshot)."""
+    shown on tap; The purchase list works offline from the snapshot; Gate 4
+    scenarios Every row laid out alike, A line with no title, An open
+    purchase set off, A tap during a sync)."""
     page = shop_signed_in
     tokyo = ZoneInfo("Asia/Tokyo")
     now = datetime.now(tokyo).replace(second=0, microsecond=0) - timedelta(minutes=5)
@@ -1991,16 +2186,18 @@ def test_purchase_list(stack, world, shop_signed_in):
             conn,
             now,
             [
-                {"個別資料_id": world["a1"], "price": 748},
+                {"個別資料_id": world["a1"], "price": 10748},
                 {
                     "個別資料_id": world["a2"],
-                    "price": 990,
-                    "discounts": [{"amount": 99}],
+                    "price": 1990,
+                    "discounts": [{"amount": 1099}],
                 },
                 {"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5},
+                # An ISBN-only line, its title not yet known (Gate 4 item 6).
+                {"isbn": UNTRACKED, "price": 770},
             ],
-            total=1644,
-            taxes=json.dumps([{"rate": 10, "tax": 149}]),
+            total=12414,
+            taxes=json.dumps([{"rate": 10, "tax": 1122}]),
             brought_home=False,
         )
         past = _record(
@@ -2008,6 +2205,32 @@ def test_purchase_list(stack, world, shop_signed_in):
             datetime(2019, 5, 3, 12, 0, tzinfo=tokyo),
             [{"個別資料_id": world["b2"], "price": 600}],
             total=700,
+            past_receipt=True,
+        )
+        # A receipt with no status, tax, discount or warning: its summary
+        # reads the same in both languages (review I1).
+        bare = _record(
+            conn,
+            datetime(2018, 4, 1, 12, 0, tzinfo=tokyo),
+            [{"uncatalogued": {"kind": "bag", "label": BAG}, "price": 5}],
+            total=5,
+            past_receipt=True,
+        )
+        conn.execute("UPDATE 購入 SET status = NULL WHERE id = %s", (bare,))
+        # Brought home, with four-digit tax and discount: 持ち帰り済み, the
+        # longer status, on the line with them (Gate 4 re-review).
+        home = _record(
+            conn,
+            datetime(2020, 8, 15, 12, 0, tzinfo=tokyo),
+            [
+                {
+                    "uncatalogued": {"kind": "goods", "label": "タペストリー"},
+                    "price": 12980,
+                    "discounts": [{"amount": 1298}],
+                }
+            ],
+            total=12850,
+            taxes=json.dumps([{"rate": 10, "tax": 1168}]),
             past_receipt=True,
         )
     _fresh(page)
@@ -2022,9 +2245,10 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(first.locator(".when")).to_have_text(
         f"{now.year}/{now.month}/{now.day} {now:%H:%M}"
     )
-    expect(first.locator(".total")).to_have_text("¥1,644")
-    expect(first.locator(".tax")).to_have_text("消費税 ¥149")
-    expect(first.locator(".discounts")).to_have_text("割引 −¥99")
+    expect(first.locator(".total")).to_have_text("¥12,414")
+    expect(first.locator(".tax")).to_have_text("消費税 ¥1,122")
+    expect(first.locator(".tax")).to_have_attribute("title", "消費税 ¥1,122")
+    expect(first.locator(".discounts")).to_have_text("割引 −¥1,099")
     expect(first.locator(".status")).to_have_text("持ち帰り中")
     expect(first.locator(".differs")).to_have_count(0)
     # The 2019 one below, with the warning; no tax or discount to show.
@@ -2038,6 +2262,26 @@ def test_purchase_list(stack, world, shop_signed_in):
     expect(summary.locator(".differs")).to_have_text("⚠ 明細の合計と違います")
     keys = rows.evaluate_all("(lis) => lis.map((li) => li.dataset.key)")
     assert keys.index(f"p:{recent}") < keys.index(f"p:{past}")
+    # Every row laid out alike (Gate 4 item 1), at 320 and 390 px, in both
+    # languages: the date and the total on one line, the tax, discount and
+    # status on the next.
+    viewport = page.viewport_size
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 700})
+            for lang in ("en", "ja"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                expect(first.locator(".status")).to_have_text(
+                    "In luggage" if lang == "en" else "持ち帰り中"
+                )
+                home_row = _purchase_row(page, home).locator("summary")
+                expect(home_row.locator(".status")).to_have_text(
+                    "Already home" if lang == "en" else "持ち帰り済み"
+                )
+                for row in (first, summary, home_row):
+                    _assert_two_lines(row, (width, lang))
+    finally:
+        page.set_viewport_size(viewport)
 
     def lines_of(row):
         row.locator("summary").click()
@@ -2045,25 +2289,37 @@ def test_purchase_list(stack, world, shop_signed_in):
 
     # Tapped, the recent one's lines in receipt order.
     lines = lines_of(rows.first)
-    expect(lines).to_have_count(3)
-    copy, discounted, bag = lines.nth(0), lines.nth(1), lines.nth(2)
+    expect(lines).to_have_count(4)
+    copy, discounted, bag, isbn_only = (lines.nth(i) for i in range(4))
     expect(copy.locator(".title")).to_have_text(f"{TITLE}A 1")
     expect(copy.locator(".publisher")).to_have_text(PUBLISHER)
-    expect(copy.locator(".price")).to_have_text("¥748")
+    expect(copy.locator(".price")).to_have_text("¥10,748")
     expect(copy.locator(".discount")).to_have_count(0)
     expect(copy.locator(".isbn")).to_have_text(f"ISBN {_isbn_of(stack, world['a1'])}")
     expect(copy.locator(".statuses")).to_have_text("記録時 買いたい → 現在 購入済み")
     expect(discounted.locator(".title")).to_have_text(f"{TITLE}A 2")
-    expect(discounted.locator(".price")).to_have_text("¥990")
-    expect(discounted.locator(".discount")).to_have_text("割引 −¥99")
+    expect(discounted.locator(".price")).to_have_text("¥1,990")
+    expect(discounted.locator(".discount")).to_have_text("割引 −¥1,099")
     expect(bag.locator(".title")).to_have_text(f"{BAG} ×1")
     expect(bag.locator(".price")).to_have_text("¥5")
     expect(bag.locator(".isbn")).to_have_count(0)
     expect(bag.locator(".statuses")).to_have_count(0)
+    # No title yet: 「-」, and the ISBN once (Gate 4 item 6).
+    expect(isbn_only.locator(".title")).to_have_text("-")
+    expect(isbn_only.locator(".isbn")).to_have_text(f"ISBN {UNTRACKED}")
+    assert (isbn_only.text_content() or "").count(UNTRACKED) == 1
     totals = rows.first.locator(".purchase-totals")
-    expect(totals).to_contain_text("レシートの合計 ¥1,644")
+    expect(totals).to_contain_text("レシートの合計 ¥12,414")
     expect(totals).not_to_contain_text("明細から計算")
-    expect(totals).to_contain_text("うち消費税 ¥149")
+    # The tax as 「消費税」, not 「うち消費税」 (Gate 4 item 8).
+    expect(totals).to_contain_text("消費税 ¥1,122")
+    expect(totals).not_to_contain_text("うち")
+    # An open purchase's lines are set off from the list (Gate 4 item 4).
+    detail = rows.first.locator(".purchase-detail")
+    for _, t in _schemes(page):
+        _paints(detail, background=t["card"])
+        assert rgb(style(detail)["background"]) != rgb(t["bg"])
+    page.emulate_media(color_scheme="no-preference")
     # The 2019 one: its line, and both totals.
     lines = lines_of(old)
     expect(lines).to_have_count(1)
@@ -2072,11 +2328,35 @@ def test_purchase_list(stack, world, shop_signed_in):
     totals = old.locator(".purchase-totals")
     expect(totals).to_contain_text("レシートの合計 ¥700")
     expect(totals).to_contain_text("明細から計算 ¥600")
+    expect(lines_of(_purchase_row(page, bare))).to_have_count(1)
+    expect(_purchase_row(page, bare).locator(".purchase-totals")).to_contain_text(
+        "レシートの合計 ¥5"
+    )
     # In English, the open row is redrawn and stays open.
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="en"]')
     expect(old.locator("summary .status")).to_have_text("Already home")
     expect(old.locator(".purchase-totals")).to_contain_text("From the lines ¥600")
-    _from_menu(page, "#lang")
+    expect(rows.first.locator(".purchase-totals")).to_contain_text("Tax ¥1,122")
+    # A row whose summary is the same in both languages is redrawn too: its
+    # open detail follows the language (review I1).
+    expect(_purchase_row(page, bare).locator(".purchase-totals")).to_contain_text(
+        "Receipt total ¥5"
+    )
+    _from_menu(page, '[data-lang="ja"]')
+
+    # A sync's redraw keeps the rows it does not change (Gate 4 item 2): the
+    # row under the owner's finger is the same element before and after, so a
+    # tap that spans the redraw lands on it; an open row stays open. (A row
+    # whose text changes is redrawn and stays open: the English check above.)
+    rows.first.locator("summary").click()  # closed
+    expect(rows.first.locator("details")).not_to_have_attribute("open", "")
+    kept = page.evaluate(REDRAW_KEEPS, [f"p:{recent}", f"p:{past}"])
+    assert kept == {
+        "detached": 0,
+        "same": [True, True],
+        "open": [False, True],
+        "lines": 1,
+    }, kept
 
     # Offline after the sync: a reload, and the same row opens from the
     # snapshot, with the time of the last sync.
@@ -2088,7 +2368,7 @@ def test_purchase_list(stack, world, shop_signed_in):
         _from_menu(page, '[data-menu="purchases"]')
         expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
         lines = lines_of(rows.first)
-        expect(lines).to_have_count(3)
+        expect(lines).to_have_count(4)
         expect(lines.nth(2).locator(".title")).to_have_text(f"{BAG} ×1")
         expect(page.locator("#last-sync")).to_be_visible()
     finally:
@@ -2099,7 +2379,7 @@ def test_purchase_list(stack, world, shop_signed_in):
 
 
 def _open_board(page) -> None:
-    page.click('#bar button[data-view="checkout"]')
+    _from_menu(page, '[data-menu="checkout"]')
     expect(page.locator("#board")).to_be_visible()
 
 
@@ -2342,6 +2622,16 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(queued_rows.locator(".store")).to_have_text([re.compile(NEW_STORE)] * 3)
         expect(queued_rows.locator("time.when").nth(1)).to_have_text("2026/12/20 10:00")
         expect(queued_rows.locator("time.when").nth(2)).to_have_text("2026/12/19 10:00")
+        # A queued row's mark and status at 320 px, in English (review M6).
+        viewport = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 640})
+        _from_menu(page, '[data-lang="en"]')
+        # Measured once the language's redraw has drawn the three anew.
+        expect(queued_rows.locator(".mark")).to_have_text(["Waiting to send"] * 3)
+        for i in range(3):
+            _assert_two_lines(queued_rows.nth(i).locator("summary"), ("queued", i))
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size(viewport)
         for i in range(3):
             queued_rows.nth(i).locator("summary").click()
         for i, count in enumerate((2, 1, 1)):
@@ -2866,9 +3156,9 @@ def test_plan_form(stack, world, shop_signed_in):
     # (2026-12-20): 価格 and 割引, and Price and Discount in English.
     line = _board_line(page, world["a1"])
     expect(line.locator("label.money-field span")).to_have_text(["価格", "割引"])
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="en"]')
     expect(line.locator("label.money-field span")).to_have_text(["Price", "Discount"])
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="ja"]')
     plan = page.locator("#board-plan")
     percent = page.locator("#discount-all input[name=discount_all_percent]")
     expect(plan).to_have_value("")
@@ -2902,9 +3192,9 @@ def test_plan_form(stack, world, shop_signed_in):
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：1店")
     boxes.nth(1).check()
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="en"]')
     expect(summary).to_have_text("Stores it covers: 2 stores")
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="ja"]')
     boxes.nth(0).uncheck()
     boxes.nth(1).uncheck()
     expect(summary).to_have_text("対象の店：なし")
@@ -3121,9 +3411,9 @@ def test_plan_fees(stack, world, shop_signed_in):
     expect(note).to_be_hidden()
     stamp.fill(stamped)
     expect(note).to_be_visible()
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="en"]')
     expect(note).to_have_text(f"Membership lapsed (ended {_slash(day(-1))})")
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="ja"]')
     page.select_option("#board-plan", str(none))
     expect(note).to_be_hidden()
     page.select_option("#board-plan", str(lapsed))
@@ -3147,10 +3437,10 @@ def test_plan_fees(stack, world, shop_signed_in):
             f"{_slash(day(-400))}〜{_slash(day(-35))}　$52.00",
         ]
     )
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="en"]')
     expect(status).to_have_text(f"Valid until {_slash(day(330))}")
     expect(rows.nth(0).locator("button.change")).to_have_text("Change")
-    _from_menu(page, "#lang")
+    _from_menu(page, '[data-lang="ja"]')
 
     # A mistaken period edited: $52.00 to $25.00. The form, with a row in
     # fields, fits a phone.
@@ -3350,7 +3640,7 @@ def _scan(page, name: str, *args):
 
 
 def _open_scan(page) -> None:
-    page.click('#bar button[data-view="scan"]')
+    page.click("#scan-fab")
     expect(page.locator("#isbn-input")).to_be_visible()
 
 
@@ -3870,7 +4160,7 @@ def test_camera_off_away_from_scan(shop_signed_in):
     asked = page.evaluate("() => window.__asked")
     assert asked[1] == {"audio": False, "video": {"facingMode": "environment"}}
     assert "min" not in json.dumps(asked)
-    page.click('#bar button[data-view="checkout"]')
+    _from_menu(page, '[data-menu="checkout"]')
     # Right after leaving: no wait, every track has ended.
     assert page.evaluate("() => window.__tracks.every((t) => t.readyState === 'ended')")
     _open_scan(page)
@@ -3884,7 +4174,7 @@ def test_camera_off_away_from_scan(shop_signed_in):
 
 
 def _open_search(page) -> None:
-    page.click('#bar button[data-view="search"]')
+    _from_menu(page, '[data-menu="search"]')
     expect(page.locator("#search-input")).to_be_visible()
 
 
@@ -4073,6 +4363,14 @@ PULL = """([distance, release]) => {
 }"""
 
 
+# Takes the shop-sync Web Lock and keeps it until releaseSyncLock() (#314).
+HOLD_SYNC_LOCK = """() => new Promise((held) => {
+  navigator.locks.request("shop-sync", () => {
+    held();
+    return new Promise((release) => { window.releaseSyncLock = release; });
+  });
+})"""
+
 # Every text #pull is given, in order: it is aria-live, so a write is spoken
 # even when the text is unchanged (shop-adds-polish D15).
 RECORD_PULL = """() => {
@@ -4135,8 +4433,17 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#offline")).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
+        # Another page's pass holds the sync lock: 同期 waits for it to end,
+        # then runs, rather than being skipped (#314).
+        holder = context.new_page()
+        holder.goto(f"{SHOP}manifest.json")  # same origin, without the app
+        holder.evaluate(HOLD_SYNC_LOCK)
         page.evaluate(RECORD_PULL)
         page.click("#send")
+        page.wait_for_timeout(500)
+        assert posts["n"] == 1  # not sent while the lock is held
+        holder.evaluate("() => window.releaseSyncLock()")
+        holder.close()
         adds = _await_server_adds(page, stack, UNTRACKED)
         assert [state for _, state, _ in adds] == ["queued"]
         expect(_unsent_adds(page)).to_have_text("0")
@@ -4147,7 +4454,7 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         expect(last_sync).to_have_text(re.compile(r"^最終同期 \d\d:\d\d$"))
         # Not on the scan view: a second add fails to send, and a pull there
         # sends nothing.
-        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        _from_menu(page, '[data-menu="list"]')  # off the scan view
         _add_scanned(page, PULLED)
         await_posts(3)
         expect(_unsent_adds(page)).to_have_text("1")
@@ -4158,7 +4465,7 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         assert _server_adds(stack, PULLED) == []
         # Pulled on the list: past 64 px the strip says to let go, and letting
         # go sends the add.
-        page.click('#bar button[data-view="scan"]')  # pressed: back to the list
+        _from_menu(page, '[data-menu="list"]')  # back to the list
         expect(page.locator("#view-list")).to_be_visible()
         page.evaluate("() => window.scrollTo(0, 0)")
         page.evaluate(PULL, [100, False])

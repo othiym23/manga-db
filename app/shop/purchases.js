@@ -5,7 +5,7 @@
 // written with textContent only: no row's data is parsed as HTML.
 import { snapshot } from "./cache.js";
 import { labelOf, storeZone } from "./cart.js";
-import { applyLabels, t } from "./i18n.js";
+import { applyLabels, currentLang, t } from "./i18n.js";
 import { tx } from "./idb.js";
 import { storeLabel } from "./lists.js";
 import { purchaseRows } from "./purchase-rows.js";
@@ -130,10 +130,17 @@ function wallText(wall) {
 // open.
 const openKeys = new Set();
 
-// A row's <summary>: the store, the time on its clock, the printed total
-// (「未入力」 when none), the tax and the discounts when not zero, then the
-// mark of a queued, sent or refused row, then the status (D7), and ⚠ when
-// the printed total differs from the lines' (D6).
+// What each row's element was drawn from (its summary's markup and its
+// data), so a redraw keeps an element whose row has not changed (Gate 4
+// item 2).
+const drawnFrom = new WeakMap();
+
+// A row's <summary>, laid out alike on every row (Gate 4 changes): the
+// store; then a line with the time on its clock and the printed total
+// (「未入力」 when none); then a line with the tax and the discounts when not
+// zero, the mark of a queued, sent or refused row, and the status (D7); and
+// ⚠ when the printed total differs from the lines' (D6). A value left out
+// leaves no element, so no gap.
 async function summaryNode(row, stores) {
   const summary = document.createElement("summary");
   let store;
@@ -143,51 +150,70 @@ async function summaryNode(row, stores) {
   } else {
     store = row.item.meta?.store || (await purchaseStore(row.item.payload)).label;
   }
-  summary.append(element("span", "store", store));
+  // The store, with a queued, sent or refused row's mark at its right, so
+  // the line below keeps to one line (review M6).
+  const head = element("span", "summary-line head");
+  head.append(element("span", "store", store));
+  if (row.kind !== "recorded") {
+    head.append(element("span", "mark", t(`purchaseMark.${row.kind}`)));
+  }
+  summary.append(head);
+  const first = element("span", "summary-line first");
   if (row.wall) {
     const when = element("time", "when", wallText(row.wall));
     if (row.instant !== null) when.dateTime = new Date(row.instant).toISOString();
-    summary.append(when);
+    first.append(when);
   }
-  summary.append(
+  first.append(
     element(
       "span",
       "total",
       row.total == null ? t("unpriced") : money(row.total, row.currency),
     ),
   );
+  summary.append(first);
+  const second = element("span", "summary-line second");
+  // The tax and the discount may give way with an ellipsis (the status
+  // never does), so each carries its full text in a title.
+  const shrinkable = (cls, text) => {
+    const span = element("span", cls, text);
+    span.title = text;
+    return span;
+  };
   if (row.tax !== null) {
-    summary.append(element("span", "tax", `${t("tax")} ${money(row.tax, row.currency)}`));
+    second.append(shrinkable("tax", `${t("tax")} ${money(row.tax, row.currency)}`));
   }
   if (row.discounts !== null) {
-    summary.append(
-      element("span", "discounts", `${t("discount")} −${money(row.discounts, row.currency)}`),
+    second.append(
+      shrinkable("discounts", `${t("discount")} −${money(row.discounts, row.currency)}`),
     );
   }
-  if (row.kind !== "recorded") {
-    summary.append(element("span", "mark", t(`purchaseMark.${row.kind}`)));
-  }
   if (row.status !== null) {
-    summary.append(element("span", "status", t(`purchaseStatus.${row.status}`)));
+    second.append(element("span", "status", t(`purchaseStatus.${row.status}`)));
   }
+  if (second.childElementCount > 0) summary.append(second);
   if (row.differs) summary.append(element("span", "differs", `⚠ ${t("totalDiffers")}`));
   return summary;
 }
 
+// A line's title when none is known yet (Gate 4): not its ISBN again.
+const NO_TITLE = "-";
+
 // One line of a recorded purchase (shop_purchase_line): its title with 巻次
-// (an uncatalogued line's label and 「×n」), its publisher on a muted line,
+// (an uncatalogued line's label and 「×n」; 「-」 when not known), its
+// publisher on a muted line,
 // its price (「未入力」 when none) and discount, and for a copy its ISBN and
 // its status when recorded (when captured) and now.
 function lineNode(line, currency) {
   const li = element("li", "purchase-line");
   let title;
   if (line.kind === "copy") {
-    const name = line.title ?? `#${line["個別資料_id"]}`;
+    const name = line.title ?? NO_TITLE;
     title = line["巻次"] ? `${name} ${line["巻次"]}` : name;
   } else if (line.kind === "add") {
-    title = line.title ?? line.isbn ?? "";
+    title = line.title ?? NO_TITLE;
   } else {
-    title = `${line.title ?? ""} ×${line.quantity ?? 1}`;
+    title = `${line.title ?? NO_TITLE} ×${line.quantity ?? 1}`;
   }
   li.append(element("p", "title", title));
   if (line["出版社"]) li.append(element("p", "publisher", line["出版社"]));
@@ -215,8 +241,8 @@ function lineNode(line, currency) {
 }
 
 // A recorded purchase's detail: its lines in receipt order, then the printed
-// total, the derived one when they differ, the tax, and the settled amount
-// when set (D6).
+// total, the derived one when they differ, the tax (「消費税」, as on the row:
+// Gate 4), and the settled amount when set (D6).
 function recordedDetail(row) {
   const { currency } = row;
   const summary = row.row;
@@ -231,7 +257,7 @@ function recordedDetail(row) {
     );
   }
   if (row.tax !== null) {
-    totals.append(element("p", null, `${t("taxIncluded")} ${money(row.tax, currency)}`));
+    totals.append(element("p", null, `${t("tax")} ${money(row.tax, currency)}`));
   }
   if (summary.settled_amount != null) {
     const settled = money(summary.settled_amount, summary.settled_currency ?? currency);
@@ -247,7 +273,29 @@ async function rowNode(row, stores) {
   li.dataset.key = row.key;
   if (row.opId) li.dataset.opId = row.opId;
   const details = document.createElement("details");
-  details.append(await summaryNode(row, stores));
+  const summary = await summaryNode(row, stores);
+  details.append(summary);
+  // A queued, sent or refused row's receipt is drawn now, since it names
+  // copies and the plan from the snapshot: a redraw after they change
+  // redraws the row (review M5).
+  const receipt = row.kind === "recorded" ? null : await receiptNodes(row.item);
+  // The key that decides whether a redraw keeps the element: the language
+  // (a summary can read the same in both, its detail not: review I1), the
+  // summary, the row's data, and the receipt's text. An outbox entry's
+  // payload and meta only: its attempts and last error change on every
+  // failed pass, and show nothing here (review M4).
+  drawnFrom.set(
+    li,
+    currentLang() +
+      summary.outerHTML +
+      JSON.stringify([
+        row.row ?? null,
+        row.lines,
+        row.item?.payload ?? null,
+        row.item?.meta ?? null,
+        receipt?.textContent ?? null,
+      ]),
+  );
   let drawn = false;
   details.addEventListener("toggle", async () => {
     if (!details.open) {
@@ -259,11 +307,10 @@ async function rowNode(row, stores) {
     drawn = true;
     const body = element("div", "purchase-detail");
     if (row.kind === "recorded") body.append(...recordedDetail(row));
-    else body.append(await receiptNodes(row.item));
+    else body.append(receipt);
     details.append(body);
   });
-  details.open = openKeys.has(row.key);
-  li.append(details);
+  li.append(details); // opened, or not, by renderPurchases
   // A refused row's two buttons, as #attention has them; app.js handles
   // them by delegation on the row's data-op-id (D9).
   if (row.kind === "refused") {
@@ -328,5 +375,29 @@ export async function renderPurchases(list) {
     nodes = await Promise.all(rows.map((row) => rowNode(row, inputs.stores)));
   }
   if (draw !== latestDraw) return;
-  list.replaceChildren(...nodes);
+  // A sync redraws the list twice or more, every 30 s while an add waits
+  // (Gate 4 item 2). An element whose row has not changed is kept, so a tap
+  // that spans the redraw lands on the element it began on, and an open row
+  // keeps its lines. A changed row's new element opens as its old one is
+  // open now: a tap's toggle event may not have run yet.
+  const shown = new Map();
+  for (const li of list.children) if (li.dataset.key) shown.set(li.dataset.key, li);
+  nodes = nodes.map((node) => {
+    const old = shown.get(node.dataset.key);
+    if (old && drawnFrom.get(old) === drawnFrom.get(node)) return old;
+    const details = node.querySelector(":scope > details");
+    if (details) {
+      const was = old?.querySelector(":scope > details");
+      details.open = was ? was.open : openKeys.has(node.dataset.key);
+    }
+    return node;
+  });
+  // In place: the elements no longer listed (gone, or replaced) go first,
+  // so the kept ones after them are not moved; then only what is out of
+  // place moves (review M3).
+  const keep = new Set(nodes);
+  for (const li of [...list.children]) if (!keep.has(li)) li.remove();
+  nodes.forEach((node, i) => {
+    if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null);
+  });
 }

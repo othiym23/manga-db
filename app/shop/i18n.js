@@ -4,7 +4,6 @@
 export const LABELS = {
   ja: {
     appName: "漫画女神",
-    lang: "EN",
     signin: "サインイン",
     signout: "サインアウト",
     menu: "メニュー",
@@ -247,7 +246,6 @@ export const LABELS = {
   },
   en: {
     appName: "漫画女神",
-    lang: "日本語",
     signin: "Sign in",
     signout: "Sign out",
     menu: "Menu",
@@ -490,6 +488,10 @@ export const LABELS = {
   },
 };
 
+// The menu's language entries, each always in its own language (owner,
+// Gate 4: two entries in place of the toggle).
+export const LANG_NAMES = { ja: "日本語", en: "English" };
+
 let lang = "ja";
 
 export const currentLang = () => lang;
@@ -507,13 +509,16 @@ export function t(key) {
 // Fills [data-i18n] (text), [data-i18n-label] (aria-label),
 // [data-i18n-placeholder] (placeholder) and [data-error-key] (an error line
 // holding a label) under root; for the whole document also the page language,
-// title and the language button.
+// title and the menu's language entries, the active one marked current.
 export function applyLabels(root = document) {
   if (root === document) {
     document.documentElement.lang = lang;
     document.title = t("appName");
-    const button = document.getElementById("lang");
-    if (button) button.textContent = t("lang");
+    for (const entry of document.querySelectorAll("[data-lang]")) {
+      entry.textContent = LANG_NAMES[entry.dataset.lang];
+      if (entry.dataset.lang === lang) entry.setAttribute("aria-current", "true");
+      else entry.removeAttribute("aria-current");
+    }
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
     el.textContent = t(el.dataset.i18n);
