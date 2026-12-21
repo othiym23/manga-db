@@ -289,7 +289,7 @@ stands without it.
       paragraph.
 - [x] 10.3 `CLAUDE.md`: the `Last verified` date, and the loader command line if
       `--only 雑誌 号` belongs there.
-- [ ] 10.4 `gh`: add this change's census section to #54 (D12), and keep the
+- [x] 10.4 `gh`: add this change's census section to #54 (D12), and keep the
       change issue's Stage, Status and `## Before this closes` checklist current
       (docs/workflow.md rule 7). Before Gate 4, append the "Glossary
       verification (Gate 4)" section for the glossary rows this branch adds
@@ -301,7 +301,7 @@ stands without it.
 
 - [x] 11.1 `mise run db:test` in both orders (forward, then `--reverse`), green;
       `mise run db:dump` leaves `manga.sql` unchanged.
-- [ ] 11.2 `uv run --locked pytest` green (load, discover and app tests), and
+- [x] 11.2 `uv run --locked pytest` green (load, discover and app tests), and
       the stack tests this change touches (`tests/deploy/test_shop_stack.py`,
       and any other file changed) run locally, then CI's `stack` workflow after
       the push.
@@ -311,9 +311,9 @@ stands without it.
       `#### Scenario:` in the four spec deltas (catalog/magazines,
       catalog/purchases, catalog/provenance, client/shopping-pwa,
       ingestion/airtable-loaders), checked against the deltas, not this file.
-- [ ] 11.5 Findings made along the way are filed as sub-issues of #297
+- [x] 11.5 Findings made along the way are filed as sub-issues of #297
       (docs/workflow.md rule 2).
-- [ ] 11.6 Push the branch, open the PR, and read CI to the end before saying it
+- [x] 11.6 Push the branch, open the PR, and read CI to the end before saying it
       is green. The PR body says `Part of #297` and writes no closing keyword
       for #357, which stays open. Squash-merge with the message set by hand once
       CI passes (CLAUDE.md), then run the `tracking-changes-on-github` drift
@@ -331,23 +331,23 @@ Stage is `deploying` (label `owner`) while these wait on the owner.
 Each command is one line. Order matters: the migration before the app, and the
 worker rebuild before the load.
 
-- [ ] 12.1 OWNER, Mac: `mise run deploy:tunnel`, then
+- [x] 12.1 OWNER, Mac: `mise run deploy:tunnel`, then
       `deploy:migrate -- --dry-run`; expect the two files listed and nothing
       applied. The guard is expected to find nothing; if it stops, it names
       the 体現形 ids to fix in Studio. Then the real run.
-- [ ] 12.2 OWNER, Mac: `mise run deploy:sync` (the shop files). The shop updates
+- [x] 12.2 OWNER, Mac: `mise run deploy:sync` (the shop files). The shop updates
       through its version check.
-- [ ] 12.3 OWNER, euterpe: rebuild and restart the worker (step 28.4), so the
+- [x] 12.3 OWNER, euterpe: rebuild and restart the worker (step 28.4), so the
       discovery run skips magazines. Check the worker's log shows the next run
       scheduled. **Before 12.5.**
-- [ ] 12.4 OWNER, Airtable: the census fixes (design D12, #54): 百合姫
+- [x] 12.4 OWNER, Airtable: the census fixes (design D12, #54): 百合姫
       2025年12月号's check digit (`4919137391253` → `4910137391253`); the codes
       on 百合姫 2026年11月号, キャラット 2026.04 and Kiss 626号; キャラット
       2025.12 and 2025.6's sale dates; リスアニ！ `50.5` and YOUNG MAGAZINE USA
       `2025.08.08` now load as typed (11.7); an empty 号 is fixed or left for
       `--allow-skips` (#54 section 11). Then re-export `airtable_schema.json`
       for Claude to diff.
-- [ ] 12.5 OWNER, Mac: the whole load (`--no-images`) into a throwaway database
+- [x] 12.5 OWNER, Mac: the whole load (`--no-images`) into a throwaway database
       (README 28.6: the 雑誌 step needs the 出版社 loaded), then
       `mise run load -- --no-images --only 雑誌 号` against euterpe (README
       28.7). The step makes no NDL request. Read the report: ガレット's records
@@ -356,4 +356,5 @@ worker rebuild before the load.
       所蔵済み; the read-only query of `著作_雑誌コード` (README 28.8) lists the
       magazines' codes; the next worker run's report names no magazine. Claude
       then comments "Deployed to euterpe" on the change issue; the archive PR is
-      last.
+      last. Phone check done 2026-12-21 (28.9); worker report (28.10) checked by
+      the owner after 2026-12-23.
