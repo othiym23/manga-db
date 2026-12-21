@@ -39,9 +39,10 @@
         <span></span>
         <progress max="1" value="0" hidden></progress>
       </p>
-      <!-- The header menu (shop-purchase-list D8): a disclosure button and
-           its panel, not role="menu". The views' entries show only in the
-           app view; the language toggle and sign-out keep their ids. -->
+      <!-- The header menu (shop-purchase-list D8, Gate 4 changes): a
+           disclosure button and its panel, not role="menu". It holds the
+           views (shown only in the app view), the two language entries,
+           each in its own language (i18n.js LANG_NAMES), and sign-out. -->
       <div id="menu-wrap">
         <button
           type="button"
@@ -63,11 +64,20 @@
           >
             買い物リスト
           </button>
+          <button type="button" data-menu="search" data-i18n="search" hidden>
+            検索
+          </button>
+          <button type="button" data-menu="checkout" data-i18n="checkout" hidden>
+            会計
+          </button>
           <button type="button" data-menu="purchases" data-i18n="purchases" hidden>
             購入履歴
           </button>
           <hr data-menu-rule hidden />
-          <button type="button" id="lang">EN</button>
+          <button type="button" data-lang="ja" lang="ja" aria-current="true">
+            日本語
+          </button>
+          <button type="button" data-lang="en" lang="en">English</button>
           <button type="button" id="signout" data-i18n="signout" hidden>
             サインアウト
           </button>
@@ -543,13 +553,23 @@
       出版情報登録センター (JPRO).
     </footer>
 
-    <nav id="bar" hidden>
-      <button type="button" data-view="scan" data-i18n="scan">スキャン</button>
-      <button type="button" data-view="search" data-i18n="search">検索</button>
-      <button type="button" data-view="checkout" data-i18n="checkout">
-        会計
-      </button>
-    </nav>
+    <!-- The scan button (shop-purchase-list, Gate 4 changes): round,
+         floating at the bottom right, in place of the bottom bar; hidden off
+         the app view and on the scan view. The icon is a barcode. -->
+    <button
+      type="button"
+      id="scan-fab"
+      data-i18n-label="scan"
+      aria-label="スキャン"
+      hidden
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path
+          fill="currentColor"
+          d="M2 4h2v16H2zM5 4h1v16H5zM7 4h2v16H7zM10 4h1v16h-1zM12 4h2v16h-2zM15 4h1v16h-1zM17 4h2v16h-2zM20 4h2v16h-2z"
+        />
+      </svg>
+    </button>
 
     <!-- A card (lists.js): the cover is prepended and the mark appended
          once read from the image cache; a missing one leaves no element. -->

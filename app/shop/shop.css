@@ -1,5 +1,5 @@
 /* The shopping app (design D8): light and dark (pwa-theme-and-icons D1), one column, large touch targets,
-   cards, and the bottom bar. No value is truncated at any width. */
+   cards, and the floating scan button. No value is truncated at any width. */
 
 :root {
   color-scheme: light dark;
@@ -14,7 +14,9 @@
   --on-pastel: #1d1d1f;
   --accent-text: #4cadd2;
   --accent-text-2: #d3919e;
-  --bar-height: 3.5rem;
+  /* The floating scan button (shop-purchase-list, Gate 4 changes). */
+  --fab-size: 3.5rem;
+  --fab-gap: 1rem;
   /* One size for every button (shop-adds-polish D9, #333). */
   --control-height: 44px;
   --control-pad: 0.5rem 0.9rem;
@@ -53,8 +55,10 @@
 body {
   margin: 0 auto;
   max-width: 40rem;
+  /* Room below the last control, so the scan button never covers it at
+     the page's end. */
   padding: 0 max(1rem, env(safe-area-inset-right))
-    calc(var(--bar-height) + env(safe-area-inset-bottom) + 1rem)
+    calc(var(--fab-size) + 2 * var(--fab-gap) + env(safe-area-inset-bottom))
     max(1rem, env(safe-area-inset-left));
 }
 
@@ -109,7 +113,8 @@ nav {
   border-color: transparent;
 }
 
-#menu button[aria-current="page"] {
+#menu button[aria-current="page"],
+#menu button[aria-current="true"] {
   color: var(--accent-text);
   font-weight: 600;
 }
@@ -440,21 +445,28 @@ select {
   font-size: 0.8rem;
 }
 
-#bar {
+/* The scan button (shop-purchase-list, Gate 4 changes): round, a pastel
+   accent, at the bottom right clear of the home indicator and the notch. */
+#scan-fab {
   position: fixed;
-  inset: auto 0 0;
+  right: max(var(--fab-gap), env(safe-area-inset-right));
+  bottom: calc(var(--fab-gap) + env(safe-area-inset-bottom));
   z-index: 2;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.5rem max(1rem, env(safe-area-inset-right))
-    max(0.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background: var(--bg);
-  border-top: 1px solid var(--line);
+  width: var(--fab-size);
+  height: var(--fab-size);
+  min-height: var(--fab-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-pastel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
 }
 
-#bar button {
-  flex: 1;
-  max-width: 12rem;
+#scan-fab svg {
+  width: 1.75rem;
+  height: 1.75rem;
 }
 
 /* The outbox line, the attention list and the card's cart button (sync.js,
@@ -1296,11 +1308,12 @@ select {
   border-bottom: 1px solid var(--line);
 }
 
+/* A row's summary, alike on every row (Gate 4 changes): the store, then the
+   time with the total at the right, then the tax, discounts and status. */
 #purchase-list summary {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.6rem;
+  flex-direction: column;
+  gap: 0.15rem;
   min-height: var(--control-height);
   padding: 0.5rem 0;
   cursor: pointer;
@@ -1308,8 +1321,22 @@ select {
 }
 
 #purchase-list .store {
-  flex-basis: 100%;
   font-weight: 600;
+}
+
+#purchase-list .summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+}
+
+#purchase-list .summary-line .total {
+  margin-left: auto;
+}
+
+#purchase-list .summary-line.second {
+  font-size: 0.9em;
 }
 
 #purchase-list .tax,
@@ -1335,8 +1362,13 @@ select {
   padding: 0 0 0.6rem;
 }
 
+/* An open purchase's lines, set off from the list (Gate 4 changes). */
 #purchase-list .purchase-detail {
-  padding: 0 0 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.25rem 0.75rem 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
 }
 
 #purchase-list .purchase-lines {

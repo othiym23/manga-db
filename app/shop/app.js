@@ -196,6 +196,14 @@ async function refreshStorage() {
 // The repeat sync while an add waits (scheduleRepeat, shop-adds-polish D6).
 let repeatTimer = null;
 
+// The scan button (Gate 4 changes): shown on the app view, except on the
+// scan view, which it would cover and which it opens.
+let appView = false;
+let panelShown = "list";
+function showScanButton() {
+  $("#scan-fab").hidden = !appView || panelShown === "scan";
+}
+
 // The top level: "signin", "otp", "otp-missing" (no factor) or "app".
 function showView(view, message = "") {
   rendered = true;
@@ -205,10 +213,11 @@ function showView(view, message = "") {
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
-  $("#bar").hidden = !app;
+  appView = app;
+  showScanButton();
   $("#signout").hidden = view === "signin";
   // The menu's views are the app's; on the sign-in forms it holds only the
-  // language toggle (shop-purchase-list D8).
+  // language entries (shop-purchase-list D8).
   for (const el of document.querySelectorAll("#menu [data-menu], #menu [data-menu-rule]")) {
     el.hidden = !app;
   }
@@ -218,8 +227,8 @@ function showView(view, message = "") {
   setMessage(message);
 }
 
-// Inside the app: the list, or one of the bottom bar's views. Tapping the
-// shown view's button again goes back to the list. The 会計 board takes the
+// Inside the app: the list, or one of the menu's views, or the scan view
+// (the scan button; Gate 4 changes). The 会計 board takes the
 // store filter's 小売店 and the time as it opens; the scan view starts the
 // camera, and leaving it stops the camera at once, so the light goes out
 // (shop-adds-polish D10, #332).
@@ -230,9 +239,8 @@ function showPanel(name) {
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
-  for (const button of document.querySelectorAll("#bar button[data-view]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.view === name));
-  }
+  panelShown = name;
+  showScanButton();
   for (const entry of document.querySelectorAll("#menu [data-menu]")) {
     if (entry.dataset.menu === name) entry.setAttribute("aria-current", "page");
     else entry.removeAttribute("aria-current");
@@ -271,7 +279,8 @@ $("#menu").addEventListener("click", (event) => {
   const entry = event.target.closest("button");
   if (!entry) return;
   if (entry.dataset.menu) showPanel(entry.dataset.menu);
-  closeMenu(); // the language toggle and sign-out run their own listeners
+  if (entry.dataset.lang) chooseLang(entry.dataset.lang);
+  closeMenu(); // sign-out runs its own listener
   // The entry was removed from view with the menu, so focus would drop to
   // <body>: it goes to the shown view's heading, else its first control.
   const shown = document.querySelector("[data-view-panel]:not([hidden])");
@@ -292,12 +301,9 @@ document.addEventListener("click", (event) => {
   if (!$("#menu").hidden && !$("#menu-wrap").contains(event.target)) closeMenu();
 });
 
-$("#bar").addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-view]");
-  if (!button) return;
-  const pressed = button.getAttribute("aria-pressed") === "true";
-  scanInto(null); // the bar's スキャン looks volumes up
-  showPanel(pressed ? "list" : button.dataset.view);
+$("#scan-fab").addEventListener("click", () => {
+  scanInto(null); // the scan button looks volumes up, as スキャン did
+  showPanel("scan");
 });
 
 // The list: the chosen preset over the snapshot, under the store filter
@@ -1641,8 +1647,11 @@ $("#signout").addEventListener("click", async () => {
   await route();
 });
 
-$("#lang").addEventListener("click", async () => {
-  setLang(currentLang() === "ja" ? "en" : "ja");
+// The menu's 「日本語」 and "English" (owner, Gate 4): the chosen one becomes
+// the language; choosing the active one changes nothing.
+async function chooseLang(value) {
+  if (value === currentLang()) return;
+  setLang(value);
   relabel();
   await put("prefs", currentLang(), "lang");
   // The filter's option labels ("any store") are written by renderFilter.
@@ -1650,7 +1659,7 @@ $("#lang").addEventListener("click", async () => {
     await renderList();
     await renderQueue();
   }
-});
+}
 
 // Boot -------------------------------------------------------------------
 
