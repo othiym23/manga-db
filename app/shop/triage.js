@@ -135,6 +135,7 @@ export async function loadCandidates() {
       .filter((entry) => entry.kind === "triage")
       .map((entry) => entry.payload.copy_id),
   );
+  for (const id of deciding) decided.add(id); // a decision on its way to the outbox
   if (token !== loadToken) return undefined;
   loadFailedOffline = false;
   setStatus(null);
@@ -203,6 +204,10 @@ function confirmText(row) {
   return volume ? text.replace("{volume}", () => volume) : text.replace(/\s*\{volume\}/, "");
 }
 
+// Copies whose decision is being queued: like cart.js's `busy`, so a reload
+// in that gap does not bring the card back for a second tap.
+const deciding = new Set();
+
 // app.js's sync, given by initTriage.
 let send = async () => {};
 
@@ -216,16 +221,20 @@ async function decide(card, decision) {
   if (decision === "dismiss" && !window.confirm(confirmText(row))) return;
   const buttons = card.querySelectorAll("button");
   for (const button of buttons) button.disabled = true; // a second tap queues nothing
+  const id = row["個別資料_id"];
+  deciding.add(id);
   try {
     await enqueue(
       "triage",
-      { copy_id: row["個別資料_id"], decision },
+      { copy_id: id, decision },
       (tx, entry) => applyDecision(tx, entry.payload, entry),
       { label: labelOf(row), row },
     );
   } catch (error) {
     for (const button of buttons) button.disabled = false;
     throw error;
+  } finally {
+    deciding.delete(id);
   }
   card.remove();
   updateCount();

@@ -623,6 +623,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
+    t.objectStore("prefs").delete("view"); // the remembered view (D14)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -2395,6 +2396,41 @@ def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
     expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
     expect(fab).to_be_visible()
     _listed_candidate(stack, page, "62", _isbn13("978400000062"))
+
+
+def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
+    """D16 new test 2 (Reopening on 新刊候補; Opening at /shop/#triage): the
+    app reopens on the view last shown (the first showPanel("list") at module
+    load must not overwrite it before boot reads it), `#triage` opens 新刊候補
+    from a real launch and is cleared, a hash change while running does the
+    same, and any other last view reopens on 買い物リスト."""
+    page = shop_signed_in
+    menu = page.locator("#menu")
+    _open_triage(page)
+    page.reload()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#view-list")).to_be_hidden()
+    expect(menu.locator('[data-menu="triage"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    # A launch at /shop/#triage (not a same-document hash change).
+    _from_menu(page, '[data-menu="list"]')
+    page.goto("about:blank")
+    page.goto(f"{SHOP}#triage")
+    expect(page.locator("#view-triage")).to_be_visible()
+    assert page.url == SHOP
+    # The hashchange listener, while the app runs.
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#view-list")).to_be_visible()
+    page.evaluate('() => { location.hash = "#triage"; }')
+    expect(page.locator("#view-triage")).to_be_visible()
+    assert page.url == SHOP
+    # Any other last view reopens on the list.
+    _from_menu(page, '[data-menu="checkout"]')
+    page.goto("about:blank")
+    page.goto(SHOP)
+    expect(page.locator("#view-list")).to_be_visible()
+    expect(page.locator("#view-triage")).to_be_hidden()
 
 
 def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):

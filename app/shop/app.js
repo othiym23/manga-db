@@ -224,6 +224,12 @@ let repeatTimer = null;
 // where there is nothing to scan (unified-app D4).
 let appView = false;
 let panelShown = "list";
+// The last view shown is kept in prefs (unified-app D14). Nothing is written
+// until boot() has read it: the module's own first showPanel("list") would
+// otherwise overwrite it. `pendingPanel` is boot's choice for the first panel,
+// shown by route() when no cached list showed it first.
+let viewRestored = false;
+let pendingPanel = null;
 function showScanButton() {
   $("#scan-fab").hidden = !appView || panelShown === "scan" || panelShown === "triage";
 }
@@ -266,6 +272,9 @@ function showPanel(name) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
   panelShown = name;
+  if (viewRestored) {
+    put("prefs", name === "triage" ? "triage" : "list", "view").catch(() => {});
+  }
   showScanButton();
   for (const entry of document.querySelectorAll("#menu [data-menu]")) {
     if (entry.dataset.menu === name) entry.setAttribute("aria-current", "page");
@@ -1315,12 +1324,19 @@ document.addEventListener("shop:add", async (event) => {
 
 // Routing ----------------------------------------------------------------
 
+function showPendingPanel() {
+  const name = pendingPanel;
+  pendingPanel = null;
+  if (name && name !== panelShown) showPanel(name);
+}
+
 async function route() {
   const view = await assuranceView();
   if (view === "nofactor") {
     showView("otp-missing", "noFactor");
   } else if (view === "app") {
     showView("app");
+    showPendingPanel();
     await renderList();
     await renderQueue();
     await sync();
@@ -1328,6 +1344,7 @@ async function route() {
     // No network, and the stored session was at aal2: the cache, as it is.
     // The queue waits for `online` (or 同期) to be sent.
     showView("app");
+    showPendingPanel();
     await renderList();
     await renderQueue();
     $("#offline").hidden = false;
@@ -1978,12 +1995,31 @@ async function boot() {
   // D12: what is cached shows at once; route() then follows the session.
   // With no stored session (signed out) nothing shows before sign-in; the
   // stores themselves are kept, since the outbox may hold unsent writes.
+  // D14: the first panel is 新刊候補 for #triage, or when it was the last
+  // view shown; the hash is cleared so a later reload follows the memory.
+  const hashed = location.hash === "#triage";
+  if (hashed) clearTriageHash();
+  const first = hashed || (await get("prefs", "view")) === "triage" ? "triage" : "list";
+  viewRestored = true;
+  pendingPanel = first;
   if (storedSession() && (await renderList()) > 0) {
     $("#app").hidden = false;
-    showPanel("list");
+    pendingPanel = null;
+    showPanel(first);
   }
   await route();
 }
+
+function clearTriageHash() {
+  history.replaceState(null, "", location.pathname + location.search);
+}
+
+// #triage while the app runs shows 新刊候補 (D14).
+window.addEventListener("hashchange", () => {
+  if (location.hash !== "#triage") return;
+  clearTriageHash();
+  if (appView) showPanel("triage");
+});
 
 // 新刊候補's decisions are sent as a cart toggle's are (unified-app D3).
 initTriage({ send: () => sync() });
