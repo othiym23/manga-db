@@ -59,6 +59,7 @@ const LABELS = {
     loading: "読み込み中…",
     handled: "他で処理済み",
     hasRecords: "購入記録があるため見送りできません",
+    offline: "オフラインです。接続したら ⟳ で読み込み直します",
     noFactor:
       "確認コードの設定がありません。scripts/deploy/owner_mfa.py で登録してください。",
     confirmDismiss: (title, volume) =>
@@ -90,6 +91,7 @@ const LABELS = {
     loading: "Loading…",
     handled: "Already handled elsewhere",
     hasRecords: "Has purchase records; can't dismiss",
+    offline: "You're offline. Reconnect, then tap ⟳ to reload.",
     noFactor:
       "This account has no verification-code factor. Enrol one with scripts/deploy/owner_mfa.py.",
     confirmDismiss: (title, volume) =>
@@ -234,6 +236,21 @@ async function withRetry(request) {
 
 // The list -----------------------------------------------------------------
 
+// A network failure: the browser says it is offline, or fetch rejected with a
+// TypeError (supabase-js hands that back as an error whose message starts
+// "TypeError", e.g. Safari's "TypeError: Load failed").
+function isOffline(error) {
+  return (
+    navigator.onLine === false ||
+    error instanceof TypeError ||
+    /^TypeError\b/.test(String(error?.message ?? ""))
+  );
+}
+
+// Set when the last candidate load failed for being offline; the `online`
+// event then reloads (no cache or outbox: offline triage is out of scope).
+let loadFailedOffline = false;
+
 async function loadList() {
   const token = (loadToken += 1);
   const { data, error, status } = await withRetry(() =>
@@ -245,9 +262,11 @@ async function loadList() {
   if (token !== loadToken) return; // a newer load has started
   if (error) {
     if (await leftAfterAuthError(status)) return;
-    showView("list", { text: error.message });
+    loadFailedOffline = isOffline(error);
+    showView("list", loadFailedOffline ? "offline" : { text: error.message });
     return;
   }
+  loadFailedOffline = false;
   const list = $("#list");
   // A card whose action is still running stays as it is, disabled: rendering
   // it afresh would re-enable its buttons for a second tap.
@@ -357,13 +376,16 @@ async function act(card, row, action) {
         removeCard(card);
         return;
       }
-      setError(errorSlot, error.message);
+      setError(errorSlot, isOffline(error) ? { key: "offline" } : error.message);
       return;
     }
     if (action !== "dismiss" && data.length === 0) notify("handled");
     removeCard(card);
   } catch (error) {
-    setError(errorSlot, String(error?.message ?? error));
+    setError(
+      errorSlot,
+      isOffline(error) ? { key: "offline" } : String(error?.message ?? error),
+    );
   } finally {
     inFlight.delete(copyId);
     for (const button of buttons) button.disabled = false;
@@ -472,6 +494,10 @@ $("#lang").addEventListener("click", () => {
 // D4: reload whenever the page becomes visible again; no polling.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") route();
+});
+
+window.addEventListener("online", () => {
+  if (loadFailedOffline) route();
 });
 
 applyLabels();
