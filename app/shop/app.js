@@ -633,7 +633,7 @@ $("#scan-to-board").addEventListener("click", () => {
       showPanel("checkout");
       return;
     }
-    const copy = await boardCopy(isbn);
+    const copy = await boardCopy(isbn, magazine?.id);
     if (copy) await toggleCart(copy);
     else if (magazine) await addBoardJan(isbn, magazine.label);
     else await addBoardIsbn(isbn);
@@ -646,34 +646,43 @@ $("#scan-to-board").addEventListener("click", () => {
   showPanel("scan");
 });
 
+// A magazine issue's line from its lookup result (shop-magazines D11), as
+// the board's own scan takes it: a line by its code when the code places
+// exactly one issue; else an uncatalogued magazine line with its code, which
+// record_purchase takes, never a line it would refuse as not_placeable.
+// `label` is the issue the result named.
+async function addBoardIssue(code, label) {
+  const magazine = await placeMagazine(code);
+  if (magazine.placed) await addBoardJan(code, label || magazine.label);
+  else await addBoardOther(undefined, { kind: "magazine", code, label: label || magazine.label });
+}
+
 // 「カゴに入れる」 on an owned volume's or issue's lookup result: one dialog,
 // whatever else it would ask, then an ISBN line, or a magazine issue's line
-// by its code (shop-magazines D10), and the board (D13).
+// (addBoardIssue), and the board (D13).
 document.addEventListener("shop:cart-owned", async (event) => {
   const { code, label } = event.detail;
+  const issue = MAGAZINE_CODE.test(code);
   const held = await confirmCount(code);
   const ask =
-    t("confirmCartOwned") +
+    t(issue ? "confirmCartOwnedIssue" : "confirmCartOwned") +
     (held > 0 ? `\n${t("confirmAnotherCopy").replace("{n}", held)}` : "");
   if (!window.confirm(ask)) return;
-  if (MAGAZINE_CODE.test(code)) {
-    await addBoardJan(code, label ?? "");
-  } else {
-    await addBoardIsbn(code);
-  }
+  if (issue) await addBoardIssue(code, label ?? "");
+  else await addBoardIsbn(code);
   await renderList();
   showPanel("checkout");
   showBoardNotice(null);
 });
 
 // 「カゴに入れる」 on an uncatalogued issue's result (shop-magazines D10): a
-// line for it on the board, `jan:<code>:<uuid>`, created in the database only
+// line for it on the board (addBoardIssue), created in the database only
 // when the purchase is recorded. A further copy of it asks first (D13).
 document.addEventListener("shop:cart-issue", async (event) => {
   const { code, label } = event.detail;
   const held = await confirmCount(code);
   if (held > 0 && !window.confirm(t("confirmAnotherCopy").replace("{n}", held))) return;
-  await addBoardJan(code, label);
+  await addBoardIssue(code, label);
   await renderList();
   showPanel("checkout");
   showBoardNotice(null);

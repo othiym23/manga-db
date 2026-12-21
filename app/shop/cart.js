@@ -37,7 +37,15 @@ import { db, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
 import { refreshSources, snapshot } from "./cache.js";
 import { applyLabels, t } from "./i18n.js";
 import { all, del, get, put, tx } from "./idb.js";
-import { compareRows, sameStore, sortStores, storeKey, storeLabel, storeValue } from "./lists.js";
+import {
+  compareRows,
+  issueCode,
+  sameStore,
+  sortStores,
+  storeKey,
+  storeLabel,
+  storeValue,
+} from "./lists.js";
 import {
   boardTotal,
   cleanReceiptNumber,
@@ -749,6 +757,8 @@ export function renderBoard(
     if (row.isbn) {
       isbn.textContent = row.isbn.replace(/-/g, "");
       li.querySelector(".body").prepend(coverNode(isbn.textContent)); // D30
+    } else if (issueCode(row)) {
+      isbn.textContent = issueCode(row); // a magazine issue: no cover
     } else isbn.remove();
     li.querySelector(".other").remove();
     return li;
@@ -1521,9 +1531,9 @@ export function purchaseSummary(board) {
 // Queues the purchase and applies it locally, in one transaction: its copies
 // are `purchased` and leave the cart, and its ISBN-only and uncatalogued lines
 // (`lineKeys`, from boardLineKeys) leave the board. The entry's `meta` keeps
-// the store's and copies' names as the board showed them, so a refused
-// receipt can be read in the attention list after its copies have left the
-// snapshot, and a tax typed with no rate (`unrecorded_tax`: not sent, D23),
+// the store's, copies' and magazine issues' names as the board showed them,
+// so a refused receipt can be read in the attention list after its copies
+// have left the snapshot, and a tax typed with no rate (`unrecorded_tax`: not sent, D23),
 // so 「ボードに戻す」 can put it back. Resolves with the op id, which is record_purchase's op_id.
 export async function recordPurchase(board, lineKeys = []) {
   const ids = board.lines.map((line) => line["個別資料_id"]).filter((id) => id != null);
@@ -1534,7 +1544,14 @@ export async function recordPurchase(board, lineKeys = []) {
       li.querySelector(".title")?.textContent ?? "",
     ]),
   );
-  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles };
+  // A magazine issue's line by its code: its magazine and 号, as the board
+  // showed them, when it named them (purchases.js lineText).
+  const issues = Object.fromEntries(
+    [...document.querySelectorAll("#board-lines li[data-jan]")]
+      .map((li) => [li.dataset.jan, li.querySelector(".title")?.textContent ?? ""])
+      .filter(([, title]) => title !== ""),
+  );
+  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles, issues };
   const typedTax = parseMoney(form.tax.value, board.currency);
   if (board.taxes.length === 0 && typedTax !== null && !Number.isNaN(typedTax)) {
     meta.unrecorded_tax = typedTax;

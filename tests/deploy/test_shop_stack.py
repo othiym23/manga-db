@@ -5675,6 +5675,7 @@ OWNED_ISSUE = "4912137390465"  # 百合姫 2026年4月号, purchased
 WANTED_ISSUE = "4912137390564"  # 百合姫 2026年5月号, want
 SHARED_ISSUE = "4910137390348"  # 百合姫 2014年3月号 and 2024年3月号
 NEW_ISSUE = "4912186330177"  # キャラット 2027年1月号, not catalogued
+OLD_ISSUE = "4910186330654"  # キャラット 2025年6月号 (year inferred), not catalogued
 UNKNOWN_MAGAZINE = "4912099710165"  # 雑誌コード 09971: no magazine's
 NEW_DESIGNATION = "2027年1月号"
 
@@ -5762,8 +5763,11 @@ def _new_issue(stack) -> list[tuple]:
 
 def test_magazine_scan(stack, world, shop_signed_in):
     """The scan view on 491 codes (shop-magazines D10): typed after ×, an
-    owned issue (online); a wanted one's card (offline); an unknown
-    magazine's code; and an issue of a 年月次 magazine not catalogued."""
+    owned issue (online); a shared pre-2026 code, each issue its own result;
+    a wanted one's card (offline); a pre-2026 code of an issue not
+    catalogued (offline); an unknown magazine's code; and an issue of a
+    年月次 magazine not catalogued. Carting from the shared code's result
+    makes an uncatalogued line (D11), never a jan line."""
     page = shop_signed_in
     copies = _magazines(stack)
     _fresh(page)
@@ -5780,6 +5784,12 @@ def test_magazine_scan(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "owned")
     expect(result.locator(".title")).to_have_text(f"{YURI} 2026年4月号")
     expect(result.locator("button.cart-owned")).to_have_text("カゴに入れる")
+    # A shared code: each catalogued issue is its own result.
+    _type_isbn(page, SHARED_ISSUE)
+    expect(result.locator(".title")).to_have_text(
+        [f"{YURI} 2014年3月号", f"{YURI} 2024年3月号"]
+    )
+    expect(result.locator("button.cart-owned")).to_have_count(2)
     page.context.set_offline(True)
     try:
         # Wanted magazine issue scanned offline: its card, from the snapshot.
@@ -5787,6 +5797,15 @@ def test_magazine_scan(stack, world, shop_signed_in):
         card = result.locator(f'article.card[data-copy-id="{copies["2026年5月号"]}"]')
         expect(card).to_have_count(1)
         expect(card.locator("button.cart")).to_have_text("カゴに入れる")
+        # A pre-2026 code of an issue not catalogued (offline): the year
+        # inferred, and creatable by numbered_by_date.
+        _type_isbn(page, OLD_ISSUE)
+        expect(result).to_have_attribute("data-kind", "issue")
+        expect(result.locator(".title")).to_have_text(f"{CARAT} 2025年6月号")
+        expect(result.locator(".year-inferred")).to_have_text(
+            "2025年と推定（2025年以前のコード）"
+        )
+        expect(result.locator("button")).to_have_text(["カゴに入れる"])
         # Unknown magazine code (offline, from shop_magazine).
         _type_isbn(page, UNKNOWN_MAGAZINE)
         expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
@@ -5801,6 +5820,18 @@ def test_magazine_scan(stack, world, shop_signed_in):
     expect(result.locator(".kind")).to_have_text("未登録の号")
     expect(result.locator("button")).to_have_text(["カゴに入れる"])
     assert _new_issue(stack) == []
+    # 「カゴに入れる」 on the shared code's 2014年3月号: the code places two
+    # issues, so the line is uncatalogued, named as the result named it.
+    _type_isbn(page, SHARED_ISSUE)
+    asked = _answering(page, accept=True)
+    result.locator("button.cart-owned").first.click()
+    expect(page.locator("#board")).to_be_visible()
+    assert asked and asked[0].startswith("この号はすでに持っています")
+    other = page.locator("#board-lines li[data-other]")
+    expect(other).to_have_count(1)
+    expect(other.locator('[data-field="code"]')).to_have_value(SHARED_ISSUE)
+    expect(other.locator('[data-field="label"]')).to_have_value(f"{YURI} 2014年3月号")
+    expect(page.locator(f'#board-lines li[data-jan="{SHARED_ISSUE}"]')).to_have_count(0)
 
 
 def test_magazine_till(stack, world, shop_signed_in):
@@ -5820,7 +5851,7 @@ def test_magazine_till(stack, world, shop_signed_in):
     asked = _answering(page, accept=True)
     page.locator("#scan-result button.cart-owned").click()
     expect(page.locator("#board")).to_be_visible()
-    assert asked and asked[0].startswith("この巻はすでに持っています")
+    assert asked and asked[0].startswith("この号はすでに持っています")
     again = page.locator(f'#board-lines li[data-jan="{OWNED_ISSUE}"]')
     expect(again.locator(".title")).to_have_text(f"{YURI} 2026年4月号")
     expect(again.locator(".mark")).to_be_visible()  # 複本

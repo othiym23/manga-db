@@ -133,6 +133,9 @@ export const issueDesignation = (year, month) => `${year}年${month}月号`;
 // itself, not catalogued, creatable when the magazine is numbered by date.
 // Offline, "creatable" is numbered_by_date alone: the server may still
 // refuse such a line (not_placeable), which then becomes an uncatalogued one.
+// Step 2 here takes any of the 巻's 体現形 with no code, where the server
+// takes its 冊子 only: isbn_holding has no キャリア種別, and the loader loads
+// no digital issue.
 export function magazineRows(code, holdings, magazines) {
   const reading = readMagazineCode(code);
   if (reading === null) return [];

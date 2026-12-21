@@ -13,6 +13,8 @@
 //              個別資料 id → the copy's status before the cart;
 //              "copy:<id>" → {key, copy, added_at}, when it went in;
 //              "isbn:…" → an ISBN-only line {key, isbn, added_at};
+//              "jan:<code>:<uuid>" → a magazine issue's line by its 491
+//              code {key, jan, label, added_at} (shop-magazines D11);
 //              "other:…" → an uncatalogued line {key, other, added_at}
 
 const NAME = "shop";

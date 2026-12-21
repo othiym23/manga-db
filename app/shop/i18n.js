@@ -213,6 +213,7 @@ export const LABELS = {
     confirmAnotherCopy:
       "このISBNは、この購入にすでに{n}冊あります。同じ購入に複数冊を記録しますか？",
     confirmCartOwned: "この巻はすでに持っています。もう一冊カゴに入れますか？",
+    confirmCartOwnedIssue: "この号はすでに持っています。もう一冊カゴに入れますか？",
     addFailed: "追加できませんでした",
     knownOnly: "記録あり（リスト外）",
     unsentAdds: "未送信の追加",
@@ -499,6 +500,7 @@ export const LABELS = {
     confirmAnotherCopy:
       "This ISBN is already in this purchase ({n}). Record multiple copies in this purchase?",
     confirmCartOwned: "You already own this volume. Put another copy in the cart?",
+    confirmCartOwnedIssue: "You already own this issue. Put another copy in the cart?",
     addFailed: "Could not add it",
     knownOnly: "In the database, not on a list",
     unsentAdds: "Unsent adds",
@@ -608,7 +610,9 @@ export function applyLabels(root = document) {
     }
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
-    el.textContent = t(el.dataset.i18n);
+    // data-year fills a label's {year} (scan.js, an inferred issue year).
+    const text = t(el.dataset.i18n);
+    el.textContent = el.dataset.year === undefined ? text : text.replace("{year}", el.dataset.year);
   }
   for (const el of root.querySelectorAll("[data-error-key]")) {
     el.textContent = t(el.dataset.errorKey);

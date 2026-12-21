@@ -326,12 +326,18 @@ async function addImage(card, image, className) {
   card.prepend(box);
 }
 
+// A magazine issue's 491 code (書籍JANコード), or null for any other row.
+export const issueCode = (row) =>
+  row["書籍JANコード"]?.startsWith("491") ? row["書籍JANコード"] : null;
+
 // One copy's card: every value in full (the CSS wraps, never elides).
 export function renderCard(row) {
   const card = document.getElementById("card").content.firstElementChild.cloneNode(true);
   card.dataset.copyId = row["個別資料_id"];
   card.dataset.status = row.status;
-  const values = { ...row, isbn: row.isbn?.replace(/-/g, "") };
+  // A magazine issue has no ISBN: its card shows its 491 code there
+  // (shop-magazines D10).
+  const values = { ...row, isbn: row.isbn?.replace(/-/g, "") ?? issueCode(row) };
   for (const el of card.querySelectorAll("[data-field]")) {
     const value = values[el.dataset.field];
     if (value == null || value === "") el.remove();
