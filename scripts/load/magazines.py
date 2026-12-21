@@ -50,6 +50,7 @@ AMAZON = "https://www.amazon.co.jp/dp/"
 
 MOVES = "同人誌: moves to 同人誌 in #305"
 UNREAD = "volume number not read: enter the year and month (2026-04) or the number (613)"  # fmt: skip
+AS_TYPED = "volume number kept as typed: neither a year and month nor a number"
 
 
 def _nfkc(text: str | None) -> str:
@@ -283,6 +284,18 @@ def _drafts(
         raw = f.get("volume number") or ""
         near = _date(f.get("publication date")) or _date(f.get("sale date"))
         number = parse_volume_number(raw, near)
+        codes = read_codes(f.get("ISBN / ASIN"))
+        if number is None and codes.jan is None and raw.strip():
+            # No 491 code to check the number against: the 巻次 is the number
+            # as typed, trimmed, as a shop add's typed 巻次 is (#394; owner,
+            # 2026-12-21). A near-date reading above still wins.
+            number = VolumeNumber(raw.strip(), None, None)
+            report.add(
+                Kind.ISSUE_NUMBER_AS_TYPED,
+                ISSUE,
+                rid,
+                detail=f"{AS_TYPED}; it is {number.巻次!r}",
+            )
         if number is None:
             report.add(Kind.SKIPPED, ISSUE, rid, detail=f"{UNREAD}; it is {raw!r}")
             continue
@@ -293,7 +306,6 @@ def _drafts(
                 rid,
                 detail="the digital half is not loaded (#298)",
             )
-        codes = read_codes(f.get("ISBN / ASIN"))
         if codes.other is not None:
             report.add(Kind.JAN_NOT_STORED, ISSUE, rid, detail=codes.other)
         for name in ("purchases", "stories"):

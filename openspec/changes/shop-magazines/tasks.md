@@ -318,6 +318,11 @@ stands without it.
       for #357, which stays open. Squash-merge with the message set by hand once
       CI passes (CLAUDE.md), then run the `tracking-changes-on-github` drift
       check. Archive after receipt-details (design, "Ordering" 4).
+- [x] 11.7 Gate 4 fix (owner, 2026-12-21): a 号 with no 491 code whose
+      `volume number` reads as neither a year and month nor a number keeps it as
+      typed for its 巻次, with an `issue-number-as-typed` report line (not
+      failing); a 号 with a code must still read (design D12). Tests in
+      `tests/load/test_magazines.py`; README 28.5 to 28.7 updated.
 
 ## 12. OWNER: deploy (README step 28)
 
@@ -338,8 +343,8 @@ worker rebuild before the load.
 - [ ] 12.4 OWNER, Airtable: the census fixes (design D12, #54): 百合姫
       2025年12月号's check digit (`4919137391253` → `4910137391253`); the codes
       on 百合姫 2026年11月号, キャラット 2026.04 and Kiss 626号; キャラット
-      2025.12 and 2025.6's sale dates; the three 号 that don't load (リスアニ！
-      `50.5`, YOUNG MAGAZINE USA `2025.08.08`, an empty 号), fixed or left for
+      2025.12 and 2025.6's sale dates; リスアニ！ `50.5` and YOUNG MAGAZINE USA
+      `2025.08.08` now load as typed (11.7); an empty 号 is fixed or left for
       `--allow-skips` (#54 section 11). Then re-export `airtable_schema.json`
       for Claude to diff.
 - [ ] 12.5 OWNER, Mac: the whole load (`--no-images`) into a throwaway database

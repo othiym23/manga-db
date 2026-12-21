@@ -13,7 +13,7 @@ import pytest
 
 import config
 import magazines
-from report import Kind, Report
+from report import FAILING, Kind, Report
 from tests.load.conftest import rec
 from tests.load.test_load_end_to_end import (  # noqa: F401 (cli is a fixture)
     JP_PUB,
@@ -104,6 +104,13 @@ C_2512 = issue("I15", CARAT, "2025.12", "4910186331255", **{"sale date": "2024-1
 G_10 = issue("I16", GALETTE, "10", "4580595040187", format="both")
 NO_LINK = rec("I17")
 NO_STATUS = issue("I18", KISS, "640号", status=None)
+# Numbers in neither shape (owner, 2026-12-21): リスアニ！'s mook between Vol.50
+# and Vol.51, with an ISBN and no 491 code, and YOUNG MAGAZINE USA's annual
+# special, with neither. Without a 491 code each keeps its number as typed; with
+# one, the number must still read, for the code's month and year are checked.
+L_505 = issue("I19", KISS, " 50.5 ", "9784789773515", **{"sale date": "2023-03-23"})
+U_0808 = issue("I20", KISS, "2025.08.08", **{"sale date": "2025-08-08"})
+C_505 = issue("I21", CARAT, "50.5", "4910186330500", **{"sale date": "2023-03-23"})
 
 ISSUES = [
     Y_2604,
@@ -124,6 +131,9 @@ ISSUES = [
     G_10,
     NO_LINK,
     NO_STATUS,
+    L_505,
+    U_0808,
+    C_505,
 ]
 MAGAZINES = [YURIHIME, KISS, CARAT, GALETTE]
 
@@ -234,12 +244,24 @@ def test_issues_and_their_codes(planned):
     ]
     assert lines(report, Kind.JAN_NOT_STORED) == [(Y_458["id"], "4580595040187", "")]
     assert [r for r, *_ in lines(report, Kind.ISSUE_DATE_SUSPECT)] == [C_2512["id"]]
+    # no 491 code: the number as typed, trimmed (owner, 2026-12-21)
+    assert [(by[r["id"]].巻次, by[r["id"]].jan) for r in (Y_SPRING, L_505, U_0808)] == [
+        ("spring special", None),
+        ("50.5", None),
+        ("2025.08.08", None),
+    ]
+    assert by[L_505["id"]].isbn == "9784789773515"
+    assert lines(report, Kind.ISSUE_NUMBER_AS_TYPED) == [
+        (Y_SPRING["id"], f"{magazines.AS_TYPED}; it is 'spring special'", ""),
+        (L_505["id"], f"{magazines.AS_TYPED}; it is '50.5'", ""),
+        (U_0808["id"], f"{magazines.AS_TYPED}; it is '2025.08.08'", ""),
+    ]
 
 
 def test_what_is_not_loaded(planned):
     p, report = planned
     loaded = {i.record for i in p.issues}
-    for record in (Y_DIGITAL, Y_SPRING, G_10, NO_LINK, NO_STATUS):
+    for record in (Y_DIGITAL, G_10, NO_LINK, NO_STATUS, C_505):
         assert record["id"] not in loaded
     assert Y_BOTH["id"] in loaded  # its 冊子 half
     assert [r for r, *_ in lines(report, Kind.AWAITING_DOUJINSHI)] == [
@@ -251,8 +273,10 @@ def test_what_is_not_loaded(planned):
         Y_BOTH["id"],
     ]
     skipped = lines(report, Kind.SKIPPED)
-    assert [r for r, *_ in skipped] == [Y_SPRING["id"], NO_LINK["id"], NO_STATUS["id"]]
-    assert "enter the year and month (2026-04) or the number (613)" in skipped[0][1]
+    assert [r for r, *_ in skipped] == [NO_LINK["id"], NO_STATUS["id"], C_505["id"]]
+    # with a 491 code the number must read (its month and year are checked)
+    assert skipped[2][1] == f"{magazines.UNREAD}; it is '50.5'"
+    assert Kind.ISSUE_NUMBER_AS_TYPED not in FAILING
     assert report.exit_status(allow_skips=False) == 1
     only_codes = Report()
     only_codes.items = [i for i in report.items if i.kind != Kind.SKIPPED]
@@ -376,8 +400,20 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
         "号",
     ) in loaded
     assert (
-        len(loaded) == 12
-    )  # 17 号 less digital, spring special, ガレット, no link, no status
+        "Kiss",
+        "monthly",
+        "02993",
+        "50.5",
+        None,
+        "9784789773515",
+        "2023-03-23",
+        "purchased",
+        "airtable_load",
+        "号",
+    ) in loaded  # no 491 code: its number as typed
+    assert (
+        len(loaded) == 15
+    )  # 20 号 less digital, ガレット, no link, no status, 50.5 with a code
     assert rows(
         migrated_db, "SELECT count(*) FROM \"著作\" WHERE title = 'ガレット'"
     ) == [(0,)]
