@@ -1,10 +1,16 @@
 -- kept-add-actions (#309; specs catalog/collection-model and
--- catalog/volume-drafts; design D1, D2, D3, D13, D14). Part 1: 出版社 name
+-- catalog/volume-drafts; design D1, D2, D3, D5, D13, D14). Part 1: 出版社 name
 -- variants (publisher_variant, with its link and suggestion side tables), the
 -- name view publisher_name, a kept add's variant (shop_add_kept_variant),
 -- the owner's link and create functions, keep_add's sixth argument, one helper
 -- that deletes a kept add's rows (clear_kept), and the backfill of the adds
--- kept unknown_publisher.
+-- kept unknown_publisher. Part 2: the actions a kept add offers
+-- (kept_add_offers), the owner's work choices (a separate work, or a run of an
+-- edition type), and shop_add_state's variant, work_choice and offers.
+--
+-- Blank names: btrim strips only U+0020, so names are trimmed of all white
+-- space (\s, which takes in U+3000 and tabs) and a name whose
+-- publisher_name_key is empty is blank.
 
 --
 -- publisher_name_key: the key a printed name is unique under (D1)
@@ -33,7 +39,7 @@ CREATE TABLE publisher_variant (
     created_at timestamptz NOT NULL DEFAULT now(),
     modified_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT publisher_variant_name_key UNIQUE (name),
-    CONSTRAINT publisher_variant_name_check CHECK (btrim(name) <> '')
+    CONSTRAINT publisher_variant_name_check CHECK (publisher_name_key(name) <> '')
 );
 
 CREATE UNIQUE INDEX publisher_variant_name_key_idx ON publisher_variant (publisher_name_key(name));
@@ -164,11 +170,11 @@ SET search_path = public, pg_temp
 AS $$
 #variable_conflict use_column
 DECLARE
-    v_name text := btrim(record_publisher_variant.name);
+    v_name text := regexp_replace(record_publisher_variant.name, '^\s+|\s+$', '', 'g');
     v_id integer;
     v_recorded boolean := false;
 BEGIN
-    IF v_name IS NULL OR v_name = '' THEN
+    IF coalesce(publisher_name_key(v_name), '') = '' THEN
         RAISE EXCEPTION 'a variant needs a name' USING ERRCODE = '22023';
     END IF;
     INSERT INTO publisher_variant AS pv (name) VALUES (v_name)
@@ -213,7 +219,7 @@ DECLARE
     v_linked integer;
     v_add integer;
 BEGIN
-    PERFORM 1 FROM publisher_variant AS v WHERE v.id = _link_variant.variant_id FOR UPDATE;
+    PERFORM 1 FROM publisher_variant AS v WHERE v.id = _link_variant.variant_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'no variant %', _link_variant.variant_id USING ERRCODE = 'P0002';
     END IF;
@@ -277,15 +283,15 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    v_native text := btrim(create_publisher_for_variant.native_name);
-    v_english text := btrim(create_publisher_for_variant.english_name);
+    v_native text := regexp_replace(create_publisher_for_variant.native_name, '^\s+|\s+$', '', 'g');
+    v_english text := regexp_replace(create_publisher_for_variant.english_name, '^\s+|\s+$', '', 'g');
     v_id integer;
 BEGIN
-    IF coalesce(v_native, '') = '' OR coalesce(v_english, '') = '' THEN
+    IF coalesce(publisher_name_key(v_native), '') = '' OR coalesce(publisher_name_key(v_english), '') = '' THEN
         RAISE EXCEPTION 'a 出版社 needs a native and an English name' USING ERRCODE = '22023';
     END IF;
     PERFORM 1 FROM publisher_variant AS v
-    WHERE v.id = create_publisher_for_variant.variant_id FOR UPDATE;
+    WHERE v.id = create_publisher_for_variant.variant_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'no variant %', create_publisher_for_variant.variant_id USING ERRCODE = 'P0002';
     END IF;
@@ -545,12 +551,12 @@ DECLARE
     v_count integer := 0;
 BEGIN
     FOR v_add IN
-        SELECT k.shop_add_id, btrim(coalesce(f.出版者, k.detail)) AS printed
+        SELECT k.shop_add_id, coalesce(f.出版者, k.detail) AS printed
         FROM shop_add_kept AS k
         LEFT JOIN shop_add_found AS f ON k.shop_add_id = f.shop_add_id
         WHERE
             k.reason = 'unknown_publisher'
-            AND btrim(coalesce(f.出版者, k.detail)) <> ''
+            AND publisher_name_key(coalesce(f.出版者, k.detail)) <> ''
             AND NOT EXISTS (
                 SELECT 1 FROM shop_add_kept_variant AS kv WHERE kv.shop_add_id = k.shop_add_id
             )
@@ -618,4 +624,367 @@ shop_add_kept_variant, publisher_name
 FROM anon, authenticated, discovery_worker;
 GRANT SELECT ON publisher_variant, publisher_variant_link, publisher_variant_suggestion,
 shop_add_kept_variant, publisher_name
+TO authenticated, discovery_worker;
+
+--
+-- Part 2. kept_add_offers: the actions a kept add offers (D5)
+--
+
+CREATE FUNCTION kept_add_offers(reason shop_add_kept_reason, detail text)
+RETURNS text[]
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT ARRAY(
+        SELECT t.offer
+        FROM (
+            VALUES
+            (1, 'choose', $1 = 'ambiguous' AND $2 ~ '^\d+ publishers$'),
+            (2, 'link', $1 = 'unknown_publisher'),
+            (
+                3, 'make',
+                $1 = 'not_found'
+                OR $1 = 'ambiguous' AND (
+                    $2 IN ('several works', 'no volume', 'work unconfirmed', 'volume unclear')
+                    OR $2 ~ '^\d+ records$'
+                )
+            ),
+            (
+                4, 'separate',
+                $1 = 'ambiguous' AND (
+                    $2 IN ('several works', 'no volume', 'work unconfirmed') OR $2 ~ '^spin-off:'
+                )
+            ),
+            (5, 'run', $1 = 'ambiguous' AND $2 ~ '^edition (新装版|文庫版|完全版|愛蔵版)$')
+        ) AS t (n, offer, offered)
+        WHERE t.offered
+        ORDER BY t.n
+    )
+$$;
+
+COMMENT ON FUNCTION kept_add_offers(shop_add_kept_reason, text) IS
+'The actions an add kept with this reason and detail offers, in this order: choose (a 出版社 among
+those named: ambiguous, "N publishers"), link (its variant: unknown_publisher), make (from the book:
+not_found, or ambiguous with "several works", "no volume", "work unconfirmed", "volume unclear" or
+"N records"; the caller also requires an ISBN beginning 9784), separate (a separate work: ambiguous
+with "several works", "no volume", "work unconfirmed" or "spin-off: …") and run (an edition run:
+ambiguous with "edition 新装版|文庫版|完全版|愛蔵版"). Retry and withdraw are always offered and not
+listed. The details are the worker''s own, raised as _Keep in scripts/discover/adds.py;
+tests/discover/test_offers.py fails when it raises one this does not know. No errors. IMMUTABLE and
+not SECURITY DEFINER, since it reads no table: like add_retry_interval and publisher_name_key, the
+exception to "every function SECURITY DEFINER" (preflight F18; spec catalog/volume-drafts, "The
+owner settles a kept add"; D5 of kept-add-actions)';
+
+--
+-- The owner's work choices (D5): they outlive the kept row, and the processor
+-- reads them on the add's next pass.
+--
+
+CREATE TABLE shop_add_separate_work (
+    shop_add_id integer PRIMARY KEY REFERENCES shop_add (id) ON DELETE RESTRICT,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE shop_add_separate_work IS
+'The owner chose a separate work for an add kept ambiguous: when its record is next read, the
+processor creates a new 著作 and 表現形 for it, as when no 著作 matches (for a spin-off subtitle,
+titled with it). Written only by choose_add_separate_work; outlives the kept row (ADR-006 §3; spec
+catalog/volume-drafts, "The owner settles a kept add"; D5 of kept-add-actions)';
+
+CREATE TABLE shop_add_run_choice (
+    shop_add_id integer PRIMARY KEY REFERENCES shop_add (id) ON DELETE RESTRICT,
+    著作_id integer NOT NULL REFERENCES 著作 (id) ON DELETE RESTRICT,
+    edition_type edition_type NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT shop_add_run_choice_edition_type_check CHECK (
+        edition_type IN ('新装版', '文庫版', '完全版', '愛蔵版')
+    )
+);
+
+CREATE INDEX shop_add_run_choice_著作_id_idx ON shop_add_run_choice (著作_id);
+
+COMMENT ON TABLE shop_add_run_choice IS
+'The owner filed an add kept for an edition marker under a 著作: when its record is next read, the
+processor files it in the run of that edition type under the 著作''s ja 表現形 (made when it has
+none). Written only by file_add_under_run; outlives the kept row (ADR-006 §3; spec
+catalog/volume-drafts, "The owner settles a kept add"; D5 of kept-add-actions)
+FD: shop_add_id -> 著作_id, edition_type';
+
+CREATE TABLE shop_add_run_volume (
+    shop_add_id integer PRIMARY KEY REFERENCES shop_add_run_choice (shop_add_id) ON DELETE RESTRICT,
+    巻次 text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    modified_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT shop_add_run_volume_巻次_check CHECK (巻次 ~ '\S')
+);
+
+COMMENT ON TABLE shop_add_run_volume IS
+'The 巻次 the owner typed with a run choice, used instead of the record''s; absent when none was
+typed (no NULL: ADR-006). Written only by file_add_under_run (spec catalog/volume-drafts, "An
+edition run with a typed 巻次"; D5 of kept-add-actions)
+FD: shop_add_id -> 巻次';
+
+CREATE TRIGGER set_shop_add_separate_work_modified_at BEFORE UPDATE ON shop_add_separate_work
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+CREATE TRIGGER set_shop_add_run_choice_modified_at BEFORE UPDATE ON shop_add_run_choice
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+CREATE TRIGGER set_shop_add_run_volume_modified_at BEFORE UPDATE ON shop_add_run_volume
+FOR EACH ROW EXECUTE FUNCTION update_modified_at();
+
+CREATE FUNCTION choose_add_separate_work(add_op_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_id integer;
+    v_reason shop_add_kept_reason;
+    v_detail text;
+BEGIN
+    SELECT a.id INTO v_id FROM shop_add AS a WHERE a.op_id = choose_add_separate_work.add_op_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no add with op_id %', choose_add_separate_work.add_op_id USING ERRCODE = 'P0002';
+    END IF;
+    SELECT k.reason, k.detail INTO v_reason, v_detail FROM shop_add_kept AS k WHERE k.shop_add_id = v_id;
+    IF NOT FOUND THEN
+        IF EXISTS (SELECT 1 FROM shop_add_separate_work AS s WHERE s.shop_add_id = v_id)
+            AND NOT EXISTS (SELECT 1 FROM shop_add_added AS d WHERE d.shop_add_id = v_id)
+            AND NOT EXISTS (SELECT 1 FROM shop_add_withdrawn AS w WHERE w.shop_add_id = v_id)
+        THEN
+            RETURN 'queued';
+        END IF;
+        RAISE EXCEPTION 'add % is not kept', choose_add_separate_work.add_op_id USING ERRCODE = '55000';
+    END IF;
+    IF NOT 'separate' = ANY(kept_add_offers(v_reason, v_detail)) THEN
+        RAISE EXCEPTION 'an add kept % (%) offers no separate work', v_reason, v_detail
+            USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO shop_add_separate_work (shop_add_id) VALUES (v_id)
+    ON CONFLICT ON CONSTRAINT shop_add_separate_work_pkey DO NOTHING;
+    DELETE FROM shop_add_run_volume AS rv WHERE rv.shop_add_id = v_id;
+    DELETE FROM shop_add_run_choice AS rc WHERE rc.shop_add_id = v_id;
+    PERFORM clear_kept(v_id);
+    RETURN 'queued';
+END;
+$$;
+
+COMMENT ON FUNCTION choose_add_separate_work(uuid) IS
+'The owner chooses a separate work for a kept add, by its op id: records shop_add_separate_work,
+deletes any run choice, queues the add (clear_kept) and returns queued. A queued add that already
+has the choice returns queued without writing. Errors: P0002 (no such add), 55000 (the add is
+added or withdrawn, or queued without the choice), 22023 (its reason and detail offer no separate
+work: kept_add_offers). SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts, "A
+separate work"; D5, D15 of kept-add-actions)';
+
+CREATE FUNCTION file_add_under_run(
+    add_op_id uuid, 著作_id integer, edition_type edition_type, 巻次 text DEFAULT NULL
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_volume text := regexp_replace(file_add_under_run.巻次, '^\s+|\s+$', '', 'g');
+    v_id integer;
+    v_reason shop_add_kept_reason;
+    v_detail text;
+BEGIN
+    IF v_volume = '' THEN
+        RAISE EXCEPTION 'a typed 巻次 cannot be blank' USING ERRCODE = '22023';
+    END IF;
+    SELECT a.id INTO v_id FROM shop_add AS a WHERE a.op_id = file_add_under_run.add_op_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no add with op_id %', file_add_under_run.add_op_id USING ERRCODE = 'P0002';
+    END IF;
+    SELECT k.reason, k.detail INTO v_reason, v_detail FROM shop_add_kept AS k WHERE k.shop_add_id = v_id;
+    IF NOT FOUND THEN
+        IF EXISTS (
+            SELECT 1 FROM shop_add_run_choice AS rc
+            WHERE
+                rc.shop_add_id = v_id
+                AND rc.著作_id = file_add_under_run.著作_id
+                AND rc.edition_type = file_add_under_run.edition_type
+                AND (SELECT rv.巻次 FROM shop_add_run_volume AS rv WHERE rv.shop_add_id = v_id)
+                IS NOT DISTINCT FROM v_volume
+        )
+            AND NOT EXISTS (SELECT 1 FROM shop_add_added AS d WHERE d.shop_add_id = v_id)
+            AND NOT EXISTS (SELECT 1 FROM shop_add_withdrawn AS w WHERE w.shop_add_id = v_id)
+        THEN
+            RETURN 'queued';
+        END IF;
+        RAISE EXCEPTION 'add % is not kept', file_add_under_run.add_op_id USING ERRCODE = '55000';
+    END IF;
+    IF NOT 'run' = ANY(kept_add_offers(v_reason, v_detail)) THEN
+        RAISE EXCEPTION 'an add kept % (%) offers no edition run', v_reason, v_detail
+            USING ERRCODE = '22023';
+    END IF;
+    IF v_detail <> 'edition ' || file_add_under_run.edition_type THEN
+        RAISE EXCEPTION 'the add''s record is a % run, not %',
+            substr(v_detail, 9), file_add_under_run.edition_type USING ERRCODE = '22023';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM 著作 AS w WHERE w.id = file_add_under_run.著作_id) THEN
+        RAISE EXCEPTION 'no 著作 %', file_add_under_run.著作_id USING ERRCODE = '23503';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM 表現形 AS e WHERE e.著作_id = file_add_under_run.著作_id AND e.language = 'ja'
+    ) THEN
+        RAISE EXCEPTION '著作 % has no ja 表現形', file_add_under_run.著作_id USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO shop_add_run_choice AS rc (shop_add_id, 著作_id, edition_type)
+    VALUES (v_id, file_add_under_run.著作_id, file_add_under_run.edition_type)
+    ON CONFLICT ON CONSTRAINT shop_add_run_choice_pkey DO UPDATE
+        SET 著作_id = excluded.著作_id, edition_type = excluded.edition_type
+        WHERE (rc.著作_id, rc.edition_type) IS DISTINCT FROM (excluded.著作_id, excluded.edition_type);
+    IF v_volume IS NULL THEN
+        DELETE FROM shop_add_run_volume AS rv WHERE rv.shop_add_id = v_id;
+    ELSE
+        INSERT INTO shop_add_run_volume AS rv (shop_add_id, 巻次) VALUES (v_id, v_volume)
+        ON CONFLICT ON CONSTRAINT shop_add_run_volume_pkey DO UPDATE
+            SET 巻次 = excluded.巻次
+            WHERE rv.巻次 <> excluded.巻次;
+    END IF;
+    DELETE FROM shop_add_separate_work AS s WHERE s.shop_add_id = v_id;
+    PERFORM clear_kept(v_id);
+    RETURN 'queued';
+END;
+$$;
+
+COMMENT ON FUNCTION file_add_under_run(uuid, integer, edition_type, text) IS
+'The owner files a kept add, by its op id, under a 著作 in the run of its record''s edition type,
+with an optional 巻次 (trimmed): upserts shop_add_run_choice and shop_add_run_volume (deleted when
+巻次 is NULL), deletes any separate-work choice, queues the add (clear_kept) and returns queued. A
+queued add that already has that choice returns queued without writing. Errors: P0002 (no such
+add), 55000 (the add is added or withdrawn, or queued without that choice), 22023 (its reason and
+detail offer no run, an edition type other than the detail''s, a 著作 with no ja 表現形, or a blank
+巻次), 23503 (no such 著作). SECURITY DEFINER, for authenticated only (spec catalog/volume-drafts,
+"Filed under an existing edition run", "A new edition run", "An edition run with a typed 巻次"; D5,
+D15 of kept-add-actions)';
+
+ALTER FUNCTION choose_add_separate_work(uuid) OWNER TO postgres;
+ALTER FUNCTION file_add_under_run(uuid, integer, edition_type, text) OWNER TO postgres;
+
+--
+-- shop_add_state gains variant, work_choice and offers, appended (D3, D5)
+--
+
+CREATE OR REPLACE VIEW shop_add_state WITH (security_invoker = true) AS
+SELECT
+    a.id AS shop_add_id,
+    a.op_id,
+    a.isbn,
+    a.title,
+    a.note,
+    a.created_at,
+    CASE
+        WHEN d.shop_add_id IS NOT NULL THEN 'added'
+        WHEN w.shop_add_id IS NOT NULL THEN 'withdrawn'
+        WHEN k.shop_add_id IS NOT NULL THEN 'kept'
+        ELSE 'queued'
+    END AS state,
+    coalesce(k.reason, w.kept_reason) AS reason,
+    CASE WHEN k.shop_add_id IS NOT NULL THEN k.detail ELSE w.kept_detail END AS detail,
+    d.個別資料_id,
+    l.購入_id,
+    a.copy_status,
+    CASE WHEN k.reason = 'not_found' THEN k.modified_at + add_retry_interval() END AS next_retry_at,
+    (
+        SELECT
+            jsonb_agg(
+                jsonb_build_object('出版社_id', q.id, 'native_name', q.native_name)
+                ORDER BY q.native_name, q.id
+            )
+        FROM shop_add_kept_publisher AS kp
+        INNER JOIN 出版社 AS q ON kp.出版社_id = q.id
+        WHERE kp.shop_add_id = a.id
+    ) AS publishers,
+    (
+        SELECT
+            jsonb_build_object(
+                'title', f.title, 'creators', to_jsonb(f.creators), '出版者', f.出版者
+            )
+        FROM shop_add_found AS f
+        WHERE f.shop_add_id = a.id
+    ) AS found,
+    (
+        SELECT
+            jsonb_build_object(
+                'id', v.id,
+                'name', v.name,
+                'suggested', (
+                    SELECT jsonb_build_object('出版社_id', q.id, 'native_name', q.native_name)
+                    FROM publisher_variant_suggestion AS s
+                    INNER JOIN 出版社 AS q ON s.出版社_id = q.id
+                    WHERE s.variant_id = v.id
+                )
+            )
+        FROM shop_add_kept_variant AS kv
+        INNER JOIN publisher_variant AS v ON kv.variant_id = v.id
+        WHERE kv.shop_add_id = a.id
+    ) AS variant,
+    coalesce(
+        (
+            SELECT jsonb_build_object('kind', 'separate')
+            FROM shop_add_separate_work AS sw
+            WHERE sw.shop_add_id = a.id
+        ),
+        (
+            SELECT
+                jsonb_build_object(
+                    'kind', 'run', '著作_id', rc.著作_id, 'edition_type', rc.edition_type,
+                    '巻次', rv.巻次
+                )
+            FROM shop_add_run_choice AS rc
+            LEFT JOIN shop_add_run_volume AS rv ON rc.shop_add_id = rv.shop_add_id
+            WHERE rc.shop_add_id = a.id
+        )
+    ) AS work_choice,
+    coalesce((
+        SELECT array_agg(o.offer ORDER BY o.n)
+        FROM unnest(kept_add_offers(k.reason, k.detail)) WITH ORDINALITY AS o (offer, n)
+        WHERE o.offer <> 'make' OR a.isbn LIKE '9784%'
+    ), '{}') AS offers
+FROM shop_add AS a
+LEFT JOIN shop_add_added AS d ON a.id = d.shop_add_id
+LEFT JOIN shop_add_kept AS k ON a.id = k.shop_add_id
+LEFT JOIN shop_add_withdrawn AS w ON a.id = w.shop_add_id
+LEFT JOIN shop_add_purchase AS p ON a.id = p.shop_add_id
+LEFT JOIN purchase_line AS l ON p.purchase_line_id = l.id;
+
+COMMENT ON VIEW shop_add_state IS
+'Each add with its state: added (a copy), withdrawn (the owner gave up), kept (with a reason), or
+queued (none); the status its copy gets; the purchase it was bought in, if any; for a not_found
+add, when it is next looked up (next_retry_at); the 出版社 a kept add matched, by name
+(publishers); the record its last keep read, as {title, creators, 出版者} (found; D1 of
+shop-adds-polish); the variant a kept add names, as {id, name, suggested: {出版社_id, native_name} |
+null} (variant); the owner''s work choice, as {kind: separate} or {kind: run, 著作_id,
+edition_type, 巻次 | null} (work_choice); and the actions a kept add offers besides retry and
+withdraw, kept_add_offers with make only for an ISBN beginning 9784 (offers; empty unless kept). A
+withdrawn add keeps the reason it was kept for. Runs with the caller''s rights (spec
+catalog/volume-drafts; D3, D5 of kept-add-actions)';
+
+--
+-- Part 2 grants (D14)
+--
+
+REVOKE EXECUTE ON FUNCTION kept_add_offers(shop_add_kept_reason, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION kept_add_offers(shop_add_kept_reason, text)
+TO authenticated, discovery_worker, service_role;
+
+REVOKE EXECUTE ON FUNCTION
+choose_add_separate_work(uuid),
+file_add_under_run(uuid, integer, edition_type, text)
+FROM PUBLIC, anon, discovery_worker, service_role;
+GRANT EXECUTE ON FUNCTION
+choose_add_separate_work(uuid),
+file_add_under_run(uuid, integer, edition_type, text)
+TO authenticated;
+
+-- No role writes these: the functions above are the only path.
+REVOKE ALL ON shop_add_separate_work, shop_add_run_choice, shop_add_run_volume
+FROM anon, authenticated, discovery_worker;
+GRANT SELECT ON shop_add_separate_work, shop_add_run_choice, shop_add_run_volume
 TO authenticated, discovery_worker;

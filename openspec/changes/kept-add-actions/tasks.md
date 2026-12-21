@@ -6,7 +6,7 @@ One item per `plan.md` task (docs/workflow.md step 3).
 
 - [x] 1.1 出版社 name variants, the name view, link and create, kept variant,
       backfill (plan Task 1)
-- [ ] 1.2 Separate-work and edition-run choices, `kept_add_offers`,
+- [x] 1.2 Separate-work and edition-run choices, `kept_add_offers`,
       `shop_add_state` columns (plan Task 2)
 - [ ] 1.3 `apply_add` edition types and the ISBN-less 体現形, awaiting NDL, make
       from the book (reusing an ISBN-less 体現形, warning on a 出版社

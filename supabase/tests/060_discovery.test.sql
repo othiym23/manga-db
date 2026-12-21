@@ -408,6 +408,9 @@ SELECT set_eq(
         'publisher_variant:SELECT', 'publisher_variant_link:SELECT',
         'publisher_variant_suggestion:SELECT', 'shop_add_kept_variant:SELECT',
         'publisher_name:SELECT',
+        -- kept-add-actions part 2: the owner's work choices.
+        'shop_add_separate_work:SELECT', 'shop_add_run_choice:SELECT',
+        'shop_add_run_volume:SELECT',
         -- receipt-details (20261219000200): shop_add_state reads the add's line.
         'purchase_line:SELECT',
         -- take-ndl-turns-and-resume-lookups (20261216000100) lets it record its

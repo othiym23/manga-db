@@ -1,12 +1,13 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(24);
+SELECT plan(46);
 
 -- kept-add-actions (migration 20261221000800; spec catalog/collection-model
--- and catalog/volume-drafts; design D1, D2, D3, D13, D14). 出版社 name
+-- and catalog/volume-drafts; design D1, D2, D3, D5, D13, D14). 出版社 name
 -- variants, the name view, link and create, a kept add's variant, and the
--- backfill. Fixtures are in the 37000 block.
+-- backfill; then the actions a kept add offers and the owner's work choices.
+-- Fixtures are in the 37000 block.
 
 -- postgres holds ADMIN on discovery_worker but not SET (see 060); granted
 -- here, rolled back with the file.
@@ -102,7 +103,8 @@ CREATE TEMP TABLE res (k text PRIMARY KEY, v text);
 
 CREATE FUNCTION pg_temp.v(key text) RETURNS integer LANGUAGE sql AS $$ SELECT v FROM r WHERE k = key $$;
 
--- Fixtures: 出版社 37000 角川書店 and 37001 三七出版; adds 37100 to 37106 and 37199.
+-- Fixtures: 出版社 37000 角川書店 and 37001 三七出版; adds 37100 to 37106, 37198
+-- and 37199.
 INSERT INTO 出版社 (id, native_name, english_name) VALUES
 (37000, '角川書店', 'Kadokawa Shoten'),
 (37001, '三七出版', 'Sanshichi Press');
@@ -114,6 +116,7 @@ INSERT INTO shop_add (id, op_id, title) VALUES
 (37104, '37000000-0000-4000-8000-000000000104', '後始末 1'),
 (37105, '37000000-0000-4000-8000-000000000105', '後始末 2'),
 (37106, '37000000-0000-4000-8000-000000000106', '後始末 3'),
+(37198, '37000000-0000-4000-8000-000000000198', '補填作品 2'),
 (37199, '37000000-0000-4000-8000-000000000199', '補填作品 1');
 
 SELECT is(
@@ -133,6 +136,8 @@ BEGIN
         37199, 'unknown_publisher', 'ＫＡＤＯＫＡＷＡ', NULL,
         '{"title": "補填作品 1", "creators": [], "出版者": "ＫＡＤＯＫＡＷＡ"}'
     );
+    -- Kept before shop_add_found existed: the printed name is the detail.
+    PERFORM pg_temp.worker_keep(37198, 'unknown_publisher', '新星社');
     PERFORM pg_temp.worker_keep(
         37100, 'ambiguous', 'work unconfirmed', NULL,
         '{"title": "待機作品 1", "creators": [], "出版者": "別名社"}'
@@ -145,17 +150,16 @@ BEGIN
         (SELECT count(*) FROM publisher_variant_link),
         (SELECT count(*) FROM shop_add_kept_variant),
         (
-            SELECT v.name FROM shop_add_kept_variant AS kv
+            SELECT string_agg(v.name, ' ' ORDER BY kv.shop_add_id DESC) FROM shop_add_kept_variant AS kv
             INNER JOIN publisher_variant AS v ON kv.variant_id = v.id
-            WHERE kv.shop_add_id = 37199
         )
     );
 END;
 $$;
 SELECT is(
     pg_temp.err($$ SELECT pg_temp.backfill_probe() $$),
-    'P0001  | variants 1, linked 0, kept variants 1, named ＫＡＤＯＫＡＷＡ',
-    'backfill: an unknown_publisher add gets one unlinked variant from its found 出版者, once'
+    'P0001  | variants 2, linked 0, kept variants 2, named ＫＡＤＯＫＡＷＡ 新星社',
+    'backfill: each unknown_publisher add gets an unlinked variant, from its found 出版者 or else its detail, once'
 );
 
 -- variant recorded once
@@ -316,6 +320,7 @@ BEGIN
     PERFORM pg_temp.worker_keep(37103, 'unknown_publisher', '新星社', NULL, NULL, pg_temp.v('S'));
 END
 $$;
+INSERT INTO res SELECT 'var103', variant::text FROM shop_add_state WHERE shop_add_id = 37103;
 INSERT INTO res VALUES ('create1', pg_temp.owner_call(
     format($q$create_publisher_for_variant(%s, ' 新星社 ', 'Shinseisha')$q$, pg_temp.v('S'))
 ));
@@ -324,7 +329,9 @@ INSERT INTO res VALUES ('create2', pg_temp.owner_call(
 ));
 SELECT is(
     format(
-        '%s %s %s %s %s',
+        '%s %s %s %s %s %s',
+        (SELECT v::jsonb FROM res WHERE k = 'var103')
+        = jsonb_build_object('id', pg_temp.v('S'), 'name', '新星社', 'suggested', NULL),
         (SELECT v FROM res WHERE k = 'create1'),
         (SELECT v FROM res WHERE k = 'create2'),
         (SELECT count(*) FROM 出版社 WHERE native_name = '新星社' AND english_name = 'Shinseisha'),
@@ -334,8 +341,8 @@ SELECT is(
         ),
         (SELECT state FROM shop_add_state WHERE shop_add_id = 37103)
     ),
-    'linked linked 1 新星社 queued',
-    'create and link: one 出版社 新星社, the variant linked to it, the waiting add queued; a replay writes nothing'
+    't linked linked 1 新星社 queued',
+    'create and link: the kept add shows its variant; one 出版社 新星社, the variant linked to it, the add queued; a replay writes nothing'
 );
 
 -- create: existing native name links
@@ -441,20 +448,25 @@ BEGIN
     PERFORM pg_temp.worker_keep(37106, 'ambiguous', '2 publishers', ARRAY[37000, 37001], NULL, pg_temp.v('U'));
 END
 $$;
+INSERT INTO res SELECT 'var104', variant::text FROM shop_add_state WHERE shop_add_id = 37104;
 INSERT INTO res VALUES
 ('retry', pg_temp.owner_call($$retry_add('37000000-0000-4000-8000-000000000104')$$)),
 ('withdraw', pg_temp.owner_call($$withdraw_add('37000000-0000-4000-8000-000000000105')$$)),
 ('choose', pg_temp.owner_call($$choose_add_publisher('37000000-0000-4000-8000-000000000106', 37001)$$));
 SELECT is(
     format(
-        '%s %s %s %s',
+        '%s %s %s %s %s',
+        (SELECT v::jsonb FROM res WHERE k = 'var104') = jsonb_build_object(
+            'id', pg_temp.v('U'), 'name', '未知出版',
+            'suggested', jsonb_build_object('出版社_id', 37000, 'native_name', '角川書店')
+        ),
         (SELECT v FROM res WHERE k = 'retry'),
         (SELECT v FROM res WHERE k = 'withdraw'),
         (SELECT v FROM res WHERE k = 'choose'),
         (SELECT count(*) FROM shop_add_kept_variant WHERE shop_add_id IN (37104, 37105, 37106))
     ),
-    'queued withdrawn queued 0',
-    'retry/withdraw/choose clear the kept variant'
+    't queued withdrawn queued 0',
+    'retry/withdraw/choose clear the kept variant (which shop_add_state showed, with its suggestion)'
 );
 
 INSERT INTO res SELECT 'kv102', count(*)::text FROM shop_add_kept_variant WHERE shop_add_id = 37102;
@@ -469,10 +481,214 @@ SELECT is(
     'keep_add without a variant deletes the add''s kept variant row'
 );
 
+-- Blank is any white space, U+3000 and tabs included (review-1 Minor 4).
 SELECT is(
-    left(pg_temp.err($$ SELECT pg_temp.worker_record('   ') $$), 5),
+    ARRAY[
+        left(pg_temp.err($$ SELECT pg_temp.worker_record('   ') $$), 5),
+        left(pg_temp.err(format('SELECT pg_temp.worker_record(%L)', chr(12288) || chr(12288))), 5),
+        left(pg_temp.err(format('SELECT pg_temp.worker_record(%L)', chr(9) || ' ' || chr(12288))), 5),
+        left(pg_temp.err(format('SELECT pg_temp.owner_call(%L)', format(
+            'create_publisher_for_variant(%s, %L, %L)', pg_temp.v('U'), chr(12288), 'Blank'
+        ))), 5),
+        left(pg_temp.err(format('SELECT pg_temp.owner_call(%L)', format(
+            'create_publisher_for_variant(%s, %L, %L)', pg_temp.v('U'), '某社', chr(12288) || chr(9)
+        ))), 5),
+        left(pg_temp.err(format('INSERT INTO publisher_variant (name) VALUES (%L)', chr(12288))), 5)
+    ],
+    ARRAY['22023', '22023', '22023', '22023', '22023', '23514'],
+    'blank names: spaces, U+3000 and tabs are refused by record and create (22023) and by the CHECK (23514)'
+);
+
+-- Work choices and offers (D5; spec catalog/volume-drafts, "The owner settles
+-- a kept add"). Fixtures: 著作 37210 (ja 表現形 37220) and 37211 (en only);
+-- adds 37201 (9784, several works), 37202 (9784, edition 新装版) and 37203
+-- (9798, not_found).
+INSERT INTO 著作 (id, title, 典拠形アクセス・ポイント) VALUES
+(37210, '版試験', '版試験'),
+(37211, '英語版試験', '英語版試験');
+INSERT INTO 表現形 (id, 著作_id, language, is_original, 典拠形アクセス・ポイント) VALUES
+(37220, 37210, 'ja', true, '版試験. ja'),
+(37221, 37211, 'en', true, '英語版試験. en');
+INSERT INTO shop_add (id, op_id, isbn) VALUES
+(37201, '37000000-0000-4000-8000-000000000201', '9784037200015'),
+(37202, '37000000-0000-4000-8000-000000000202', '9784037200046'),
+(37203, '37000000-0000-4000-8000-000000000203', '9798037200029');
+DO $$
+BEGIN
+    PERFORM pg_temp.worker_keep(37201, 'ambiguous', 'several works');
+    PERFORM pg_temp.worker_keep(37202, 'ambiguous', 'edition 新装版');
+    PERFORM pg_temp.worker_keep(37203, 'not_found');
+END
+$$;
+
+-- offers: one per detail the worker keeps with (adds.py; test_offers.py
+-- checks the worker raises no other).
+SELECT is(kept_add_offers('not_found', NULL), '{make}', 'offers: not_found');
+SELECT is(kept_add_offers('not_found', 'unreadable reply'), '{make}', 'offers: not_found, unreadable reply');
+SELECT is(kept_add_offers('ambiguous', 'several works'), '{make,separate}', 'offers: several works');
+SELECT is(kept_add_offers('ambiguous', 'no volume'), '{make,separate}', 'offers: no volume');
+SELECT is(kept_add_offers('ambiguous', 'work unconfirmed'), '{make,separate}', 'offers: work unconfirmed');
+SELECT is(kept_add_offers('ambiguous', 'volume unclear'), '{make}', 'offers: volume unclear');
+SELECT is(kept_add_offers('ambiguous', '3 records'), '{make}', 'offers: 3 records');
+SELECT is(kept_add_offers('ambiguous', 'spin-off: 外伝'), '{separate}', 'offers: spin-off');
+SELECT is(
+    ARRAY(
+        SELECT array_to_string(kept_add_offers('ambiguous', 'edition ' || t), ',')
+        FROM unnest(ARRAY['新装版', '文庫版', '完全版', '愛蔵版', '合本']) AS t
+    ),
+    ARRAY['run', 'run', 'run', 'run', ''],
+    'offers: edition 新装版, 文庫版, 完全版 and 愛蔵版 offer a run; 合本 does not'
+);
+SELECT is(kept_add_offers('unknown_publisher', '新星社'), '{link}', 'offers: unknown_publisher');
+SELECT is(kept_add_offers('ambiguous', '2 publishers'), '{choose}', 'offers: 2 publishers');
+SELECT is(kept_add_offers('title_only', NULL), '{}', 'offers: title_only offers nothing');
+SELECT is(
+    kept_add_offers('ambiguous', 'volume exists without ISBN'), '{}',
+    'offers: volume exists without ISBN offers nothing'
+);
+
+-- offers 9798 drops make
+SELECT results_eq(
+    $$ SELECT shop_add_id, offers FROM shop_add_state WHERE shop_add_id IN (37201, 37203) ORDER BY 1 $$,
+    $$ VALUES (37201, '{make,separate}'::text[]), (37203, '{}') $$,
+    'offers 9798 drops make: shop_add_state offers make for a 9784 add only'
+);
+
+-- separate refused for edition detail
+SELECT is(
+    left(pg_temp.err(
+        $$ SELECT pg_temp.owner_call($c$choose_add_separate_work('37000000-0000-4000-8000-000000000202')$c$) $$
+    ), 5),
     '22023',
-    'record_publisher_variant refuses a blank name (22023)'
+    'separate refused for edition detail (22023)'
+);
+
+-- separate work
+INSERT INTO res VALUES ('sep1', pg_temp.owner_call(
+    $$choose_add_separate_work('37000000-0000-4000-8000-000000000201')$$
+));
+SELECT is(
+    format(
+        '%s %s %s %s',
+        (SELECT v FROM res WHERE k = 'sep1'),
+        (SELECT count(*) FROM shop_add_separate_work WHERE shop_add_id = 37201),
+        (SELECT state FROM shop_add_state WHERE shop_add_id = 37201),
+        (SELECT work_choice FROM shop_add_state WHERE shop_add_id = 37201)
+    ),
+    'queued 1 queued {"kind": "separate"}',
+    'separate work: returns queued, the row exists, the add is queued and shows its choice'
+);
+
+-- separate twice
+INSERT INTO res SELECT 'sepxmin', xmin::text FROM shop_add_separate_work WHERE shop_add_id = 37201;
+INSERT INTO res VALUES ('sep2', pg_temp.owner_call(
+    $$choose_add_separate_work('37000000-0000-4000-8000-000000000201')$$
+));
+SELECT is(
+    format(
+        '%s %s',
+        (SELECT v FROM res WHERE k = 'sep2'),
+        (SELECT xmin::text FROM shop_add_separate_work WHERE shop_add_id = 37201)
+        = (SELECT v FROM res WHERE k = 'sepxmin')
+    ),
+    'queued t',
+    'separate twice: queued, and no write'
+);
+
+-- run: wrong type, and the other refusals
+SELECT is(
+    ARRAY(
+        SELECT left(pg_temp.err(format('SELECT pg_temp.owner_call(%L)', c)), 5)
+        FROM unnest(ARRAY[
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000202', 37210, '文庫版')$c$,
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000202', 37211, '新装版')$c$,
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000202', -1, '新装版')$c$,
+            format(
+                $c$file_add_under_run('37000000-0000-4000-8000-000000000202', 37210, '新装版', %L)$c$,
+                chr(12288)
+            ),
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000203', 37210, '新装版')$c$,
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000201', 37210, '新装版')$c$,
+            $c$file_add_under_run('37000000-0000-4000-8000-000000000999', 37210, '新装版')$c$
+        ]) WITH ORDINALITY AS t (c, n)
+        ORDER BY n
+    ),
+    ARRAY['22023', '22023', '23503', '22023', '22023', '55000', 'P0002'],
+    'run: wrong type 22023; also no ja 表現形 22023, no 著作 23503, a blank 巻次 22023, a reason with no run 22023, a queued add 55000, no add P0002'
+);
+
+-- run: existing
+INSERT INTO res VALUES ('run1', pg_temp.owner_call(
+    $$file_add_under_run('37000000-0000-4000-8000-000000000202', 37210, '新装版')$$
+));
+INSERT INTO res SELECT 'runxmin', xmin::text FROM shop_add_run_choice WHERE shop_add_id = 37202;
+INSERT INTO res VALUES ('run2', pg_temp.owner_call(
+    $$file_add_under_run('37000000-0000-4000-8000-000000000202', 37210, '新装版')$$
+));
+SELECT is(
+    format(
+        '%s %s %s %s %s %s %s',
+        (SELECT v FROM res WHERE k = 'run1'),
+        (SELECT 著作_id || ' ' || edition_type FROM shop_add_run_choice WHERE shop_add_id = 37202),
+        (SELECT count(*) FROM shop_add_run_volume WHERE shop_add_id = 37202),
+        (SELECT state FROM shop_add_state WHERE shop_add_id = 37202),
+        (SELECT work_choice FROM shop_add_state WHERE shop_add_id = 37202)
+        = jsonb_build_object('kind', 'run', '著作_id', 37210, 'edition_type', '新装版', '巻次', NULL),
+        (SELECT v FROM res WHERE k = 'run2'),
+        (SELECT xmin::text FROM shop_add_run_choice WHERE shop_add_id = 37202)
+        = (SELECT v FROM res WHERE k = 'runxmin')
+    ),
+    'queued 37210 新装版 0 queued t queued t',
+    'run: existing: the choice, no 巻次, queued and shown; the same choice again is queued with no write'
+);
+
+-- run with 巻次
+DO $$ BEGIN PERFORM pg_temp.worker_keep(37202, 'ambiguous', 'edition 新装版'); END $$;
+INSERT INTO res VALUES ('run3', pg_temp.owner_call(
+    $$file_add_under_run('37000000-0000-4000-8000-000000000202', 37210, '新装版', ' 2 ')$$
+));
+SELECT is(
+    format(
+        '%s %s %s',
+        (SELECT v FROM res WHERE k = 'run3'),
+        (SELECT 巻次 FROM shop_add_run_volume WHERE shop_add_id = 37202),
+        (SELECT work_choice ->> '巻次' FROM shop_add_state WHERE shop_add_id = 37202)
+    ),
+    'queued 2 2',
+    'run with 巻次: the volume row is 2, trimmed, and shown'
+);
+
+-- run then separate
+DO $$ BEGIN PERFORM pg_temp.worker_keep(37202, 'ambiguous', 'several works'); END $$;
+INSERT INTO res VALUES ('sep3', pg_temp.owner_call(
+    $$choose_add_separate_work('37000000-0000-4000-8000-000000000202')$$
+));
+SELECT is(
+    format(
+        '%s %s %s %s',
+        (SELECT v FROM res WHERE k = 'sep3'),
+        (SELECT count(*) FROM shop_add_run_choice WHERE shop_add_id = 37202),
+        (SELECT count(*) FROM shop_add_run_volume WHERE shop_add_id = 37202),
+        (SELECT count(*) FROM shop_add_separate_work WHERE shop_add_id = 37202)
+    ),
+    'queued 0 0 1',
+    'run then separate: the run rows are gone, the separate row is there'
+);
+
+-- owner only
+SELECT is(
+    ARRAY[
+        left(pg_temp.err(
+            $q$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}',
+                $s$ SELECT choose_add_separate_work('37000000-0000-4000-8000-000000000203') $s$) $q$
+        ), 5),
+        left(pg_temp.err(
+            $q$ SELECT pg_temp.as_role('discovery_worker', '{"role":"discovery_worker"}',
+                $s$ SELECT file_add_under_run('37000000-0000-4000-8000-000000000203', 37210, '新装版') $s$) $q$
+        ), 5)
+    ],
+    ARRAY['42501', '42501'],
+    'owner only: discovery_worker cannot choose a separate work or a run (42501)'
 );
 
 SELECT lives_ok(
