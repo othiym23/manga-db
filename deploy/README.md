@@ -507,7 +507,7 @@ v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
    exempt from that limit.
 7. The page loads `/shop/cover.js` and `/shop/isbn.js` from the shop's folder
    (change `pwa-amazon-covers`): `deploy:sync` copies both, and the shop must be
-   staged for the triage page to show Amazon's covers (step 23).
+   staged for the triage page to show Amazon's covers (step 24).
 
 If `/triage` misbehaves (Tailscale Serve's file handler was read from source,
 not seen live), the fallback is a small static web server behind envoy; see the
@@ -1243,7 +1243,7 @@ The limits are ceilings, not reservations: lowering them frees nothing, and only
 risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
 grows. Step 9 raises only a limit that idle use already crowds.
 
-### 23. Amazon covers
+### 24. Amazon covers
 
 The `pwa-amazon-covers` change (#283) shows Amazon's image on a shop card and a
 triage candidate that has no stored 書影, tagged 「Amazon」. It changes shop and

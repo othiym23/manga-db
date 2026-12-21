@@ -91,11 +91,13 @@ with `curl` on 2026-12-20, sending `Origin: https://shop.invalid`.
 
 Both replies carry `access-control-allow-origin: *`, so the page can read the
 pixels (`createImageBitmap`) and keep them in IndexedDB; the change took design
-3A, not the Cache API fallback 3B. A missing image is a 200 with a 1 × 1 or 1 ×
-2 pixel image, never a 404, so the app tells it from a cover by its size. The
-host has no published terms or rate limit that Claude has read; the app asks
-once per ISBN per 24 hours for an image it lacks. A real cover is never
-committed (the repository is public): the test fixtures are synthetic.
+3A, not the Cache API fallback 3B. A missing image is a 200 with a 1 × 1 pixel
+image, never a 404, so the app tells it from a cover by its size. The host has
+no published terms or rate limit that Claude has read; the app asks once per
+ISBN per 24 hours for an image it lacks (the placeholder), and again after an
+hour for one whose download failed. A run stops its Amazon downloads after 5
+failures in a row. A real cover is never committed (the repository is public):
+the test fixtures are synthetic.
 
 ### NDL's own terms (read 2026-12-13)
 

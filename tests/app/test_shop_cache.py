@@ -61,9 +61,9 @@ const image = (path) => ({ bucket: "cover_image", path, mime: null });
 
 // have: keys already stored; paths: listed; room: puts accepted before
 // QuotaExceededError (null: no limit).
-async function run({ have, paths, room = null, none = {}, shelf: s = {} }) {
+async function run({ have, paths, room = null, none = {}, failed = {}, shelf: s = {} }) {
   const stored = [...have];
-  const prefs = { amazonNone: { ...none } };
+  const prefs = { amazonNone: { ...none }, amazonFailed: { ...failed } };
   shelf = s;
   amazonCalls.length = 0;
   globalThis.__idb = {
@@ -111,12 +111,22 @@ const none = await run({
   none: { "2222222222": now - 1 * HOUR, "3333333333": now - 25 * HOUR },
   shelf: { "1111111111": [1, 1], "3333333333": [1, 1], "4444444444": "cut" },
 });
+// A failed download is recorded, asked again after an hour, and five in a row
+// end the run's Amazon downloads.
+const codes = Array.from({ length: 20 }, (_, i) => String(1000000000 + i));
+const down = await run({ have: [], paths: codes.map(amazon),
+                         shelf: Object.fromEntries(codes.map((c) => [c, "cut"])) });
+const later = await run({ have: [], paths: [...codes.map(amazon), amazon("2000000000")],
+                          failed: { ...down.state.amazonFailed, "2000000000": now - 2 * HOUR },
+                          shelf: {} });
 const pruned = await run({ have: ["amazon/1111111111", "amazon/5555555555"], paths: [],
                            none: { "1111111111": now, "5555555555": now } });
 await pruneImages(["amazon/1111111111"]);
 
 console.log(JSON.stringify({
-  order, quota, none, pruned: { stored: pruned.stored, prefs: pruned.state.amazonNone },
+  order, quota, none, down: { calls: down.calls.length, failed: Object.keys(down.state.amazonFailed) },
+  later: later.calls.map((c) => c.url.split("/P/")[1].slice(0, 10)),
+  pruned: { stored: pruned.stored, prefs: pruned.state.amazonNone },
   saving: await run({ have: ["cover_image/old0", "cover_image/old1"],
                       paths: [...names(2, "old"), ...names(6, "new")] }),
   full: await run({ have: [], paths: names(10, "new"), room: 3 }),
@@ -212,3 +222,15 @@ def test_amazon_none_is_recorded_counted_and_asked_after_a_day(answers):
 def test_prune_drops_amazon_none_entries_not_kept(answers):
     assert set(answers["pruned"]["prefs"]) == {"1111111111"}
     assert answers["pruned"]["stored"] == ["amazon/1111111111"]
+
+
+def test_failed_amazon_downloads_wait_an_hour_and_stop_the_run(answers):
+    down = answers["down"]
+    # Five failures in a row end the run: the four lanes in flight finish, and
+    # no more start.
+    assert 5 <= down["calls"] <= 8
+    assert len(down["failed"]) == down["calls"]
+    # Each failed ISBN is skipped for an hour; one failed two hours ago is asked.
+    assert set(answers["later"]) == (
+        {f"{1000000000 + i}" for i in range(20)} - set(down["failed"])
+    ) | {"2000000000"}

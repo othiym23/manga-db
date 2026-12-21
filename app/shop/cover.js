@@ -37,6 +37,8 @@ export function amazonImg(isbn) {
   img.setAttribute("loading", "lazy");
   img.setAttribute("decoding", "async");
   img.setAttribute("referrerpolicy", "no-referrer");
+  // A CORS request without credentials (the host sends access-control-allow-origin: *).
+  img.crossOrigin = "anonymous";
   img.addEventListener("load", () => {
     if (isPlaceholder(img.naturalWidth, img.naturalHeight)) img.hidden = true;
   });

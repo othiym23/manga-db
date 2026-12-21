@@ -167,6 +167,12 @@ const AMAZON_BUCKET = "amazon";
 // again once a day.
 const AMAZON_NONE = "amazonNone";
 const AMAZON_RECHECK_MS = 24 * 3600 * 1000;
+// `prefs` key of {<ISBN-10>: failed at}: downloads that failed (offline, a
+// refusal, no CORS header, a timeout), asked again after an hour, and no more
+// Amazon downloads in a run after this many failures in a row.
+const AMAZON_FAILED = "amazonFailed";
+const AMAZON_FAILED_RECHECK_MS = 3600 * 1000;
+const AMAZON_FAILURE_LIMIT = 5;
 // imgproxy's 600 px serves as both the thumbnail and the full-size view.
 const WIDTH = 600;
 // Downloads in flight at once.
@@ -226,19 +232,18 @@ async function download({ bucket, path, mime }) {
 }
 
 async function downloadAmazon(code) {
-  const response = await timed(
-    (signal) =>
-      fetch(coverUrlOf(code), {
-        mode: "cors",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        signal,
-      }),
-    REQUEST_TIMEOUT_MS,
-  );
-  if (response.error || !response.ok) return null;
+  // The body is read inside the timeout, so a stalled one is aborted too.
+  const blob = await timed(async (signal) => {
+    const response = await fetch(coverUrlOf(code), {
+      mode: "cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    return response.ok ? response.blob() : null;
+  }, REQUEST_TIMEOUT_MS);
+  if (!blob || blob.error) return null;
   try {
-    const blob = await response.blob();
     const bitmap = await createImageBitmap(blob);
     const none = isPlaceholder(bitmap.width, bitmap.height);
     bitmap.close?.();
@@ -260,41 +265,57 @@ const isQuotaError = (error) => error?.name === "QuotaExceededError";
 export async function cacheImages(paths, onProgress = () => {}) {
   const have = new Set(await keys("images"));
   const none = (await get("prefs", AMAZON_NONE)) ?? {};
+  const failed = (await get("prefs", AMAZON_FAILED)) ?? {};
   const asked = Date.now();
   const recent = (image) =>
-    image.bucket === AMAZON_BUCKET && asked - (none[image.path] ?? -Infinity) < AMAZON_RECHECK_MS;
+    image.bucket === AMAZON_BUCKET &&
+    (asked - (none[image.path] ?? -Infinity) < AMAZON_RECHECK_MS ||
+      asked - (failed[image.path] ?? -Infinity) < AMAZON_FAILED_RECHECK_MS);
   const todo = paths.filter((image) => !have.has(imageKey(image)) && !recent(image));
   const total = paths.length;
   let saved = total - todo.length;
   let added = 0;
   let full = false;
-  let next = 0;
-  async function lane() {
-    while (!full && next < todo.length) {
-      const image = todo[next++];
-      const blob = await download(image);
-      if (!blob || full) continue;
-      if (blob === "none") {
-        none[image.path] = Date.now();
-        await put("prefs", { ...none }, AMAZON_NONE);
-        saved += 1;
-        onProgress({ saved, total });
-        continue;
-      }
-      const entry = { type: blob.type, bytes: await blob.arrayBuffer() };
-      try {
-        await put("images", entry, imageKey(image));
-        added += 1;
-        saved += 1;
-        onProgress({ saved, total });
-      } catch (error) {
-        if (!isQuotaError(error)) throw error;
-        full = true;
+  let failures = 0;
+  async function drain(queue) {
+    let next = 0;
+    async function lane() {
+      while (!full && failures < AMAZON_FAILURE_LIMIT && next < queue.length) {
+        const image = queue[next++];
+        const blob = await download(image);
+        if (!blob && image.bucket === AMAZON_BUCKET) {
+          failures += 1;
+          failed[image.path] = Date.now();
+          await put("prefs", { ...failed }, AMAZON_FAILED);
+        }
+        if (!blob || full) continue;
+        failures = 0;
+        if (blob === "none") {
+          none[image.path] = Date.now();
+          await put("prefs", { ...none }, AMAZON_NONE);
+          saved += 1;
+          onProgress({ saved, total });
+          continue;
+        }
+        const entry = { type: blob.type, bytes: await blob.arrayBuffer() };
+        try {
+          await put("images", entry, imageKey(image));
+          added += 1;
+          saved += 1;
+          onProgress({ saved, total });
+        } catch (error) {
+          if (!isQuotaError(error)) throw error;
+          full = true;
+        }
       }
     }
+    await Promise.all(Array.from({ length: LANES }, lane));
   }
   if (todo.length > 0) onProgress({ saved, total });
-  await Promise.all(Array.from({ length: LANES }, lane));
+  // The stored covers and marks finish before the first Amazon image starts,
+  // so an Amazon save never takes the last of the quota ahead of one.
+  await drain(todo.filter((image) => image.bucket !== AMAZON_BUCKET));
+  await drain(todo.filter((image) => image.bucket === AMAZON_BUCKET));
   return { added, saved, total, full };
 }
 
@@ -312,14 +333,16 @@ export async function imageUrl(key) {
 }
 
 // Deletes the cached images whose keys are not in `keep`, and the "no image"
-// records of Amazon images not kept.
+// and failure records of Amazon images not kept.
 export async function pruneImages(keep) {
   const wanted = new Set(keep);
-  const none = (await get("prefs", AMAZON_NONE)) ?? {};
-  const kept = Object.fromEntries(
-    Object.entries(none).filter(([code]) => wanted.has(`${AMAZON_BUCKET}/${code}`)),
-  );
-  if (Object.keys(kept).length !== Object.keys(none).length) await put("prefs", kept, AMAZON_NONE);
+  for (const name of [AMAZON_NONE, AMAZON_FAILED]) {
+    const records = (await get("prefs", name)) ?? {};
+    const kept = Object.fromEntries(
+      Object.entries(records).filter(([code]) => wanted.has(`${AMAZON_BUCKET}/${code}`)),
+    );
+    if (Object.keys(kept).length !== Object.keys(records).length) await put("prefs", kept, name);
+  }
   for (const key of await keys("images")) {
     if (wanted.has(key)) continue;
     await del("images", key);

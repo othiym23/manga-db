@@ -584,6 +584,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
+    t.objectStore("prefs").delete("amazonFailed");
     const images = t.objectStore("images").openKeyCursor();
     images.onsuccess = () => {
       const cursor = images.result;
@@ -591,7 +592,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
       if (String(cursor.key).startsWith("amazon/")) t.objectStore("images").delete(cursor.key);
       cursor.continue();
     };
-    for (const name of stores.slice(1, -1)) t.objectStore(name).clear();
+    for (const name of ["outbox", "attention", "cart", "adds"]) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
     t.onerror = () => reject(t.error);
   };
