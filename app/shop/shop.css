@@ -1129,7 +1129,45 @@ select {
   margin: 0.75rem 0;
 }
 
-#isbn-input {
+#isbn-input,
+#text-input {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Reading a printed ISBN (shop-read-printed-isbn D4, D5, D6): the field
+   and 照会 as the ISBN row, then もう一度 and バーコードに戻る. */
+#read-text {
+  margin: 0 0 0.75rem;
+}
+
+#text-hint {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+}
+
+#text-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+  margin: 0.5rem 0;
+}
+
+.text-actions,
+#scan-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+#scan-choice .choose {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 700;
+}
+
+#scan-choice .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 

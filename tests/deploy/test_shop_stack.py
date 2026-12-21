@@ -3656,6 +3656,9 @@ def test_checkout_remove_line(stack, world, shop_signed_in):
 # The fixture PNG (make_barcode_fixture.py) holds FIXTURE_ISBN's EAN-13 above
 # a 192 price code; the tests put FIXTURE_ISBN on a world 体現形.
 UNTRACKED = _isbn13("978400998888")  # no 体現形 or add has it
+# A 日本図書コード as printed on a back cover (shop-read-printed-isbn).
+PRINTED = "ISBN978-4-949999-16-8 C3000 ¥2000E"
+PRINTED_ISBN = "9784949999168"
 
 SCAN = """async ([name, args]) => (await import("/shop/scan.js"))[name](...args)"""
 DETECT_FIXTURE = """async (b64) => {
@@ -3699,6 +3702,8 @@ def _type_isbn(page, text: str) -> None:
 
 def test_scan_wanted_online(stack, world, shop_signed_in):
     page = shop_signed_in
+    requested = []
+    page.on("request", lambda request: requested.append(request.url))
     _set_isbn(stack, world["a1"], FIXTURE_ISBN)
     _fresh(page)  # the snapshot's shop_copy has the ISBN
     _open_scan(page)
@@ -3723,6 +3728,12 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     status = result.locator("article.card .status")
     expect(status).to_have_css("border-top-width", "0px")
     expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    # Scanning loads no text recognition (shop-read-printed-isbn): its
+    # control is offered, its panel stays hidden, nothing of it was fetched.
+    expect(page.get_by_role("button", name="文字で読む")).to_be_visible()
+    expect(page.locator("#text-read")).to_be_attached()
+    expect(page.locator("#text-read")).to_be_hidden()
+    assert not [url for url in requested if "/vendor/ocr/" in url]
     _cart_from_result(page, stack, result, world["a1"])
 
 
@@ -3752,6 +3763,19 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
         for _, t in _schemes(page):  # a plain button, not a primary one
             _paints(result.locator("button.cart-owned"), background=t["card"])
         page.emulate_media(color_scheme="no-preference")
+        # A 日本図書コード pasted (or put by Live Text) into the field while it
+        # holds just 9784: one insertion replaces the 9784, and the ISBN is
+        # found in the text (shop-read-printed-isbn D3).
+        field = page.locator("#isbn-input")
+        expect(field).to_have_value("9784")
+        field.focus()
+        page.keyboard.insert_text(PRINTED)
+        expect(field).to_have_value(PRINTED)
+        field.press("Enter")
+        expect(result).to_have_attribute("data-isbn", PRINTED_ISBN)
+        # Only an insertion outside a composition replaces the 9784: an undo
+        # and an IME's marked text are left as they are (review, Minors 3, 4).
+        assert page.evaluate(NOT_INSERTIONS) == ["978412", "978412"]
     finally:
         page.context.set_offline(False)
 
@@ -4198,6 +4222,153 @@ def test_camera_off_away_from_scan(shop_signed_in):
         "() => window.__asked.length === 3 && window.__tracks.some("
         "(t) => t.readyState === 'live' && t.enabled)"
     )
+
+
+# Text put into the untouched ISBN field by an undo, and by an IME's
+# composition: [the value after each].
+NOT_INSERTIONS = """() => {
+  const field = document.getElementById("isbn-input");
+  const put = (init) => {
+    field.value = "9784";
+    field.focus();
+    field.setSelectionRange(4, 4);
+    field.dispatchEvent(new InputEvent("beforeinput", init));
+    field.value = "978412";
+    field.dispatchEvent(new InputEvent("input", init));
+    return field.value;
+  };
+  const values = [
+    put({ inputType: "historyUndo" }),
+    put({ inputType: "insertCompositionText", isComposing: true }),
+  ];
+  field.value = "9784";
+  return values;
+}"""
+
+# More text arriving in the 「文字で読む」 field as an IME composition, then
+# the composition ending: [a result still shown after the composing input,
+# one shown right after compositionend] (a lookup clears it at once).
+COMPOSING = """() => {
+  const field = document.getElementById("text-input");
+  const shown = () => document.getElementById("scan-result") !== null;
+  field.value += " 12345";
+  field.dispatchEvent(
+    new InputEvent("input", { inputType: "insertCompositionText", isComposing: true }),
+  );
+  const kept = shown();
+  field.dispatchEvent(new CompositionEvent("compositionend"));
+  return [kept, shown()];
+}"""
+
+# A camera grant that takes half a second.
+SLOW_CAMERA = """() => {
+  const ask = MediaDevices.prototype.getUserMedia;
+  MediaDevices.prototype.getUserMedia = function (constraints) {
+    return new Promise((r) => setTimeout(r, 500)).then(() => ask.call(this, constraints));
+  };
+}"""
+
+
+def test_read_printed_isbn(stack, world, shop_signed_in):
+    # shop-read-printed-isbn D4, D5: 「文字で読む」 gives the camera up for
+    # iOS Live Text and offers a plain field; text put into it at once (as
+    # Live Text inserts) is looked up as a scan would be.
+    page = shop_signed_in
+    _set_isbn(stack, world["a1"], PRINTED_ISBN)
+    page.add_init_script(FAKE_CAMERA)
+    _fresh(page)  # the snapshot's shop_copy has the ISBN
+    _open_scan(page)
+    page.wait_for_function(LIVE_ENABLED)
+    page.get_by_role("button", name="文字で読む").click()
+    # Right after the tap: every track has ended, so Live Text has the camera.
+    assert page.evaluate("() => window.__tracks.every((t) => t.readyState === 'ended')")
+    panel, field = page.locator("#text-read"), page.locator("#text-input")
+    expect(panel).to_be_visible()
+    expect(page.locator("#isbn-form")).to_be_hidden()
+    expect(page.locator("#camera")).to_be_hidden()
+    expect(field).to_be_focused()
+    expect(panel).to_contain_text("自動入力 → テキストをスキャン")
+    result = page.locator("#scan-result")
+    retry = page.get_by_role("button", name="もう一度")
+    # A printed ISBN read: the listed copy's card, as a scan shows it.
+    page.keyboard.insert_text(PRINTED)
+    expect(result).to_have_attribute("data-isbn", PRINTED_ISBN)
+    expect(
+        result.locator(f'article.card[data-copy-id="{world["a1"]}"]')
+    ).to_be_visible()
+    # Checked together at the end (review, Minors 3, 5, 6): the field lets go
+    # of the keyboard after a read; a composition is looked up once it ends.
+    probes = {"focus after read": page.evaluate("() => document.activeElement?.id")}
+    probes["composing"] = page.evaluate(COMPOSING)
+    expect(result).to_have_attribute("data-isbn", PRINTED_ISBN)
+    # Two ISBNs read: the owner chooses one.
+    retry.click()
+    expect(field).to_have_value("")
+    expect(field).to_be_focused()
+    page.keyboard.insert_text(f"{PRINTED} / ISBN4-06-546079-4")
+    choices = page.locator("#scan-choice button")
+    expect(choices).to_have_text([PRINTED_ISBN, "9784065460795"])
+    probes["focus at choice"] = page.evaluate("() => document.activeElement?.id")
+    choices.nth(1).click()
+    expect(result).to_have_attribute("data-isbn", "9784065460795")
+    # Nothing read: it says so, and offers another try and the typed field.
+    retry.click()
+    page.keyboard.insert_text("ISBN978-4-949999-16-0")
+    expect(page.locator("#scan-hint")).to_have_text("ISBNが見つかりません")
+    expect(result).to_have_count(0)
+    expect(field).to_be_focused()  # for another try
+    expect(retry).to_be_visible()
+    back = page.get_by_role("button", name="バーコードに戻る")
+    expect(back).to_be_visible()
+    # Offline: the result from the snapshot.
+    page.context.set_offline(True)
+    try:
+        retry.click()
+        page.keyboard.insert_text(PRINTED)
+        expect(result).to_have_attribute("data-isbn", PRINTED_ISBN)
+        expect(result).to_have_attribute("data-kind", "listed")
+    finally:
+        page.context.set_offline(False)
+    # Back to barcodes: the camera is asked for again, and a barcode read
+    # twice shows its result.
+    back.click()
+    expect(panel).to_be_hidden()
+    expect(page.locator("#isbn-form")).to_be_visible()
+    page.wait_for_function(
+        "() => window.__asked.length === 3 && window.__tracks.some("
+        "(t) => t.readyState === 'live' && t.enabled)"
+    )
+    expect(page.locator("#camera")).to_be_visible()
+    _scan(page, "handleCodes", [UNTRACKED])
+    _scan(page, "handleCodes", [UNTRACKED])
+    expect(result).to_have_attribute("data-isbn", UNTRACKED)
+    # Text reading again, then away and back: the scan view opens on barcodes.
+    page.get_by_role("button", name="文字で読む").click()
+    expect(panel).to_be_visible()
+    _from_menu(page, '[data-menu="checkout"]')
+    _open_scan(page)
+    expect(panel).to_be_hidden()
+    # A camera grant that arrives while text is read is given up, and the
+    # empty video stays hidden under the panel.
+    _from_menu(page, '[data-menu="checkout"]')
+    page.evaluate(SLOW_CAMERA)
+    tracks = page.evaluate("() => window.__tracks.length")
+    page.click("#scan-fab")
+    page.get_by_role("button", name="文字で読む").click()
+    page.wait_for_function(
+        f"() => window.__tracks.length > {tracks} && "
+        "window.__tracks.every((t) => t.readyState === 'ended')"
+    )
+    probes["video, note hidden"] = page.evaluate(
+        "() => [document.getElementById('camera').hidden, "
+        "document.getElementById('camera-note').hidden]"
+    )
+    assert probes == {
+        "focus after read": "",
+        "composing": [True, False],
+        "focus at choice": "",
+        "video, note hidden": [True, True],
+    }
 
 
 # Title search and adds (plan Task 12) -------------------------------------

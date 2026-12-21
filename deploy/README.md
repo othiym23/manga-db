@@ -1323,6 +1323,31 @@ and functions dropped, and the previous `keep_add`, `apply_add` and
 `shop_add_state` restored), the shop files and the worker from the previous
 commit. A link the owner made has no undo in the app.
 
+### 26. Reading a printed ISBN
+
+The `shop-read-printed-isbn` change (#284) adds 「文字で読む」 to the scan view:
+it gives the camera up for iOS Live Text, and the ISBN field also takes a pasted
+日本図書コード. It changes shop files only: no migration, no worker change,
+nothing to apply on the database, and no text recognizer to download. Every
+command is one line.
+
+1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first.
+2. Owner, on the phone, once the shop has updated through its version check:
+   open スキャン and tap 「文字で読む」. The camera light goes out and a text
+   field opens with its keyboard. Tap the field, choose AutoFill → Scan Text
+   (自動入力 → テキストをスキャン), point it at a back cover's printed ISBN and
+   insert: the volume's result shows at once, as a scan's would.
+3. Owner: tap 「バーコードに戻る」 and scan a barcode: it reads at once, as
+   before. Then repeat the 20-volume barcode trial, to confirm scanning is
+   unchanged.
+4. Owner: in airplane mode, 「文字で読む」 again on a listed volume: the result
+   comes from the device's data.
+5. Owner: in スキャン's ISBN field (holding 9784), choose AutoFill → Scan Text
+   and select just a volume's ISBN, then 照会: the lookup shows that volume (the
+   9784 is replaced, not glued to the digits).
+
+Rolling back is the shop files from the previous commit.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
