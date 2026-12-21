@@ -1111,8 +1111,8 @@ The `plan-fees` change (#344) adds one migration
 fee) and notes are saved with the plan by `save_discount_program`, which takes
 two more arguments (`notes`, `fee_changes`), and no two periods of a plan may
 overlap. The migration creates the `btree_gist` extension in `extensions`
-(available on euterpe as 1.7, not yet installed, so the dry run shows it). The
-plan editor gets 「メモ（任意）」 and a list of paid periods, and the 会計 board
+(available on euterpe as 1.7, not yet installed). The plan editor
+gets 「メモ（任意）」 and a list of paid periods, and the 会計 board
 notes 「会員期限切れ」 when the chosen plan's last period ended before the
 purchase date; it never stops a purchase. Apply the migration before the shop
 files: the new app sends `notes` and `fee_changes`, which the old function
@@ -1120,27 +1120,37 @@ refuses. The previous app keeps working against the new function. The worker is
 unchanged. Every command is one line.
 
 1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`, as in step 5). In
-   another, a dry run. Expected: `20261221000700_plan_fees.sql` listed, with the
-   `btree_gist` extension among its statements, nothing applied.
+   another, first a read-only check for periods entered in Studio that share a
+   day with another period of the same plan. Expected: no rows. A row listed
+   would make the migration stop with 23P01 and apply nothing: correct those
+   periods in Studio first.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT a.discount_program_id, a.period_start, b.period_start FROM discount_program_fee a JOIN discount_program_fee b ON a.discount_program_id = b.discount_program_id AND a.period_start < b.period_start AND b.period_start <= a.period_end ORDER BY 1, 2"
+   ```
+
+   Then a dry run. Expected: `would apply 20261221000700_plan_fees.sql` (and no
+   other file once step 22 is applied), nothing applied.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
    ```
 
-2. Mac: the same without `--dry-run`. Expected: `applied`.
+2. Mac: the same without `--dry-run`. Expected: a NOTICE that schema
+   `extensions` already exists, skipping, then `applied`.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
 3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files). An app still cached from before the sync drops a plan's notes when it
-   saves the plan: reload the shop on every device after the sync, before
-   editing plans.
+   files). An app still cached from before the sync leaves a plan's notes and
+   periods untouched when it saves the plan; reload the shop on every device
+   after the sync to get the new editor.
 4. Owner, on the phone, online: the shop updates through its version check. On
    the 会計 board, choose Kinokuniya SF and tap 「編集」: the plan lists the
    period entered through Studio with its 「有効期限」, and the board shows no
-   lapsed note.
+   lapsed note unless that period has ended.
 5. First use: enter the Kinokuniya membership period ($25 a year) in the same
    plan editor: 「次の期間を追加」, check the dates and the fee, and 「保存」.
    The plan lists it and shows 「有効期限」.

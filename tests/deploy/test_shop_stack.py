@@ -2927,9 +2927,9 @@ def test_plan_fees(stack, world, shop_signed_in):
     expect(note).to_be_hidden()
     stamp.fill(stamped)
     expect(note).to_be_visible()
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(note).to_have_text(f"Membership lapsed (ended {_slash(day(-1))})")
-    page.click("#lang")
+    _from_menu(page, "#lang")
     page.select_option("#board-plan", str(none))
     expect(note).to_be_hidden()
     page.select_option("#board-plan", str(lapsed))
@@ -2953,10 +2953,10 @@ def test_plan_fees(stack, world, shop_signed_in):
             f"{_slash(day(-400))}〜{_slash(day(-35))}　$52.00",
         ]
     )
-    page.click("#lang")
+    _from_menu(page, "#lang")
     expect(status).to_have_text(f"Valid until {_slash(day(330))}")
     expect(rows.nth(0).locator("button.change")).to_have_text("Change")
-    page.click("#lang")
+    _from_menu(page, "#lang")
 
     # A mistaken period edited: $52.00 to $25.00. The form, with a row in
     # fields, fits a phone.

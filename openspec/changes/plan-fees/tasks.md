@@ -31,7 +31,6 @@ is implemented and tested. Estimates are for the work itself (design.md,
 
 ## 5. Deploy step and verify (about 0.5 hours)
 
-- [ ] 5.1 `deploy/README.md` step (provisionally 23, after #354's 22);
-      `mise run check`, `db:test`, `check:stack`,
-      `openspec validate plan-fees --strict`; the scenario → test table with
-      real test names (plan Task 5)
+- [x] 5.1 `deploy/README.md` step (23, after #354's 22); `mise run check`,
+      `db:test`, `check:stack`, `openspec validate plan-fees --strict`; the
+      scenario → test table with real test names (plan Task 5)

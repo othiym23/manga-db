@@ -7,6 +7,12 @@
 -- In extensions, not public: the harness's "anon has no privilege in public"
 -- never sees its functions, and manga.sql (public and ingest) does not dump it
 -- (D2). Trusted, so the migration role may create it.
+
+-- Test databases built from template1 (the loader tests' fixture) lack the
+-- extensions schema the Supabase image makes. On Supabase this is a no-op
+-- that prints a NOTICE that the schema already exists.
+CREATE SCHEMA IF NOT EXISTS extensions;
+
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
 
 ALTER TABLE discount_program_fee
