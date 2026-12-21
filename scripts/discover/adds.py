@@ -904,6 +904,17 @@ def confirm_releases(
             cands = []
         if cands is None:
             outcomes[STOPPED] += 1
+            if isinstance(client.stopped, locks.LockWaitExpired):
+                report.add(
+                    Kind.NDL_LOCK_HELD,
+                    SOURCE,
+                    "",
+                    detail=(
+                        f"waited {round(client.stopped.waited)} s for a turn at "
+                        "the NDL lock; lookups of releases awaiting NDL stay due"
+                    ),
+                )
+                print("adds: NDL lock held; release lookups stay due", flush=True)
             break
         records = distinct_records(cands, isbn)
         if len(records) != 1:
@@ -913,7 +924,7 @@ def confirm_releases(
         (c,) = records
         _, read_volume, _ = _split(c, _read_title(c.title))
         differs = []
-        if read_volume is not None and read_volume != number:
+        if read_volume is not None and read_volume != bare_volume(number):
             differs.append(f"巻次 {number} → {read_volume}")
         if _norm(c.publisher) and publisher_id not in matching_publishers(
             c.publisher, names
@@ -925,7 +936,22 @@ def confirm_releases(
             "出版者": c.publisher or None,
             "シリーズ_id": _series(conn, publisher_id, c),
         }
-        _call(conn, "SELECT confirm_release(%s, %s)", (release_id, Jsonb(found)))
+        try:
+            _call(conn, "SELECT confirm_release(%s, %s)", (release_id, Jsonb(found)))
+        except psycopg.Error as err:
+            # Never leave the mark due: the same request would repeat every tick
+            # and block the marks behind it. Look again in a week.
+            conn.rollback()
+            _call(conn, "SELECT note_release_unconfirmed(%s)", (release_id,))
+            outcomes["failed"] += 1
+            report.add(
+                Kind.RELEASE_FAILED,
+                SOURCE,
+                str(release_id),
+                target=isbn,
+                detail=f"confirm_release refused ({err.sqlstate})",
+            )
+            continue
         outcomes["confirmed"] += 1
         report.add(Kind.RELEASE_CONFIRMED, SOURCE, str(release_id), target=isbn)
         if differs:

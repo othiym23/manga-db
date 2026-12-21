@@ -219,3 +219,18 @@ def test_failed_ticks_cool_down(monkeypatch, tmp_path):
     # Each tick waits at most adds.LOCK_TIMEOUT, for a turn and for NDL.
     assert {c.max_retry_after for c in clients} == {adds.LOCK_TIMEOUT}
     assert set(LocalOnly.waits) == {adds.LOCK_TIMEOUT}
+
+
+def test_stopped_client_makes_release_lookups_offline(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISCOVER_DSN", "postgres://x")
+    world = World(monkeypatch, work=True, outcomes={})
+    make = world.seams["make_client"]
+
+    def stopped(budget):
+        client = make(budget)
+        client.stopped = RuntimeError("stopped")
+        return client
+
+    world.seams["make_client"] = stopped
+    assert run(world, tmp_path) == 0
+    assert world.confirmed == [{"offline": True}]

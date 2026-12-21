@@ -962,7 +962,7 @@ AWAITING = "9784253000000"
 def awaiting(dsn, number="2", name="秋田書店", isbn=AWAITING):
     """A 体現形 made from the book, awaiting NDL: (体現形 id, 出版社 id)."""
     pid = publisher(dsn, name)
-    _, eid = work(dsn, "環と周", "環と周")
+    _, eid = work(dsn, f"環と周 {isbn}", f"環と周 {isbn}")
     tid = volume(dsn, eid, pid, number, isbn=isbn)
     q(dsn, 'INSERT INTO release_awaiting_ndl ("体現形_id") VALUES (%s)', (tid,))
     return tid, pid
@@ -1041,4 +1041,42 @@ def test_has_work_counts_due_marks(db):
     dsn, conn = db
     assert not adds.has_work(conn)
     awaiting(dsn)
+    assert adds.has_work(conn)
+
+
+def test_release_number_compared_bare(db):
+    """A stored 「02」 and a record reading 2 are the same 巻次: no differs."""
+    dsn, conn = db
+    tid, _ = awaiting(dsn, number="02")
+    client = StubClient({AWAITING: [record(publisher="秋田書店")]})
+    rep = Report()
+    adds.confirm_releases(conn, client, rep)
+    assert [i.kind for i in rep.items] == [Kind.RELEASE_CONFIRMED]
+
+
+def test_release_refused_waits_a_week(db, monkeypatch):
+    """A confirm_release the database refuses leaves no due mark behind."""
+    dsn, conn = db
+    tid, _ = awaiting(dsn)
+    monkeypatch.setattr(adds, "_release_date", lambda issued: "not a date")
+    client = StubClient({AWAITING: [record(issued="2027-01-09")]})
+    rep = Report()
+    assert adds.confirm_releases(conn, client, rep) == {"failed": 1}
+    assert [i.kind for i in rep.items] == [Kind.RELEASE_FAILED]
+    assert made(dsn, tid)[4] == 1
+    assert not adds.has_work(conn)
+
+
+def test_release_stop_ends_the_pass(db):
+    """No reply stops the pass: the next mark is not looked up, both stay due;
+    a lock wait that expired is reported."""
+    dsn, conn = db
+    awaiting(dsn)
+    awaiting(dsn, isbn="9784253000017", name="小学館")
+    client = StubClient({AWAITING: None, "9784253000017": []})
+    client.stopped = locks.LockWaitExpired(300.0)
+    rep = Report()
+    assert adds.confirm_releases(conn, client, rep) == {"stopped": 1}
+    assert len(client.calls) == 1
+    assert [i.kind for i in rep.items] == [Kind.NDL_LOCK_HELD]
     assert adds.has_work(conn)

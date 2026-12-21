@@ -66,6 +66,9 @@ class Kind(StrEnum):
     RELEASE_DIFFERS = (
         "release-differs"  # ... whose record reads another 巻次 or 出版社 (#309, D6)
     )
+    RELEASE_FAILED = (
+        "release-failed"  # confirm_release refused a record; looked up again in a week
+    )
     PUBLISHER_VARIANT = (
         "publisher-variant"  # a printed 出版者 recorded as a variant (#309, D10)
     )
