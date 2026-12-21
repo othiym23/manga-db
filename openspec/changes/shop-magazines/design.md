@@ -564,9 +564,10 @@ call 6; `none / all` nothing; a missing term `unresolved`), and
 `連載中`; D15 keeps the worker away regardless.
 
 **A 号 record** is skipped (`skipped`, failing) when it links no loaded 雑誌,
-has no status, or has a `volume number` the parser can't read. `digital` gets
-`digital-not-loaded` (not failing). Otherwise: a 巻 of `edition_type` `雑誌`
-(and its `edition_run`), 巻次 from `parse_volume_number`, title the 号's; one
+has no status, or carries a 491 code and has a `volume number` the parser can't
+read. `digital` gets `digital-not-loaded` (not failing). Otherwise: a 巻 of
+`edition_type` `雑誌` (and its `edition_run`), 巻次 from `parse_volume_number`,
+title the 号's; one
 冊子 体現形 of the magazine's first 出版社 link, `版表示` `通常版`, its dates,
 Notes and codes; one 個別資料 in the 号's status; for `both`, a
 `digital-not-loaded` line for the digital half; `purchases` and `stories` links
@@ -578,7 +579,17 @@ D22's loader rule).
 month is within twelve months of the 号's own date, never without one) → 巻次
 `2026年4月号`; a number (`613`, `613号`, `第613号`, `No.613`, `#613`) → `613号`;
 anything else → skipped, detail "volume number not read: enter the year and
-month (2026-04) or the number (613)" (Design call 7).
+month (2026-04) or the number (613)" (Design call 7). **Gate 4 fix (owner,
+2026-12-21):** a 号 with no 491 code whose `volume number` reads in neither
+shape keeps it as typed, trimmed and otherwise unchanged, as its 巻次, as #394
+sends a shop add's typed 巻次; the report lists it as `issue-number-as-typed`
+(not failing), naming the typed value. A near-date two-digit-year reading still
+wins (`25.10` near 2025-10 is `2025年10月号`); only a failed or refused reading
+falls back, so リスアニ！'s `50.5` is 巻次 `50.5` and YOUNG MAGAZINE USA's
+`2025.08.08` is `2025.08.08`. A 号 with a 491 code must still read, because the
+code's month and year are checked against it; it stays `skipped`. Such a 巻次
+matches neither of `numbered_by_date`'s patterns, and copies of one number share
+its 巻 as before. An empty `volume number` is still skipped.
 
 **Codes** (from the barcode field's text, NFKC, digits and `X` only): a 13-digit
 `491…` code, checked below; an ISBN through `isbn.py` (a clash is
@@ -605,7 +616,7 @@ load.
 
 **Report kinds added:** `awaiting-doujinshi`, `digital-not-loaded`,
 `jan-not-stored`, `magazine-code-disagrees`, `code-withheld`,
-`issue-date-suspect`.
+`issue-date-suspect`, and (Gate 4) `issue-number-as-typed`.
 
 **The census's fixes are the owner's, in Airtable** (#54 gets a section once the
 plan is approved): 百合姫 2025年12月号's check digit (`4919137391253` →

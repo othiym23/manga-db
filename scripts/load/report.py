@@ -82,6 +82,9 @@ class Kind(StrEnum):
     MAGAZINE_CODE_DISAGREES = "magazine-code-disagrees"  # no 雑誌コード recorded
     CODE_WITHHELD = "code-withheld"  # a 491 code that failed a check (fails the run)
     ISSUE_DATE_SUSPECT = "issue-date-suspect"  # a sale date far from its 月号
+    ISSUE_NUMBER_AS_TYPED = (
+        "issue-number-as-typed"  # a code-less 号's 巻次 kept as typed (D12)
+    )
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.

@@ -21,8 +21,12 @@ They SHALL load each 号 record that links exactly one loaded 雑誌 as one issu
   issue's 順序表示 (NCR2018 #2.4.0.1), not Airtable's `volume number`, which is
   used only to identify the issue: a year and month give the 年月次 in the form
   `2026年4月号`; a number alone gives the 巻次 in the form `613号`. A
-  `volume number` that gives neither SHALL skip the 号, and the report SHALL
-  list it. Its title is the 号's title;
+  `volume number` that gives neither keeps its text as typed, trimmed, as the
+  巻次 when the 号 carries no 491 code, and the report SHALL list it without
+  failing the run (owner, 2026-12-21). A 号 that carries a 491 code SHALL be
+  skipped when its `volume number` gives neither, because the code is checked
+  against the issue's month and year, and the report SHALL list it. Its title is
+  the 号's title;
 - one 冊子 体現形 of the magazine's 出版社, with the 号's publication and sale
   dates. Its 書籍JANコード is the 号's 491 code when that code passes the code
   checks; an ISBN in the 号's `ISBN / ASIN` becomes the 体現形's ISBN, and an
@@ -73,9 +77,17 @@ the other tables.
 - **WHEN** a 号 of Kiss has the volume number `613`
 - **THEN** its 巻's 巻次 is `613号`
 
-#### Scenario: An unreadable volume number
+#### Scenario: A 号 without a code keeps its number as typed
 
-- **WHEN** a 号 has the volume number `spring special`
+- **WHEN** a 号 of リスアニ！ has the volume number `50.5`, an ISBN, no 491 code
+  and a sale date in March 2023, or a 号 of YOUNG MAGAZINE USA has the volume
+  number `2025.08.08` and no code
+- **THEN** its 巻's 巻次 is `50.5` (or `2025.08.08`), and the report lists the
+  typed number as kept as typed without failing the run
+
+#### Scenario: A 号 with a code must still read
+
+- **WHEN** a 号 has the volume number `50.5` and a 491 code
 - **THEN** nothing is written for it, and the report lists it as skipped
 
 #### Scenario: An issue with an ISBN

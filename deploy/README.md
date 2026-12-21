@@ -1497,8 +1497,10 @@ commands are for a root shell on euterpe, so they have no `sudo`.
      now).
    - まんがタイムきららキャラット 2025.12 and 2025.6: check the sale dates
      (2024-10-28 and 2024-04-28, a year early). These load either way.
-   - The 号 that don't load: リスアニ！ (`50.5`), YOUNG MAGAZINE USA
-     (`2025.08.08`) and the empty 号. Fix each, or leave it and run step 7 with
+   - リスアニ！ (`50.5`) and YOUNG MAGAZINE USA (`2025.08.08`) need nothing:
+     neither carries a 491 code, so each loads with its number as typed as its
+     巻次, and an `issue-number-as-typed` line that doesn't fail the load. An
+     empty 号 still doesn't load: fix it, or leave it and run step 7 with
      `--allow-skips`, knowingly.
 
    Then, on the Mac, re-export the schema, and ask Claude to diff it against the
@@ -1548,7 +1550,8 @@ commands are for a root shell on euterpe, so they have no `sudo`.
    ```
 
    Expected: ガレット, ガレットmeets and プチガレット, and each of their 号, as
-   `awaiting-doujinshi`; the `digital` 号 as `digital-not-loaded`; and no
+   `awaiting-doujinshi`; the `digital` 号 as `digital-not-loaded`; リスアニ！
+   `50.5` and YOUNG MAGAZINE USA `2025.08.08` as `issue-number-as-typed`; and no
    `code-withheld` or `skipped` line except those step 5 left on purpose. A
    `code-withheld` line names the code it expected in `candidates`: fix that 号
    in Airtable and load again. Failing lines from other tables, if any, are
@@ -1560,8 +1563,9 @@ commands are for a root shell on euterpe, so they have no `sudo`.
 
 7. Mac: the same step into euterpe, with the tunnel from step 1 up. It makes no
    NDL request. Expected: exit status 0 (add `--allow-skips` only for what step
-   5 left on purpose), and the same 雑誌 and 号 lines as step 6's second report
-   (euterpe was seeded in step 15.6).
+   5 left on purpose; the two `issue-number-as-typed` lines need none), and the
+   same 雑誌 and 号 lines as step 6's second report (euterpe was seeded in step
+   15.6).
 
    ```sh
    env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images --only 雑誌 号
