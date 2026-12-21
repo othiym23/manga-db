@@ -369,11 +369,12 @@ new edition run").
 ### D11. Synced data for the forms
 
 - **View `shop_work`** (security_invoker), one row per 著作 with a ja 表現形:
-  `著作_id`, `title`, `読み`, `followed` (`is_followed(w)`), `latest_巻次`,
-  `出版社_id`, `シリーズ_id` (from the latest ja 体現形 in `_LATEST`'s order;
-  NULL when none), `edition_types text[]` (the 表現形's `edition_run` types).
+  `著作_id`, `title`, `読み`, `followed` (`is_followed(w)`),
+  `latest_volume_designation`, `出版社_id`, `シリーズ_id` (from the latest
+  ja 体現形 in `_LATEST`'s order; NULL when none), `edition_types text[]`
+  (the 表現形's `edition_run` types).
 - **View `shop_publisher_variant`** (security_invoker), one row per unlinked
-  variant: `id`, `name`, `suggested_出版社_id`, `suggested_name`. The variant
+  variant: `id`, `name`, `suggested_publisher_id`, `suggested_name`. The variant
   list's source; a linked variant is absent (spec "A linked variant SHALL NOT be
   listed").
 - Both join `SNAPSHOT_SOURCES` (`order: "著作_id"`, `"id"`).

@@ -1,9 +1,11 @@
 """Every reason and detail the add processor keeps an add with is one the
 server's kept_add_offers knows (#309; design D5 of kept-add-actions; preflight
-F6). The worker's _Keep calls in scripts/discover/adds.py are read with ast,
-each detail rendered from a small sample table, and kept_add_offers is asked
-for its actions: only NO_OFFER may get none. A new detail the worker raises
-fails here until the server knows it. Needs Docker."""
+F6). The worker's _Keep calls, and its direct _keep calls with a literal
+reason, in scripts/discover/adds.py are read with ast, each detail rendered
+from a small sample table, and kept_add_offers is asked for its actions: only
+NO_OFFER may get none. A new detail the worker raises fails here until the
+server knows it. apply_add's own keep (already_tracked, no detail) is in SQL,
+so 370 pins it. Needs Docker."""
 
 import ast
 from pathlib import Path
@@ -22,10 +24,16 @@ SAMPLES = {
     "t.marker": sorted(adds._EDITION_TYPES),
     "t.subtitle": ["外伝"],
     "c.publisher": ["新星社"],
+    # The direct _keep after a refused write: f"database refused ({named})".
+    "detail": ["database refused (23505 体現形_isbn_key)"],
 }
 
 # The (reason, detail) pairs kept with no action but retry and withdraw.
-NO_OFFER = {("title_only", None), ("ambiguous", "volume exists without ISBN")}
+NO_OFFER = {
+    ("title_only", None),
+    ("ambiguous", "volume exists without ISBN"),
+    ("ambiguous", "database refused (23505 体現形_isbn_key)"),
+}
 
 
 def _render(node: ast.expr | None) -> list[str | None]:
@@ -53,18 +61,23 @@ def _samples(node: ast.expr) -> list[str]:
 
 
 def _kept_details() -> set[tuple[str, str | None]]:
-    """(reason, detail) for every _Keep(...) in adds.py."""
+    """(reason, detail) for every _Keep(...) in adds.py, and every direct
+    _keep(conn, add, reason, detail, ...) that does not forward a _Keep."""
     pairs = set()
     for node in ast.walk(ast.parse(ADDS.read_text(encoding="utf-8"))):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_Keep"
-        ):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
             continue
-        reason = node.args[0]
+        if node.func.id == "_Keep":
+            reason = node.args[0]
+            detail = node.args[1] if len(node.args) > 1 else None
+        elif node.func.id == "_keep":
+            reason = node.args[2]
+            if ast.unparse(reason) == "keep.reason":
+                continue  # forwards a _Keep, read above
+            detail = node.args[3] if len(node.args) > 3 else None
+        else:
+            continue
         assert isinstance(reason, ast.Constant), ast.unparse(node)
-        detail = node.args[1] if len(node.args) > 1 else None
         for kw in node.keywords:
             if kw.arg == "detail":
                 detail = kw.value

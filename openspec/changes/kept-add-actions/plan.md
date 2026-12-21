@@ -276,8 +276,8 @@ deltas are the authority.
   - **Owner function:**
     `make_add_from_book(add_op_id uuid, 著作_id integer, 巻次 text, 出版社_id integer) RETURNS text`.
   - **Views:**
-    - `shop_work(著作_id, title, 読み, followed, latest_巻次, 出版社_id, シリーズ_id, edition_types)`;
-    - `shop_publisher_variant(id, name, suggested_出版社_id, suggested_name)`.
+    - `shop_work(著作_id, title, 読み, followed, latest_volume_designation, 出版社_id, シリーズ_id, edition_types)`;
+    - `shop_publisher_variant(id, name, suggested_publisher_id, suggested_name)`.
   - **`shop_add_state.awaiting_ndl`.**
   - **Warnings (D17):** table `shop_add_warning`; internal `_warn_add`; worker
     function
