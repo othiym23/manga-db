@@ -1716,6 +1716,9 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     try:
         _cart_button(page, a1).click()
         expect(_pending(page)).to_have_text("1")
+        # Signed out from 新刊候補: its list is cleared behind the form.
+        _from_menu(page, '[data-menu="triage"]')
+        expect(page.locator("#view-triage")).to_be_visible()
         page.once("dialog", accept)
         _from_menu(page, "#signout")
         expect(page.locator("#signin")).to_be_visible()
@@ -1727,7 +1730,10 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     _password(page)
     page.fill("#otp input[name=code]", fresh_code(owner))
     page.click("#otp button[type=submit]")
-    _app_shown(page)
+    expect(page.locator("#app")).to_be_visible()
+    # Back in the app on 新刊候補, its list loads again (Task 5 review).
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
     _await_status(page, stack, a1, "in cart")
     expect(_pending(page)).to_have_text("0")
 
@@ -2512,7 +2518,7 @@ def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_sig
     (D12: the row wraps whole buttons)."""
     page = shop_signed_in
     _listed_candidate(stack, page, "67", _isbn13("978400000067"))
-    measure = """() => [...document.querySelectorAll("#view-triage .actions button")]
+    measure = """() => [...document.querySelectorAll("#view-triage .candidate .actions button")]
         .map((b) => {
           const r = b.getBoundingClientRect();
           return [b.textContent.trim(), b.scrollWidth > b.clientWidth, r.width, r.height];
@@ -5130,6 +5136,22 @@ def _open_search(page) -> None:
     expect(page.locator("#search-input")).to_be_visible()
 
 
+def _open_owner_lists(page) -> None:
+    """☰ → 新刊候補, where the adds and the unlinked 出版社 names are listed
+    above the candidates (unified-app D19)."""
+    _from_menu(page, '[data-menu="triage"]')
+    expect(page.locator("#view-triage")).to_be_visible()
+
+
+def _settled_box(page, locator, timeout: float = 15) -> dict:
+    """`locator`'s box, polled until a redraw leaves it in place (#362)."""
+    deadline = time.monotonic() + timeout
+    while (box := locator.bounding_box()) is None:
+        assert time.monotonic() < deadline, locator
+        page.wait_for_timeout(100)
+    return box
+
+
 def _unsent_adds(page):
     return page.locator("#unsent-adds")
 
@@ -5223,7 +5245,8 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
         page.wait_for_timeout(200)
     assert rows == [(None, "queued", "research")]
     expect(_unsent_adds(page)).to_have_text("0")
-    item = page.locator("#adds li", has_text=title)
+    _open_owner_lists(page)
+    item = page.locator("#view-triage #adds li", has_text=title)
     expect(item).to_have_attribute("data-copy-status", "research")
     expect(item.get_by_role("button", name="調査中")).to_have_attribute(
         "aria-pressed", "true"
@@ -5490,8 +5513,8 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
     page.click("#send")  # a refresh mirrors the outcome
-    _open_search(page)
-    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    _open_owner_lists(page)
+    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
@@ -5540,8 +5563,8 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
     )
     _add_scanned(page, UNTRACKED)
     ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
-    _open_search(page)
-    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    _open_owner_lists(page)
+    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "queued")
     expect(item).to_contain_text("処理待ち")
     with psycopg.connect(stack["dsn"]) as conn:
@@ -5693,9 +5716,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
-    _open_search(page)
     item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
     count = page.locator("#kept-adds-count")
+    # The count opens 新刊候補 at the adds (no 出版社 name is listed).
+    expect(count).to_have_text("2")
+    count.click()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#variants")).to_be_hidden()
+    expect(page.locator("#view-triage #adds")).to_be_in_viewport()
     # Online, the add with a record shows its ISBN's cover, straight from the
     # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
     # shown, is never stored).
@@ -5705,7 +5733,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     assert f"{COVER_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg" in covers, covers
     assert img.get_attribute("referrerpolicy") == "no-referrer"
     assert img.get_attribute("loading") == "lazy"
-    box = item[3].locator(".found .cover").bounding_box()
+    box = _settled_box(page, item[3].locator(".found .cover"))
     assert (box["width"], box["height"]) == (52, 74), box
     # A placeholder is no cover: the 1 × 1 reply leaves the box empty, and the
     # card is as tall as the same add with a cover.
@@ -5726,7 +5754,8 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     twin.scroll_into_view_if_needed()  # its cover is lazy
     expect(twin.locator(".found .cover img")).to_be_visible()
     expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
-    assert twin.bounding_box()["height"] == item[2].bounding_box()["height"]
+    twin_box = _settled_box(page, twin)
+    assert twin_box["height"] == _settled_box(page, item[2])["height"]
     twin.evaluate("(li) => li.remove()")
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_be_visible()
@@ -5981,21 +6010,31 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
             conn, FOREIGN, "not_found", title=f"{TITLE}洋書"
         )
         (publishers,) = conn.execute("SELECT count(*) FROM 出版社").fetchone()
+    page.set_viewport_size({"width": 390, "height": 844})
     _fresh(page)
-    _open_search(page)
     count = page.locator("#kept-adds-count")
     # Six kept adds; the variant a kept add names is not counted again.
     expect(count).to_have_text("6")
-    # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
-    expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
-    foreign_item = _add_item(page, foreign_op)
-    expect(foreign_item.locator("button.retry")).to_be_visible()
-    expect(foreign_item.locator("button.withdraw")).to_be_visible()
-    expect(foreign_item.locator("button.make")).to_have_count(0)
     dialog = _settle(page)
     context = page.context
     context.set_offline(True)
     try:
+        # The count opens 新刊候補 (unified-app D19): offline, from 買い物リスト,
+        # every kept-add action is there, and 検索 lists no adds. Only the
+        # candidates say offline.
+        count.click()
+        expect(page.locator("#view-triage")).to_be_visible()
+        # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
+        foreign_item = page.locator(f'#view-triage #adds li[data-op-id="{foreign_op}"]')
+        expect(foreign_item.locator("button.retry")).to_be_visible()
+        expect(foreign_item.locator("button.withdraw")).to_be_visible()
+        expect(foreign_item.locator("button.make")).to_have_count(0)
+        expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
+        expect(page.locator("#view-search #adds")).to_have_count(0)
+        expect(page.locator("#triage-status")).to_have_text(
+            TRIAGE_OFFLINE, timeout=20000
+        )
+        expect(foreign_item).to_be_visible()  # still listed, offline
         # 本から作成: the followed 著作 listed with no query; choosing one
         # prefills its latest volume's 出版社; an empty 巻次 queues nothing.
         _add_item(page, made_op).locator("button.make").click()
@@ -6142,7 +6181,7 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
         kept, kept_op = _kept_add(conn, SETTLE[0], "not_found")
         suggested = _variant(conn, KADOKAWA, kadokawa)
     _fresh(page)
-    _open_search(page)
+    _open_owner_lists(page)
     count = page.locator("#kept-adds-count")
     expect(count).to_have_text("2")
     row = page.locator(f'#variants li[data-variant-id="{suggested}"]')

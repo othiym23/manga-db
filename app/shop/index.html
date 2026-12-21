@@ -289,8 +289,8 @@
 
         <!-- Title search (search.js) over the device's copies, owned volumes,
              同人誌 and adds, and circle search; with no match, the add form,
-             the title filled in. The adds and their outcomes (adds.js)
-             follow. -->
+             the title filled in. The adds and their outcomes are listed in
+             新刊候補 (unified-app D19). -->
         <section id="view-search" data-view-panel="search" hidden>
           <h2 data-i18n="search">検索</h2>
           <form id="search-form" role="search" novalidate>
@@ -326,16 +326,6 @@
             <p class="error" role="alert"></p>
             <button type="submit" data-i18n="add">追加</button>
           </form>
-          <!-- The unlinked 出版社 names no kept add offering a link names
-               (adds.js renderVariants; kept-add-actions D12). -->
-          <section id="variants" hidden>
-            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
-            <ul></ul>
-          </section>
-          <section id="adds" hidden>
-            <h3 data-i18n="addsHeading">追加した資料</h3>
-            <ul></ul>
-          </section>
         </section>
 
         <!-- The 会計 board (cart.js): the copies in the cart and the other
@@ -589,6 +579,17 @@
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
           <h2><span data-i18n="menuTriage">新刊候補</span> <span id="triage-count"></span></h2>
+          <!-- The unlinked 出版社 names no kept add offering a link names
+               (adds.js renderVariants; kept-add-actions D12), then the adds and
+               their outcomes (adds.js), above the candidates (unified-app D19). -->
+          <section id="variants" hidden>
+            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
+            <ul></ul>
+          </section>
+          <section id="adds" hidden>
+            <h3 data-i18n="addsHeading">追加した資料</h3>
+            <ul></ul>
+          </section>
           <p id="triage-status" role="status" hidden></p>
           <div id="triage-list"></div>
           <p id="triage-empty" data-i18n="triage.empty" hidden>候補はありません</p>
