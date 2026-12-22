@@ -326,14 +326,19 @@ def owner(stack):
     # misreads as the issuer:account separator; on the tailnet it has no port.
     totp = pyotp.TOTP(parse_qs(urlparse(uri).query)["secret"][0])
     token = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
-    owner_mfa.verify(API, anon, token, factor_id, totp.now())
+    owner_mfa.verify(API, anon, token, factor_id, fresh_code(totp))
     return totp
 
 
 def fresh_code(totp: pyotp.TOTP) -> str:
-    """A code from a new 30 s window, so no code is used twice."""
-    time.sleep(totp.interval - time.time() % totp.interval + 1)
-    return totp.now()
+    """A code GoTrue takes for at least the next 30 s: the next window's.
+
+    GoTrue (v2.199.0) accepts the codes of the windows either side of the
+    current one (skew 1) and does not refuse a code used before: both seen
+    live on the local stack, 2026-12-22. So no test waits for a new window,
+    which cost up to 31 s a sign-in (about 90 s a run). A GoTrue that began
+    refusing a used code would fail the second sign-in loudly, not pass."""
+    return totp.at(time.time() + totp.interval)
 
 
 @pytest.fixture(scope="session")
