@@ -50,9 +50,8 @@ used as NDL's terms allow (<https://id.ndl.go.jp/information/use>).
 Full texts of the licenses named below are in `licenses/`: `licenses/MIT.txt`
 and `licenses/Apache-2.0.txt`.
 
-- `app/triage/vendor/supabase.js`: `@supabase/supabase-js`, MIT License,
-  copyright Supabase. See `app/triage/vendor/README.md`. The shopping app
-  carries an identical copy as `app/shop/vendor/supabase.js`.
+- `app/shop/vendor/supabase.js`: `@supabase/supabase-js` 2.120.0, MIT
+  License, copyright Supabase. See `app/shop/vendor/README.md`.
 - `app/shop/vendor/zxing_reader.wasm`: the barcode decoder from `zxing-wasm`
   3.1.9, MIT License, copyright (c) 2023 Ze-Zheng Wu. It is compiled from
   zxing-cpp (<https://github.com/zxing-cpp/zxing-cpp>, at commit

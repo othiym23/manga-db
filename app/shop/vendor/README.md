@@ -11,11 +11,15 @@ every file's sha256 against this table, and that every file has a row.
 | `barcode-detector.iife.js` | `barcode-detector`      | 3.2.6   | `package/dist/iife/ponyfill.js` in <https://registry.npmjs.org/barcode-detector/-/barcode-detector-3.2.6.tgz>  | `3e3327b858c1c3b457bb30c9c8b6c927647d34dc9f15ebbf36a749f3995b296c` |
 | `zxing_reader.wasm`        | `zxing-wasm`            | 3.1.9   | `package/dist/reader/zxing_reader.wasm` in <https://registry.npmjs.org/zxing-wasm/-/zxing-wasm-3.1.9.tgz>      | `98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1` |
 
-`supabase.js` is a copy of `app/triage/vendor/supabase.js` (the same pinned
-file; its provenance and the tarball's registry integrity value are in
-`app/triage/vendor/README.md`). It is the UMD build, loaded as a classic script
-so that it defines `window.supabase`. Licence: MIT (Copyright (c) 2020
-Supabase).
+`supabase.js` is the package's UMD build, loaded as a classic script so that it
+defines `window.supabase`. It was first vendored for the triage page on
+2026-12-13 and is the same pinned file. That tarball matched the registry's
+integrity value when it was downloaded on 2026-12-13:
+
+- supabase-js 2.120.0:
+  `sha512-OYTEJXaNElU3rx1lyIIsaA2kiGGN0yKDCWRhoYfL528hHyHAjiHaQw8Hulte+xRTaUkYLOCs2USyaGiL9xgRlA==`
+
+Licence: MIT (Copyright (c) 2020 Supabase).
 
 `barcode-detector.iife.js` is the package's IIFE ponyfill, renamed: loaded as a
 classic script, it defines `window.BarcodeDetectionAPI` and leaves any native
