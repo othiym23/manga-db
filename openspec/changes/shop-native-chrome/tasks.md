@@ -46,28 +46,28 @@ menu, scan button), then 5–7 (list). About 6 h in all.
 
 ## 5. List controls
 
-- [ ] 5.1 Tests: "The list's controls fit the first screen" (both scenarios),
+- [x] 5.1 Tests: "The list's controls fit the first screen" (both scenarios),
       and "One height per row".
-- [ ] 5.2 `#presets` as a segmented control: 44 px buttons with an inner thumb,
+- [x] 5.2 `#presets` as a segmented control: 44 px buttons with an inner thumb,
       `aria-pressed`.
-- [ ] 5.3 小売店 as a pop-up button and 絞り込み's summary as a button, on one
+- [x] 5.3 小売店 as a pop-up button and 絞り込み's summary as a button, on one
       row. 売場 and 絞り込みを解除 stay below, shown as now.
 
 ## 6. Sections
 
-- [ ] 6.1 Tests: "One heading per シリーズ" and "The heading sticks".
-- [ ] 6.2 `renderList`: on the want list, one `h2` per シリーズ reading 「出版社
+- [x] 6.1 Tests: "One heading per シリーズ" and "The heading sticks".
+- [x] 6.2 `renderList`: on the want list, one `h2` per シリーズ reading 「出版社
       › シリーズ」. On the used bookstore list, the 出版社. Both sticky, at the
       header's measured height.
 
 ## 7. Cards
 
-- [ ] 7.1 Tests: "Under its section heading", "Standing alone", "No status where
+- [x] 7.1 Tests: "Under its section heading", "Standing alone", "No status where
       every copy is wanted", and "Before and after" (the cart button).
-- [ ] 7.2 `renderCard` takes the context (list section or standalone). It leaves
+- [x] 7.2 `renderCard` takes the context (list section or standalone). It leaves
       out 通常版, the 出版社 and シリーズ named by its heading, and the status
       `want` on the list.
-- [ ] 7.3 The ISBN in regular weight, muted. 「カゴに入れる」 is outlined;
+- [x] 7.3 The ISBN in regular weight, muted. 「カゴに入れる」 is outlined;
       「カゴの中 ✓」 is filled.
 
 ## 8. Gate 4

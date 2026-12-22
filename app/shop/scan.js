@@ -628,7 +628,7 @@ function renderVolume(
   // result with no card (shop-adds-polish, owner's answer 5).
   if (cards.length === 0) result.append(line("isbn", isbn));
   if (cards.length > 0) {
-    result.append(...cards.map(renderCard));
+    result.append(...cards.map((row) => renderCard(row)));
   } else if (kind === "notInDatabase") {
     result.append(line("kind", null, "notInDatabase"));
   } else if (kind !== "issue") {
@@ -696,7 +696,7 @@ function renderIssues(code, { kind, issues, issue }, copies) {
   if (shown.length === 0) result.append(line("isbn", code));
   for (const { one, cards } of blocks) {
     if (cards.length > 0) {
-      result.append(...cards.map(renderCard));
+      result.append(...cards.map((row) => renderCard(row)));
       continue;
     }
     result.append(titleLine(one.title, one.parts));

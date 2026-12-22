@@ -116,8 +116,11 @@ h1 {
 }
 
 /* The status pill (D2): a 44 px button drawn as a 28 px capsule, in the
-   accent, or in the error colour for writes refused. */
+   accent, or in the error colour for writes refused. As high as ☰ beside
+   it, whose glyph can make it taller than one control (client/shopping-pwa:
+   One height per row). */
 #status-pill {
+  align-self: stretch;
   padding: 0;
   border: 0;
   background: transparent;
@@ -254,7 +257,8 @@ nav {
   background: var(--line);
 }
 
-#menu .segmented button {
+#menu .segmented button,
+#presets button {
   flex: 1;
   position: relative;
   isolation: isolate;
@@ -262,7 +266,8 @@ nav {
   background: transparent;
 }
 
-#menu .segmented button[aria-current="true"]::before {
+#menu .segmented button[aria-current="true"]::before,
+#presets button[aria-pressed="true"]::before {
   content: "";
   position: absolute;
   inset: 3px;
@@ -354,9 +359,27 @@ input {
   display: none;
 }
 
+/* The presets (D6): one row that never wraps. A segment takes a third of
+   the row where its label fits, else its label's width (English at 320 px,
+   #423), the others sharing the rest; the label is the segmented control's
+   smaller size (13 pt, as on iOS), leaving room for wider fonts. The chosen
+   one is marked by its thumb, not by the pressed button's outline. */
 #presets {
-  flex-wrap: wrap;
+  gap: 0;
   margin: 0.75rem 0;
+}
+
+#presets button {
+  flex: 1 1 0;
+  min-width: max-content;
+  padding: 0 0.5rem;
+  border: 0;
+  font-size: 0.8rem;
+}
+
+#presets button[aria-pressed="true"] {
+  box-shadow: none;
+  font-weight: 600;
 }
 
 #list {
@@ -364,17 +387,52 @@ input {
   gap: 0.75rem;
 }
 
+/* 小売店 and 絞り込み on one row (D7): the picker takes the row less
+   絞り込み's button. The disclosure spans the filter's grid, its summary in
+   the second column and its chips (::details-content) under 売場, so the
+   picker and 売場 sit over its empty cells, drawn above it to take the taps.
+   No gaps between rows: a hidden row takes no space. */
 #filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.5rem 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  align-items: start;
   margin: 0 0 0.75rem;
 }
 
-#filter label {
-  flex: 1 1 10rem;
+#store-picker {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   min-width: 0;
+}
+
+#store-picker > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+#store-picker select {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding: 0.5rem;
+}
+
+#section-picker {
+  grid-area: 2 / 1 / 3 / -1;
+  position: relative;
+  z-index: 1;
+  margin-top: 0.5rem;
+}
+
+#clear-filter {
+  grid-area: 4 / 1 / 5 / -1;
+  justify-self: start;
+  margin-top: 0.5rem;
 }
 
 #filter label > span,
@@ -400,21 +458,50 @@ select {
 }
 
 #free {
-  flex: 1 1 100%;
+  grid-area: 1 / 1 / 4 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
 }
 
+#free::details-content {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+/* Where the disclosure's content can't be placed (no ::details-content),
+   絞り込み goes on its own row under the picker. */
+@supports not selector(::details-content) {
+  #free {
+    display: block;
+    grid-area: 3 / 1 / 4 / -1;
+    margin-top: 0.5rem;
+  }
+}
+
+/* 絞り込み's summary drawn as a button (D7). */
 #free summary {
-  display: inline-flex;
+  grid-area: 1 / 2;
+  display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 0.9rem;
-  border: 1px dashed var(--line);
-  border-radius: 22px;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: var(--control-pad);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  white-space: nowrap;
+  line-height: 1.2;
+  list-style: none;
   cursor: pointer;
+}
+
+#free summary::-webkit-details-marker {
+  display: none;
 }
 
 #free[open] summary {
   border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 
 #free > div {
@@ -448,19 +535,35 @@ select {
   inset: min(0px, (100% - var(--control-height)) / 2) 0;
 }
 
-#list h2,
-#list h3 {
-  margin: 0.5rem 0 0;
+/* A group of the list: its heading, then its cards (D8). */
+#list .group {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* A group's heading sticks under the header (its measured height, design
+   Risks) while the group's cards scroll, as an iOS section header does; the
+   next group's heading pushes it out. Opaque, over the cards it covers. */
+#list h2 {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 1;
+  margin: 0;
+  padding: 0.35rem 0;
+  background: var(--bg);
+  color: var(--accent-text);
+  font-size: 0.9rem;
+  font-weight: 600;
   overflow-wrap: break-word;
 }
 
-#list h2 {
-  font-size: 1.05rem;
-}
-
-#list h3 {
-  color: var(--accent-text);
-  font-size: 0.9rem;
+/* Each name in a heading whole where it fits, wrapping only inside itself
+   when it alone is wider than the column, as the card's imprint parts
+   (client/app-design: A name breaks only between its parts). */
+#list h2 .publisher,
+#list h2 .series {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* The cover (if any) on the left, the mark (if any) on the right; a missing
@@ -510,13 +613,15 @@ select {
   content: " ·";
 }
 
-/* An identifier never breaks (ui-audit-rules D3). */
+/* An identifier never breaks (ui-audit-rules D3). Muted, in regular
+   weight: the title is read first (shop-native-chrome D9). */
 .card .isbn {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-weight: 600;
+  font-weight: normal;
   letter-spacing: 0.02em;
+  color: var(--muted);
 }
 
 /* A copy's status reads as text, not as a button (D9, #333). */
@@ -693,8 +798,20 @@ select {
   margin: 0.2rem 0.5rem 0 0;
 }
 
+/* The cart button (shop-native-chrome D10): outlined in the accent until
+   the copy is in the cart, then filled; the only filled control on a card. */
 .card button.cart {
   margin-top: 0.35rem;
+  border-color: var(--accent-text);
+  background: transparent;
+  color: var(--accent-text);
+}
+
+.card button.cart[aria-pressed="true"] {
+  border-color: var(--secondary);
+  background: var(--secondary);
+  color: var(--on-pastel);
+  box-shadow: none;
 }
 
 /* The 会計 board (mockup Checkout): store and time side by side, a line per
@@ -1310,7 +1427,8 @@ select {
   overflow-wrap: break-word;
 }
 
-#scan-result .isbn {
+/* The result's own ISBN line, when it has no card (a card's is muted). */
+#scan-result > .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-weight: 600;
 }

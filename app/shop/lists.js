@@ -231,37 +231,88 @@ function heading(tag, className, text, labelKey) {
   return el;
 }
 
-// The list's nodes: an h2.group-publisher at each 出版社 and, for the want
-// list, an h3.group-series at each シリーズ (or "no レーベル"), then the cards;
-// then the 同人誌 (doujinshiRowsFor), an h2.group-circle at each first
-// サークル.
+// The fields a list's section heading names, which its cards leave out
+// (shop-native-chrome D8): on the want list the 出版社 and シリーズ, on the
+// others the 出版社.
+const NAMED_WANT = ["出版社", "シリーズ"];
+const NAMED_USED = ["出版社"];
+
+// A want-list heading (shop-native-chrome D8): 「出版社 › シリーズ」, or the
+// 出版社 and 「レーベルなし」. Each name is a part that wraps only inside
+// itself (shop.css), and 「›」 ends the 出版社's part after a no-break space,
+// so it never starts a line (client/app-design: A name breaks only between
+// its parts). VoiceOver reads the two names, not the mark.
+function seriesHeading(row) {
+  const el = document.createElement("h2");
+  el.className = "group-series";
+  const publisher = document.createElement("span");
+  publisher.className = "publisher";
+  const mark = document.createElement("span");
+  mark.className = "mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = "\u00a0›";
+  publisher.append(heading("span", "name", row["出版社"], "noPublisher"), mark);
+  el.append(publisher, " ", heading("span", "series", row["シリーズ"], "noSeries"));
+  return el;
+}
+
+// The list's nodes (shop-native-chrome D8): a section per group, headed by
+// an h2 that sticks under the header while the group's cards scroll. On the
+// want list a group is a シリーズ (h2.group-series, seriesHeading); on the
+// other presets, a 出版社 (h2.group-publisher). Then the 同人誌
+// (doujinshiRowsFor), a group per first サークル (h2.group-circle).
 export function renderList(preset, rows, doujinshi = []) {
   const fragment = document.createDocumentFragment();
-  let publisher;
-  let series;
+  const bySeries = preset === "want";
+  let group = null;
+  let key;
+  const open = (next, title) => {
+    key = next;
+    group = document.createElement("section");
+    group.className = "group";
+    group.append(title);
+    fragment.append(group);
+  };
   for (const row of rows) {
-    if (row["出版社_id"] !== publisher) {
-      publisher = row["出版社_id"];
-      series = undefined;
-      fragment.append(heading("h2", "group-publisher", row["出版社"], "noPublisher"));
+    const next = bySeries
+      ? `${row["出版社_id"]} ${row["シリーズ_id"]}`
+      : `${row["出版社_id"]}`;
+    if (group === null || next !== key) {
+      open(
+        next,
+        bySeries
+          ? seriesHeading(row)
+          : heading("h2", "group-publisher", row["出版社"], "noPublisher"),
+      );
     }
-    if (preset === "want" && row["シリーズ_id"] !== series) {
-      series = row["シリーズ_id"];
-      fragment.append(heading("h3", "group-series", row["シリーズ"], "noSeries"));
-    }
-    fragment.append(renderCard(row));
+    group.append(renderCard(row, { list: true, named: bySeries ? NAMED_WANT : NAMED_USED }));
   }
-  let circle;
+  group = null;
   for (const row of doujinshi) {
-    const first = row["サークル_id"]?.[0] ?? null;
-    if (first !== circle) {
-      circle = first;
-      fragment.append(heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
+    const next = `${row["サークル_id"]?.[0] ?? null}`;
+    if (group === null || next !== key) {
+      open(next, heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
     }
-    fragment.append(renderDoujinshiCard(row));
+    group.append(renderDoujinshiCard(row));
   }
   applyLabels(fragment);
   return fragment;
+}
+
+// The 版表示 the loaders give by default (migration 20261206000350): a card
+// leaves it out, so a 特装版 stands out (shop-native-chrome D9).
+const DEFAULT_EDITION = "通常版";
+
+// Whether a card shows its copy's status as text (shop-native-chrome D9):
+// never `in cart`, which its cart button says; on the list, not `want`,
+// which every copy there is unless it says otherwise.
+const showsStatus = (status, list) => status !== "in cart" && !(list && status === "want");
+
+// The card's status line, or none (showsStatus).
+function setStatus(card, status, list) {
+  const line = card.querySelector(".status");
+  if (showsStatus(status, list)) line.dataset.i18n = `status.${status}`;
+  else line.remove();
 }
 
 // Sets the cart button as the status shows: 「カゴに入れる」, or 「カゴの中
@@ -288,7 +339,7 @@ export function renderDoujinshiCard(row) {
     if (value == null || value === "") el.remove();
     else el.textContent = value;
   }
-  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
+  setStatus(card, row.status, true); // only the market lists 同人誌
   setCartButton(card, row.status);
   applyLabels(card);
   return card;
@@ -360,19 +411,27 @@ export function labelNodes(label, volume) {
   return [label];
 }
 
-// One copy's card: every value in full (the CSS wraps, never elides).
-export function renderCard(row) {
+// One copy's card: every value it shows in full (the CSS wraps, never
+// elides). Standing alone (a scan or 検索 result) it shows every field; on
+// the list (`list`), it leaves out the fields its section heading names
+// (`named`) and the status `want` (shop-native-chrome D8, D9). Either way,
+// no 通常版 and no `in cart` as text.
+export function renderCard(row, { list = false, named = [] } = {}) {
   const card = document.getElementById("card").content.firstElementChild.cloneNode(true);
   card.dataset.copyId = row["個別資料_id"];
   card.dataset.status = row.status;
   // A magazine issue has no ISBN: its card shows its 491 code there
   // (shop-magazines D10).
   const values = { ...row, isbn: row.isbn?.replace(/-/g, "") ?? issueCode(row) };
+  if (values["版表示"] === DEFAULT_EDITION) values["版表示"] = null;
+  for (const field of named) values[field] = null;
   for (const el of card.querySelectorAll("[data-field]")) {
     const value = values[el.dataset.field];
     if (value == null || value === "") el.remove();
     else el.textContent = value;
   }
+  const imprint = card.querySelector(".imprint");
+  if (imprint.children.length === 0) imprint.remove();
   const titleLine = card.querySelector(".title");
   const [name, volume] = ["著作の優先タイトル", "巻次"].map((field) =>
     titleLine.querySelector(`[data-field="${field}"]`),
@@ -382,7 +441,7 @@ export function renderCard(row) {
     name.textContent = head;
     titleLine.replaceChildren(name, keep);
   }
-  card.querySelector(".status").dataset.i18n = `status.${row.status}`;
+  setStatus(card, row.status, list);
   setCartButton(card, row.status);
   applyLabels(card);
   // A stored 書影 always wins; Amazon's image stands in for a missing one.

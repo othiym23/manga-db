@@ -88,6 +88,10 @@ NDL/JPRO credit stays at the foot.
 - The control takes the column's width on one row. The segments are equal width
   at 320 px in both languages. If a label does not fit its segment, the label
   pass shortens the English one, and the control never wraps.
+- As built (task 5.2): a segment takes a third of the row where its label fits,
+  else its label's width, at 13 pt. At 320 px in English the segments are 84.7 /
+  116.7 / 84.7 px ("Used bookstore" sized to its label), not equal; every other
+  case is equal. #423 may still shorten "Used bookstore".
 
 **D7. 小売店 and 絞り込み share a row.**
 
