@@ -274,8 +274,8 @@ input {
    (client/app-design: Every control has a 44 px tap area). */
 select {
   width: 100%;
-  height: 44px;
-  min-height: 44px;
+  height: var(--control-height);
+  min-height: var(--control-height);
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -306,10 +306,13 @@ select {
   margin-top: 0.5rem;
 }
 
+/* Rows 8 px apart: a 36 px chip's 44 px hit box reaches 4 px above and
+   below it, so the rows' hit boxes meet without overlapping (ui-audit-rules
+   D5). */
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.5rem 0.4rem;
 }
 
 .chip {
@@ -971,8 +974,14 @@ select {
   display: flow-root;
 }
 
+/* Identifiers never break (ui-audit-rules D3). */
 #board-lines .isbn,
-#board-member .number {
+#board-member .number,
+#scan-choice .isbn,
+#scan-result .isbn,
+#search-results .isbn,
+#adds .isbn,
+.purchase-line .isbn {
   white-space: nowrap;
   overflow-wrap: normal;
   font-variant-numeric: tabular-nums;

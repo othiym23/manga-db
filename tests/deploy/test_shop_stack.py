@@ -1197,10 +1197,14 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
             "SELECT isbn FROM shop_copy WHERE 個別資料_id = %s", (world["f"],)
         ).fetchone()
     assert (card.text_content() or "").replace("-", "").count(isbn) == 1
-    # On one line (spec client/shopping-pwa, modified by ui-audit-rules).
-    shown = card.locator(".isbn")
-    (whole,) = _text_ranges(shown, [(0, len(shown.text_content() or ""))])
-    assert len(whole["lines"]) == 1, whole
+    # On one line (spec client/shopping-pwa, modified by ui-audit-rules),
+    # also on a card narrowed by both a cover and a mark (著作 A vol 1).
+    flanked = _card(page, world["a1"])
+    expect(flanked.locator("img.cover")).to_be_visible()
+    expect(flanked.locator("img.mark")).to_be_visible()
+    for shown in (card.locator(".isbn"), flanked.locator(".isbn")):
+        (whole,) = _text_ranges(shown, [(0, len(shown.text_content() or ""))])
+        assert len(whole["lines"]) == 1, whole
     problems = card.evaluate(
         """(card) => [card, ...card.querySelectorAll("*")]
           .filter((el) => el.scrollWidth > el.clientWidth
@@ -7209,11 +7213,21 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
         page.locator("#free summary").click()
         expect(page.locator("#free .chip").first).to_be_visible()
         # A chip drawn 36 px tall, as on the iPhone (this machine's fonts make
-        # its line taller): its tap area is still 44 px (design D5).
-        page.add_style_tag(content="#free .chip { height: 36px; min-height: 0; }")
+        # its line taller): its tap area is still 44 px (design D5), with the
+        # 出版社 group narrowed so its two chips take two rows, whose hit
+        # boxes must not overlap.
+        page.add_style_tag(
+            content="#free .chip { height: 36px; min-height: 0; }"
+            ' #free [data-kind="publishers"] .chips { max-width: 9rem; }'
+        )
         expect(page.locator("#free .chip").first).to_have_js_property(
             "offsetHeight", 36
         )
+        rows = page.evaluate(
+            """() => new Set([...document.querySelectorAll(
+              '#free [data-kind="publishers"] .chip')].map((c) => c.offsetTop)).size"""
+        )
+        assert rows == 2, rows
         _tap_44(page, "button, select, summary", "list 390", "#view-list")
         page.locator("#free summary").click()
         # Every label in the shop at 320 px, and the header with ☰ open, in
@@ -7314,12 +7328,34 @@ def _words_split(locator, parts) -> list:
     return [text[s:e] for (s, e), r in zip(words, ranges) if len(r["lines"]) != 1]
 
 
+def _settled(page, selector: str, timeout: float = 10) -> None:
+    """Waits for the fonts, then re-reads the boxes of `selector`'s elements
+    until two reads 250 ms apart agree. Measured about 200 ms after a
+    reload, WebKit's line boxes for the cards' kana were not yet final."""
+    page.evaluate("document.fonts.ready.then(() => true)")
+    read = """(els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.width, r.height];
+    })"""
+    deadline = time.monotonic() + timeout
+    last = page.eval_on_selector_all(selector, read)
+    while True:
+        page.wait_for_timeout(250)
+        now = page.eval_on_selector_all(selector, read)
+        if now and now == last:
+            return
+        assert time.monotonic() < deadline, (selector, last, now)
+        last = now
+
+
 def test_names_break_between_parts(stack, world, shop_signed_in):
     """Scenarios (client/app-design): A long title at 320 px; An imprint at
     320 px; An ISBN at 320 px. Long titles with 巻次 12 under the imprint
-    ASCII Media Works · ASCII MEDIA WORKS, each in the cart, so each shows
-    as a card and as a 会計 board line, and each also owned, so 検索 lists it
-    as a line of text; none breaks a name inside it."""
+    ASCII Media Works · ASCII MEDIA WORKS. Each volume has two 体現形: one
+    with a copy in the cart, shown as a card and as a 会計 board line; one
+    with an owned copy only, shown as a 検索 result, a scan result and an
+    ISBN-only board line, each a line of text. None breaks a name inside
+    it."""
     page = shop_signed_in
     with psycopg.connect(stack["dsn"]) as conn:
         publisher = _publisher(conn, IMPRINT[0], IMPRINT[0])
@@ -7331,38 +7367,58 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         build = _Builder(conn)
         build.isbns = 100  # past the world's ISBNs
         copies, owned = {}, {}
-        for title in SWEEP:
+        for n, title in enumerate(SWEEP):
             copy_id, manifestation = build.copy(
                 build.work(title), "12", publisher, "in cart", series
             )
             copies[copy_id] = title
-            owned[manifestation] = title
-            # A second copy, owned: 検索 lists the volume as owned too, as a
-            # line of text rather than a card.
+            isbn = _isbn13(f"97840099{200 + n:04d}")
+            (other,) = conn.execute(
+                "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+                "SELECT 巻_id, キャリア種別, %s, 出版社_id, 版表示 FROM 体現形 "
+                "WHERE id = %s RETURNING id",
+                (isbn, manifestation),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, 'purchased')",
-                (manifestation,),
+                (other,),
             )
+            owned[other] = (isbn, title)
     page.set_viewport_size({"width": 320, "height": 844})
     try:
+        # Each owned ISBN as an ISBN-only line on the board (its title from
+        # the snapshot, D27), as scanning it there would add it.
+        page.evaluate(
+            """async (isbns) => {
+              const cart = await import("/shop/cart.js");
+              for (const isbn of isbns) await cart.addBoardIsbn(isbn);
+            }""",
+            [isbn for isbn, _ in owned.values()],
+        )
         _fresh(page)
-        # Measured too soon after the reload (about 200 ms), WebKit's line
-        # boxes for the cards' kana were not yet final: wait for the fonts
-        # and the page's requests to settle first.
-        page.wait_for_load_state("networkidle")
-        page.evaluate("document.fonts.ready.then(() => true)")
         faults = []
+        for copy_id in copies:
+            expect(_card(page, copy_id)).to_be_visible()
+        _settled(page, "#list article.card .title")
         for copy_id, title in copies.items():
             card = _card(page, copy_id)
-            expect(card).to_be_visible()
             faults += _title_faults(card.locator(".title"), title, "12", "card")
         imprint = _card(page, next(iter(copies))).locator(".imprint")
         faults += [("split", word) for word in _words_split(imprint, IMPRINT)]
         faults += imprint.evaluate(SEPARATOR_STARTS_LINE)
         _open_board(page)
-        for copy_id, title in copies.items():
-            line = _board_line(page, copy_id)
-            expect(line).to_be_visible()
+        for copy_id in copies:
+            expect(_board_line(page, copy_id)).to_be_visible()
+        for isbn, title in owned.values():
+            line = page.locator(f'#board-lines li[data-isbn="{isbn}"] .title')
+            expect(line).to_contain_text(title)
+        _settled(page, "#board-lines .title")
+        board = [(_board_line(page, c), t) for c, t in copies.items()]
+        board += [
+            (page.locator(f'#board-lines li[data-isbn="{isbn}"]'), title)
+            for isbn, title in owned.values()
+        ]
+        for line, title in board:
             faults += _title_faults(line.locator(".title"), title, "12", "board")
             isbn = line.locator(".isbn")
             (whole,) = _text_ranges(isbn, [(0, len(isbn.text_content() or ""))])
@@ -7370,12 +7426,25 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
                 faults.append(("ISBN split", isbn.text_content()))
         _open_search(page)
         page.fill("#search-input", f"{TITLE}シャ")
-        for manifestation, title in owned.items():
+        for manifestation in owned:
+            expect(
+                page.locator(
+                    f'#search-results li[data-manifestation-id="{manifestation}"]'
+                )
+            ).to_be_visible()
+        _settled(page, "#search-results .title")
+        for manifestation, (_, title) in owned.items():
             result = page.locator(
                 f'#search-results li[data-manifestation-id="{manifestation}"]'
             )
-            expect(result).to_be_visible()
             faults += _title_faults(result.locator(".title"), title, "12", "search")
+        _open_scan(page)
+        for isbn, title in owned.values():
+            _type_isbn(page, isbn)
+            result = page.locator(f'#scan-result[data-isbn="{isbn}"]')
+            expect(result.locator(".title")).to_contain_text(title)
+            _settled(page, "#scan-result .title")
+            faults += _title_faults(result.locator(".title"), title, "12", "scan")
         assert not faults, "\n".join(map(str, faults))
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})

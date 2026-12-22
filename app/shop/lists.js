@@ -343,6 +343,23 @@ export function titleWithVolume(title, volume) {
   return [chars.join(""), keep];
 }
 
+// A title line's nodes: titleWithVolume's when there are a title and a 巻次,
+// else the one that there is. The text reads as labelOf's.
+export function titleNodes(title, volume) {
+  if (title && volume) return titleWithVolume(title, volume);
+  return [[title, volume].filter((part) => part != null && part !== "").join(" ")];
+}
+
+// `label` ("title 巻次", as labelOf joins them) as titleNodes' nodes, when it
+// ends with " " and `volume`; else the label as it is.
+export function labelNodes(label, volume) {
+  const tail = volume ? ` ${volume}` : null;
+  if (tail && label.endsWith(tail) && label.length > tail.length) {
+    return titleWithVolume(label.slice(0, -tail.length), volume);
+  }
+  return [label];
+}
+
 // One copy's card: every value in full (the CSS wraps, never elides).
 export function renderCard(row) {
   const card = document.getElementById("card").content.firstElementChild.cloneNode(true);

@@ -34,7 +34,7 @@ import {
   readMagazineCode,
   typedIsbns,
 } from "./isbn.js";
-import { renderCard } from "./lists.js";
+import { renderCard, titleNodes } from "./lists.js";
 
 export { acceptCode, MAGAZINE_CODE, normalizeIsbn };
 
@@ -277,6 +277,9 @@ function classify(statuses, known, waiting) {
 
 const titleOf = (row) =>
   [row["著作の優先タイトル"], row["巻次"]].filter((part) => part != null && part !== "").join(" ");
+// The title and 巻次 apart, for a title line that keeps the 巻次 with the
+// title's end (titleLine; ui-audit-rules D3).
+const partsOf = (row) => [row["著作の優先タイトル"], row["巻次"]];
 
 // An add saved on this device and not yet settled (adds.js writes them:
 // {op_id, isbn, …, state}, state mirrored from shop_add_state once sent).
@@ -361,6 +364,7 @@ async function lookupOnline(isbn) {
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
     title: rows[0] ? titleOf(rows[0]) : null,
+    parts: rows[0] ? partsOf(rows[0]) : null,
     pending: rows.flatMap(pendingCopies),
   };
 }
@@ -380,6 +384,7 @@ async function lookupOffline(isbn) {
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
     title: rows[0] ? titleOf(rows[0]) : null,
+    parts: rows[0] ? partsOf(rows[0]) : null,
     // The pending copies' cards (D17, #278): shop_copy rows of their own,
     // marked unlisted as the online ones are.
     pending: pending
@@ -429,10 +434,12 @@ export async function lookupMagazine(code) {
       false,
     ),
     title: titleOf(catalogued[0]),
+    parts: partsOf(catalogued[0]),
     issues: catalogued.map((row) => ({
       ...classify(row.item_statuses ?? [], true, false),
       statuses: row.item_statuses ?? [],
       title: titleOf(row),
+      parts: partsOf(row),
       id: row["体現形_id"],
     })),
     pending: [],
@@ -527,7 +534,11 @@ export async function isbnFacts(isbns) {
     let label = null;
     if (kind === "listed" && status === "pending") label = "boardSeriesNew";
     else if (kind !== "owned" && !status) label = "boardNew";
-    facts.set(isbn, { title: rows[0] ? titleOf(rows[0]) : null, label });
+    facts.set(isbn, {
+      title: rows[0] ? titleOf(rows[0]) : null,
+      parts: rows[0] ? partsOf(rows[0]) : null,
+      label,
+    });
   }
   return facts;
 }
@@ -589,7 +600,19 @@ function renderResult(isbn, found, copies) {
   renderVolume(isbn, found, copies);
 }
 
-function renderVolume(isbn, { kind, status: found, title, pending = [], issue = null }, copies) {
+// A result's title line: the 巻次 kept with the title's end when the parts
+// are known (ui-audit-rules D3), else `title` as it is.
+function titleLine(title, parts) {
+  const p = line("title", title);
+  if (parts) p.replaceChildren(...titleNodes(...parts));
+  return p;
+}
+
+function renderVolume(
+  isbn,
+  { kind, status: found, title, parts = null, pending = [], issue = null },
+  copies,
+) {
   // The snapshot's row wins: a pending copy put in the cart is in it then.
   const listed = new Set(copies.map((row) => row["個別資料_id"]));
   const extra = pending.filter((row) => !listed.has(row["個別資料_id"]));
@@ -609,7 +632,7 @@ function renderVolume(isbn, { kind, status: found, title, pending = [], issue = 
   } else if (kind === "notInDatabase") {
     result.append(line("kind", null, "notInDatabase"));
   } else if (kind !== "issue") {
-    if (title) result.append(line("title", title));
+    if (title) result.append(titleLine(title, parts));
     result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
     if (status) result.append(line("status", null, `status.${status}`));
   }
@@ -676,7 +699,7 @@ function renderIssues(code, { kind, issues, issue }, copies) {
       result.append(...cards.map(renderCard));
       continue;
     }
-    result.append(line("title", one.title));
+    result.append(titleLine(one.title, one.parts));
     result.append(line("kind", null, one.kind === "listed" && !one.status ? "knownOnly" : one.kind));
     if (one.status) result.append(line("status", null, `status.${one.status}`));
     if (one.kind === "owned") {

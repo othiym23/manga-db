@@ -45,6 +45,7 @@ import {
   storeKey,
   storeLabel,
   storeValue,
+  titleNodes,
   titleWithVolume,
 } from "./lists.js";
 import {
@@ -385,10 +386,12 @@ function describeIsbnLines(lines, facts) {
   for (const li of lines) {
     const code = li.dataset.isbn ?? li.dataset.jan;
     if (code === undefined) continue;
-    const { title: known = null, label = null } = facts.get(code) ?? {};
+    const { title: known = null, parts = null, label = null } = facts.get(code) ?? {};
     const title = known ?? (li.dataset.label || null);
     const titleLine = li.querySelector(".title");
-    titleLine.textContent = title ?? "";
+    // The 巻次 kept with the title's end (ui-audit-rules D3).
+    if (known && parts) titleLine.replaceChildren(...titleNodes(...parts));
+    else titleLine.textContent = title ?? "";
     titleLine.hidden = !title;
     const kind = li.querySelector(".kind");
     kind.hidden = !label;
@@ -759,6 +762,7 @@ export function renderBoard(
     const volume = row["巻次"];
     if (title && volume) {
       li.querySelector(".title").replaceChildren(...titleWithVolume(title, volume));
+      li.dataset.volume = volume; // for the receipt's meta (recordPurchase)
     } else li.querySelector(".title").textContent = labelOf(row);
     const isbn = li.querySelector(".isbn");
     if (row.isbn) {
@@ -1558,7 +1562,20 @@ export async function recordPurchase(board, lineKeys = []) {
       .map((li) => [li.dataset.jan, li.querySelector(".title")?.textContent ?? ""])
       .filter(([, title]) => title !== ""),
   );
-  const meta = { store: form.store.selectedOptions[0]?.textContent ?? "", titles, issues };
+  // Each copy's 巻次, so a receipt's line keeps it with the title's end
+  // (purchases.js lineText; ui-audit-rules D3).
+  const volumes = Object.fromEntries(
+    [...document.querySelectorAll("#board-lines li[data-copy-id][data-volume]")].map((li) => [
+      li.dataset.copyId,
+      li.dataset.volume,
+    ]),
+  );
+  const meta = {
+    store: form.store.selectedOptions[0]?.textContent ?? "",
+    titles,
+    volumes,
+    issues,
+  };
   const typedTax = parseMoney(form.tax.value, board.currency);
   if (board.taxes.length === 0 && typedTax !== null && !Number.isNaN(typedTax)) {
     meta.unrecorded_tax = typedTax;

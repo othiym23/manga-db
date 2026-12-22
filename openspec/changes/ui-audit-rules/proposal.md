@@ -18,9 +18,10 @@ must not. The owner's screenshots of main on 2026-12-21 show it in every part:
   「買いたい」 wraps as 「買いた / い」 (its buttons had no
   `white-space: nowrap`). #356 moved them into the shop's CSS; the 1.1 survey
   says whether they still wrap.
-- **The shop:** `overflow-wrap: anywhere` is set on 15 rules in `shop.css`, so a
-  title, a シリーズ heading or a 出版社 can break between any two characters,
-  and a 巻次 can end up alone on a line.
+- **The shop:** `overflow-wrap: anywhere` is set on 15 rules in `shop.css`. It
+  lets a flex or grid box shrink below its longest word (its min-content width),
+  so a title, a シリーズ heading or a 出版社 can be squeezed until a word
+  splits, and nothing keeps a 巻次 off a line of its own.
 - **The 会計 board (before #352):** an ISBN broke mid-number in a narrow column.
 
 The requirement that is meant to prevent this, "Cards show every value in full",
@@ -64,8 +65,8 @@ card shows is unchanged by this change.
 
 Whatever the new tests find, in every view: at least 新刊's action buttons
 (nowrap; the row wraps whole buttons), the 巻次 kept with its title's last
-character, and `overflow-wrap: anywhere` replaced where it splits names. No
-change to layout, colours or wording beyond that.
+character, and `overflow-wrap: anywhere` replaced, so a squeezed box keeps whole
+words. No change to layout, colours or wording beyond that.
 
 ## Not in this change
 
@@ -81,8 +82,9 @@ change to layout, colours or wording beyond that.
 
 - Specs: new `client/app-design`; `client/shopping-pwa` (one requirement
   modified).
-- Code: `app/shop/shop.css` (新刊's styles included), and the card and candidate
-  templates where a 巻次 is joined to its title (`lists.js`, `triage.js`).
+- Code: `app/shop/shop.css` (新刊's styles included), and wherever a 巻次 is
+  joined to its title (`lists.js`, `cart.js`, `search.js`, `scan.js`,
+  `purchases.js`).
 - Tests: new stack tests in `tests/deploy/test_shop_stack.py` (新刊 included),
   at 320 and 390 px, in both languages; a unit test over `LABELS`.
 - No schema change, no NDL request.

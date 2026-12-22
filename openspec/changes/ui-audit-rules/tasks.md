@@ -17,9 +17,9 @@ request.
 - [x] 1.2 A helper for the stack tests (WebKit, as the shop's stack tests use)
       that, for a page and a viewport width, returns each visible control with:
       its label's line-box count (`Range.getClientRects()` over its text nodes),
-      whether its content is wider than it (`scrollWidth >     clientWidth`),
-      and its tap area (bounding box, plus any `::after` hit extension measured
-      with `elementFromPoint` at its edges).
+      whether its content is wider than it (`scrollWidth > clientWidth`), and
+      its tap area (bounding box, plus any `::after` hit extension measured with
+      `elementFromPoint` at its edges).
 - [x] 1.3 A helper that, for an element, says whether two given text ranges
       share a line box, and whether a range starts a line (for 「·」 and
       「。、ー」 checks).
@@ -45,11 +45,12 @@ request.
       Seed a title long enough to fill two lines at 320 px, with 巻次 `12`, and
       the imprint 「ASCII Media Works」 · 「ASCII MEDIA WORKS」 (sample data; no
       owner data in fixtures).
-- [x] 3.2 Cards and candidates: the title's last character and the 巻次 in one
-      span with `white-space: nowrap` (lists.js card template, the 会計 board's
-      lines, triage.js). A no-break space alone isn't enough (design D3).
-- [x] 3.3 Imprint lines: each part in its own span with `white-space: nowrap`,
-      the separator ending the first span.
+- [x] 3.2 Wherever a title is drawn with its 巻次: the title's last character
+      and the 巻次 in one span with `white-space: nowrap` (lists.js card
+      template, the 会計 board's lines in cart.js, search.js, scan.js and
+      purchases.js). A no-break space alone isn't enough (design D3).
+- [x] 3.3 Imprint lines: each part in its own span, `inline-block` with
+      `max-width: 100%`, the separator ending the first span (design D3).
 - [x] 3.4 Running text: `line-break: strict` and `overflow-wrap: break-word` in
       place of `overflow-wrap: anywhere`, except where 1.1 shows a reason to
       keep it; identifiers `nowrap` with `tabular-nums`.
@@ -69,8 +70,8 @@ request.
 
 ## 6. Verify
 
-- [ ] 6.1 `mise run check`; the shop stack tests;
-      `mise exec --     openspec validate ui-audit-rules --strict`.
+- [x] 6.1 `mise run check`; the shop stack tests;
+      `mise exec -- openspec validate ui-audit-rules --strict`.
 - [x] 6.2 Scenario → test table in the PR, one row per `#### Scenario:` in the
       two deltas.
 - [ ] 6.3 Gate 4: the owner checks on an iPhone (390 px), in Japanese and

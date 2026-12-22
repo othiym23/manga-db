@@ -31,14 +31,18 @@ one rectangle per text node) and `scrollWidth ≤ clientWidth`.
 ### D3. Names break only between their parts
 
 Japanese has no spaces, so a browser may break between any two characters. The
-apps make it worse with `overflow-wrap: anywhere` on 15 rules in `shop.css`,
-which also breaks Latin words (「ASCII MEDIA / WORKS」 is fine; 「WOR / KS」 is
-not). Rules:
+apps had `overflow-wrap: anywhere` on 15 rules in `shop.css`. In a box of
+definite width it splits a word only when the word alone is wider than the line,
+as `break-word` does; the difference is min-content sizing. With `anywhere`
+every character counts as a break there, so a flex, grid or shrink-to-fit box
+can be squeezed below its longest word, and a Latin name then splits anywhere
+(「WOR / KS」, where 「ASCII MEDIA / WORKS」 is fine). Rules:
 
 - **Running text** uses `line-break: strict` (no 。、ー or small kana at a
   line's start) and `overflow-wrap: break-word` (a word breaks only when it
-  alone is wider than its box). `anywhere` goes, except on identifiers in a box
-  narrower than the identifier, which D4 rules out.
+  alone is wider than its box, and a word's width counts in the box's
+  min-content width). `anywhere` goes, except on identifiers in a box narrower
+  than the identifier, which D4 rules out.
 - **A title and its 巻次:** the title's last character and the 巻次 share one
   no-wrap span. A no-break space alone doesn't hold: WebKit and Blink still
   break before it after Japanese text (seen on the canvas mockups, 2026-12-20).
@@ -50,10 +54,13 @@ not). Rules:
 - **Identifiers** (ISBN, 雑誌コード, 会員番号, レシート番号) are `nowrap` with
   `tabular-nums`.
 
-**Checked by:** at 320 px, for the seeded world's longest title and imprint:
-the 巻次's rectangle shares a line with at least one character of the title; no
-word of an imprint part is split across lines and no line starts with
-「·」; each identifier has one line box.
+**Checked by:** at 320 px, 27 titles of 20 to 46 characters with 巻次 `12`
+(katakana with a small kana and a 長音符 in every three, so at any line length
+from 10 to 23 characters one fills its last line exactly), each shown as a card,
+a 会計 board line, an ISBN-only board line, a 検索 result and a scan result:
+the 巻次 shares a line with the title's last character, and no line starts
+with 「ー」 or a small kana. For the imprint, no word of a part is split across
+lines and no line starts with 「·」. Each board ISBN has one line box.
 
 ### D4. Values in full: the owner's wording
 

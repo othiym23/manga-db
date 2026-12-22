@@ -7,7 +7,7 @@ import { snapshot } from "./cache.js";
 import { labelOf, storeZone } from "./cart.js";
 import { applyLabels, currentLang, t } from "./i18n.js";
 import { tx } from "./idb.js";
-import { storeLabel } from "./lists.js";
+import { labelNodes, storeLabel, titleNodes } from "./lists.js";
 import { purchaseRows } from "./purchase-rows.js";
 import { formatMoney, instantToWallTime } from "./receipt.js";
 import { placeMagazine, resultCopy } from "./scan.js";
@@ -37,7 +37,22 @@ export const statusLabel = (status) => (status == null ? "—" : t(`status.${sta
 // else its code; an uncatalogued line's label. A discount follows, as
 // 「割引 −$1.40」 (the plan is named once, on the purchase: discount-plan D3).
 export async function lineText(item, line) {
+  const { name, rest } = await lineParts(item, line);
+  return `${name} ${rest}`;
+}
+
+// lineText's line as nodes: a copy's 巻次 kept with its title's end
+// (ui-audit-rules D3).
+async function lineNodes(item, line) {
+  const { name, volume, rest } = await lineParts(item, line);
+  return [...labelNodes(`${name}`, volume), ` ${rest}`];
+}
+
+// lineText's parts: the line's name, its copy's 巻次 when known, and the
+// price and discounts.
+async function lineParts(item, line) {
   const { currency } = item.payload;
+  let volume = null;
   const id = line["個別資料_id"];
   const other = line.uncatalogued;
   let name =
@@ -53,12 +68,13 @@ export async function lineText(item, line) {
   if (id != null) {
     const row = await findCopy(id);
     name = item.meta?.titles?.[id] || (row ? labelOf(row) : `#${id}`);
+    volume = item.meta?.volumes?.[id] ?? row?.["巻次"] ?? null;
   }
   const price = line.price == null ? t("unpriced") : formatMoney(line.price, currency);
   const off = (line.discounts ?? []).map(
     (d) => ` ${t("discount")} −${formatMoney(d.amount, currency)}`,
   );
-  return `${name} ${price}${off.join("")}`;
+  return { name, volume, rest: `${price}${off.join("")}` };
 }
 
 // A purchase's store, as {label, zone}: its 小売店 row, or the new store it
@@ -99,7 +115,7 @@ export async function receiptNodes(item) {
   for (const line of payload?.lines ?? []) {
     const li = document.createElement("li");
     li.className = "receipt-line";
-    li.textContent = await lineText(item, line);
+    li.replaceChildren(...(await lineNodes(item, line)));
     lines.append(li);
   }
   // The purchase's plan, by name, once (discount-plan D3).
@@ -226,7 +242,12 @@ function lineNode(line, currency) {
   } else {
     title = `${line.title ?? NO_TITLE} ×${line.quantity ?? 1}`;
   }
-  li.append(element("p", "title", title));
+  const titleLine = element("p", "title", title);
+  // The 巻次 kept with the title's end (ui-audit-rules D3).
+  if (line.kind === "copy" && line.title && line["巻次"]) {
+    titleLine.replaceChildren(...titleNodes(line.title, line["巻次"]));
+  }
+  li.append(titleLine);
   if (line["出版社"]) li.append(element("p", "publisher", line["出版社"]));
   const price = element("p", "amounts");
   price.append(
