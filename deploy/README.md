@@ -1764,6 +1764,95 @@ Every command is one line.
    not load; `guest-credit` and `position-taken` lines are informational. A run
    with skips exits 1; `--allow-skips` loads the rest.
 
+### 30. Cover attach
+
+The `cover-attach` change adds the desk's 表紙 page at
+`https://manga-megami.<tailnet>.ts.net/desk/covers/`, served by the sidecar's
+`/desk/` handler from `desk/` here (mounted read-only, as `shop/` is), and the
+`fetcher` service, which fetches the image URLs the page queues in `cover_fetch`
+(design: `cover-attach` D1, D5). The fetcher connects as its own role,
+`cover_fetcher`, which can read and answer the queue and nothing else; it
+publishes no port. It adds one migration, `20261223000300_cover_attach.sql`, and
+one secret, `COVER_FETCHER_PASSWORD`. It also raises `rest`'s memory limit from
+128m to 384m (#319: PostgREST was OOM-killed at 256 MiB under load). Every
+command is one line.
+
+1. Mac: make the password once, a URL-safe hex string (it sits in a URL), and
+   paste it into a field `COVER_FETCHER_PASSWORD` of the 1Password item
+   `manga-megami`: `openssl rand -hex 32 | pbcopy`. Never type it into a command
+   line.
+2. OWNER, on euterpe: add it to `.env`. The command prompts for it without
+   echoing (paste it from 1Password), refuses anything but 64 hex digits or a
+   `.env` that already has the name, and appends the line:
+
+   ```sh
+   cd /volume1/docker/manga-megami && bash -c 'grep -q "^COVER_FETCHER_PASSWORD=" .env && { echo "COVER_FETCHER_PASSWORD is already in .env" >&2; exit 1; }; read -rsp "COVER_FETCHER_PASSWORD: " p; echo; [[ $p =~ ^[0-9a-f]{64}$ ]] || { echo "not 64 hex digits; .env unchanged" >&2; exit 1; }; printf "\nCOVER_FETCHER_PASSWORD=%s\n" "$p" >> .env'
+   ```
+
+   Then check that `.env` is still `root:root`, mode 600 (`ls -l .env`; the
+   file's contents stay unread).
+
+3. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the dry run. Expected: `would apply 20261223000300_cover_attach.sql`
+   among any others not yet applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+   Then the migration. Expected: `applied 20261223000300_cover_attach.sql`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+   Then set the role's password to the same value, as step 5 does for the
+   worker: psql prompts for it (paste it from 1Password) and sends only a hash.
+
+   ```sh
+   psql "postgresql://postgres@127.0.0.1:15432/postgres" -c '\password cover_fetcher'
+   ```
+
+4. Mac: the sync. It runs `deploy:fetcher-context` (`pyproject.toml`, `uv.lock`
+   and `scripts/fetch/` into `deploy/fetcher/app/`, gitignored), stages
+   `app/desk/` beside the shop, and copies both; `desk/` on euterpe is created
+   by this sync, as ogd (don't make it as root, or later syncs can't write to
+   it).
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+5. OWNER, on euterpe: build and start the fetcher.
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d --build fetcher
+   ```
+
+   Then recreate `rest`, for its new limit, and `ts`, for the `desk/` mount:
+
+   ```sh
+   cd /volume1/docker/manga-megami && /usr/local/bin/docker compose up -d rest ts
+   ```
+
+   Expected, in `/usr/local/bin/docker compose ps`: `fetcher` is `Up`, not
+   `Restarting`. It logs nothing until a request comes, then one line per
+   request, such as `cover_fetch 1: done, 84213 bytes image/jpeg` or
+   `cover_fetch 2: refused, not_found (403)`. A fetcher that restarts with an
+   `OperationalError` in `/usr/local/bin/docker compose logs fetcher` has a
+   password that differs from the role's (items 2 and 3).
+
+6. Mac: the smoke test (step 7). Expected: every check `PASS`, among them
+   `desk page served`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+7. OWNER: memory, as in step 9 (`/usr/local/bin/docker stats --no-stream`). The
+   fetcher's limit is 128m; idle it holds one Python process and one database
+   connection.
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:
@@ -1833,14 +1922,16 @@ and on euterpe idle after the smoke test (2026-12-06):
 | Service  | Local | euterpe | Limit |
 | -------- | ----: | ------: | ----: |
 | db       |    73 |     115 |   512 |
-| rest     |    33 |      46 |   128 |
+| rest     |    33 |      46 |   384 |
 | auth     |    22 |      11 |    64 |
 | storage  |    84 |      73 |   256 |
 | imgproxy |    29 |      79 |   256 |
 | api-gw   |    54 |      37 |   128 |
 | ts       |     — |      42 |    96 |
-| Total    |   295 |     404 |  1440 |
+| Total    |   295 |     404 |  1696 |
 
 The limits are ceilings, not reservations: lowering them frees nothing, and only
 risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
-grows. Step 9 raises only a limit that idle use already crowds.
+grows. Step 9 raises only a limit that idle use already crowds. `rest` went from
+128 to 384 when PostgREST was OOM-killed under load at 256 MiB (#319; step 30).
+The worker (256) and the fetcher (128) are not in the table.

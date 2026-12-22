@@ -5,6 +5,7 @@
       "Handlers": {
         "/triage/": { "Path": "/srv/triage" },
         "/shop/": { "Path": "/srv/shop" },
+        "/desk/": { "Path": "/srv/desk" },
         "/": { "Proxy": "http://api-gw:8000" }
       }
     }

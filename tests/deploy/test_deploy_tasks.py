@@ -52,10 +52,11 @@ def test_sync_removes_deleted_files_from_worker_app_only():
 
 def test_sync_sources_and_target():
     args = argv("deploy:sync")
-    assert args[-7:] == [
+    assert args[-8:] == [
         "deploy/",
         f"{STAGE}/triage",
         f"{STAGE}/shop",
+        f"{STAGE}/desk",
         "scripts/deploy/backup.sh",
         "scripts/deploy/create_owner.sh",
         "scripts/deploy/restore.sh",
@@ -86,6 +87,36 @@ def test_sync_prunes_the_moved_page_but_not_its_config():
         f"{STAGE}/triage/",
         "ogd@euterpe:/volume1/docker/manga-megami/triage/",
     ]
+
+
+def test_sync_prunes_the_desk():
+    # The desk has no root-written file, so nothing is spared (cover-attach D1).
+    assert "deploy:sync-prune-desk" in TASKS["deploy:sync"]["depends_post"]
+    args = argv("deploy:sync-prune-desk")
+    assert args[0] == "rsync"
+    assert "--delete" in args and "--delete-excluded" not in args
+    assert "--rsync-path=/usr/local/bin/rsync" in args
+    assert "--iconv=utf-8-mac,utf-8" in args
+    assert args[-2:] == [
+        f"{STAGE}/desk/",
+        "ogd@euterpe:/volume1/docker/manga-megami/desk/",
+    ]
+
+
+def test_sync_builds_the_fetchers_context():
+    # cover-attach D5: the fetcher image is built on euterpe from
+    # deploy/fetcher/app/, which deploy:sync sends with deploy/.
+    assert "deploy:fetcher-context" in TASKS["deploy:sync"]["depends"]
+    run = TASKS["deploy:fetcher-context"]["run"]
+    assert "deploy/fetcher/app" in run and "scripts/fetch" in run
+    assert "pyproject.toml uv.lock" in run
+    # a module deleted from scripts/fetch leaves euterpe's context too (#121)
+    assert "deploy:sync-prune-fetcher" in TASKS["deploy:sync"]["depends_post"]
+    assert argv("deploy:sync-prune-fetcher")[-2:] == [
+        "deploy/fetcher/app/",
+        "ogd@euterpe:/volume1/docker/manga-megami/fetcher/app/",
+    ]
+    assert "--delete" in argv("deploy:sync-prune-fetcher")
 
 
 def test_sync_checks_migrations_first():

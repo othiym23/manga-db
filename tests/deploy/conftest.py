@@ -4,9 +4,13 @@ import os
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -23,6 +27,9 @@ sys.path.insert(0, str(REPO / "scripts" / "deploy"))
 import gen_keys  # noqa: E402
 import migrate  # noqa: E402
 import owner_mfa  # noqa: E402
+from psycopg import sql  # noqa: E402
+
+from tests.deploy.make_cover_fixtures import flat_jpeg  # noqa: E402
 
 
 def docker_available() -> bool:
@@ -236,17 +243,19 @@ def stack(tmp_path_factory):
         workdir,
         ignore=shutil.ignore_patterns(".env", "volumes", "app"),
     )
-    # The worker's build context, as `mise run deploy:worker-context` makes it.
-    app = workdir / "worker" / "app"
-    (app / "scripts").mkdir(parents=True)
-    for name in ("pyproject.toml", "uv.lock"):
-        shutil.copy(REPO / name, app / name)
-    for sub in ("load", "discover"):
-        shutil.copytree(
-            REPO / "scripts" / sub,
-            app / "scripts" / sub,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
+    # The worker's and the fetcher's build contexts, as
+    # `mise run deploy:worker-context` and `deploy:fetcher-context` make them.
+    for service, subs in (("worker", ("load", "discover")), ("fetcher", ("fetch",))):
+        app = workdir / service / "app"
+        (app / "scripts").mkdir(parents=True)
+        for name in ("pyproject.toml", "uv.lock"):
+            shutil.copy(REPO / name, app / name)
+        for sub in subs:
+            shutil.copytree(
+                REPO / "scripts" / sub,
+                app / "scripts" / sub,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
     keys = gen_keys.generate()
     env = {
         **keys,
@@ -256,10 +265,14 @@ def stack(tmp_path_factory):
         "DASHBOARD_USERNAME": "supabase",
         "JWT_EXPIRY": "3600",
         "DISCOVERY_WORKER_PASSWORD": secrets.token_hex(16),
+        "COVER_FETCHER_PASSWORD": secrets.token_hex(16),
     }
     (workdir / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
     # The published ports move to this run's own (a local Postgres may hold
     # 5432; another stack, 18000 and 8001), so stacks can run side by side.
+    # The fetcher may reach the image_host fixture: a URL on 127.0.0.1 is
+    # connected to the host instead, keeping its Host header (cover-attach D5;
+    # never in deploy/compose.yaml, test_fetcher_no_loopback_flag).
     (workdir / "compose.test.yaml").write_text(
         "services:\n"
         "  db:\n"
@@ -269,11 +282,22 @@ def stack(tmp_path_factory):
         "    ports: !override\n"
         f"      - 127.0.0.1:{API_PORT}:8000\n"
         "      - 127.0.0.1::8001\n"
+        "  fetcher:\n"
+        "    environment:\n"
+        '      COVER_FETCH_ALLOW_LOOPBACK: "1"\n'
+        "      COVER_FETCH_LOOPBACK_TO: host.docker.internal\n"
+        "    extra_hosts:\n"
+        '      - "host.docker.internal:host-gateway"\n'
     )
     project = f"manga-megami-test-{secrets.token_hex(3)}"
     try:
+        # The fetcher starts later, in the `fetcher` fixture: its role exists
+        # only once `owner` has migrated, and has no password until then.
         up = compose(
-            workdir, project, "up", "-d", "--wait", "--wait-timeout", "240", check=False
+            workdir,
+            project,
+            *("up", "-d", "--wait", "--wait-timeout", "240", "--scale", "fetcher=0"),
+            check=False,
         )
         assert up.returncode == 0, (
             up.stderr
@@ -287,6 +311,9 @@ def stack(tmp_path_factory):
             # The worker's DISCOVER_DSN password; the role has none until a
             # test sets it (test_worker_settles_title_only_add).
             "worker_password": env["DISCOVERY_WORKER_PASSWORD"],
+            # COVER_FETCH_DSN's password; the `fetcher` fixture sets it on the
+            # role, as deploy/README.md step 30 does on euterpe.
+            "fetcher_password": env["COVER_FETCHER_PASSWORD"],
         }
         stats = os.environ.get("STACK_STATS_FILE")
         if stats and os.environ.get("PYTEST_XDIST_WORKER"):
@@ -362,6 +389,112 @@ def fresh_code(totp: pyotp.TOTP) -> str:
     which cost up to 31 s a sign-in (about 90 s a run). A GoTrue that began
     refusing a used code would fail the second sign-in loudly, not pass."""
     return totp.at(time.time() + totp.interval)
+
+
+@pytest.fixture(scope="session")
+def fetcher(stack, owner):
+    """The cover fetcher, running: the migrated role cover_fetcher is given
+    the .env's password, then the container starts (it built nothing before)."""
+    with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+        conn.execute(
+            sql.SQL("ALTER ROLE cover_fetcher PASSWORD {}").format(
+                sql.Literal(stack["fetcher_password"])
+            )
+        )
+    workdir, project = stack["workdir"], stack["project"]
+    up = compose(
+        workdir,
+        project,
+        "up",
+        "-d",
+        "--wait",
+        "--wait-timeout",
+        "240",
+        "fetcher",
+        check=False,
+    )
+    assert up.returncode == 0, (
+        up.stderr + compose(workdir, project, "logs", "fetcher", check=False).stdout
+    )
+    return stack
+
+
+def _png(width: int, height: int) -> bytes:
+    """A flat grey 8-bit greyscale PNG."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body))
+            + kind
+            + body
+            + struct.pack(">I", zlib.crc32(kind + body))
+        )
+
+    rows = b"".join(b"\x00" + b"\x80" * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+# What image_host serves, by name: a cover over the 1000 px long edge as JPEG
+# and as PNG, a small 300 × 450 JPEG, and a page that is not an image.
+IMAGE_HOST_FILES = {
+    "cover.jpg": (flat_jpeg(700, 1000), "image/jpeg"),
+    "cover.png": (_png(640, 1000), "image/png"),
+    "small.jpg": (flat_jpeg(300, 450), "image/jpeg"),
+    "page.html": ("<!doctype html><title>x</title>".encode(), "text/html"),
+}
+
+
+class _ImageHost(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 (http.server's name)
+        _, kind, name = (self.path.split("?", 1)[0].split("/", 2) + ["", ""])[:3]
+        if name not in IMAGE_HOST_FILES or kind not in ("cors", "plain", "redirect"):
+            self.send_error(404)
+            return
+        if kind == "redirect":
+            self.send_response(302)
+            self.send_header("Location", f"/cors/{name}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body, mime = IMAGE_HOST_FILES[name]
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        if kind == "cors":
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope="session")
+def image_host():
+    """A local image host for the desk's stack tests (cover-attach D9):
+    /cors/<name> with Access-Control-Allow-Origin: *, /plain/<name> without,
+    and /redirect/<name>, a 302 to /cors/<name>. It listens on every address,
+    since the fetcher's container reaches it through host-gateway (the
+    bridge's address on Linux), but the URL is 127.0.0.1's: the browser uses
+    it as is, and the stack's fetcher connects it to host.docker.internal.
+    Returns {"base": "http://127.0.0.1:<port>", "files": {name: bytes}}."""
+    server = ThreadingHTTPServer(("0.0.0.0", 0), _ImageHost)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield {
+            "base": f"http://127.0.0.1:{server.server_address[1]}",
+            "files": {name: body for name, (body, _) in IMAGE_HOST_FILES.items()},
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="session")

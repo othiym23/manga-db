@@ -315,6 +315,9 @@ def test_stage_placeholders(tmp_path):
     assert (out / "triage/index.html").read_bytes() == (
         REPO / "app/triage/index.html"
     ).read_bytes()
+    # the desk, served at /desk/ (cover-attach D1): copied as committed
+    assert _files(out / "desk") == _files(REPO / "app/desk")
+    assert "covers/index.html" in _files(out / "desk")
     for app in APPS:
         assert _files(out / app) == _tracked(app)
         for name in _tracked(app):

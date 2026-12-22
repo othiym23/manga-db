@@ -1,9 +1,9 @@
-"""Stage the PWA and the moved page for deploy:sync (private-app-icons D2,
-D3; unified-app D7).
+"""Stage the PWA, the desk and the moved page for deploy:sync
+(private-app-icons D2, D3; unified-app D7; cover-attach D1).
 
     uv run --locked python scripts/deploy/stage_apps.py
 
-Copies app/shop/ and app/triage/ (no dotfiles, no config.js) into a stage
+Copies app/shop/, app/triage/ and app/desk/ (no dotfiles, no config.js) into a stage
 folder OUTSIDE the repository: $MANGA_APP_STAGE, else app-stage/ beside the
 owner's default art folder (~/projects/manga-db-private/app-stage). When the
 owner's source for an app in `icons.APPS` (the shop) exists in
@@ -27,7 +27,7 @@ import icons  # noqa: E402
 import shop_files  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-STAGED = ("shop", "triage")  # copied; icons are made for icons.APPS only
+STAGED = ("shop", "triage", "desk")  # copied; icons are made for icons.APPS only
 AMAZON_MARK = "amazon-mark.png"  # optional owner source, copied as is (32×32)
 
 
