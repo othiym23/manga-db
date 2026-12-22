@@ -17,6 +17,12 @@ on one line, with nothing clipped or cut with an ellipsis, at viewports 320 and
 narrow for them all, the row SHALL wrap between whole controls, never inside a
 label.
 
+Two controls are not labels in this sense, and MAY take more than one line: a
+filter chip, whose term MAY wrap between its words so a
+long 出版社 or シリーズ is never cut off; and a 購入リスト row's summary, which
+is the row itself, two lines by design. Neither SHALL be clipped or cut with an
+ellipsis.
+
 #### Scenario: 新刊's actions with a cover at 390 px
 
 - **WHEN** 新刊 shows a candidate with a cover, 390 px wide, in Japanese
