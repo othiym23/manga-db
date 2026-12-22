@@ -116,8 +116,11 @@ h1 {
 }
 
 /* The status pill (D2): a 44 px button drawn as a 28 px capsule, in the
-   accent, or in the error colour for writes refused. */
+   accent, or in the error colour for writes refused. As high as ☰ beside
+   it, whose glyph can make it taller than one control (client/shopping-pwa:
+   One height per row). */
 #status-pill {
+  align-self: stretch;
   padding: 0;
   border: 0;
   background: transparent;
@@ -172,12 +175,6 @@ nav {
 
 #menu-wrap {
   position: relative;
-}
-
-/* One control high, as the pill beside it (client/shopping-pwa: One height
-   per row): the ☰ glyph's fallback font has a taller line box. */
-#menu-button {
-  height: var(--control-height);
 }
 
 #menu {
@@ -607,13 +604,15 @@ select {
   content: " ·";
 }
 
-/* An identifier never breaks (ui-audit-rules D3). */
+/* An identifier never breaks (ui-audit-rules D3). Muted, in regular
+   weight: the title is read first (shop-native-chrome D9). */
 .card .isbn {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-weight: 600;
+  font-weight: normal;
   letter-spacing: 0.02em;
+  color: var(--muted);
 }
 
 /* A copy's status reads as text, not as a button (D9, #333). */
@@ -790,8 +789,20 @@ select {
   margin: 0.2rem 0.5rem 0 0;
 }
 
+/* The cart button (shop-native-chrome D10): outlined in the accent until
+   the copy is in the cart, then filled; the only filled control on a card. */
 .card button.cart {
   margin-top: 0.35rem;
+  border-color: var(--accent-text);
+  background: transparent;
+  color: var(--accent-text);
+}
+
+.card button.cart[aria-pressed="true"] {
+  border-color: var(--secondary);
+  background: var(--secondary);
+  color: var(--on-pastel);
+  box-shadow: none;
 }
 
 /* The 会計 board (mockup Checkout): store and time side by side, a line per
@@ -1407,7 +1418,8 @@ select {
   overflow-wrap: break-word;
 }
 
-#scan-result .isbn {
+/* The result's own ISBN line, when it has no card (a card's is muted). */
+#scan-result > .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-weight: 600;
 }

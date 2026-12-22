@@ -875,9 +875,13 @@ def _check_theme_offline(page, world) -> None:
     scheme (pwa-theme-and-icons D1, D3), and サインアウト is in the error
     colour (shop-native-chrome D3)."""
     card = _card(page, world["want"][0])
+    # A status the list shows: 購入保留中 on the used bookstore list (the
+    # want list shows none, shop-native-chrome D9).
+    _preset(page, "used")
+    status = _card(page, world["c"]["queued"]).locator(".status")
     heading = page.locator("#list h2").first
     expect(heading).to_be_visible()
-    shown = (heading, card.locator(".status"), _offline(page))
+    shown = (heading, status, _offline(page))
     for scheme, t in _schemes(page):
         _paints(page.locator("body"), surface=t["bg"])  # painted on :root
         _paints(card, background=t["card"])
@@ -1310,7 +1314,9 @@ def test_want_list_order(stack, world, shop_signed_in):
     sections stay in view) One heading per シリーズ, two シリーズ of one
     出版社 and a 出版社 with none, and The heading sticks, 390 px in Japanese
     and 320 px in English. On the used bookstore list the heading is the
-    出版社."""
+    出版社. Scenario (Cards show every value in full) Under its section
+    heading: a 通常版 copy's card names neither its 出版社, its シリーズ nor
+    「通常版」."""
     page = shop_signed_in
     _fresh(page)
     _shows(page, [world["a1"]])
@@ -1338,6 +1344,11 @@ def test_want_list_order(stack, world, shop_signed_in):
     headings = [item for item in sequence if ":" in item]
     assert all(item.startswith("h2:") and " › " in item for item in headings), headings
     assert page.locator("#list h2.group-series", has_text=PUBLISHER_B).count() == 1
+    plain = _card(page, world["a2"])
+    text = plain.text_content() or ""
+    for named in (PUBLISHER, SERIES_1, "通常版"):
+        assert named not in text, (named, text)
+    expect(plain.locator(".imprint, .edition")).to_have_count(0)
     # The heading sticks under the header while its last card is in view.
     first, last = world["c"]["want"], world["f"]
     try:
@@ -1383,12 +1394,20 @@ def test_out_of_print_market_only(stack, world, shop_signed_in):
 
 
 def test_queued_used_bookstore_only(stack, world, shop_signed_in):
+    """Also scenario (client/shopping-pwa: Buttons share one size; statuses
+    are labels) No status where every copy is wanted; and on the used
+    bookstore list a card keeps its シリーズ, not the 出版社 its heading
+    names."""
     page = shop_signed_in
     _fresh(page)
     queued = world["c"]["queued"]
     _shows(page, [world["c"]["want"]], [queued])
     _preset(page, "used")
     _shows(page, [queued, world["c"]["research"]])
+    expect(_card(page, world["c"]["want"]).locator(".status")).to_have_count(0)
+    expect(_card(page, queued).locator(".status")).to_have_text("購入保留中")
+    imprint = _card(page, world["a1"]).locator(".imprint")
+    expect(imprint).to_have_text(SERIES_1)
     _preset(page, "market")
     _shows(page, [world["c"]["want"]], [queued])
 
@@ -2023,13 +2042,22 @@ COPY_ROUTE = re.compile(r".*/rest/v1/.*")
 
 
 def test_cart_add(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The cart button is tinted until the
+    copy is in the cart) Before and after, in both themes, and (Buttons
+    share one size; statuses are labels) In the cart, said once. The card's
+    ISBN is muted, in regular weight (shop-native-chrome D9)."""
     page = shop_signed_in
     _fresh(page)
     button = _cart_button(page, world["a1"])
     expect(button).to_have_text("カゴに入れる")
     expect(button).to_have_attribute("aria-pressed", "false")
-    for _, _t in _schemes(page):  # the primary button: blue fill, dark text
-        _paints(button, background=PRIMARY, color=ON_PASTEL)
+    isbn = _card(page, world["a1"]).locator(".isbn")
+    expect(isbn).to_have_css("font-weight", "400")
+    for _, t in _schemes(page):  # outlined in the accent: no fill
+        got = style(button)
+        assert got["background"] == "rgba(0, 0, 0, 0)", got
+        _paints(button, border=t["accent-text"], color=t["accent-text"])
+        _paints(isbn, color=t["muted"])
     button.click()
     _await_status(page, stack, world["a1"], "in cart")
     button = _cart_button(page, world["a1"])
@@ -2039,7 +2067,9 @@ def test_cart_add(stack, world, shop_signed_in):
         _paints(button, background=SECONDARY, color=ON_PASTEL)
         assert _shadow(button) == ("none", "")
     page.emulate_media(color_scheme="no-preference")
-    expect(_card(page, world["a1"]).locator(".status")).to_have_text("カゴの中")
+    card = _card(page, world["a1"])
+    expect(card.locator(".status")).to_have_count(0)
+    assert (card.text_content() or "").count("カゴの中") == 1
     expect(_pending(page)).to_have_text("0")
 
 
@@ -2370,10 +2400,10 @@ def test_refused_write_attention(stack, world, shop_signed_in):
         _cart_button(page, a1).click()
         item = page.locator("#attention li", has_text=f"{TITLE}A")
         expect(item).to_contain_text(message)
-        for _, _t in _schemes(page):  # the heading and the muted imprint line
+        for _, _t in _schemes(page):  # the heading and the muted ISBN line
             for text in (
                 page.locator("#attention h2"),
-                _card(page, a1).locator(".imprint"),
+                _card(page, a1).locator(".isbn"),
             ):
                 got = style(text)
                 assert contrast(got["color"], got["surface"]) >= 4.5, got
@@ -2918,7 +2948,9 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
             _decide(page, stack, a, "want", volumes["a"], rows["a"])
             _decide(page, stack, b, "dismiss", volumes["b"], rows["b"])
             _preset(page, "want")
-            expect(_card(page, a).locator(".status")).to_have_text("買いたい")
+            # 買いたい: on the want list, with no status line (D9).
+            expect(_card(page, a)).to_have_attribute("data-status", "want")
+            expect(_card(page, a).locator(".status")).to_have_count(0)
             _cart_button(page, a).click()
             expect(_cart_button(page, a)).to_have_attribute("aria-pressed", "true")
             expect(_pending(page)).to_have_text("3")
@@ -3482,7 +3514,8 @@ def test_triage_stale_cards(stack, no_candidates, shop_signed_in):
     assert _status(stack, elsewhere) == "want"
     _from_menu(page, '[data-menu="list"]')
     _preset(page, "want")
-    expect(_card(page, elsewhere).locator(".status")).to_have_text("買いたい")
+    expect(_card(page, elsewhere)).to_have_attribute("data-status", "want")
+    expect(_card(page, elsewhere).locator(".status")).to_have_count(0)
 
 
 def test_triage_refused_dismissal_reaches_attention(
@@ -3546,7 +3579,8 @@ def test_triage_offline_decision_queued(stack, no_candidates, shop_signed_in):
         expect(_pending(page)).to_have_text("2")
         _from_menu(page, '[data-menu="list"]')
         _preset(page, "want")
-        expect(_card(page, wanted).locator(".status")).to_have_text("買いたい")
+        expect(_card(page, wanted)).to_have_attribute("data-status", "want")
+        expect(_card(page, wanted).locator(".status")).to_have_count(0)
         page.route(DECIDE_ROUTE, serialize_failure)
     finally:
         context.set_offline(False)
@@ -5255,10 +5289,20 @@ def _type_isbn(page, text: str) -> None:
 
 
 def test_scan_wanted_online(stack, world, shop_signed_in):
+    """Also scenario (client/shopping-pwa: Cards show every value in full)
+    Standing alone: the scan result's card for a 特装版 copy names its
+    出版社, its シリーズ and 「特装版」; and once in the cart, its card says so
+    on the button only."""
     page = shop_signed_in
     requested = []
     page.on("request", lambda request: requested.append(request.url))
     _set_isbn(stack, world["a1"], FIXTURE_ISBN)
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 体現形 SET 版表示 = '特装版' "
+            "WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (world["a1"],),
+        )
     _fresh(page)  # the snapshot's shop_copy has the ISBN
     _open_scan(page)
     png = base64.b64encode(FIXTURE_PNG.read_bytes()).decode()
@@ -5280,8 +5324,13 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result.locator("article.card")).to_have_count(1)
     assert (result.text_content() or "").replace("-", "").count(FIXTURE_ISBN) == 1
     status = result.locator("article.card .status")
+    expect(status).to_have_text("買いたい")
     expect(status).to_have_css("border-top-width", "0px")
     expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    alone = result.locator("article.card")
+    expect(alone.locator(".edition")).to_have_text("特装版")
+    expect(alone.locator(".imprint")).to_contain_text(PUBLISHER)
+    expect(alone.locator(".imprint")).to_contain_text(SERIES_1)
     # Scanning loads no text recognition (shop-read-printed-isbn): its
     # control is offered, its panel stays hidden, nothing of it was fetched.
     expect(page.get_by_role("button", name="文字で読む")).to_be_visible()
@@ -5289,6 +5338,7 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(page.locator("#text-read")).to_be_hidden()
     assert not [url for url in requested if "/vendor/ocr/" in url]
     _cart_from_result(page, stack, result, world["a1"])
+    expect(alone.locator(".status")).to_have_count(0)  # in the cart: the button says it
 
 
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
@@ -8000,7 +8050,8 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
     """Scenarios (client/app-design): A long title at 320 px; An imprint at
     320 px; An ISBN at 320 px. Long titles with 巻次 12 under the imprint
     ASCII Media Works · ASCII MEDIA WORKS. Each volume has two 体現形: one
-    with a copy in the cart, shown as a card and as a 会計 board line; one
+    with a copy in the cart, shown as a card on the list and in 検索 (whose
+    card, standing alone, shows the imprint) and as a 会計 board line; one
     with an owned copy only, shown as a 検索 result, a scan result and an
     ISBN-only board line, each a line of text. None breaks a name inside
     it."""
@@ -8051,9 +8102,6 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         for copy_id, title in copies.items():
             card = _card(page, copy_id)
             faults += _title_faults(card.locator(".title"), title, "12", "card")
-        imprint = _card(page, next(iter(copies))).locator(".imprint")
-        faults += [("split", word) for word in _words_split(imprint, IMPRINT)]
-        faults += imprint.evaluate(SEPARATOR_STARTS_LINE)
         _open_board(page)
         for copy_id in copies:
             expect(_board_line(page, copy_id)).to_be_visible()
@@ -8086,6 +8134,15 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
                 f'#search-results li[data-manifestation-id="{manifestation}"]'
             )
             faults += _title_faults(result.locator(".title"), title, "12", "search")
+        # The imprint on a card standing alone (検索): on the list, the
+        # section heading names it (shop-native-chrome D8).
+        alone = page.locator(
+            f'#search-results article.card[data-copy-id="{next(iter(copies))}"]'
+        )
+        expect(alone).to_be_visible()
+        imprint = alone.locator(".imprint")
+        faults += [("split", word) for word in _words_split(imprint, IMPRINT)]
+        faults += imprint.evaluate(SEPARATOR_STARTS_LINE)
         _open_scan(page)
         for isbn, title in owned.values():
             _type_isbn(page, isbn)

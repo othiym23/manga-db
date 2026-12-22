@@ -62,12 +62,12 @@ menu, scan button), then 5–7 (list). About 6 h in all.
 
 ## 7. Cards
 
-- [ ] 7.1 Tests: "Under its section heading", "Standing alone", "No status where
+- [x] 7.1 Tests: "Under its section heading", "Standing alone", "No status where
       every copy is wanted", and "Before and after" (the cart button).
-- [ ] 7.2 `renderCard` takes the context (list section or standalone). It leaves
+- [x] 7.2 `renderCard` takes the context (list section or standalone). It leaves
       out 通常版, the 出版社 and シリーズ named by its heading, and the status
       `want` on the list.
-- [ ] 7.3 The ISBN in regular weight, muted. 「カゴに入れる」 is outlined;
+- [x] 7.3 The ISBN in regular weight, muted. 「カゴに入れる」 is outlined;
       「カゴの中 ✓」 is filled.
 
 ## 8. Gate 4
