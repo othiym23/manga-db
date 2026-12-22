@@ -38,10 +38,11 @@ ellipsis.
 
 #### Scenario: The header at 320 px
 
-- **WHEN** the app's header is shown 320 px wide, in Japanese and then in
-  English, with the ☰ menu open
-- **THEN** 「漫画女神」 and every button and menu entry in the header are each
-  on one line
+- **WHEN** the app's header is shown 320 px wide on 買い物リスト, in Japanese
+  and then in English, with the status pill showing and the ☰ menu open, with
+  something waiting so that its 同期 section shows every line
+- **THEN** the view's name, the pill, every menu entry, each segment of the
+  language control and each line of the 同期 section are each on one line
 
 ### Requirement: A name breaks only between its parts
 
