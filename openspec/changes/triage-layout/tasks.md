@@ -4,12 +4,12 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 1. Measure
 
-- [ ] 1.1 The owned cover total measured (owner's query, local estimate) and
+- [x] 1.1 The owned cover total measured (owner's query, local estimate) and
       recorded in D9 (plan Task 1)
 
 ## 2. Schema
 
-- [ ] 2.1 `discovery_candidates`, `isbn_holding`, `shop_add_state` with columns
+- [x] 2.1 `discovery_candidates`, `isbn_holding`, `shop_add_state` with columns
       appended; `isbn_lookup` recreated with its grants; pgTAP 410; `manga.sql`
       (plan Task 2)
 

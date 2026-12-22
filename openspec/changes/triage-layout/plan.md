@@ -27,6 +27,15 @@ Playwright for the stack tests.
 `design.md` (D1 to D9, approved at Gate 2 on 2026-12-22, on d807448d). The
 deltas are the authority.
 
+**Gate 3 decisions (owner, 2026-12-22), folded in below:**
+
+1. **Owned covers are saved at 600 px,** the size and key list copies already
+   use. There is no `OWNED_WIDTH`: `ownedImagesOf` gives images with no `width`,
+   so `download` asks for `WIDTH` and the key is the list copies' key (Task 7).
+2. **An add kept as `already_tracked` (登録済み) counts as settled,** from its
+   `shop_add_kept.created_at`. `shop_add_state.settled_at` takes it (Task 2),
+   and `addSection`'s 7 days apply to it (Task 3).
+
 ## Global Constraints
 
 - **Version control.** jj only: `jj commit -m …` per task, in this workspace
@@ -96,10 +105,11 @@ deltas are the authority.
 
 **Interfaces:**
 
-- Produces: `OWNED_IMAGE_BYTES` (the mean resized cover, in bytes) and the
-  chosen `OWNED_WIDTH`, which Task 7 writes into `cache.js`.
+- Produces: `OWNED_IMAGE_BYTES` (the mean resized cover, in bytes), which Task 7
+  writes into `cache.js`. (Done: D9 records 1,830 covers, about 70 KB each at
+  600 px, about 130 MB, and 130 marks.)
 
-- [ ] **Step 1: The owner's live count.** With `mise run deploy:tunnel` running
+- [x] **Step 1: The owner's live count.** With `mise run deploy:tunnel` running
       in another terminal, the owner runs this read-only query (one line):
 
   ```fish
@@ -109,7 +119,7 @@ deltas are the authority.
   It prints the number of owned 体現形 with a main 書影, their originals' mean
   and total size, and the number of marks.
 
-- [ ] **Step 2: The local estimate,** so nothing waits on Step 1:
+- [x] **Step 2: The local estimate,** so nothing waits on Step 1:
   - **Count:** the Airtable census's owned 紙単行本 (1,031 shelved + 740
     purchased + 57 boxed = 1,828) is the upper bound on owned 体現形 with a
     書影.
@@ -121,14 +131,14 @@ deltas are the authority.
     smaller, so JPEG is an upper bound. Average the outputs.
   - **Expected order of size:** ~6 KB × 1,828 ≈ 11 MB at 104 px; ~70 KB × 1,828
     ≈ 125 MB at 600 px. Marks add at most ~80 × 70 KB.
-- [ ] **Step 3: Record it in D9,** under "Within a PWA's limits": the count
+- [x] **Step 3: Record it in D9,** under "Within a PWA's limits": the count
       (live when Step 1 has run, else the estimate, marked as such), the mean
       resized size at 104 and 600 px, the total at each, and the iOS quota it is
       checked against (WebKit's Home Screen web app quota; checked on the
       owner's iPhone in Gate 4 through the ☰ storage line). If the 600 px total
       fits within a tenth of the quota, say so: the owner may then prefer one
       size for both (see the design gap on the full-size tap).
-- [ ] **Step 4: Format and commit.** `mise run format`, then
+- [x] **Step 4: Format and commit.** `mise run format`, then
       `jj commit -m "docs(openspec): triage-layout D9, the owned cover total (#420)"`
 
 ### Task 2: The migration
@@ -149,8 +159,10 @@ deltas are the authority.
   - **`isbn_holding`**, its 9 columns unchanged, then `cover_path`, `mark_path`,
     `mark_mime` (text).
   - **`shop_add_state`**, its columns unchanged, then `settled_at timestamptz`:
-    `coalesce(d.created_at, w.created_at)` (the `shop_add_added` or
-    `shop_add_withdrawn` row's), NULL while queued or kept.
+    `coalesce(d.created_at, w.created_at, CASE WHEN k.reason = 'already_tracked' THEN k.created_at END)`
+    (the `shop_add_added`, `shop_add_withdrawn` or, for 登録済み,
+    `shop_add_kept` row's; Gate 3), NULL while queued or kept for another
+    reason.
   - **`isbn_lookup(isbn text)`**, its 18 OUT columns unchanged, then
     `cover_path text, mark_path text, mark_mime text`. EXECUTE for
     `authenticated, discovery_worker, service_role` (as the default privileges
@@ -159,14 +171,15 @@ deltas are the authority.
     `is_main` for the cover; `体現形_実効_結合商標` → `結合商標` for the mark,
     else the 出版社's first `結合商標` by `display_order, id`.
 
-- [ ] **Step 1: Write the failing pgTAP file** `410_triage_layout.test.sql`, one
+- [x] **Step 1: Write the failing pgTAP file** `410_triage_layout.test.sql`, one
       transaction, fixtures in the 41000 block. Copy 140's
       `pg_temp.as_role_value`. Fixtures: 出版社 P with a mark (display_order 1)
       and a second one (display_order 2); シリーズ S of P with a mark and a
       default term 百合 (`シリーズ_統制語`); 著作 W; two pending, non-loaded
       体現形 in S, one with a main 書影; one pending 体現形 of P with no
-      シリーズ; one shelved 体現形 in S with a main 書影 and an ISBN; three adds
-      (one added 3 days ago, one withdrawn, one queued). Cases:
+      シリーズ; one shelved 体現形 in S with a main 書影 and an ISBN; five adds
+      (one added 3 days ago, one withdrawn, one queued, one kept
+      `already_tracked`, one kept `not_found`). Cases:
   - `discovery_candidates: old columns keep their places` —
     `information_schema.columns` ordinal positions: the 9 old names at 1–9, the
     7 new ones at 10–16 in the order above.
@@ -194,9 +207,17 @@ deltas are the authority.
     `modified_at`) and a `shop_add_warning` insert.
   - `shop_add_state: settled_at for withdrawn; NULL while queued` — the
     withdrawn row's `created_at`; NULL for the queued add.
-- [ ] **Step 2: Run it and see it fail.** `mise run db:test`. Expected: 410
+  - `shop_add_state: settled_at for 登録済み, not for 該当なし` (Gate 3) — the
+    `already_tracked` kept row's `created_at`, unmoved by an update to the kept
+    row; NULL for the `not_found` one.
+  - **Ruling (implementation):** the no-シリーズ candidate is in a second
+    著作. A シリーズ default applies to the whole 著作 (`巻_実効_統制語` reads
+    `著作_実効_統制語`), so a no-シリーズ 巻 of W carries 百合 too, as
+    `shop_copy.term_ids` would. Also added:
+    `shop_add_state: settled_at appended after warnings` (the Appended rule).
+- [x] **Step 2: Run it and see it fail.** `mise run db:test`. Expected: 410
       fails on the missing columns; 000 to 400 pass.
-- [ ] **Step 3: Write the migration.** Header comment naming the change, D8 and
+- [x] **Step 3: Write the migration.** Header comment naming the change, D8 and
       the spec requirements. Each view body is copied from its latest definition
       with the new columns appended: `discovery_candidates` from
       `20261213000100_discovery_workers.sql` (add
@@ -212,15 +233,15 @@ deltas are the authority.
       `discovery_candidates`' view comment gains "with its 著作, シリーズ, main
       書影, effective mark and effective terms (triage-layout D8)". Re-state
       `REVOKE ALL ON discovery_candidates FROM anon, discovery_worker;`.
-- [ ] **Step 4: Regenerate the snapshot.** `mise run db:dump`, then
+- [x] **Step 4: Regenerate the snapshot.** `mise run db:dump`, then
       `mise run db:test`. Expected: every file passes, 110's and 140's
       `isbn_lookup` checks included, and the snapshot check passes. Then
       `mise run check:sql`. Expected: clean.
-- [ ] **Step 5: Check the copied bodies.** For each view,
+- [x] **Step 5: Check the copied bodies.** For each view,
       `diff <(sed -n '/VIEW shop_add_state/,/;$/p' supabase/migrations/20261222000100_kept_add_new_work.sql) <(sed -n '/VIEW shop_add_state/,/;$/p' supabase/migrations/20261223000200_triage_layout.sql)`
       (and likewise for the other two and `isbn_lookup`) shows only the added
       lines. Keep the four diffs for the PR body.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
       `jj commit -m "feat(schema): candidates, holdings and isbn_lookup carry covers and marks (#420)"`
 
 ### Task 3: The pure rules: order, folds, release dates and the adds' sections
@@ -266,8 +287,9 @@ deltas are the authority.
   - `export const SETTLED_DAYS = 7`.
   - `export function addSection(add, now = new Date()): "check" | "adds" | null`:
     `"check"` when `needsOwner(add)`; `"adds"` when it has a warning, or is not
-    `added`/`withdrawn`, or has no `settled_at` (an old snapshot, D8), or
-    settled less than 7 × 24 h before `now`; else `null`.
+    settled (`added`, `withdrawn`, or `kept` as `already_tracked`; Gate 3), or
+    has no `settled_at` (an old snapshot, D8), or settled less than 7 × 24 h
+    before `now`; else `null`.
   - `knownAdds()` rows gain `settled_at: row.settled_at ?? null` (local adds:
     `null`).
 
@@ -308,8 +330,9 @@ deltas are the authority.
       and add `test_adds_listed_seven_days` (A settled add leaves after 7 days):
       with `now` fixed, `added` settled 6 days ago → `"adds"`; 8 days ago →
       `null`; 8 days ago with a warning → `"adds"`; `withdrawn` 8 days ago →
-      `null`; `added` with `settled_at` null → `"adds"`; `queued` 30 days old →
-      `"adds"`; kept `not_found` with no action → `"check"`; the same with
+      `null`; kept `already_tracked` 8 days ago → `null`, 6 days ago → `"adds"`
+      (Gate 3); `added` with `settled_at` null → `"adds"`; `queued` 30 days old
+      → `"adds"`; kept `not_found` with no action → `"check"`; the same with
       `action: "retry"` → `"adds"` (Review Focus 3).
 - [ ] **Step 3: Run them and see them fail.**
       `uv run --locked pytest tests/app/test_shop_candidates.py tests/app/test_shop_adds.py -q`.
@@ -580,13 +603,13 @@ deltas are the authority.
 - Produces (`cache.js`):
   - `export const OWNED_STATUSES = ["purchased", "shelved", "boxed", "stored", "superseded"]`
     (moved from `scan.js`'s `OWNED_ORDER`, which imports it).
-  - `export const OWNED_WIDTH = 104` (D9: 2× the 52 px thumbnail) and
-    `export const OWNED_IMAGE_BYTES`, both as Task 1 recorded.
-  - An image may carry `width`; `download` asks imgproxy for
-    `image.width ?? WIDTH`.
+  - `export const OWNED_IMAGE_BYTES`, as Task 1 recorded (about 70 KB, the 600
+    px copy). No `OWNED_WIDTH` (Gate 3): owned images are fetched at `WIDTH`,
+    under the list copies' key.
   - `export function ownedImagesOf(holdings): Image[]`: the main 書影 of every
-    row whose `item_statuses` meets `OWNED_STATUSES` (with
-    `width: OWNED_WIDTH`), and every row's mark, once each, sorted by key.
+    row whose `item_statuses` meets `OWNED_STATUSES`, and every row's mark, in
+    the same `{bucket, path, mime}` shape `imagesOf` gives (no `width`), once
+    each, sorted by key.
   - `export function keepKeys(holdings, copies): string[]`: the keys of
     `imagesOf(copies)` and of `ownedImagesOf(holdings)`, together.
   - `export function hasRoom(estimate: {quota, usage} | null, count: number, bytesEach: number): boolean`:
@@ -617,7 +640,8 @@ deltas are the authority.
 - [ ] **Step 1: Write the failing bun tests** in `test_shop_cache.py`'s script:
   - `test_owned_images_of`: rows with `item_statuses` `["shelved"]` and a cover,
     `["want"]` and a cover, `[]` and a mark, and a row with no image columns:
-    the shelved cover (with `width` 104) and the mark only.
+    the shelved cover and the mark only, with the keys `imagesOf` gives the same
+    paths (Gate 3: one size, one key).
   - `test_keep_keys_union` (A list copy keeps its cover): a cover key named by a
     `shop_copy` row and by no holding is kept; one named by an owned holding and
     no copy is kept; one named by neither is not; `pruneImages(keepKeys(…))`
@@ -625,9 +649,8 @@ deltas are the authority.
   - `test_room_check` (Not enough room):
     `hasRoom({quota: 100, usage: 60}, 4, 5)` true; `(…, 5, 5)` false;
     `hasRoom(null, 1000, 1000)` true.
-  - `test_owned_width_asked`: `cacheImages` over an image with `width: 104`
-    calls `download` with `{ transform: { width: 104 } }`; `lanes: 1` never has
-    two downloads in flight.
+  - `test_owned_lanes`: `cacheImages(…, { lanes: 1 })` never has two downloads
+    in flight, and asks for `{ transform: { width: WIDTH } }` (600, Gate 3).
 - [ ] **Step 2: Write the failing stack tests.** A helper
       `_owned_with_images(stack) -> dict`, in one connection: 著作 `{TITLE}G` in
       a new シリーズ `{TITLE}レーベル三` (PNG mark uploaded), volumes 1 and 2,
