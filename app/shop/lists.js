@@ -238,15 +238,21 @@ const NAMED_WANT = ["出版社", "シリーズ"];
 const NAMED_USED = ["出版社"];
 
 // A want-list heading (shop-native-chrome D8): 「出版社 › シリーズ」, or the
-// 出版社 and 「レーベルなし」.
+// 出版社 and 「レーベルなし」. Each name is a part that wraps only inside
+// itself (shop.css), and 「›」 ends the 出版社's part after a no-break space,
+// so it never starts a line (client/app-design: A name breaks only between
+// its parts). VoiceOver reads the two names, not the mark.
 function seriesHeading(row) {
   const el = document.createElement("h2");
   el.className = "group-series";
-  el.append(
-    heading("span", "publisher", row["出版社"], "noPublisher"),
-    " › ",
-    heading("span", "series", row["シリーズ"], "noSeries"),
-  );
+  const publisher = document.createElement("span");
+  publisher.className = "publisher";
+  const mark = document.createElement("span");
+  mark.className = "mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = "\u00a0›";
+  publisher.append(heading("span", "name", row["出版社"], "noPublisher"), mark);
+  el.append(publisher, " ", heading("span", "series", row["シリーズ"], "noSeries"));
   return el;
 }
 

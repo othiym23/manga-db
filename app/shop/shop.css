@@ -557,6 +557,15 @@ select {
   overflow-wrap: break-word;
 }
 
+/* Each name in a heading whole where it fits, wrapping only inside itself
+   when it alone is wider than the column, as the card's imprint parts
+   (client/app-design: A name breaks only between its parts). */
+#list h2 .publisher,
+#list h2 .series {
+  display: inline-block;
+  max-width: 100%;
+}
+
 /* The cover (if any) on the left, the mark (if any) on the right; a missing
    image takes no space and leaves no placeholder. */
 .card {

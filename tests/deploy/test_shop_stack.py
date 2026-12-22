@@ -1324,7 +1324,8 @@ def test_want_list_order(stack, world, shop_signed_in):
     sequence = page.evaluate(
         """() => [...document.querySelectorAll("#list h2, #list h3, #list article.card")]
           .map((el) => el.matches("article.card") ? el.dataset.copyId
-            : el.tagName.toLowerCase() + ":" + el.textContent.trim())"""
+            : el.tagName.toLowerCase() + ":"
+              + el.textContent.replace(/\\s+/g, " ").trim())"""
     )
     items = [
         item
@@ -1491,7 +1492,18 @@ def test_list_controls_fit(stack, world, shop_signed_in):
                 assert len({round(box[0]) for box in boxes}) == 1, (where, boxes)
                 assert len({box[4] for box in boxes}) == 1, (where, boxes)
                 assert boxes[0][4] >= 43.5, (where, boxes)
-                assert max(box[3] for box in boxes) <= width, (where, boxes)
+                # Within the column: the nav's own box, not the viewport.
+                nav = page.evaluate(
+                    """() => { const n = document.querySelector("#presets");
+                      return [n.scrollWidth, n.clientWidth,
+                        n.getBoundingClientRect().right]; }"""
+                )
+                assert nav[0] <= nav[1], (where, nav)
+                assert max(box[3] for box in boxes) <= nav[2] + 0.5, (where, boxes, nav)
+                # The control's accessible name (M6), in the language shown.
+                expect(page.locator("#presets")).to_have_attribute(
+                    "aria-label", {"ja": "リストの種類", "en": "List type"}[lang]
+                )
                 _one_line(page, "#presets button", where)
                 expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
                 expect(page.locator('#presets [data-preset="want"]')).to_have_attribute(
@@ -2041,6 +2053,14 @@ def _patched_id(request) -> int:
 COPY_ROUTE = re.compile(r".*/rest/v1/.*")
 
 
+# The controls on the cards `selector` matches that paint a background.
+FILLED_CONTROLS = """(selector) => [...document.querySelectorAll(selector)]
+  .flatMap((card) => [...card.querySelectorAll("button, select, input, summary")])
+  .filter((el) => !["rgba(0, 0, 0, 0)", "transparent"]
+    .includes(getComputedStyle(el).backgroundColor))
+  .map((el) => el.className || el.tagName)"""
+
+
 def test_cart_add(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: The cart button is tinted until the
     copy is in the cart) Before and after, in both themes, and (Buttons
@@ -2053,6 +2073,12 @@ def test_cart_add(stack, world, shop_signed_in):
     expect(button).to_have_attribute("aria-pressed", "false")
     isbn = _card(page, world["a1"]).locator(".isbn")
     expect(isbn).to_have_css("font-weight", "400")
+    # No control on a list card is filled, but the cart button of a copy in
+    # the cart (world c's): a1's is outlined before the tap.
+    filled = page.evaluate(
+        FILLED_CONTROLS, '#list article.card:not([data-status="in cart"])'
+    )
+    assert filled == [], filled
     for _, t in _schemes(page):  # outlined in the accent: no fill
         got = style(button)
         assert got["background"] == "rgba(0, 0, 0, 0)", got
@@ -2070,6 +2096,17 @@ def test_cart_add(stack, world, shop_signed_in):
     card = _card(page, world["a1"])
     expect(card.locator(".status")).to_have_count(0)
     assert (card.text_content() or "").count("カゴの中") == 1
+    # The filled ones are the cart buttons of copies in the cart, a1's now
+    # among them, and only those (spec: No other control on a list card SHALL
+    # be filled).
+    filled = page.evaluate(
+        FILLED_CONTROLS, '#list article.card:not([data-status="in cart"])'
+    )
+    assert filled == [], filled
+    in_cart = page.evaluate(
+        FILLED_CONTROLS, '#list article.card[data-status="in cart"]'
+    )
+    assert in_cart and set(in_cart) == {"cart"}, in_cart
     expect(_pending(page)).to_have_text("0")
 
 
@@ -7821,6 +7858,15 @@ HEADER_LINES = "h1, button, summary, #menu-sync p"
 SYNC_LINES = ("#pending", "#unsent", "#kept-adds", "#last-sync", "#storage", "#send")
 
 
+# True once --header-height (app.js, a ResizeObserver) is the header's height.
+HEADER_HEIGHT_SET = """() => {
+  const set = parseFloat(getComputedStyle(document.documentElement)
+    .getPropertyValue("--header-height"));
+  const box = document.querySelector("header").getBoundingClientRect().height;
+  return Math.abs(set - box) < 0.5;
+}"""
+
+
 def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
     """Scenarios (client/app-design): 新刊's actions with a cover at 390 px;
     Every label in the shop at 320 px; The header at 320 px; Controls on the
@@ -7942,12 +7988,22 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
                 for line in SYNC_LINES:
                     expect(page.locator(line)).to_be_visible()
                 _one_line(page, HEADER_LINES, (lang, "header"), "header")
+                # The sticky headings' offset (design Risks): --header-height
+                # is the header's measured height, also when it wraps.
+                page.wait_for_function(HEADER_HEIGHT_SET)
                 header = page.evaluate(
                     """() => { const h = document.querySelector("header");
                       return [h.scrollWidth, h.clientWidth]; }"""
                 )
                 assert header[0] <= header[1], (lang, header)
                 page.keyboard.press("Escape")
+            # In English on 新刊, with the pill, the bar wraps to two rows
+            # (D2); --header-height follows it.
+            _from_menu(page, '[data-menu="triage"]')
+            expect(page.locator("header h1")).to_contain_text("Newly published")
+            page.wait_for_function(HEADER_HEIGHT_SET)
+            height = page.evaluate("document.querySelector('header').offsetHeight")
+            assert height > 60, height  # two rows, not one
         finally:
             page.context.set_offline(False)
     finally:
@@ -7955,6 +8011,10 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
 
 
 IMPRINT = ("ASCII Media Works", "ASCII MEDIA WORKS")  # sample names (spec)
+# A Japanese 出版社 and シリーズ whose want-list heading is wider than 320 px:
+# with no space to break at, a name could split anywhere (review I1). Named
+# 買物試験… so that _clear_world removes the シリーズ.
+IMPRINT_JA = (f"{TITLE}スクウェア・エニックス", f"{TITLE}ガンガンコミックスONLINE")
 # Titles of 20 to 46 characters, katakana with a small kana and a 長音符 in
 # every three: at any line length from 10 to 23 characters one of them fills
 # its last line exactly, the case where a 巻次 is pushed onto a line alone.
@@ -8083,6 +8143,13 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
                 (other,),
             )
             owned[other] = (isbn, title)
+        publisher_ja = _publisher(conn, IMPRINT_JA[0], "Square Enix")
+        (series_ja,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノガンガン') RETURNING id",
+            (publisher_ja, IMPRINT_JA[1]),
+        ).fetchone()
+        build.copy(build.work(f"{TITLE}ガンガン"), "1", publisher_ja, "want", series_ja)
     page.set_viewport_size({"width": 320, "height": 844})
     try:
         # Each owned ISBN as an ISBN-only line on the board (its title from
@@ -8099,6 +8166,17 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         for copy_id in copies:
             expect(_card(page, copy_id)).to_be_visible()
         _settled(page, "#list article.card .title")
+        # The want list's headings name the 出版社 and シリーズ: each name
+        # whole on its lines, and 「›」 never starting a line.
+        for names in (IMPRINT, IMPRINT_JA):
+            title = page.locator("#list h2.group-series", has_text=names[0])
+            expect(title).to_have_count(1)
+            faults += [("heading split", w) for w in _words_split(title, names)]
+            text = title.text_content() or ""
+            at = text.index("›")
+            (mark,) = _text_ranges(title, [(at, at + 1)])
+            if mark["starts"]:
+                faults.append(("› starts a line", text))
         for copy_id, title in copies.items():
             card = _card(page, copy_id)
             faults += _title_faults(card.locator(".title"), title, "12", "card")
