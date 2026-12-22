@@ -30,9 +30,15 @@ Bun.plugin({ name: "stub", setup(build) {
       "export const tx = (...a) => s().tx(...a);" }));
 }});
 
-// A path containing "fail" can't be downloaded.
-globalThis.__db = { storage: { from: () => ({ download: async (path) => {
+// A path containing "fail" can't be downloaded. Each download's options and
+// the most in flight at once are recorded (triage-layout: test_owned_lanes).
+const flight = { now: 0, most: 0, options: [] };
+globalThis.__db = { storage: { from: () => ({ download: async (path, options) => {
+  flight.now += 1;
+  flight.most = Math.max(flight.most, flight.now);
+  flight.options.push(options ?? null);
   await new Promise((r) => setTimeout(r, Math.random() * 5));
+  flight.now -= 1;
   if (path.includes("fail")) return { data: null, error: new Error("404") };
   return { data: { type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) },
            error: null };
@@ -56,12 +62,15 @@ globalThis.createImageBitmap = async (blob) => {
   return { width: w, height: h, close() {} };
 };
 
-const { cacheImages, imagesOf, pruneImages } = await import(process.argv[1]);
+const { cacheImages, hasRoom, imagesOf, keepKeys, ownedImagesOf, pruneImages } = await import(
+  process.argv[1]
+);
 const image = (path) => ({ bucket: "cover_image", path, mime: null });
 
 // have: keys already stored; paths: listed; room: puts accepted before
 // QuotaExceededError (null: no limit).
-async function run({ have, paths, room = null, none = {}, failed = {}, shelf: s = {} }) {
+async function run({ have, paths, room = null, none = {}, failed = {}, shelf: s = {},
+                    options }) {
   const stored = [...have];
   const prefs = { amazonNone: { ...none }, amazonFailed: { ...failed } };
   shelf = s;
@@ -82,6 +91,7 @@ async function run({ have, paths, room = null, none = {}, failed = {}, shelf: s 
   const result = await cacheImages(
     paths.map((p) => (typeof p === "string" ? image(p) : p)),
     (p) => progress.push({ ...p }),
+    ...(options ? [options] : []),
   );
   return { result, progress, stored, prefs: prefs.amazonNone, state: prefs, calls: [...amazonCalls] };
 }
@@ -123,7 +133,32 @@ const pruned = await run({ have: ["amazon/1111111111", "amazon/5555555555"], pat
                            none: { "1111111111": now, "5555555555": now } });
 await pruneImages(["amazon/1111111111"]);
 
+// Owned images (triage-layout D9): the main 書影 of an owned holding and every
+// holding's mark, under the keys imagesOf gives (Gate 3: one size, one key).
+const holdings = [
+  { item_statuses: ["shelved"], cover_path: "c/owned.jpg", mark_path: null },
+  { item_statuses: ["want"], cover_path: "c/wanted.jpg", mark_path: null },
+  { item_statuses: [], cover_path: null, mark_path: "m/mark.png", mark_mime: "image/png" },
+  { item_statuses: ["boxed"] },
+];
+const owned = ownedImagesOf(holdings);
+const sameKeys = imagesOf([holdings[0], holdings[2]]).map((i) => `${i.bucket}/${i.path}`);
+// keepKeys: a list copy's cover, an owned holding's cover; not a stray one.
+const copies = [{ cover_path: "c/listed.jpg", mark_path: null, isbn: null }];
+const keep = keepKeys(holdings, copies);
+const kept = await run({ have: ["cover_image/c/listed.jpg", "cover_image/c/owned.jpg",
+                                "cover_image/c/stray.jpg"], paths: [] });
+await pruneImages(keep);
+flight.most = 0;
+flight.options.length = 0;
+const lanes = await run({ have: [], paths: names(8, "lane"), options: { lanes: 1 } });
+const laneFlight = { most: flight.most, options: [...flight.options] };
+
 console.log(JSON.stringify({
+  owned: owned.map((i) => `${i.bucket}/${i.path}`), ownedShape: owned, sameKeys, keep,
+  keptAfterPrune: kept.stored, lanes: { saved: lanes.result.saved, ...laneFlight },
+  room: [hasRoom({ quota: 100, usage: 60 }, 4, 5), hasRoom({ quota: 100, usage: 60 }, 5, 5),
+         hasRoom(null, 1000, 1000)],
   order, quota, none, down: { calls: down.calls.length, failed: Object.keys(down.state.amazonFailed) },
   later: later.calls.map((c) => c.url.split("/P/")[1].slice(0, 10)),
   pruned: { stored: pruned.stored, prefs: pruned.state.amazonNone },
@@ -234,3 +269,39 @@ def test_failed_amazon_downloads_wait_an_hour_and_stop_the_run(answers):
     assert set(answers["later"]) == (
         {f"{1000000000 + i}" for i in range(20)} - set(down["failed"])
     ) | {"2000000000"}
+
+
+def test_owned_images_of(answers):
+    """The main 書影 of an owned holding and every holding's mark, once each,
+    sorted, in imagesOf's shape and keys (triage-layout D9; Gate 3)."""
+    assert answers["owned"] == ["composite_mark/m/mark.png", "cover_image/c/owned.jpg"]
+    assert answers["owned"] == sorted(answers["sameKeys"])
+    assert all(set(i) == {"bucket", "path", "mime"} for i in answers["ownedShape"])
+
+
+def test_keep_keys_union(answers):
+    """A list copy keeps its cover, and so does an owned holding; a key named
+    by neither is pruned (spec: A list copy keeps its cover)."""
+    assert set(answers["keep"]) == {
+        "cover_image/c/listed.jpg",
+        "cover_image/c/owned.jpg",
+        "composite_mark/m/mark.png",
+    }
+    assert answers["keptAfterPrune"] == [
+        "cover_image/c/listed.jpg",
+        "cover_image/c/owned.jpg",
+    ]
+
+
+def test_room_check(answers):
+    """Room to spare is half the free space; no estimate, no check (spec: Not
+    enough room)."""
+    assert answers["room"] == [True, False, True]
+
+
+def test_owned_lanes(answers):
+    """One lane: never two downloads at once, each at the list copies' 600 px
+    (Gate 3)."""
+    assert answers["lanes"]["saved"] == 8
+    assert answers["lanes"]["most"] == 1
+    assert answers["lanes"]["options"] == [{"transform": {"width": 600}}] * 8

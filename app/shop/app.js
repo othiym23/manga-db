@@ -32,8 +32,12 @@ import {
 } from "./auth.js";
 import {
   cacheImages,
+  hasRoom,
   imageKey,
   imagesOf,
+  keepKeys,
+  OWNED_IMAGE_BYTES,
+  ownedImagesOf,
   pruneImages,
   snapshot,
 } from "./cache.js";
@@ -82,7 +86,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
-import { all, get, put } from "./idb.js";
+import { all, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
   doujinshiRowsFor,
@@ -193,6 +197,8 @@ function relabel() {
 // The menu's storage line (D15 item 6; shop-native-chrome D3): persisted() and the estimate's
 // usage, in MB (one decimal under 10). Hidden when the API is missing.
 let storageShown = null; // {persisted, usage}, or null
+// Whether the last owned pass found too little room (triage-layout D9).
+let coversNoRoom = false;
 
 const formatMB = (bytes) => {
   const mb = bytes / 1024 / 1024;
@@ -203,10 +209,12 @@ function renderStorage() {
   const line = $("#storage");
   line.hidden = !storageShown;
   if (!storageShown) return;
-  line.classList.toggle("warn", !storageShown.persisted);
-  line.textContent = t(
-    storageShown.persisted ? "storagePersistent" : "storageTransient",
-  ).replace("{used}", formatMB(storageShown.usage));
+  line.classList.toggle("warn", !storageShown.persisted || coversNoRoom);
+  line.textContent =
+    t(storageShown.persisted ? "storagePersistent" : "storageTransient").replace(
+      "{used}",
+      formatMB(storageShown.usage),
+    ) + (coversNoRoom ? ` · ${t("covers.noRoom")}` : "");
 }
 
 async function refreshStorage() {
@@ -1285,7 +1293,8 @@ function refreshImages() {
 }
 
 async function saveImages() {
-  const images = imagesOf(await snapshot("shop_copy"));
+  const [copies, holdings] = await Promise.all([snapshot("shop_copy"), snapshot("isbn_holding")]);
+  const images = imagesOf(copies);
   const { added, saved, total, full } = await cacheImages(images, (progress) =>
     setImages({ key: "imagesSaving", ...progress }),
   );
@@ -1293,10 +1302,47 @@ async function saveImages() {
   else if (saved < total) setImages({ key: "imagesPartial", saved, total });
   else if (added > 0) setImages({ key: "imagesSaved", saved, total });
   else setImages(null); // nothing needed saving
-  await pruneImages(images.map(imageKey));
+  if (!full && (await get("prefs", COVERS_SAVING)) === true) await saveOwned(holdings);
+  // Kept: what a list copy or an owned holding names (D9), never the list's alone.
+  await pruneImages(keepKeys(holdings, copies));
   refreshStorage();
   if (added > 0) await renderList();
 }
+
+// The owned pass (triage-layout D9), once the owner has chosen 表紙を保存:
+// the owned covers and the marks not yet stored, one at a time, unless the
+// estimate leaves too little room, which the storage line then says.
+const COVERS_SAVING = "coversSaving";
+
+async function saveOwned(holdings) {
+  const have = new Set(await keys("images"));
+  const owned = ownedImagesOf(holdings).filter((image) => !have.has(imageKey(image)));
+  let estimate = null;
+  try {
+    estimate = await navigator.storage.estimate();
+  } catch {
+    estimate = null; // no estimate: nothing to check against
+  }
+  coversNoRoom = owned.length > 0 && !hasRoom(estimate, owned.length, OWNED_IMAGE_BYTES);
+  if (coversNoRoom || owned.length === 0) return;
+  await cacheImages(owned, () => {}, { lanes: 1 });
+}
+
+// 「表紙を保存」 (D9): remembered on the device, so each later sync fills in
+// what is missing; persistent storage asked for before the first fill.
+$("#save-covers").addEventListener("click", async () => {
+  await put("prefs", true, COVERS_SAVING);
+  // Asked before the fill starts, not awaited: a browser may leave the
+  // question unanswered (WebKit headless does), and a refusal changes
+  // nothing here; the storage line says 永続でない.
+  Promise.resolve(navigator.storage?.persist?.())
+    .catch(() => {})
+    .finally(refreshStorage);
+  // A run already going read the choice before it was made: the fill
+  // follows it.
+  await imagesRun?.catch(() => {});
+  await refreshImages();
+});
 
 // Title search and adds ---------------------------------------------------
 

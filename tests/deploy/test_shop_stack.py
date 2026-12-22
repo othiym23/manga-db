@@ -632,6 +632,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("view"); // the remembered view (D14)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
+    t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -5756,6 +5757,211 @@ def _owned_copies(page, lang: str) -> None:
     page.set_viewport_size({"width": 1280, "height": 720})
 
 
+# Owned results' images (triage-layout D9) -----------------------------------
+
+SERIES_3 = f"{TITLE}レーベル三"
+
+# navigator.storage.persist() calls, counted in sessionStorage "persisted".
+# On the prototype: WebKit ignores a method set on navigator.storage itself
+# (checked 2026-12-22).
+PERSIST_SPY = """(() => {
+  if (!self.StorageManager) return;
+  StorageManager.prototype.persist = async () => {
+    sessionStorage.setItem("persisted", String(Number(sessionStorage.getItem("persisted") ?? 0) + 1));
+    return true;
+  };
+})()"""
+
+# An estimate with no room left (spec: Not enough room).
+NO_ROOM = """(() => {
+  if (self.StorageManager) {
+    StorageManager.prototype.estimate = async () => ({ quota: 1000, usage: 1000 });
+  }
+})()"""
+
+
+def _owned_with_images(stack) -> dict:
+    """著作 G in a new シリーズ 三 (a PNG mark), volumes 1 and 2, each with a
+    main 書影 (a PNG) and one shelved copy. Cleaned by _clear_world (its
+    titles are TITLE…). Returns each volume's ISBN and the image keys."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = _publisher(conn, PUBLISHER, "Kaimono")
+        (series,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノサン') RETURNING id",
+            (publisher, SERIES_3),
+        ).fetchone()
+        build = _Builder(conn)
+        build.isbns = 900  # clear of the world's 97840099…
+        work = build.work(f"{TITLE}G")
+        out = {}
+        for volume in ("1", "2"):
+            copy_id, manifestation = build.copy(
+                work, volume, publisher, "shelved", series
+            )
+            cover = f"shop-test/G-{manifestation}.png"
+            _upload(stack, "cover_image", cover, _png(), "image/png")
+            conn.execute(
+                "INSERT INTO 書影 (体現形_id, image_path, image_mime, is_main) "
+                "VALUES (%s, %s, 'image/png', true)",
+                (manifestation, cover),
+            )
+            out[f"isbn{volume}"] = _isbn_of_manifestation(conn, manifestation)
+            out[f"cover{volume}"] = cover
+        mark = f"shop-test/{series}.png"
+        _upload(stack, "composite_mark", mark, _png(16, 16), "image/png")
+        conn.execute(
+            "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+            "VALUES (%s, %s, 'image/png')",
+            (series, mark),
+        )
+        out["mark"] = mark
+    return out
+
+
+def _isbn_of_manifestation(conn, manifestation: int) -> str:
+    return conn.execute(
+        "SELECT isbn FROM 体現形 WHERE id = %s", (manifestation,)
+    ).fetchone()[0]
+
+
+def _held(page):
+    return page.locator("#scan-result article.card.held")
+
+
+def _await_keys(page, wanted, timeout_s: float = 20) -> list:
+    """IMAGE_KEYS once every key in `wanted` is in it."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        keys = page.evaluate(IMAGE_KEYS)
+        if set(wanted) <= set(keys) or time.monotonic() > deadline:
+            return keys
+        page.wait_for_timeout(250)
+
+
+def test_owned_result_images(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: An owned result shows its cover and
+    mark) Owned, online; Owned, offline, not saved; Owned, offline, saved;
+    (Owned covers are kept on the device) Not started by itself; Saved after
+    a sync; Resumed after a reload."""
+    page = shop_signed_in
+    page.add_init_script(PERSIST_SPY)
+    g = _owned_with_images(stack)
+    keys = {name: f"cover_image/{g[name]}" for name in ("cover1", "cover2")}
+    keys["mark"] = f"composite_mark/{g['mark']}"
+    result = page.locator("#scan-result")
+    _fresh(page)
+    # 1. Online: the cover first, the mark last, in a card under the band.
+    _open_scan(page)
+    _type_isbn(page, g["isbn1"])
+    expect(result).to_have_attribute("data-kind", "owned")
+    held = _held(page)
+    expect(held.locator("img.cover")).to_have_count(1)
+    expect(held.locator("img.mark")).to_have_count(1)
+    assert held.evaluate("(c) => c.firstElementChild.matches('img.cover')")
+    assert held.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+    assert result.evaluate("(r) => r.firstElementChild.matches('.verdict')")
+    held.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    # Not started by itself: the list's images are saved, no owned cover.
+    stored = _await_keys(
+        page, [f"cover_image/shop-test/{_a1_manifestation(stack, world)}.png"]
+    )
+    assert not {keys["cover1"], keys["cover2"]} & set(stored), stored
+    # 2. Offline, not saved: no image, no placeholder; band, title and ISBN.
+    page.context.set_offline(True)
+    try:
+        _type_isbn(page, UNTRACKED)
+        expect(result).to_have_attribute("data-isbn", UNTRACKED)
+        _type_isbn(page, g["isbn1"])
+        expect(result).to_have_attribute("data-kind", "owned")
+        expect(result.locator(".verdict")).to_have_text("所蔵済み")
+        expect(held.locator(".title")).to_have_text(f"{TITLE}G 1")
+        expect(held.locator(".isbn")).to_have_count(1)
+        page.wait_for_timeout(500)  # an image would have been drawn by now
+        expect(result.locator("img")).to_have_count(0)
+        assert held.evaluate("(c) => [...c.children].map((e) => e.className)") == [
+            "body"
+        ]
+    finally:
+        page.context.set_offline(False)
+    # 3. 表紙を保存, with G2's cover failing: persist() asked; G1's cover and
+    # the mark saved, not G2's.
+    fail_g2 = re.compile(rf"/storage/v1/.*/cover_image/{re.escape(g['cover2'])}")
+
+    def fail(route):
+        route.fulfill(status=500, body="")
+
+    persisted = "() => Number(sessionStorage.getItem('persisted') ?? 0)"
+    before = page.evaluate(persisted)  # boot asks once already
+    page.route(fail_g2, fail)
+    try:
+        _from_menu(page, "#save-covers")
+        stored = _await_keys(page, [keys["cover1"], keys["mark"]])
+        assert {keys["cover1"], keys["mark"]} <= set(stored), stored
+        assert keys["cover2"] not in stored
+        assert page.evaluate(persisted) == before + 1
+    finally:
+        page.unroute(fail_g2, fail)
+    # Resumed after a reload; saved after a sync: G2's cover, and no second
+    # request for G1's cover or the mark.
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.reload()
+    _app_shown(page)
+    _from_menu(page, "#send")
+    stored = _await_keys(page, [keys["cover2"]])
+    assert keys["cover2"] in stored, stored
+    assert not [u for u in asked if g["cover1"] in u or g["mark"] in u], asked
+    # 4. Offline, saved: both from the device.
+    page.context.set_offline(True)
+    try:
+        _open_scan(page)
+        _type_isbn(page, g["isbn1"])
+        expect(result).to_have_attribute("data-kind", "owned")
+        for kind in ("cover", "mark"):
+            expect(held.locator(f"img.{kind}")).to_have_attribute(
+                "src", re.compile("^blob:")
+            )
+    finally:
+        page.context.set_offline(False)
+
+
+def _a1_manifestation(stack, world) -> int:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (world["a1"],)
+        ).fetchone()[0]
+
+
+def test_owned_covers_no_room(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: Owned covers are kept on the device) Not
+    enough room: nothing saved, the storage line says so in the error colour,
+    and the result's cover comes from the network."""
+    page = shop_signed_in
+    page.add_init_script(NO_ROOM)
+    g = _owned_with_images(stack)
+    _fresh(page)
+    _from_menu(page, "#save-covers")
+    _open_menu(page)
+    storage = page.locator("#storage")
+    expect(storage).to_have_text(re.compile(r" · 空き容量が足りません$"))
+    for _, t in _schemes(page):
+        _paints(storage, color=t["error"])
+    page.emulate_media(color_scheme="no-preference")
+    page.keyboard.press("Escape")
+    stored = page.evaluate(IMAGE_KEYS)
+    assert not [k for k in stored if "/shop-test/G-" in k], stored
+    _open_scan(page)
+    _type_isbn(page, g["isbn1"])
+    expect(_held(page).locator("img.cover")).to_have_attribute(
+        "src", re.compile("^blob:")
+    )
+    assert not [k for k in page.evaluate(IMAGE_KEYS) if "/shop-test/G-" in k]
+
+
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: An owned result says what is owned)
     Two on the shelf, one in a box (online, in Japanese); Owned copies offline (the same
@@ -5919,7 +6125,11 @@ FILL = {"light": "#efeeea", "dark": "#2c2c31"}
 SHEET = {"light": "#ffffff", "dark": "#242428"}
 
 # The result's children, by class (the card's is "card").
-RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
+# A no-card result's lines are inside its card (article.card.held .body,
+# triage-layout D9), and are read as the result's own.
+RESULT_CHILDREN = """(r) => [...r.children]
+  .flatMap((c) => (c.matches("article.card.held") ? [...c.querySelector(".body").children] : [c]))
+  .map((c) => c.classList[0] ?? c.tagName)"""
 
 # Each verdict's word by language (the app's labels).
 VERDICTS = {
@@ -6026,7 +6236,8 @@ def test_scan_verdicts(stack, world, shop_signed_in):
                         # The title, then the ISBN in regular weight.
                         assert children[1:3] == ["title", "isbn"], (where, children)
                         expect(result.locator(".title")).to_have_text(f"{TITLE}D 1")
-                        expect(result.locator(":scope > .isbn")).to_have_css(
+                        # In its card (triage-layout D9).
+                        expect(result.locator(".held .isbn")).to_have_css(
                             "font-weight", "400"
                         )
                     elif case == "untracked":

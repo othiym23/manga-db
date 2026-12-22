@@ -17,8 +17,9 @@
 // 「文字で読む」 gives the camera up for iOS Live Text and takes the text
 // it inserts (shop-read-printed-isbn D4); the barcode loop never sees it.
 import { db } from "./auth.js";
-import { snapshot } from "./cache.js";
-import { applyLabels } from "./i18n.js";
+import { coverOf, imageSrc, markOf, OWNED_STATUSES, snapshot } from "./cache.js";
+import { amazonImg } from "./cover.js";
+import { applyLabels, t } from "./i18n.js";
 import { chosenStatus, statusChoice } from "./adds.js";
 import { all } from "./idb.js";
 import {
@@ -43,7 +44,7 @@ const FRAME_INTERVAL_MS = 150;
 
 // The owned set, as the schema's is_owned() defines it, in the item_status
 // enum's order (the owned copies' line, shop-scan-verdict D3).
-const OWNED_ORDER = ["purchased", "shelved", "boxed", "stored", "superseded"];
+const OWNED_ORDER = OWNED_STATUSES; // cache.js keeps them, for the owned images
 const OWNED = new Set(OWNED_ORDER);
 // Which status a listed volume shows when its copies differ: the one nearest
 // the shop first.
@@ -369,10 +370,17 @@ async function lookupOnline(isbn) {
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     pending: rows.flatMap(pendingCopies),
+    images: imagesOfRow(rows[0]),
   };
 }
 
 const plainIsbn = (code) => String(code ?? "").replace(/-/g, "");
+
+// A result's cover and mark (triage-layout D9), from its first row: null for
+// each it lacks (and for a server too old to send the columns).
+function imagesOfRow(row) {
+  return { cover: row ? coverOf(row) : null, mark: row ? markOf(row) : null };
+}
 
 async function lookupOffline(isbn) {
   const [holdings, adds, pending] = await Promise.all([
@@ -389,6 +397,7 @@ async function lookupOffline(isbn) {
     statuses: rows.flatMap((row) => row.item_statuses ?? []),
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
+    images: imagesOfRow(rows[0]),
     // The pending copies' cards (D17, #278): shop_copy rows of their own,
     // marked unlisted as the online ones are.
     pending: pending
@@ -701,9 +710,54 @@ function titleLine(title, parts) {
   return p;
 }
 
+// A no-card result's card (triage-layout D9): the 書影 (saved, else fetched;
+// else, online, Amazon's for a 978 ISBN) first, the lines in a .body, the
+// mark last. An image that can't be had leaves no element.
+function heldCard(isbn, kind, title, parts, statuses, images) {
+  const card = document.createElement("article");
+  card.className = "card held";
+  const body = document.createElement("div");
+  body.className = "body";
+  if (title) body.append(titleLine(title, parts));
+  body.append(line("isbn", isbn));
+  if (kind === "owned") body.append(ownedCopies(statuses));
+  card.append(body);
+  const image = (src, className, key) => {
+    const img = document.createElement("img");
+    img.className = className;
+    img.src = src;
+    img.alt = t(key);
+    return img;
+  };
+  if (images?.cover) {
+    imageSrc(images.cover).then((src) => {
+      if (src) card.prepend(image(src, "cover", "cover"));
+    });
+  } else if (navigator.onLine) {
+    const img = amazonImg(isbn);
+    if (img) {
+      img.className = "cover";
+      card.prepend(img);
+    }
+  }
+  imageSrc(images?.mark ?? null).then((src) => {
+    if (src) card.append(image(src, "mark", "mark"));
+  });
+  return card;
+}
+
 function renderVolume(
   isbn,
-  { kind, status: found, statuses = [], title, parts = null, pending = [], issue = null },
+  {
+    kind,
+    status: found,
+    statuses = [],
+    title,
+    parts = null,
+    pending = [],
+    issue = null,
+    images = null,
+  },
   copies,
 ) {
   // The snapshot's row wins: a pending copy put in the cart is in it then.
@@ -720,12 +774,15 @@ function renderVolume(
   result.append(verdict(kind, status));
   if (cards.length > 0) {
     result.append(...cards.map((row) => resultCard(row, status)));
+  } else if (kind === "owned" || (kind === "listed" && title)) {
+    // An owned or known volume (triage-layout D9): a card, its cover left
+    // and mark right, around the title, the ISBN and the owned copies.
+    result.append(heldCard(isbn, kind, title, parts, statuses, images));
   } else if (kind !== "issue") {
     // The title, then the ISBN once (a card shows its own: shop-adds-polish,
     // owner's answer 5), in regular weight (D4).
     if (title) result.append(titleLine(title, parts));
     result.append(line("isbn", isbn));
-    if (kind === "owned") result.append(ownedCopies(statuses));
   }
   if (issue) result.append(...issueLines(isbn, issue, kind !== "issue"));
   if (kind === "untracked") {

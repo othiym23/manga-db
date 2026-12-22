@@ -34,7 +34,7 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 7. Owned images
 
-- [ ] 7.1 An owned result's cover and mark; 「表紙を保存」, the room check and
+- [x] 7.1 An owned result's cover and mark; 「表紙を保存」, the room check and
       the prune rule (plan Task 7)
 
 ## 8. Verify

@@ -670,7 +670,7 @@ deltas are the authority.
 - Produces (labels): `covers.save` 表紙を保存 / "Save covers"; `covers.noRoom`
   「空き容量が足りません」 / "Not enough room" (new; for #423).
 
-- [ ] **Step 1: Write the failing bun tests** in `test_shop_cache.py`'s script:
+- [x] **Step 1: Write the failing bun tests** in `test_shop_cache.py`'s script:
   - `test_owned_images_of`: rows with `item_statuses` `["shelved"]` and a cover,
     `["want"]` and a cover, `[]` and a mark, and a row with no image columns:
     the shelved cover and the mark only, with the keys `imagesOf` gives the same
@@ -684,7 +684,7 @@ deltas are the authority.
     `hasRoom(null, 1000, 1000)` true.
   - `test_owned_lanes`: `cacheImages(…, { lanes: 1 })` never has two downloads
     in flight, and asks for `{ transform: { width: WIDTH } }` (600, Gate 3).
-- [ ] **Step 2: Write the failing stack tests.** A helper
+- [x] **Step 2: Write the failing stack tests.** A helper
       `_owned_with_images(stack) -> dict`, in one connection: 著作 `{TITLE}G` in
       a new シリーズ `{TITLE}レーベル三` (PNG mark uploaded), volumes 1 and 2,
       each with a main 書影 (PNG uploaded) and one `shelved` copy; cleaned by
@@ -711,15 +711,28 @@ deltas are the authority.
     G1: its cover shows from the network (Not enough room).
   - `_owned_copies` and `RESULT_CHILDREN` read the lines inside
     `article.card.held .body` for a no-card result.
-- [ ] **Step 3: Run them and see them fail.**
+  - **Rulings (implementation):** the card is drawn for an owned result and for
+    a known one (listed, a title, no cards), as the spec says "owned or known";
+    untracked and not-in-database results keep their lines. `persist()` is asked
+    before the fill but not awaited: WebKit headless never answers it, which
+    held the fill. An image fetched to show is kept in memory apart from the
+    saved ones, and offline only saved ones show (Owned, offline, not saved). A
+    tap on 表紙を保存 during a run waits for it, then runs again.
+    `RESULT_CHILDREN` reads a held card's lines as the result's own;
+    `RESET_DEVICE` forgets `coversSaving`. The tests patch
+    `StorageManager.prototype`: WebKit ignores a method set on
+    `navigator.storage` itself (so `SHORT_STORAGE`'s `persisted` override, which
+    predates this change, has no effect; WebKit headless reports
+    永続でない anyway).
+- [x] **Step 3: Run them and see them fail.**
       `uv run --locked pytest tests/app/test_shop_cache.py -q` and
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k "owned or scan_verdicts or cover" -q`.
       Expected: the new tests FAIL (missing exports; no `article.card.held`).
-- [ ] **Step 4: Implement** the Interfaces above (D9), then
+- [x] **Step 4: Implement** the Interfaces above (D9), then
       `mise run shop:version`.
-- [ ] **Step 5: Run them and see them pass.** The same commands, then
+- [x] **Step 5: Run them and see them pass.** The same commands, then
       `uv run --locked pytest tests/app -q`. Expected: PASS.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
       `jj commit -m "feat(app): owned results show their cover and mark, saved on request (#420)"`
 
 ### Task 8: Verification, the scenario map and Gate 4
