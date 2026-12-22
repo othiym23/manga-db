@@ -157,14 +157,18 @@ def _clear_world(stack) -> None:
     the 買物試験 小売店 (and Manga Shinten, the store added at checkout), its
     sections, discount programs and the purchases made there; the 買物試験
     vocabularies; the adds the tests sent, by title or by ISBN
-    (an ISBN-only add has no title; every test ISBN is in 97840099…); and
+    (an ISBN-only add has no title; every test ISBN is in 97840099…, but
+    COVERED, a real ISBN the cover fixture answers); and
     the 同人誌 titled 買物試験… with their links and copies, the サークル
     試験サークル with its placements, the 即売会_回次 the tests made
     (notes 買物試験); the test magazines' codes and details; and the 出版社
     name variants the kept-add tests made
     (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
     TEST_PUBLISHERS; and the sample imprint IMPRINT (ui-audit-rules)."""
-    adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
+    adds = (
+        "SELECT id FROM shop_add "
+        "WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s OR isbn = %(covered)s"
+    )
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
@@ -295,6 +299,7 @@ def _clear_world(stack) -> None:
     params = {
         "like": f"{TITLE}%",
         "isbns": "97840099%",
+        "covered": COVERED,
         "circle": CIRCLE,
         "stores": [NEW_STORE],
         "variants": TEST_VARIANTS,
@@ -625,6 +630,9 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14)
+    t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
+    t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
+    t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -1727,7 +1735,8 @@ def test_no_cover_no_placeholder(stack, world, shop_signed_in):
 # Storage that is not persistent, and, with sessionStorage "quota" set,
 # full: storing an image is refused for quota (cache.js stops the run).
 SHORT_STORAGE = """(() => {
-  if (navigator.storage) navigator.storage.persisted = async () => false;
+  // On the prototype: WebKit ignores a method set on navigator.storage itself.
+  if (self.StorageManager) StorageManager.prototype.persisted = async () => false;
   if (sessionStorage.getItem("quota") !== "full") return;
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...args) {
@@ -1751,6 +1760,11 @@ def test_images_short_and_storage(stack, world, shop_signed_in):
     page.route(STORAGE_ROUTE, fail)
     try:
         _fresh(page)
+        # The page reads the patched answer, not WebKit's own (fix round 1).
+        assert page.evaluate(
+            "() => navigator.storage.persisted === StorageManager.prototype.persisted"
+            " && navigator.storage.persisted.toString().includes('false')"
+        )
         _open_menu(page)
         expect(images).to_have_text(
             re.compile(r"^画像 \d+ / \d+ を保存（残りは次の同期で）$"), timeout=15_000
@@ -3177,9 +3191,8 @@ def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
     for copy_id, volume, isbn in ((new_id, "61", newer), (old_id, "60", older)):
         card = _candidate_card(page, copy_id)
         expect(card).to_be_visible()
-        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
-            TRIAGE_TITLE
-        )
+        # The title with its 巻次, as a shop card draws it (triage-layout D4).
+        expect(card.locator(".title")).to_have_text(f"{TRIAGE_TITLE} {volume}")
         expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
         expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
     card = _candidate_card(page, new_id)
@@ -3189,13 +3202,15 @@ def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
         for locator, key, want in (
             (page.locator("body"), "surface", t["bg"]),  # painted on :root
             (card, "background", t["card"]),
-            (card.locator(".title dd"), "color", t["text"]),
+            (card.locator(".title"), "color", t["text"]),
             (card.locator("button[data-action=want]"), "background", PRIMARY),
             (card.locator("button[data-action=want]"), "color", ON_PASTEL),
             *(
                 (card.locator(f"button[data-action={a}]"), "background", t["card"])
-                for a in ("queued", "research", "dismiss")
+                for a in ("queued", "research")
             ),
+            # 見送り: error-coloured text (triage-layout D4).
+            (card.locator("button[data-action=dismiss]"), "color", t["error"]),
         ):
             assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
     page.emulate_media(color_scheme="no-preference")
@@ -3379,7 +3394,8 @@ def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
     page.route(COVER_ROUTE, host)
     covered = add_candidate(stack, "63", covered_isbn)
     blank = add_candidate(stack, "64", blank_isbn)
-    none = add_candidate(stack, "65", _isbn13("979100000065"))
+    # Its own 著作, so the three don't fold (triage-layout D6).
+    none = add_candidate(stack, "65", _isbn13("979100000065"), work=f"{TRIAGE_TITLE}洋")
     _open_triage(page)
 
     def card(copy_id):
@@ -3406,11 +3422,31 @@ def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
 
 
 def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
-    """English from the app's menu: a listed card's buttons, field labels and
-    edition read in English (D2: the app's labels)."""
+    """English from the app's menu: a listed card's buttons and edition read
+    in English (D2: the app's labels). A card has no field labels, and shows
+    its edition only when it is not 単行本 (triage-layout D4)."""
     page = shop_signed_in
+    bunko = add_candidate(
+        stack, "69", _isbn13("978400000069"), work=f"{TRIAGE_TITLE}文庫"
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) "
+            "SELECT k.表現形_id, '文庫版' FROM 巻 AS k JOIN 体現形 AS t ON t.巻_id = k.id "
+            "JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s "
+            "ON CONFLICT DO NOTHING",
+            (bunko,),
+        )
+        conn.execute(
+            "UPDATE 巻 SET edition_type = '文庫版' WHERE id = (SELECT t.巻_id "
+            "FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s)",
+            (bunko,),
+        )
     _, card = _listed_candidate(stack, page, "66", _isbn13("978400000066"))
-    expect(card.locator('[data-field="edition_type"]')).to_have_text("単行本")
+    bunko_card = _candidate_card(page, bunko)
+    expect(card.locator('[data-field="edition_type"]')).to_have_count(0)
+    expect(bunko_card.locator('[data-field="edition_type"]')).to_have_text("文庫版")
+    expect(page.locator("#view-triage .candidate dt")).to_have_count(0)
     _from_menu(page, '[data-lang="en"]')
     expect(page.locator('#view-triage h2 [data-i18n="menuTriage"]')).to_have_text(
         "Newly published"
@@ -3422,13 +3458,9 @@ def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
         ("dismiss", "Dismiss"),
     ):
         expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
-    for field, label in (
-        ("title", "Title"),
-        ("edition", "Edition"),
-        ("volume", "Volume"),
-    ):
-        expect(card.locator(f'dt[data-i18n="triage.{field}"]')).to_have_text(label)
-    expect(card.locator('[data-field="edition_type"]')).to_have_text("Tankōbon")
+    expect(bunko_card.locator('[data-field="edition_type"]')).to_have_text(
+        "Bunko edition"
+    )
 
 
 def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_signed_in):
@@ -3534,7 +3566,13 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     dismissed copy while its ISBN stays seen."""
     page = shop_signed_in
     isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72")}
-    ids = {v: add_candidate(stack, v, isbn) for v, isbn in isbns.items()}
+    # 「70」 in a 著作 of its own, so the three don't fold (triage-layout D6).
+    ids = {
+        v: add_candidate(
+            stack, v, isbn, work=f"{TRIAGE_TITLE}{v}" if v == "70" else TRIAGE_TITLE
+        )
+        for v, isbn in isbns.items()
+    }
     _open_triage(page)
     cards = {v: _candidate_card(page, copy_id) for v, copy_id in ids.items()}
     for card in cards.values():
@@ -3757,6 +3795,369 @@ class _aal1_session:
         self.page.evaluate(
             "([k, v]) => localStorage.setItem(k, v)", [self.KEY, self.saved]
         )
+
+
+# 新刊's groups, folds and order (triage-layout Tasks 5 and 6) --------------
+
+YURI_SERIES = f"{TRIAGE_TITLE}百合レーベル"
+PLAIN_SERIES = f"{TRIAGE_TITLE}レーベル"
+
+
+def _candidate_world(stack, stem: str) -> dict:
+    """46 candidates (triage-layout plan Task 5), their ISBNs 9784<stem>…:
+    試験社 with シリーズ YURI_SERIES (default term 百合, the shop world's; a
+    PNG mark) and PLAIN_SERIES, and 試験社二 with none. 長編 1–41 in
+    PLAIN_SERIES, released from 2026-11-01 a day apart; 短編 1–2 in
+    YURI_SERIES (2027-01-10, 01-17); 単発 in 試験社 with no シリーズ
+    (2027-01-20); 他社 1 (2027-01-25) and 2 (no date) in 試験社二. Returns
+    their ids by 著作 name, a list in 巻次 order."""
+    isbn = iter(_isbn13(f"9784{stem}{n:05d}") for n in range(100))
+    ids: dict[str, list[int]] = {}
+
+    def make(name, volume, **kw):
+        work = f"{TRIAGE_TITLE}{name}"
+        ids.setdefault(name, []).append(
+            add_candidate(stack, volume, next(isbn), work=work, **kw)
+        )
+
+    first = date(2026, 11, 1)
+    for n in range(41):
+        make(
+            "長編",
+            str(n + 1),
+            series=PLAIN_SERIES,
+            release_date=(first + timedelta(days=n)).isoformat(),
+        )
+    for n, day in ((1, "2027-01-10"), (2, "2027-01-17")):
+        make("短編", str(n), series=YURI_SERIES, release_date=day)
+    make("単発", "1", release_date="2027-01-20")
+    make("他社", "1", publisher="試験社二", release_date="2027-01-25")
+    make("他社", "2", publisher="試験社二")
+    with psycopg.connect(stack["dsn"]) as conn:
+        (series,) = conn.execute(
+            "SELECT id FROM シリーズ WHERE name = %s", (YURI_SERIES,)
+        ).fetchone()
+        (yuri,) = conn.execute(
+            "SELECT u.id FROM 統制語 AS u JOIN vocabulary AS v ON v.id = u.vocabulary_id "
+            "WHERE u.label = '百合' AND v.name LIKE %s",
+            (f"{TITLE}%",),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO シリーズ_統制語 (シリーズ_id, 統制語_id) VALUES (%s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (series, yuri),
+        )
+        if not conn.execute(
+            "SELECT 1 FROM 結合商標 WHERE シリーズ_id = %s", (series,)
+        ).fetchone():
+            path = f"shop-test/triage-{series}.png"
+            _upload(stack, "composite_mark", path, _png(16, 16), "image/png")
+            conn.execute(
+                "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+                "VALUES (%s, %s, 'image/png')",
+                (series, path),
+            )
+    return ids
+
+
+SET_TRIAGE_SORT = """(sort) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("prefs", "readwrite");
+    t.objectStore("prefs").put(sort, "triageSort");
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+# The group headings of 候補, in order, as their text.
+GROUP_HEADINGS = """() => [...document.querySelectorAll("#triage-list section.group > h2")]
+  .map((h) => h.textContent.replace(/\\s+/g, " ").trim())"""
+
+
+def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
+    """Candidates as the shop's cards, grouped by 出版社 › シリーズ and folded
+    at 3 or more (spec client/triage-page: Two シリーズ of one 出版社; A short
+    run doesn't fold; A candidate looks like the shop's card; A long series
+    folds; Deciding inside a fold; The heading says which group; Review Focus
+    5). 百合を先に off."""
+    page = shop_signed_in
+    ids = _candidate_world(stack, "771")
+    # 三巻 1–3, in 試験社's no-シリーズ group, released before the rest: a
+    # fold that keeps folding with two left (ruling, fix round 1).
+    trio = [
+        add_candidate(
+            stack,
+            str(n),
+            _isbn13(f"9784771{90 + n:05d}"),
+            work=f"{TRIAGE_TITLE}三巻",
+            release_date=f"2026-10-0{n}",
+        )
+        for n in (1, 2, 3)
+    ]
+    (pending,) = _query(stack, "SELECT count(*) FROM discovery_candidates")
+    assert pending >= 49, pending
+    page.evaluate(SET_TRIAGE_SORT, {"newest": True, "yuriFirst": False})
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        _open_triage(page)
+        # Two シリーズ of one 出版社, its no-シリーズ group last.
+        assert page.evaluate(GROUP_HEADINGS) == [
+            "試験社二 › レーベルなし",
+            f"試験社 › {YURI_SERIES}",
+            f"試験社 › {PLAIN_SERIES}",
+            "試験社 › レーベルなし",
+        ]
+        # A short run doesn't fold; a candidate looks like the shop's card.
+        short = [_candidate_card(page, copy_id) for copy_id in ids["短編"]]
+        for card in short:
+            expect(card).to_be_visible()
+            expect(card.locator("xpath=ancestor::details")).to_have_count(0)
+        card = short[1]  # 01-17, the newer
+        expect(card.locator(".imprint span")).to_have_text(["試験社", YURI_SERIES])
+        expect(card.locator("img.mark")).to_be_visible()
+        assert card.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+        expect(card.locator(".edition")).to_have_count(0)
+        expect(card.locator("dt")).to_have_count(0)
+        expect(card.locator(".release")).to_have_text("1月17日")
+        # A long series folds: one closed row, with no card in it yet.
+        expect(page.locator("#triage-list details.fold")).to_have_count(2)
+        fold = page.locator("#triage-list details.fold", has_text=f"{TRIAGE_TITLE}長編")
+        expect(fold).to_have_count(1)
+        expect(fold).not_to_have_attribute("open", "")
+        expect(fold.locator("summary")).to_contain_text(f"{TRIAGE_TITLE}長編")
+        expect(fold.locator(".fold-range")).to_have_text("1–41巻")
+        expect(fold.locator(".fold-count")).to_have_text("41冊")
+        expect(fold.locator("article.candidate")).to_have_count(0)
+        # Deciding inside a fold: the summary and both counts follow.
+        count = page.locator("#triage-candidates > .section-head .count")
+        expect(count).to_have_text(str(pending))
+        fold.locator("summary").click()
+        expect(fold.locator("article.candidate")).to_have_count(41)
+        last = _candidate_card(page, ids["長編"][40])
+        last.locator("button[data-action=want]").click()
+        expect(last).to_have_count(0)
+        expect(fold.locator(".fold-range")).to_have_text("1–40巻")
+        expect(fold.locator(".fold-count")).to_have_text("40冊")
+        expect(count).to_have_text(str(pending - 1))
+        expect(page.locator("#title-count")).to_have_text(str(pending - 1))
+        # The heading says which group: scrolled into the fold, 候補's
+        # heading sits under the header and the group's under it.
+        _candidate_card(page, ids["長編"][19]).evaluate(
+            "(el) => el.scrollIntoView({ block: 'center' })"
+        )
+        page.wait_for_function(TRIAGE_STUCK, arg=ids["長編"][19])
+        tops = page.evaluate(
+            """(id) => {
+              const box = (el) => el.getBoundingClientRect();
+              const card = document.querySelector(`article.candidate[data-copy-id="${id}"]`);
+              return {
+                header: box(document.querySelector("header")).bottom,
+                head: box(document.querySelector("#triage-candidates > .section-head")),
+                group: box(card.closest("section.group").querySelector("h2")).top,
+                section: box(document.querySelector("#triage-candidates")).top,
+              };
+            }""",
+            ids["長編"][19],
+        )
+        assert tops["section"] < tops["header"], tops  # scrolled past its top
+        assert abs(tops["head"]["top"] - tops["header"]) <= 1, tops
+        assert abs(tops["group"] - tops["head"]["bottom"]) <= 1, tops
+        # Deciding deep in an open fold: after the sync's redraw the fold is
+        # still open and the page hasn't moved (ruling, fix round 1).
+        scroll = page.evaluate("() => scrollY")
+        assert scroll > 0, scroll
+        _mark_list_stale(page)
+        deep = _candidate_card(page, ids["長編"][19])
+        deep.locator("button[data-action=want]").click()
+        expect(deep).to_have_count(0)
+        _await_status(page, stack, ids["長編"][19], "want")
+        _await_redraw(page)
+        expect(fold).to_have_attribute("open", "")
+        expect(fold.locator("article.candidate")).to_have_count(39)
+        assert abs(page.evaluate("() => scrollY") - scroll) <= 1
+        landed = page.evaluate("() => window.__redrawScroll")
+        assert landed and all(abs(y - scroll) <= 1 for y in landed), (scroll, landed)
+        # A fold stays a fold until 新刊 is shown again, even with two left.
+        three = page.locator(
+            "#triage-list details.fold", has_text=f"{TRIAGE_TITLE}三巻"
+        )
+        expect(three.locator(".fold-count")).to_have_text("3冊")
+        three.locator("summary").click()
+        _mark_list_stale(page)
+        first = _candidate_card(page, trio[0])
+        first.locator("button[data-action=want]").click()
+        expect(first).to_have_count(0)
+        _await_status(page, stack, trio[0], "want")
+        _await_redraw(page)
+        expect(three).to_have_count(1)
+        expect(three.locator(".fold-count")).to_have_text("2冊")
+        expect(three.locator("article.candidate")).to_have_count(2)
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+# 候補's heading under the bar, and the group's under it (sticky settled).
+TRIAGE_STUCK = """(id) => {
+  const box = (el) => el.getBoundingClientRect();
+  const card = document.querySelector(`article.candidate[data-copy-id="${id}"]`);
+  const header = box(document.querySelector("header")).bottom;
+  const head = box(document.querySelector("#triage-candidates > .section-head"));
+  const group = box(card.closest("section.group").querySelector("h2")).top;
+  return Math.abs(head.top - header) <= 1 && Math.abs(group - head.bottom) <= 1;
+}"""
+
+
+def _mark_list_stale(page) -> None:
+    """Marks 候補's groups, so _await_redraw can see them replaced, and
+    records scrollY as each redraw lands (window.__redrawScroll), in the
+    observer's microtask: before any later task (a fold's toggle event)
+    could fill the page back in, so a redraw that shrinks it shows."""
+    page.evaluate(
+        """() => {
+          const list = document.getElementById("triage-list");
+          list.querySelectorAll("section.group").forEach((g) => { g.dataset.stale = "1"; });
+          window.__redrawScroll = [];
+          window.__redrawObserver?.disconnect();
+          window.__redrawObserver = new MutationObserver(() => window.__redrawScroll.push(scrollY));
+          window.__redrawObserver.observe(list, { childList: true });
+        }"""
+    )
+
+
+def _await_redraw(page) -> None:
+    """Waits until 候補 has been drawn anew (a sync's loadCandidates)."""
+    page.wait_for_function(
+        "() => document.querySelector('#triage-list section.group')"
+        " && !document.querySelector('#triage-list [data-stale]')"
+    )
+
+
+def _sort_choose(page, choice: str) -> None:
+    """Opens the sort menu (並べ替え) and chooses `choice` (data-sort)."""
+    page.locator("#sort-button").click()
+    expect(page.locator("#sort-menu")).to_be_visible()
+    page.locator(f'#sort-menu button[data-sort="{choice}"]').click()
+
+
+# 候補's heading row: the h3 and the sort button, each one line, side by side.
+HEADING_ROW = """() => {
+  const head = document.querySelector("#triage-candidates > .section-head");
+  const h3 = head.querySelector("h3");
+  const button = document.querySelector("#sort-button");
+  const range = document.createRange();
+  range.selectNodeContents(h3);
+  const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+  const a = h3.getBoundingClientRect();
+  const b = button.getBoundingClientRect();
+  return { lines: lines.size, centres: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2),
+           buttonFits: button.scrollWidth <= button.clientWidth, buttonHeight: b.height,
+           overlap: a.right > b.left + 1 };
+}"""
+
+
+def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
+    """The sort menu (spec client/triage-page: A yuri シリーズ comes first; One
+    出版社 in both passes; The heading keeps one line; Oldest first; Unchecked;
+    triage-layout D7): 新しい順 and 百合を先に by default, remembered on the
+    device."""
+    page = shop_signed_in
+    ids = _candidate_world(stack, "772")
+    button, menu = page.locator("#sort-button"), page.locator("#sort-menu")
+    pressed = {
+        k: page.locator(f'#sort-menu button[data-sort="{k}"]')
+        for k in ("newest", "oldest", "yuri")
+    }
+    try:
+        _open_triage(page)
+        # Defaults: newest first, 百合を先に checked; the 百合 group leads, and
+        # 試験社's other groups follow 試験社二's.
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "true")
+        expect(pressed["oldest"]).to_have_attribute("aria-pressed", "false")
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "true")
+        assert page.evaluate(GROUP_HEADINGS) == [
+            f"試験社 › {YURI_SERIES}",
+            "試験社二 › レーベルなし",
+            f"試験社 › {PLAIN_SERIES}",
+            "試験社 › レーベルなし",
+        ]
+        # The heading keeps one line, at 320 and 390 px, in both languages.
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                row = page.evaluate(HEADING_ROW)
+                assert row["lines"] == 1, (width, lang, row)
+                assert row["centres"] <= 2, (width, lang, row)
+                assert row["buttonFits"] and row["buttonHeight"] <= 45, (
+                    width,
+                    lang,
+                    row,
+                )
+                assert not row["overlap"], (width, lang, row)
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size({"width": 390, "height": 844})
+        # Oldest first: the menu closes, focus returns to its button, and
+        # 長編's fold opens on 巻次 1; so again after a reload.
+        _sort_choose(page, "oldest")
+        expect(menu).to_be_hidden()
+        expect(button).to_be_focused()
+        expect(button).to_have_attribute("aria-expanded", "false")
+        fold = page.locator("#triage-list details.fold")
+        fold.locator("summary").click()
+        first = fold.locator("article.candidate").first
+        expect(first).to_have_attribute("data-copy-id", str(ids["長編"][0]))
+        page.reload()  # back on 新刊, the view last shown
+        expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+        expect(pressed["oldest"]).to_have_attribute("aria-pressed", "true")
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "false")
+        fold.locator("summary").click()
+        expect(first).to_have_attribute("data-copy-id", str(ids["長編"][0]))
+        # Unchecked: the one-pass order alone, also after a reload.
+        _sort_choose(page, "yuri")
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "false")
+        one_pass = [
+            f"試験社 › {PLAIN_SERIES}",
+            f"試験社 › {YURI_SERIES}",
+            "試験社 › レーベルなし",
+            "試験社二 › レーベルなし",
+        ]
+        assert page.evaluate(GROUP_HEADINGS) == one_pass
+        page.reload()
+        expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "false")
+        assert page.evaluate(GROUP_HEADINGS) == one_pass
+        # Escape closes the menu, focus back on its button.
+        button.click()
+        expect(menu).to_be_visible()
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+        expect(button).to_be_focused()
+        # A tap outside closes it.
+        button.click()
+        expect(menu).to_be_visible()
+        page.locator("#triage-candidates > .section-head h3").click()
+        expect(menu).to_be_hidden()
+        # Chosen from the keyboard: ↓ to 新しい順's neighbour and back, Enter.
+        button.click()
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(pressed["oldest"]).to_be_focused()
+        page.keyboard.press("ArrowUp")
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(menu).to_be_hidden()
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "true")
+        expect(button).to_be_focused()
+        # Focus moving out of the menu (as Tab does) closes it.
+        button.click()
+        expect(menu).to_be_visible()
+        page.locator("#triage-list details.fold > summary").first.focus()
+        expect(menu).to_be_hidden()
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
@@ -5462,6 +5863,258 @@ def _owned_copies(page, lang: str) -> None:
     page.set_viewport_size({"width": 1280, "height": 720})
 
 
+# Owned results' images (triage-layout D9) -----------------------------------
+
+SERIES_3 = f"{TITLE}レーベル三"
+
+# navigator.storage.persist() calls, counted in sessionStorage "persisted".
+# On the prototype: WebKit ignores a method set on navigator.storage itself
+# (checked 2026-12-22).
+PERSIST_SPY = """(() => {
+  if (!self.StorageManager) return;
+  StorageManager.prototype.persist = async () => {
+    sessionStorage.setItem("persisted", String(Number(sessionStorage.getItem("persisted") ?? 0) + 1));
+    return true;
+  };
+})()"""
+
+# An estimate with no room left (spec: Not enough room).
+NO_ROOM = """(() => {
+  if (self.StorageManager) {
+    StorageManager.prototype.estimate = async () => ({ quota: 1000, usage: 1000 });
+  }
+})()"""
+
+
+def _owned_with_images(stack) -> dict:
+    """著作 G in a new シリーズ 三 (a PNG mark), volumes 1 and 2, each with a
+    main 書影 (a PNG) and one shelved copy. Cleaned by _clear_world (its
+    titles are TITLE…). Returns each volume's ISBN and the image keys."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = _publisher(conn, PUBLISHER, "Kaimono")
+        (series,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'カイモノサン') RETURNING id",
+            (publisher, SERIES_3),
+        ).fetchone()
+        build = _Builder(conn)
+        build.isbns = 900  # clear of the world's 97840099…
+        work = build.work(f"{TITLE}G")
+        out = {}
+        for volume in ("1", "2"):
+            copy_id, manifestation = build.copy(
+                work, volume, publisher, "shelved", series
+            )
+            cover = f"shop-test/G-{manifestation}.png"
+            _upload(stack, "cover_image", cover, _png(), "image/png")
+            conn.execute(
+                "INSERT INTO 書影 (体現形_id, image_path, image_mime, is_main) "
+                "VALUES (%s, %s, 'image/png', true)",
+                (manifestation, cover),
+            )
+            out[f"isbn{volume}"] = _isbn_of_manifestation(conn, manifestation)
+            out[f"cover{volume}"] = cover
+        mark = f"shop-test/{series}.png"
+        _upload(stack, "composite_mark", mark, _png(16, 16), "image/png")
+        conn.execute(
+            "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+            "VALUES (%s, %s, 'image/png')",
+            (series, mark),
+        )
+        out["mark"] = mark
+    return out
+
+
+def _isbn_of_manifestation(conn, manifestation: int) -> str:
+    return conn.execute(
+        "SELECT isbn FROM 体現形 WHERE id = %s", (manifestation,)
+    ).fetchone()[0]
+
+
+# Every text the image line shows, in order, from the page's start (fix
+# round 1: the owner sees the fill count up and end).
+IMAGES_SEEN = """(() => {
+  window.__imagesSeen = [];
+  document.addEventListener("DOMContentLoaded", () => {
+    const line = document.getElementById("images");
+    new MutationObserver(() => {
+      if (!line.hidden) window.__imagesSeen.push(line.textContent);
+    }).observe(line, { childList: true, characterData: true, subtree: true, attributes: true });
+  });
+})()"""
+
+
+def _images_run(page) -> None:
+    """Taps 同期 and waits until a whole images run, owned pass included, has
+    ended (app.js counts them on #images' data-runs)."""
+    runs = page.evaluate(
+        "() => Number(document.getElementById('images').dataset.runs ?? 0)"
+    )
+    _from_menu(page, "#send")
+    page.wait_for_function(
+        "(n) => Number(document.getElementById('images').dataset.runs ?? 0) > n",
+        arg=runs,
+    )
+
+
+def _held(page):
+    return page.locator("#scan-result article.card.held")
+
+
+def _await_keys(page, wanted, timeout_s: float = 20) -> list:
+    """IMAGE_KEYS once every key in `wanted` is in it."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        keys = page.evaluate(IMAGE_KEYS)
+        if set(wanted) <= set(keys) or time.monotonic() > deadline:
+            return keys
+        page.wait_for_timeout(250)
+
+
+def test_owned_result_images(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: An owned result shows its cover and
+    mark) Owned, online; Owned, offline, not saved; Owned, offline, saved;
+    (Owned covers are kept on the device) Not started by itself; Saved after
+    a sync; Resumed after a reload."""
+    page = shop_signed_in
+    page.add_init_script(PERSIST_SPY)
+    page.add_init_script(IMAGES_SEEN)
+    g = _owned_with_images(stack)
+    early = []  # every request, from before the first load of this world
+    page.on("request", lambda request: early.append(request.url))
+    keys = {name: f"cover_image/{g[name]}" for name in ("cover1", "cover2")}
+    keys["mark"] = f"composite_mark/{g['mark']}"
+    result = page.locator("#scan-result")
+    _fresh(page)
+    # 1. Online: the cover first, the mark last, in a card under the band.
+    _open_scan(page)
+    _type_isbn(page, g["isbn1"])
+    expect(result).to_have_attribute("data-kind", "owned")
+    held = _held(page)
+    expect(held.locator("img.cover")).to_have_count(1)
+    expect(held.locator("img.mark")).to_have_count(1)
+    assert held.evaluate("(c) => c.firstElementChild.matches('img.cover')")
+    assert held.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+    assert result.evaluate("(r) => r.firstElementChild.matches('.verdict')")
+    held.locator("img.cover").click()
+    expect(page.locator("#full")).to_be_visible()
+    page.locator("#full").click()
+    expect(page.locator("#full")).to_be_hidden()
+    # Not started by itself: after a whole images run, no owned cover is
+    # stored, and G2's, never shown, was never asked for.
+    _images_run(page)
+    stored = page.evaluate(IMAGE_KEYS)
+    assert f"cover_image/shop-test/{_a1_manifestation(stack, world)}.png" in stored
+    assert not {keys["cover1"], keys["cover2"]} & set(stored), stored
+    assert not [u for u in early if g["cover2"] in u], early
+    # 2. Offline, not saved: no image, no placeholder; band, title and ISBN.
+    page.context.set_offline(True)
+    try:
+        _type_isbn(page, UNTRACKED)
+        expect(result).to_have_attribute("data-isbn", UNTRACKED)
+        _type_isbn(page, g["isbn1"])
+        expect(result).to_have_attribute("data-kind", "owned")
+        expect(result.locator(".verdict")).to_have_text("所蔵済み")
+        expect(held.locator(".title")).to_have_text(f"{TITLE}G 1")
+        expect(held.locator(".isbn")).to_have_count(1)
+        expect(held).to_have_attribute("data-images", "settled")
+        expect(result.locator("img")).to_have_count(0)
+        assert held.evaluate("(c) => [...c.children].map((e) => e.className)") == [
+            "body"
+        ]
+    finally:
+        page.context.set_offline(False)
+    # 3. 表紙を保存, with G2's cover failing: persist() asked; G1's cover and
+    # the mark saved, not G2's.
+    fail_g2 = re.compile(rf"/storage/v1/.*/cover_image/{re.escape(g['cover2'])}")
+
+    def fail(route):
+        route.fulfill(status=500, body="")
+
+    persisted = "() => Number(sessionStorage.getItem('persisted') ?? 0)"
+    before = page.evaluate(persisted)  # boot asks once already
+    page.route(fail_g2, fail)
+    images = page.locator("#images")
+    try:
+        _from_menu(page, "#save-covers")
+        stored = _await_keys(page, [keys["cover1"], keys["mark"]])
+        assert {keys["cover1"], keys["mark"]} <= set(stored), stored
+        assert keys["cover2"] not in stored
+        assert page.evaluate(persisted) == before + 1
+        # The image line counted up, then said one is left for the next sync.
+        # (Other tests' marks the snapshot names may be among them.)
+        partial = re.compile(r"^画像 (\d+) / (\d+) を保存（残りは次の同期で）$")
+        expect(images).to_have_text(partial)
+        saved, total = map(int, partial.match(images.text_content()).groups())
+        assert saved == total - 1 >= 2, (saved, total)
+        seen = page.evaluate("() => window.__imagesSeen")
+        assert f"画像を保存中 0 / {total}" in seen, seen
+        assert f"画像を保存中 {saved} / {total}" in seen, seen
+    finally:
+        page.unroute(fail_g2, fail)
+    # Resumed after a reload; saved after a sync: G2's cover, and no second
+    # request for G1's cover or the mark.
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.reload()
+    _app_shown(page)
+    _images_run(page)
+    stored = page.evaluate(IMAGE_KEYS)
+    assert keys["cover2"] in stored, stored
+    # Saving, then done: the owner can leave Wi-Fi.
+    seen = page.evaluate("() => window.__imagesSeen")
+    assert "画像を保存中 0 / 1" in seen, seen
+    assert seen.index("画像をすべて保存しました（1）") > seen.index(
+        "画像を保存中 0 / 1"
+    ), seen
+    assert not [u for u in asked if g["cover1"] in u or g["mark"] in u], asked
+    # 4. Offline, saved: both from the device.
+    page.context.set_offline(True)
+    try:
+        _open_scan(page)
+        _type_isbn(page, g["isbn1"])
+        expect(result).to_have_attribute("data-kind", "owned")
+        for kind in ("cover", "mark"):
+            expect(held.locator(f"img.{kind}")).to_have_attribute(
+                "src", re.compile("^blob:")
+            )
+    finally:
+        page.context.set_offline(False)
+
+
+def _a1_manifestation(stack, world) -> int:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (world["a1"],)
+        ).fetchone()[0]
+
+
+def test_owned_covers_no_room(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: Owned covers are kept on the device) Not
+    enough room: nothing saved, the storage line says so in the error colour,
+    and the result's cover comes from the network."""
+    page = shop_signed_in
+    page.add_init_script(NO_ROOM)
+    g = _owned_with_images(stack)
+    _fresh(page)
+    _from_menu(page, "#save-covers")
+    _open_menu(page)
+    storage = page.locator("#storage")
+    expect(storage).to_have_text(re.compile(r" · 空き容量が足りません$"))
+    for _, t in _schemes(page):
+        _paints(storage, color=t["error"])
+    page.emulate_media(color_scheme="no-preference")
+    page.keyboard.press("Escape")
+    stored = page.evaluate(IMAGE_KEYS)
+    assert not [k for k in stored if "/shop-test/G-" in k], stored
+    _open_scan(page)
+    _type_isbn(page, g["isbn1"])
+    expect(_held(page).locator("img.cover")).to_have_attribute(
+        "src", re.compile("^blob:")
+    )
+    assert not [k for k in page.evaluate(IMAGE_KEYS) if "/shop-test/G-" in k]
+
+
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: An owned result says what is owned)
     Two on the shelf, one in a box (online, in Japanese); Owned copies offline (the same
@@ -5625,7 +6278,11 @@ FILL = {"light": "#efeeea", "dark": "#2c2c31"}
 SHEET = {"light": "#ffffff", "dark": "#242428"}
 
 # The result's children, by class (the card's is "card").
-RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
+# A no-card result's lines are inside its card (article.card.held .body,
+# triage-layout D9), and are read as the result's own.
+RESULT_CHILDREN = """(r) => [...r.children]
+  .flatMap((c) => (c.matches("article.card.held") ? [...c.querySelector(".body").children] : [c]))
+  .map((c) => c.classList[0] ?? c.tagName)"""
 
 # Each verdict's word by language (the app's labels).
 VERDICTS = {
@@ -5732,7 +6389,8 @@ def test_scan_verdicts(stack, world, shop_signed_in):
                         # The title, then the ISBN in regular weight.
                         assert children[1:3] == ["title", "isbn"], (where, children)
                         expect(result.locator(".title")).to_have_text(f"{TITLE}D 1")
-                        expect(result.locator(":scope > .isbn")).to_have_css(
+                        # In its card (triage-layout D9).
+                        expect(result.locator(".held .isbn")).to_have_css(
                             "font-weight", "400"
                         )
                     elif case == "untracked":
@@ -6552,6 +7210,7 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
     assert rows == [(None, "queued", "research")]
     expect(_unsent_adds(page)).to_have_text("0")
     _open_owner_lists(page)
+    _open_adds(page)
     item = page.locator("#view-triage #adds li", has_text=title)
     expect(item).to_have_attribute("data-copy-status", "research")
     expect(item.get_by_role("button", name="調査中")).to_have_attribute(
@@ -6578,8 +7237,8 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
         expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
         # The menu's sections (spec client/shopping-pwa: A header menu reaches
         # the purchase list): after the views, 「未送信の追加 1」, 最終同期, the
-        # storage line and 同期, no 「送信待ち 0」, then 日本語 | English, and
-        # サインアウト last.
+        # storage line, 表紙を保存 (triage-layout D9) and 同期, no 「送信待ち
+        # 0」, then 日本語 | English, and サインアウト last.
         _open_menu(page)
         shown = page.evaluate(MENU_ENTRIES)
         page.keyboard.press("Escape")
@@ -6592,6 +7251,7 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
             "未送信の追加 1",
             re.compile(r"^最終同期 \S+"),
             re.compile(r"^保存領域: "),
+            "表紙を保存",
             "同期",
             "日本語",
             "English",
@@ -6859,7 +7519,7 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
     _from_menu(page, "#send")  # a refresh mirrors the outcome
     _open_owner_lists(page)
-    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
+    item = page.locator(f'#view-triage li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
@@ -6909,7 +7569,7 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
     _add_scanned(page, UNTRACKED)
     ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
     _open_owner_lists(page)
-    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
+    item = page.locator(f'#view-triage li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "queued")
     expect(item).to_contain_text("処理待ち")
     with psycopg.connect(stack["dsn"]) as conn:
@@ -7062,14 +7722,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
-    item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
+    item = {n: _add_item(page, ops[n]) for n in range(4)}
     count = page.locator("#kept-adds-count")
-    # The count opens 新刊 at the adds (no 出版社 name is listed).
+    # The count opens 新刊 at 要確認 (no 出版社 name is listed).
     expect(count).to_have_text("2")
     _from_menu(page, "#kept-adds-count")  # in the menu's 同期 section
     expect(page.locator("#view-triage")).to_be_visible()
     expect(page.locator("#variants")).to_be_hidden()
-    expect(page.locator("#view-triage #adds")).to_be_in_viewport()
+    expect(page.locator("#triage-check")).to_be_in_viewport()
     # Online, the add with a record shows its ISBN's cover, straight from the
     # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
     # shown, is never stored).
@@ -7092,11 +7752,11 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
           const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
           const add = (await knownAdds()).find((a) => a.op_id === op);
           const [li] = renderAdds([{ ...add, isbn, op_id: "twin" }]);
-          document.querySelector("#adds ul").append(li);
+          document.querySelector("#kept").append(li);
         }""",
         [ops[2], COVERED],
     )
-    twin = page.locator('#adds li[data-op-id="twin"]')
+    twin = page.locator('#kept li[data-op-id="twin"]')
     twin.scroll_into_view_if_needed()  # its cover is lazy
     expect(twin.locator(".found .cover img")).to_be_visible()
     expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
@@ -7106,10 +7766,15 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_have_js_property("hidden", False)
     expect(count).to_have_text("2")
-    listed = page.locator("#adds li")
+    listed = page.locator("#kept li")
+    expect(listed).to_have_count(2)
     expect(listed.nth(0)).to_have_attribute("data-op-id", ops[3])
     expect(listed.nth(1)).to_have_attribute("data-op-id", ops[2])
-    expect(listed.nth(2)).to_have_attribute("data-op-id", ops[1])
+    # The 登録済み and added adds are rows in 追加した資料, newest first.
+    _open_adds(page)
+    rows = page.locator("#adds li")
+    expect(rows.nth(0)).to_have_attribute("data-op-id", ops[1])
+    expect(rows.nth(1)).to_have_attribute("data-op-id", ops[0])
     expect(item[1]).to_contain_text("登録済み")
     # Its status choice stays (spec: each add not bought, added or withdrawn
     # shows its status); it gets no action.
@@ -7188,9 +7853,9 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         expect(item[2]).to_have_attribute("data-action", "withdraw")
         assert _server_add(stack, ids[2])[0] == "kept"
         # No cover offline: the list drawn again offline asks the host for
-        # nothing and holds no image; the empty box keeps the layout.
-        expect(item[2].locator(".found .cover")).to_have_count(1)
-        expect(page.locator("#adds .cover img")).to_have_count(0)
+        # nothing and holds no image (the withdrawn add is now a row, which
+        # draws no cover: triage-layout D3).
+        expect(page.locator("#triage-check .cover img")).to_have_count(0)
         page.wait_for_timeout(300)
         assert covers == []
     finally:
@@ -7307,7 +7972,17 @@ def _settle(page):
 
 
 def _add_item(page, op: str):
-    return page.locator(f'#adds li[data-op-id="{op}"]')
+    """An add's row or card in 新刊: in 要確認 while it waits on the owner,
+    else in 追加した資料 (triage-layout D3)."""
+    return page.locator(f'#view-triage li[data-op-id="{op}"]')
+
+
+def _open_adds(page) -> None:
+    """Opens 新刊's 追加した資料 (closed until opened, triage-layout D3)."""
+    adds = page.locator("details#adds")
+    if adds.get_attribute("open") is None:
+        adds.locator("summary").click()
+    expect(adds).to_have_attribute("open", "")
 
 
 def _make_from_book(page, op: str, work_id: int, volume: str) -> None:
@@ -7380,7 +8055,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         _from_menu(page, "#kept-adds-count")
         expect(page.locator("#view-triage")).to_be_visible()
         # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
-        foreign_item = page.locator(f'#view-triage #adds li[data-op-id="{foreign_op}"]')
+        foreign_item = _add_item(page, foreign_op)
         expect(foreign_item.locator("button.retry")).to_be_visible()
         expect(foreign_item.locator("button.withdraw")).to_be_visible()
         expect(foreign_item.locator("button.make")).to_have_count(0)
@@ -7618,6 +8293,78 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
     assert _link_of(stack, shinsei) == created[1]
     expect(page.locator("#variants")).to_be_hidden()
     expect(count).to_have_text("1")
+
+
+def _section_head(page, section: str):
+    return page.locator(f"#{section} > .section-head h3")
+
+
+def test_triage_sections(stack, world, no_candidates, shop_signed_in):
+    """新刊 shows its kinds apart (spec client/triage-page: Three kinds, three
+    headings; Nothing to check; A settled add can go in the cart; A settled
+    add leaves after 7 days; triage-layout D1 to D3, Review Focus 3)."""
+    page = shop_signed_in
+    add_candidate(stack, "91", _isbn13("978400000091"))
+    (pending,) = _query(stack, "SELECT count(*) FROM discovery_candidates")
+    # Nothing to check: no kept add and no unlinked name.
+    _open_triage(page)
+    expect(page.locator("#triage-check")).to_be_hidden()
+    expect(page.locator("#triage-candidates")).to_be_visible()
+    expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
+    # A name, a kept not_found add, two adds settled now (one on world e, a
+    # want copy) and one settled 8 days ago.
+    with psycopg.connect(stack["dsn"]) as conn:
+        _variant(conn, f"{TITLE}社名")
+        kept, kept_op = _kept_add(conn, SETTLE[0], "not_found")
+        settled = {}
+        for name, age in (("e", 0), ("d", 0), ("f", 8)):
+            (add_id, op) = conn.execute(
+                "INSERT INTO shop_add (op_id, title) VALUES (gen_random_uuid(), %s) "
+                "RETURNING id, op_id",
+                (f"{TITLE}追加{name}",),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO shop_add_added (shop_add_id, 個別資料_id, created_at) "
+                "VALUES (%s, %s, now() - make_interval(days => %s))",
+                (add_id, world[name], age),
+            )
+            settled[name] = str(op)
+    _from_menu(page, "#send")
+    check = page.locator("#triage-check")
+    expect(_section_head(page, "triage-check")).to_have_text("要確認 2")
+    bands = check.locator("li > .verdict:first-child")
+    expect(bands).to_have_text(["未登録の出版社名", "該当なし"])
+    expect(check.locator(f'li[data-op-id="{kept_op}"]')).to_be_visible()
+    adds = page.locator("details#adds")
+    expect(_section_head(page, "adds")).to_have_text("追加した資料 2")
+    expect(adds).not_to_have_attribute("open", "")
+    expect(_add_item(page, settled["f"])).to_have_count(0)
+    expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
+    order = page.evaluate(
+        """() => [...document.querySelectorAll("#view-triage > .triage-section")]
+          .map((el) => el.id)"""
+    )
+    assert order == ["triage-check", "adds", "triage-candidates"], order
+    # A settled add can go in the cart, and is still listed here.
+    _from_menu(page, '[data-menu="list"]')
+    expect(_card(page, world["e"]).locator("button.cart")).to_have_text("カゴに入れる")
+    _open_owner_lists(page)
+    _open_adds(page)
+    expect(_add_item(page, settled["e"])).to_be_visible()
+    expect(_add_item(page, settled["e"]).locator(".state")).to_have_text("追加済み")
+    page.reload()  # back on 新刊, the view last shown (unified-app D14)
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(adds).to_have_attribute("open", "")
+    # Acted on offline, the kept add leaves 要確認 for 追加した資料 (送信待ち).
+    page.context.set_offline(True)
+    try:
+        _add_item(page, kept_op).get_by_role("button", name="再照会").click()
+        expect(adds.locator(f'li[data-op-id="{kept_op}"] .state')).to_have_text(
+            "送信待ち"
+        )
+        expect(_section_head(page, "triage-check")).to_have_text("要確認 1")
+    finally:
+        page.context.set_offline(False)
 
 
 # Circles and the market's 同人誌 (plan Task 14) -----------------------------

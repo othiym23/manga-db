@@ -188,6 +188,14 @@ const LANES = 4;
 
 export const imageKey = ({ bucket, path }) => `${bucket}/${path}`;
 
+// The statuses of an owned copy, in the enum's order (scan.js lists them so).
+export const OWNED_STATUSES = ["purchased", "shelved", "boxed", "stored", "superseded"];
+const OWNED = new Set(OWNED_STATUSES);
+
+// The mean size of a 600 px cover (triage-layout D9: 1,830 main 書影, about
+// 70 KB each through imgproxy), for the room check before the owned pass.
+export const OWNED_IMAGE_BYTES = 70 * 1024;
+
 // A shop_copy row's cover and mark as {bucket, path, mime}, or null.
 export function coverOf(row) {
   return row.cover_path ? { bucket: COVER_BUCKET, path: row.cover_path, mime: null } : null;
@@ -220,6 +228,32 @@ export function imagesOf(rows) {
   }
   const sorted = (map) => [...map.keys()].sort().map((key) => map.get(key));
   return [...sorted(byKey), ...sorted(amazon)];
+}
+
+// The images an owned result shows (triage-layout D9): the main 書影 of each
+// isbn_holding row with an owned copy, and every row's mark, once each,
+// sorted by key, at the list copies' size and keys (Gate 3).
+export function ownedImagesOf(holdings) {
+  const byKey = new Map();
+  for (const row of holdings) {
+    const owned = (row.item_statuses ?? []).some((status) => OWNED.has(status));
+    for (const image of [owned ? coverOf(row) : null, markOf(row)]) {
+      if (image) byKey.set(imageKey(image), image);
+    }
+  }
+  return [...byKey.keys()].sort().map((key) => byKey.get(key));
+}
+
+// The keys a prune keeps: the list copies' images and the owned ones.
+export function keepKeys(holdings, copies) {
+  return [...new Set([...imagesOf(copies), ...ownedImagesOf(holdings)].map(imageKey))];
+}
+
+// Whether `count` images of `bytesEach` leave room to spare (D9): at most half
+// the free space. With no estimate, there is nothing to check against.
+export function hasRoom(estimate, count, bytesEach) {
+  if (!estimate) return true;
+  return count * bytesEach <= (estimate.quota - estimate.usage) / 2;
 }
 
 // The 600 px rendition, or the original for an SVG (imgproxy rasterizes
@@ -270,7 +304,7 @@ const isQuotaError = (error) => error?.name === "QuotaExceededError";
 // to be downloaded (#259): total is every image of `paths`, saved those
 // stored so far, the ones already cached included. Returns {added, saved,
 // total, full}: full when storage ran out.
-export async function cacheImages(paths, onProgress = () => {}) {
+export async function cacheImages(paths, onProgress = () => {}, { lanes = LANES } = {}) {
   const have = new Set(await keys("images"));
   const none = (await get("prefs", AMAZON_NONE)) ?? {};
   const failed = (await get("prefs", AMAZON_FAILED)) ?? {};
@@ -317,7 +351,7 @@ export async function cacheImages(paths, onProgress = () => {}) {
         }
       }
     }
-    await Promise.all(Array.from({ length: LANES }, lane));
+    await Promise.all(Array.from({ length: lanes }, lane));
   }
   if (todo.length > 0) onProgress({ saved, total });
   // The stored covers and marks finish before the first Amazon image starts,
@@ -339,6 +373,37 @@ export async function imageUrl(key) {
   if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob));
   return urls.get(key);
 }
+
+// An image to show (triage-layout D4, D9): the saved copy's object URL, else,
+// online, the rendition downloaded now and shown, never stored; else null
+// (offline with nothing saved, or a failed download). `image` may be null.
+export async function imageSrc(image) {
+  if (!image) return null;
+  const key = imageKey(image);
+  const saved = await imageUrl(key);
+  if (saved) return saved;
+  // Offline, only what is saved shows (spec client/shopping-pwa: Owned,
+  // offline, not saved), even one fetched earlier this session.
+  if (!navigator.onLine) return null;
+  // One download per key, shared by every card showing it (a シリーズ mark
+  // on many cards); a failed one is asked again next time.
+  if (!fetched.has(key)) {
+    fetched.set(
+      key,
+      download(image).then((blob) => {
+        if (blob && blob !== "none") return URL.createObjectURL(blob);
+        fetched.delete(key);
+        return null;
+      }),
+    );
+  }
+  return fetched.get(key);
+}
+
+// Images fetched to show and not stored (imageSrc), one object URL per key,
+// kept for the page's life as the saved ones are (`urls`), so a redraw
+// reuses it rather than leaking a new one.
+const fetched = new Map();
 
 // Deletes the cached images whose keys are not in `keep`, and the "no image"
 // and failure records of Amazon images not kept.

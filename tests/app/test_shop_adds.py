@@ -176,8 +176,27 @@ const labels = Object.fromEntries(["ja", "en"].map((lang) => [lang,
   ["separateWork", "confirmSeparate", "workSearch", "workNeeded", "newWork", "title",
    "titleNeeded", "chooseExistingWork"].map((k) => LABELS[lang][k])]));
 
+// triage-layout D3: which section of 新刊 lists an add, with now fixed.
+const now = new Date("2026-12-22T12:00:00Z");
+const ago = (days) => new Date(now.getTime() - days * 86400000).toISOString();
+const settled = (state, days, extra = {}) =>
+  ({ ...kept("s"), state, reason: null, settled_at: days == null ? null : ago(days), ...extra });
+const section = Object.fromEntries([
+  ["added6", settled("added", 6)],
+  ["added8", settled("added", 8)],
+  ["added8Warned", settled("added", 8, { warnings: [{ kind: "publisher_differs", detail: "x" }] })],
+  ["withdrawn8", settled("withdrawn", 8)],
+  ["tracked8", settled("kept", 8, { reason: "already_tracked" })],
+  ["tracked6", settled("kept", 6, { reason: "already_tracked" })],
+  ["addedNoSettled", settled("added", null)],
+  ["queued30", { ...settled("queued", null), created_at: ago(30) }],
+  ["keptNotFound", kept("k")],
+  ["keptRetrying", kept("k", { action: "retry" })],
+].map(([k, add]) => [k, adds.addSection(add, now)]));
+
 console.log(JSON.stringify({ search, results, offer, count, actions, submit, warnings, dollar,
-                             prefill, volumes, newWork, labels }));
+                             prefill, volumes, newWork, labels, section,
+                             settledDays: adds.SETTLED_DAYS }));
 """
 
 
@@ -373,3 +392,21 @@ def test_labels_say_chosaku(answers):
         "A title is needed",
         "Or choose an existing 著作",
     ]
+
+
+def test_adds_listed_seven_days(answers):
+    # A settled add leaves after 7 days (spec client/triage-page, "新刊 shows
+    # its kinds apart"); an add kept as 登録済み settles too (owner, Gate 3).
+    assert answers["settledDays"] == 7
+    assert answers["section"] == {
+        "added6": "adds",
+        "added8": None,
+        "added8Warned": "adds",
+        "withdrawn8": None,
+        "tracked8": None,
+        "tracked6": "adds",
+        "addedNoSettled": "adds",
+        "queued30": "adds",
+        "keptNotFound": "check",
+        "keptRetrying": "adds",
+    }

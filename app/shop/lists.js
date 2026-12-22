@@ -242,7 +242,7 @@ const NAMED_USED = ["出版社"];
 // itself (shop.css), and 「›」 ends the 出版社's part after a no-break space,
 // so it never starts a line (client/app-design: A name breaks only between
 // its parts). VoiceOver reads the two names, not the mark.
-function seriesHeading(row) {
+export function seriesHeading(row) {
   const el = document.createElement("h2");
   el.className = "group-series";
   const publisher = document.createElement("span");

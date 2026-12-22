@@ -218,6 +218,26 @@ export function needsOwner(add) {
   return add.state === "kept" && add.reason !== "already_tracked" && !add.action;
 }
 
+// A settled add stays in 追加した資料 this many days (owner, Gate 1).
+export const SETTLED_DAYS = 7;
+
+// Whether an add has settled: added, withdrawn, or kept as already tracked
+// (登録済み; owner, Gate 3), so it asks nothing of the owner.
+const isSettled = (add) =>
+  add.state === "added" ||
+  add.state === "withdrawn" ||
+  (add.state === "kept" && add.reason === "already_tracked");
+
+// Which section of 新刊 lists an add (triage-layout D3): "check" (要確認)
+// when it waits on the owner; "adds" (追加した資料) while it is open, has a
+// warning, or settled less than SETTLED_DAYS ago, counted from settled_at
+// (an old snapshot without it keeps the add listed); else null.
+export function addSection(add, now = new Date()) {
+  if (needsOwner(add)) return "check";
+  if ((add.warnings ?? []).length > 0 || !isSettled(add) || !add.settled_at) return "adds";
+  return now - Date.parse(add.settled_at) < SETTLED_DAYS * 86400000 ? "adds" : null;
+}
+
 // Whether a kept add names the variant `id` (any reason: a `work unconfirmed`
 // add names one too, preflight F24).
 const keptNaming = (adds, id) => adds.some((add) => add.state === "kept" && add.variant?.id === id);
@@ -406,7 +426,7 @@ export async function submitSettle(form, send = syncNow) {
 // the local adds the snapshot doesn't have yet. Each is {op_id, isbn, title,
 // note, copy_status, bought, created_at, state, reason, detail, next_retry_at,
 // publishers, found, offers, variant, work_choice, awaiting_ndl, warnings,
-// action}, with state "unsent" for a local add not yet sent and "refused" for
+// settled_at, action}, with state "unsent" for a local add not yet sent and "refused" for
 // one the API refused; `publishers` is [{出版社_id, native_name}] or null,
 // `found` the record the worker read for a kept add ({title, creators,
 // 出版者}; shop-adds-polish D1) or null, `offers` the actions it offers
@@ -442,6 +462,7 @@ export async function knownAdds() {
         work_choice: row.work_choice ?? null,
         awaiting_ndl: row.awaiting_ndl ?? false,
         warnings: row.warnings ?? [],
+        settled_at: row.settled_at ?? null,
         action: null,
       },
     ]),
@@ -468,6 +489,7 @@ export async function knownAdds() {
       work_choice: null,
       awaiting_ndl: false,
       warnings: [],
+      settled_at: null,
       action: null,
     });
   }
@@ -683,9 +705,38 @@ function foundNode(found, title, isbn) {
   return block;
 }
 
-// One <li> per add: data-op-id, data-isbn, data-state and data-reason; the
-// ISBN and title, the note, the record the worker read, the state and, for a
-// kept add, its reason and detail, the detail left out when the add names
+// The band that leads a 要確認 card (triage-layout D2): shop-scan-verdict's
+// outlined 未登録 band, holding the label `key` and no icon.
+export function band(key) {
+  const p = document.createElement("p");
+  p.className = "verdict";
+  p.dataset.band = "untracked";
+  p.dataset.i18n = key;
+  return p;
+}
+
+// Whether an add's status can still be set: not bought, no action of the
+// owner's queued, and unsent, queued or kept.
+const isOpen = (add) =>
+  !add.bought && !add.action && ["unsent", "queued", "kept"].includes(add.state);
+
+// The data attributes an add's <li> carries, in 要確認 and 追加した資料.
+function addItem(add) {
+  const li = document.createElement("li");
+  li.dataset.opId = add.op_id;
+  li.dataset.state = add.state;
+  if (add.action) li.dataset.action = add.action;
+  if (isOpen(add)) li.dataset.copyStatus = add.copy_status;
+  if (add.isbn) li.dataset.isbn = add.isbn;
+  if (add.reason) li.dataset.reason = add.reason;
+  if (add.variant) li.dataset.variantName = add.variant.name;
+  return li;
+}
+
+// One <li> per add in 要確認 (the kept adds waiting on the owner): led by
+// the band naming its reason (triage-layout D2); data-op-id, data-isbn,
+// data-state and data-reason; the ISBN and title, the note, the record the
+// worker read, the state and, for a kept add, its detail, the detail left out when the add names
 // several 出版社, whose buttons already say so (shop-adds-polish D4). An add
 // not bought and unsent, queued or kept also shows its status choice
 // (data-copy-status); app.js sends a press. A kept add waiting on the
@@ -696,21 +747,14 @@ function foundNode(found, title, isbn) {
 // with warnings a 「注意」 line each (kept-add-actions D12, D17).
 export function renderAdds(adds, now = new Date()) {
   return adds.map((add) => {
-    const li = document.createElement("li");
-    li.dataset.opId = add.op_id;
-    li.dataset.state = add.state;
-    if (add.action) li.dataset.action = add.action;
-    const open = !add.bought && !add.action && ["unsent", "queued", "kept"].includes(add.state);
-    if (open) li.dataset.copyStatus = add.copy_status;
-    if (add.isbn) li.dataset.isbn = add.isbn;
-    if (add.reason) li.dataset.reason = add.reason;
-    if (add.variant) li.dataset.variantName = add.variant.name;
+    const li = addItem(add);
+    const open = isOpen(add);
+    if (add.reason) li.append(band(`reason.${add.reason}`));
     if (add.isbn) li.append(line("isbn", add.isbn));
     if (add.title) li.append(line("title", add.title));
     if (add.note) li.append(line("note", add.note));
     if (add.found) li.append(foundNode(add.found, add.title, add.isbn));
     li.append(line("state", null, add.action ? "addState.unsent" : `addState.${add.state}`));
-    if (add.reason) li.append(line("reason", null, `reason.${add.reason}`));
     const several = (add.publishers ?? []).length >= 2;
     // The printed name a kept add names is drawn by ownerNodes; a detail
     // repeating it is left out.
@@ -731,8 +775,39 @@ export function renderAdds(adds, now = new Date()) {
   });
 }
 
+// One compact row per add in 追加した資料 (triage-layout D3): the same data
+// attributes as renderAdds; its label (the 体現形's title and 巻次 from
+// `titles`, by ISBN, else the add's title, else its ISBN); its state, a kept
+// add 登録済み reading so, and an add with the owner's action queued 送信待ち;
+// 「NDL未確認」 for an added add awaiting NDL; each warning in the error
+// colour; and, for an open add, its status choice. No cover, note or record.
+export function renderAddRows(adds, titles = new Map()) {
+  return adds.map((add) => {
+    const li = addItem(add);
+    li.classList.add("row");
+    li.append(line("title", (add.isbn && titles.get(add.isbn)) || add.title || add.isbn));
+    const tracked = add.state === "kept" && add.reason === "already_tracked";
+    const state = add.action
+      ? "addState.unsent"
+      : tracked
+        ? "reason.already_tracked"
+        : `addState.${add.state}`;
+    li.append(line("state", null, state));
+    if (add.state === "added" && add.awaiting_ndl) li.append(line("ndl", null, "awaitingNdl"));
+    for (const warning of warningLines(add)) {
+      const p = line("warning", warning.text);
+      p.dataset.kind = warning.kind;
+      li.append(p);
+    }
+    if (isOpen(add)) li.append(statusChoice(add.copy_status));
+    applyLabels(li);
+    return li;
+  });
+}
+
 // One <li> per listed unlinked variant (D12; spec: Unlinked 出版社 names ask
-// for the owner), data-variant-id: its printed name; while a write on it
+// for the owner), data-variant-id, led by the band 「未登録の出版社名」
+// (triage-layout D2): its printed name; while a write on it
 // waits, 送信待ち and nothing else; otherwise a .choices row with the
 // one-tap link to its suggested 出版社, when it has one, and 「出版社を選ぶ」,
 // which opens the picker (with 「新しい出版社」).
@@ -740,7 +815,7 @@ export function renderVariants(variants) {
   return variants.map((variant) => {
     const li = document.createElement("li");
     li.dataset.variantId = String(variant.id);
-    li.append(line("variant-name", variant.name));
+    li.append(band("variantsHeading"), line("variant-name", variant.name));
     if (variant.waiting) {
       li.dataset.waiting = "true";
       li.append(line("state", null, "addState.unsent"));

@@ -29,6 +29,8 @@
   /* The header's height, measured by app.js (shop-native-chrome, design
      Risks); this is its one-row height before the first measure. */
   --header-height: 54px;
+  /* 新刊's 候補 heading's height, measured by app.js (triage-layout D5). */
+  --section-head-height: 44px;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
     sans-serif;
@@ -543,7 +545,8 @@ select {
 }
 
 /* A group of the list: its heading, then its cards (D8). */
-#list .group {
+#list .group,
+#triage-list .group {
   display: grid;
   gap: 0.75rem;
 }
@@ -568,7 +571,9 @@ select {
    when it alone is wider than the column, as the card's imprint parts
    (client/app-design: A name breaks only between its parts). */
 #list h2 .publisher,
-#list h2 .series {
+#list h2 .series,
+#triage-list h2 .publisher,
+#triage-list h2 .series {
   display: inline-block;
   max-width: 100%;
 }
@@ -1189,7 +1194,7 @@ select {
 #scan-choice .isbn,
 #scan-result .isbn,
 #search-results .isbn,
-#adds .isbn,
+#kept .isbn,
 .purchase-line .isbn {
   white-space: nowrap;
   overflow-wrap: normal;
@@ -1477,7 +1482,7 @@ select {
    for カゴの中, a grey fill for the other listed statuses, an outline for
    未登録 and muted text on grey for the rest. No radius of its own, no
    press state: it is not a button. */
-#scan-result > .verdict {
+:is(#scan-result, #view-triage li) > .verdict {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1491,32 +1496,32 @@ select {
   color: var(--text);
 }
 
-#scan-result > .verdict svg {
+:is(#scan-result, #view-triage li) > .verdict svg {
   flex: none;
 }
 
-#scan-result > .verdict[data-band="owned"] {
+:is(#scan-result, #view-triage li) > .verdict[data-band="owned"] {
   background: var(--text);
   color: var(--card);
 }
 
-#scan-result > .verdict[data-band="want"] {
+:is(#scan-result, #view-triage li) > .verdict[data-band="want"] {
   background: var(--primary);
   color: var(--on-pastel);
 }
 
-#scan-result > .verdict[data-band="cart"] {
+:is(#scan-result, #view-triage li) > .verdict[data-band="cart"] {
   background: var(--secondary);
   color: var(--on-pastel);
 }
 
-#scan-result > .verdict[data-band="untracked"] {
+:is(#scan-result, #view-triage li) > .verdict[data-band="untracked"] {
   border: 1.5px solid var(--line);
   border-radius: 16px 16px 0 0;
   background: transparent;
 }
 
-#scan-result > .verdict[data-band="muted"] {
+:is(#scan-result, #view-triage li) > .verdict[data-band="muted"] {
   color: var(--muted);
 }
 
@@ -1527,6 +1532,17 @@ select {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-weight: 400;
   color: var(--muted);
+}
+
+/* In 新刊 (triage-layout D2), the band leads a 要確認 card: flush with
+   its top, inside the card's own outline. */
+#view-triage li > .verdict {
+  margin: -0.6rem -0.75rem 0.6rem;
+  border-radius: 12px 12px 0 0;
+}
+
+#view-triage li > .verdict[data-band="untracked"] {
+  border-width: 0 0 1.5px;
 }
 
 #scan-result > .verdict + .isbn {
@@ -1569,7 +1585,8 @@ select {
    every value shown whole. */
 #search-results,
 #circle-results ul,
-#variants ul,
+#variants,
+#kept,
 #adds ul {
   display: grid;
   gap: 0.5rem;
@@ -1581,6 +1598,7 @@ select {
 #search-results li,
 #circle-results li,
 #variants li,
+#kept li,
 #adds li {
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--line);
@@ -1591,18 +1609,20 @@ select {
 #search-results p,
 #circle-results p,
 #variants p,
+#kept p,
 #adds p {
   margin: 0 0 0.2rem;
   overflow-wrap: break-word;
 }
 
 #search-results .isbn,
-#adds .isbn {
+#kept .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 #search-results .status,
 #circle-results .status,
+#kept .state,
 #adds .state {
   font-weight: 700;
 }
@@ -1612,32 +1632,34 @@ select {
   color: var(--accent-text);
 }
 
-#adds li[data-state="kept"] .state,
+#kept li[data-state="kept"] .state,
 #adds li[data-state="refused"] .state {
   color: var(--error);
 }
 
-#adds .reason,
-#adds .note,
-#adds .detail,
-#adds .next,
-#adds .choose,
-#adds .variant,
+#kept .note,
+#kept .detail,
+#kept .next,
+#kept .choose,
+#kept .variant,
+#kept .ndl,
+#kept .found,
 #adds .ndl,
-#adds .found,
-#adds li[data-state="withdrawn"] .state {
+#adds li[data-state="withdrawn"] .state,
+#adds li[data-reason="already_tracked"] .state {
   color: var(--muted);
 }
 
 /* A settled add's 「注意」 lines (kept-add-actions D17): worth a look, not a
    refusal. */
+#kept .warning,
 #adds .warning {
   color: var(--error);
 }
 
 /* What the worker's record said (shop-adds-polish D3): muted lines, set off
    from the owner's own ISBN, title and note above them. */
-#adds .found {
+#kept .found {
   display: flow-root;
   margin: 0.2rem 0 0.3rem;
   padding-left: 0.6rem;
@@ -1646,14 +1668,14 @@ select {
 
 /* The add's cover (D13): a box of fixed size, there whether or not the image
    loads, so a missing or placeholder cover moves nothing. */
-#adds .found .cover {
+#kept .found .cover {
   float: right;
   width: 52px;
   height: 74px;
   margin-left: 0.5rem;
 }
 
-#adds .found .cover img {
+#kept .found .cover img {
   display: block;
   width: 100%;
   height: 100%;
@@ -1662,15 +1684,15 @@ select {
 
 /* The 出版社 to choose among, then 再照会 and 取り下げる, each in a row of
    their own (D5). */
-#adds .choices,
-#adds .actions,
+#kept .choices,
+#kept .actions,
 #variants .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
 }
 
-#adds .choices {
+#kept .choices {
   margin-bottom: 0.4rem;
 }
 
@@ -1722,10 +1744,108 @@ select {
   margin-top: 0.5rem;
 }
 
-#adds h3,
-#variants h3 {
-  margin: 1rem 0 0;
+/* 新刊's section headings (triage-layout D1): each sticks under the bar
+   while its section scrolls, opaque over what it covers, so a card's group
+   is always named. 追加した資料's is its disclosure, a 44 px tap area. */
+.triage-section > .section-head {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  margin: 0.5rem 0 0;
+  background: var(--bg);
+}
+
+.triage-section > .section-head h3 {
+  min-width: 0;
+  margin: 0;
   font-size: 1rem;
+  white-space: nowrap;
+}
+
+/* 候補's heading row never wraps (triage-layout D7): its name and count,
+   then 並べ替え at its end. Above the group headings, so its menu paints
+   over them. */
+#triage-candidates > .section-head {
+  z-index: 2;
+}
+
+#sort-wrap {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+#sort-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  padding: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+#sort-menu button {
+  justify-content: flex-start;
+  border-color: transparent;
+}
+
+/* The chosen order and a checked 百合を先に: a ✓ before the words; the
+   others keep its room, so the words line up. */
+#sort-menu button::before {
+  content: "✓";
+  width: 1.2em;
+  visibility: hidden;
+}
+
+#sort-menu button[aria-pressed="true"]::before {
+  visibility: visible;
+}
+
+.triage-section .section-head .count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+summary.section-head {
+  list-style: none;
+  cursor: pointer;
+}
+
+summary.section-head::-webkit-details-marker {
+  display: none;
+}
+
+summary.section-head::before {
+  content: "▸";
+  color: var(--muted);
+}
+
+details[open] > summary.section-head::before {
+  content: "▾";
+}
+
+/* An add in 追加した資料 is a compact row (D3): its label and state on one
+   line when they fit. */
+#adds li.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+#adds li.row .add-status,
+#adds li.row .warning {
+  flex-basis: 100%;
 }
 
 /* The settle form (kept-add-actions D12): one column; the 著作 found, a
@@ -1944,23 +2064,34 @@ select {
 #triage-list {
   display: grid;
   gap: 0.75rem;
-  margin: 1rem 0;
+  margin: 0.5rem 0 1rem;
 }
 
+/* A group's heading (triage-layout D5) sticks under 候補's, which sticks
+   under the bar: the header's measured height plus the section heading's
+   (app.js measures both). Drawn as the want list's. */
+#triage-list h2 {
+  position: sticky;
+  top: calc(var(--header-height) + var(--section-head-height));
+  z-index: 1;
+  margin: 0;
+  padding: 0.35rem 0;
+  background: var(--bg);
+  color: var(--accent-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+
+/* A candidate is the shop's card (D4): cover left, mark right, the body
+   between; its actions a row under them, wrapping whole buttons. */
 #view-triage .candidate {
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-  display: flow-root;
+  flex-wrap: wrap;
 }
 
-/* Amazon's cover in a fixed box on the right, with no border or fill, so an
-   empty one (no image, or a placeholder) is no placeholder. */
-#view-triage .candidate .cover-box {
-  float: right;
-  width: 52px;
-  margin: 0 0 0.25rem 0.75rem;
+#view-triage .candidate .release {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 #view-triage .candidate .cover-box > img {
@@ -1970,53 +2101,52 @@ select {
   object-fit: contain;
 }
 
-#view-triage .candidate .amazon-tag {
-  margin: 0.15rem 0 0;
-  line-height: 0;
-}
-
 #view-triage .candidate .amazon-tag img {
   display: block;
   width: 16px;
   height: 16px;
 }
 
-#view-triage .candidate dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-}
-
-#view-triage .candidate dl > div {
-  display: flex;
-  gap: 0.35rem;
-  align-items: baseline;
-}
-
-#view-triage .candidate dt {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-#view-triage .candidate dd {
-  margin: 0;
-}
-
-#view-triage .candidate .title {
-  flex-basis: 100%;
-  flex-direction: column;
-  gap: 0;
-}
-
-#view-triage .candidate .title dd {
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
 #view-triage .candidate .actions {
+  order: 1;
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 0.75rem;
+}
+
+/* 見送り: error-coloured text at the row's end (D4). */
+#view-triage .candidate button.dismiss {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--error);
+}
+
+/* A folded 著作 (D6): a card-like row, closed until tapped; its cards
+   below the summary when open. */
+#triage-list details.fold {
+  display: grid;
+  gap: 0.5rem;
+}
+
+#triage-list details.fold > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+#triage-list details.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+#triage-list details.fold > summary img.cover {
+  width: 52px;
+  height: 74px;
+  object-fit: contain;
+}
+
+#triage-list details.fold > summary .fold-range,
+#triage-list details.fold > summary .fold-count {
+  color: var(--muted);
+  font-size: 0.85rem;
 }

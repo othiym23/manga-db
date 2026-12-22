@@ -3,6 +3,7 @@
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
 import {
   AddError,
+  addSection,
   chooseAddPublisher,
   chooseSeparateWork,
   chosenStatus,
@@ -12,6 +13,7 @@ import {
   listedVariants,
   openSettle,
   ownerCount,
+  renderAddRows,
   renderAdds,
   renderVariants,
   retryAdd,
@@ -30,8 +32,12 @@ import {
 } from "./auth.js";
 import {
   cacheImages,
+  hasRoom,
   imageKey,
   imagesOf,
+  keepKeys,
+  OWNED_IMAGE_BYTES,
+  ownedImagesOf,
   pruneImages,
   snapshot,
 } from "./cache.js";
@@ -54,6 +60,7 @@ import {
   discountEveryLine,
   dropLocalStores,
   IN_CART,
+  labelOf,
   localStores,
   NEW_PLAN,
   NEW_STORE,
@@ -79,7 +86,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
-import { all, get, put } from "./idb.js";
+import { all, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
   doujinshiRowsFor,
@@ -190,6 +197,8 @@ function relabel() {
 // The menu's storage line (D15 item 6; shop-native-chrome D3): persisted() and the estimate's
 // usage, in MB (one decimal under 10). Hidden when the API is missing.
 let storageShown = null; // {persisted, usage}, or null
+// Whether the last owned pass found too little room (triage-layout D9).
+let coversNoRoom = false;
 
 const formatMB = (bytes) => {
   const mb = bytes / 1024 / 1024;
@@ -200,10 +209,12 @@ function renderStorage() {
   const line = $("#storage");
   line.hidden = !storageShown;
   if (!storageShown) return;
-  line.classList.toggle("warn", !storageShown.persisted);
-  line.textContent = t(
-    storageShown.persisted ? "storagePersistent" : "storageTransient",
-  ).replace("{used}", formatMB(storageShown.usage));
+  line.classList.toggle("warn", !storageShown.persisted || coversNoRoom);
+  line.textContent =
+    t(storageShown.persisted ? "storagePersistent" : "storageTransient").replace(
+      "{used}",
+      formatMB(storageShown.usage),
+    ) + (coversNoRoom ? ` · ${t("covers.noRoom")}` : "");
 }
 
 async function refreshStorage() {
@@ -398,7 +409,7 @@ function showPanel(name) {
   // session is known it only says it is loading.
   if (name === "triage") {
     renderOwnerLists();
-    if (appView) loadCandidates();
+    if (appView) loadCandidates({ shown: true });
     else showCandidatesLoading();
   }
   // The purchases view lists the refused purchases itself (D9).
@@ -437,6 +448,12 @@ new ResizeObserver(([entry]) => {
   const height = entry.target.getBoundingClientRect().height;
   document.documentElement.style.setProperty("--header-height", `${height}px`);
 }).observe(document.querySelector("header"), { box: "border-box" });
+// 候補's heading's height as --section-head-height, for the group headings
+// that stick under it (triage-layout D5, Risks).
+new ResizeObserver(([entry]) => {
+  const height = entry.target.getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--section-head-height", `${height}px`);
+}).observe(document.querySelector("#triage-candidates > .section-head"), { box: "border-box" });
 
 $("#status-pill").addEventListener("click", () => {
   if ($("#menu").hidden) openMenu();
@@ -1271,12 +1288,17 @@ let imagesRun = null;
 function refreshImages() {
   imagesRun ??= saveImages().finally(() => {
     imagesRun = null;
+    // Runs finished, on the image line: a signal for the stack tests that a
+    // whole run, owned pass included, is over.
+    const line = $("#images");
+    line.dataset.runs = String(Number(line.dataset.runs ?? 0) + 1);
   });
   return imagesRun;
 }
 
 async function saveImages() {
-  const images = imagesOf(await snapshot("shop_copy"));
+  const [copies, holdings] = await Promise.all([snapshot("shop_copy"), snapshot("isbn_holding")]);
+  const images = imagesOf(copies);
   const { added, saved, total, full } = await cacheImages(images, (progress) =>
     setImages({ key: "imagesSaving", ...progress }),
   );
@@ -1284,10 +1306,58 @@ async function saveImages() {
   else if (saved < total) setImages({ key: "imagesPartial", saved, total });
   else if (added > 0) setImages({ key: "imagesSaved", saved, total });
   else setImages(null); // nothing needed saving
-  await pruneImages(images.map(imageKey));
+  if (!full && (await get("prefs", COVERS_SAVING)) === true) await saveOwned(holdings);
+  // Kept: what a list copy or an owned holding names (D9), never the list's alone.
+  await pruneImages(keepKeys(holdings, copies));
   refreshStorage();
   if (added > 0) await renderList();
 }
+
+// The owned pass (triage-layout D9), once the owner has chosen 表紙を保存:
+// the owned covers and the marks not yet stored, one at a time, unless the
+// estimate leaves too little room, which the storage line then says.
+const COVERS_SAVING = "coversSaving";
+
+async function saveOwned(holdings) {
+  const have = new Set(await keys("images"));
+  const owned = ownedImagesOf(holdings).filter((image) => !have.has(imageKey(image)));
+  let estimate = null;
+  try {
+    estimate = await navigator.storage.estimate();
+  } catch {
+    estimate = null; // no estimate: nothing to check against
+  }
+  coversNoRoom = owned.length > 0 && !hasRoom(estimate, owned.length, OWNED_IMAGE_BYTES);
+  if (coversNoRoom || owned.length === 0) return;
+  // On the image line as the list's are (fix round 1): counting up, then
+  // saved, or how many are left for the next sync, so the owner sees when
+  // the fill is done and Wi-Fi can be left.
+  const { added, saved, total, full } = await cacheImages(
+    owned,
+    (progress) => setImages({ key: "imagesSaving", ...progress }),
+    { lanes: 1 },
+  );
+  coversNoRoom = full;
+  if (full) setImages({ key: "imagesFull", saved, total });
+  else if (saved < total) setImages({ key: "imagesPartial", saved, total });
+  else if (added > 0) setImages({ key: "imagesSaved", saved, total });
+}
+
+// 「表紙を保存」 (D9): remembered on the device, so each later sync fills in
+// what is missing; persistent storage asked for before the first fill.
+$("#save-covers").addEventListener("click", async () => {
+  await put("prefs", true, COVERS_SAVING);
+  // Asked before the fill starts, not awaited: a browser may leave the
+  // question unanswered (WebKit headless does), and a refusal changes
+  // nothing here; the storage line says 永続でない.
+  Promise.resolve(navigator.storage?.persist?.())
+    .catch(() => {})
+    .finally(refreshStorage);
+  // A run already going read the choice before it was made: the fill
+  // follows it.
+  await imagesRun?.catch(() => {});
+  await refreshImages();
+});
 
 // Title search and adds ---------------------------------------------------
 
@@ -1371,17 +1441,39 @@ async function renderSearch({ lookup = true } = {}) {
   form.hidden = !offer;
 }
 
-// The unlinked 出版社 names, then the adds and their outcomes (adds.js), in
-// 新刊 above the candidates (unified-app D19). Drawn from the device's
-// adds and snapshot, so they show with no network.
+// 新刊's first two sections, above the candidates (unified-app D19;
+// triage-layout D1 to D3): 要確認, the unlinked 出版社 names and the kept
+// adds waiting on the owner, as cards; then 追加した資料, the other adds
+// addSection lists, as rows labelled from the isbn_holding snapshot. Each
+// heading counts what its section shows; an empty section is hidden. Drawn
+// from the device's adds and snapshot, so they show with no network.
 async function renderOwnerLists() {
-  const [adds, variants] = await Promise.all([knownAdds(), knownVariants()]);
+  const [adds, variants, holdings] = await Promise.all([
+    knownAdds(),
+    knownVariants(),
+    snapshot("isbn_holding"),
+  ]);
+  const now = new Date();
   const listed = listedVariants(adds, variants);
-  $("#variants ul").replaceChildren(...renderVariants(listed));
+  const kept = adds.filter((add) => addSection(add, now) === "check");
+  const rows = adds.filter((add) => addSection(add, now) === "adds");
+  const titles = new Map(holdings.filter((row) => row.isbn).map((row) => [row.isbn, labelOf(row)]));
+  $("#variants").replaceChildren(...renderVariants(listed));
   $("#variants").hidden = listed.length === 0;
-  $("#adds ul").replaceChildren(...renderAdds(adds));
-  $("#adds").hidden = adds.length === 0;
+  $("#kept").replaceChildren(...renderAdds(kept, now));
+  $("#kept").hidden = kept.length === 0;
+  const checking = listed.length + kept.length;
+  $("#triage-check .count").textContent = String(checking);
+  $("#triage-check").hidden = checking === 0;
+  $("#adds ul").replaceChildren(...renderAddRows(rows, titles));
+  $("#adds .count").textContent = String(rows.length);
+  $("#adds").hidden = rows.length === 0;
 }
+
+// 追加した資料's open state, kept on this device (triage-layout D3).
+$("#adds").addEventListener("toggle", () => {
+  put("prefs", $("#adds").open, "addsOpen").catch(() => {});
+});
 
 // circle_or_title_lookup's rows for the folded query (the client's own
 // NFKC, lower case and trim, which the server's btrim would not match for a
@@ -1438,8 +1530,9 @@ function onVariantButton(button, name) {
 // and sent: 再照会, a 出版社, 取り下げる once confirmed (withdrawn is
 // final), 別の著作, the variant's link; or the settle form, for
 // 本から作成 (given the add's record and offers, for 「新しい著作」;
-// kept-add-new-work D5), 版に追加 and 「出版社を選ぶ」.
-$("#adds").addEventListener("click", (event) => {
+// kept-add-new-work D5), 版に追加 and 「出版社を選ぶ」. In 要確認 or
+// 追加した資料 (triage-layout D1).
+$("#view-triage").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   const li = button?.closest("li[data-op-id]");
   if (!li) return;
@@ -1475,18 +1568,18 @@ $("#adds").addEventListener("click", (event) => {
   }
 });
 
-$("#variants").addEventListener("click", (event) => {
+$("#view-triage").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-variant-id]");
   const li = button?.closest("li[data-variant-id]");
   if (li) onVariantButton(button, li.querySelector(".variant-name")?.textContent ?? "");
 });
 
-// The kept-adds count opens 新刊 at the unlinked names, or the adds when
-// none is listed (unified-app D19).
+// The kept-adds count opens 新刊 at 要確認 (unified-app D19; triage-layout
+// D1).
 $("#kept-adds-count").addEventListener("click", async () => {
   showPanel("triage");
   await renderOwnerLists();
-  ($("#variants").hidden ? $("#adds") : $("#variants")).scrollIntoView();
+  $("#triage-check").scrollIntoView();
 });
 
 // 「追加」 on the add form: saved on the device, then sent at once.
@@ -2260,6 +2353,7 @@ async function boot() {
   const savedPreset = await get("prefs", "preset");
   if (Object.hasOwn(PRESETS, savedPreset ?? "")) preset = savedPreset;
   filter = (await get("prefs", "filter")) ?? emptyFilter();
+  $("#adds").open = (await get("prefs", "addsOpen")) === true;
   relabel();
   setMessage("loading");
   registerServiceWorker();
