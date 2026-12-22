@@ -250,7 +250,8 @@ through the write queue. A copy whose status changed elsewhere SHALL be reported
 as needing attention, and SHALL NOT be changed. A `pending` copy SHALL be able
 to go in the cart like any other uncommitted copy (#278): its scan result SHALL
 show its card with 「カゴに入れる」, online and offline, while the copy stays on
-no list until it is put in the cart.
+no list until it is put in the cart. A tap SHALL count when a sync pass redraws
+the list between its press and its release.
 
 #### Scenario: Into the cart
 
@@ -282,6 +283,13 @@ no list until it is put in the cart.
   copy is already `purchased` in the database
 - **THEN** the copy stays `purchased`, and the write is listed as needing
   attention
+
+#### Scenario: A tap that spans a redraw
+
+- **WHEN** the owner presses 「カゴに入れる」 on a `want` copy, a sync pass's
+  redraw of the list comes due while the owner holds the press, and the owner
+  then lets go
+- **THEN** the card shows 「カゴの中 ✓」, and the copy's status is `in cart`
 
 ### Requirement: Checkout records the purchase
 
