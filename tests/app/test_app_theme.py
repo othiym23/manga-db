@@ -26,6 +26,8 @@ import stage_apps  # noqa: E402
 
 FILES = {
     "app/shop/shop.css": REPO / "app" / "shop" / "shop.css",
+    # The desk's 表紙 page keeps the shop's palette (cover-attach D1).
+    "app/desk/covers/covers.css": REPO / "app" / "desk" / "covers" / "covers.css",
 }
 
 LIGHT = {
