@@ -32,8 +32,8 @@ Airtable record ID of every row they create:
   同人誌名, Publication date, Purchase link and Notes load as the title,
   publication date, purchase URL and notes; its サークル links as circle links
   in Airtable's link order; its Event as the event link; its Content rating as
-  the 成人指定; and its Cover attachments as the 同人誌's covers. Its 作家
-  links are not loaded.
+  the 成人指定; its 作家 links as its credits, in Airtable's link order; and its
+  Cover attachments as the 同人誌's covers.
 
 #### Scenario: A Japanese volume loads into all five levels
 
@@ -169,51 +169,66 @@ SHALL load no cover and SHALL otherwise behave the same.
 - **WHEN** the 同人誌 step runs with images off on a record with a Cover
 - **THEN** the 同人誌 loads, and no cover row or object is written
 
-### Requirement: A doujinshi's 作家 outside its circles is reported
+### Requirement: A doujinshi's 作家 load as its credits
 
-The 同人誌 step SHALL report each 作家 link of a 同人誌 record whose 著者 is not
-a member of any サークル the record links, naming the record and the 著者, and
-SHALL load nothing for it. A 作家 who is a member of one of its circles SHALL
-NOT be reported.
+The 同人誌 step SHALL credit a 同人誌 with the 個人 that each of its record's
+作家 links loaded as (the 著者 step's 個人 for that 著者 record), in Airtable's
+link order, each 個人 at most once. A 作家 link to a 著者 record that did not
+load SHALL be reported as unresolved, and the rest SHALL still load; the step
+SHALL NOT create or match a 個人 by name. A credited 作家 who is a member of
+none of the サークル the record links SHALL be credited and reported, naming the
+record and the 著者. On a re-run, a credit the step wrote earlier that no loaded
+record still gives SHALL be removed, provided it has not changed in Postgres
+since the step wrote it; a changed credit SHALL be kept and listed in the
+report, and a credit the owner added in Postgres SHALL NOT be removed.
 
-#### Scenario: A member is not reported
+#### Scenario: Two artists in order
 
-- **WHEN** a 同人誌 record links サークル 「ぱんだ亭」 and 作家 A, and A is a
-  member of 「ぱんだ亭」
-- **THEN** the report has no line for A
+- **WHEN** a 同人誌 record links 作家 A then B, both loaded as 個人 and both
+  members of its サークル
+- **THEN** the 同人誌 credits A at position 1 and B at position 2, and the
+  report has no line for either
 
-#### Scenario: A guest author is reported
+#### Scenario: A guest artist is credited and reported
 
-- **WHEN** a 同人誌 record links サークル 「ぱんだ亭」 and 作家 B, and B is a
+- **WHEN** a 同人誌 record links サークル 「ぱんだ亭」 and 作家 C, and C is a
   member of no circle the record links
-- **THEN** the report names the record and B, and the 同人誌 loads as before
+- **THEN** the 同人誌 credits C, and the report names the record and C
 
-### Requirement: Purchases may name doujinshi
+#### Scenario: A 作家 who did not load
 
-When Airtable's 購入 table has a link field to 同人誌 (proposal, owner question
-1), the purchases step SHALL load each link as a line of the 購入 for the copy
-the 同人誌 step loaded for that record, under the rules for linked volumes: no
-price, no status or kind before the purchase, no work fact, the copy's status
-unchanged, and a copy on only one purchase line, the earlier purchase keeping it
-and the other being reported. A link to a 同人誌 record that did not load SHALL
-be reported as unresolved. With no such field, the step SHALL load what it loads
-today.
+- **WHEN** a 同人誌 record links a 著者 record that the 著者 step skipped
+- **THEN** no credit is written for it, the report lists the link as unresolved,
+  and the 同人誌's other credits load
 
-#### Scenario: A purchase with a 同人誌
+#### Scenario: A removed 作家 is withdrawn
 
-- **WHEN** an Airtable 購入 links two 同人誌 records that loaded
-- **THEN** its 購入 has a line for each one's copy, with no price and no work
-  fact, and neither copy's status changes
+- **WHEN** a 同人誌 record loaded with 作家 A and B loses B in Airtable, and
+  nothing was edited in Postgres
+- **THEN** the re-run removes B's credit and keeps A's
 
-#### Scenario: A 同人誌 that did not load
+#### Scenario: The owner's credit survives a re-run
 
-- **WHEN** an Airtable 購入 links a 同人誌 record that was skipped for a blank
-  同人誌名
-- **THEN** the 購入 loads without that line, and the report lists the link as
-  unresolved
+- **WHEN** the owner credited 個人 D on a loaded 同人誌 in Postgres, and the
+  Airtable record does not link D
+- **THEN** a re-run keeps D's credit
 
-#### Scenario: A 同人誌 on two purchases
+### Requirement: A circle position taken in Postgres does not fail the step
 
-- **WHEN** two Airtable 購入 link the same 同人誌 record
-- **THEN** the earlier purchase has the line, and the other loads without it and
-  is reported
+When the 同人誌 step would link a circle at a position that a circle link the
+owner added in Postgres already holds, it SHALL link the circle after the last
+position in use instead, and SHALL report the 同人誌 by its record and title.
+The step SHALL NOT fail at commit for it, and a re-run with no change SHALL
+write nothing and report nothing new for it.
+
+#### Scenario: The owner's swap, then a new Airtable circle
+
+- **WHEN** the owner replaced a 同人誌's unknown link with サークル R at
+  position 1 in Postgres, and the Airtable record later gains サークル P
+- **THEN** the step commits, the 同人誌 links R at position 1 and P at position
+  2, and the report names the 同人誌
+
+#### Scenario: A second run is quiet
+
+- **WHEN** the step runs again with no change after that
+- **THEN** nothing is written, and the 同人誌 is not reported again
