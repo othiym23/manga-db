@@ -35,8 +35,8 @@ def test_sync_never_sends_secrets_or_state():
 
 def test_sync_removes_deleted_files_from_worker_app_only():
     # Issue #121: a module deleted from scripts/ must not stay in the image's
-    # build context. The prune is scoped to worker/app/: never a blanket
-    # --delete over the whole stack directory.
+    # build context. The prune is scoped to worker/app/ (and triage/, below):
+    # never a blanket --delete over the whole stack directory.
     assert "deploy:sync-prune" in TASKS["deploy:sync"]["depends_post"]
     args = argv("deploy:sync-prune")
     assert args[0] == "rsync"
@@ -69,6 +69,31 @@ def test_sync_copies_apps_not_config():
     assert "app/triage" not in args and "app/shop" not in args
     assert "deploy:stage-apps" in TASKS["deploy:sync"]["depends"]
     assert "--exclude=config.js" in args  # the anon key stays off the repo's copy
+
+
+def test_sync_prunes_the_moved_page_but_not_its_config():
+    # unified-app: euterpe's triage/ still held the old page (triage.js,
+    # vendor/supabase.js, icons), which a cached page could run. Only the
+    # root-written config.js is spared (the owner deletes it, README step 29).
+    assert "deploy:sync-prune-triage" in TASKS["deploy:sync"]["depends_post"]
+    args = argv("deploy:sync-prune-triage")
+    assert args[0] == "rsync"
+    assert "--delete" in args and "--exclude=config.js" in args
+    assert "--delete-excluded" not in args
+    assert "--rsync-path=/usr/local/bin/rsync" in args
+    assert "--iconv=utf-8-mac,utf-8" in args
+    assert args[-2:] == [
+        f"{STAGE}/triage/",
+        "ogd@euterpe:/volume1/docker/manga-megami/triage/",
+    ]
+
+
+def test_sync_checks_migrations_first():
+    # unified-app D20: no app reaches euterpe while its migration is missing.
+    assert "deploy:migrated" in TASKS["deploy:sync"]["depends"]
+    run = TASKS["deploy:migrated"]["run"]
+    assert argv("deploy:migrated")[-2:] == ["scripts/deploy/migrate.py", "--check"]
+    assert "postgresql://" not in run
 
 
 def test_tunnel_forwards_loopback_postgres():

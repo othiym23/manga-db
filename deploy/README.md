@@ -33,6 +33,17 @@ The 1Password item `manga-megami` holds the owner's email and password, the TOTP
 (one-time password field), and two extra fields copied from euterpe's `.env` in
 step 3: `ANON_KEY` and `POSTGRES_PASSWORD`.
 
+**Every sync checks the migrations first** (change `unified-app`, D20).
+`deploy:sync` runs `deploy:migrated`, a read-only check that euterpe has
+recorded every file in `supabase/migrations/`, before anything is copied. It
+needs the tunnel (`mise run deploy:tunnel`, step 5) and `MIGRATE_DSN`, so every
+sync below is this one line, with the tunnel up:
+`env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`.
+While a migration is unapplied, the sync stops with an `unapplied <file>` line
+for each, and nothing reaches euterpe: apply them with `deploy:migrate` first.
+Only the first install's sync (step 2), which comes before the database exists,
+skips the check, with `DEPLOY_FIRST_INSTALL=1`.
+
 ### 1. OWNER: Tailscale admin console
 
 1. DNS page: enable **HTTPS certificates**.
@@ -50,10 +61,13 @@ mkdir -p /volume1/docker/manga-megami
 chown ogd /volume1/docker/manga-megami
 ```
 
-Then, on the Mac: `mise run deploy:sync`.
+Then, on the Mac: `env DEPLOY_FIRST_INSTALL=1 mise run deploy:sync`. There is no
+database yet, so this sync alone skips the migration check.
 
-Expected: rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`,
-`backup.sh` and `create_owner.sh`, `triage/index.html` (the triage page, step
+Expected:
+`warning: DEPLOY_FIRST_INSTALL=1: migrations not checked (first install only)`,
+then rsync lists `compose.yaml`, `envoy/…`, `db/…`, `tailscale/serve.json`,
+`backup.sh` and `create_owner.sh`, `triage/index.html` (the moved page, step
 13), and nothing named `.env` or `config.js`.
 
 ### 3. OWNER: the `.env`
@@ -164,9 +178,9 @@ env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)
 
 Expected: thirteen `PASS` lines and exit status 0. The checks use two TOTP
 codes, so the run may wait for a fresh 30-second window between them. The last
-two checks, `triage page served` and `shop app served`, fail until steps 13 and
-15 are done: on a first deploy, pass `--skip "triage page served"` and
-`--skip "shop app served"`.
+two checks, `triage page served` and `shop app served`, fail until step 15 is
+done (the first checks the shop's 新刊 files too): on a first deploy, pass
+`--skip "triage page served"` and `--skip "shop app served"`.
 
 ### 8. OWNER: nightly backups
 
@@ -193,8 +207,9 @@ dump contains).
 
 Compare with the table under [Memory](#memory). Raise a `mem_limit` in
 `compose.yaml` (on the Mac) only where idle use is already near it; don't lower
-limits to match idle use. Then `mise run deploy:sync` and
-`/usr/local/bin/docker compose up -d`.
+limits to match idle use. Then, on the Mac with the tunnel up, the sync
+(`env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`),
+and on euterpe `/usr/local/bin/docker compose up -d`.
 
 ### 10. Mac: Storage check
 
@@ -434,9 +449,11 @@ has a `pending-released` line per copy, and the log reads
 
 3. **Mac:** with the tunnel up, apply any new migration and set the role's
    password to the same value (step 5; `deploy:migrate` for the schema).
-4. **Mac:** `mise run deploy:sync`. It first runs `deploy:worker-context`, which
-   copies `pyproject.toml`, `uv.lock`, `scripts/load/` and `scripts/discover/`
-   into `deploy/worker/app/` (gitignored), so the image can be built on euterpe.
+4. **Mac:**
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`.
+   It first runs `deploy:worker-context`, which copies `pyproject.toml`,
+   `uv.lock`, `scripts/load/` and `scripts/discover/` into `deploy/worker/app/`
+   (gitignored), so the image can be built on euterpe.
 5. **OWNER**, on euterpe:
 
    ```sh
@@ -455,59 +472,37 @@ now, with the owner present:
 Each run writes a report, `discover-<timestamp>.csv`, to
 `/volume1/docker/manga-megami/volumes/worker-reports/` (the container's
 `/reports`; read it as root, or `chown` the folder). `deploy:sync` leaves
-`volumes/` alone. After a code change, run `deploy:sync`, then `build worker`
-and `up -d worker` again.
+`volumes/` alone. After a code change, run the sync (with the tunnel up), then
+`build worker` and `up -d worker` again.
 
-### 13. The triage page
+### 13. The moved triage page
 
-The page (`app/triage/`) is served by the `ts` sidecar at
-`https://manga-megami.<tailnet>.ts.net/triage`, beside the API on the same
-origin, so it needs no CORS and no new port. The sidecar's `/triage/` handler
-reads `/srv/triage`, which is `triage/` here, mounted read-only. Tailscale Serve
-matches `/triage` to that handler and redirects it to `/triage/` (read from
-v1.106.4 `serve.go`, `serveFileOrDirectory`; no second handler).
+新刊 (internally "triage") is a view of the shopping app, at `/shop/#triage`
+(change `unified-app`). `/triage/` serves only the moved page,
+`app/triage/index.html`: in a browser tab it leads to `/shop/#triage`, and
+opened from an old Home Screen icon it says to open 漫画女神 instead. It loads
+nothing else: no anon key, no Supabase client, no manifest or icons. The `ts`
+sidecar's `/triage/` handler reads `/srv/triage`, which is `triage/` here,
+mounted read-only; Tailscale Serve redirects `/triage` to `/triage/`.
 
-1. The dismissal migration: `mise run deploy:migrate` (dry-run first).
-2. On the Mac, `mise run deploy:sync`. It first runs `deploy:stage-apps`, which
-   copies `app/triage/` into the stage folder
-   (`~/projects/manga-db-private/app-stage/`, outside the repository;
-   `MANGA_APP_STAGE` overrides) and, if the owner's `triage.png` is in their art
-   folder (see step 15.2), makes the four icons from it; then it copies the
-   stage's `triage/` to `/volume1/docker/manga-megami/triage/` and never
-   `config.js`. The folder must exist before `ts` starts, because DSM's Docker
-   refuses a bind mount whose source is missing.
-3. OWNER, on euterpe: write `triage/config.js` from the `ANON_KEY` in `.env`
-   without printing it (the anon key is public by design, but it never goes in
-   the repository), then reload the serve config. The command strips a `\r` from
-   CRLF line endings and any quotes around the value, and fails with a message
-   on stderr, leaving `config.js` as it was, when `.env` has no `ANON_KEY` or an
-   empty one:
+1. Mac: the sync, with the tunnel up. `deploy:stage-apps` stages the moved page
+   alone, and `deploy:sync` copies it to `/volume1/docker/manga-megami/triage/`,
+   then deletes every other file there (the old page's `triage.js`, `vendor/`,
+   manifest and icons) except `config.js`. The folder must exist before `ts`
+   starts, because DSM's Docker refuses a bind mount whose source is missing.
 
    ```sh
-   cd /volume1/docker/manga-megami && sh -c 'umask 022; key=$(sed -n "s/^ANON_KEY=//p" .env | tr -d "\r\"\047" | tail -n 1); [ -n "$key" ] || { echo "ANON_KEY is missing or empty in .env" >&2; exit 1; }; printf "export const anonKey = \"%s\";\n" "$key" > triage/config.js' && /usr/local/bin/docker compose up -d --force-recreate ts
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
    ```
 
-4. Check, from the Mac: `mise run deploy:smoke` (step 7) passes the
-   `triage page served` check, and
-   `curl -sI https://manga-megami.<tailnet>.ts.net/triage/triage.js` reports
-   `content-type: text/javascript`. Also check that
-   `curl -sI https://manga-megami.<tailnet>.ts.net/triage` answers `302` with
-   `location: /triage/` (`deploy:smoke` checks this too); a 200 would mean
-   `index.html` served at `/triage` with broken relative links, and a 404 that
-   the `/` proxy took it. In either case the page's address stays `/triage/`.
-   Safari may serve a cached `triage.js` after a redeploy: reload with the cache
-   cleared, or close the tab and reopen it.
-5. On the iPad, over the tailnet: open `/triage`, sign in, enter the TOTP code
-   from 1Password, and mark one real candidate 買いたい. Check that it appears
-   on the purchase list. 後で, 調べる and 見送り (dismiss) are the other
-   buttons.
-6. Add `/triage` to the Home Screen (Safari's Share menu, Add to Home Screen).
-   Safari deletes a website's stored data after seven days without a visit,
-   which signs the owner out (password and code again); Home Screen web apps are
-   exempt from that limit.
-7. The page loads `/shop/cover.js` and `/shop/isbn.js` from the shop's folder
-   (change `pwa-amazon-covers`): `deploy:sync` copies both, and the shop must be
-   staged for the triage page to show Amazon's covers (step 24).
+2. Nothing to write in `triage/config.js`: the moved page never loads it. Step
+   29 deletes the old page's copy once.
+3. Check, from the Mac: `deploy:smoke` (step 7) passes `triage page served`,
+   which checks the moved page and the 新刊 files: `/triage` answers `302` to
+   `/triage/`; `/triage/` answers 200, leads to `/shop/#triage` and names no
+   `config.js`; `/shop/triage.js` is served as JavaScript; and
+   `/shop/manifest.json` is JSON named 漫画女神, with an icon it names served as
+   `image/png`.
 
 If `/triage` misbehaves (Tailscale Serve's file handler was read from source,
 not seen live), the fallback is a small static web server behind envoy; see the
@@ -520,8 +515,8 @@ Airtable 同人誌 table. Every command below is one line; run them with the tun
 from step 5 up, outside the worker's 03:30 JST window. The commands assume no
 Storage upload (`--no-images`): the 同人誌 step loads no covers.
 
-1. Mac: `mise run deploy:sync`, then apply the migration, dry run first. The
-   migration refuses to run if `同人誌` or `events` has a row.
+1. Mac: apply the migration, dry run first, then the sync. The migration refuses
+   to run if `同人誌` or `events` has a row.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
@@ -529,6 +524,10 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
    ```
 
 2. The one-off `load:remove-moved` (deleting the old rows of the four 紙単行本
@@ -553,8 +552,8 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
 ### 15. The shopping app
 
 The shopping app (`app/shop/`, #83) is served by the `ts` sidecar at
-`https://manga-megami.<tailnet>.ts.net/shop/`, as step 13 serves triage: the
-sidecar's `/shop/` handler reads `/srv/shop`, which is `shop/` here, mounted
+`https://manga-megami.<tailnet>.ts.net/shop/`, as step 13 serves the moved page:
+the sidecar's `/shop/` handler reads `/srv/shop`, which is `shop/` here, mounted
 read-only, and `/shop` redirects to `/shop/`. The worker settles the adds sent
 from the app on a 60-second tick between its daily runs. Every command below is
 one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
@@ -570,22 +569,25 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-2. Mac: `mise run deploy:sync`. It stages `app/shop/` into the stage folder
-   (step 13.2), then copies the staged copy to
+2. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`.
+   It stages `app/shop/` into the stage folder
+   (`~/projects/manga-db-private/app-stage/`, outside the repository;
+   `MANGA_APP_STAGE` overrides), then copies the staged copy to
    `/volume1/docker/manga-megami/shop/` (never `config.js`) and rebuilds the
    worker's build context.
 
    **The owner's icons.** The icon art is copyrighted, so it is never in the
    repository. It lives in `~/projects/manga-db-private/icon-sources/`
-   (`shop.png`, `triage.png`; square, at least 1024 px; `MANGA_ICON_SOURCES`
-   names another folder), and optionally `amazon-mark.png`, the 32×32 Amazon
-   mark shown under Amazon's covers, which `deploy:stage-apps` copies as is over
-   the grey placeholder (`shop: owner's Amazon mark from <folder>`, or a
-   `placeholder Amazon mark` warning). `deploy:stage-apps` makes each app's four
-   icons from its source into the stage, over the committed placeholders, and
-   always writes the staged shop's `sw.js` `VERSION` from the staged files, so
-   installed shop apps take the new icons on their next load. It prints one line
-   per app: `shop: owner's icons from <folder>`, or
+   (`shop.png`; square, at least 1024 px; `MANGA_ICON_SOURCES` names another
+   folder), and optionally `amazon-mark.png`, the 32×32 Amazon mark shown under
+   Amazon's covers, which `deploy:stage-apps` copies as is over the grey
+   placeholder (`shop: owner's Amazon mark from <folder>`, or a
+   `placeholder Amazon mark` warning). `deploy:stage-apps` makes the shop's four
+   icons from it into the stage, over the committed placeholders, and always
+   writes the staged shop's `sw.js` `VERSION` from the staged files, so
+   installed shop apps take the new icons on their next load. It prints
+   `shop: owner's icons from <folder>`, or
    `warning: shop: placeholder icons (no <folder>/shop.png)`, which means the
    placeholders were sent. The stage (`~/projects/manga-db-private/app-stage/`,
    or `$MANGA_APP_STAGE`) stays between syncs and lies outside the repository,
@@ -594,11 +596,15 @@ one line; run the Mac ones with the tunnel from step 5 up, outside the worker's
    warning (iOS shows transparency black). `deploy:sync` needs macOS when art is
    present (it resizes with `sips`); with none it runs anywhere. iOS keeps the
    icon from install time: after the first deploy with the art, delete and
-   re-add both Home Screen shortcuts once.
+   re-add the Home Screen app once.
 
 3. OWNER, on euterpe: make sure the folder exists (DSM's Docker refuses a
-   missing bind-mount source), write `shop/config.js` from `.env` with step
-   13.3's command, then recreate `ts` so it mounts the folder:
+   missing bind-mount source), write `shop/config.js` from the `ANON_KEY` in
+   `.env` without printing it (the anon key is public by design, but it never
+   goes in the repository), then recreate `ts` so it mounts the folder. The
+   command strips a `\r` from CRLF line endings and any quotes around the value,
+   and fails with a message on stderr, leaving `config.js` as it was, when
+   `.env` has no `ANON_KEY` or an empty one:
 
    ```sh
    mkdir -p /volume1/docker/manga-megami/shop
@@ -725,10 +731,11 @@ means that guard will not fire).
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`. Then the owner, as in step 12:
-   `/usr/local/bin/docker compose build worker`, then
-   `/usr/local/bin/docker compose up -d worker`. The shop app updates through
-   its version check.
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`.
+   Then the owner, as in step 12: `/usr/local/bin/docker compose build worker`,
+   then `/usr/local/bin/docker compose up -d worker`. The shop app updates
+   through its version check.
 4. Mac: the provenance check, read-only (it sets `SET TRANSACTION READ ONLY` and
    exits 0 whatever it finds):
 
@@ -832,7 +839,9 @@ new schema meanwhile. Every command is one line.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync` (the shop files and the worker's build context).
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`
+   (the shop files and the worker's build context).
 4. Owner, on euterpe (as in step 12):
    `cd /volume1/docker/manga-megami && /usr/local/bin/docker compose build worker && /usr/local/bin/docker compose up -d worker`,
    then `/usr/local/bin/docker compose logs --tail 20 worker`. Expected:
@@ -872,7 +881,9 @@ The OWNER commands are for a root shell on euterpe (`sudo -i`), so they have no
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync` (the shop files and the worker's build context).
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`
+   (the shop files and the worker's build context).
 4. OWNER, on euterpe (as in step 12), first the build:
 
    ```sh
@@ -911,8 +922,10 @@ The OWNER commands are for a root shell on euterpe (`sudo -i`), so they have no
    - In English, a sent add waiting for the worker reads "Waiting for lookup".
 
 6. Sync feedback, folded into this change after the on-device check. No
-   migration and no worker rebuild: Mac `mise run deploy:sync` only. Then, on
-   the phone, once the shop has updated through its version check:
+   migration and no worker rebuild: Mac
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`
+   only. Then, on the phone, once the shop has updated through its version
+   check:
    - Pull the list down and let go: the strip stays open with a spinner and
      「同期中…」, then reads 「同期しました」 for about a second and closes. The
      outbox row shows 「最終同期 hh:mm」 with the time just now.
@@ -960,8 +973,9 @@ env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --re
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files).
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files).
 4. Owner, on the phone: the shop updates through its version check. On the 会計
    board, choose Kinokuniya SF: the 割引プラン menu shows the Kinokuniya member
    program. Tap 「編集」, set the rate to 10, and 「保存」: the menu reads
@@ -1001,8 +1015,9 @@ command is one line.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files).
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files).
 4. Owner, on the phone: the shop updates through its version check. On the 会計
    board at Kinokuniya SF, enter the lines and the receipt total: the tax is
    prefilled. The phone remembers 8.625 for Kinokuniya SF from purchase 151, so
@@ -1057,10 +1072,12 @@ command is one line.
    env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT id, store_transaction_id FROM 購入 WHERE store_transaction_id IS DISTINCT FROM clean_printed_number(store_transaction_id) ORDER BY id"
    ```
 
-4. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files). An app still cached from before the sync drops a plan's member number
-   when it saves the plan (it sends no member number, which means none): reload
-   the shop on every device after the sync, before editing plans.
+4. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files). An app still cached
+   from before the sync drops a plan's member number when it saves the plan (it
+   sends no member number, which means none): reload the shop on every device
+   after the sync, before editing plans.
 5. Owner, on the phone, online: the shop updates through its version check. On
    the 会計 board, choose Kinokuniya SF, tap 「編集」, type the member number
    under 「会員番号（任意）」 and 「保存」: the plan row shows 「会員番号 …」.
@@ -1099,8 +1116,10 @@ unchanged, and no root step on euterpe is needed. Every command is one line.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files). Reload the shop on every device after the sync.
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files). Reload the shop on
+   every device after the sync.
 4. Owner, on the phone, online: the shop updates through its version check. ☰ →
    「購入履歴」: the recent purchases are at the top, the smoke test's receipt
    among them. Tap one and read its lines.
@@ -1149,10 +1168,12 @@ unchanged. Every command is one line.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files). An app still cached from before the sync leaves a plan's notes and
-   periods untouched when it saves the plan; reload the shop on every device
-   after the sync to get the new editor.
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files). An app still cached
+   from before the sync leaves a plan's notes and periods untouched when it
+   saves the plan; reload the shop on every device after the sync to get the new
+   editor.
 4. Owner, on the phone, online: the shop updates through its version check. On
    the 会計 board, choose Kinokuniya SF and tap 「編集」: the plan lists the
    period entered through Studio with its 「有効期限」, and the board shows no
@@ -1174,8 +1195,10 @@ apply on the database. Amazon's image host sent `access-control-allow-origin: *`
 on 2026-12-20 (`docs/domain/source-access.md`), so the shop saves the images in
 IndexedDB. Every command is one line.
 
-1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   and triage files, with `cover.js`).
+1. Mac, with the tunnel from step 5 up:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop and triage files, with
+   `cover.js`).
 2. Owner, on the phone and the iPad, once the shop has updated through its
    version check: note the storage line's MB, tap the image button once online,
    and note the MB again. If the first run costs more than about 100 MB, say so
@@ -1271,8 +1294,10 @@ shell on euterpe (`sudo -i`), so they have no `sudo`.
    env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT kv.shop_add_id, v.name FROM shop_add_kept_variant AS kv JOIN publisher_variant AS v ON kv.variant_id = v.id ORDER BY 1"
    ```
 
-5. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files) and copies the worker's build context.
+5. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files) and copies the worker's
+   build context.
 6. OWNER, on euterpe (as in step 12), before anyone links a name or settles an
    add in the app. First the build:
 
@@ -1333,7 +1358,9 @@ it gives the camera up for iOS Live Text, and the ISBN field also takes a pasted
 nothing to apply on the database, and no text recognizer to download. Every
 command is one line.
 
-1. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first.
+1. Mac, with the tunnel from step 5 up:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first.
 2. Owner, on the phone, once the shop has updated through its version check:
    open スキャン and tap 「文字で読む」. The camera light goes out and a text
    field opens with its keyboard. Tap the field, choose AutoFill → Scan Text
@@ -1383,8 +1410,10 @@ the OWNER commands are for a root shell on euterpe, so they have no `sudo`.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files) and copies the worker's build context.
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files) and copies the worker's
+   build context.
 4. OWNER, on euterpe (as in step 25.6). First the build:
 
    ```sh
@@ -1465,8 +1494,10 @@ commands are for a root shell on euterpe, so they have no `sudo`.
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
    ```
 
-3. Mac: `mise run deploy:sync`, which runs `deploy:stage-apps` first (the shop
-   files) and copies the worker's build context.
+3. Mac:
+   `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
+   which runs `deploy:stage-apps` first (the shop files) and copies the worker's
+   build context.
 4. OWNER, on euterpe (as in step 25.6), before the load in step 7. First the
    build:
 
@@ -1606,6 +1637,75 @@ be dropped). Before it, every phone sends its outbox, because queued
 `issue_want` entries and purchases with `jan` lines would be refused by the old
 functions. Then the shop files and the worker from the previous commit. Issues
 and copies already made stay, as any the loader made do.
+
+### 29. The unified app
+
+The `unified-app` change (#356) makes 新刊 a view of 漫画女神 (☰ → 「新刊」 /
+"Newly published") and leaves `/triage/` as the moved page (step 13). It adds
+one migration, `20261223000100_candidate_decisions.sql`, which 新刊's decisions
+need: until it is applied, the first decision stops the app's queue, and every
+cart toggle and purchase queued after it waits too. So the migration goes first,
+and the sync refuses while it is missing. No compose or route change, and no
+worker rebuild: no worker file changed, and the worker calls
+`release_pending_copies` by name, which changes inside the database. Every
+command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`.
+2. Mac, in another: the dry run. Expected:
+   `would apply 20261223000100_candidate_decisions.sql` and no other file.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+   Then the migration. Expected:
+   `applied 20261223000100_candidate_decisions.sql`.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: the sync. It runs the check before anything is copied (expected:
+   `all migrations applied`), then copies the shop and the moved page, and
+   deletes the old page's files from `triage/` (step 13.1).
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+4. OWNER, on euterpe: delete the old page's `config.js`, which nothing loads now
+   (the sync leaves it alone):
+
+   ```sh
+   rm -f /volume1/docker/manga-megami/triage/config.js
+   ```
+
+5. OWNER: only if a later commit changes the worker's files (`scripts/load/`,
+   `scripts/discover/`, `pyproject.toml` or `uv.lock`), rebuild and restart the
+   worker as in step 12.5. This change needs none.
+6. Mac: the smoke test (step 7). Expected: every check `PASS`, among them
+   `triage page served` and `shop app served`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+7. Owner, on the iPhone: open 漫画女神 online. It finds the new version and
+   reloads, keeping the sign-in, the list saved on the phone and anything
+   unsent. ☰ now lists 「新刊」, and the number beside 「要確認の追加」 opens
+   it.
+8. Owner, on the iPad:
+   1. Open 漫画女神 online. It reloads into the new version. Choose 「新刊」 in
+      ☰: the kept adds and the candidates are listed, with no sign-in.
+   2. Open the old 新刊 icon. It should show
+      「新刊は漫画女神に移りました。ホーム画面の漫画女神を開いてください。このアイコンは削除できます。」,
+      not open 漫画女神. If it opens 漫画女神 instead, say so: that installed
+      icon was not seen as a Home Screen app, and the page needs another look.
+   3. Delete the old 新刊 icon.
+
+   If the iPad has no 漫画女神 icon: open `/shop/` in Safari, Share → Add to
+   Home Screen, open it from the Home Screen, and sign in once (password and
+   code).
 
 ## Studio
 

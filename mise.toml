@@ -87,14 +87,22 @@ description = "Stage app/shop and the moved page app/triage into $MANGA_APP_STAG
 run = "uv run --locked python scripts/deploy/stage_apps.py"
 
 [tasks."deploy:sync"]
-description = "Copy deploy/, the staged shop app (owner's icons when their private art is present; never config.js), the moved /triage/ page and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups; see deploy/README.md)"
-depends = ["deploy:worker-context", "deploy:stage-apps"]
-depends_post = ["deploy:sync-prune"]
+description = "Copy deploy/, the staged shop app (owner's icons when their private art is present; never config.js), the moved /triage/ page and the euterpe scripts (backup, create_owner, restore) to euterpe (never .env, Tailscale state, volumes or backups); refuses while a migration is unapplied (deploy:migrated: needs deploy:tunnel and MIGRATE_DSN; see deploy/README.md)"
+depends = ["deploy:migrated", "deploy:worker-context", "deploy:stage-apps"]
+depends_post = ["deploy:sync-prune", "deploy:sync-prune-triage"]
 run = "rsync -rltv --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 --exclude=.env --exclude=tailscale/state/ --exclude=volumes/ --exclude=backups/ --exclude=config.js deploy/ ${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}/triage ${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}/shop scripts/deploy/backup.sh scripts/deploy/create_owner.sh scripts/deploy/restore.sh ogd@euterpe:/volume1/docker/manga-megami/"
 
 [tasks."deploy:sync-prune"]
 description = "Delete files from euterpe's worker/app/ that deploy/worker/app/ no longer has (run by deploy:sync; scoped so nothing else is ever deleted)"
 run = "rsync -rlt --delete --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 deploy/worker/app/ ogd@euterpe:/volume1/docker/manga-megami/worker/app/"
+
+[tasks."deploy:sync-prune-triage"]
+description = "Delete files from euterpe's triage/ that the staged moved page no longer has, except the root-written config.js (run by deploy:sync)"
+run = "rsync -rlt --delete --exclude=config.js --rsync-path=/usr/local/bin/rsync --iconv=utf-8-mac,utf-8 ${MANGA_APP_STAGE:-$HOME/projects/manga-db-private/app-stage}/triage/ ogd@euterpe:/volume1/docker/manga-megami/triage/"
+
+[tasks."deploy:migrated"]
+description = "Fail if any migration is unapplied on the target (read-only; DSN from MIGRATE_DSN, as deploy:migrate)"
+run = "uv run --locked python scripts/deploy/migrate.py --check"
 
 [tasks."deploy:tunnel"]
 description = "Forward 127.0.0.1:15432 to euterpe's Postgres (runs until stopped)"
