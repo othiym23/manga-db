@@ -125,6 +125,7 @@ import {
   enqueue,
   pendingCount,
   pendingPurchases,
+  retryDelay,
   syncNow,
 } from "./sync.js";
 import {
@@ -220,6 +221,11 @@ async function refreshStorage() {
 
 // The repeat sync while an add waits (scheduleRepeat, shop-adds-polish D6).
 let repeatTimer = null;
+// The retry after an offline pass (scheduleRetry, offline-retry D1, D2):
+// `retryStep` is the index, in sync.js's RETRY_DELAYS_MS, of the delay last
+// set; a pass the retry runs that ends offline sets the one after it.
+let retryTimer = null;
+let retryStep = 0;
 
 // The scan button (Gate 4 changes): shown on the app view, except on the
 // scan view, which it would cover and which it opens, and on 新刊,
@@ -340,7 +346,7 @@ function renderPill() {
 function showView(view, message = "") {
   rendered = true;
   const app = view === "app";
-  if (!app) stopRepeat();
+  if (!app) stopTimers();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
   if (!app) clearCandidates();
   $("#signin").hidden = view !== "signin";
@@ -1479,13 +1485,14 @@ async function route() {
     await sync();
   } else if (view === "offline") {
     // No network, and the stored session was at aal2: the cache, as it is.
-    // The queue waits for `online` (or 同期) to be sent.
+    // The queue waits for a retry, `online` or 同期 to be sent.
     showView("app");
     showPendingPanel();
     await renderList();
     await renderQueue();
     setOffline(true);
     if (panelShown === "triage") showCandidatesOffline();
+    scheduleRetry(0);
   } else {
     showView(view);
     if (view === "otp") $("#otp input[name=code]").focus();
@@ -1498,8 +1505,9 @@ async function route() {
 // `feedback`: the owner asked (a pull or 同期), so #pull shows 同期中… and
 // then how it ended (shop-adds-polish D15); the app's own syncs show nothing.
 // A pass that ends `ok` stores its time, which the menu's 同期 section shows.
-async function sync({ feedback = false } = {}) {
-  if (!feedback) return syncPass(() => {});
+// `retry`: the retry timer's own pass, which goes on to the next delay.
+async function sync({ feedback = false, retry = false } = {}) {
+  if (!feedback) return syncPass(() => {}, retry);
   // The strip gets one verdict whatever happens: a redraw that throws after
   // the pass must not leave it open (and pulls off) for good.
   let said = false;
@@ -1514,7 +1522,7 @@ async function sync({ feedback = false } = {}) {
   }
 }
 
-async function syncPass(verdict) {
+async function syncPass(verdict, retry = false) {
   let result;
   try {
     result = await syncNow();
@@ -1523,7 +1531,7 @@ async function syncPass(verdict) {
     // waiting (shop-adds-polish D6).
     setMessage({ text: String(error?.message ?? error) });
     verdict("syncFailed");
-    await scheduleRepeat();
+    await scheduleNext(false, retry);
     return;
   }
   if (result.state === "ok") {
@@ -1541,7 +1549,11 @@ async function syncPass(verdict) {
   } catch {
     // The confirmation waits for the next pass.
   }
-  await scheduleRepeat();
+  // A pass that found another page's pass holding the lock (busy) while
+  // オフライン shows has learnt nothing: the retries go on (D3).
+  const stillOffline =
+    result.state === "offline" || (result.state === "busy" && offline);
+  await scheduleNext(stillOffline, retry);
   // busy: another page's pass held the lock past LOCK_WAIT_MS (sync.js);
   // auth: the app leaves for sign-in. Either way the strip just closes.
   if (result.state === "busy" || result.state === "auth") {
@@ -1549,6 +1561,7 @@ async function syncPass(verdict) {
     return;
   }
   if (result.state === "refused") {
+    setOffline(false); // the server answered
     setMessage({ text: String(result.error?.message ?? result.error) });
     verdict("syncFailed");
     return;
@@ -1856,14 +1869,16 @@ $("#purchase-list").addEventListener("click", onAttentionClick);
 // Sync triggers besides launch and the cart (design D9): back to the
 // foreground, the network back, and 同期. Only while the app view is up.
 // While an add the server has waits for the worker (処理待ち), each sync also
-// sets one repeat 30 s on (scheduleRepeat, shop-adds-polish D6); hiding the
-// page or leaving the app view clears it, and the next sync decides again.
+// sets one repeat 30 s on (scheduleRepeat, shop-adds-polish D6), and a sync
+// that ends offline sets a retry (scheduleRetry, offline-retry D1); hiding
+// the page or leaving the app view clears both, and the next sync decides
+// again.
 const appShown = () => !$("#app").hidden && storedSession();
 const pageVisible = () => document.visibilityState === "visible";
 document.addEventListener("visibilitychange", () => {
   if (pageVisible()) refreshStorage();
   if (pageVisible() && appShown()) sync();
-  if (!pageVisible()) stopRepeat();
+  if (!pageVisible()) stopTimers();
 });
 window.addEventListener("online", () => {
   if (appShown()) sync();
@@ -1995,12 +2010,56 @@ async function scheduleRepeat() {
   stopRepeat();
   if (!appShown() || !pageVisible()) return;
   const waiting = (await knownAdds()).some((add) => add.state === "queued" && !add.action);
-  if (!waiting || !appShown() || !pageVisible()) return;
+  // A retry set meanwhile by an offline pass stands in for the repeat (D3).
+  if (!waiting || !appShown() || !pageVisible() || retryTimer) return;
   stopRepeat(); // a sync that finished meanwhile may have set one
   repeatTimer = setTimeout(() => {
     repeatTimer = null;
     if (appShown() && pageVisible()) sync();
   }, REPEAT_MS);
+}
+
+// The retry after a sync that ended offline (offline-retry, #425): on a wake,
+// iOS's first requests often fail while Tailscale reconnects, and no `online`
+// event follows. Its timer and step are set beside the repeat's, above.
+function stopRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+function stopTimers() {
+  stopRepeat();
+  stopRetry();
+}
+
+// Sets the retry for `step`; returns whether one was set. While the browser
+// says it has no network the retry waits: the timer sends nothing and is set
+// again for the same step, and the `online` event syncs when the network is
+// back. Only `false` is believed (D2).
+function scheduleRetry(step) {
+  stopRetry();
+  retryStep = step;
+  const delay = retryDelay(step);
+  if (delay === null || !appShown() || !pageVisible()) return false;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (!appShown() || !pageVisible()) return;
+    if (navigator.onLine === false) scheduleRetry(step);
+    else sync({ retry: true });
+  }, delay);
+  return true;
+}
+
+// One timer at a time (D3): after an offline pass the retry, while a delay
+// is left, stands in for the repeat; any other end goes back to the repeat.
+// A pass the retry ran goes on to the next delay; any other starts again.
+async function scheduleNext(ended, retry) {
+  if (ended && scheduleRetry(retry ? retryStep + 1 : 0)) {
+    stopRepeat();
+    return;
+  }
+  stopRetry();
+  await scheduleRepeat();
 }
 
 // auth.js's leftAfterAuthError: the session dropped below aal2.

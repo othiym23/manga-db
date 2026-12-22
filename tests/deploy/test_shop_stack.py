@@ -2126,15 +2126,45 @@ FAKE_ONLINE = """Object.defineProperty(Navigator.prototype, "onLine", {
 });"""
 
 
+def _run_until(page, done, most_ms: int, step_ms: int = 250) -> int:
+    """Advances the page's installed clock in steps until `done()`; returns the
+    clock time it took. Each step lets the page's async work (IndexedDB, the
+    route handlers) run in real time before the next."""
+    ran = 0
+    while not done():
+        assert ran < most_ms, f"not done after {ran} ms of page time"
+        page.clock.run_for(step_ms)
+        ran += step_ms
+        page.wait_for_timeout(30)
+    return ran
+
+
+def _run_for(page, ms: int, step_ms: int = 500) -> None:
+    """Advances the page's installed clock by `ms` in steps, letting the
+    page's async work run between them, so a pass a timer starts can set the
+    next timer before the clock passes it."""
+    for _ in range(ms // step_ms):
+        page.clock.run_for(step_ms)
+        page.wait_for_timeout(30)
+
+
+# sync.js RETRY_DELAYS_MS (offline-retry D2).
+RETRY_DELAYS_MS = [2000, 5000, 15000, 30000]
+
+
 def test_offline_retried_without_a_tap(stack, world, shop_signed_in):
-    """A pass that ends offline while the browser says it is online is
-    retried by itself (offline-retry, #425): after a launch whose first
-    requests fail, after a return to the foreground whose pass fails, and
-    after a launch that found no network (route()'s offline branch). Hidden,
-    nothing is retried."""
+    """A pass that ends offline is retried by itself (offline-retry, #425):
+    after a launch whose first requests fail, after a return to the
+    foreground whose pass fails, and after a launch that found no network
+    (route()'s offline branch). Hidden, nothing is retried; with every
+    request failing the retries come after 2, 5, 15 and 30 s, then stop. The
+    page's timers run on Playwright's clock, so no test time is spent waiting
+    for them."""
     page = shop_signed_in
     a1 = world["a1"]
-    offline = page.locator("#offline")
+    # オフライン in the status pill (shop-native-chrome D2); gone, the pill
+    # holds no offline state (nothing else is waiting or refused here).
+    offline = page.locator('#status-pill[data-state="offline"]')
     _fresh(page)
     expect(_card(page, a1)).to_have_attribute("data-status", "want")
     failing = {"on": True}
@@ -2147,46 +2177,66 @@ def test_offline_retried_without_a_tap(stack, world, shop_signed_in):
             return
         route.continue_()
 
+    def probes() -> int:
+        return sum("/rpc/transaction_isolation" in url for url in failed)
+
     def set_a1(status: str) -> None:
         with psycopg.connect(stack["dsn"]) as conn:
             conn.execute("UPDATE 個別資料 SET status = %s WHERE id = %s", (status, a1))
 
+    page.clock.install()
     page.route(API_ROUTE, handle)
     try:
-        # Launch: the first pass and the first retry (2 s on) fail.
+        # Launch: the first pass and the first retry (2 s on) fail; the
+        # second (5 s after that) reaches the server.
         set_a1("in cart")
         page.reload()
-        expect(offline).to_be_visible()
-        page.wait_for_timeout(3000)
+        expect(offline).to_have_text("オフライン")
+        _run_until(page, lambda: probes() == 2, 4000)
         failing["on"] = False
-        expect(offline).to_be_hidden(timeout=15_000)
+        _run_until(page, offline.is_hidden, 8000)
         expect(_card(page, a1)).to_have_attribute("data-status", "in cart")
 
         # Back to the foreground: the pass fails, and hidden nothing retries.
         failing["on"] = True
+        failed.clear()
         set_a1("want")
         page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
         expect(offline).to_be_visible()
         page.evaluate(HIDE_PAGE)
         failed.clear()
-        page.wait_for_timeout(3000)
+        _run_for(page, 60_000)
         assert failed == []
         page.evaluate(SHOW_PAGE)  # its own pass fails too
-        page.wait_for_timeout(1000)
+        _run_until(page, lambda: probes() == 1, 1000)
         failing["on"] = False
-        expect(offline).to_be_hidden(timeout=10_000)
+        _run_until(page, offline.is_hidden, 4000)
         expect(_card(page, a1)).to_have_attribute("data-status", "want")
+
+        # Every request failing: one pass, a retry after each delay, then
+        # nothing for a minute.
+        failing["on"] = True
+        failed.clear()
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        _run_until(page, lambda: probes() == 1, 1000)
+        for n, delay in enumerate(RETRY_DELAYS_MS, start=2):
+            took = _run_until(page, lambda n=n: probes() == n, delay + 2000)
+            assert took >= delay - 250, (n, took)
+        _run_for(page, 60_000)
+        assert probes() == 1 + len(RETRY_DELAYS_MS)
 
         # A launch that found no network: route()'s offline branch. It is
         # reached at once only with navigator.onLine false (an expired token
-        # reaches it after supabase-js's 30 s of refresh retries), so the
-        # page says offline at launch and online again with no `online`.
+        # reaches it after supabase-js's 30 s of refresh retries); the retry
+        # waits while it reads false, and then runs with no `online` event.
+        failing["on"] = False
         page.add_init_script(FAKE_ONLINE)
         page.evaluate("() => sessionStorage.setItem('test-offline', '1')")
         page.reload()
         expect(offline).to_be_visible()
+        _run_for(page, 60_000)  # every retry delay, spent waiting
         page.evaluate("() => sessionStorage.removeItem('test-offline')")
-        expect(offline).to_be_hidden(timeout=10_000)
+        _run_until(page, offline.is_hidden, 4000)
     finally:
         failing["on"] = False
         page.unroute(API_ROUTE, handle)

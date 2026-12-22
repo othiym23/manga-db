@@ -1,7 +1,7 @@
 # Proposal: offline-retry
 
 Change issue: #425. Light path (docs/workflow.md): the owner asked for the
-reproduction and the fix on 2026-12-22, and that request stands in for Gate 1;
+reproduction and the fix on 2026-12-21, and that request stands in for Gate 1;
 this proposal, its spec delta, `design.md` and `tasks.md` go to the owner
 together.
 
@@ -27,12 +27,17 @@ foreground, and after a launch that found no network.
 ## What Changes
 
 - **A new requirement in `client/shopping-pwa`: "A sync that ends offline is
-  retried".** While the app view is shown, the page is visible and the browser
-  reports itself online, a sync that ended offline, or a launch that found no
-  network, is retried after 2, 5, 15 and 30 seconds. After the last one the app
-  waits for the usual triggers. Retries stop when the page is hidden or the app
-  leaves its signed-in view. A retry that reaches the server clears オフライン
-  and reloads the list and 新刊, as any sync does.
+  retried".** While the app view is shown and the page is visible, a sync that
+  ended offline, or a launch that found no network, is retried after 2, 5, 15
+  and 30 seconds. While the browser reports itself offline the retries wait, and
+  its `online` event syncs. After the last retry the app waits for the usual
+  triggers. Retries stop when the page is hidden or the app leaves its signed-in
+  view. A retry that reaches the server clears オフライン and reloads the list
+  and 新刊, as any sync does.
+- **"Sync repeats while an add waits for the worker", modified.** A pending
+  retry stands in for the 30 s repeat, so syncs stay at most 30 s apart while an
+  add waits; "Nothing waits, nothing repeats" now starts from a sync that
+  reached the server.
 - **App code:** one retry timer in `app/shop/app.js`, beside the 30 s repeat
   (`scheduleRepeat`), with a rule for which of the two is armed (design D3). The
   delays live in `app/shop/sync.js`.
@@ -48,9 +53,9 @@ foreground, and after a launch that found no network.
 
 ## Impact
 
-- Specs: `client/shopping-pwa` (one requirement added).
+- Specs: `client/shopping-pwa` (one requirement added, one modified).
 - Code: `app/shop/app.js`, `app/shop/sync.js`, `app/shop/sw.js` (VERSION).
-- Tests: one stack test in `tests/deploy/test_shop_stack.py`; one bun unit test
-  in `tests/app/`.
+- Tests: one stack test in `tests/deploy/test_shop_stack.py`, on Playwright's
+  clock.
 - No schema change, no NDL request, no deploy step beyond the usual
   `deploy:sync`.
