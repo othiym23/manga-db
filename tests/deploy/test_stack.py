@@ -156,7 +156,7 @@ print("ok", *wrote, own)
 """
 
 
-def test_worker_writes_ndl_records(stack):
+def test_worker_writes_ndl_records(stack, owner):
     """The worker's role can write what its runs record at the NDL lock: a run,
     a turn, a run end and the pause row, and read its own run back (design D9).
     It needs the role's password, so it runs only when the daily run is not
