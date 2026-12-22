@@ -5356,14 +5356,15 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "listed")
     expect(result).to_have_attribute("data-status", "want")
     expect(page.locator("#message")).to_be_hidden()  # no camera is no error
-    # One ISBN on a scan result: the card's. A card's status reads as text,
-    # with no border or background; 「カゴに入れる」 is the button (#333).
+    # One ISBN on a scan result: the card's. The band names 買いたい, so the
+    # card doesn't (shop-scan-verdict D4; a card's status as text, with no
+    # border or background, is test_scan_verdicts'); 「カゴに入れる」 is the
+    # button (#333).
     expect(result.locator("article.card")).to_have_count(1)
     assert (result.text_content() or "").replace("-", "").count(FIXTURE_ISBN) == 1
-    status = result.locator("article.card .status")
-    expect(status).to_have_text("買いたい")
-    expect(status).to_have_css("border-top-width", "0px")
-    expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(result.locator(".verdict")).to_have_text("買いたい")
+    expect(result.locator("article.card .status")).to_have_count(0)
+    assert (result.text_content() or "").count("買いたい") == 1
     alone = result.locator("article.card")
     expect(alone.locator(".edition")).to_have_text("特装版")
     expect(alone.locator(".imprint")).to_contain_text(PUBLISHER)
@@ -5378,7 +5379,29 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(alone.locator(".status")).to_have_count(0)  # in the cart: the button says it
 
 
+# The owned copies' line (shop-scan-verdict D3), by language.
+OWNED_COPIES = {"ja": "本棚 ×2 · 箱詰", "en": "Shelved ×2 · Boxed"}
+
+
+def _owned_copies(page, lang: str) -> None:
+    """The owned result's copies line under its band, whole on one line, at
+    320 and 390 px."""
+    result = page.locator("#scan-result")
+    copies = result.locator(".owned-copies")
+    expect(copies).to_have_text(OWNED_COPIES[lang])
+    children = result.evaluate(RESULT_CHILDREN)
+    assert children[0] == "verdict" and "owned-copies" in children, children
+    for width in (320, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        (box,) = _controls(page, ".owned-copies", "#scan-result")
+        assert box["lines"] == 1 and not box["wide"], (width, lang, box)
+    page.set_viewport_size({"width": 1280, "height": 720})
+
+
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: An owned result says what is owned)
+    Two on the shelf, one in a box (online, in Japanese); Offline (the same
+    ISBN typed with no network, in Japanese and in English)."""
     page = shop_signed_in
     shelved = world["d"]
     with psycopg.connect(stack["dsn"]) as conn:
@@ -5388,21 +5411,43 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
             "WHERE c.id = %s",
             (shelved,),
         ).fetchone()
+    _add_copy(stack, shelved, "boxed")
+    _add_copy(stack, shelved, "shelved")
     _fresh(page)
     _shows(page, [world["e"]], [shelved])  # the snapshot holds this world
     # Full-width digits, hyphenated as printed: ９７８-４-００９９-…
     wide = "".join(chr(ord(d) + 0xFEE0) for d in isbn)
     typed = f"{wide[:3]}-{wide[3]}-{wide[4:8]}-{wide[8:12]}-{wide[12]}"
+    result = page.locator("#scan-result")
+    _open_scan(page)
+    with page.expect_request(re.compile(r"/rest/v1/rpc/isbn_lookup")):
+        _type_isbn(page, isbn)
+    expect(result).to_have_attribute("data-kind", "owned")
+    _owned_copies(page, "ja")
     page.context.set_offline(True)
     try:
+        # Another result first, so the owned one is drawn offline anew.
+        _type_isbn(page, UNTRACKED)
+        expect(result).to_have_attribute("data-isbn", UNTRACKED)
+        _type_isbn(page, typed)
+        expect(result).to_have_attribute("data-isbn", isbn)
+        expect(result).to_have_attribute("data-kind", "owned")
+        _owned_copies(page, "ja")
+        _from_menu(page, '[data-lang="en"]')
+        _from_menu(page, '[data-menu="list"]')
         _open_scan(page)
         _type_isbn(page, typed)
-        result = page.locator("#scan-result")
-        expect(result).to_have_attribute("data-kind", "owned")
+        _owned_copies(page, "en")
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')
+        _open_scan(page)
+        _type_isbn(page, typed)
         expect(result.locator("button.cart")).to_have_count(0)
         expect(result.locator("button.cart-owned")).to_have_count(1)
-        for _, t in _schemes(page):  # a plain button, not a primary one
-            _paints(result.locator("button.cart-owned"), background=t["card"])
+        for _, t in _schemes(page):  # outlined in the accent, as a card's (D5)
+            owned_cart = result.locator("button.cart-owned")
+            assert style(owned_cart)["background"] == "rgba(0, 0, 0, 0)"
+            _paints(owned_cart, border=t["accent-text"], color=t["accent-text"])
         page.emulate_media(color_scheme="no-preference")
         # A 日本図書コード pasted (or put by Live Text) into the field while it
         # holds just 9784: one insertion replaces the 9784, and the ISBN is
@@ -5432,7 +5477,17 @@ def test_price_barcode_hint(shop_signed_in):
     expect(page.locator("#scan-result")).to_have_count(0)
 
 
+# The add's statuses (shop-scan-verdict D5), by language.
+ADD_STATUSES = {
+    "ja": ["買いたい", "購入保留中", "調査中"],
+    "en": ["Want", "Queued", "Research"],
+}
+
+
 def test_untracked_offers_add(shop_signed_in):
+    """Scenario (client/shopping-pwa: An add's status is a segmented
+    control) The choice and the add, at 320 and 390 px, in Japanese and in
+    English."""
     page = shop_signed_in
     _open_scan(page)
     field = page.locator("#isbn-input")
@@ -5453,6 +5508,229 @@ def test_untracked_offers_add(shop_signed_in):
     page.get_by_role("button", name="ISBNを消す").click()
     expect(field).to_have_value("")
     expect(field).to_be_focused()
+    choice = result.locator(".add-status")
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                where = (width, lang)
+                _from_menu(page, f'[data-lang="{lang}"]')
+                _from_menu(page, '[data-menu="list"]')
+                _open_scan(page)
+                _type_isbn(page, UNTRACKED)
+                expect(result).to_have_attribute("data-kind", "untracked")
+                expect(choice).to_have_count(1)
+                expect(choice).to_have_class(re.compile(r"\bsegmented\b"))
+                statuses = choice.locator("button")
+                expect(statuses).to_have_text(ADD_STATUSES[lang])
+                expect(choice.locator('button[aria-pressed="true"]')).to_have_attribute(
+                    "data-status", "want"
+                )
+                # One row, each on one line.
+                boxes = page.evaluate(BOXES, "#scan-result .add-status button")
+                assert len({round(box[0]) for box in boxes}) == 1, (where, boxes)
+                _one_line(page, "button", where, "#scan-result .add-status")
+                # 「追加」 the only filled control, the result's width.
+                filled = page.evaluate(FILLED_CONTROLS, "#scan-result")
+                assert filled == ["add primary"], (where, filled)
+                add, row = (
+                    page.evaluate(BOXES, sel)[0]
+                    for sel in ("#scan-result button.add", "#scan-result .add-status")
+                )
+                assert abs((add[3] - add[2]) - (row[3] - row[2])) < 1, (where, add, row)
+    finally:
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def _add_copy(stack, copy_id: int, status: str) -> int:
+    """A new copy of `copy_id`'s 体現形 with `status`; returns its id."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (new,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status) "
+            "SELECT 体現形_id, %s FROM 個別資料 WHERE id = %s RETURNING id",
+            (status, copy_id),
+        ).fetchone()
+    return new
+
+
+# --fill, the grey verdict bands' fill (shop.css; pinned by test_app_theme).
+FILL = {"light": "#efeeea", "dark": "#2c2c31"}
+
+# The result's children, by class (the card's is "card").
+RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
+
+# Each verdict's word by language (the app's labels).
+VERDICTS = {
+    "ja": {
+        "owned": "所蔵済み",
+        "want": "買いたい",
+        "cart": "カゴの中",
+        "untracked": "未登録",
+        "known": "記録あり（リスト外）",
+    },
+    "en": {
+        "owned": "Owned",
+        "want": "Want",
+        "cart": "In cart",
+        "untracked": "Not tracked",
+        "known": "In the database, not on a list",
+    },
+}
+
+# A verdict word drawn up to 8% wider, as a fallback font (Linux's) may draw
+# it: the longest, English knownOnly at 320 px, fits SF by about 4 px (review
+# I1).
+WIDER_WORD = "#scan-result > .verdict span { letter-spacing: 0.08em; }"
+
+# Whether the band's word is drawn whole: inside the band, which overflows
+# nothing (the sheet clips what does).
+WORD_WHOLE = """(b) => {
+  const word = b.querySelector("span").getBoundingClientRect();
+  const band = b.getBoundingClientRect();
+  return word.right <= band.right + 0.5 && b.scrollWidth <= b.clientWidth;
+}"""
+
+
+def test_scan_verdicts(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A scan's result leads with its
+    verdict) Owned; Wanted; In the cart at the till; Untracked; Told apart
+    without colour; and (Buttons share one size; statuses are labels) A
+    card's status and its cart button. At 320 and 390 px, in Japanese and in
+    English; the bands' fills in both themes. One world: an owned volume, a
+    volume with a `want` and a `queued` copy, one with a copy in the cart and
+    a `want` one, a 体現形 with no copy (記録あり（リスト外）, the longest
+    word, never clipped: review I1), and an untracked ISBN."""
+    page = shop_signed_in
+    owned, wanted, carted = world["d"], world["a1"], world["c"]["in cart"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (owned,))
+    queued = _add_copy(stack, wanted, "queued")
+    cart_want = _add_copy(stack, carted, "want")
+    known = _isbn13("978400997001")
+    with psycopg.connect(stack["dsn"]) as conn:  # a second 体現形 of E 1, no copy
+        conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "SELECT 巻_id, キャリア種別, %s, 出版社_id, 版表示 FROM 体現形 "
+            "WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (known, world["e"]),
+        )
+    isbns = {
+        "owned": _isbn_of(stack, owned),
+        "want": _isbn_of(stack, wanted),
+        "cart": _isbn_of(stack, carted),
+        "untracked": UNTRACKED,
+        "known": known,
+    }
+    _fresh(page)
+    _shows(page, [wanted, cart_want], [owned])  # the snapshot holds this world
+    result = page.locator("#scan-result")
+    band = result.locator(".verdict")
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                _from_menu(page, '[data-menu="list"]')  # the scan button shows there
+                _open_scan(page)
+                for case, isbn in isbns.items():
+                    where = (width, lang, case)
+                    _type_isbn(page, isbn)
+                    expect(result).to_have_attribute("data-isbn", isbn)
+                    # The band first, with its icon, its word drawn whole;
+                    # one line, 44 px, but for the longest word, which may
+                    # wrap and grow the band.
+                    expect(band).to_have_count(1)
+                    expect(band).to_have_text(VERDICTS[lang][case])
+                    expect(band.locator("svg")).to_have_count(1)
+                    children = result.evaluate(RESULT_CHILDREN)
+                    assert children[0] == "verdict", (where, children)
+                    assert band.evaluate(WORD_WHOLE), where
+                    height = band.evaluate("(b) => b.getBoundingClientRect().height")
+                    if case == "known":
+                        assert children[1:3] == ["title", "isbn"], (where, children)
+                        assert height >= 43.5, (where, height)
+                        wider = page.add_style_tag(content=WIDER_WORD)
+                        assert band.evaluate(WORD_WHOLE), (where, "8% wider")
+                        wider.evaluate("(el) => el.remove()")
+                        continue
+                    (box,) = _controls(page, ".verdict", "#scan-result")
+                    assert box["lines"] == 1 and not box["wide"], (where, box)
+                    assert 43.5 <= height <= 45, (where, height)
+                    assert (
+                        result.locator(":scope > .kind, :scope > .status").count() == 0
+                    ), where
+                    if case == "owned":
+                        # The title, then the ISBN in regular weight.
+                        assert children[1:3] == ["title", "isbn"], (where, children)
+                        expect(result.locator(".title")).to_have_text(f"{TITLE}D 1")
+                        expect(result.locator(":scope > .isbn")).to_have_css(
+                            "font-weight", "400"
+                        )
+                    elif case == "untracked":
+                        assert children[1] == "isbn", (where, children)
+                        expect(result.locator(":scope > .isbn")).to_have_text(UNTRACKED)
+                    elif case == "want":
+                        # A card's status and its cart button: the band says
+                        # 買いたい, the want card nothing, the queued card its
+                        # status as text; each card's cart button a button.
+                        assert children[1:] == ["card", "card"], (where, children)
+                        want_card = result.locator(
+                            f'article.card[data-copy-id="{wanted}"]'
+                        )
+                        queued_card = result.locator(
+                            f'article.card[data-copy-id="{queued}"]'
+                        )
+                        expect(want_card.locator(".status")).to_have_count(0)
+                        status = queued_card.locator(".status")
+                        expect(status).to_have_text(
+                            "購入保留中" if lang == "ja" else "Queued"
+                        )
+                        expect(status).to_have_css("border-top-width", "0px")
+                        expect(status).to_have_css(
+                            "background-color", "rgba(0, 0, 0, 0)"
+                        )
+                        for card in (want_card, queued_card):
+                            expect(
+                                card.get_by_role(
+                                    "button",
+                                    name=re.compile("カゴに入れる|Add to cart"),
+                                )
+                            ).to_have_count(1)
+                    else:
+                        assert children[1:] == ["card", "card"], (where, children)
+        # Told apart without colour: each band's icon unlike the other
+        # three's; the owned, wanted and untracked bands' fills unlike each
+        # other's, in each theme (design D2).
+        icons, fills = {}, {scheme: {} for scheme in SCHEMES}
+        for case, isbn in isbns.items():
+            if case == "known":
+                continue
+            _type_isbn(page, isbn)
+            expect(result).to_have_attribute("data-isbn", isbn)
+            icons[case] = band.locator("svg").evaluate("(s) => s.innerHTML")
+            for scheme, t in _schemes(page):
+                got = style(band)
+                fills[scheme][case] = (got["background"], got["border"], got["color"])
+                if case == "owned":  # ink: the text colour, the card's as text
+                    _paints(band, background=t["text"], color=t["card"])
+                elif case == "want":
+                    _paints(band, background=PRIMARY, color=ON_PASTEL)
+                elif case == "cart":
+                    _paints(band, background=SECONDARY, color=ON_PASTEL)
+                else:  # outlined: no fill
+                    assert got["background"] == "rgba(0, 0, 0, 0)", got
+                    _paints(band, color=t["text"])
+        page.emulate_media(color_scheme="no-preference")
+        assert len(set(icons.values())) == 4, icons
+        for scheme, cases in fills.items():
+            backgrounds = {cases[c][0] for c in ("owned", "want", "untracked")}
+            assert len(backgrounds) == 3, (scheme, cases)
+    finally:
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')
+        page.set_viewport_size({"width": 1280, "height": 720})
 
 
 def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
@@ -5910,14 +6188,86 @@ SLOW_CAMERA = """() => {
 }"""
 
 
+# The fake camera's picture drawn as tall as the scan view lets the camera
+# be (40vh), as a phone's upright picture is: the most it can push the result
+# down. (The canvas stream gives WebKit's video no frame size of its own.)
+TALLEST_CAMERA = "#camera { height: 100vh; }"
+
+# The boxes of the camera, 「文字で読む」, the ISBN field's caption, the
+# result's band, its one card and the card's cart button, as {top, bottom,
+# left, right, height, width}; with the viewport's height and the scroll.
+IN_VIEW = """() => {
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+    return {top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+      height: r.height, width: r.width}; };
+  const $ = (s) => document.querySelector(s);
+  return {
+    camera: box($("#camera")), read: box($("#read-text")),
+    caption: box($("#isbn-form label > span")),
+    band: box($("#scan-result .verdict")), card: box($("#scan-result article.card")),
+    cart: box($("#scan-result article.card button.cart")),
+    viewport: window.innerHeight, scroll: window.scrollY,
+  };
+}"""
+
+
 def test_read_printed_isbn(stack, world, shop_signed_in):
-    # shop-read-printed-isbn D4, D5: 「文字で読む」 gives the camera up for
-    # iOS Live Text and offers a plain field; text put into it at once (as
-    # Live Text inserts) is looked up as a scan would be.
+    """Scenarios (client/shopping-pwa: The result follows the ISBN row) A
+    wanted volume's result in view (390 × 844, the camera shown, in Japanese
+    and in English); Reading text. Also shop-read-printed-isbn D4, D5:
+    「文字で読む」 gives the camera up for iOS Live Text and offers a plain
+    field; text put into it at once (as Live Text inserts) is looked up as a
+    scan would be."""
     page = shop_signed_in
     _set_isbn(stack, world["a1"], PRINTED_ISBN)
     page.add_init_script(FAKE_CAMERA)
     _fresh(page)  # the snapshot's shop_copy has the ISBN
+    result = page.locator("#scan-result")
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        page.add_style_tag(content=TALLEST_CAMERA)
+        for lang in ("ja", "en"):
+            _from_menu(page, f'[data-lang="{lang}"]')
+            _from_menu(page, '[data-menu="list"]')
+            _open_scan(page)
+            # The camera asked for anew (leaving the view ended the last one).
+            page.wait_for_function(
+                "() => window.__tracks.some((t) => t.readyState === 'live' && t.enabled)"
+            )
+            _type_isbn(page, PRINTED_ISBN)
+            expect(result.locator("article.card")).to_have_count(1)
+            _settled(page, "#scan-result, #camera")
+            # The ISBN field still named by its caption, which isn't drawn.
+            expect(page.get_by_role("textbox", name="ISBN")).to_be_visible()
+            got = page.evaluate(IN_VIEW)
+            camera, read = got["camera"], got["read"]
+            assert camera["height"] > 300, got  # 40vh: the camera at its tallest
+            # 「文字で読む」 on the camera, 44 px tall.
+            assert 43.5 <= read["height"] <= 45, got
+            assert (
+                camera["top"] <= read["top"] and read["bottom"] <= camera["bottom"]
+            ), got
+            assert (
+                camera["left"] <= read["left"] and read["right"] <= camera["right"]
+            ), got
+            assert got["caption"]["width"] <= 1 and got["caption"]["height"] <= 1, got
+            # The band, the card and its 「カゴに入れる」 inside the viewport,
+            # without scrolling.
+            assert got["scroll"] == 0, got
+            for part in ("band", "card", "cart"):
+                assert got[part] is not None, (lang, part, got)
+                assert (
+                    0 <= got[part]["top"] and got[part]["bottom"] <= got["viewport"]
+                ), (
+                    lang,
+                    part,
+                    got,
+                )
+    finally:
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')  # the view a reload restores
+        page.set_viewport_size({"width": 1280, "height": 720})
+    _fresh(page)  # the fake camera's record of asks and tracks starts anew
     _open_scan(page)
     page.wait_for_function(LIVE_ENABLED)
     page.get_by_role("button", name="文字で読む").click()
@@ -5926,7 +6276,9 @@ def test_read_printed_isbn(stack, world, shop_signed_in):
     panel, field = page.locator("#text-read"), page.locator("#text-input")
     expect(panel).to_be_visible()
     expect(page.locator("#isbn-form")).to_be_hidden()
+    # Reading text: the camera and its control hidden, the text field shown.
     expect(page.locator("#camera")).to_be_hidden()
+    expect(page.locator("#read-text")).to_be_hidden()
     expect(field).to_be_focused()
     expect(panel).to_contain_text("自動入力 → テキストをスキャン")
     result = page.locator("#scan-result")
@@ -7509,6 +7861,13 @@ def test_magazine_scan(stack, world, shop_signed_in):
         [f"{YURI} 2014年3月号", f"{YURI} 2024年3月号"]
     )
     expect(result.locator("button.cart-owned")).to_have_count(2)
+    # One band for both (shop-scan-verdict D1), first; the code once; each
+    # issue's owned copies, and no line repeating 所蔵済み (review M2).
+    expect(result.locator(".verdict")).to_have_text("所蔵済み")
+    assert result.evaluate(RESULT_CHILDREN)[0] == "verdict"
+    assert (result.text_content() or "").count(SHARED_ISSUE) == 1
+    expect(result.locator(".owned-copies")).to_have_text(["本棚", "本棚"])
+    expect(result.locator(".issue-kind")).to_have_count(0)
     page.context.set_offline(True)
     try:
         # Wanted magazine issue scanned offline: its card, from the snapshot.
@@ -7528,7 +7887,12 @@ def test_magazine_scan(stack, world, shop_signed_in):
         # Unknown magazine code (offline, from shop_magazine).
         _type_isbn(page, UNKNOWN_MAGAZINE)
         expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
-        expect(result.locator(".kind")).to_have_text("データベースにありません")
+        expect(result.locator(".verdict")).to_have_text("データベースにありません")
+        for scheme, t in _schemes(page):  # muted on the grey fill (D2)
+            _paints(
+                result.locator(".verdict"), background=FILL[scheme], color=t["muted"]
+            )
+        page.emulate_media(color_scheme="no-preference")
         expect(result.locator("button")).to_have_count(0)
     finally:
         page.context.set_offline(False)
@@ -7536,7 +7900,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
     _type_isbn(page, NEW_ISSUE)
     expect(result).to_have_attribute("data-kind", "issue")
     expect(result.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
-    expect(result.locator(".kind")).to_have_text("未登録の号")
+    expect(result.locator(".verdict")).to_have_text("未登録の号")
     expect(result.locator("button")).to_have_text(["欲しい", "カゴに入れる"])
     assert _new_issue(stack) == []
     # 「カゴに入れる」 on it: a line on the board labelled as the result was
@@ -7550,7 +7914,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
     assert _new_issue(stack) == []
     _open_scan(page)
     _type_isbn(page, NEW_ISSUE)
-    expect(result.locator(".kind")).to_have_text("未登録の号")
+    expect(result.locator(".verdict")).to_have_text("未登録の号")
     # Wanting an uncatalogued issue: 「欲しい」 offline queues issue_want and
     # writes nothing; online, the outbox creates the 巻, its 体現形 with the
     # code, and one want copy (D6, D10).

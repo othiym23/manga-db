@@ -14,6 +14,8 @@
   --on-pastel: #1d1d1f;
   --accent-text: #4cadd2;
   --accent-text-2: #d3919e;
+  /* The grey verdict bands' fill (shop-scan-verdict D2). */
+  --fill: #efeeea;
   /* The floating scan button (shop-purchase-list, Gate 4 changes). */
   --fab-size: 3.5rem;
   --fab-gap: 1rem;
@@ -44,6 +46,7 @@
     --error: #ff7b7b;
     --accent-text: #5bcefa;
     --accent-text-2: #f5a9b8;
+    --fill: #2c2c31;
   }
 }
 
@@ -799,8 +802,11 @@ select {
 }
 
 /* The cart button (shop-native-chrome D10): outlined in the accent until
-   the copy is in the cart, then filled; the only filled control on a card. */
-.card button.cart {
+   the copy is in the cart, then filled; the only filled control on a card.
+   An owned scan result's 「カゴに入れる」 is drawn as one (shop-scan-verdict
+   D5). */
+.card button.cart,
+#scan-result button.cart-owned {
   margin-top: 0.35rem;
   border-color: var(--accent-text);
   background: transparent;
@@ -1378,11 +1384,39 @@ select {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+/* 「文字で読む」 on the camera (shop-scan-verdict D6): a 44 px capsule at
+   its lower right, white on a translucent dark fill, so the ISBN row follows
+   the camera. Hidden with the camera while text is read (scan.js); with no
+   camera, a plain button under the note. */
+#camera-box {
+  position: relative;
+}
+
+#camera-box > #read-text {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+#camera-box > #camera[hidden] ~ #read-text {
+  position: static;
+  margin: 0.5rem 0 0;
+  padding: var(--control-pad);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--text);
+}
+
 /* Reading a printed ISBN (shop-read-printed-isbn D4, D5, D6): the field
    and 照会 as the ISBN row, then もう一度 and バーコードに戻る. */
-#read-text {
-  margin: 0 0 0.75rem;
-}
 
 #text-hint {
   margin: 0.75rem 0 0;
@@ -1415,11 +1449,16 @@ select {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+/* The result (shop-scan-verdict D7): a sheet, the verdict band inside its
+   top. Each scan replaces it; it stays in the page's flow. */
 #scan-result {
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  overflow: hidden;
+  padding: 0 0.75rem 0.75rem;
+  border-radius: 16px;
   background: var(--card);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.12),
+    0 4px 16px rgb(0 0 0 / 0.08);
 }
 
 #scan-result p {
@@ -1427,18 +1466,78 @@ select {
   overflow-wrap: break-word;
 }
 
-/* The result's own ISBN line, when it has no card (a card's is muted). */
+/* The verdict band (D1, D2): 44 px, a 20 px icon and the word at 17 px
+   bold. A word too long for the row wraps and the band grows, never
+   clipped by the sheet (review I1). Each verdict differs in shape (its icon) and fill, not hue alone:
+   ink for 所蔵済み (inverted in dark), the owner's blue for 買いたい, pink
+   for カゴの中, a grey fill for the other listed statuses, an outline for
+   未登録 and muted text on grey for the rest. No radius of its own, no
+   press state: it is not a button. */
+#scan-result > .verdict {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  margin: 0 -0.75rem 0.75rem;
+  padding: 0.4rem 0.75rem;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  background: var(--fill);
+  color: var(--text);
+}
+
+#scan-result > .verdict svg {
+  flex: none;
+}
+
+#scan-result > .verdict[data-band="owned"] {
+  background: var(--text);
+  color: var(--card);
+}
+
+#scan-result > .verdict[data-band="want"] {
+  background: var(--primary);
+  color: var(--on-pastel);
+}
+
+#scan-result > .verdict[data-band="cart"] {
+  background: var(--secondary);
+  color: var(--on-pastel);
+}
+
+#scan-result > .verdict[data-band="untracked"] {
+  border: 1.5px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  background: transparent;
+}
+
+#scan-result > .verdict[data-band="muted"] {
+  color: var(--muted);
+}
+
+/* The result's own ISBN or code, when it has no card (D4): after the title,
+   in regular weight, muted, as a card's; the first line under the band, in
+   the text colour, when no title is known. */
 #scan-result > .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-weight: 600;
+  font-weight: 400;
+  color: var(--muted);
 }
 
-#scan-result .kind {
+#scan-result > .verdict + .isbn {
+  color: var(--text);
+}
+
+/* A title at the card title's size; each issue's own verdict, under a
+   shared code's band. */
+#scan-result > .title {
   font-weight: 700;
+  line-height: 1.35;
 }
 
-#scan-result[data-kind="owned"] .kind {
-  color: var(--accent-text);
+#scan-result .issue-kind {
+  color: var(--muted);
 }
 
 /* A listed copy's card in a scan or search result (#268), as on the list. */
@@ -1575,6 +1674,48 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+/* The add's status (shop-scan-verdict D5): the presets' segmented control,
+   one row of three, the chosen one marked by its thumb. */
+.add-status.segmented {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.add-status.segmented button {
+  flex: 1 1 0;
+  min-width: max-content;
+  position: relative;
+  isolation: isolate;
+  justify-content: center;
+  padding: 0 0.5rem;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
+}
+
+.add-status.segmented button[aria-pressed="true"] {
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.add-status.segmented button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+/* 「追加」: the result's one filled control, full width, under the choice
+   (D5). */
+#scan-result button.add {
+  width: 100%;
+  margin-top: 0.5rem;
 }
 
 #adds h3,

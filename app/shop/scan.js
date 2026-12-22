@@ -41,8 +41,10 @@ export { acceptCode, MAGAZINE_CODE, normalizeIsbn };
 const LOOKUP_TIMEOUT_MS = 5000;
 const FRAME_INTERVAL_MS = 150;
 
-// The owned set, as the schema's is_owned() defines it.
-const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
+// The owned set, as the schema's is_owned() defines it, in the item_status
+// enum's order (the owned copies' line, shop-scan-verdict D3).
+const OWNED_ORDER = ["purchased", "shelved", "boxed", "stored", "superseded"];
+const OWNED = new Set(OWNED_ORDER);
 // Which status a listed volume shows when its copies differ: the one nearest
 // the shop first.
 const LISTED_ORDER = [
@@ -363,6 +365,7 @@ async function lookupOnline(isbn) {
   const waiting = adds.data.length > 0 || (await localAddWaiting(isbn));
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
+    statuses: rows.flatMap((row) => row.item_statuses ?? []),
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     pending: rows.flatMap(pendingCopies),
@@ -383,6 +386,7 @@ async function lookupOffline(isbn) {
     (await localAddWaiting(isbn));
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
+    statuses: rows.flatMap((row) => row.item_statuses ?? []),
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     // The pending copies' cards (D17, #278): shop_copy rows of their own,
@@ -587,11 +591,100 @@ function line(className, text, key) {
   return p;
 }
 
+// The verdicts' icons (shop-scan-verdict D2): a shape of its own for each,
+// drawn in the band's text colour, so no answer rests on colour alone.
+const ICONS = {
+  check: '<circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.5l3 3 6-6.5"/>',
+  bookmark: '<path d="M6.5 3h11v18l-5.5-4.5L6.5 21z"/>',
+  cart: '<path d="M2 3.5h3l2.4 11h10.8l2.3-8H6.2"/><circle cx="9.5" cy="19.5" r="1.6"/><circle cx="17" cy="19.5" r="1.6"/>',
+  clock: '<circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.5 2.5"/>',
+  magnifier: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+  plus: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/>',
+  hourglass: '<path d="M6 2.5h12M6 21.5h12M7.5 2.5v3.5l4.5 6-4.5 6v3.5M16.5 2.5v3.5l-4.5 6 4.5 6v3.5"/>',
+  dash: '<circle cx="12" cy="12" r="9.5"/><path d="M7.5 12h9"/>',
+  slash: '<circle cx="12" cy="12" r="9.5"/><path d="M5.5 5.5l13 13"/>',
+};
+
+// A result's verdict (D1, D2): its word's label key, its band (the fill,
+// shop.css) and its icon. `status` is a listed result's status, the
+// copies' first in LISTED_ORDER.
+function verdictOf(kind, status) {
+  if (kind === "owned") return { key: "owned", band: "owned", icon: "check" };
+  if (kind === "listed" && status === "in cart") {
+    return { key: "status.in cart", band: "cart", icon: "cart" };
+  }
+  if (kind === "listed" && status === "want") {
+    return { key: "status.want", band: "want", icon: "bookmark" };
+  }
+  if (kind === "listed" && status) {
+    const icon = status === "research" ? "magnifier" : "clock";
+    return { key: `status.${status}`, band: "listed", icon };
+  }
+  if (kind === "listed") return { key: "knownOnly", band: "muted", icon: "dash" };
+  if (kind === "waiting") return { key: "waiting", band: "muted", icon: "hourglass" };
+  if (kind === "untracked") return { key: "untracked", band: "untracked", icon: "plus" };
+  if (kind === "issue") return { key: "issueNotCatalogued", band: "untracked", icon: "plus" };
+  return { key: "notInDatabase", band: "muted", icon: "slash" };
+}
+
+// The verdict band (D1): the result's first line, its icon and word, read by
+// VoiceOver within #scan-output's role="status".
+function verdict(kind, status) {
+  const { key, band, icon } = verdictOf(kind, status);
+  const p = document.createElement("p");
+  p.className = "verdict";
+  p.dataset.band = band;
+  p.dataset.icon = icon;
+  p.innerHTML =
+    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    `${ICONS[icon]}</svg>`;
+  const word = document.createElement("span");
+  word.dataset.i18n = key;
+  p.append(word);
+  return p;
+}
+
+// What an owned result holds (D3): the owned copies' statuses, each once,
+// in the enum's order, with 「×N」 when N copies, more than one, have it:
+// 「本棚 ×2 · 箱詰」. Each status and its count kept on one line.
+function ownedCopies(statuses) {
+  const p = document.createElement("p");
+  p.className = "owned-copies";
+  const parts = OWNED_ORDER.flatMap((status) => {
+    const n = statuses.filter((one) => one === status).length;
+    if (n === 0) return [];
+    const part = document.createElement("span");
+    part.className = "keep";
+    const name = document.createElement("span");
+    name.dataset.i18n = `status.${status}`;
+    part.append(name);
+    if (n > 1) {
+      const count = document.createElement("span");
+      count.dataset.i18n = "copies";
+      count.dataset.n = String(n);
+      part.append(" ", count);
+    }
+    return [part];
+  });
+  parts.forEach((part, i) => p.append(...(i > 0 ? [" · ", part] : [part])));
+  return p;
+}
+
+// A copy's card on a result: as the list's, less the status the band names
+// (D4), said once.
+function resultCard(row, status) {
+  const card = renderCard(row);
+  if (row.status === status) card.querySelector(".status")?.remove();
+  return card;
+}
+
 // A listed volume whose copies the snapshot holds shows each copy as the
 // list's card (#268), its status read from them, so a cart toggle redraws
 // the result as it does the list. Otherwise (owned, known only, waiting,
 // untracked, or a listing the snapshot hasn't caught up with) the result is
-// its lines: the ISBN, title, kind and status.
+// its lines: the title, when known, then the ISBN. Either way the verdict
+// band leads (shop-scan-verdict D1).
 function renderResult(isbn, found, copies) {
   if (found.issues) {
     renderIssues(isbn, found, copies);
@@ -610,7 +703,7 @@ function titleLine(title, parts) {
 
 function renderVolume(
   isbn,
-  { kind, status: found, title, parts = null, pending = [], issue = null },
+  { kind, status: found, statuses = [], title, parts = null, pending = [], issue = null },
   copies,
 ) {
   // The snapshot's row wins: a pending copy put in the cart is in it then.
@@ -624,19 +717,17 @@ function renderVolume(
   result.dataset.kind = kind;
   result.dataset.isbn = isbn;
   if (status) result.dataset.status = status;
-  // The ISBN once: a card shows its own, so the result's line is only for a
-  // result with no card (shop-adds-polish, owner's answer 5).
-  if (cards.length === 0) result.append(line("isbn", isbn));
+  result.append(verdict(kind, status));
   if (cards.length > 0) {
-    result.append(...cards.map((row) => renderCard(row)));
-  } else if (kind === "notInDatabase") {
-    result.append(line("kind", null, "notInDatabase"));
+    result.append(...cards.map((row) => resultCard(row, status)));
   } else if (kind !== "issue") {
+    // The title, then the ISBN once (a card shows its own: shop-adds-polish,
+    // owner's answer 5), in regular weight (D4).
     if (title) result.append(titleLine(title, parts));
-    result.append(line("kind", null, kind === "listed" && !status ? "knownOnly" : kind));
-    if (status) result.append(line("status", null, `status.${status}`));
+    result.append(line("isbn", isbn));
+    if (kind === "owned") result.append(ownedCopies(statuses));
   }
-  if (issue) result.append(...issueLines(isbn, issue));
+  if (issue) result.append(...issueLines(isbn, issue, kind !== "issue"));
   if (kind === "untracked") {
     // The status the copy gets, then 「追加」: app.js saves the add
     // (adds.js), on this `shop:add` event.
@@ -644,7 +735,7 @@ function renderVolume(
     result.append(choice);
     const add = document.createElement("button");
     add.type = "button";
-    add.className = "add";
+    add.className = "add primary"; // the result's one filled control (D5)
     add.dataset.i18n = "add";
     add.addEventListener("click", () =>
       document.dispatchEvent(
@@ -668,12 +759,12 @@ function renderVolume(
   document.getElementById("scan-output").replaceChildren(result);
 }
 
-// A catalogued magazine code's result (D10): each issue holding the code
-// as a volume's result is, matched to its copies by 体現形_id (a pre-2026
-// code is shared by issues ten years apart): a listed issue's cards, or its
-// title, kind and status, with 「カゴに入れる」 when owned; then the
-// uncatalogued reading, when there is one. The code once, when no card
-// shows it.
+// A catalogued magazine code's result (D10): the band for the issues
+// together, then each issue holding the code as a volume's result is,
+// matched to its copies by 体現形_id (a pre-2026 code is shared by issues
+// ten years apart): a listed issue's cards, or its title, with its owned
+// copies and 「カゴに入れる」 when owned; then the uncatalogued reading, when
+// there is one. The code once, after the first title, when no card shows it.
 function renderIssues(code, { kind, issues, issue }, copies) {
   const blocks = issues.map((one) => ({
     one,
@@ -688,20 +779,33 @@ function renderIssues(code, { kind, issues, issue }, copies) {
     true,
     false,
   );
+  // Each issue's own verdict, in a line of its own, only where the band
+  // can't say it for all: the issues' verdicts differ, or an uncatalogued
+  // reading sits beside them; never for an owned one, whose copies' line
+  // says it (review M2).
+  const verdicts = new Set(blocks.map(({ one }) => verdictOf(one.kind, one.status).key));
+  const several = verdicts.size > 1 || Boolean(issue);
   const result = document.createElement("div");
   result.id = "scan-result";
   result.dataset.kind = kind;
   result.dataset.isbn = code;
   if (status) result.dataset.status = status;
-  if (shown.length === 0) result.append(line("isbn", code));
+  result.append(verdict(kind, status));
+  let codeShown = shown.length > 0;
   for (const { one, cards } of blocks) {
     if (cards.length > 0) {
-      result.append(...cards.map((row) => renderCard(row)));
+      result.append(...cards.map((row) => resultCard(row, status)));
       continue;
     }
     result.append(titleLine(one.title, one.parts));
-    result.append(line("kind", null, one.kind === "listed" && !one.status ? "knownOnly" : one.kind));
-    if (one.status) result.append(line("status", null, `status.${one.status}`));
+    if (!codeShown) {
+      result.append(line("isbn", code));
+      codeShown = true;
+    }
+    if (several && one.kind !== "owned") {
+      result.append(line("issue-kind", null, verdictOf(one.kind, one.status).key));
+    }
+    if (one.kind === "owned") result.append(ownedCopies(one.statuses));
     if (one.kind === "owned") {
       // 「カゴに入れる」: app.js asks, then puts another copy on the board.
       const cart = document.createElement("button");
@@ -716,20 +820,25 @@ function renderIssues(code, { kind, issues, issue }, copies) {
       result.append(cart);
     }
   }
-  if (issue) result.append(...issueLines(code, issue));
+  if (issue) result.append(...issueLines(code, issue, true));
   applyLabels(result);
   document.getElementById("scan-output").replaceChildren(result);
 }
 
-// An uncatalogued issue's lines (D10): `{magazine} {年月次}`, 「未登録の号」,
-// the year when it was inferred from a pre-2026 code, and, when the issue can
-// be created, 「欲しい」, which queues its want (app.js, on `shop:want-issue`)
-// and then reads 「欲しい ✓」, and 「カゴに入れる」, which puts a line for it
-// on the 会計 board (app.js, on `shop:cart-issue`); none for a magazine
-// numbered by 通巻.
-function issueLines(code, row) {
+// An uncatalogued issue's lines (D10): `{magazine} {年月次}`, then its code
+// when it is the result's verdict (「未登録の号」 is then the band's), or
+// 「未登録の号」 in a line of its own when it follows catalogued issues
+// (`beside`); the year when it was inferred from a pre-2026 code, and, when
+// the issue can be created, 「欲しい」, which queues its want (app.js, on
+// `shop:want-issue`) and then reads 「欲しい ✓」, and 「カゴに入れる」, which
+// puts a line for it on the 会計 board (app.js, on `shop:cart-issue`); none
+// for a magazine numbered by 通巻.
+function issueLines(code, row, beside) {
   const { title, yearInferred, actions } = describeIssue(row);
-  const nodes = [line("title", title), line("kind", null, "issueNotCatalogued")];
+  const nodes = [
+    line("title", title),
+    beside ? line("issue-kind", null, "issueNotCatalogued") : line("isbn", code),
+  ];
   if (yearInferred !== null) {
     // By key, so a language switch redraws it (applyLabels fills {year}).
     const year = line("year-inferred", null, "yearInferred");
