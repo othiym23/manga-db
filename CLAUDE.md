@@ -138,7 +138,12 @@ procedure, Studio access and recovery are in `deploy/README.md`.
   generated from it is committed (`private-app-icons`, #272).
 - `mise run check:stack` brings the whole stack up locally (minutes); run it
   after changing `deploy/`, the loaders or migrations. CI runs it (workflow
-  `stack`) on every PR that touches them.
+  `stack`) on every PR that touches them. Each pytest process (xdist worker)
+  brings up its own stack on free ports (`STACK_API_PORT`, `STACK_DB_PORT` pin
+  them), so stacks from two checkouts run side by side; `STACK_WORKERS` sets how
+  many the task runs (default 2). Each test file runs whole on one stack
+  (`--dist loadfile`): split across stacks, the shop tests' timing races failed
+  a different test on every CI run (PR #452).
 
 ## File structure
 

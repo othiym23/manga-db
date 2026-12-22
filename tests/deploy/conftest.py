@@ -3,6 +3,7 @@
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -178,8 +179,20 @@ def storage_db():
 # ---- the whole stack (tests/deploy/test_stack.py, test_shop_stack.py): one
 # session-scoped stack and owner, shared by both files (marker `stack`).
 
-API = "http://127.0.0.1:18000"
-DB_PORT = 25432  # not 15432: deploy:tunnel holds that one
+
+def _free_port() -> int:
+    """A loopback port nothing listens on now (the OS's pick)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+# Each pytest process (each xdist worker) brings up its own stack, so the
+# ports are its own: STACK_API_PORT and STACK_DB_PORT, or free ones. Two
+# stacks, from two checkouts or two workers, then run side by side.
+API_PORT = int(os.environ.get("STACK_API_PORT") or _free_port())
+DB_PORT = int(os.environ.get("STACK_DB_PORT") or _free_port())
+API = f"http://127.0.0.1:{API_PORT}"
 EMAIL = "owner@example.invalid"
 PASSWORD = "stack-test-" + secrets.token_hex(8)
 
@@ -245,9 +258,17 @@ def stack(tmp_path_factory):
         "DISCOVERY_WORKER_PASSWORD": secrets.token_hex(16),
     }
     (workdir / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
-    # The db port moves off 5432, which a local Postgres may hold.
+    # The published ports move to this run's own (a local Postgres may hold
+    # 5432; another stack, 18000 and 8001), so stacks can run side by side.
     (workdir / "compose.test.yaml").write_text(
-        f"services:\n  db:\n    ports: !override\n      - 127.0.0.1:{DB_PORT}:5432\n"
+        "services:\n"
+        "  db:\n"
+        "    ports: !override\n"
+        f"      - 127.0.0.1:{DB_PORT}:5432\n"
+        "  api-gw:\n"
+        "    ports: !override\n"
+        f"      - 127.0.0.1:{API_PORT}:8000\n"
+        "      - 127.0.0.1::8001\n"
     )
     project = f"manga-megami-test-{secrets.token_hex(3)}"
     try:
@@ -268,6 +289,8 @@ def stack(tmp_path_factory):
             "worker_password": env["DISCOVERY_WORKER_PASSWORD"],
         }
         stats = os.environ.get("STACK_STATS_FILE")
+        if stats and os.environ.get("PYTEST_XDIST_WORKER"):
+            stats += "." + os.environ["PYTEST_XDIST_WORKER"]  # one per stack
         if stats:
             out = subprocess.run(
                 [
@@ -322,18 +345,23 @@ def owner(stack):
     assert r.ok, r.text
     anon = stack["keys"]["ANON_KEY"]
     factor_id, uri = owner_mfa.enroll(API, anon, EMAIL, PASSWORD)
-    # Locally the issuer is 127.0.0.1:18000, whose colon pyotp.parse_uri
+    # Locally the issuer is 127.0.0.1:<port>, whose colon pyotp.parse_uri
     # misreads as the issuer:account separator; on the tailnet it has no port.
     totp = pyotp.TOTP(parse_qs(urlparse(uri).query)["secret"][0])
     token = owner_mfa.sign_in(API, anon, EMAIL, PASSWORD)["access_token"]
-    owner_mfa.verify(API, anon, token, factor_id, totp.now())
+    owner_mfa.verify(API, anon, token, factor_id, fresh_code(totp))
     return totp
 
 
 def fresh_code(totp: pyotp.TOTP) -> str:
-    """A code from a new 30 s window, so no code is used twice."""
-    time.sleep(totp.interval - time.time() % totp.interval + 1)
-    return totp.now()
+    """A code GoTrue takes for at least the next 30 s: the next window's.
+
+    GoTrue (v2.199.0) accepts the codes of the windows either side of the
+    current one (skew 1) and does not refuse a code used before: both seen
+    live on the local stack, 2026-12-22. So no test waits for a new window,
+    which cost up to 31 s a sign-in (about 90 s a run). A GoTrue that began
+    refusing a used code would fail the second sign-in loudly, not pass."""
+    return totp.at(time.time() + totp.interval)
 
 
 @pytest.fixture(scope="session")
