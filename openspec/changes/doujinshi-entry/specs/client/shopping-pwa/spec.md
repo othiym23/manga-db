@@ -218,6 +218,58 @@ app SHALL count photos waiting with the waiting writes.
 
 ## MODIFIED Requirements
 
+### Requirement: Presets per kind of shopping
+
+The app SHALL offer three presets, each listing the copies with the statuses
+below, plus copies `in cart`:
+
+- **want list:** `want`, grouped by 出版社, then シリーズ (shown as レーベル),
+  then 著作, in 巻次 order;
+- **used bookstore:** `want`, `queued` and `research`, grouped by 出版社, then
+  著作, in 巻次 order;
+- **market:** `want` and `out of print`, and the wanted and `pending` 同人誌
+  copies grouped by サークル, the `pending` ones after the wanted ones in each
+  サークル and showing their status.
+
+No preset SHALL list a copy that is `proxy request` or `ordered`.
+
+#### Scenario: Committed copies never listed
+
+- **WHEN** one copy is `want`, one is `proxy request` and one is `ordered`
+- **THEN** every preset lists the `want` copy, and none lists the other two
+
+#### Scenario: Want list in shelf order
+
+- **WHEN** wanted copies belong to two 出版社, and one 出版社's copies are in
+  two シリーズ
+- **THEN** the want list groups them by 出版社, then by シリーズ, with each
+  著作's copies in 巻次 order
+
+#### Scenario: Out of print only at the market
+
+- **WHEN** a copy is `out of print`
+- **THEN** the market preset lists it, and the want list and used bookstore
+  presets do not
+
+#### Scenario: Queued at the used bookstore
+
+- **WHEN** a copy is `queued`
+- **THEN** the used bookstore preset lists it, and the want list does not
+
+#### Scenario: Wanted doujinshi at the market
+
+- **WHEN** a 同人誌 has a `want` copy
+- **THEN** the market preset lists it under its サークル, and the want list does
+  not
+
+#### Scenario: An announced 同人誌 at the market
+
+- **WHEN** a サークル has one 同人誌 with a `pending` copy and one with a `want`
+  copy
+- **THEN** the market preset lists both under that サークル, the `pending` one
+  after the `want` one and marked with its status, and the want list lists
+  neither
+
 ### Requirement: The header names the view
 
 The header SHALL show the name of the view shown: 買い物リスト, 検索, 会計,

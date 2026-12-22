@@ -1,11 +1,11 @@
-# Design: doujinshi-entry (draft for Gate 2)
+# Design: doujinshi-entry
 
 Change issue: #312. Gate 1 was approved on 2026-12-22, with 「購入済みにする」
-kept. The proposal and the spec deltas are the authority; where this design
-found a delta incomplete, the delta was changed in the same commit (listed under
-"Spec deltas changed here"). Decisions marked **(my call)** were settled here
-without the owner; the last section lists the questions only the owner can
-answer.
+kept. Gate 2 was approved on 2026-12-22, with the owner's answers to its two
+questions folded in (D8, D17; the last section). The proposal and the spec
+deltas are the authority; where this design found a delta incomplete, the delta
+was changed in the same commit (listed under "Spec deltas changed here").
+Decisions marked **(my call)** were settled here without the owner.
 
 ## Intent
 
@@ -209,8 +209,10 @@ Two entries queued offline may both name a circle created on the spot.
 
   With 「既刊」 on, the event is cleared and becomes optional: the event a
   同人誌 links is where it was first sold, which is what its access point names,
-  and the form can't know it. The owner may pick the debut event if known. This
-  is the first owner question.
+  and the form can't know it. The owner may pick the debut event if known.
+  **Settled (owner, Gate 2 answer 1):** a 既刊 bought at C109 keeps its debut
+  event, left blank unless known; it is never recorded as C109. Where it was
+  bought is read from its purchase date (below), not from its event.
 
 - **The time on a purchase date** (`個別資料.purchase_date` is `timestamptz`):
   **noon in Asia/Tokyo** on the date, for both the entry function and
@@ -378,16 +380,21 @@ found, it shows that book with its status and:
 
 ### D17. `pending` 同人誌 and the market preset
 
-- **Today:** `doujinshi_purchase_list` includes `pending`, but the market lists
-  only `want` and `in cart` 同人誌 (`DOUJINSHI_STATUSES`), so an announced book
-  shows only in circle browsing.
-- **Recommendation:** list `pending` 同人誌 in the market too, after the wanted
-  ones in each circle, with their status label. The owner enters `pending` for
-  books announced for a coming event; at that event they are exactly what the
-  list is for. Cost: one array entry, a MODIFIED delta of "Presets per kind of
-  shopping", one stack assertion.
-- **Not done in this draft:** it changes an existing requirement on a guess at
-  what `pending` means to the owner. Second owner question.
+- **Before this change:** `doujinshi_purchase_list` includes `pending`, but the
+  market lists only `want` and `in cart` 同人誌 (`DOUJINSHI_STATUSES`), so an
+  announced book shows only in circle browsing.
+- **Settled (owner, Gate 2 answer 2):** the market lists `pending` 同人誌 too,
+  after the wanted ones (`want`, `in cart`) in each circle, with their status
+  label. The owner enters `pending` for books announced for a coming event; at
+  that event they are exactly what the list is for.
+- **Cost:** `DOUJINSHI_STATUSES` gains `pending`; `compareDoujinshi` sorts a
+  circle's `pending` copies after its wanted ones (a status rank between the
+  circle and the title); the card is a wanted card's, and shows its status
+  「未定」 (`status.pending`, which exists), since `showsStatus` hides only
+  `want` on the list; it offers 「購入済みにする」 (D12).
+- **Delta:** client/shopping-pwa gains a MODIFIED "Presets per kind of
+  shopping", copied whole from `openspec/specs/`, with the market line changed
+  and the scenario "An announced 同人誌 at the market".
 
 ### D18. One object path rule, shared with #311
 
@@ -562,6 +569,7 @@ nothing #305 will add.
 |                     | A wanted book bought offline / Offered from the entry form / Changed elsewhere                             | stack                                   | 1    |
 |                     | An entry waiting to be sent can't be marked bought                                                         | stack                                   | 1    |
 |                     | The bar follows the view / The entry form's name / The sign-in view                                        | stack (`test_header_names_the_view`)    | 1    |
+|                     | An announced 同人誌 at the market (and the existing preset scenarios)                                      | bun (order) + stack                     | 1    |
 |                     | Blurred once R-18 is chosen / All ages is clear                                                            | stack                                   | 2    |
 |                     | Photo taken offline, uploaded later / No upload before the entry / A failed upload is retried              | stack (Storage routed to 500 once)      | 2    |
 
@@ -591,7 +599,8 @@ None is fixed here: part one's deadline leaves no room for unrelated fixes.
 - **client/shopping-pwa:** the 「既刊」 switch (D8); hiragana converted in the
   reading (D10); two offline entries share a new circle (D5); 「購入済みにする」
   not offered on an entry waiting to be sent (D12); the header names the new
-  view (D13, a MODIFIED requirement).
+  view (D13, a MODIFIED requirement); `pending` 同人誌 in the market preset
+  (D17, a MODIFIED requirement, after Gate 2).
 
 ## Risks
 
@@ -631,13 +640,9 @@ the iPhone: open online (the IndexedDB upgrade runs), enter a 同人誌 with a
 photo offline, close the app, reopen online, and check the cover in Studio
 (`同人誌_書影`).
 
-## Questions only the owner can answer
+## Owner answers (Gate 2, 2026-12-22)
 
-1. **A 既刊 bought at C109** (D8): with 「既刊」 on, should the 同人誌's event
-   be its debut event (blank unless you know it), as recommended, or the event
-   where you bought it? The access point names the event, so the answer decides
-   what 「冬の本 (コミックマーケット 109)」 means.
-2. **`pending` 同人誌 in the market** (D17): when you enter an announced book as
-   `pending`, do you want it in the market list at the event, beside the wanted
-   ones? Yes adds one line and a spec change; no leaves it in circle browsing
-   only.
+1. **A 既刊 bought at C109** (D8): it keeps its debut event, left blank unless
+   known; it isn't recorded as C109.
+2. **`pending` 同人誌 in the market** (D17): yes, they show in the market list,
+   after the wanted ones in each circle.
