@@ -4,9 +4,9 @@ Storage at aal1 and aal2. Runs only with `pytest -m stack` (minutes).
 
 Covers spec scenarios: Owner signs in, Sign-up refused, SMS factor refused,
 Isolation seen through the API, Healthy deployment passes, Password-only
-session cannot read Storage; and the triage page's scenarios (spec
-client/triage-page) in WebKit, which needs `uv run playwright install webkit`
-once (about 100 MB).
+session cannot read Storage; and the triage API's refusal at aal1. The
+sign-in form, loader and 新刊 UI tests run on the shop, in test_shop_stack.py
+(WebKit, which needs `uv run playwright install webkit` once, about 100 MB).
 
 Set STACK_STATS_FILE to save `docker stats --no-stream` before teardown.
 """
@@ -21,14 +21,12 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta
-from urllib.parse import urlparse
 
 import owner_mfa
 import psycopg
 import pytest
 import requests
 import smoke
-from playwright.sync_api import expect
 from psycopg import sql
 
 from tests.deploy.conftest import (
@@ -817,18 +815,9 @@ def test_storage_preflight_against_live_stack(stack, owner):
     assert "not-a-key" not in str(err.value)
 
 
-# ---- the triage page (spec client/triage-page; design D7): the page from
-# app/triage/ in WebKit, against the stack's API. Its own origin is the API's,
-# as on euterpe, so /triage/** is served from the files and everything else
-# reaches Kong. Candidates are inserted as postgres, as discovery would.
-
-APP = (REPO / "app" / "triage").resolve()
-# The page imports ../shop/cover.js, which imports ./isbn.js (pwa-amazon-covers
-# D1); both folders are deployed together, so the context serves just these.
-SHOP_SHARED = {"cover.js", "isbn.js"}
-SHOP = (REPO / "app" / "shop").resolve()
-TRIAGE = f"{API}/triage/"
-MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+# ---- the triage API (spec client/triage-page; unified-app D16): the page's UI
+# tests now run on the shop (tests/deploy/test_shop_stack.py). Candidates are
+# inserted as postgres, as discovery would.
 
 
 def _isbn13(stem: str) -> str:
@@ -843,121 +832,6 @@ def _copy_status(stack, copy_id: int) -> str | None:
             "SELECT status::text FROM 個別資料 WHERE id = %s", (copy_id,)
         ).fetchone()
     return row[0] if row else None
-
-
-def _triage_context(webkit, stack):
-    """A browser context that serves app/triage/ at /triage/, with config.js
-    holding the stack's anon key (design D2)."""
-    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
-
-    def serve(route):
-        name = urlparse(route.request.url).path.removeprefix("/triage/")
-        name = name or "index.html"
-        if name == "config.js":
-            route.fulfill(body=config, content_type=MIME[".js"])
-            return
-        path = (APP / name).resolve()
-        if not path.is_file() or not path.is_relative_to(APP):
-            route.fulfill(status=404, body="not found")
-            return
-        route.fulfill(
-            body=path.read_bytes(),
-            content_type=MIME.get(path.suffix, "application/octet-stream"),
-        )
-
-    def serve_shared(route):
-        name = urlparse(route.request.url).path.removeprefix("/shop/")
-        if name not in SHOP_SHARED:
-            route.fulfill(status=404, body="not found")
-            return
-        route.fulfill(body=(SHOP / name).read_bytes(), content_type=MIME[".js"])
-
-    context = webkit.new_context()
-    context.route(f"{API}/triage/**", serve)
-    context.route(f"{API}/shop/**", serve_shared)
-    return context
-
-
-def _password(page) -> None:
-    page.fill("#signin input[name=email]", EMAIL)
-    page.fill("#signin input[name=password]", PASSWORD)
-    page.click("#signin button[type=submit]")
-    expect(page.locator("#otp")).to_be_visible()
-
-
-def _loaded(page) -> None:
-    """Wait until the list view has loaded (#list itself has no size when
-    empty, so Playwright never sees it as visible)."""
-    expect(page.locator("#count")).to_have_text(re.compile(r"^\(\d+\)$"))
-
-
-def _cards(page):
-    return page.locator("#list article.candidate")
-
-
-def _no_cards_once_settled(page, view: str) -> None:
-    """Assert that no card exists, but only after the page has settled on
-    `view` (a form's id) with its requests finished: before that, zero cards
-    just means nothing has loaded yet."""
-    expect(page.locator(view)).to_be_visible()
-    expect(page.locator("#message")).to_be_hidden()
-    page.wait_for_load_state("networkidle")
-    expect(_cards(page)).to_have_count(0)
-
-
-@pytest.fixture
-def triage_page(stack, owner, webkit):
-    """The page in a fresh, signed-out context."""
-    clear_candidates(stack)
-    context = _triage_context(webkit, stack)
-    page = context.new_page()
-    page.goto(TRIAGE)
-    expect(page.locator("#signin")).to_be_visible()
-    yield page
-    context.close()
-    clear_candidates(stack)
-
-
-@pytest.fixture(scope="module")
-def aal2_context(stack, owner, webkit):
-    """One context signed in with the password and a TOTP code, shared by the
-    tests that need aal2, so each does not wait for a new 30 s window."""
-    context = _triage_context(webkit, stack)
-    page = context.new_page()
-    page.goto(TRIAGE)
-    _password(page)
-    page.fill("#otp input[name=code]", fresh_code(owner))
-    page.click("#otp button[type=submit]")
-    _loaded(page)
-    page.close()
-    yield context
-    context.close()
-
-
-@pytest.fixture
-def signed_in(stack, aal2_context):
-    """A new page in the aal2 context, with no candidates yet."""
-    clear_candidates(stack)
-    page = aal2_context.new_page()
-    page.goto(TRIAGE)
-    _loaded(page)
-    yield page
-    page.close()
-    clear_candidates(stack)
-
-
-def test_triage_password_alone_shows_nothing(stack, triage_page):
-    add_candidate(stack, "1", _isbn13("978400000001"))
-    _password(triage_page)
-    _no_cards_once_settled(triage_page, "#otp")
-
-
-def test_triage_aal1_session_asks_for_code(stack, triage_page):
-    add_candidate(stack, "2", _isbn13("978400000002"))
-    _password(triage_page)
-    triage_page.reload()
-    _no_cards_once_settled(triage_page, "#otp")
-    expect(triage_page.locator("#signin")).to_be_hidden()
 
 
 def test_triage_aal1_cannot_dismiss(stack, owner):
@@ -988,136 +862,3 @@ def test_triage_aal1_cannot_dismiss(stack, owner):
         assert _copy_status(stack, copy_id) == "pending"
     finally:
         clear_candidates(stack)
-
-
-# ---- round 1 owner fixes: error surfacing, load failure, full-width TOTP.
-
-LOAD_FAILED = "読み込めませんでした / Failed to load (config.js?)"
-
-
-def test_triage_benign_errors_do_not_cover_a_working_page(stack, signed_in):
-    page = signed_in
-    page.evaluate(
-        """() => window.dispatchEvent(new ErrorEvent("error", {message:
-        "ResizeObserver loop completed with undelivered notifications"}))"""
-    )
-    page.evaluate(
-        """() => window.dispatchEvent(new ErrorEvent("error", {message: "x"}))"""
-    )  # no error object: a resource or cross-origin event
-    page.wait_for_timeout(300)
-    expect(page.locator("#message")).to_be_hidden()
-    page.evaluate("""() => { Promise.reject(new Error("boom")); }""")
-    expect(page.locator("#message")).to_have_text("boom")
-
-
-def test_triage_missing_config_says_failed_to_load(stack, owner, webkit):
-    context = _triage_context(webkit, stack)
-    context.route(f"{API}/triage/config.js", lambda r: r.fulfill(status=404, body="no"))
-    page = context.new_page()
-    page.goto(TRIAGE)
-    expect(page.locator("#message")).to_contain_text(LOAD_FAILED)
-    context.close()
-
-
-def test_triage_slow_config_still_loads(stack, owner, webkit):
-    context = _triage_context(webkit, stack)
-    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
-
-    def slow(route):
-        time.sleep(6)
-        route.fulfill(body=config, content_type=MIME[".js"])
-
-    context.route(f"{API}/triage/config.js", slow)
-    # route() overwrites #message once the page loads, so a failure text shown
-    # during the wait would be gone by the time the test looked: record it.
-    context.add_init_script(
-        """new MutationObserver(() => {
-            const m = document.getElementById("message");
-            if (m && m.textContent.includes("読み込めませんでした")) {
-                window.sawLoadFailure = true;
-            }
-        }).observe(document, {subtree: true, childList: true,
-                              characterData: true, attributes: true});"""
-    )
-    page = context.new_page()
-    page.goto(TRIAGE, wait_until="commit")
-    expect(page.locator("#signin")).to_be_visible(timeout=30000)
-    assert page.evaluate("window.sawLoadFailure") is None
-    context.close()
-
-
-def test_triage_full_width_code_reaches_verify(stack, triage_page):
-    _password(triage_page)
-    with triage_page.expect_request(
-        lambda r: r.url.endswith("/verify") and r.method == "POST"
-    ) as sent:
-        triage_page.fill("#otp input[name=code]", "１２３　４５６")
-        triage_page.click("#otp button[type=submit]")
-    assert json.loads(sent.value.post_data)["code"] == "123456"
-
-
-# ---- round 2 owner fixes (issues #89-#94).
-
-
-def test_triage_signin_submit_disabled_while_running(stack, triage_page):
-    posts = []
-    triage_page.on(
-        "request",
-        lambda r: posts.append(r.url) if "/auth/v1/token" in r.url else None,
-    )
-    triage_page.fill("#signin input[name=email]", EMAIL)
-    triage_page.fill("#signin input[name=password]", PASSWORD)
-    triage_page.evaluate(
-        """() => {
-            const b = document.querySelector("#signin button[type=submit]");
-            b.click();
-            b.click();
-        }"""
-    )
-    expect(triage_page.locator("#otp")).to_be_visible()
-    assert len(posts) == 1, posts
-    expect(triage_page.locator("#signin button[type=submit]")).to_be_enabled()
-
-
-def test_triage_code_submit_disabled_while_running(stack, triage_page):
-    _password(triage_page)
-    challenges = []
-    triage_page.on(
-        "request",
-        lambda r: challenges.append(r.url) if r.url.endswith("/challenge") else None,
-    )
-    triage_page.fill("#otp input[name=code]", "000000")
-    triage_page.evaluate(
-        """() => {
-            const b = document.querySelector("#otp button[type=submit]");
-            b.click();
-            b.click();
-        }"""
-    )
-    expect(triage_page.locator("#otp .error")).not_to_be_empty()
-    assert len(challenges) == 1, challenges
-    expect(triage_page.locator("#otp button[type=submit]")).to_be_enabled()
-
-
-# ---- round 3 (issues #174, #175, #176).
-
-
-def test_triage_script_error_after_render_is_shown(stack, signed_in):
-    signed_in.evaluate(
-        """() => window.dispatchEvent(new ErrorEvent("error",
-            {message: "boom", error: new Error("real failure")}))"""
-    )
-    expect(signed_in.locator("#message")).to_have_text("real failure")
-
-
-def test_triage_code_format_error_follows_language(stack, triage_page):
-    _password(triage_page)
-    triage_page.fill("#otp input[name=code]", "12")
-    triage_page.click("#otp button[type=submit]")
-    error = triage_page.locator("#otp .error")
-    try:
-        expect(error).to_have_text("6桁の数字を入力してください")
-        triage_page.click("#lang")
-        expect(error).to_have_text("Enter the 6-digit code")
-    finally:
-        triage_page.evaluate("localStorage.setItem('triage.lang', 'ja')")

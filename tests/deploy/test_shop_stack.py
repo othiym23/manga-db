@@ -649,11 +649,154 @@ def world(stack):
 
 
 def test_password_alone_shows_nothing(stack, world, shop_page):
-    _password(shop_page)
-    expect(shop_page.locator("#message")).to_be_hidden()
-    shop_page.wait_for_load_state("networkidle")
-    expect(_cards(shop_page)).to_have_count(0)
-    expect(shop_page.locator("#scan-fab")).to_be_hidden()
+    """After the password alone (aal1) no candidate is listed, and a reload
+    still asks for the code (D16: folds the triage page's aal1 tests). A
+    candidate exists, so an app that listed at aal1 would show a card."""
+    clear_candidates(stack)
+    add_candidate(stack, "80", _isbn13("978400000080"))
+    try:
+        _password(shop_page)
+        expect(shop_page.locator("#message")).to_be_hidden()
+        shop_page.wait_for_load_state("networkidle")
+        expect(_cards(shop_page)).to_have_count(0)
+        expect(shop_page.locator("article.candidate")).to_have_count(0)
+        expect(shop_page.locator("#scan-fab")).to_be_hidden()
+        shop_page.reload()
+        expect(shop_page.locator("#otp")).to_be_visible()
+        expect(shop_page.locator("#signin")).to_be_hidden()
+        expect(shop_page.locator("#message")).to_be_hidden()
+        shop_page.wait_for_load_state("networkidle")
+        expect(shop_page.locator("article.candidate")).to_have_count(0)
+        expect(_cards(shop_page)).to_have_count(0)
+    finally:
+        clear_candidates(stack)
+
+
+LOAD_FAILED = "読み込めませんでした / Failed to load (config.js?)"
+
+
+def test_loader_failure_and_slow_config(stack, owner, webkit):
+    """A missing /shop/config.js says "Failed to load"; a slow one still
+    loads, and the failure text is never shown while it is awaited (D16:
+    retargeted from the triage page's two loader tests)."""
+    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
+    missing = _shop_context(webkit, stack)
+    try:
+        missing.route(f"{SHOP}config.js", lambda r: r.fulfill(status=404, body="no"))
+        page = missing.new_page()
+        page.goto(SHOP)
+        expect(page.locator("#message")).to_contain_text(LOAD_FAILED)
+    finally:
+        missing.close()
+
+    slow = _shop_context(webkit, stack)
+    try:
+
+        def late(route):
+            time.sleep(6)
+            route.fulfill(body=config, content_type=MIME[".js"])
+
+        slow.route(f"{SHOP}config.js", late)
+        # #message is overwritten once the page loads, so a failure text shown
+        # during the wait would be gone when the test looked: record it.
+        slow.add_init_script(
+            """new MutationObserver(() => {
+                const m = document.getElementById("message");
+                if (m && m.textContent.includes("読み込めませんでした")) {
+                    window.sawLoadFailure = true;
+                }
+            }).observe(document, {subtree: true, childList: true,
+                                  characterData: true, attributes: true});"""
+        )
+        page = slow.new_page()
+        page.goto(SHOP, wait_until="commit")
+        expect(page.locator("#signin")).to_be_visible(timeout=30000)
+        assert page.evaluate("window.sawLoadFailure") is None
+    finally:
+        slow.close()
+
+
+def test_otp_full_width_and_format(stack, world, shop_page):
+    """A full-width code reaches /verify as ASCII digits; a short one shows the
+    6-digit error, which follows English from ☰ (D16: retargeted from the
+    triage page's two #otp tests)."""
+    page = shop_page
+    _password(page)
+    with page.expect_request(
+        lambda r: r.url.endswith("/verify") and r.method == "POST"
+    ) as sent:
+        page.fill("#otp input[name=code]", "１２３　４５６")
+        page.click("#otp button[type=submit]")
+    assert json.loads(sent.value.post_data)["code"] == "123456"
+    expect(page.locator("#otp button[type=submit]")).to_be_enabled()
+    page.fill("#otp input[name=code]", "12")
+    page.click("#otp button[type=submit]")
+    error = page.locator("#otp .error")
+    expect(error).to_have_text("6桁の数字を入力してください")
+    _from_menu(page, '[data-lang="en"]')
+    expect(error).to_have_text("Enter the 6-digit code")
+
+
+def test_submit_buttons_disabled_while_running(stack, world, shop_page):
+    """A double click on each submit sends one request, and the button is
+    enabled again afterwards (D16: retargeted from the triage page's two
+    submit tests)."""
+    page = shop_page
+    tokens, challenges = [], []
+    page.on(
+        "request",
+        lambda r: tokens.append(r.url) if "/auth/v1/token" in r.url else None,
+    )
+    page.on(
+        "request",
+        lambda r: challenges.append(r.url) if r.url.endswith("/challenge") else None,
+    )
+    page.fill("#signin input[name=email]", EMAIL)
+    page.fill("#signin input[name=password]", PASSWORD)
+    page.evaluate(
+        """() => {
+            const b = document.querySelector("#signin button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(page.locator("#otp")).to_be_visible()
+    assert len(tokens) == 1, tokens
+    expect(page.locator("#signin button[type=submit]")).to_be_enabled()
+    page.fill("#otp input[name=code]", "000000")
+    page.evaluate(
+        """() => {
+            const b = document.querySelector("#otp button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(page.locator("#otp .error")).not_to_be_empty()
+    assert len(challenges) == 1, challenges
+    expect(page.locator("#otp button[type=submit]")).to_be_enabled()
+
+
+def test_error_handlers_after_render(stack, world, shop_signed_in):
+    """After the app view shows, browser noise leaves #message alone and a
+    real error is shown (D16: retargeted from the triage page's two handler
+    tests)."""
+    page = shop_signed_in
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message:
+        "ResizeObserver loop completed with undelivered notifications"}))"""
+    )
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message: "x"}))"""
+    )  # no error object: a resource or cross-origin event
+    page.wait_for_timeout(300)
+    expect(page.locator("#message")).to_be_hidden()
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error",
+            {message: "boom", error: new Error("real failure")}))"""
+    )
+    expect(page.locator("#message")).to_have_text("real failure")
+    page.evaluate("""() => { Promise.reject(new Error("boom")); }""")
+    expect(page.locator("#message")).to_have_text("boom")
 
 
 # The stored supabase-js session (auth.storageKey "manga-megami-shop"):
