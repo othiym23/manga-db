@@ -27,4 +27,4 @@ Size: about 2 hours. No schema change, no NDL request.
       `uv run --locked pytest tests/app`.
 - [x] 3.2 The new test and the offline, pull, repeat and launch stack tests;
       then the whole shop stack file once.
-- [ ] 3.3 Scenario → test table in the PR.
+- [x] 3.3 Scenario → test table in the PR (#426, comment).
