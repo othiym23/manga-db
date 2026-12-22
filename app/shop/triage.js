@@ -12,6 +12,7 @@ import { amazonImg, amazonMark } from "./cover.js";
 import { applyLabels, currentLang, t } from "./i18n.js";
 import { all, get, put } from "./idb.js";
 import { seriesHeading, titleWithVolume } from "./lists.js";
+import { pressGuard } from "./press.js";
 import { applyDecision, enqueue, withRetry } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -154,10 +155,26 @@ export async function loadCandidates({ shown = false } = {}) {
   const rows = data.filter((row) => !decided.has(row["個別資料_id"]));
   await readSort();
   if (token !== loadToken) return undefined;
-  loaded = rows;
-  draw(rows);
+  // A press on a card's button in progress: the draw is owed until it ends,
+  // so its click lands on the button it began on (press.js; #453). A
+  // decision tapped or a clear made meanwhile makes it stale (decide()).
+  if (listPress.pressing()) {
+    await listPress.owe(() => {
+      if (token === loadToken) show(rows);
+    });
+    return "ok";
+  }
+  show(rows);
   return "ok";
 }
+
+function show(rows) {
+  loaded = rows;
+  draw(rows);
+}
+
+// The cards' press guard (triage-robustness D1, shared with 買い物リスト).
+const listPress = pressGuard($("#triage-list"));
 
 // Draws `rows` into 候補 in the chosen order.
 function draw(rows) {
@@ -502,6 +519,10 @@ async function decide(card, decision) {
   for (const button of buttons) button.disabled = true; // a second tap queues nothing
   const id = row["個別資料_id"];
   deciding.add(id);
+  // A load already in flight read the list, or the outbox, before this
+  // decision, so it draws nothing (it would bring the card back), nor does
+  // a draw owed to a press (#453; triage-robustness D2).
+  loadToken += 1;
   try {
     await enqueue(
       "triage",
@@ -515,9 +536,6 @@ async function decide(card, decision) {
   } finally {
     deciding.delete(id);
   }
-  // Queued: a load already in flight read the list before this decision, so
-  // it draws nothing (it would bring the card back).
-  loadToken += 1;
   loaded = loaded.filter((r) => r["個別資料_id"] !== id); // a re-sort leaves it out
   const fold = card.closest("details.fold");
   const group = card.closest("section.group");

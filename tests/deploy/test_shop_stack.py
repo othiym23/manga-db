@@ -29,7 +29,9 @@ import psycopg
 import pytest
 import requests
 import smoke
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from psycopg.rows import dict_row
 
 from tests.colour import (
@@ -629,7 +631,8 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
-    t.objectStore("prefs").delete("view"); // the remembered view (D14)
+    t.objectStore("prefs").delete("view"); // the remembered view (D14), as kept before
+    localStorage.removeItem("shop.view"); // and now (triage-robustness D4)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
     t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
@@ -916,14 +919,55 @@ def _check_theme_offline(page, world) -> None:
     page.emulate_media(color_scheme="no-preference")
 
 
+# Records, from now on, each show and hide of #menu (with a stack) and each
+# focusout and click, the last 40 kept: what closed the menu if an entry
+# can't be chosen (#453 item 7: once on CI, ☰ left #send hidden for 30 s).
+MENU_TRACE = """() => {
+  if (window.__menuTrace) {
+    window.__menuTrace.length = 0;
+    return;
+  }
+  const trace = (window.__menuTrace = []);
+  const note = (...entry) => {
+    trace.push([Math.round(performance.now()), ...entry]);
+    if (trace.length > 40) trace.shift();
+  };
+  const name = (el) => el instanceof Element
+    ? el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") : String(el);
+  const hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden");
+  Object.defineProperty(document.querySelector("#menu"), "hidden", {
+    configurable: true,
+    get() { return hidden.get.call(this); },
+    set(value) {
+      if (value !== hidden.get.call(this)) note(value ? "hide" : "show", new Error().stack);
+      hidden.set.call(this, value);
+    },
+  });
+  document.addEventListener("focusout",
+    (e) => note("focusout", name(e.target), name(e.relatedTarget)), true);
+  document.addEventListener("click", (e) => note("click", name(e.target)), true);
+}"""
+
+
 def _from_menu(page, selector: str) -> None:
     """Chooses an entry of the header menu (☰), opening it first: the
     language toggle, sign-out and the views live there (shop-purchase-list
-    D8)."""
+    D8). The menu must show once ☰ is tapped; if it doesn't, or the entry
+    can't be chosen, the failure says what the menu saw (MENU_TRACE)."""
     button = page.locator("#menu-button")
-    if button.get_attribute("aria-expanded") != "true":
-        button.click()
-    page.locator("#menu").locator(selector).click()
+    menu = page.locator("#menu")
+    page.evaluate(MENU_TRACE)
+    try:
+        if button.get_attribute("aria-expanded") != "true":
+            button.click()
+        expect(menu).to_be_visible()
+        menu.locator(selector).click()
+    except (AssertionError, PlaywrightTimeoutError) as error:
+        try:
+            trace = page.evaluate("() => window.__menuTrace")
+        except PlaywrightError:
+            trace = "(the page went)"
+        raise AssertionError(f"menu, choosing {selector}: {trace}") from error
 
 
 def test_language_toggle(shop_signed_in):
@@ -1152,13 +1196,15 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
 
 
 # True once no sync pass holds or waits for the sync lock (sync.js
-# lockedPass): a pass's snapshot read can still be in flight after its write
-# was sent and the pill hid, and the redraw that follows it replaces every
-# card, moving what a test measures or scrolls. (A press that spans it is
-# safe: a redraw waits while a press is in progress, cart-tap-race D1.)
+# lockedPass), and none of this page's passes is still at its redraws,
+# 新刊's reload or its image run, which come after the lock is let go (#app
+# data-passes, triage-robustness D5). Each replaces cards, moving what a test
+# measures or scrolls. (A press that spans one is safe: a redraw waits while
+# a press is in progress, cart-tap-race D1.)
 SYNC_IDLE = """async () => {
   const { held, pending } = await navigator.locks.query();
-  return ![...held, ...pending].some((lock) => lock.name === "shop-sync");
+  if ([...held, ...pending].some((lock) => lock.name === "shop-sync")) return false;
+  return Number(document.querySelector("#app")?.dataset.passes ?? 0) === 0;
 }"""
 
 
@@ -2531,6 +2577,11 @@ def test_refused_write_attention(stack, world, shop_signed_in):
 
 
 def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
+    """Signing out keeps the queue. Scenarios (client/triage-page: 新刊 needs
+    the network) Signed in again on 新刊, and Launched onto 新刊 while another
+    page holds the sync: with the sync lock held by another page, 新刊 loads
+    as the app view comes up, not when the pass ends (#415;
+    triage-robustness D3)."""
     page = shop_signed_in
     context = page.context
     _fresh(page)
@@ -2571,13 +2622,27 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     assert dialogs == ["confirm"]
     assert _status(stack, a1) == "want"
     # Signing in again leaves the shared context at aal2 for later tests.
-    _password(page)
-    page.fill("#otp input[name=code]", fresh_code(owner))
-    page.click("#otp button[type=submit]")
-    expect(page.locator("#app")).to_be_visible()
-    # Back in the app on 新刊, its list loads again (Task 5 review).
-    expect(page.locator("#view-triage")).to_be_visible()
-    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+    # Another page holds the sync lock meanwhile, so no pass ends.
+    holder = context.new_page()
+    try:
+        holder.goto(f"{SHOP}manifest.json")
+        holder.evaluate(HOLD_SYNC_LOCK)
+        _password(page)
+        page.fill("#otp input[name=code]", fresh_code(owner))
+        page.click("#otp button[type=submit]")
+        # Back in the app on 新刊, its list loads again (Task 5 review), with
+        # no pass ended. (Until it does, 新刊 shows nothing at all.)
+        loaded = re.compile(r"^\(\d+\)$")
+        expect(page.locator("#triage-count")).to_have_text(loaded)
+        expect(page.locator("#view-triage")).to_be_visible()
+        # Launched again onto 新刊: the cached list shows first (D12).
+        page.reload()
+        expect(page.locator("#triage-count")).to_have_text(loaded)
+        expect(page.locator("#view-triage")).to_be_visible()
+        expect(page.locator("#triage-status")).to_be_hidden()
+    finally:
+        holder.evaluate("() => window.releaseSyncLock()")
+        holder.close()
     _await_status(page, stack, a1, "in cart")
     expect(_pending(page)).to_have_text("0")
 
@@ -3263,12 +3328,30 @@ def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
     _listed_candidate(stack, page, "62", _isbn13("978400000062"))
 
 
+# Keeps a readwrite transaction on the images store open, by chaining reads
+# on it, until the page goes: WebKit runs one readwrite transaction at a
+# time, across stores, so every other write waits behind it.
+HOLD_IMAGES_RW = """() => new Promise((held) => {
+  const open = indexedDB.open("shop");
+  open.onsuccess = () => {
+    const store = open.result.transaction("images", "readwrite").objectStore("images");
+    const spin = () => { store.get("nothing").onsuccess = spin; };
+    spin();
+    held();
+  };
+})"""
+
+
 def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
     """D16 new test 2 (Reopening on 新刊; Opening at /shop/#triage): the
     app reopens on the view last shown (the first showPanel("list") at module
     load must not overwrite it before boot reads it), `#triage` opens 新刊
     from a real launch and is cleared, a hash change while running does the
-    same, and any other last view reopens on 買い物リスト."""
+    same, and any other last view reopens on 買い物リスト. Scenario
+    (client/shopping-pwa: The app reopens on 新刊 when it was shown last)
+    Closed straight after choosing a view: the page goes at once while
+    another write holds the device's store, and the choice is kept
+    (triage-robustness D4; #453)."""
     page = shop_signed_in
     menu = page.locator("#menu")
     _open_triage(page)
@@ -3290,7 +3373,9 @@ def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
     page.evaluate('() => { location.hash = "#triage"; }')
     expect(page.locator("#view-triage")).to_be_visible()
     assert page.url == SHOP
-    # Any other last view reopens on the list.
+    # Any other last view reopens on the list, also when chosen while
+    # another write holds the store and the page goes at once.
+    page.evaluate(HOLD_IMAGES_RW)
     _from_menu(page, '[data-menu="checkout"]')
     page.goto("about:blank")
     page.goto(SHOP)
@@ -3560,16 +3645,57 @@ READ_DECISIONS = """() => new Promise((resolve, reject) => {
 })"""
 
 
+# From now on, holds open each transaction that reads 統制語 from the
+# device's snapshot (新刊's load reads it after the server and the outbox,
+# triage.js readSort), as HOLD_SHOP_COPY does for shop_copy.
+HOLD_TERMS = HOLD_SHOP_COPY.replace('key === "shop_copy"', 'key === "統制語"')
+
+# Counts, from now on, each time the card of copy `id` is drawn into 新刊.
+WATCH_CARD_DRAWN = """(id) => {
+  window.__drawn = 0;
+  new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.matches?.(`article.candidate[data-copy-id="${id}"]`)
+          || node.querySelector?.(`article.candidate[data-copy-id="${id}"]`)) {
+          window.__drawn += 1;
+        }
+      }
+    }
+  }).observe(document.querySelector("#triage-list"), {childList: true, subtree: true});
+}"""
+
+# Notes, from now on, when 新刊's list is redrawn or a redraw is put off
+# because a press is in progress (#triage-list aria-busy, D1).
+WATCH_TRIAGE_REDRAW = """() => {
+  window.__redrawn = false;
+  new MutationObserver(() => { window.__redrawn = true; })
+    .observe(document.querySelector("#triage-list"), {childList: true});
+}"""
+TRIAGE_REDRAWN_OR_OWED = """() => window.__redrawn
+  || document.querySelector("#triage-list").getAttribute("aria-busy") === "true"
+"""
+CANDIDATES_ROUTE = re.compile(r".*/rest/v1/discovery_candidates.*")
+
+
 def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     """買いたい, 後で and 見送り (asked first, in the old wording): each card
     leaves at once, and the sync sets want and queued, and deletes the
-    dismissed copy while its ISBN stays seen."""
+    dismissed copy while its ISBN stays seen. Scenarios (client/triage-page:
+    A candidate can be kept or dismissed) A load already on its way does not
+    bring the card back: 「79」 decided while a load is between its read and
+    its draw is never drawn again; and A tap that spans a reload: 後で on
+    「71」 pressed while 「70」's reload is held, released once that reload
+    is due, still counts (#453; triage-robustness D1, D2)."""
     page = shop_signed_in
-    isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72")}
-    # 「70」 in a 著作 of its own, so the three don't fold (triage-layout D6).
+    isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72", "79")}
+    # 「70」 and 「79」 in 著作 of their own, so none fold (triage-layout D6).
     ids = {
         v: add_candidate(
-            stack, v, isbn, work=f"{TRIAGE_TITLE}{v}" if v == "70" else TRIAGE_TITLE
+            stack,
+            v,
+            isbn,
+            work=TRIAGE_TITLE if v in ("71", "72") else f"{TRIAGE_TITLE}{v}",
         )
         for v, isbn in isbns.items()
     }
@@ -3577,9 +3703,55 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     cards = {v: _candidate_card(page, copy_id) for v, copy_id in ids.items()}
     for card in cards.values():
         expect(card).to_be_visible()
-    _choose(cards["70"], "want")
-    expect(cards["70"]).to_have_count(0)
-    _choose(cards["71"], "queued")
+    _sync_idle(page)
+    # A load of 新刊 (☰ → 新刊, no sync) held after it read the server and
+    # the outbox; 後で on 「79」 meanwhile; then the load goes on.
+    page.evaluate(WATCH_CARD_DRAWN, ids["79"])
+    page.evaluate(HOLD_TERMS)
+    try:
+        _from_menu(page, '[data-menu="triage"]')
+        page.wait_for_function("() => window.__held > 0")
+        _choose(cards["79"], "queued")
+    finally:
+        page.evaluate("() => { window.__release = true; }")
+    _await_status(page, stack, ids["79"], "queued")
+    _sync_idle(page)  # the decision's own pass, and its reload, are over
+    assert page.evaluate("window.__drawn") == 0, "the decided card was drawn again"
+    expect(cards["79"]).to_have_count(0)
+    # 「70」's decision reloads 新刊; its request is held, 後で on 「71」 is
+    # pressed, the reload comes due, then the press ends.
+    held, holding = [], {"on": True}
+
+    def hold(route):
+        if holding["on"]:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(CANDIDATES_ROUTE, hold)
+    try:
+        _choose(cards["70"], "want")
+        expect(cards["70"]).to_have_count(0)
+        page.evaluate(WATCH_TRIAGE_REDRAW)
+        deadline = time.monotonic() + 15
+        while not held:
+            assert time.monotonic() < deadline, "70's pass asked for no reload"
+            page.wait_for_timeout(50)
+        later = cards["71"].locator("button[data-action=queued]")
+        later.scroll_into_view_if_needed()
+        box = later.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        assert not page.evaluate("window.__redrawn"), "the reload was not held"
+        holding["on"] = False
+        for route in held:
+            route.continue_()
+        page.wait_for_function(TRIAGE_REDRAWN_OR_OWED)
+        page.mouse.up()
+    finally:
+        holding["on"] = False
+        page.unroute(CANDIDATES_ROUTE, hold)
     expect(cards["71"]).to_have_count(0)
     dialogs = []
 
@@ -6034,7 +6206,7 @@ def test_owned_result_images(stack, world, shop_signed_in):
     persisted = "() => Number(sessionStorage.getItem('persisted') ?? 0)"
     before = page.evaluate(persisted)  # boot asks once already
     page.route(fail_g2, fail)
-    images = page.locator("#images")
+    start = page.evaluate("() => window.__imagesSeen.length")
     try:
         _from_menu(page, "#save-covers")
         stored = _await_keys(page, [keys["cover1"], keys["mark"]])
@@ -6042,12 +6214,20 @@ def test_owned_result_images(stack, world, shop_signed_in):
         assert keys["cover2"] not in stored
         assert page.evaluate(persisted) == before + 1
         # The image line counted up, then said one is left for the next sync.
-        # (Other tests' marks the snapshot names may be among them.)
+        # (Other tests' marks the snapshot names may be among them.) This
+        # run's own line, the first such after the tap: a later run, such as
+        # the `online` sync's from step 2, sets 「画像 0 / 1 …」 with only
+        # G2's cover left (#453).
         partial = re.compile(r"^画像 (\d+) / (\d+) を保存（残りは次の同期で）$")
-        expect(images).to_have_text(partial)
-        saved, total = map(int, partial.match(images.text_content()).groups())
+        page.wait_for_function(
+            """([start, pattern]) => window.__imagesSeen.slice(start)
+              .some((text) => new RegExp(pattern).test(text))""",
+            arg=[start, partial.pattern],
+        )
+        seen = page.evaluate("(start) => window.__imagesSeen.slice(start)", start)
+        line = next(text for text in seen if partial.match(text))
+        saved, total = map(int, partial.match(line).groups())
         assert saved == total - 1 >= 2, (saved, total)
-        seen = page.evaluate("() => window.__imagesSeen")
         assert f"画像を保存中 0 / {total}" in seen, seen
         assert f"画像を保存中 {saved} / {total}" in seen, seen
     finally:
