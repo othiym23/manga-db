@@ -23,8 +23,8 @@ both themes) are written and seen to fail before the code. One PR, about 3 h.
 
 ## 3. Add
 
-- [ ] 3.1 Test: "The choice and the add".
-- [ ] 3.2 `statusChoice` gets the segmented control's class; 「追加」 is filled,
+- [x] 3.1 Test: "The choice and the add".
+- [x] 3.2 `statusChoice` gets the segmented control's class; 「追加」 is filled,
       full width.
 
 ## 4. 文字で読む on the camera

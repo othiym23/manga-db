@@ -735,7 +735,7 @@ function renderVolume(
     result.append(choice);
     const add = document.createElement("button");
     add.type = "button";
-    add.className = "add";
+    add.className = "add primary"; // the result's one filled control (D5)
     add.dataset.i18n = "add";
     add.addEventListener("click", () =>
       document.dispatchEvent(

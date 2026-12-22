@@ -1645,6 +1645,57 @@ select {
   gap: 0.4rem;
 }
 
+/* The add's status (shop-scan-verdict D5): the presets' segmented control,
+   one row of three, the chosen one marked by its thumb. */
+.add-status.segmented {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.add-status.segmented button {
+  flex: 1 1 0;
+  min-width: max-content;
+  position: relative;
+  isolation: isolate;
+  justify-content: center;
+  padding: 0 0.5rem;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
+}
+
+.add-status.segmented button[aria-pressed="true"] {
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.add-status.segmented button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+/* 「追加」: the result's one filled control, full width, under the choice
+   (D5). */
+#scan-result button.add {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+/* An owned result's 「カゴに入れる」, outlined in the accent as a card's
+   (D5). */
+#scan-result button.cart-owned {
+  margin-top: 0.35rem;
+  border-color: var(--accent-text);
+  background: transparent;
+  color: var(--accent-text);
+}
+
 #adds h3,
 #variants h3 {
   margin: 1rem 0 0;

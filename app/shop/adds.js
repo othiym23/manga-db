@@ -26,7 +26,8 @@ export const ADD_STATUSES = ["want", "queued", "research"];
 // before 「追加」; renderAdds puts one in each add that can still change.
 export function statusChoice(selected = "want") {
   const group = document.createElement("div");
-  group.className = "add-status";
+  // The presets' segmented control (shop-scan-verdict D5).
+  group.className = "add-status segmented";
   group.setAttribute("role", "group");
   group.dataset.i18nLabel = "addStatus";
   const buttons = ADD_STATUSES.map((status) => {

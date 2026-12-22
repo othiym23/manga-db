@@ -5444,8 +5444,10 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
         _type_isbn(page, typed)
         expect(result.locator("button.cart")).to_have_count(0)
         expect(result.locator("button.cart-owned")).to_have_count(1)
-        for _, t in _schemes(page):  # a plain button, not a primary one
-            _paints(result.locator("button.cart-owned"), background=t["card"])
+        for _, t in _schemes(page):  # outlined in the accent, as a card's (D5)
+            owned_cart = result.locator("button.cart-owned")
+            assert style(owned_cart)["background"] == "rgba(0, 0, 0, 0)"
+            _paints(owned_cart, border=t["accent-text"], color=t["accent-text"])
         page.emulate_media(color_scheme="no-preference")
         # A 日本図書コード pasted (or put by Live Text) into the field while it
         # holds just 9784: one insertion replaces the 9784, and the ISBN is
@@ -5475,7 +5477,17 @@ def test_price_barcode_hint(shop_signed_in):
     expect(page.locator("#scan-result")).to_have_count(0)
 
 
+# The add's statuses (shop-scan-verdict D5), by language.
+ADD_STATUSES = {
+    "ja": ["買いたい", "購入保留中", "調査中"],
+    "en": ["Want", "Queued", "Research"],
+}
+
+
 def test_untracked_offers_add(shop_signed_in):
+    """Scenario (client/shopping-pwa: An add's status is a segmented
+    control) The choice and the add, at 320 and 390 px, in Japanese and in
+    English."""
     page = shop_signed_in
     _open_scan(page)
     field = page.locator("#isbn-input")
@@ -5496,6 +5508,39 @@ def test_untracked_offers_add(shop_signed_in):
     page.get_by_role("button", name="ISBNを消す").click()
     expect(field).to_have_value("")
     expect(field).to_be_focused()
+    choice = result.locator(".add-status")
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                where = (width, lang)
+                _from_menu(page, f'[data-lang="{lang}"]')
+                _from_menu(page, '[data-menu="list"]')
+                _open_scan(page)
+                _type_isbn(page, UNTRACKED)
+                expect(result).to_have_attribute("data-kind", "untracked")
+                expect(choice).to_have_count(1)
+                expect(choice).to_have_class(re.compile(r"\bsegmented\b"))
+                statuses = choice.locator("button")
+                expect(statuses).to_have_text(ADD_STATUSES[lang])
+                expect(choice.locator('button[aria-pressed="true"]')).to_have_attribute(
+                    "data-status", "want"
+                )
+                # One row, each on one line.
+                boxes = page.evaluate(BOXES, "#scan-result .add-status button")
+                assert len({round(box[0]) for box in boxes}) == 1, (where, boxes)
+                _one_line(page, "button", where, "#scan-result .add-status")
+                # 「追加」 the only filled control, the result's width.
+                filled = page.evaluate(FILLED_CONTROLS, "#scan-result")
+                assert filled == ["add primary"], (where, filled)
+                add, row = (
+                    page.evaluate(BOXES, sel)[0]
+                    for sel in ("#scan-result button.add", "#scan-result .add-status")
+                )
+                assert abs((add[3] - add[2]) - (row[3] - row[2])) < 1, (where, add, row)
+    finally:
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size({"width": 1280, "height": 720})
 
 
 def _add_copy(stack, copy_id: int, status: str) -> int:
