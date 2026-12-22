@@ -8,7 +8,8 @@ session cannot read Storage; and the triage API's refusal at aal1. The
 sign-in form, loader and 新刊 UI tests run on the shop, in test_shop_stack.py
 (WebKit, which needs `uv run playwright install webkit` once, about 100 MB).
 
-Set STACK_STATS_FILE to save `docker stats --no-stream` before teardown.
+Set STACK_STATS_FILE to save `docker stats --no-stream` before teardown (under
+xdist, one file per stack: the worker id is appended).
 """
 
 import base64
