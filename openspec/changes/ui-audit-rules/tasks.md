@@ -40,24 +40,24 @@ request.
 
 ## 3. A name breaks only between its parts (about 1.5 h)
 
-- [ ] 3.1 Tests, red first: "A long title at 320 px", "An imprint at 320 px",
+- [x] 3.1 Tests, red first: "A long title at 320 px", "An imprint at 320 px",
       "An ISBN at 320 px", and the modified "ISBN whole on a narrow screen".
       Seed a title long enough to fill two lines at 320 px, with 巻次 `12`, and
       the imprint 「ASCII Media Works」 · 「ASCII MEDIA WORKS」 (sample data; no
       owner data in fixtures).
-- [ ] 3.2 Cards and candidates: the title's last character and the 巻次 in one
+- [x] 3.2 Cards and candidates: the title's last character and the 巻次 in one
       span with `white-space: nowrap` (lists.js card template, the 会計 board's
       lines, triage.js). A no-break space alone isn't enough (design D3).
-- [ ] 3.3 Imprint lines: each part in its own span with `white-space: nowrap`,
+- [x] 3.3 Imprint lines: each part in its own span with `white-space: nowrap`,
       the separator ending the first span.
-- [ ] 3.4 Running text: `line-break: strict` and `overflow-wrap: break-word` in
+- [x] 3.4 Running text: `line-break: strict` and `overflow-wrap: break-word` in
       place of `overflow-wrap: anywhere`, except where 1.1 shows a reason to
       keep it; identifiers `nowrap` with `tabular-nums`.
 
 ## 4. Tap areas (about 0.5 h)
 
-- [ ] 4.1 Tests, red first: "Controls on the list", "新刊's controls".
-- [ ] 4.2 Filter chips: keep them 36 px tall to the eye; extend the tap area to
+- [x] 4.1 Tests, red first: "Controls on the list", "新刊's controls".
+- [x] 4.2 Filter chips: keep them 36 px tall to the eye; extend the tap area to
       44 px (design D5). Fix any other control 4.1 finds.
 
 ## 5. Both languages (about 0.5 h)
@@ -71,7 +71,7 @@ request.
 
 - [ ] 6.1 `mise run check`; the shop stack tests;
       `mise exec --     openspec validate ui-audit-rules --strict`.
-- [ ] 6.2 Scenario → test table in the PR, one row per `#### Scenario:` in the
+- [x] 6.2 Scenario → test table in the PR, one row per `#### Scenario:` in the
       two deltas.
 - [ ] 6.3 Gate 4: the owner checks on an iPhone (390 px), in Japanese and
       English: the list, the 会計 board, 新刊 with covers, and the header with

@@ -45,6 +45,7 @@ import {
   storeKey,
   storeLabel,
   storeValue,
+  titleWithVolume,
 } from "./lists.js";
 import {
   boardTotal,
@@ -752,7 +753,13 @@ export function renderBoard(
   const copyLine = (row) => {
     const li = template.cloneNode(true);
     li.dataset.copyId = row["個別資料_id"];
-    li.querySelector(".title").textContent = labelOf(row);
+    // The 巻次 kept with the title's end (ui-audit-rules D3); the text is
+    // labelOf's, which checkout reads back.
+    const title = row["著作の優先タイトル"] ?? row.title;
+    const volume = row["巻次"];
+    if (title && volume) {
+      li.querySelector(".title").replaceChildren(...titleWithVolume(title, volume));
+    } else li.querySelector(".title").textContent = labelOf(row);
     const isbn = li.querySelector(".isbn");
     if (row.isbn) {
       isbn.textContent = row.isbn.replace(/-/g, "");
