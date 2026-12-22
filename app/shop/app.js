@@ -487,7 +487,61 @@ $("#scan-fab").addEventListener("click", () => {
 let preset = "want";
 let filter = emptyFilter();
 
-async function renderList() {
+// A redraw replaces every card, and a press that ends on a button other than
+// the one it began on is no click (WebKit sends none), so a tap spanning a
+// sync pass's redraw was lost (#295). While a press on the list is in
+// progress, a redraw is owed instead, with #list aria-busy, and runs once the
+// press ends, after its click (cart-tap-race D1, D2). A press older than
+// PRESS_LIMIT_MS holds nothing, so a lost pointerup can't freeze the list
+// (D3). Callers await the owed redraw's count as they would their own.
+const PRESS_LIMIT_MS = 5000;
+let pressedAt = null;
+let owed = null;
+
+const pressing = () => pressedAt !== null && Date.now() - pressedAt < PRESS_LIMIT_MS;
+
+function renderList() {
+  if (!pressing()) return drawList();
+  if (!owed) {
+    owed = {};
+    owed.promise = new Promise((resolve, reject) => {
+      owed.resolve = resolve;
+      owed.reject = reject;
+    });
+    owed.timer = setTimeout(payOwed, PRESS_LIMIT_MS - (Date.now() - pressedAt));
+    $("#list").setAttribute("aria-busy", "true");
+  }
+  return owed.promise;
+}
+
+function payOwed() {
+  const debt = owed;
+  if (!debt) return;
+  owed = null;
+  clearTimeout(debt.timer);
+  $("#list").removeAttribute("aria-busy");
+  drawList().then(debt.resolve, debt.reject);
+}
+
+$("#list").addEventListener("pointerdown", () => {
+  pressedAt = Date.now();
+});
+
+// A release's click is dispatched in the same task as its pointerup, so the
+// owed redraw waits for the next task.
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  document.addEventListener(
+    type,
+    () => {
+      if (pressedAt === null) return;
+      pressedAt = null;
+      setTimeout(payOwed, 0);
+    },
+    true,
+  );
+}
+
+async function drawList() {
   const [
     copies,
     storeRows,
