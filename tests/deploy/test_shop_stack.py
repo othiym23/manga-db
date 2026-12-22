@@ -5556,6 +5556,9 @@ def _add_copy(stack, copy_id: int, status: str) -> int:
 
 # --fill, the grey verdict bands' fill (shop.css; pinned by test_app_theme).
 FILL = {"light": "#efeeea", "dark": "#2c2c31"}
+# --sheet, the scan result's sheet (D7): the card's white in light; in dark,
+# lighter than the page and the cards (owner, Gate 4, 2026-12-22).
+SHEET = {"light": "#ffffff", "dark": "#242428"}
 
 # The result's children, by class (the card's is "card").
 RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
@@ -5597,7 +5600,8 @@ def test_scan_verdicts(stack, world, shop_signed_in):
     verdict) Owned; Wanted; In the cart at the till; Untracked; Told apart
     without colour; and (Buttons share one size; statuses are labels) A
     card's status and its cart button. At 320 and 390 px, in Japanese and in
-    English; the bands' fills in both themes. One world: an owned volume, a
+    English; the bands' fills, and the sheet's (lighter in dark: owner, Gate
+    4), in both themes. One world: an owned volume, a
     volume with a `want` and a `queued` copy, one with a copy in the cart and
     a `want` one, a 体現形 with no copy (記録あり（リスト外）, the longest
     word, never clipped: review I1), and an untracked ISBN."""
@@ -5714,13 +5718,15 @@ def test_scan_verdicts(stack, world, shop_signed_in):
                 fills[scheme][case] = (got["background"], got["border"], got["color"])
                 if case == "owned":  # ink: the text colour, the card's as text
                     _paints(band, background=t["text"], color=t["card"])
+                    _paints(result, background=SHEET[scheme])  # the sheet (D7)
                 elif case == "want":
                     _paints(band, background=PRIMARY, color=ON_PASTEL)
                 elif case == "cart":
                     _paints(band, background=SECONDARY, color=ON_PASTEL)
-                else:  # outlined: no fill
+                else:  # outlined: no fill, its border unlike the sheet
                     assert got["background"] == "rgba(0, 0, 0, 0)", got
                     _paints(band, color=t["text"])
+                    assert rgb(got["border"]) != rgb(SHEET[scheme]), got
         page.emulate_media(color_scheme="no-preference")
         assert len(set(icons.values())) == 4, icons
         for scheme, cases in fills.items():

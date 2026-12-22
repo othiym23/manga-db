@@ -41,6 +41,7 @@ LIGHT = {
     "--accent-text": "#4cadd2",
     "--accent-text-2": "#d3919e",
     "--fill": "#efeeea",  # the grey verdict bands (shop-scan-verdict D2)
+    "--sheet": "#ffffff",  # the scan result's sheet (shop-scan-verdict D7)
 }
 DARK = {
     "--bg": "#111113",
@@ -55,6 +56,8 @@ DARK = {
     "--accent-text": "#5bcefa",
     "--accent-text-2": "#f5a9b8",
     "--fill": "#2c2c31",
+    # Lighter than the page and the cards (owner, Gate 4, 2026-12-22).
+    "--sheet": "#242428",
 }
 
 _HEXTOKEN = re.compile(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;")
@@ -101,7 +104,7 @@ def test_contrast(parsed):
     for name, themes in parsed.items():
         for scheme, t in themes.items():
             for fg in ("--muted", "--error"):
-                for bg in ("--bg", "--card"):
+                for bg in ("--bg", "--card", "--sheet"):
                     assert contrast(t[fg], t[bg]) >= 4.5, (name, scheme, fg, bg)
             for bg in ("--primary", "--secondary"):
                 assert contrast(t["--on-pastel"], t[bg]) >= 4.5, (name, scheme, bg)
@@ -110,7 +113,7 @@ def test_contrast(parsed):
                 assert contrast(t[fg], t["--fill"]) >= 4.5, (name, scheme, fg)
             for fg in ("--accent-text", "--accent-text-2"):
                 if scheme == "dark":
-                    floors = {t["--bg"]: 4.5, t["--card"]: 4.5}
+                    floors = {t["--bg"]: 4.5, t["--card"]: 4.5, t["--sheet"]: 4.5}
                 else:
                     floors = {"#ffffff": 2.5, "#f6f5f2": 2.3}
                 for bg, floor in floors.items():
