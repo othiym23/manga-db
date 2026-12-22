@@ -7280,9 +7280,10 @@ SEPARATOR_STARTS_LINE = """(p) => {
 }"""
 
 
-def _title_faults(locator, title: str, volume: str) -> list:
-    """A title's faults: its 巻次 not on the line of the title's last
-    character, and each 。、ー or small kana that starts a line."""
+def _title_faults(locator, title: str, volume: str, where: str) -> list:
+    """A title's faults (on the view `where`): its 巻次 not on the line of
+    the title's last character, and each 。、ー or small kana that starts a
+    line."""
     text = locator.text_content() or ""
     start = text.index(title)
     end = start + len(title)
@@ -7292,9 +7293,11 @@ def _title_faults(locator, title: str, volume: str) -> list:
         locator,
         [(end - 1, end), (at, at + len(volume)), *((i, i + 1) for i in kinsoku)],
     )
-    faults = [] if _same_line(last, vol) else [("巻次 alone", title)]
+    faults = [] if _same_line(last, vol) else [(where, "巻次 alone", title)]
     faults += [
-        ("starts a line", text[i], title) for i, r in zip(kinsoku, rest) if r["starts"]
+        (where, "starts a line", text[i], title)
+        for i, r in zip(kinsoku, rest)
+        if r["starts"]
     ]
     return faults
 
@@ -7315,7 +7318,8 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
     """Scenarios (client/app-design): A long title at 320 px; An imprint at
     320 px; An ISBN at 320 px. Long titles with 巻次 12 under the imprint
     ASCII Media Works · ASCII MEDIA WORKS, each in the cart, so each shows
-    as a card and as a 会計 board line; neither breaks a name inside it."""
+    as a card and as a 会計 board line, and each also owned, so 検索 lists it
+    as a line of text; none breaks a name inside it."""
     page = shop_signed_in
     with psycopg.connect(stack["dsn"]) as conn:
         publisher = _publisher(conn, IMPRINT[0], IMPRINT[0])
@@ -7326,18 +7330,32 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         ).fetchone()
         build = _Builder(conn)
         build.isbns = 100  # past the world's ISBNs
-        copies = {
-            build.copy(build.work(title), "12", publisher, "in cart", series)[0]: title
-            for title in SWEEP
-        }
+        copies, owned = {}, {}
+        for title in SWEEP:
+            copy_id, manifestation = build.copy(
+                build.work(title), "12", publisher, "in cart", series
+            )
+            copies[copy_id] = title
+            owned[manifestation] = title
+            # A second copy, owned: 検索 lists the volume as owned too, as a
+            # line of text rather than a card.
+            conn.execute(
+                "INSERT INTO 個別資料 (体現形_id, status) VALUES (%s, 'purchased')",
+                (manifestation,),
+            )
     page.set_viewport_size({"width": 320, "height": 844})
     try:
         _fresh(page)
+        # Measured too soon after the reload (about 200 ms), WebKit's line
+        # boxes for the cards' kana were not yet final: wait for the fonts
+        # and the page's requests to settle first.
+        page.wait_for_load_state("networkidle")
+        page.evaluate("document.fonts.ready.then(() => true)")
         faults = []
         for copy_id, title in copies.items():
             card = _card(page, copy_id)
             expect(card).to_be_visible()
-            faults += _title_faults(card.locator(".title"), title, "12")
+            faults += _title_faults(card.locator(".title"), title, "12", "card")
         imprint = _card(page, next(iter(copies))).locator(".imprint")
         faults += [("split", word) for word in _words_split(imprint, IMPRINT)]
         faults += imprint.evaluate(SEPARATOR_STARTS_LINE)
@@ -7345,11 +7363,19 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         for copy_id, title in copies.items():
             line = _board_line(page, copy_id)
             expect(line).to_be_visible()
-            faults += _title_faults(line.locator(".title"), title, "12")
+            faults += _title_faults(line.locator(".title"), title, "12", "board")
             isbn = line.locator(".isbn")
             (whole,) = _text_ranges(isbn, [(0, len(isbn.text_content() or ""))])
             if len(whole["lines"]) != 1:
                 faults.append(("ISBN split", isbn.text_content()))
+        _open_search(page)
+        page.fill("#search-input", f"{TITLE}シャ")
+        for manifestation, title in owned.items():
+            result = page.locator(
+                f'#search-results li[data-manifestation-id="{manifestation}"]'
+            )
+            expect(result).to_be_visible()
+            faults += _title_faults(result.locator(".title"), title, "12", "search")
         assert not faults, "\n".join(map(str, faults))
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})

@@ -42,15 +42,18 @@ not). Rules:
 - **A title and its 巻次:** the title's last character and the 巻次 share one
   no-wrap span. A no-break space alone doesn't hold: WebKit and Blink still
   break before it after Japanese text (seen on the canvas mockups, 2026-12-20).
-- **An imprint line** (出版社 · シリーズ) puts each part in its own no-wrap
-  span, with the separator ending the first part, so a line never starts with
-  「·」.
+- **An imprint line** (出版社 · シリーズ) puts each part in its own span,
+  `inline-block` with `max-width: 100%`, and the separator ends the first part,
+  so a line never starts with 「·」. A part that fits stays whole, as a no-wrap
+  span would keep it; a part wider than the card wraps at its own words, which
+  the spec allows, where a no-wrap span would overflow the card.
 - **Identifiers** (ISBN, 雑誌コード, 会員番号, レシート番号) are `nowrap` with
   `tabular-nums`.
 
 **Checked by:** at 320 px, for the seeded world's longest title and imprint:
-the 巻次's rectangle shares a line with at least one character of the title;
-each imprint part's text has one line box; each identifier has one line box.
+the 巻次's rectangle shares a line with at least one character of the title; no
+word of an imprint part is split across lines and no line starts with
+「·」; each identifier has one line box.
 
 ### D4. Values in full: the owner's wording
 
