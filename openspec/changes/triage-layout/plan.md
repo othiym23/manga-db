@@ -293,7 +293,7 @@ deltas are the authority.
   - `knownAdds()` rows gain `settled_at: row.settled_at ?? null` (local adds:
     `null`).
 
-- [ ] **Step 1: Write the failing tests.** `test_shop_candidates.py` runs
+- [x] **Step 1: Write the failing tests.** `test_shop_candidates.py` runs
       `candidates.js` in one bun process (`i18n.js` stubbed with
       `t = (k) => k`), as `test_shop_cache.py` does, over rows built with a
       helper
@@ -326,7 +326,7 @@ deltas are the authority.
   - `test_rows_without_new_columns` (D8): rows with none of `著作_id`,
     `シリーズ_id`, `シリーズ`, `term_ids`: one group per 出版社, keyed
     `<出版社>|null`, no folds, no throw.
-- [ ] **Step 2: Extend `test_shop_adds.py`'s script** with `addSection` cases
+- [x] **Step 2: Extend `test_shop_adds.py`'s script** with `addSection` cases
       and add `test_adds_listed_seven_days` (A settled add leaves after 7 days):
       with `now` fixed, `added` settled 6 days ago → `"adds"`; 8 days ago →
       `null`; 8 days ago with a warning → `"adds"`; `withdrawn` 8 days ago →
@@ -334,14 +334,20 @@ deltas are the authority.
       (Gate 3); `added` with `settled_at` null → `"adds"`; `queued` 30 days old
       → `"adds"`; kept `not_found` with no action → `"check"`; the same with
       `action: "retry"` → `"adds"` (Review Focus 3).
-- [ ] **Step 3: Run them and see them fail.**
+  - **Ruling (implementation):** a 出版社 block is ordered by its first
+    candidate across all its groups, as the spec's "ordered by their first
+    candidate" says, not by its first group's first row (the no-シリーズ group
+    is drawn last but may hold the block's newest). `candidates.js` imports
+    nothing: `releaseLabel` takes `lang`, and the fold labels are filled in
+    `triage.js`.
+- [x] **Step 3: Run them and see them fail.**
       `uv run --locked pytest tests/app/test_shop_candidates.py tests/app/test_shop_adds.py -q`.
       Expected: FAIL, the module and `addSection` missing.
-- [ ] **Step 4: Implement** the Interfaces above; add `candidates.js` to
+- [x] **Step 4: Implement** the Interfaces above; add `candidates.js` to
       `PRECACHE` in name order; `mise run shop:version`.
-- [ ] **Step 5: Run them and see them pass.**
+- [x] **Step 5: Run them and see them pass.**
       `uv run --locked pytest tests/app -q`. Expected: PASS.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
       `jj commit -m "feat(app): candidate order, folds and the adds' 7 days (#420)"`
 
 ### Task 4: 新刊 in three sections

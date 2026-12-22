@@ -15,7 +15,7 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 3. Pure rules
 
-- [ ] 3.1 `candidates.js` (order, 百合を先に, folds, 巻次 range, release dates)
+- [x] 3.1 `candidates.js` (order, 百合を先に, folds, 巻次 range, release dates)
       and `addSection` (7 days); bun tests (plan Task 3)
 
 ## 4. Sections

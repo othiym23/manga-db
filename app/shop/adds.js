@@ -218,6 +218,26 @@ export function needsOwner(add) {
   return add.state === "kept" && add.reason !== "already_tracked" && !add.action;
 }
 
+// A settled add stays in 追加した資料 this many days (owner, Gate 1).
+export const SETTLED_DAYS = 7;
+
+// Whether an add has settled: added, withdrawn, or kept as already tracked
+// (登録済み; owner, Gate 3), so it asks nothing of the owner.
+const isSettled = (add) =>
+  add.state === "added" ||
+  add.state === "withdrawn" ||
+  (add.state === "kept" && add.reason === "already_tracked");
+
+// Which section of 新刊 lists an add (triage-layout D3): "check" (要確認)
+// when it waits on the owner; "adds" (追加した資料) while it is open, has a
+// warning, or settled less than SETTLED_DAYS ago, counted from settled_at
+// (an old snapshot without it keeps the add listed); else null.
+export function addSection(add, now = new Date()) {
+  if (needsOwner(add)) return "check";
+  if ((add.warnings ?? []).length > 0 || !isSettled(add) || !add.settled_at) return "adds";
+  return now - Date.parse(add.settled_at) < SETTLED_DAYS * 86400000 ? "adds" : null;
+}
+
 // Whether a kept add names the variant `id` (any reason: a `work unconfirmed`
 // add names one too, preflight F24).
 const keptNaming = (adds, id) => adds.some((add) => add.state === "kept" && add.variant?.id === id);
@@ -406,7 +426,7 @@ export async function submitSettle(form, send = syncNow) {
 // the local adds the snapshot doesn't have yet. Each is {op_id, isbn, title,
 // note, copy_status, bought, created_at, state, reason, detail, next_retry_at,
 // publishers, found, offers, variant, work_choice, awaiting_ndl, warnings,
-// action}, with state "unsent" for a local add not yet sent and "refused" for
+// settled_at, action}, with state "unsent" for a local add not yet sent and "refused" for
 // one the API refused; `publishers` is [{出版社_id, native_name}] or null,
 // `found` the record the worker read for a kept add ({title, creators,
 // 出版者}; shop-adds-polish D1) or null, `offers` the actions it offers
@@ -442,6 +462,7 @@ export async function knownAdds() {
         work_choice: row.work_choice ?? null,
         awaiting_ndl: row.awaiting_ndl ?? false,
         warnings: row.warnings ?? [],
+        settled_at: row.settled_at ?? null,
         action: null,
       },
     ]),
@@ -468,6 +489,7 @@ export async function knownAdds() {
       work_choice: null,
       awaiting_ndl: false,
       warnings: [],
+      settled_at: null,
       action: null,
     });
   }
