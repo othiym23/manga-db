@@ -7,8 +7,8 @@
 The market preset and circle browsing SHALL offer 「同人誌を登録」 (English "Add
 doujinshi"), which opens a form taking a title (required), one or more
 サークル in order, an event and its 回次 (optional), a 成人指定 (required), a
-date (optional), a cover photo (optional) and the copy's status. The form SHALL
-work with no network, from the synced data:
+date, a cover photo (optional) and the copy's status. The form SHALL work with
+no network, from the synced data:
 
 - a サークル SHALL be found by name, reading or romanized name, as circle
   browsing finds one, and 「新しいサークル…」 (English "New circle…") SHALL take
@@ -17,30 +17,60 @@ work with no network, from the synced data:
   the 同人誌 SHALL be recorded under the unknown stand-in;
 - the event SHALL be chosen from the held 即売会, with the 回次 typed as a
   number above zero. The 即売会 and 回次 last used on the device SHALL be
-  prefilled;
+  prefilled. The form SHALL NOT create a 即売会;
+- the date SHALL be a day of the event: when the chosen iteration has a
+  schedule, the form SHALL offer its days from first to last, today chosen when
+  it is one of them and the first day otherwise; with no schedule, or no event,
+  it SHALL take any date, today by default;
 - the 成人指定 SHALL offer the four held values by their informal names and
   SHALL have none chosen until the owner chooses one;
-- the status SHALL be 「カゴに入れる」 (`in cart`, the default), `want` or
-  `shelved` (proposal, owner question 2).
+- the status SHALL be `pending`, `want`, `purchased` or `shelved`: `purchased`
+  by default when the date is today, `want` otherwise. A `purchased` copy SHALL
+  take the date as its purchase date, with no 購入.
 
 When the synced data holds a 同人誌 with the same title (after NFKC
 normalization and case folding) and the same first circle, the form SHALL show
-it before sending, and SHALL let the owner use it instead, which puts its copy
-in the cart as 「カゴに入れる」 does, or send the entry anyway. Sending SHALL
+it before sending, and SHALL let the owner use it instead (requirement "A held
+同人誌 is marked bought at the event") or send the entry anyway. Sending SHALL
 put the entry in the offline write queue under a new operation id. Until the
 server's data replaces it, the new 同人誌 SHALL show at once in circle browsing,
-in the market preset when its copy is wanted, and on the 会計 board when its
-copy is in the cart. A refused entry SHALL be listed as needing attention with
-its reason, like every queued write.
+and in the market preset when its copy is wanted. A refused entry SHALL be
+listed as needing attention with its reason, like every queued write.
 
 #### Scenario: Entered offline at the event
 
-- **WHEN** the owner, with no network, enters 「冬の本」 by the cached サークル
-  「ぱんだ亭」 at コミックマーケット 109, 成人指定 All ages, status 「カゴに
-  入れる」, and the network returns later
-- **THEN** the 会計 board lists it at once as a copy line; after the network
-  returns, one 同人誌 「冬の本」 exists with an `in cart` copy, and no write is
-  waiting
+- **WHEN** on 2026-12-30, with no network, the owner enters 「冬の本」 by the
+  cached サークル 「ぱんだ亭」 at コミックマーケット 109, 成人指定 All ages,
+  leaving the date and status as prefilled, and the network returns later
+- **THEN** the status was `purchased` and the date 2026-12-30; circle browsing
+  lists 「冬の本」 as owned at once; after the network returns, one 同人誌
+  「冬の本」 exists with a `purchased` copy dated 2026-12-30, no 購入 was
+  written, and no write is waiting
+
+#### Scenario: The event's days are offered
+
+- **WHEN** an iteration's schedule runs three days, 2030-08-10 to 2030-08-12,
+  today is 2030-08-11, and the owner chooses that iteration
+- **THEN** the date offers 2030-08-10, 2030-08-11 and 2030-08-12, with
+  2030-08-11 chosen
+
+#### Scenario: Today outside the schedule
+
+- **WHEN** the same three-day iteration is chosen on 2030-08-20
+- **THEN** the date offers its three days, with 2030-08-10 chosen, and the
+  status defaults to `want`
+
+#### Scenario: No schedule, today by default
+
+- **WHEN** the chosen iteration has no schedule
+- **THEN** the date reads today, and any date can be chosen
+
+#### Scenario: An announced book entered before the event
+
+- **WHEN** the owner enters a 同人誌 for コミックマーケット 110, chooses a date
+  in the future and the status `pending`
+- **THEN** the status was `want` by default before the owner chose `pending`,
+  and once sent its copy is `pending`, with no purchase date
 
 #### Scenario: A new circle offline
 
@@ -65,12 +95,6 @@ its reason, like every queued write.
   form again
 - **THEN** the event reads コミックマーケット and the 回次 reads 109
 
-#### Scenario: A held 同人誌 is offered first
-
-- **WHEN** the synced data holds 「冬の本」 by 「ぱんだ亭」 with a `want` copy,
-  and the owner enters 「冬の本」 by 「ぱんだ亭」 and chooses to use it
-- **THEN** no entry is queued, and that copy is `in cart`
-
 #### Scenario: A refused entry is kept for attention
 
 - **WHEN** a queued entry is refused because its new circle's reading is refused
@@ -78,20 +102,56 @@ its reason, like every queued write.
 - **THEN** the entry leaves the queue and is listed as needing attention with
   the reason, and its photo is still on the device
 
-### Requirement: A purchase can take a copy entered offline
+### Requirement: A held 同人誌 is marked bought at the event
 
-A copy line on the 会計 board for a 同人誌 entered on the device and not yet
-recorded SHALL be sent, when the purchase is recorded, by its entry's operation
-id. The entry SHALL be sent before the purchase, as the write queue sends writes
-in the order written.
+A wanted or `pending` 同人誌 copy, on its market card, in circle browsing, or
+offered by the entry form as already held, SHALL offer 「購入済みにする」
+(English "Mark bought"), which takes a date (prefilled as the entry form's date
+is) and sets the copy to `purchased` with that date as its purchase date, with
+no 購入. It SHALL change the copy only if the copy still has the status the app
+showed; a copy whose status changed elsewhere SHALL be listed as needing
+attention and SHALL NOT be changed. It SHALL work offline, through the write
+queue.
 
-#### Scenario: Entered and bought offline
+#### Scenario: A wanted book bought offline
 
-- **WHEN** the owner, with no network, enters a 同人誌 with
-  status 「カゴに入れる」, records a purchase of it on the 会計 board at ¥500,
-  and the network returns later
-- **THEN** the 同人誌 exists, its copy is `purchased`, and the 購入 has its line
-  priced ¥500
+- **WHEN** on 2026-12-30, with no network, the owner taps 「購入済みにする」 on
+  the market card of a `want` 同人誌 copy, keeps the date, and the network
+  returns later
+- **THEN** the card leaves the market preset at once, and after the network
+  returns the copy is `purchased` with a purchase date on 2026-12-30, and no
+  購入 exists for it
+
+#### Scenario: Offered from the entry form
+
+- **WHEN** the owner enters 「冬の本」 by 「ぱんだ亭」, the synced data holds it
+  with a `want` copy, and the owner chooses to use the held one
+- **THEN** no entry is queued, and that copy becomes `purchased` with the form's
+  date
+
+#### Scenario: Changed elsewhere
+
+- **WHEN** the owner marks bought a copy the app showed as `want`, but it is
+  already `shelved` in the database
+- **THEN** the copy stays `shelved`, and the write is listed as needing
+  attention
+
+### Requirement: An adult cover photo is blurred in the form
+
+When the form's 成人指定 is 成人向け（性） or 成人向け（暴力）, its cover photo
+SHALL be shown blurred, and a tap on it SHALL show it clear until the 成人指定
+or the photo changes. With any other 成人指定, or none chosen, the photo SHALL
+be shown clear.
+
+#### Scenario: Blurred once R-18 is chosen
+
+- **WHEN** the owner has taken a cover photo and chooses R-18
+- **THEN** the photo is blurred, and a tap shows it clear
+
+#### Scenario: All ages is clear
+
+- **WHEN** the owner has taken a cover photo and chooses All ages
+- **THEN** the photo is shown clear
 
 ### Requirement: An entered 同人誌's cover photo is uploaded after it
 

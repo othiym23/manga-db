@@ -12,28 +12,56 @@ romanized name; a new circle SHALL be created with its name as its
 典拠形アクセス・ポイント, or the name and the lowest free numeric qualifier
 (`(2)`, `(3)`, …) when another circle holds the name. With no circle given, the
 同人誌 SHALL link the unknown stand-in. The event SHALL be either an existing
-iteration or a 即売会 and a 回次; an iteration of that 即売会 with that 回次
-SHALL be used when it exists and created otherwise. The 同人誌's access point
-SHALL be the base the access-point function returns for its title, first circle
-and event, or that base with the lowest free numeric qualifier when another
+iteration or a held 即売会 and a 回次; an iteration of that 即売会 with that
+回次 SHALL be used when it exists and created otherwise. The function SHALL NOT
+create a 即売会. The date, when given, SHALL be the 同人誌's publication date.
+The 同人誌's access point SHALL be the base the access-point function returns
+for its title, first circle and event, or that base with the lowest free numeric
+qualifier when another
 同人誌 holds it. The function SHALL create one 個別資料 of the 同人誌 with the
-given status, which SHALL be `in cart`, `want` or `shelved`, and SHALL return
-the 同人誌's id and the copy's id. A blank title, a 成人指定 outside the
-vocabulary, a missing 成人指定, a new circle with a blank name or a reading the
-reading rules refuse, a 回次 of zero or less, a stand-in named with another
-circle, or the same circle twice SHALL refuse the call, naming the field, and
-nothing SHALL be written. A 同人誌 entered this way SHALL NOT be marked as
-having an unchecked 成人指定.
+given status, which SHALL be `pending`, `want`, `purchased` or `shelved`. A
+`purchased` copy SHALL take the date as its purchase date, on that day in Japan
+time (Asia/Tokyo), and SHALL be on no purchase line; a `purchased` entry with no
+date SHALL be refused. No 購入 SHALL be written. The function SHALL return the
+同人誌's id and the copy's id. A blank title, a 成人指定 outside the vocabulary,
+a missing 成人指定, a new circle with a blank name or a reading the reading
+rules refuse, a 回次 of zero or less, a stand-in named with another circle, or
+the same circle twice SHALL refuse the call, naming the field, and nothing SHALL
+be written. A 同人誌 entered this way SHALL NOT be marked as having an
+unchecked 成人指定.
 
 #### Scenario: An entry with an existing circle and a new iteration
 
 - **WHEN** the function is called with title 「冬の本」, 成人指定 指定なし, the
   existing サークル 「ぱんだ亭」, event コミックマーケット 回次 109 (no such
-  iteration yet) and status `in cart`
+  iteration yet), date 2026-12-30 and status `purchased`
 - **THEN** the iteration コミックマーケット 109 exists, the 同人誌 has access
-  point `ぱんだ亭. 冬の本 (コミックマーケット 109)` and 成人指定 指定なし, it
-  links 「ぱんだ亭」 at position 1, and it has one `in cart` 個別資料, whose id
-  the function returns
+  point `ぱんだ亭. 冬の本 (コミックマーケット 109)`, 成人指定 指定なし and
+  publication date 2026-12-30, it links 「ぱんだ亭」 at position 1, and it has
+  one `purchased` 個別資料 whose purchase date is on 2026-12-30 in Japan time,
+  whose id the function returns; no 購入 and no purchase line exist for it
+
+#### Scenario: An announced book is pending
+
+- **WHEN** the function is called with status `pending` and no date
+- **THEN** the 同人誌 has no publication date, and its one 個別資料 is `pending`
+  with no purchase date
+
+#### Scenario: A purchased entry needs a date
+
+- **WHEN** the function is called with status `purchased` and no date
+- **THEN** the call is refused, naming the date, and nothing is written
+
+#### Scenario: A status outside the four is refused
+
+- **WHEN** the function is called with status `in cart`
+- **THEN** the call is refused, naming the status, and nothing is written
+
+#### Scenario: An unheld 即売会 is refused
+
+- **WHEN** the function is called with a 即売会 name that no 即売会 has
+- **THEN** the call is refused, naming the event, and no 即売会 or iteration is
+  written
 
 #### Scenario: A new circle is created with the entry
 

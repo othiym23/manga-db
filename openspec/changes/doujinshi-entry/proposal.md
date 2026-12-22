@@ -2,14 +2,16 @@
 
 Change issue: #312. **Full path** (docs/workflow.md): it adds a database
 function, the app's first upload to Storage, a new kind of queued write and a
-new form, so the design and the plan each get their own gate. This file and the
-spec deltas are for Gate 1. `design.md` lists the decisions already made and the
-questions left open; `tasks.md` is a placeholder until the plan.
+new form, so the design and the plan each get their own gate. The owner answered
+Gate 1's questions on 2026-12-22 (below). `design.md` lists the decisions
+already made and the questions left open; `tasks.md` is a placeholder until the
+plan.
 
 ## Why
 
-The owner will be at Comiket 109 (2026-12-28 to 31). Today a 同人誌 bought there
-can go into the app only as an uncatalogued line of kind 同人誌 on the
+The owner will be at Comiket 109, which runs three days (owner, 2026-12-22).
+Today a 同人誌 bought there can go into the app only as an uncatalogued line of
+kind 同人誌 on the
 会計 board: a label and a price, with no 同人誌, no サークル, no copy and no
 cover. A new 同人誌 can be catalogued only in Airtable and then loaded
 (`mise run load -- --only サークル 同人誌`), which the owner treats as a bridge
@@ -26,6 +28,12 @@ offline:
 - a cover photo;
 - the owned copy.
 
+**Event purchases have no 購入** (owner, Gate 1 answer 1): "Most of these are
+very quick cash transactions with no receipt." When the event is the "store",
+there is no individual purchase: the form sets the copy's status directly, and a
+copy bought at the event is recorded `purchased` with its purchase date. The
+会計 board and the purchase function are not involved.
+
 #312's body puts this after #305 (ガレット as 同人誌), which reshapes the
 同人誌 entity. The owner has put #312 first and accepted the rework that
 follows; "What #305 may reshape" below says what that rework is likely to be.
@@ -34,16 +42,19 @@ follows; "What #305 may reshape" below says what that rework is likely to be.
 
 - **A 同人誌 is entered in one step.** A new database function records, in one
   transaction and idempotently by the client's operation id:
-  - the 同人誌, with its title, 成人指定 (chosen, never defaulted) and date;
+  - the 同人誌, with its title, its 成人指定 (chosen, never defaulted) and the
+    date as its `publication_date`;
   - its サークル in order: each either an existing circle or a new one, given
     by 優先名称, 優先名称の読み and an optional romanized name, whose access
     point the function assigns (the name, plus `(2)`, `(3)`, … on collision, as
     for every circle);
-  - its event: an existing iteration, or a 即売会 and a 回次, the iteration
-    being created when it does not exist yet;
+  - its event: an existing iteration, or a held 即売会 and a 回次, the iteration
+    being created when it does not exist yet (a new 即売会 is not created here);
   - its access point, built by the existing function, with the next free numeric
     qualifier when another 同人誌 already holds the base;
-  - one 個別資料 in the status the owner chose (see owner question 2).
+  - one 個別資料 in the status the owner chose: `pending` (a book a circle
+    announced for a coming event), `want`, `purchased` or `shelved`. A
+    `purchased` copy takes the date as its `purchase_date`.
 
   A call that names no circle links the **unknown** stand-in, as the loader
   does. Every rule the schema already enforces (at least one circle, a stand-in
@@ -64,21 +75,34 @@ follows; "What #305 may reshape" below says what that rework is likely to be.
     rules) and an optional romanized name;
   - the event is chosen from the held 即売会, with the 回次 typed; the last
     event used is offered first, so a day at Comiket needs it once;
+  - the date is a day of the event: where the iteration has a schedule
+    (`即売会_回次_開催`, its first and last days), the form offers those days,
+    today first when it is one of them; otherwise it takes any date, today by
+    default;
+  - the status defaults to `purchased` when the date is today (so at the event
+    whether or not its schedule is held), and to `want` otherwise;
   - the 成人指定 is one of the four held values, with no value chosen until the
     owner chooses one;
   - before sending, a 同人誌 with the same title and first circle in the synced
-    data is shown, so the owner can take that one instead of making a second.
+    data is shown, so the owner can take that one instead of making a second;
+  - the cover photo is blurred once an adult 成人指定 (成人向け（性） or
+    成人向け（暴力）) is chosen, with a tap to show it (owner, answer 5).
 
-  The new 同人誌 shows at once on the device (circle browsing, the market preset
-  when its copy is wanted, the 会計 board when it is in the cart), and is
-  replaced by the server's row after the next sync.
+  The new 同人誌 shows at once on the device (circle browsing, and the market
+  preset when its copy is wanted), and is replaced by the server's row after the
+  next sync.
+
+- **A held 同人誌 is marked bought.** A wanted or `pending` 同人誌 copy (on its
+  market card, in circle browsing, or offered by the form as already held) gets
+  「購入済みにする」, which sets it `purchased` with the event's date, with no
+  購入, through the write queue and under the same "status changed elsewhere"
+  check as the cart button. Without it, a wanted book bought at the event could
+  reach `purchased` only through the 会計 board, which answer 1 rules out.
 
 - **Through the write queue.** The entry is a queued write like a cart change,
-  under its own operation id. A purchase recorded on the 会計 board before the
-  entry has reached the server may name the new copy by that operation id, and
-  the purchase function resolves it, so an offline day at the event needs no
-  network until the end. A refusal is listed as needing attention, as for every
-  queued write, and the cover waits with it.
+  under its own operation id, so an offline day at the event needs no network. A
+  refusal is listed as needing attention, as for every queued write, and the
+  cover waits with it.
 
 - **Access.** Only `authenticated` at `aal2` may call the new function;
   `discovery_worker` and `anon` may not. The owner already has insert grants on
@@ -108,54 +132,38 @@ does not strand queued entries.
 - **Editing or deleting a 同人誌** after it is recorded, other than adding a
   cover. Corrections stay in Studio until an edit form exists (a follow-up
   issue, filed at Gate 1's approval).
+- **A 購入 for event purchases**, and any use of the 会計 board or the purchase
+  function by this form (owner, answer 1).
 - **Showing 同人誌 covers** on the market cards or in circle browsing (the form
-  shows only its own photo). Covers hidden by 成人指定 need their own rule
-  first. See owner question 5.
+  shows only its own photo, blurred when adult).
+- **Creating a 即売会** (owner, answer 6: "deal with event entry later").
+  Creating a missing 回次 of a held 即売会 is in scope. Event schedules
+  (`即売会_回次_開催`) are not entered here either.
 - **Bulk 成人指定 updates** (#212).
 - **Circle placements** (配置場所, 参加日) and circle members. A circle created
   here has no members; adding them stays in Studio.
-- **Attaching an uncatalogued 同人誌 line to a 同人誌 entered later** (owner
-  question 4).
+- **Attaching an uncatalogued 同人誌 line to a 同人誌 entered later** (owner,
+  answer 4: "not in this issue").
 - **#305's model changes**: series links, editions, the 458 JAN.
 - **Airtable.** A 同人誌 entered here is not in Airtable, and the loader never
   touches it (it has no ledger row). Entering the same book in both makes two
   同人誌, the second with a `(2)` qualifier.
 
-## Owner questions (Gate 1)
+## Owner answers (Gate 1, 2026-12-22)
 
-1. **Which 小売店 is a Comiket purchase at?** The 会計 board needs a store.
-   Choices: (a) one store per event, such as 「コミックマーケット109」, created
-   with 「新しい店…」 on the first purchase, one 購入 per circle table; (b) the
-   same store, one 購入 per day; (c) no 購入 at all, the copy recorded straight
-   as `purchased`. Claude suggests (a): a circle table is one sale, and the
-   board already handles it. This change adds nothing for (a) or (b) beyond the
-   operation-id line; (c) would need the form to take the status `purchased`.
-2. **Which statuses can the form give the copy?** Claude
-   suggests 「カゴに入れる」
-   (`in cart`, the default at an event, so it goes on the 会計 board) and `want`
-   (from a circle's catalogue before the event), plus `shelved` for a book
-   entered at home after the trip without a purchase.
-3. **What is "the date"?** The 同人誌 has a `publication_date`; its copy has a
-   purchase date, which the purchase sets. Claude suggests the form's date is
-   the publication date, prefilled with today when an event is chosen (a
-   新刊 at the event) and editable or blank otherwise.
-4. **Uncatalogued 同人誌 lines already recorded** (before this change, or on a
-   day the form failed): should a later entry be able to take over such a line,
-   turning it into a line for the new copy? Claude suggests not in this change:
-   it is a change to recorded purchases, and receipts:review's "use copy" is the
-   nearer home for it. It would become its own issue.
-5. **Covers of adult 同人誌.** The form shows the photo just taken. Should it
-   blur or hide a photo once 成人向け（性） or 成人向け（暴力） is chosen (the
-   phone is used in public)? Claude suggests yes, with a tap to show it.
-6. **A new 即売会.** The form offers the held 即売会 (コミックマーケット,
-   コミティア and any the loader created). Should it also create a 即売会, which
-   needs a name and a reading? Claude suggests no for Comiket 109: a new event
-   is rare, and Studio can add one.
-7. **Cut line before the trip.** If the whole change can't be deployed before
-   the owner leaves, which part goes first? Claude suggests the entry and its
-   copy (the core), with the cover photo second: a photo taken with the Camera
-   app can be attached later, while a 同人誌 not entered stays an uncatalogued
-   line.
+1. **Store:** at an event there is no individual purchase: "very quick cash
+   transactions with no receipt". No 購入; the copy's status is set directly.
+2. **Statuses:** `pending`, `want`, `purchased` and `shelved`; `pending` because
+   "some circles announce doujinshi for upcoming markets".
+3. **Date:** the date of the event, today by default, or a day of the event
+   where one can be associated.
+4. **Taking over uncatalogued lines:** "not in this issue".
+5. **Adult photos:** blurred once an adult 成人指定 is chosen, with a tap to
+   show (recommendation accepted).
+6. **New 即売会:** "deal with event entry later".
+7. **Cut line:** the entry and its copy first, the cover photo second
+   (recommendation accepted). The plan orders its tasks to match, so the core
+   can be deployed alone if the photo isn't ready before the trip.
 
 ## Capabilities
 
@@ -167,10 +175,8 @@ None.
 
 - `catalog/doujinshi`: a 同人誌, its circles, event and copy entered in one
   idempotent call; covers attached to it.
-- `catalog/purchases`: a purchase line may name a copy by the operation that
-  created it.
-- `client/shopping-pwa`: the entry form, its cover photo, and its place in the
-  write queue.
+- `client/shopping-pwa`: the entry form, its dates and statuses, its cover photo
+  (blurred when adult), and its place in the write queue.
 - `platform/api-access`: who may call the entry function.
 
 ## Japanese identifiers
@@ -194,25 +200,25 @@ task, not a guess.
   circles, `doujinshi` in English identifiers).
 - **Domain:** `docs/domain/doujinshi.md` (events, 回次, 成人指定),
   `docs/domain/glossary.md`.
-- **Specs:** `catalog/doujinshi`, `catalog/purchases`,
-  `catalog/creator-authority` ("Circles have members"), `client/shopping-pwa`
-  ("Browse circles", "Putting a copy in the cart", "Checkout records the
-  purchase", "Offline write queue"), `platform/api-access`.
+- **Specs:** `catalog/doujinshi`, `catalog/creator-authority` ("Circles have
+  members"), `catalog/provenance` (the copy's origin), `client/shopping-pwa`
+  ("Browse circles", "Offline write queue"), `platform/api-access`.
 - **Related issues:** #305 (reshapes the entity), #311 (the loader's covers;
   both write `同人誌_書影`, so they share the object path rule), #212, #223.
 
 ## Impact
 
-- **Migrations:** the entry function and its operation record; the purchase
-  function's line kinds (a copy by operation id), with its grants re-stated.
-  pgTAP for each, and `manga.sql`.
-- **Client:** a new form module, `cart.js` (lines by operation id),
-  `sync.js`/`idb.js` (the queued entry and its photo), `lists.js` (the entry
-  shown before sync), `i18n.js`, `index.html`, `shop.css`.
+- **Migrations:** the entry function, its operation record and the cover
+  function, with their grants. pgTAP for each, and `manga.sql`. The purchase
+  function is not touched.
+- **Client:** a new form module, `sync.js`/`idb.js` (the queued entry and its
+  photo), `cache.js` (iteration schedules, for the event's days), `lists.js`
+  (the entry shown before sync), `i18n.js`, `index.html`, `shop.css`.
 - **Storage:** the app's first upload. Object paths must not depend on a row id
   the device doesn't have yet (design question).
 - **Device storage:** photos wait in IndexedDB until sent; a day at Comiket may
   hold dozens. Reducing them on the device keeps that small.
 - **Deploy:** a migration and `deploy:sync` (owner root steps on euterpe). To be
-  used at Comiket 109 it must be deployed before the owner leaves (~2026-12-25).
+  used at Comiket 109 it must be deployed before the owner leaves (~2026-12-25);
+  the cut line (answer 7) lets the entry and copy go first.
 - **Stack tests** in WebKit, offline and online, at 320 and 390 px.
