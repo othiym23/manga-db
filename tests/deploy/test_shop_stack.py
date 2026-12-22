@@ -2527,7 +2527,7 @@ def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
     _open_triage(page)
     expect(page.locator("#view-triage article.candidate")).to_have_count(0)
     expect(page.locator("#triage-empty")).to_be_visible()
-    expect(page.locator("#triage-empty")).to_have_text("候補はありません")
+    expect(page.locator("#triage-empty")).to_have_text("候補はもうありません")
 
 
 def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
@@ -2594,6 +2594,81 @@ def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
     page.goto(SHOP)
     expect(page.locator("#view-list")).to_be_visible()
     expect(page.locator("#view-triage")).to_be_hidden()
+
+
+MOVED = (REPO / "app" / "triage").resolve()
+# supabase-js's default session key on the old page (unified-app D6).
+OLD_SESSION_KEY = f"sb-{urlparse(API).hostname.split('.')[0]}-auth-token"
+STANDALONE = """
+Object.defineProperty(Navigator.prototype, "standalone", {
+  get: () => true,
+  configurable: true,
+});
+localStorage.setItem("triage.lang", "en");
+localStorage.setItem(%s, "{}");
+window.readKeys = [];
+const getItem = Storage.prototype.getItem;
+Storage.prototype.getItem = function (key) {
+  window.readKeys.push(key);
+  return getItem.call(this, key);
+};
+""" % json.dumps(OLD_SESSION_KEY)
+
+
+def test_moved_page(stack, webkit, shop_aal2_context):
+    """D16 new test 6 (In a browser tab; From the old Home Screen icon):
+    /triage/ in a tab goes to /shop/#triage, which opens 新刊; installed, it
+    stays, says where 新刊 went, links nowhere, asks the server nothing, and
+    removes the old page's language and session keys without reading them."""
+
+    def serve(route):
+        name = urlparse(route.request.url).path.removeprefix("/triage/")
+        path = (MOVED / (name or "index.html")).resolve()
+        if not path.is_file() or not path.is_relative_to(MOVED):
+            route.fulfill(status=404, body="not found")
+            return
+        route.fulfill(
+            body=path.read_bytes(),
+            content_type=MIME.get(path.suffix, "application/octet-stream"),
+        )
+
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state()
+    )
+    context.route(f"{API}/triage/**", serve)
+    try:
+        tab = context.new_page()
+        seen = []
+        tab.on(
+            "framenavigated",
+            lambda frame: seen.append(frame.url) if frame == tab.main_frame else None,
+        )
+        tab.goto(f"{API}/triage/", wait_until="commit")
+        expect(tab.locator("#view-triage")).to_be_visible()
+        assert f"{API}/shop/#triage" in seen
+        tab.close()
+
+        installed = context.new_page()
+        installed.add_init_script(STANDALONE)
+        asked = []
+        installed.on("request", lambda r: asked.append(urlparse(r.url).path))
+        installed.goto(f"{API}/triage/")
+        body = installed.locator("body")
+        expect(body).to_contain_text("漫画女神に移りました")
+        expect(body).to_contain_text("削除できます")
+        installed.wait_for_load_state("load")
+        assert installed.url == f"{API}/triage/"
+        expect(installed.locator("a")).to_have_count(0)
+        assert not [p for p in asked if p.startswith(("/rest", "/auth"))], asked
+        assert installed.evaluate("() => window.readKeys") == []
+        left = installed.evaluate(
+            "(keys) => keys.map((k) => localStorage.getItem(k))",
+            ["triage.lang", OLD_SESSION_KEY],
+        )
+        assert left == [None, None]
+        installed.close()
+    finally:
+        context.close()
 
 
 def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):

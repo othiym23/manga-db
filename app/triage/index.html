@@ -2,169 +2,54 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta
-      name="theme-color"
-      media="(prefers-color-scheme: light)"
-      content="#f6f5f2"
-    />
-    <meta
-      name="theme-color"
-      media="(prefers-color-scheme: dark)"
-      content="#111113"
-    />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="新刊" />
     <title>新刊</title>
-    <link rel="manifest" href="manifest.json" />
-    <link rel="apple-touch-icon" href="icon-180.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-    <link rel="stylesheet" href="triage.css" />
-    <!-- Design D2: the UMD bundle defines window.supabase; config.js (not in
-         git) exports the anon key; triage.js is the page. -->
-    <script src="vendor/supabase.js"></script>
+    <!-- 新刊 is now a view of 漫画女神 (unified-app D6). This page loads
+         nothing else: no anon key, no Supabase client, no manifest or icons
+         (deploy:smoke fails if it names the key's file). -->
+    <script>
+      // The old page's leftovers, removed unread: its language, and
+      // supabase-js's default session key, whose refresh token nobody uses.
+      localStorage.removeItem("triage.lang");
+      localStorage.removeItem(
+        `sb-${location.hostname.split(".")[0]}-auth-token`,
+      );
+      // In a browser tab, go straight to 新刊. Installed, a link out would
+      // open the browser, where the owner is not signed in: show the message.
+      if (
+        navigator.standalone !== true &&
+        !matchMedia("(display-mode: standalone)").matches
+      ) {
+        location.replace("/shop/#triage");
+      }
+    </script>
+    <style>
+      body {
+        margin: 0;
+        padding: 2rem 1.5rem;
+        font-family: system-ui, sans-serif;
+        line-height: 1.6;
+        background: #f6f5f2;
+        color: #1d1d1f;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #111113;
+          color: #ececef;
+        }
+      }
+    </style>
   </head>
   <body>
-    <header>
-      <h1>
-        <span data-i18n="heading">新刊</span>
-        <span id="count"></span>
-      </h1>
-      <nav>
-        <button
-          type="button"
-          id="reload"
-          data-i18n-label="reload"
-          aria-label="再読み込み"
-          hidden
-        >
-          ⟳
-        </button>
-        <button type="button" id="lang">EN</button>
-        <button type="button" id="signout" data-i18n="signout" hidden>
-          サインアウト
-        </button>
-      </nav>
-    </header>
-
     <main>
-      <p id="message" role="status">読み込み中…</p>
-      <p id="notice" role="status" hidden></p>
-
-      <form id="signin" hidden>
-        <h2 data-i18n="signin">サインイン</h2>
-        <label>
-          <span data-i18n="email">メールアドレス</span>
-          <input
-            name="email"
-            type="email"
-            autocomplete="username"
-            autocapitalize="off"
-            required
-          />
-        </label>
-        <label>
-          <span data-i18n="password">パスワード</span>
-          <input
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-          />
-        </label>
-        <p class="error" role="alert"></p>
-        <button type="submit" class="primary" data-i18n="signin">サインイン</button>
-      </form>
-
-      <form id="otp" hidden>
-        <h2 data-i18n="code">確認コード</h2>
-        <label>
-          <span data-i18n="code">確認コード</span>
-          <input
-            name="code"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength="16"
-            required
-          />
-        </label>
-        <p class="error" role="alert"></p>
-        <button type="submit" class="primary" data-i18n="verify">確認</button>
-      </form>
-
-      <section id="list" hidden></section>
-      <p id="empty" data-i18n="empty" hidden>候補はありません</p>
+      <p>
+        新刊は漫画女神に移りました。ホーム画面の漫画女神を開いてください。このアイコンは削除できます。
+      </p>
+      <p lang="en">
+        Newly published has moved into 漫画女神. Open 漫画女神 from your Home
+        Screen. You can delete this icon.
+      </p>
     </main>
-
-    <footer id="credit">
-      Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from
-      出版情報登録センター (JPRO).
-    </footer>
-
-    <template id="card">
-      <article class="candidate">
-        <div class="cover-box">
-          <p class="amazon-tag"></p>
-        </div>
-        <dl>
-          <div class="title">
-            <dt data-i18n="title">書名</dt>
-            <dd data-field="著作の優先タイトル"></dd>
-          </div>
-          <div>
-            <dt data-i18n="edition">版</dt>
-            <dd data-field="edition_type"></dd>
-          </div>
-          <div>
-            <dt data-i18n="volume">巻次</dt>
-            <dd data-field="巻次"></dd>
-          </div>
-          <div>
-            <dt data-i18n="release">発売日</dt>
-            <dd data-field="release_date"></dd>
-          </div>
-          <div>
-            <dt data-i18n="publisher">出版社</dt>
-            <dd data-field="出版社"></dd>
-          </div>
-          <div>
-            <dt data-i18n="isbn">ISBN</dt>
-            <dd data-field="isbn"></dd>
-          </div>
-        </dl>
-        <p class="error" role="alert"></p>
-        <div class="actions">
-          <button type="button" class="primary" data-action="want" data-i18n="want">
-            買いたい
-          </button>
-          <button type="button" data-action="queued" data-i18n="queued">
-            後で
-          </button>
-          <button type="button" data-action="research" data-i18n="research">
-            調べる
-          </button>
-          <button type="button" data-action="dismiss" data-i18n="dismiss">
-            見送り
-          </button>
-        </div>
-      </article>
-    </template>
-
-    <!-- A dynamic import rejects when triage.js or any dependency (config.js,
-         vendor/supabase.js) fails to load, and otherwise waits as long as the
-         network needs, so a slow link never shows a false failure. -->
-    <script>
-      import("./triage.js").catch(function (e) {
-        var message = document.getElementById("message");
-        message.textContent =
-          "読み込めませんでした / Failed to load (config.js?) " + e.message;
-        message.hidden = false;
-      });
-    </script>
   </body>
 </html>

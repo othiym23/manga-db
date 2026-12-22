@@ -355,7 +355,7 @@ deltas are the authority.
   `triage.release` 発売日 / Release date; `triage.publisher` 出版社 / Publisher;
   `triage.isbn` ISBN; `triage.want` 買いたい / Want; `triage.queued` 後で /
   Later; `triage.research` 調べる / Research; `triage.dismiss` 見送り / Dismiss;
-  `triage.empty` 候補はありません / No candidates; `triage.offline`
+  `triage.empty` 候補はもうありません / No more candidates; `triage.offline`
   「オフラインです。接続すると読み込みます」 / "You're offline. The list loads
   when you reconnect."
 - Produces (test helpers, `test_shop_stack.py`): `_open_triage(page)` (☰ →
@@ -371,7 +371,7 @@ deltas are the authority.
     `smoke.CREDIT`; the old colour checks, against
     `#view-triage article.candidate`.
   - `test_triage_empty_list_says_so`: `discovery_candidates` routed to `[]`;
-    `#triage-empty` reads 候補はありません.
+    `#triage-empty` reads 候補はもうありません.
   - `test_triage_menu_entry` (D16 new test 1): on 会計, choose 新刊: the list
     shows, its menu entry has `aria-current="page"`, `#menu` hidden, `#scan-fab`
     hidden, no sign-in form. Choose 買い物リスト: marked current, `#scan-fab`

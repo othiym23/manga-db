@@ -88,7 +88,7 @@ export const LABELS = {
     "triage.queued": "後で",
     "triage.research": "調べる",
     "triage.dismiss": "見送り",
-    "triage.empty": "候補はありません",
+    "triage.empty": "候補はもうありません",
     "triage.offline": "オフラインです。接続すると読み込みます",
     // A decision's refusals (unified-app D13; final wording is #335's).
     "triage.handledNow": "他で処理済み（現在 {status}）",
@@ -399,7 +399,7 @@ export const LABELS = {
     "triage.queued": "Later",
     "triage.research": "Research",
     "triage.dismiss": "Dismiss",
-    "triage.empty": "No candidates",
+    "triage.empty": "No more candidates",
     "triage.offline": "You're offline. The list loads when you reconnect.",
     "triage.handledNow": "already handled elsewhere (now {status})",
     "triage.handledDismissed": "already handled elsewhere (dismissed)",

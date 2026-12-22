@@ -1,4 +1,4 @@
-"""The two PWAs' shared palette (pwa-theme-and-icons D1, D9): the token maps,
+"""The PWA's palette (pwa-theme-and-icons D1, D9): the token maps,
 their contrast, and that every token a file uses is one it defines."""
 
 import hashlib
@@ -11,7 +11,6 @@ import sys
 import zlib
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin
 
 import pytest
 
@@ -27,7 +26,6 @@ import stage_apps  # noqa: E402
 
 FILES = {
     "app/shop/shop.css": REPO / "app" / "shop" / "shop.css",
-    "app/triage/triage.css": REPO / "app" / "triage" / "triage.css",
 }
 
 LIGHT = {
@@ -92,8 +90,6 @@ def test_palette(parsed):
     for name, themes in parsed.items():
         assert themes["light"] == LIGHT, name
         assert themes["dark"] == DARK, name
-    shop, triage = parsed.values()
-    assert shop == triage
     for name, path in FILES.items():
         assert "--accent:" not in path.read_text(), name
 
@@ -184,7 +180,7 @@ def test_sources_recorded(tmp_path):
     assert problems[0].endswith("run mise run icons")
 
 
-APPS = {"shop": "漫画女神", "triage": "新刊"}
+APPS = {"shop": "漫画女神"}
 
 
 class _Head(HTMLParser):
@@ -247,21 +243,12 @@ def test_manifest_icons(app):
     assert manifest["background_color"] == manifest["theme_color"] == "#111113"
 
 
-def test_triage_manifest():
-    manifest = json.loads((REPO / "app/triage/manifest.json").read_text())
-    assert manifest["name"] == manifest["short_name"] == "新刊"
-    assert manifest["display"] == "standalone"
-    base = "https://h/triage/manifest.json"
-    assert urljoin(base, manifest["start_url"]) == "https://h/triage/"
-    assert urljoin(base, manifest["scope"]) == "https://h/triage/"
-
-
 def test_sources_not_shipped():
     banned = {
         hashlib.sha256((REPO / "app/icon-sources" / name).read_bytes()).hexdigest()
-        for name in ("shop.png", "triage.png")
+        for name in ("shop.png",)
     }
-    for app in APPS:
+    for app in (*APPS, "triage"):
         for path in (REPO / "app" / app).rglob("*"):
             if path.is_file():
                 assert hashlib.sha256(path.read_bytes()).hexdigest() not in banned, path
@@ -311,10 +298,15 @@ def _files(root):
 
 def test_stage_placeholders(tmp_path):
     """No owner's source: each staged app is the committed app, byte for byte,
-    and nothing else (private-app-icons D4.1)."""
+    and nothing else (private-app-icons D4.1); the moved page at triage/ is
+    its index.html alone (unified-app D7)."""
     (tmp_path / "src").mkdir()
     out = tmp_path / "stage"
     stage_apps.stage(REPO / "app", out, tmp_path / "src", make=_fake_make)
+    assert _files(out / "triage") == ["index.html"]
+    assert (out / "triage/index.html").read_bytes() == (
+        REPO / "app/triage/index.html"
+    ).read_bytes()
     for app in APPS:
         assert _files(out / app) == _tracked(app)
         for name in _tracked(app):
@@ -329,19 +321,21 @@ def test_stage_placeholders(tmp_path):
 def test_stage_owners_icons(tmp_path, monkeypatch):
     """An owner's source: its icons replace the placeholders under the same
     names, the rest is untouched, the shop's VERSION follows, a bad source
-    stops the stage (D2, D3, D4.2, D4.4)."""
+    stops the stage (D2, D3, D4.2, D4.4). The owner's triage.png is neither
+    used nor checked: the moved page has no icons (unified-app D7)."""
     src = tmp_path / "owner"
     src.mkdir()
     monkeypatch.setenv("MANGA_ICON_SOURCES", str(src))
     assert icons.private_sources() == src
     source = _png(1024, 1024)
-    for app in APPS:
+    for app in (*APPS, "triage"):
         (src / f"{app}.png").write_bytes(source)
     source_sha = hashlib.sha256(source).hexdigest()
     out = tmp_path / "stage"
     CALLS.clear()
     stage_apps.stage(REPO / "app", out, src, make=_fake_make)
-    assert CALLS == [(src / f"{app}.png", out / app) for app in APPS]
+    assert CALLS == [(src / "shop.png", out / "shop")]
+    assert _files(out / "triage") == ["index.html"]
     for app in APPS:
         names = _tracked(app)
         assert _files(out / app) == names
@@ -358,11 +352,15 @@ def test_stage_owners_icons(tmp_path, monkeypatch):
     version = shop_files.content_version(shop)
     assert f'const VERSION = "{version}";' in (shop / "sw.js").read_text()
     assert version != shop_files.content_version(REPO / "app" / "shop")
+    # a bad triage.png is neither checked nor used
     (src / "triage.png").write_bytes(_png(512, 512))
-    with pytest.raises(SystemExit, match="triage.png"):
-        stage_apps.stage(REPO / "app", tmp_path / "stage2", src, make=_fake_make)
-    # both sources are checked before the stage is touched (shop's is fine)
-    assert not (tmp_path / "stage2").exists()
+    stage_apps.stage(REPO / "app", tmp_path / "stage2", src, make=_fake_make)
+    assert _files(tmp_path / "stage2/triage") == ["index.html"]
+    # a bad shop.png stops the stage before it is touched
+    (src / "shop.png").write_bytes(_png(512, 512))
+    with pytest.raises(SystemExit, match="shop.png"):
+        stage_apps.stage(REPO / "app", tmp_path / "stage3", src, make=_fake_make)
+    assert not (tmp_path / "stage3").exists()
 
 
 def test_stage_amazon_mark(tmp_path):

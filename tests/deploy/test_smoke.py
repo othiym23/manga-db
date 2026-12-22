@@ -20,8 +20,14 @@ def response(status: int, body) -> requests.Response:
     return r
 
 
-# The page wraps the line across source lines; smoke must see through that.
-CREDIT = smoke.CREDIT.replace("from ", "from\n      ")
+MOVED_PAGE = (
+    '<p lang="ja">新刊は漫画女神に移りました。</p>'
+    '<script>location.replace("/shop/#triage");</script>'
+)
+MANIFEST = {
+    "name": "漫画女神",
+    "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}],
+}
 
 
 def page(status: int, body: str, content_type: str) -> requests.Response:
@@ -80,15 +86,13 @@ class FakeAPI:
             r.headers["Location"] = "/triage/"
             return r
         if path == "/triage/":
-            return page(200, f"<footer>{CREDIT}</footer>", "text/html")
-        if path == "/triage/triage.js":
+            return page(200, MOVED_PAGE, "text/html")
+        if path == "/shop/triage.js":
             return page(200, "export {};", "text/javascript; charset=utf-8")
-        if path == "/triage/config.js":
-            return page(
-                200,
-                f'export const anonKey = "{ANON}";\n',
-                "text/javascript; charset=utf-8",
-            )
+        if path == "/shop/manifest.json":
+            return page(200, json.dumps(MANIFEST), "application/json")
+        if path == "/shop/icon-192.png":
+            return page(200, "\x89PNG", "image/png")
         if path == "/shop":
             r = page(302, "", "text/html")
             r.headers["Location"] = "/shop/"
@@ -227,41 +231,57 @@ def test_triage_redirect_to_wrong_place_fails(api, ctx, capsys):
     assert "FAIL triage page served" in capsys.readouterr().out
 
 
-def test_triage_page_without_credit_fails(api, ctx, capsys):
+def test_moved_page_without_its_target_fails(api, ctx, capsys):
     api.overrides[("GET", "/triage/", "")] = page(200, "<p>hi</p>", "text/html")
     assert smoke.run(ctx) == 1
     assert "FAIL triage page served" in capsys.readouterr().out
 
 
-def test_triage_js_wrong_type_fails(api, ctx, capsys):
-    api.overrides[("GET", "/triage/triage.js", "")] = page(200, "x", "text/plain")
+def test_moved_page_naming_config_fails(api, ctx, capsys):
+    # The old page, still served: it loads config.js and the anon key.
+    api.overrides[("GET", "/triage/", "")] = page(
+        200, MOVED_PAGE + '<script src="config.js"></script>', "text/html"
+    )
     assert smoke.run(ctx) == 1
-    assert "FAIL triage page served" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "config.js" in out
 
 
-def test_triage_js_application_javascript_passes(api, ctx, capsys):
-    api.overrides[("GET", "/triage/triage.js", "")] = page(
+def test_shop_triage_js_wrong_type_fails(api, ctx, capsys):
+    api.overrides[("GET", "/shop/triage.js", "")] = page(200, "x", "text/plain")
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "/shop/triage.js" in out
+
+
+def test_shop_triage_js_application_javascript_passes(api, ctx, capsys):
+    api.overrides[("GET", "/shop/triage.js", "")] = page(
         200, "x", "application/javascript"
     )
     assert smoke.run(ctx) == 0
 
 
-def test_triage_config_missing_fails(api, ctx, capsys):
-    api.overrides[("GET", "/triage/config.js", "")] = page(
-        404, "404 page not found", "text/plain"
-    )
-    assert smoke.run(ctx) == 1
-    assert "FAIL triage page served" in capsys.readouterr().out
-
-
-def test_triage_config_without_key_fails(api, ctx, capsys):
-    api.overrides[("GET", "/triage/config.js", "")] = page(
-        200, 'export const anonKey = "";\n', "text/javascript"
+def test_shop_manifest_other_name_fails(api, ctx, capsys):
+    api.overrides[("GET", "/shop/manifest.json", "")] = page(
+        200, json.dumps({**MANIFEST, "name": "新刊"}), "application/json"
     )
     assert smoke.run(ctx) == 1
     out = capsys.readouterr().out
     assert "FAIL triage page served" in out
-    assert ANON not in out
+    assert "/shop/manifest.json" in out
+
+
+def test_shop_manifest_icon_missing_fails(api, ctx, capsys):
+    # #318: the manifest named icons the deployment did not serve.
+    api.overrides[("GET", "/shop/icon-192.png", "")] = page(
+        404, "404 page not found", "text/plain"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "/shop/icon-192.png" in out
 
 
 def test_shop_app_served(api, ctx, capsys):
