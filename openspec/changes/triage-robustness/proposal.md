@@ -1,10 +1,18 @@
 # Proposal: triage-robustness
 
-Change issue: #453 (with #415). Path: **light path suggested** (docs/workflow.md
-§ "The light path"). The app fixes are three small mechanisms in `triage.js` and
-`app.js`, of the kind cart-tap-race (#437) fixed with a light path. The owner
-chooses. On the full path, Gate 1 approves this proposal and its spec delta
-alone.
+Change issue: #453 (with #415). Path: **light path** (docs/workflow.md § "The
+light path"). The owner approved the proposal, the spec deltas, a short
+`design.md` and `tasks.md` together on 2026-12-22, with no `plan.md`. The app
+fixes are small mechanisms in `triage.js` and `app.js`, of the kind
+cart-tap-race (#437) fixed with a light path.
+
+## The owner's answers (2026-12-22)
+
+- **The menu race** (item 7, `test_publisher_variants_listed`): the diagnostic
+  check is enough. If it recurs, an issue is filed.
+- **The remembered view** (item 4): fix the test, and also make the app finish
+  saving which view was shown when it is closed straight away. This adds a
+  modified requirement in `client/shopping-pwa`.
 
 ## Why
 
@@ -61,8 +69,9 @@ focused WebKit stack test. Some of the stack suite's order-driven failures
    lost and the app reopened on 新刊. The page showed what CI's failure
    showed: 「新刊 (0)」 and 「候補はもうありません」. Without the hold, it
    reopened on the list. For a person this means closing the app within that
-   write and reopening on the previous view. That is not worth an app change, so
-   the test waits for the write.
+   write and reopening on the previous view. The owner asked for the app to
+   finish saving it (2026-12-22), so this is fixed in the app too, and the test
+   pins it.
 5. **`_sync_idle` doesn't mean the app is idle.** It waits only for the
    `shop-sync` Web Lock. But `syncPass` redraws the list, reloads 新刊 and runs
    the image run after `syncNow` lets the lock go. An image run that saved
@@ -92,7 +101,8 @@ focused WebKit stack test. Some of the stack suite's order-driven failures
    open the menu and the 同期 click close it, and nothing in between. The CI log
    can't tell "never opened" from "opened, then closed". Neither of the menu's
    closers (a focusout to an outside element, a click outside) has a cause I
-   could find. This change only makes the failure say which it was (Impact).
+   could find. This change only makes the failure say which it was (Impact). The
+   owner accepted that (2026-12-22): if it recurs, an issue is filed.
 
 ## What Changes
 
@@ -103,14 +113,18 @@ focused WebKit stack test. Some of the stack suite's order-driven failures
 - **"新刊 needs the network", modified.** When the app view comes up on 新刊, at
   launch or after signing in, 新刊 SHALL load then, whatever the sync ends in.
   Two scenarios are added.
+- **"The app reopens on 新刊 when it was shown last"** (`client/shopping-pwa`),
+  modified. The view SHALL be remembered as it is shown, not queued behind the
+  device's other writes. One scenario is added: "Closed straight after choosing
+  a view".
 - **App code** (`app/shop/triage.js`, `app/shop/app.js`, `app/shop/sw.js`
   VERSION). The mechanisms are for design.md: the cart's press guard extended to
   `#triage-list`, or shared by both lists; loads in flight invalidated when a
-  decision is tapped; and 新刊 loaded in `route()` when the app view comes up on
-  it.
-- **Tests.** The probes above become the scenarios' tests. The test-only races
-  (4–6) get waits on what each test depends on:
-  - the remembered view written before navigating;
+  decision is tapped; 新刊 loaded in `route()` when the app view comes up on it;
+  and the remembered view kept where a write can't queue behind others.
+- **Tests.** The probes above become the scenarios' tests. Item 4 is now an app
+  fix, pinned by its test. The test-only races (5–6) get waits on what each test
+  depends on:
   - its own image run's line;
   - a helper that waits until a sync pass's redraws and image run have ended,
     not only the lock.
@@ -144,13 +158,13 @@ focused WebKit stack test. Some of the stack suite's order-driven failures
   its own issue then.
 - Other known flakes not in #453: #441 `test_checkout_remove_line`,
   `test_names_break_between_parts`'s typing race, and #295's remaining two.
-- Making the remembered-view write survive a close mid-write (item 4).
 - Running tests in parallel on one stack. Every shop test clears the shared
   `買物試験…` world.
 
 ## Impact
 
-- Specs: `client/triage-page` (two requirements modified).
+- Specs: `client/triage-page` (two requirements modified) and
+  `client/shopping-pwa` (one requirement modified).
 - Code: `app/shop/triage.js`, `app/shop/app.js`, `app/shop/sw.js` (VERSION).
 - Tests: `tests/deploy/test_shop_stack.py`:
   - new tests for the four scenarios;
