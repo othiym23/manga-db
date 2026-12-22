@@ -163,13 +163,13 @@ def _clear_world(stack) -> None:
     (notes 買物試験); the test magazines' codes and details; and the 出版社
     name variants the kept-add tests made
     (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
-    TEST_PUBLISHERS."""
+    TEST_PUBLISHERS; and the sample imprint IMPRINT (ui-audit-rules)."""
     adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
     manifestations = f"SELECT id FROM 体現形 WHERE 巻_id IN ({volumes})"
-    series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s"
+    series = "SELECT id FROM シリーズ WHERE name LIKE %(like)s OR name = %(imprint)s"
     stores = (
         "SELECT id FROM 小売店 "
         "WHERE english_name LIKE %(like)s OR english_name = ANY (%(stores)s)"
@@ -256,7 +256,7 @@ def _clear_world(stack) -> None:
         f"DELETE FROM magazine_details WHERE 著作_id IN ({works})",
         "DELETE FROM 著作 WHERE title LIKE %(like)s",
         f"DELETE FROM 結合商標 WHERE シリーズ_id IN ({series})",
-        "DELETE FROM シリーズ WHERE name LIKE %(like)s",
+        f"DELETE FROM シリーズ WHERE id IN ({series})",
         f"DELETE FROM 売場_統制語 WHERE 売場_id IN ({sections})",
         f"DELETE FROM 売場_シリーズ WHERE 売場_id IN ({sections})",
         f"DELETE FROM 小売店_売場 WHERE id IN ({sections})",
@@ -298,7 +298,8 @@ def _clear_world(stack) -> None:
         "circle": CIRCLE,
         "stores": [NEW_STORE],
         "variants": TEST_VARIANTS,
-        "publishers": TEST_PUBLISHERS,
+        "publishers": [*TEST_PUBLISHERS, IMPRINT[0]],
+        "imprint": IMPRINT[1],
     }
     # The page may still be syncing when a test ends (a purchase it just
     # recorded, a refresh), and the stack runs SERIALIZABLE, so the clean-up
@@ -1196,6 +1197,10 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
             "SELECT isbn FROM shop_copy WHERE 個別資料_id = %s", (world["f"],)
         ).fetchone()
     assert (card.text_content() or "").replace("-", "").count(isbn) == 1
+    # On one line (spec client/shopping-pwa, modified by ui-audit-rules).
+    shown = card.locator(".isbn")
+    (whole,) = _text_ranges(shown, [(0, len(shown.text_content() or ""))])
+    assert len(whole["lines"]) == 1, whole
     problems = card.evaluate(
         """(card) => [card, ...card.querySelectorAll("*")]
           .filter((el) => el.scrollWidth > el.clientWidth
@@ -6992,3 +6997,359 @@ def test_magazine_till(stack, world, shop_signed_in):
     expect(back.locator('[data-field="label"]')).to_have_value(f"{YURI} 2024年3月号")
     expect(back.locator("input.price")).to_have_value("¥780")
     expect(page.locator(f'#board-lines li[data-jan="{SHARED_ISSUE}"]')).to_have_count(0)
+
+
+# App design (spec client/app-design; change ui-audit-rules) ----------------
+#
+# The measuring helpers (tasks 1.2, 1.3). They test structure, not widths in
+# pixels: one line box, a shared line, a line's first character (design
+# Risks: the test machine's fonts are not iOS's).
+
+# A list of rectangles, grouped into lines: two rectangles share a line when
+# each one's vertical middle lies within the other.
+_LINES_JS = """
+const lineBoxes = (rects) => {
+  const lines = [];
+  for (const r of [...rects].filter((r) => r.width > 0 && r.height > 0)
+    .sort((a, b) => a.top - b.top)) {
+    const mid = (r.top + r.bottom) / 2;
+    const line = lines.find((l) => mid > l.top && mid < l.bottom
+      && (l.top + l.bottom) / 2 > r.top && (l.top + l.bottom) / 2 < r.bottom);
+    if (line) {
+      line.top = Math.min(line.top, r.top);
+      line.bottom = Math.max(line.bottom, r.bottom);
+    } else lines.push({top: r.top, bottom: r.bottom});
+  }
+  return lines;
+};
+const textNodes = (el) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  return nodes;
+};
+const textLines = (el) => {
+  const rects = [];
+  for (const node of textNodes(el)) {
+    if (!node.data.trim()) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    rects.push(...range.getClientRects());
+  }
+  return lineBoxes(rects);
+};
+"""
+
+# Task 1.2: each shown control under `root` (a selector) matching `selector`,
+# with its label's line boxes, whether its content is wider than it or cut
+# with an ellipsis, and, with `tap`, its tap area: its box, widened to what
+# elementFromPoint still finds it at along the lines through its middle (so
+# an ::after that extends the hit box counts).
+CONTROLS = (
+    "(options) => {"
+    + _LINES_JS
+    + """
+  const root = document.querySelector(options.root ?? "body");
+  const shown = (el) => el.getClientRects().length > 0
+    && getComputedStyle(el).visibility !== "hidden";
+  const hits = (el, x, y) => {
+    const found = document.elementFromPoint(x, y);
+    return found !== null && (found === el || el.contains(found));
+  };
+  const tapArea = (el) => {
+    el.scrollIntoView({block: "center", inline: "center"});
+    const r = el.getBoundingClientRect();
+    const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+    if (!hits(el, x, y)) return {width: r.width, height: r.height, covered: true};
+    let [top, bottom, left, right] = [y, y, x, x];
+    while (hits(el, x, top - 1) && top > y - 100) top -= 1;
+    while (hits(el, x, bottom + 1) && bottom < y + 100) bottom += 1;
+    while (hits(el, left - 1, y) && left > x - 200) left -= 1;
+    while (hits(el, right + 1, y) && right < x + 200) right += 1;
+    return {width: Math.max(r.width, right - left + 1),
+      height: Math.max(r.height, bottom - top + 1)};
+  };
+  return [...root.querySelectorAll(options.selector)]
+    .filter(shown)
+    .filter((el) => !options.skip || !el.matches(options.skip))
+    .map((el) => {
+      const name = (el.textContent.trim() || el.getAttribute("aria-label")
+        || el.id || el.tagName).replace(/\\s+/g, " ").slice(0, 40);
+      const out = {name, lines: textLines(el).length,
+        wide: el.scrollWidth > el.clientWidth,
+        ellipsis: getComputedStyle(el).textOverflow === "ellipsis"};
+      if (options.tap) out.tap = tapArea(el);
+      return out;
+    });
+}"""
+)
+
+# Task 1.3: for an element and character ranges [start, end) of its
+# textContent, each range's line boxes and whether it starts a line (no
+# character before it in the element, or the last non-blank one before it is
+# on an earlier line).
+TEXT_RANGES = (
+    "(el, ranges) => {"
+    + _LINES_JS
+    + """
+  const nodes = textNodes(el);
+  const at = (offset) => {
+    for (const node of nodes) {
+      if (offset <= node.data.length) return [node, offset];
+      offset -= node.data.length;
+    }
+    throw new Error("offset past the text");
+  };
+  const linesOf = (start, end) => {
+    const range = document.createRange();
+    range.setStart(...at(start));
+    range.setEnd(...at(end));
+    return lineBoxes(range.getClientRects());
+  };
+  const text = el.textContent;
+  return ranges.map(([start, end]) => {
+    const lines = linesOf(start, end);
+    let before = start - 1;
+    while (before >= 0 && !text[before].trim()) before -= 1;
+    const first = linesOf(start, start + 1)[0];
+    const prev = before >= 0 ? linesOf(before, before + 1).at(-1) : null;
+    return {lines, starts: !prev || first.top >= prev.bottom - 1};
+  });
+}"""
+)
+
+
+def _text_ranges(locator, ranges: list[tuple[int, int]]) -> list[dict]:
+    return locator.evaluate(TEXT_RANGES, ranges)
+
+
+def _same_line(a: dict, b: dict) -> bool:
+    """Whether two ranges (from _text_ranges) have a line box in common."""
+    return any(
+        x["top"] < (y["top"] + y["bottom"]) / 2 < x["bottom"]
+        for x in a["lines"]
+        for y in b["lines"]
+    )
+
+
+def _controls(page, selector: str, root: str = "body", **options) -> list[dict]:
+    return page.evaluate(CONTROLS, {"selector": selector, "root": root, **options})
+
+
+def _one_line(page, selector: str, where, root: str = "body", **options) -> None:
+    """Each shown control's label on one line, nothing wider than its control
+    and no ellipsis (spec client/app-design: A label stays on one line)."""
+    controls = _controls(page, selector, root, **options)
+    assert controls, (where, selector)
+    bad = [c for c in controls if c["lines"] > 1 or c["wide"] or c["ellipsis"]]
+    assert not bad, f"{where}: {bad}"
+
+
+def _tap_44(page, selector: str, where, root: str = "body") -> None:
+    """Each shown control's tap area at least 44 × 44 (spec client/app-design:
+    Every control has a 44 px tap area). WebKit may lay a 44 px box out a
+    fraction short."""
+    controls = _controls(page, selector, root, tap=True)
+    assert controls, (where, selector)
+    small = [
+        c for c in controls if c["tap"]["width"] < 43.5 or c["tap"]["height"] < 43.5
+    ]
+    assert not small, f"{where}: {small}"
+
+
+# A disclosure's summary is a label, except a purchase row's, which is the
+# row itself on two lines (spec client/shopping-pwa: Every row laid out alike).
+LABELLED = "button, summary"
+NOT_LABELS = "#purchase-list summary"
+
+
+def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
+    """Scenarios (client/app-design): 新刊's actions with a cover at 390 px;
+    Every label in the shop at 320 px; The header at 320 px; Controls on the
+    list; 新刊's controls. One world: the list, the 会計 board with two lines,
+    a purchase on 購入履歴, and a 新刊 candidate with an Amazon cover."""
+    page = shop_signed_in
+    covered = _isbn13("978400000081")
+
+    def host(route):
+        mine = route.request.url == _amazon_url(covered)
+        route.fulfill(
+            body=(FIXTURE_COVER if mine else FIXTURE_PLACEHOLDER).read_bytes(),
+            content_type="image/jpeg" if mine else "image/gif",
+            headers=COVER_CORS,
+        )
+
+    page.route(COVER_ROUTE, host)
+    candidate = add_candidate(stack, "81", covered)
+    with psycopg.connect(stack["dsn"]) as conn:
+        _record(
+            conn,
+            datetime.now(ZoneInfo("Asia/Tokyo")) - timedelta(minutes=5),
+            [{"個別資料_id": world["e"], "price": 500}],
+        )
+    _cart_of_two(stack, world, page)  # reloads: the board has two lines
+    card = _candidate_card(page, candidate)
+    try:
+        # 新刊's actions with a cover at 390 px, in Japanese; then 新刊's
+        # controls and the header's, each a 44 px tap area.
+        page.set_viewport_size({"width": 390, "height": 844})
+        _open_triage(page)
+        expect(card.locator(".cover-box > img")).to_have_js_property(
+            "naturalWidth", 299
+        )
+        actions = card.locator("button")
+        expect(actions).to_have_text(["買いたい", "後で", "調べる", "見送り"])
+        root = f'#view-triage article.candidate[data-copy-id="{candidate}"]'
+        _one_line(page, "button", "新刊 390 ja", root)
+        _tap_44(page, "button", "新刊 390", "#view-triage")
+        _tap_44(page, "button", "header 390", "header")
+        # Controls on the list: the presets, the store picker, the filter's
+        # chips (its disclosure open) and the cards' buttons.
+        _from_menu(page, '[data-menu="list"]')
+        page.locator("#free summary").click()
+        expect(page.locator("#free .chip").first).to_be_visible()
+        # A chip drawn 36 px tall, as on the iPhone (this machine's fonts make
+        # its line taller): its tap area is still 44 px (design D5).
+        page.add_style_tag(content="#free .chip { height: 36px; min-height: 0; }")
+        expect(page.locator("#free .chip").first).to_have_js_property(
+            "offsetHeight", 36
+        )
+        _tap_44(page, "button, select, summary", "list 390", "#view-list")
+        page.locator("#free summary").click()
+        # Every label in the shop at 320 px, and the header with ☰ open, in
+        # Japanese and then in English.
+        page.set_viewport_size({"width": 320, "height": 844})
+        for lang in ("ja", "en"):
+            _from_menu(page, f'[data-lang="{lang}"]')
+            _from_menu(page, '[data-menu="list"]')
+            _one_line(page, LABELLED, (lang, "list"), "main", skip=NOT_LABELS)
+            _open_scan(page)
+            _one_line(page, LABELLED, (lang, "scan"), "main", skip=NOT_LABELS)
+            for view, ready in (
+                ("search", "#search-input"),
+                ("checkout", "#board"),
+                ("purchases", "#purchase-list summary"),
+                ("triage", f"{root} .actions"),
+            ):
+                _from_menu(page, f'[data-menu="{view}"]')
+                expect(page.locator(ready).first).to_be_visible()
+                _one_line(page, LABELLED, (lang, view), "main", skip=NOT_LABELS)
+            page.locator("#menu-button").click()
+            expect(page.locator("#menu")).to_be_visible()
+            _one_line(page, "h1, button", (lang, "header"), "header")
+            page.locator("#menu-button").click()
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+IMPRINT = ("ASCII Media Works", "ASCII MEDIA WORKS")  # sample names (spec)
+# Titles of 20 to 46 characters, katakana with a small kana and a 長音符 in
+# every three: at any line length from 10 to 23 characters one of them fills
+# its last line exactly, the case where a 巻次 is pushed onto a line alone.
+SWEEP = [f"{TITLE}" + ("シャー" * 16)[: n - len(TITLE)] for n in range(20, 47)]
+NO_LINE_START = set("。、ー") | set("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
+
+# A separator drawn by CSS (::before or ::after of an imprint part) that
+# starts a line: a ::before when its part's first box starts a line (at the
+# line's left edge, below the first line); an ::after when its part's last
+# box reaches half a line or more below the part's last character.
+SEPARATOR_STARTS_LINE = """(p) => {
+  const left = p.getBoundingClientRect().left
+    + parseFloat(getComputedStyle(p).paddingLeft);
+  const firstTop = p.getClientRects()[0].top;
+  const bad = [];
+  for (const part of p.children) {
+    const boxes = part.getClientRects();
+    if (!boxes.length) continue;
+    if (getComputedStyle(part, "::before").content.includes("·")) {
+      const box = boxes[0];
+      if (box.left - left < 1 && box.top > firstTop + 1) bad.push(["before", part.textContent]);
+    }
+    if (getComputedStyle(part, "::after").content.includes("·")) {
+      const range = document.createRange();
+      const node = [...part.childNodes].reverse().find((n) => n.nodeType === 3 && n.data.trim());
+      const end = node.data.trimEnd().length;
+      range.setStart(node, end - 1);
+      range.setEnd(node, end);
+      const char = range.getClientRects()[0];
+      // Half a line below: room for a line box of its own.
+      if (boxes[boxes.length - 1].bottom > char.bottom + char.height / 2) bad.push(["after", part.textContent]);
+    }
+  }
+  return bad;
+}"""
+
+
+def _title_faults(locator, title: str, volume: str) -> list:
+    """A title's faults: its 巻次 not on the line of the title's last
+    character, and each 。、ー or small kana that starts a line."""
+    text = locator.text_content() or ""
+    start = text.index(title)
+    end = start + len(title)
+    at = text.index(volume, end)
+    kinsoku = [i for i in range(start, end) if text[i] in NO_LINE_START]
+    last, vol, *rest = _text_ranges(
+        locator,
+        [(end - 1, end), (at, at + len(volume)), *((i, i + 1) for i in kinsoku)],
+    )
+    faults = [] if _same_line(last, vol) else [("巻次 alone", title)]
+    faults += [
+        ("starts a line", text[i], title) for i, r in zip(kinsoku, rest) if r["starts"]
+    ]
+    return faults
+
+
+def _words_split(locator, parts) -> list:
+    """Each word of `parts` (in the locator's text) on more than one line."""
+    text = locator.text_content() or ""
+    words = []
+    for part in parts:
+        offset = text.index(part)
+        for word in re.finditer(r"\S+", part):
+            words.append((offset + word.start(), offset + word.end()))
+    ranges = _text_ranges(locator, words)
+    return [text[s:e] for (s, e), r in zip(words, ranges) if len(r["lines"]) != 1]
+
+
+def test_names_break_between_parts(stack, world, shop_signed_in):
+    """Scenarios (client/app-design): A long title at 320 px; An imprint at
+    320 px; An ISBN at 320 px. Long titles with 巻次 12 under the imprint
+    ASCII Media Works · ASCII MEDIA WORKS, each in the cart, so each shows
+    as a card and as a 会計 board line; neither breaks a name inside it."""
+    page = shop_signed_in
+    with psycopg.connect(stack["dsn"]) as conn:
+        publisher = _publisher(conn, IMPRINT[0], IMPRINT[0])
+        (series,) = conn.execute(
+            "INSERT INTO シリーズ (出版社_id, name, 読み) "
+            "VALUES (%s, %s, 'アスキーメディアワークス') RETURNING id",
+            (publisher, IMPRINT[1]),
+        ).fetchone()
+        build = _Builder(conn)
+        build.isbns = 100  # past the world's ISBNs
+        copies = {
+            build.copy(build.work(title), "12", publisher, "in cart", series)[0]: title
+            for title in SWEEP
+        }
+    page.set_viewport_size({"width": 320, "height": 844})
+    try:
+        _fresh(page)
+        faults = []
+        for copy_id, title in copies.items():
+            card = _card(page, copy_id)
+            expect(card).to_be_visible()
+            faults += _title_faults(card.locator(".title"), title, "12")
+        imprint = _card(page, next(iter(copies))).locator(".imprint")
+        faults += [("split", word) for word in _words_split(imprint, IMPRINT)]
+        faults += imprint.evaluate(SEPARATOR_STARTS_LINE)
+        _open_board(page)
+        for copy_id, title in copies.items():
+            line = _board_line(page, copy_id)
+            expect(line).to_be_visible()
+            faults += _title_faults(line.locator(".title"), title, "12")
+            isbn = line.locator(".isbn")
+            (whole,) = _text_ranges(isbn, [(0, len(isbn.text_content() or ""))])
+            if len(whole["lines"]) != 1:
+                faults.append(("ISBN split", isbn.text_content()))
+        assert not faults, "\n".join(map(str, faults))
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})

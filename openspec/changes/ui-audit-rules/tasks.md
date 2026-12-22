@@ -11,31 +11,31 @@ request.
 
 ## 1. Base and the measuring helpers (about 1 h)
 
-- [ ] 1.1 Rebase the workspace on `main`. List the rules in `app/shop/shop.css`
+- [x] 1.1 Rebase the workspace on `main`. List the rules in `app/shop/shop.css`
       (新刊's styles included) that set `overflow-wrap`, `word-break` or
       `white-space`, and say in the PR which ones this change touches.
-- [ ] 1.2 A helper for the stack tests (WebKit, as the shop's stack tests use)
+- [x] 1.2 A helper for the stack tests (WebKit, as the shop's stack tests use)
       that, for a page and a viewport width, returns each visible control with:
       its label's line-box count (`Range.getClientRects()` over its text nodes),
       whether its content is wider than it (`scrollWidth >     clientWidth`),
       and its tap area (bounding box, plus any `::after` hit extension measured
       with `elementFromPoint` at its edges).
-- [ ] 1.3 A helper that, for an element, says whether two given text ranges
+- [x] 1.3 A helper that, for an element, says whether two given text ranges
       share a line box, and whether a range starts a line (for 「·」 and
       「。、ー」 checks).
 
 ## 2. A label stays on one line (about 1.5 h)
 
-- [ ] 2.1 Tests, red first: "新刊's actions with a cover at 390 px" (kept as a
+- [x] 2.1 Tests, red first: "新刊's actions with a cover at 390 px" (kept as a
       test even if 1.1 finds 「買いたい」 no longer wraps, so the wrap can't
       come back unseen), "Every label in the shop at 320 px" (Japanese, then
       English), "The header at 320 px". The seeded world needs a candidate with
       an Amazon cover (the cover fixtures already exist for #388) and
       a 会計 board with two lines.
-- [ ] 2.2 新刊: `white-space: nowrap` on its buttons if 1.1 finds it missing;
+- [x] 2.2 新刊: `white-space: nowrap` on its buttons if 1.1 finds it missing;
       the actions row as a wrapping flex row, so a button that doesn't fit moves
       whole. Keep "The main action is a pastel accent button" passing.
-- [ ] 2.3 The shop: fix whatever 2.1 finds. Buttons already have `nowrap`; check
+- [x] 2.3 The shop: fix whatever 2.1 finds. Buttons already have `nowrap`; check
       menu entries, `summary` elements and the outbox row's labels.
 
 ## 3. A name breaks only between its parts (about 1.5 h)
