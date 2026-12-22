@@ -2106,6 +2106,93 @@ def test_hung_snapshot_ends_offline(stack, world, shop_signed_in):
     expect(_offline(page)).to_be_hidden()
 
 
+# Every API request (REST and auth), not /shop/**: what fails on the phone
+# while Tailscale reconnects after a wake (#425). navigator.onLine stays true
+# and no `online` event comes, as on iOS.
+API_ROUTE = re.compile(r".*/(rest|auth)/v1/.*")
+
+HIDE_PAGE = """() => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
+}"""
+SHOW_PAGE = """() => {
+  delete document.visibilityState;
+  document.dispatchEvent(new Event("visibilitychange"));
+}"""
+# navigator.onLine, false while this tab's sessionStorage holds test-offline.
+FAKE_ONLINE = """Object.defineProperty(Navigator.prototype, "onLine", {
+  configurable: true,
+  get: () => sessionStorage.getItem("test-offline") === null,
+});"""
+
+
+def test_offline_retried_without_a_tap(stack, world, shop_signed_in):
+    """A pass that ends offline while the browser says it is online is
+    retried by itself (offline-retry, #425): after a launch whose first
+    requests fail, after a return to the foreground whose pass fails, and
+    after a launch that found no network (route()'s offline branch). Hidden,
+    nothing is retried."""
+    page = shop_signed_in
+    a1 = world["a1"]
+    offline = page.locator("#offline")
+    _fresh(page)
+    expect(_card(page, a1)).to_have_attribute("data-status", "want")
+    failing = {"on": True}
+    failed = []
+
+    def handle(route):
+        if failing["on"]:
+            failed.append(route.request.url)
+            route.abort()
+            return
+        route.continue_()
+
+    def set_a1(status: str) -> None:
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = %s WHERE id = %s", (status, a1))
+
+    page.route(API_ROUTE, handle)
+    try:
+        # Launch: the first pass and the first retry (2 s on) fail.
+        set_a1("in cart")
+        page.reload()
+        expect(offline).to_be_visible()
+        page.wait_for_timeout(3000)
+        failing["on"] = False
+        expect(offline).to_be_hidden(timeout=15_000)
+        expect(_card(page, a1)).to_have_attribute("data-status", "in cart")
+
+        # Back to the foreground: the pass fails, and hidden nothing retries.
+        failing["on"] = True
+        set_a1("want")
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        expect(offline).to_be_visible()
+        page.evaluate(HIDE_PAGE)
+        failed.clear()
+        page.wait_for_timeout(3000)
+        assert failed == []
+        page.evaluate(SHOW_PAGE)  # its own pass fails too
+        page.wait_for_timeout(1000)
+        failing["on"] = False
+        expect(offline).to_be_hidden(timeout=10_000)
+        expect(_card(page, a1)).to_have_attribute("data-status", "want")
+
+        # A launch that found no network: route()'s offline branch. It is
+        # reached at once only with navigator.onLine false (an expired token
+        # reaches it after supabase-js's 30 s of refresh retries), so the
+        # page says offline at launch and online again with no `online`.
+        page.add_init_script(FAKE_ONLINE)
+        page.evaluate("() => sessionStorage.setItem('test-offline', '1')")
+        page.reload()
+        expect(offline).to_be_visible()
+        page.evaluate("() => sessionStorage.removeItem('test-offline')")
+        expect(offline).to_be_hidden(timeout=10_000)
+    finally:
+        failing["on"] = False
+        page.unroute(API_ROUTE, handle)
+        page.evaluate("() => sessionStorage.removeItem('test-offline')")
+
+
 def test_refused_write_attention(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
