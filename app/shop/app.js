@@ -3,6 +3,7 @@
 // views are switched by toggling `hidden`, with no hash or pushState (D8).
 import {
   AddError,
+  addSection,
   chooseAddPublisher,
   chooseSeparateWork,
   chosenStatus,
@@ -12,6 +13,7 @@ import {
   listedVariants,
   openSettle,
   ownerCount,
+  renderAddRows,
   renderAdds,
   renderVariants,
   retryAdd,
@@ -54,6 +56,7 @@ import {
   discountEveryLine,
   dropLocalStores,
   IN_CART,
+  labelOf,
   localStores,
   NEW_PLAN,
   NEW_STORE,
@@ -1371,17 +1374,39 @@ async function renderSearch({ lookup = true } = {}) {
   form.hidden = !offer;
 }
 
-// The unlinked 出版社 names, then the adds and their outcomes (adds.js), in
-// 新刊 above the candidates (unified-app D19). Drawn from the device's
-// adds and snapshot, so they show with no network.
+// 新刊's first two sections, above the candidates (unified-app D19;
+// triage-layout D1 to D3): 要確認, the unlinked 出版社 names and the kept
+// adds waiting on the owner, as cards; then 追加した資料, the other adds
+// addSection lists, as rows labelled from the isbn_holding snapshot. Each
+// heading counts what its section shows; an empty section is hidden. Drawn
+// from the device's adds and snapshot, so they show with no network.
 async function renderOwnerLists() {
-  const [adds, variants] = await Promise.all([knownAdds(), knownVariants()]);
+  const [adds, variants, holdings] = await Promise.all([
+    knownAdds(),
+    knownVariants(),
+    snapshot("isbn_holding"),
+  ]);
+  const now = new Date();
   const listed = listedVariants(adds, variants);
-  $("#variants ul").replaceChildren(...renderVariants(listed));
+  const kept = adds.filter((add) => addSection(add, now) === "check");
+  const rows = adds.filter((add) => addSection(add, now) === "adds");
+  const titles = new Map(holdings.filter((row) => row.isbn).map((row) => [row.isbn, labelOf(row)]));
+  $("#variants").replaceChildren(...renderVariants(listed));
   $("#variants").hidden = listed.length === 0;
-  $("#adds ul").replaceChildren(...renderAdds(adds));
-  $("#adds").hidden = adds.length === 0;
+  $("#kept").replaceChildren(...renderAdds(kept, now));
+  $("#kept").hidden = kept.length === 0;
+  const checking = listed.length + kept.length;
+  $("#triage-check .count").textContent = String(checking);
+  $("#triage-check").hidden = checking === 0;
+  $("#adds ul").replaceChildren(...renderAddRows(rows, titles));
+  $("#adds .count").textContent = String(rows.length);
+  $("#adds").hidden = rows.length === 0;
 }
+
+// 追加した資料's open state, kept on this device (triage-layout D3).
+$("#adds").addEventListener("toggle", () => {
+  put("prefs", $("#adds").open, "addsOpen").catch(() => {});
+});
 
 // circle_or_title_lookup's rows for the folded query (the client's own
 // NFKC, lower case and trim, which the server's btrim would not match for a
@@ -1438,8 +1463,9 @@ function onVariantButton(button, name) {
 // and sent: 再照会, a 出版社, 取り下げる once confirmed (withdrawn is
 // final), 別の著作, the variant's link; or the settle form, for
 // 本から作成 (given the add's record and offers, for 「新しい著作」;
-// kept-add-new-work D5), 版に追加 and 「出版社を選ぶ」.
-$("#adds").addEventListener("click", (event) => {
+// kept-add-new-work D5), 版に追加 and 「出版社を選ぶ」. In 要確認 or
+// 追加した資料 (triage-layout D1).
+$("#view-triage").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   const li = button?.closest("li[data-op-id]");
   if (!li) return;
@@ -1475,18 +1501,18 @@ $("#adds").addEventListener("click", (event) => {
   }
 });
 
-$("#variants").addEventListener("click", (event) => {
+$("#view-triage").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-variant-id]");
   const li = button?.closest("li[data-variant-id]");
   if (li) onVariantButton(button, li.querySelector(".variant-name")?.textContent ?? "");
 });
 
-// The kept-adds count opens 新刊 at the unlinked names, or the adds when
-// none is listed (unified-app D19).
+// The kept-adds count opens 新刊 at 要確認 (unified-app D19; triage-layout
+// D1).
 $("#kept-adds-count").addEventListener("click", async () => {
   showPanel("triage");
   await renderOwnerLists();
-  ($("#variants").hidden ? $("#adds") : $("#variants")).scrollIntoView();
+  $("#triage-check").scrollIntoView();
 });
 
 // 「追加」 on the add form: saved on the device, then sent at once.
@@ -2260,6 +2286,7 @@ async function boot() {
   const savedPreset = await get("prefs", "preset");
   if (Object.hasOwn(PRESETS, savedPreset ?? "")) preset = savedPreset;
   filter = (await get("prefs", "filter")) ?? emptyFilter();
+  $("#adds").open = (await get("prefs", "addsOpen")) === true;
   relabel();
   setMessage("loading");
   registerServiceWorker();

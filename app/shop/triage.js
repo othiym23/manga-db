@@ -58,6 +58,7 @@ function setStatus(status) {
 
 function emptyList() {
   $("#triage-list").replaceChildren();
+  $("#triage-candidates").hidden = true;
   $("#triage-empty").hidden = true;
   $("#triage-count").textContent = "";
   $("#title-count").textContent = "";
@@ -193,6 +194,9 @@ function updateCount() {
   const count = $("#triage-list").querySelectorAll("article.candidate").length;
   $("#triage-count").textContent = `(${count})`;
   $("#title-count").textContent = String(count); // in the bar (shop-native-chrome D1)
+  // 候補's heading counts it too; with none, the section goes (triage-layout D1).
+  $("#triage-candidates .count").textContent = String(count);
+  $("#triage-candidates").hidden = count === 0;
   $("#triage-empty").hidden = count > 0;
 }
 

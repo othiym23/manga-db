@@ -406,7 +406,7 @@ deltas are the authority.
   `_add_item(page, op)` becomes
   `page.locator(f'#view-triage li[data-op-id="{op}"]')`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
       `test_triage_sections(stack, world, no_candidates, shop_signed_in)`:
   1. With no kept add and no variant (clear them as
      `test_kept_adds_ask_for_owner` does) and one candidate: open 新刊:
@@ -426,22 +426,32 @@ deltas are the authority.
      go in the cart). Reload: `details#adds` is still open.
   4. Tap 再照会 on the kept add while offline: it moves to `#adds` reading
      送信待ち, and the heading reads 「要確認 1」 (Review Focus 3).
-- [ ] **Step 2: Retarget the existing adds tests** to the new places:
+- [x] **Step 2: Retarget the existing adds tests** to the new places:
       `_add_item`; `_open_adds` before any step on a non-kept add's row in
       `test_kept_adds_ask_for_owner`, `test_kept_add_actions_offline`,
       `test_publisher_variants_listed`, `test_add_outcome_shown` and
       `test_labels_and_tap_areas`; a non-kept add's cover, note or record lines
       are no longer asserted (D3's rows), and those assertions stay on the kept
       adds that still draw them.
-- [ ] **Step 3: Run them and see them fail.**
+  - **Rulings (implementation):** `#variants` is the `ul` itself, and the kept
+    adds' cards are `ul#kept`, both inside `#triage-check`; 要確認's count is
+    the cards it shows (listed names plus kept adds). In
+    追加した資料, a 登録済み add's row reads 「登録済み」 (its reason), not
+    `addState.kept`'s 「要確認」, and an added add awaiting NDL keeps its
+    「NDL未確認」 line. `RESET_DEVICE` forgets `addsOpen`, and `_clear_world`
+    now also deletes the `COVERED` add, which `test_kept_adds_ask_for_owner`
+    left behind (it has no title and its ISBN is outside 97840099…), and
+    which 追加した資料's count caught. `test_title_search_offers_add` and
+    `test_add_answer_without_sync` were retargeted too.
+- [x] **Step 3: Run them and see them fail.**
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k "triage_sections or kept or add_outcome or variants or labels_and_tap" -q`.
       Expected: `test_triage_sections` FAILS (no `#triage-check`); the
       retargeted ones fail on the new selectors.
-- [ ] **Step 4: Implement** the Interfaces above (D1, D2, D3), then
+- [x] **Step 4: Implement** the Interfaces above (D1, D2, D3), then
       `mise run shop:version`.
-- [ ] **Step 5: Run them and see them pass.** The same command, then
+- [x] **Step 5: Run them and see them pass.** The same command, then
       `uv run --locked pytest tests/app -q`. Expected: PASS.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
       `jj commit -m "feat(app): 新刊 in three sections (#420)"`
 
 ### Task 5: Candidates as cards, grouped and folded

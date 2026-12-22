@@ -157,14 +157,18 @@ def _clear_world(stack) -> None:
     the 買物試験 小売店 (and Manga Shinten, the store added at checkout), its
     sections, discount programs and the purchases made there; the 買物試験
     vocabularies; the adds the tests sent, by title or by ISBN
-    (an ISBN-only add has no title; every test ISBN is in 97840099…); and
+    (an ISBN-only add has no title; every test ISBN is in 97840099…, but
+    COVERED, a real ISBN the cover fixture answers); and
     the 同人誌 titled 買物試験… with their links and copies, the サークル
     試験サークル with its placements, the 即売会_回次 the tests made
     (notes 買物試験); the test magazines' codes and details; and the 出版社
     name variants the kept-add tests made
     (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
     TEST_PUBLISHERS; and the sample imprint IMPRINT (ui-audit-rules)."""
-    adds = "SELECT id FROM shop_add WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s"
+    adds = (
+        "SELECT id FROM shop_add "
+        "WHERE title LIKE %(like)s OR isbn LIKE %(isbns)s OR isbn = %(covered)s"
+    )
     works = "SELECT id FROM 著作 WHERE title LIKE %(like)s"
     expressions = f"SELECT id FROM 表現形 WHERE 著作_id IN ({works})"
     volumes = f"SELECT id FROM 巻 WHERE 表現形_id IN ({expressions})"
@@ -295,6 +299,7 @@ def _clear_world(stack) -> None:
     params = {
         "like": f"{TITLE}%",
         "isbns": "97840099%",
+        "covered": COVERED,
         "circle": CIRCLE,
         "stores": [NEW_STORE],
         "variants": TEST_VARIANTS,
@@ -625,6 +630,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14)
+    t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -6552,6 +6558,7 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
     assert rows == [(None, "queued", "research")]
     expect(_unsent_adds(page)).to_have_text("0")
     _open_owner_lists(page)
+    _open_adds(page)
     item = page.locator("#view-triage #adds li", has_text=title)
     expect(item).to_have_attribute("data-copy-status", "research")
     expect(item.get_by_role("button", name="調査中")).to_have_attribute(
@@ -6859,7 +6866,7 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
     _from_menu(page, "#send")  # a refresh mirrors the outcome
     _open_owner_lists(page)
-    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
+    item = page.locator(f'#view-triage li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
@@ -6909,7 +6916,7 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
     _add_scanned(page, UNTRACKED)
     ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
     _open_owner_lists(page)
-    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
+    item = page.locator(f'#view-triage li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "queued")
     expect(item).to_contain_text("処理待ち")
     with psycopg.connect(stack["dsn"]) as conn:
@@ -7062,14 +7069,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
-    item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
+    item = {n: _add_item(page, ops[n]) for n in range(4)}
     count = page.locator("#kept-adds-count")
-    # The count opens 新刊 at the adds (no 出版社 name is listed).
+    # The count opens 新刊 at 要確認 (no 出版社 name is listed).
     expect(count).to_have_text("2")
     _from_menu(page, "#kept-adds-count")  # in the menu's 同期 section
     expect(page.locator("#view-triage")).to_be_visible()
     expect(page.locator("#variants")).to_be_hidden()
-    expect(page.locator("#view-triage #adds")).to_be_in_viewport()
+    expect(page.locator("#triage-check")).to_be_in_viewport()
     # Online, the add with a record shows its ISBN's cover, straight from the
     # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
     # shown, is never stored).
@@ -7092,11 +7099,11 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
           const { knownAdds, renderAdds } = await import(new URL("adds.js", location.href));
           const add = (await knownAdds()).find((a) => a.op_id === op);
           const [li] = renderAdds([{ ...add, isbn, op_id: "twin" }]);
-          document.querySelector("#adds ul").append(li);
+          document.querySelector("#kept").append(li);
         }""",
         [ops[2], COVERED],
     )
-    twin = page.locator('#adds li[data-op-id="twin"]')
+    twin = page.locator('#kept li[data-op-id="twin"]')
     twin.scroll_into_view_if_needed()  # its cover is lazy
     expect(twin.locator(".found .cover img")).to_be_visible()
     expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
@@ -7106,10 +7113,15 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_have_js_property("hidden", False)
     expect(count).to_have_text("2")
-    listed = page.locator("#adds li")
+    listed = page.locator("#kept li")
+    expect(listed).to_have_count(2)
     expect(listed.nth(0)).to_have_attribute("data-op-id", ops[3])
     expect(listed.nth(1)).to_have_attribute("data-op-id", ops[2])
-    expect(listed.nth(2)).to_have_attribute("data-op-id", ops[1])
+    # The 登録済み and added adds are rows in 追加した資料, newest first.
+    _open_adds(page)
+    rows = page.locator("#adds li")
+    expect(rows.nth(0)).to_have_attribute("data-op-id", ops[1])
+    expect(rows.nth(1)).to_have_attribute("data-op-id", ops[0])
     expect(item[1]).to_contain_text("登録済み")
     # Its status choice stays (spec: each add not bought, added or withdrawn
     # shows its status); it gets no action.
@@ -7188,9 +7200,9 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         expect(item[2]).to_have_attribute("data-action", "withdraw")
         assert _server_add(stack, ids[2])[0] == "kept"
         # No cover offline: the list drawn again offline asks the host for
-        # nothing and holds no image; the empty box keeps the layout.
-        expect(item[2].locator(".found .cover")).to_have_count(1)
-        expect(page.locator("#adds .cover img")).to_have_count(0)
+        # nothing and holds no image (the withdrawn add is now a row, which
+        # draws no cover: triage-layout D3).
+        expect(page.locator("#triage-check .cover img")).to_have_count(0)
         page.wait_for_timeout(300)
         assert covers == []
     finally:
@@ -7307,7 +7319,17 @@ def _settle(page):
 
 
 def _add_item(page, op: str):
-    return page.locator(f'#adds li[data-op-id="{op}"]')
+    """An add's row or card in 新刊: in 要確認 while it waits on the owner,
+    else in 追加した資料 (triage-layout D3)."""
+    return page.locator(f'#view-triage li[data-op-id="{op}"]')
+
+
+def _open_adds(page) -> None:
+    """Opens 新刊's 追加した資料 (closed until opened, triage-layout D3)."""
+    adds = page.locator("details#adds")
+    if adds.get_attribute("open") is None:
+        adds.locator("summary").click()
+    expect(adds).to_have_attribute("open", "")
 
 
 def _make_from_book(page, op: str, work_id: int, volume: str) -> None:
@@ -7380,7 +7402,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         _from_menu(page, "#kept-adds-count")
         expect(page.locator("#view-triage")).to_be_visible()
         # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
-        foreign_item = page.locator(f'#view-triage #adds li[data-op-id="{foreign_op}"]')
+        foreign_item = _add_item(page, foreign_op)
         expect(foreign_item.locator("button.retry")).to_be_visible()
         expect(foreign_item.locator("button.withdraw")).to_be_visible()
         expect(foreign_item.locator("button.make")).to_have_count(0)
@@ -7618,6 +7640,78 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
     assert _link_of(stack, shinsei) == created[1]
     expect(page.locator("#variants")).to_be_hidden()
     expect(count).to_have_text("1")
+
+
+def _section_head(page, section: str):
+    return page.locator(f"#{section} > .section-head h3")
+
+
+def test_triage_sections(stack, world, no_candidates, shop_signed_in):
+    """新刊 shows its kinds apart (spec client/triage-page: Three kinds, three
+    headings; Nothing to check; A settled add can go in the cart; A settled
+    add leaves after 7 days; triage-layout D1 to D3, Review Focus 3)."""
+    page = shop_signed_in
+    add_candidate(stack, "91", _isbn13("978400000091"))
+    (pending,) = _query(stack, "SELECT count(*) FROM discovery_candidates")
+    # Nothing to check: no kept add and no unlinked name.
+    _open_triage(page)
+    expect(page.locator("#triage-check")).to_be_hidden()
+    expect(page.locator("#triage-candidates")).to_be_visible()
+    expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
+    # A name, a kept not_found add, two adds settled now (one on world e, a
+    # want copy) and one settled 8 days ago.
+    with psycopg.connect(stack["dsn"]) as conn:
+        _variant(conn, f"{TITLE}社名")
+        kept, kept_op = _kept_add(conn, SETTLE[0], "not_found")
+        settled = {}
+        for name, age in (("e", 0), ("d", 0), ("f", 8)):
+            (add_id, op) = conn.execute(
+                "INSERT INTO shop_add (op_id, title) VALUES (gen_random_uuid(), %s) "
+                "RETURNING id, op_id",
+                (f"{TITLE}追加{name}",),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO shop_add_added (shop_add_id, 個別資料_id, created_at) "
+                "VALUES (%s, %s, now() - make_interval(days => %s))",
+                (add_id, world[name], age),
+            )
+            settled[name] = str(op)
+    _from_menu(page, "#send")
+    check = page.locator("#triage-check")
+    expect(_section_head(page, "triage-check")).to_have_text("要確認 2")
+    bands = check.locator("li > .verdict:first-child")
+    expect(bands).to_have_text(["未登録の出版社名", "該当なし"])
+    expect(check.locator(f'li[data-op-id="{kept_op}"]')).to_be_visible()
+    adds = page.locator("details#adds")
+    expect(_section_head(page, "adds")).to_have_text("追加した資料 2")
+    expect(adds).not_to_have_attribute("open", "")
+    expect(_add_item(page, settled["f"])).to_have_count(0)
+    expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
+    order = page.evaluate(
+        """() => [...document.querySelectorAll("#view-triage > .triage-section")]
+          .map((el) => el.id)"""
+    )
+    assert order == ["triage-check", "adds", "triage-candidates"], order
+    # A settled add can go in the cart, and is still listed here.
+    _from_menu(page, '[data-menu="list"]')
+    expect(_card(page, world["e"]).locator("button.cart")).to_have_text("カゴに入れる")
+    _open_owner_lists(page)
+    _open_adds(page)
+    expect(_add_item(page, settled["e"])).to_be_visible()
+    expect(_add_item(page, settled["e"]).locator(".state")).to_have_text("追加済み")
+    page.reload()  # back on 新刊, the view last shown (unified-app D14)
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(adds).to_have_attribute("open", "")
+    # Acted on offline, the kept add leaves 要確認 for 追加した資料 (送信待ち).
+    page.context.set_offline(True)
+    try:
+        _add_item(page, kept_op).get_by_role("button", name="再照会").click()
+        expect(adds.locator(f'li[data-op-id="{kept_op}"] .state')).to_have_text(
+            "送信待ち"
+        )
+        expect(_section_head(page, "triage-check")).to_have_text("要確認 1")
+    finally:
+        page.context.set_offline(False)
 
 
 # Circles and the market's 同人誌 (plan Task 14) -----------------------------

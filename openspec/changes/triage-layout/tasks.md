@@ -20,7 +20,7 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 4. Sections
 
-- [ ] 4.1 新刊 in three sections: 要確認 with bands, 追加した資料 as rows, 候補;
+- [x] 4.1 新刊 in three sections: 要確認 with bands, 追加した資料 as rows, 候補;
       sticky headings (plan Task 4)
 
 ## 5. Candidates

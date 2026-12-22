@@ -629,19 +629,32 @@
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
           <h2 class="visually-hidden"><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
-          <!-- The unlinked 出版社 names no kept add offering a link names
-               (adds.js renderVariants; kept-add-actions D12), then the adds and
-               their outcomes (adds.js), above the candidates (unified-app D19). -->
-          <section id="variants" hidden>
-            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
-            <ul></ul>
+          <!-- Three sections, each with a heading that sticks under the bar
+               (triage-layout D1): 要確認, the unlinked 出版社 names no kept add
+               offering a link names (adds.js renderVariants; kept-add-actions
+               D12) and the kept adds waiting on the owner, each led by a band
+               (D2); 追加した資料, the other adds as rows, closed until opened
+               (D3); and 候補, the candidates. An empty one is hidden. -->
+          <section id="triage-check" class="triage-section" hidden>
+            <div class="section-head">
+              <h3><span data-i18n="section.check">要確認</span> <span class="count"></span></h3>
+            </div>
+            <ul id="variants" hidden></ul>
+            <ul id="kept" hidden></ul>
           </section>
-          <section id="adds" hidden>
-            <h3 data-i18n="addsHeading">追加した資料</h3>
+          <details id="adds" class="triage-section" hidden>
+            <summary class="section-head">
+              <h3><span data-i18n="addsHeading">追加した資料</span> <span class="count"></span></h3>
+            </summary>
             <ul></ul>
-          </section>
+          </details>
           <p id="triage-status" role="status" hidden></p>
-          <div id="triage-list"></div>
+          <section id="triage-candidates" class="triage-section" hidden>
+            <div class="section-head">
+              <h3><span data-i18n="section.candidates">候補</span> <span class="count"></span></h3>
+            </div>
+            <div id="triage-list"></div>
+          </section>
           <p id="triage-empty" data-i18n="triage.empty" hidden>候補はもうありません</p>
         </section>
       </div>
