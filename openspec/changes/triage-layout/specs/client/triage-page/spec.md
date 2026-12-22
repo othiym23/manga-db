@@ -160,7 +160,7 @@ offering 新しい順 and 古い順, with a check on the chosen one, and 百合�
 a checked item (requirement "Yuri candidates can come first"). 候補 SHALL order
 the candidates by release date, newest first until the owner chooses, and SHALL
 remember the choice on the device. Candidates with no release date SHALL come
-last, in the order they were discovered.
+last, newest discovered first.
 
 #### Scenario: Oldest first
 

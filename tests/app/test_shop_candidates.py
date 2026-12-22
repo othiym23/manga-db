@@ -82,6 +82,8 @@ const fold = {
   kinds: items.map((i) => (i.kind === "fold" ? `fold:${i.workId}:${i.rows.length}` : "card")),
   range: c.volumeRange(items[0].rows ?? []),
   loose: c.foldGroup(loose).map((i) => i.kind),
+  // Folded when 新刊 was shown: two left still fold (fix round 1).
+  kept: c.foldGroup(short, new Set([2])).map((i) => (i.kind === "fold" ? `fold:${i.rows.length}` : "card")),
 };
 
 const range = [
@@ -168,6 +170,7 @@ def test_fold_three_or_more(answers):
     assert answers["fold"]["kinds"] == ["fold:1:41", "card", "card"]
     assert answers["fold"]["range"] == {"first": "1", "last": "41"}
     assert answers["fold"]["loose"] == ["card", "card", "card"]
+    assert answers["fold"]["kept"] == ["fold:2"]
 
 
 def test_volume_range_natural(answers):

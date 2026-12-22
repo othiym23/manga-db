@@ -141,6 +141,14 @@ COMMENT ON COLUMN isbn_holding.mark_path IS
 mark, else the 出版社 mark (also when the シリーズ has none); NULL when neither exists (triage-layout D8)';
 COMMENT ON COLUMN isbn_holding.mark_mime IS 'image_mime of mark_path (triage-layout D8)';
 
+COMMENT ON VIEW isbn_holding IS
+'One row per 体現形 that has an ISBN, a magazine issue''s 491 code, or any copy, with the status of
+each copy (empty: none owned or wanted), and its main 書影 and effective 結合商標 (cover_path,
+mark_path, mark_mime; triage-layout D8, D9). The offline answer to a scan: by isbn, or by
+書籍JANコード for a magazine issue, so a catalogued issue with no copy still answers; a 体現形
+with copies but neither code is here for title search. Runs with the caller''s rights (change
+shopping-pwa D10; shop-magazines design D9)';
+
 --
 -- shop_add_state: when an add settled (D3; owner, Gate 3: 登録済み settles).
 --
@@ -252,6 +260,21 @@ COMMENT ON COLUMN shop_add_state.settled_at IS
 shop_add_kept row when kept as already_tracked; not the add''s modified_at, which a later warning
 moves. NULL while queued or kept for another reason (triage-layout D3)';
 
+COMMENT ON VIEW shop_add_state IS
+'Each add with its state: added (a copy), withdrawn (the owner gave up), kept (with a reason), or
+queued (none); the status its copy gets; the purchase it was bought in, if any; for a not_found
+add, when it is next looked up (next_retry_at); the 出版社 a kept add matched, by name
+(publishers); the record its last keep read, as {title, creators, 出版者} (found; D1 of
+shop-adds-polish); the variant a kept add names, as {id, name, suggested: {出版社_id, native_name} |
+null} (variant); the owner''s work choice, as {kind: new, title, 巻次}, {kind: separate} or {kind:
+run, 著作_id, edition_type, 巻次 | null} (work_choice; at most one exists); the actions a kept add
+offers besides retry and withdraw, kept_add_offers with make and new only for an ISBN beginning
+9784 (offers; empty unless kept); whether an added add''s 体現形 (the one holding its ISBN) awaits
+NDL (awaiting_ndl); its warnings, as [{kind, detail}] by kind (warnings; empty when none); and when
+it settled (settled_at; triage-layout D3). A withdrawn add keeps the reason it was kept for. Runs
+with the caller''s rights (spec catalog/volume-drafts; D3, D5, D6, D17 of kept-add-actions; D3 of
+kept-add-new-work)';
+
 --
 -- isbn_lookup: the cover and mark of an owned result, online (D9).
 --
@@ -353,3 +376,22 @@ COMMENT ON FUNCTION isbn_lookup(text) IS
 
 REVOKE ALL ON FUNCTION isbn_lookup(text) FROM public, anon;
 GRANT EXECUTE ON FUNCTION isbn_lookup(text) TO authenticated, discovery_worker, service_role;
+
+-- magazine_code_lookup's comment said isbn_lookup's return type "cannot grow
+-- without breaking a cached shop"; it grew above (D8): PostgREST answers in
+-- JSON, so new keys are ignored by an older shop.
+COMMENT ON FUNCTION magazine_code_lookup(text) IS
+'Looks up a magazine issue by its 491 code: isbn_lookup''s columns as shop-magazines made it
+(書籍JANコード for normalized_isbn) plus catalogued, the reading (雑誌コード, 月号, year,
+year_inferred) and creatable. Rows, in order: (1) each 体現形 holding the code, read in its own
+decade (magazine_issue), so two issues ten years apart both appear; (2) when the code reads a 月号
+and a year of a magazine whose 本誌 code it is (著作_雑誌コード), that magazine''s Japanese 雑誌 巻
+whose 巻次 is the fixed form (2027年1月号) and its 冊子 体現形 holding no code, catalogued; (3)
+otherwise, when no row above is of the year read, one uncatalogued row: the magazine''s 著作_id and
+title, the reading, and creatable, true exactly when ensure_magazine_issue would create the issue:
+numbered_by_date, no 冊子 体現形 of the issue''s 巻 holding another code, and a catalogued issue to
+take a 出版社 from. Else nothing (an unknown 雑誌コード, a 増刊, no 月号). A 192 code is 22023
+DETAIL price_barcode; any other code that is not a valid 491 code is 22023 DETAIL invalid_code;
+NULL returns no rows. A sibling of isbn_lookup, kept apart from it; isbn_lookup has since gained
+cover_path, mark_path and mark_mime (triage-layout D8), which this function does not return (spec
+catalog/magazines; shop-magazines design D5)';

@@ -779,6 +779,22 @@ deltas are the authority.
 - [x] **Step 5: Commit.**
       `jj commit -m "docs(openspec): triage-layout verified; scenario map (#420)"`
 
+### Fix round 1 (whole-branch review, 2026-12-22)
+
+- **Rulings (coordinator):** undated candidates come newest discovered first
+  (D7; the triage-page delta now says so). A 著作 folded when 新刊 was shown
+  stays folded until 新刊 is next shown, however few are left: `triage.js` keeps
+  the folded 著作 for the view's life, `foldGroup(rows, kept)` folds them, and
+  `loadCandidates({ shown: true })` from `showPanel` starts afresh.
+- **Fixes:** a redraw draws an open fold's cards at once (`drawFoldCards`), so
+  the page keeps its height and scroll; 表紙を保存 feeds the image line (saving,
+  then saved or what is left) and a quota stop sets the storage
+  line's 「空き容量が足りません」; `imageSrc` shares one download per key; the
+  sort menu closes when focus leaves it and moves with ↑/↓; a held card sets
+  `data-images="settled"` and `#images` counts finished runs (`data-runs`), the
+  signals the stack tests wait on; the migration restates the comments on
+  `shop_add_state`, `isbn_holding` and `magazine_code_lookup`.
+
 ## Sizes (real work, no padding)
 
 About 8.25 h in all; review fixes are inside each task.

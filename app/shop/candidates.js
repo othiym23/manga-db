@@ -84,8 +84,9 @@ export function orderCandidates(
 
 // A group's rows as items to draw: {kind: "card", row}, or, for a 著作 with
 // FOLD_MIN or more rows, one {kind: "fold", workId, rows} where its first row
-// was, its rows kept in order. Rows with no 著作_id never fold.
-export function foldGroup(rows) {
+// was, its rows kept in order. Rows with no 著作_id never fold. A 著作 in
+// `kept` (folded when 新刊 was shown) folds however few rows it has left.
+export function foldGroup(rows, kept = new Set()) {
   const counts = new Map();
   for (const row of rows) {
     const work = row.著作_id ?? null;
@@ -95,7 +96,7 @@ export function foldGroup(rows) {
   const folds = new Map();
   for (const row of rows) {
     const work = row.著作_id ?? null;
-    if (work === null || counts.get(work) < FOLD_MIN) {
+    if (work === null || (counts.get(work) < FOLD_MIN && !kept.has(work))) {
       items.push({ kind: "card", row });
     } else if (folds.has(work)) {
       folds.get(work).rows.push(row);

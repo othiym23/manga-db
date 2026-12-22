@@ -729,19 +729,24 @@ function heldCard(isbn, kind, title, parts, statuses, images) {
     img.alt = t(key);
     return img;
   };
-  if (images?.cover) {
-    imageSrc(images.cover).then((src) => {
-      if (src) card.prepend(image(src, "cover", "cover"));
-    });
-  } else if (navigator.onLine) {
+  const cover = images?.cover
+    ? imageSrc(images.cover).then((src) => {
+        if (src) card.prepend(image(src, "cover", "cover"));
+      })
+    : null;
+  if (!images?.cover && navigator.onLine) {
     const img = amazonImg(isbn);
     if (img) {
       img.className = "cover";
       card.prepend(img);
     }
   }
-  imageSrc(images?.mark ?? null).then((src) => {
+  const mark = imageSrc(images?.mark ?? null).then((src) => {
     if (src) card.append(image(src, "mark", "mark"));
+  });
+  // Both looked for (drawn, or found missing): data-images="settled".
+  Promise.allSettled([cover, mark]).then(() => {
+    card.dataset.images = "settled";
   });
   return card;
 }

@@ -113,8 +113,10 @@ const noNetwork = (error, status) =>
 // card already decided). "ok", "offline", "auth" (the session left aal2;
 // app.js routes on `shop:auth`) or "error"; nothing when a newer load, or a
 // clear, overtook it.
-export async function loadCandidates() {
+export async function loadCandidates({ shown = false } = {}) {
   const token = (loadToken += 1);
+  // 新刊 shown anew: the folds start again from the rows (ruling, fix round 1).
+  if (shown) folded.clear();
   const { data, error, status } = await withRetry(() =>
     timed(
       (signal) =>
@@ -160,17 +162,28 @@ export async function loadCandidates() {
 // Draws `rows` into 候補 in the chosen order.
 function draw(rows) {
   // A fold the owner has open stays open across the redraw a decision's sync
-  // brings (ruling: the list must not close under the owner's finger, D6).
+  // brings, its cards drawn at once, so the page keeps its height and its
+  // scroll (ruling: the list must not close or jump under the owner's
+  // finger, D6).
   const open = new Set(
     [...$("#triage-list").querySelectorAll("details.fold[open]")].map((fold) => foldKey(fold)),
   );
   $("#triage-list").replaceChildren(...orderCandidates(rows, sort).map(renderGroup));
   applyLabels($("#triage-list"));
   for (const fold of $("#triage-list").querySelectorAll("details.fold")) {
-    if (open.has(foldKey(fold))) fold.open = true;
+    folded.add(Number(fold.dataset.workId));
+    if (open.has(foldKey(fold))) {
+      drawFoldCards(fold);
+      fold.open = true;
+    }
   }
   updateCount();
 }
+
+// The 著作 folded since 新刊 was last shown: one stays folded, however few
+// are left, until 新刊 is next shown (ruling, fix round 1), so a sync's
+// redraw never unfolds a row under the owner's finger.
+const folded = new Set();
 
 // The rows last loaded, which a sort choice redraws without a request.
 let loaded = [];
@@ -222,7 +235,8 @@ async function chooseSort(choice) {
 }
 
 // The sort menu opens and closes as ☰ does (D7): its button toggles it; a
-// choice, Escape (focus back to the button) and a tap outside close it.
+// choice, Escape (focus back to the button), a tap outside and Tab out
+// close it.
 function initSort() {
   $("#sort-button").addEventListener("click", () => {
     if ($("#sort-menu").hidden) openSort();
@@ -233,12 +247,29 @@ function initSort() {
     if (choice) chooseSort(choice).catch((error) => console.error(error));
   });
   $("#sort-wrap").addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || $("#sort-menu").hidden) return;
-    closeSort();
-    $("#sort-button").focus();
+    if ($("#sort-menu").hidden) return;
+    if (event.key === "Escape") {
+      closeSort();
+      $("#sort-button").focus();
+      return;
+    }
+    // The arrow keys move between the items, as in a menu; Enter or Space
+    // chooses the focused one (it is a button).
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const items = [...$("#sort-menu").querySelectorAll("button")];
+    const at = items.indexOf(document.activeElement);
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    items[(at + step + items.length) % items.length].focus();
+    event.preventDefault();
   });
   document.addEventListener("click", (event) => {
     if (!$("#sort-menu").hidden && !$("#sort-wrap").contains(event.target)) closeSort();
+  });
+  // Tab out of the menu closes it, as ☰ does; focus leaving for nowhere (a
+  // tap Safari doesn't focus) is not "out": that tap's click still lands.
+  $("#sort-wrap").addEventListener("focusout", (event) => {
+    const to = event.relatedTarget;
+    if (to && !$("#sort-wrap").contains(to)) closeSort();
   });
 }
 
@@ -250,7 +281,7 @@ function renderGroup(group) {
   section.className = "group";
   section.dataset.key = group.key;
   section.append(seriesHeading(group.rows[0]));
-  for (const item of foldGroup(group.rows)) {
+  for (const item of foldGroup(group.rows, folded)) {
     section.append(item.kind === "card" ? renderCard(item.row) : renderFold(item));
   }
   return section;
@@ -288,13 +319,18 @@ function renderFold(fold) {
   summarize(details);
   addImages(summary, fold.rows[0]);
   details.addEventListener("toggle", () => {
-    if (!details.open || details.dataset.drawn) return;
-    details.dataset.drawn = "true";
-    const cards = foldRows.get(details).map(renderCard);
-    details.append(...cards);
-    relabelEditions(details);
+    if (details.open) drawFoldCards(details);
   });
   return details;
+}
+
+// A fold's cards, drawn once: on its first opening, or at once when a redraw
+// restores it open.
+function drawFoldCards(details) {
+  if (details.dataset.drawn) return;
+  details.dataset.drawn = "true";
+  details.append(...foldRows.get(details).map(renderCard));
+  relabelEditions(details);
 }
 
 // A fold's summary from its rows still undecided: 「{first}–{last}巻」 and

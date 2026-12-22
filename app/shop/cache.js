@@ -230,12 +230,6 @@ export function imagesOf(rows) {
   return [...sorted(byKey), ...sorted(amazon)];
 }
 
-// The 600 px rendition, or the original for an SVG (imgproxy rasterizes
-// it) or when the rendition fails. null when neither can be read.
-//
-// An Amazon image is a CORS read with no credentials and no Referer (D3 A):
-// its Blob, "none" for the host's 1 × 1 "no image" reply, or null when it
-// can't be read (offline, timed out, refused).
 // The images an owned result shows (triage-layout D9): the main 書影 of each
 // isbn_holding row with an owned copy, and every row's mark, once each,
 // sorted by key, at the list copies' size and keys (Gate 3).
@@ -262,6 +256,12 @@ export function hasRoom(estimate, count, bytesEach) {
   return count * bytesEach <= (estimate.quota - estimate.usage) / 2;
 }
 
+// The 600 px rendition, or the original for an SVG (imgproxy rasterizes
+// it) or when the rendition fails. null when neither can be read.
+//
+// An Amazon image is a CORS read with no credentials and no Referer (D3 A):
+// its Blob, "none" for the host's 1 × 1 "no image" reply, or null when it
+// can't be read (offline, timed out, refused).
 async function download({ bucket, path, mime }) {
   if (bucket === AMAZON_BUCKET) return downloadAmazon(path);
   const store = db.storage.from(bucket);
@@ -385,14 +385,24 @@ export async function imageSrc(image) {
   // Offline, only what is saved shows (spec client/shopping-pwa: Owned,
   // offline, not saved), even one fetched earlier this session.
   if (!navigator.onLine) return null;
-  if (fetched.has(key)) return fetched.get(key);
-  const blob = await download(image);
-  if (!blob || blob === "none") return null;
-  if (!fetched.has(key)) fetched.set(key, URL.createObjectURL(blob));
+  // One download per key, shared by every card showing it (a シリーズ mark
+  // on many cards); a failed one is asked again next time.
+  if (!fetched.has(key)) {
+    fetched.set(
+      key,
+      download(image).then((blob) => {
+        if (blob && blob !== "none") return URL.createObjectURL(blob);
+        fetched.delete(key);
+        return null;
+      }),
+    );
+  }
   return fetched.get(key);
 }
 
-// The object URLs of images fetched to show and not stored (imageSrc).
+// Images fetched to show and not stored (imageSrc), one object URL per key,
+// kept for the page's life as the saved ones are (`urls`), so a redraw
+// reuses it rather than leaking a new one.
 const fetched = new Map();
 
 // Deletes the cached images whose keys are not in `keep`, and the "no image"

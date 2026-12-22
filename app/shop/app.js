@@ -409,7 +409,7 @@ function showPanel(name) {
   // session is known it only says it is loading.
   if (name === "triage") {
     renderOwnerLists();
-    if (appView) loadCandidates();
+    if (appView) loadCandidates({ shown: true });
     else showCandidatesLoading();
   }
   // The purchases view lists the refused purchases itself (D9).
@@ -1288,6 +1288,10 @@ let imagesRun = null;
 function refreshImages() {
   imagesRun ??= saveImages().finally(() => {
     imagesRun = null;
+    // Runs finished, on the image line: a signal for the stack tests that a
+    // whole run, owned pass included, is over.
+    const line = $("#images");
+    line.dataset.runs = String(Number(line.dataset.runs ?? 0) + 1);
   });
   return imagesRun;
 }
@@ -1325,7 +1329,18 @@ async function saveOwned(holdings) {
   }
   coversNoRoom = owned.length > 0 && !hasRoom(estimate, owned.length, OWNED_IMAGE_BYTES);
   if (coversNoRoom || owned.length === 0) return;
-  await cacheImages(owned, () => {}, { lanes: 1 });
+  // On the image line as the list's are (fix round 1): counting up, then
+  // saved, or how many are left for the next sync, so the owner sees when
+  // the fill is done and Wi-Fi can be left.
+  const { added, saved, total, full } = await cacheImages(
+    owned,
+    (progress) => setImages({ key: "imagesSaving", ...progress }),
+    { lanes: 1 },
+  );
+  coversNoRoom = full;
+  if (full) setImages({ key: "imagesFull", saved, total });
+  else if (saved < total) setImages({ key: "imagesPartial", saved, total });
+  else if (added > 0) setImages({ key: "imagesSaved", saved, total });
 }
 
 // 「表紙を保存」 (D9): remembered on the device, so each later sync fills in

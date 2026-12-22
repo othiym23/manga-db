@@ -1735,7 +1735,8 @@ def test_no_cover_no_placeholder(stack, world, shop_signed_in):
 # Storage that is not persistent, and, with sessionStorage "quota" set,
 # full: storing an image is refused for quota (cache.js stops the run).
 SHORT_STORAGE = """(() => {
-  if (navigator.storage) navigator.storage.persisted = async () => false;
+  // On the prototype: WebKit ignores a method set on navigator.storage itself.
+  if (self.StorageManager) StorageManager.prototype.persisted = async () => false;
   if (sessionStorage.getItem("quota") !== "full") return;
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...args) {
@@ -1759,6 +1760,11 @@ def test_images_short_and_storage(stack, world, shop_signed_in):
     page.route(STORAGE_ROUTE, fail)
     try:
         _fresh(page)
+        # The page reads the patched answer, not WebKit's own (fix round 1).
+        assert page.evaluate(
+            "() => navigator.storage.persisted === StorageManager.prototype.persisted"
+            " && navigator.storage.persisted.toString().includes('false')"
+        )
         _open_menu(page)
         expect(images).to_have_text(
             re.compile(r"^画像 \d+ / \d+ を保存（残りは次の同期で）$"), timeout=15_000
@@ -3878,8 +3884,20 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
     5). 百合を先に off."""
     page = shop_signed_in
     ids = _candidate_world(stack, "771")
+    # 三巻 1–3, in 試験社's no-シリーズ group, released before the rest: a
+    # fold that keeps folding with two left (ruling, fix round 1).
+    trio = [
+        add_candidate(
+            stack,
+            str(n),
+            _isbn13(f"9784771{90 + n:05d}"),
+            work=f"{TRIAGE_TITLE}三巻",
+            release_date=f"2026-10-0{n}",
+        )
+        for n in (1, 2, 3)
+    ]
     (pending,) = _query(stack, "SELECT count(*) FROM discovery_candidates")
-    assert pending >= 46, pending
+    assert pending >= 49, pending
     page.evaluate(SET_TRIAGE_SORT, {"newest": True, "yuriFirst": False})
     page.set_viewport_size({"width": 390, "height": 844})
     try:
@@ -3904,7 +3922,8 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         expect(card.locator("dt")).to_have_count(0)
         expect(card.locator(".release")).to_have_text("1月17日")
         # A long series folds: one closed row, with no card in it yet.
-        fold = page.locator("#triage-list details.fold")
+        expect(page.locator("#triage-list details.fold")).to_have_count(2)
+        fold = page.locator("#triage-list details.fold", has_text=f"{TRIAGE_TITLE}長編")
         expect(fold).to_have_count(1)
         expect(fold).not_to_have_attribute("open", "")
         expect(fold.locator("summary")).to_contain_text(f"{TRIAGE_TITLE}長編")
@@ -3928,7 +3947,7 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         _candidate_card(page, ids["長編"][19]).evaluate(
             "(el) => el.scrollIntoView({ block: 'center' })"
         )
-        page.wait_for_timeout(200)
+        page.wait_for_function(TRIAGE_STUCK, arg=ids["長編"][19])
         tops = page.evaluate(
             """(id) => {
               const box = (el) => el.getBoundingClientRect();
@@ -3945,8 +3964,74 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         assert tops["section"] < tops["header"], tops  # scrolled past its top
         assert abs(tops["head"]["top"] - tops["header"]) <= 1, tops
         assert abs(tops["group"] - tops["head"]["bottom"]) <= 1, tops
+        # Deciding deep in an open fold: after the sync's redraw the fold is
+        # still open and the page hasn't moved (ruling, fix round 1).
+        scroll = page.evaluate("() => scrollY")
+        assert scroll > 0, scroll
+        _mark_list_stale(page)
+        deep = _candidate_card(page, ids["長編"][19])
+        deep.locator("button[data-action=want]").click()
+        expect(deep).to_have_count(0)
+        _await_status(page, stack, ids["長編"][19], "want")
+        _await_redraw(page)
+        expect(fold).to_have_attribute("open", "")
+        expect(fold.locator("article.candidate")).to_have_count(39)
+        assert abs(page.evaluate("() => scrollY") - scroll) <= 1
+        landed = page.evaluate("() => window.__redrawScroll")
+        assert landed and all(abs(y - scroll) <= 1 for y in landed), (scroll, landed)
+        # A fold stays a fold until 新刊 is shown again, even with two left.
+        three = page.locator(
+            "#triage-list details.fold", has_text=f"{TRIAGE_TITLE}三巻"
+        )
+        expect(three.locator(".fold-count")).to_have_text("3冊")
+        three.locator("summary").click()
+        _mark_list_stale(page)
+        first = _candidate_card(page, trio[0])
+        first.locator("button[data-action=want]").click()
+        expect(first).to_have_count(0)
+        _await_status(page, stack, trio[0], "want")
+        _await_redraw(page)
+        expect(three).to_have_count(1)
+        expect(three.locator(".fold-count")).to_have_text("2冊")
+        expect(three.locator("article.candidate")).to_have_count(2)
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
+
+
+# 候補's heading under the bar, and the group's under it (sticky settled).
+TRIAGE_STUCK = """(id) => {
+  const box = (el) => el.getBoundingClientRect();
+  const card = document.querySelector(`article.candidate[data-copy-id="${id}"]`);
+  const header = box(document.querySelector("header")).bottom;
+  const head = box(document.querySelector("#triage-candidates > .section-head"));
+  const group = box(card.closest("section.group").querySelector("h2")).top;
+  return Math.abs(head.top - header) <= 1 && Math.abs(group - head.bottom) <= 1;
+}"""
+
+
+def _mark_list_stale(page) -> None:
+    """Marks 候補's groups, so _await_redraw can see them replaced, and
+    records scrollY as each redraw lands (window.__redrawScroll), in the
+    observer's microtask: before any later task (a fold's toggle event)
+    could fill the page back in, so a redraw that shrinks it shows."""
+    page.evaluate(
+        """() => {
+          const list = document.getElementById("triage-list");
+          list.querySelectorAll("section.group").forEach((g) => { g.dataset.stale = "1"; });
+          window.__redrawScroll = [];
+          window.__redrawObserver?.disconnect();
+          window.__redrawObserver = new MutationObserver(() => window.__redrawScroll.push(scrollY));
+          window.__redrawObserver.observe(list, { childList: true });
+        }"""
+    )
+
+
+def _await_redraw(page) -> None:
+    """Waits until 候補 has been drawn anew (a sync's loadCandidates)."""
+    page.wait_for_function(
+        "() => document.querySelector('#triage-list section.group')"
+        " && !document.querySelector('#triage-list [data-stale]')"
+    )
 
 
 def _sort_choose(page, choice: str) -> None:
@@ -4050,6 +4135,27 @@ def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
         page.keyboard.press("Escape")
         expect(menu).to_be_hidden()
         expect(button).to_be_focused()
+        # A tap outside closes it.
+        button.click()
+        expect(menu).to_be_visible()
+        page.locator("#triage-candidates > .section-head h3").click()
+        expect(menu).to_be_hidden()
+        # Chosen from the keyboard: ↓ to 新しい順's neighbour and back, Enter.
+        button.click()
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(pressed["oldest"]).to_be_focused()
+        page.keyboard.press("ArrowUp")
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(menu).to_be_hidden()
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "true")
+        expect(button).to_be_focused()
+        # Focus moving out of the menu (as Tab does) closes it.
+        button.click()
+        expect(menu).to_be_visible()
+        page.locator("#triage-list details.fold > summary").first.focus()
+        expect(menu).to_be_hidden()
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
 
@@ -5825,6 +5931,32 @@ def _isbn_of_manifestation(conn, manifestation: int) -> str:
     ).fetchone()[0]
 
 
+# Every text the image line shows, in order, from the page's start (fix
+# round 1: the owner sees the fill count up and end).
+IMAGES_SEEN = """(() => {
+  window.__imagesSeen = [];
+  document.addEventListener("DOMContentLoaded", () => {
+    const line = document.getElementById("images");
+    new MutationObserver(() => {
+      if (!line.hidden) window.__imagesSeen.push(line.textContent);
+    }).observe(line, { childList: true, characterData: true, subtree: true, attributes: true });
+  });
+})()"""
+
+
+def _images_run(page) -> None:
+    """Taps 同期 and waits until a whole images run, owned pass included, has
+    ended (app.js counts them on #images' data-runs)."""
+    runs = page.evaluate(
+        "() => Number(document.getElementById('images').dataset.runs ?? 0)"
+    )
+    _from_menu(page, "#send")
+    page.wait_for_function(
+        "(n) => Number(document.getElementById('images').dataset.runs ?? 0) > n",
+        arg=runs,
+    )
+
+
 def _held(page):
     return page.locator("#scan-result article.card.held")
 
@@ -5846,7 +5978,10 @@ def test_owned_result_images(stack, world, shop_signed_in):
     a sync; Resumed after a reload."""
     page = shop_signed_in
     page.add_init_script(PERSIST_SPY)
+    page.add_init_script(IMAGES_SEEN)
     g = _owned_with_images(stack)
+    early = []  # every request, from before the first load of this world
+    page.on("request", lambda request: early.append(request.url))
     keys = {name: f"cover_image/{g[name]}" for name in ("cover1", "cover2")}
     keys["mark"] = f"composite_mark/{g['mark']}"
     result = page.locator("#scan-result")
@@ -5865,11 +6000,13 @@ def test_owned_result_images(stack, world, shop_signed_in):
     expect(page.locator("#full")).to_be_visible()
     page.locator("#full").click()
     expect(page.locator("#full")).to_be_hidden()
-    # Not started by itself: the list's images are saved, no owned cover.
-    stored = _await_keys(
-        page, [f"cover_image/shop-test/{_a1_manifestation(stack, world)}.png"]
-    )
+    # Not started by itself: after a whole images run, no owned cover is
+    # stored, and G2's, never shown, was never asked for.
+    _images_run(page)
+    stored = page.evaluate(IMAGE_KEYS)
+    assert f"cover_image/shop-test/{_a1_manifestation(stack, world)}.png" in stored
     assert not {keys["cover1"], keys["cover2"]} & set(stored), stored
+    assert not [u for u in early if g["cover2"] in u], early
     # 2. Offline, not saved: no image, no placeholder; band, title and ISBN.
     page.context.set_offline(True)
     try:
@@ -5880,7 +6017,7 @@ def test_owned_result_images(stack, world, shop_signed_in):
         expect(result.locator(".verdict")).to_have_text("所蔵済み")
         expect(held.locator(".title")).to_have_text(f"{TITLE}G 1")
         expect(held.locator(".isbn")).to_have_count(1)
-        page.wait_for_timeout(500)  # an image would have been drawn by now
+        expect(held).to_have_attribute("data-images", "settled")
         expect(result.locator("img")).to_have_count(0)
         assert held.evaluate("(c) => [...c.children].map((e) => e.className)") == [
             "body"
@@ -5897,12 +6034,22 @@ def test_owned_result_images(stack, world, shop_signed_in):
     persisted = "() => Number(sessionStorage.getItem('persisted') ?? 0)"
     before = page.evaluate(persisted)  # boot asks once already
     page.route(fail_g2, fail)
+    images = page.locator("#images")
     try:
         _from_menu(page, "#save-covers")
         stored = _await_keys(page, [keys["cover1"], keys["mark"]])
         assert {keys["cover1"], keys["mark"]} <= set(stored), stored
         assert keys["cover2"] not in stored
         assert page.evaluate(persisted) == before + 1
+        # The image line counted up, then said one is left for the next sync.
+        # (Other tests' marks the snapshot names may be among them.)
+        partial = re.compile(r"^画像 (\d+) / (\d+) を保存（残りは次の同期で）$")
+        expect(images).to_have_text(partial)
+        saved, total = map(int, partial.match(images.text_content()).groups())
+        assert saved == total - 1 >= 2, (saved, total)
+        seen = page.evaluate("() => window.__imagesSeen")
+        assert f"画像を保存中 0 / {total}" in seen, seen
+        assert f"画像を保存中 {saved} / {total}" in seen, seen
     finally:
         page.unroute(fail_g2, fail)
     # Resumed after a reload; saved after a sync: G2's cover, and no second
@@ -5911,9 +6058,15 @@ def test_owned_result_images(stack, world, shop_signed_in):
     page.on("request", lambda request: asked.append(request.url))
     page.reload()
     _app_shown(page)
-    _from_menu(page, "#send")
-    stored = _await_keys(page, [keys["cover2"]])
+    _images_run(page)
+    stored = page.evaluate(IMAGE_KEYS)
     assert keys["cover2"] in stored, stored
+    # Saving, then done: the owner can leave Wi-Fi.
+    seen = page.evaluate("() => window.__imagesSeen")
+    assert "画像を保存中 0 / 1" in seen, seen
+    assert seen.index("画像をすべて保存しました（1）") > seen.index(
+        "画像を保存中 0 / 1"
+    ), seen
     assert not [u for u in asked if g["cover1"] in u or g["mark"] in u], asked
     # 4. Offline, saved: both from the device.
     page.context.set_offline(True)
