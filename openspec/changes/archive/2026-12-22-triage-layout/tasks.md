@@ -39,5 +39,5 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 8. Verify
 
-- [ ] 8.1 Every check, the scenario → test map, the PR body and Gate 4's device
+- [x] 8.1 Every check, the scenario → test map, the PR body and Gate 4's device
       steps (plan Task 8)
