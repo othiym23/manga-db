@@ -87,6 +87,24 @@ def test_jpeg_png_webp_returned_byte_for_byte(image_server, path, served, mime):
     assert not {"Cookie", "Referer"} & set(headers)
 
 
+def test_connection_close_reply_read(image_server):
+    # A reply that closes the connection (Connection: close, or any HTTP/1.0
+    # server) makes http.client close the socket after the headers; reading
+    # the body must not then fail as "network" (seen in the stack, Task 3).
+    def route(h):
+        h.send_response(200)
+        h.send_header("Content-Length", str(len(PNG)))
+        h.send_header("Connection", "close")
+        h.end_headers()
+        h.wfile.write(PNG)
+        h.close_connection = True
+
+    image_server.routes["/close.png"] = route
+    result = guard.fetch(image_server.url("/close.png"), allow_loopback=True)
+    assert isinstance(result, guard.Fetched), result
+    assert result.bytes == PNG
+
+
 def test_bad_scheme_refused():
     assert guard.fetch("ftp://x/a.jpg") == guard.Refused("bad_scheme", None)
 

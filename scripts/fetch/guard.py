@@ -251,7 +251,10 @@ def _get(
         if length and length.isdigit() and int(length) > MAX_BYTES:
             raise _Refusal("too_large")
         body = bytearray()
-        while True:
+        # Once the body is read, http.client closes its file; on a reply that
+        # closes the connection, that closes sock too (EBADF on the next
+        # settimeout): stop when the response is closed, not at an empty read.
+        while not resp.isclosed():
             sock.settimeout(_remaining(deadline))
             chunk = resp.read1(CHUNK)
             if not chunk:
