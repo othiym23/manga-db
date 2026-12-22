@@ -30,4 +30,4 @@ Size: about 2 hours. No schema change, no NDL request.
       `mise exec -- openspec validate cart-tap-race --strict`.
 - [x] 3.2 The new test, and the cart, status-pill, queue and undo stack tests.
       Then the whole shop stack file once.
-- [ ] 3.3 A scenario → test table in the PR.
+- [x] 3.3 A scenario → test table in the PR.
