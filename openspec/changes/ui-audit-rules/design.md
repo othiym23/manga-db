@@ -106,8 +106,10 @@ in the change that applies it:
 
 ## Risks
 
-- **Fonts differ between the test browser and iOS.** The stack tests run WebKit
-  with the test machine's fonts; line boxes on an iPhone can differ by a
-  character or two. The checks test structure (one line box, a shared line), not
-  widths in pixels, so they hold across fonts. The owner's device check at Gate
-  4 remains.
+- **Fonts differ between the test browser and iOS.** The stack tests run WebKit,
+  the engine Safari on iOS uses, so line breaking follows the same rules as on
+  the iPhone. That makes this risk smaller than it would be with Chromium; what
+  remains is the fonts: the test machine's fonts are not iOS's, so a line box
+  can still differ by a character or two. The checks test structure (one line
+  box, a shared line), not widths in pixels, so they hold across fonts. The
+  owner's device check at Gate 4 remains.

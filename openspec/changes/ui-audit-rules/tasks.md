@@ -26,10 +26,12 @@ request.
 
 ## 2. A label stays on one line (about 1.5 h)
 
-- [ ] 2.1 Tests, red first: "新刊's actions with a cover at 390 px", "Every
-      label in the shop at 320 px" (Japanese, then English), "The header at 320
-      px". The seeded world needs a candidate with an Amazon cover (the cover
-      fixtures already exist for #388) and a 会計 board with two lines.
+- [ ] 2.1 Tests, red first: "新刊's actions with a cover at 390 px" (kept as a
+      test even if 1.1 finds 「買いたい」 no longer wraps, so the wrap can't
+      come back unseen), "Every label in the shop at 320 px" (Japanese, then
+      English), "The header at 320 px". The seeded world needs a candidate with
+      an Amazon cover (the cover fixtures already exist for #388) and
+      a 会計 board with two lines.
 - [ ] 2.2 新刊: `white-space: nowrap` on its buttons if 1.1 finds it missing;
       the actions row as a wrapping flex row, so a button that doesn't fit moves
       whole. Keep "The main action is a pastel accent button" passing.
