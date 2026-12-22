@@ -231,34 +231,57 @@ function heading(tag, className, text, labelKey) {
   return el;
 }
 
-// The list's nodes: an h2.group-publisher at each 出版社 and, for the want
-// list, an h3.group-series at each シリーズ (or "no レーベル"), then the cards;
-// then the 同人誌 (doujinshiRowsFor), an h2.group-circle at each first
-// サークル.
+// A want-list heading (shop-native-chrome D8): 「出版社 › シリーズ」, or the
+// 出版社 and 「レーベルなし」.
+function seriesHeading(row) {
+  const el = document.createElement("h2");
+  el.className = "group-series";
+  el.append(
+    heading("span", "publisher", row["出版社"], "noPublisher"),
+    " › ",
+    heading("span", "series", row["シリーズ"], "noSeries"),
+  );
+  return el;
+}
+
+// The list's nodes (shop-native-chrome D8): a section per group, headed by
+// an h2 that sticks under the header while the group's cards scroll. On the
+// want list a group is a シリーズ (h2.group-series, seriesHeading); on the
+// other presets, a 出版社 (h2.group-publisher). Then the 同人誌
+// (doujinshiRowsFor), a group per first サークル (h2.group-circle).
 export function renderList(preset, rows, doujinshi = []) {
   const fragment = document.createDocumentFragment();
-  let publisher;
-  let series;
+  const bySeries = preset === "want";
+  let group = null;
+  let key;
+  const open = (next, title) => {
+    key = next;
+    group = document.createElement("section");
+    group.className = "group";
+    group.append(title);
+    fragment.append(group);
+  };
   for (const row of rows) {
-    if (row["出版社_id"] !== publisher) {
-      publisher = row["出版社_id"];
-      series = undefined;
-      fragment.append(heading("h2", "group-publisher", row["出版社"], "noPublisher"));
+    const next = bySeries
+      ? `${row["出版社_id"]} ${row["シリーズ_id"]}`
+      : `${row["出版社_id"]}`;
+    if (group === null || next !== key) {
+      open(
+        next,
+        bySeries
+          ? seriesHeading(row)
+          : heading("h2", "group-publisher", row["出版社"], "noPublisher"),
+      );
     }
-    if (preset === "want" && row["シリーズ_id"] !== series) {
-      series = row["シリーズ_id"];
-      fragment.append(heading("h3", "group-series", row["シリーズ"], "noSeries"));
-    }
-    fragment.append(renderCard(row));
+    group.append(renderCard(row));
   }
-  let circle;
+  group = null;
   for (const row of doujinshi) {
-    const first = row["サークル_id"]?.[0] ?? null;
-    if (first !== circle) {
-      circle = first;
-      fragment.append(heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
+    const next = `${row["サークル_id"]?.[0] ?? null}`;
+    if (group === null || next !== key) {
+      open(next, heading("h2", "group-circle", row["サークル"]?.[0], "noCircle"));
     }
-    fragment.append(renderDoujinshiCard(row));
+    group.append(renderDoujinshiCard(row));
   }
   applyLabels(fragment);
   return fragment;

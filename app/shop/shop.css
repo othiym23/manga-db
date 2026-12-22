@@ -538,19 +538,26 @@ select {
   inset: min(0px, (100% - var(--control-height)) / 2) 0;
 }
 
-#list h2,
-#list h3 {
-  margin: 0.5rem 0 0;
-  overflow-wrap: break-word;
+/* A group of the list: its heading, then its cards (D8). */
+#list .group {
+  display: grid;
+  gap: 0.75rem;
 }
 
+/* A group's heading sticks under the header (its measured height, design
+   Risks) while the group's cards scroll, as an iOS section header does; the
+   next group's heading pushes it out. Opaque, over the cards it covers. */
 #list h2 {
-  font-size: 1.05rem;
-}
-
-#list h3 {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 1;
+  margin: 0;
+  padding: 0.35rem 0;
+  background: var(--bg);
   color: var(--accent-text);
   font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: break-word;
 }
 
 /* The cover (if any) on the left, the mark (if any) on the right; a missing

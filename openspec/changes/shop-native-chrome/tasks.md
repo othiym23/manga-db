@@ -55,8 +55,8 @@ menu, scan button), then 5–7 (list). About 6 h in all.
 
 ## 6. Sections
 
-- [ ] 6.1 Tests: "One heading per シリーズ" and "The heading sticks".
-- [ ] 6.2 `renderList`: on the want list, one `h2` per シリーズ reading 「出版社
+- [x] 6.1 Tests: "One heading per シリーズ" and "The heading sticks".
+- [x] 6.2 `renderList`: on the want list, one `h2` per シリーズ reading 「出版社
       › シリーズ」. On the used bookstore list, the 出版社. Both sticky, at the
       header's measured height.
 

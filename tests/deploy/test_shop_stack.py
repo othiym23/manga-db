@@ -875,7 +875,7 @@ def _check_theme_offline(page, world) -> None:
     scheme (pwa-theme-and-icons D1, D3), and サインアウト is in the error
     colour (shop-native-chrome D3)."""
     card = _card(page, world["want"][0])
-    heading = page.locator("#list h3").first
+    heading = page.locator("#list h2").first
     expect(heading).to_be_visible()
     shown = (heading, card.locator(".status"), _offline(page))
     for scheme, t in _schemes(page):
@@ -1288,32 +1288,87 @@ def test_presets_hide_committed(stack, world, shop_signed_in):
         _shows(page, [c["want"]], [c["proxy request"], c["ordered"]])
 
 
+# Where a group's heading is drawn, with 出版社B's group scrolled so that
+# its last card is in view: the header's bottom, the group's first and last
+# cards, the heading's top and whether it is what shows at its own place.
+STUCK = """([first, last, name]) => {
+  const box = (el) => el.getBoundingClientRect();
+  const card = (id) => box(document.querySelector(
+    `#list article.card[data-copy-id="${id}"]`));
+  const heading = [...document.querySelectorAll("#list h2")]
+    .find((h) => h.textContent.includes(name));
+  const h = box(heading);
+  const hit = document.elementFromPoint(h.left + 4, (h.top + h.bottom) / 2);
+  return {header: box(document.querySelector("header")).bottom,
+    first: card(first).bottom, last: [card(last).top, card(last).bottom],
+    viewport: innerHeight, top: h.top, shown: heading.contains(hit)};
+}"""
+
+
 def test_want_list_order(stack, world, shop_signed_in):
+    """Shelf order, and scenarios (client/shopping-pwa: The want list's
+    sections stay in view) One heading per シリーズ, two シリーズ of one
+    出版社 and a 出版社 with none, and The heading sticks, 390 px in Japanese
+    and 320 px in English. On the used bookstore list the heading is the
+    出版社."""
     page = shop_signed_in
     _fresh(page)
     _shows(page, [world["a1"]])
     ids = {str(world[k]) for k in ("a1", "a2", "b2", "b10")}
     sequence = page.evaluate(
-        """() => [...document.querySelectorAll("#list > *")].map((el) =>
-          el.matches("article.card") ? el.dataset.copyId
-          : el.tagName.toLowerCase() + ":" + el.textContent.trim())"""
+        """() => [...document.querySelectorAll("#list h2, #list h3, #list article.card")]
+          .map((el) => el.matches("article.card") ? el.dataset.copyId
+            : el.tagName.toLowerCase() + ":" + el.textContent.trim())"""
     )
     items = [
         item
         for item in sequence
         if item in ids or (":" in item and item.split(":", 1)[1].startswith(TITLE))
     ]
-    assert items[:8] == [
-        f"h2:{PUBLISHER}",
-        f"h3:{SERIES_1}",
+    assert items[:7] == [
+        f"h2:{PUBLISHER} › {SERIES_1}",
         str(world["a1"]),
         str(world["a2"]),
-        f"h3:{SERIES_2}",
+        f"h2:{PUBLISHER} › {SERIES_2}",
         str(world["b2"]),
         str(world["b10"]),
-        f"h2:{PUBLISHER_B}",
+        f"h2:{PUBLISHER_B} › レーベルなし",
     ]
-    assert page.locator("#list h2.group-publisher", has_text=PUBLISHER_B).count() == 1
+    # One heading per シリーズ, none naming the 出版社 alone.
+    headings = [item for item in sequence if ":" in item]
+    assert all(item.startswith("h2:") and " › " in item for item in headings), headings
+    assert page.locator("#list h2.group-series", has_text=PUBLISHER_B).count() == 1
+    # The heading sticks under the header while its last card is in view.
+    first, last = world["c"]["want"], world["f"]
+    try:
+        for width, lang, none in (
+            (390, "ja", "レーベルなし"),
+            (320, "en", "No imprint"),
+        ):
+            page.set_viewport_size({"width": width, "height": 400})
+            _from_menu(page, f'[data-lang="{lang}"]')
+            # Drawn in the language before it is scrolled.
+            expect(
+                page.locator("#list h2.group-series", has_text=PUBLISHER_B)
+            ).to_have_text(f"{PUBLISHER_B} › {none}")
+            _sync_idle(page)
+            _card(page, last).evaluate("(c) => c.scrollIntoView({block: 'end'})")
+            got = page.evaluate(STUCK, [first, last, PUBLISHER_B])
+            where = (width, lang, got)
+            assert got["first"] < 0, where  # the first card above the viewport
+            assert got["last"][0] < got["viewport"], where
+            assert got["last"][1] <= got["viewport"] + 1, where
+            assert abs(got["top"] - got["header"]) <= 1, where
+            assert got["shown"], where
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+    # The used bookstore list: one heading per 出版社.
+    _preset(page, "used")
+    used = page.locator("#list h2.group-publisher")
+    expect(used.filter(has_text=PUBLISHER_B)).to_have_text(PUBLISHER_B)
+    texts = used.all_text_contents()
+    assert PUBLISHER in [t.strip() for t in texts], texts
+    assert not any("›" in t for t in texts), texts
 
 
 def test_out_of_print_market_only(stack, world, shop_signed_in):
