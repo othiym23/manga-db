@@ -21,6 +21,9 @@
   --control-height: 44px;
   --control-pad: 0.5rem 0.9rem;
   --control-radius: 10px;
+  /* The header's height, measured by app.js (shop-native-chrome, design
+     Risks); this is its one-row height before the first measure. */
+  --header-height: 54px;
   font-family:
     -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
     sans-serif;
@@ -184,7 +187,7 @@ nav {
   max-width: calc(100vw - 2rem);
   /* Within the viewport under the header, whose height app.js measures
      (it wraps at 320 px in English; design Risks). */
-  max-height: calc(100dvh - var(--header-height, 3.5rem) - 0.75rem);
+  max-height: calc(100dvh - var(--header-height) - 0.75rem);
   overflow-y: auto;
   padding: 0.5rem;
   background: var(--card);

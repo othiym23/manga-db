@@ -1403,6 +1403,17 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     # enough to uncover what the button floats over).
     _open_board(page)
     expect(fab).to_be_visible()
+    # Hidden while typing; A picker is not typing (same requirement,
+    # shop-native-chrome D5): レシート番号 takes the keyboard, 小売店 opens
+    # the system picker.
+    number = page.locator('#board input[name="store_transaction_id"]')
+    number.focus()
+    expect(fab).to_be_hidden()
+    number.blur()
+    expect(fab).to_be_visible()
+    page.locator("#board-store").focus()
+    expect(fab).to_be_visible()
+    page.locator("#board-store").blur()
     page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
     clash = page.evaluate(
         """() => {
@@ -4915,6 +4926,9 @@ def _scan(page, name: str, *args):
 
 
 def _open_scan(page) -> None:
+    # The keyboard closed first: the scan button hides while a text field has
+    # focus (spec client/shopping-pwa: Scanning starts from a floating button).
+    page.evaluate("() => document.activeElement?.blur()")
     page.click("#scan-fab")
     expect(page.locator("#isbn-input")).to_be_visible()
 

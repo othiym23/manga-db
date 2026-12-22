@@ -39,9 +39,9 @@ menu, scan button), then 5–7 (list). About 6 h in all.
 
 ## 4. Scan button
 
-- [ ] 4.1 Tests: "Hidden while typing" and "A picker is not typing", with the
+- [x] 4.1 Tests: "Hidden while typing" and "A picker is not typing", with the
       existing scenarios still passing.
-- [ ] 4.2 `focusin`/`focusout` on the document feed `showScanButton`, for text
+- [x] 4.2 `focusin`/`focusout` on the document feed `showScanButton`, for text
       inputs and textareas only.
 
 ## 5. List controls

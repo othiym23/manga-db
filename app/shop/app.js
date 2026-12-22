@@ -232,9 +232,24 @@ let panelShown = "list";
 // shown by route() when no cached list showed it first.
 let viewRestored = false;
 let pendingPanel = null;
+// Hidden too while a text field has focus (shop-native-chrome D5): an input
+// that takes typing, or a textarea. A select, a checkbox or a date opens a
+// picker, not the keyboard.
+let typing = false;
+const TYPED =
+  "textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file], [type=hidden], [type=image], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
 function showScanButton() {
-  $("#scan-fab").hidden = !appView || panelShown === "scan" || panelShown === "triage";
+  $("#scan-fab").hidden =
+    !appView || typing || panelShown === "scan" || panelShown === "triage";
 }
+document.addEventListener("focusin", (event) => {
+  typing = event.target instanceof Element && event.target.matches(TYPED);
+  showScanButton();
+});
+document.addEventListener("focusout", () => {
+  typing = false;
+  showScanButton();
+});
 
 // The header names the view shown (shop-native-chrome D1), 新刊 with its
 // count (triage.js fills #title-count), and 「漫画女神」 on the sign-in views.
