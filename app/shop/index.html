@@ -73,6 +73,8 @@
           <button type="button" data-menu="purchases" data-i18n="purchases" hidden>
             購入履歴
           </button>
+          <!-- unified-app D4: the views first, then the settings. -->
+          <button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊</button>
           <hr data-menu-rule hidden />
           <button type="button" data-lang="ja" lang="ja" aria-current="true">
             日本語
@@ -287,8 +289,8 @@
 
         <!-- Title search (search.js) over the device's copies, owned volumes,
              同人誌 and adds, and circle search; with no match, the add form,
-             the title filled in. The adds and their outcomes (adds.js)
-             follow. -->
+             the title filled in. The adds and their outcomes are listed in
+             新刊 (unified-app D19). -->
         <section id="view-search" data-view-panel="search" hidden>
           <h2 data-i18n="search">検索</h2>
           <form id="search-form" role="search" novalidate>
@@ -324,16 +326,6 @@
             <p class="error" role="alert"></p>
             <button type="submit" data-i18n="add">追加</button>
           </form>
-          <!-- The unlinked 出版社 names no kept add offering a link names
-               (adds.js renderVariants; kept-add-actions D12). -->
-          <section id="variants" hidden>
-            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
-            <ul></ul>
-          </section>
-          <section id="adds" hidden>
-            <h3 data-i18n="addsHeading">追加した資料</h3>
-            <ul></ul>
-          </section>
         </section>
 
         <!-- The 会計 board (cart.js): the copies in the cart and the other
@@ -582,6 +574,26 @@
           <h2 data-i18n="purchases">購入履歴</h2>
           <ul id="purchase-list"></ul>
         </section>
+        <!-- 新刊 (unified-app D2, D3): the discovered volumes, read live
+             from discovery_candidates each time the view is shown (triage.js);
+             never stored, so offline it says so and lists nothing. -->
+        <section id="view-triage" data-view-panel="triage" hidden>
+          <h2><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
+          <!-- The unlinked 出版社 names no kept add offering a link names
+               (adds.js renderVariants; kept-add-actions D12), then the adds and
+               their outcomes (adds.js), above the candidates (unified-app D19). -->
+          <section id="variants" hidden>
+            <h3 data-i18n="variantsHeading">未登録の出版社名</h3>
+            <ul></ul>
+          </section>
+          <section id="adds" hidden>
+            <h3 data-i18n="addsHeading">追加した資料</h3>
+            <ul></ul>
+          </section>
+          <p id="triage-status" role="status" hidden></p>
+          <div id="triage-list"></div>
+          <p id="triage-empty" data-i18n="triage.empty" hidden>候補はもうありません</p>
+        </section>
       </div>
     </main>
 
@@ -629,6 +641,54 @@
           <p class="status"></p>
           <button type="button" class="cart primary" data-i18n="addToCart">
             カゴに入れる
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- A 新刊 card (triage.js): the cover box is removed for an ISBN
+         with no Amazon address. -->
+    <template id="candidate-card">
+      <article class="candidate">
+        <div class="cover-box">
+          <p class="amazon-tag"></p>
+        </div>
+        <dl>
+          <div class="title">
+            <dt data-i18n="triage.title">書名</dt>
+            <dd data-field="著作の優先タイトル"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.edition">版</dt>
+            <dd data-field="edition_type"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.volume">巻次</dt>
+            <dd data-field="巻次"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.release">発売日</dt>
+            <dd data-field="release_date"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.publisher">出版社</dt>
+            <dd data-field="出版社"></dd>
+          </div>
+          <div>
+            <dt data-i18n="triage.isbn">ISBN</dt>
+            <dd data-field="isbn"></dd>
+          </div>
+        </dl>
+        <div class="actions">
+          <button type="button" class="primary" data-action="want" data-i18n="triage.want">
+            買いたい
+          </button>
+          <button type="button" data-action="queued" data-i18n="triage.queued">後で</button>
+          <button type="button" data-action="research" data-i18n="triage.research">
+            調べる
+          </button>
+          <button type="button" data-action="dismiss" data-i18n="triage.dismiss">
+            見送り
           </button>
         </div>
       </article>

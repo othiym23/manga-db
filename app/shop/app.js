@@ -127,6 +127,15 @@ import {
   pendingPurchases,
   syncNow,
 } from "./sync.js";
+import {
+  clearCandidates,
+  initTriage,
+  lastLoadOffline,
+  loadCandidates,
+  relabelCandidates,
+  showCandidatesLoading,
+  showCandidatesOffline,
+} from "./triage.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -211,11 +220,18 @@ async function refreshStorage() {
 let repeatTimer = null;
 
 // The scan button (Gate 4 changes): shown on the app view, except on the
-// scan view, which it would cover and which it opens.
+// scan view, which it would cover and which it opens, and on 新刊,
+// where there is nothing to scan (unified-app D4).
 let appView = false;
 let panelShown = "list";
+// The last view shown is kept in prefs (unified-app D14). Nothing is written
+// until boot() has read it: the module's own first showPanel("list") would
+// otherwise overwrite it. `pendingPanel` is boot's choice for the first panel,
+// shown by route() when no cached list showed it first.
+let viewRestored = false;
+let pendingPanel = null;
 function showScanButton() {
-  $("#scan-fab").hidden = !appView || panelShown === "scan";
+  $("#scan-fab").hidden = !appView || panelShown === "scan" || panelShown === "triage";
 }
 
 // The top level: "signin", "otp", "otp-missing" (no factor) or "app".
@@ -224,6 +240,7 @@ function showView(view, message = "") {
   const app = view === "app";
   if (!app) stopRepeat();
   if (!app) $("#list").replaceChildren(); // no titles behind a form
+  if (!app) clearCandidates();
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
@@ -255,6 +272,9 @@ function showPanel(name) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
   panelShown = name;
+  if (viewRestored) {
+    put("prefs", name === "triage" ? "triage" : "list", "view").catch(() => {});
+  }
   showScanButton();
   for (const entry of document.querySelectorAll("#menu [data-menu]")) {
     if (entry.dataset.menu === name) entry.setAttribute("aria-current", "page");
@@ -263,6 +283,13 @@ function showPanel(name) {
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
+  // 新刊 is read live each time it is shown (unified-app D3); before the
+  // session is known it only says it is loading.
+  if (name === "triage") {
+    renderOwnerLists();
+    if (appView) loadCandidates();
+    else showCandidatesLoading();
+  }
   // The purchases view lists the refused purchases itself (D9).
   $("#attention").hidden =
     name === "purchases" || $("#attention ul").children.length === 0;
@@ -1093,14 +1120,15 @@ function scheduleLookup(needle) {
 
 // The matches for the search box (search.js): titles, then circles with
 // their placements and 同人誌; with neither, the add form with the searched
-// title; then the adds and their outcomes (adds.js). Circles are drawn from
+// title. The adds themselves are listed in 新刊 (renderOwnerLists;
+// unified-app D19); the title matches include them. Circles are drawn from
 // the cache; once circle_or_title_lookup has answered for this query, each
 // circle its rows cover is drawn with the server's 同人誌 instead.
 // `lookup: false` (a keystroke mid-composition) never schedules a call.
 async function renderSearch({ lookup = true } = {}) {
   const run = ++searchRuns;
   const query = $("#search-input").value;
-  const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds, variants] =
+  const [copies, pending, holdings, books, wanted, circles, placements, standIns, adds] =
     await Promise.all([
       snapshot("shop_copy"),
       snapshot("shop_pending_copy"),
@@ -1111,7 +1139,6 @@ async function renderSearch({ lookup = true } = {}) {
       snapshot("サークル_即売会_回次"),
       snapshot("stand_in_circle"),
       knownAdds(),
-      knownVariants(),
     ]);
   if (run !== searchRuns) return; // a later search is drawing
   const matches = searchTitles(query, { copies, pending, holdings, books, wanted, adds });
@@ -1139,6 +1166,13 @@ async function renderSearch({ lookup = true } = {}) {
   }
   if (!offer) prefilledFor = null;
   form.hidden = !offer;
+}
+
+// The unlinked 出版社 names, then the adds and their outcomes (adds.js), in
+// 新刊 above the candidates (unified-app D19). Drawn from the device's
+// adds and snapshot, so they show with no network.
+async function renderOwnerLists() {
+  const [adds, variants] = await Promise.all([knownAdds(), knownVariants()]);
   const listed = listedVariants(adds, variants);
   $("#variants ul").replaceChildren(...renderVariants(listed));
   $("#variants").hidden = listed.length === 0;
@@ -1244,11 +1278,11 @@ $("#variants").addEventListener("click", (event) => {
   if (li) onVariantButton(button, li.querySelector(".variant-name")?.textContent ?? "");
 });
 
-// The kept-adds count opens the search view at the unlinked names, or the
-// adds when none is listed.
+// The kept-adds count opens 新刊 at the unlinked names, or the adds when
+// none is listed (unified-app D19).
 $("#kept-adds-count").addEventListener("click", async () => {
-  showPanel("search");
-  await renderSearch();
+  showPanel("triage");
+  await renderOwnerLists();
   ($("#variants").hidden ? $("#adds") : $("#variants")).scrollIntoView();
 });
 
@@ -1298,12 +1332,19 @@ document.addEventListener("shop:add", async (event) => {
 
 // Routing ----------------------------------------------------------------
 
+function showPendingPanel() {
+  const name = pendingPanel;
+  pendingPanel = null;
+  if (name && name !== panelShown) showPanel(name);
+}
+
 async function route() {
   const view = await assuranceView();
   if (view === "nofactor") {
     showView("otp-missing", "noFactor");
   } else if (view === "app") {
     showView("app");
+    showPendingPanel();
     await renderList();
     await renderQueue();
     await sync();
@@ -1311,9 +1352,11 @@ async function route() {
     // No network, and the stored session was at aal2: the cache, as it is.
     // The queue waits for `online` (or 同期) to be sent.
     showView("app");
+    showPendingPanel();
     await renderList();
     await renderQueue();
     $("#offline").hidden = false;
+    if (panelShown === "triage") showCandidatesOffline();
   } else {
     showView(view);
     if (view === "otp") $("#otp input[name=code]").focus();
@@ -1383,6 +1426,12 @@ async function syncPass(verdict) {
   }
   $("#offline").hidden = result.state !== "offline";
   await renderList();
+  // 新刊 follows the server after each pass that reached it, so also when
+  // the network comes back (unified-app D3).
+  if (panelShown === "triage" && appView) {
+    if (result.state === "ok") await loadCandidates();
+    else if (result.state === "offline" && lastLoadOffline()) showCandidatesOffline();
+  }
   verdict(result.state === "ok" ? "synced" : "syncOffline");
   if (result.state === "ok") await refreshImages();
 }
@@ -1413,7 +1462,21 @@ async function renderLastSync() {
   if (time.textContent !== text) time.textContent = text;
 }
 
-// How the attention list names a write and says why it was refused.
+// Why decide_candidate refused a decision, from its HINT (unified-app D13),
+// or null for a refusal shown as the generic text.
+function triageRefusal(reason) {
+  if (reason?.hint === "handled_elsewhere") {
+    if (reason.code === "55000") {
+      return t("triage.handledNow").replace("{status}", statusLabel(reason.details));
+    }
+    if (reason.code === "P0002") return t("triage.handledDismissed");
+  }
+  if (reason?.hint === "has_records") return t("triage.hasRecords");
+  return null;
+}
+
+// How the attention list names a write and says why it was refused (a
+// decision by its meta.label).
 function attentionText(item) {
   const { payload } = item;
   const name =
@@ -1425,6 +1488,8 @@ function attentionText(item) {
         ? (payload?.title ?? payload?.isbn)
         : item.kind);
   const { reason } = item;
+  const decision = item.kind === "triage" ? triageRefusal(reason) : null;
+  if (decision) return `${name}: ${decision}`;
   if (reason?.to !== undefined) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
@@ -1441,8 +1506,10 @@ function attentionText(item) {
 // with a button to dismiss it, and a refused purchase with its receipt and
 // 「ボードに戻す」; #kept-adds: the adds and unlinked 出版社 names waiting on
 // the owner (adds.js ownerCount), hidden at none.
-// The search view, when shown, is redrawn too: it lists the adds' states;
-// and the purchase list, when shown (shop-purchase-list D8).
+// The search view, when shown, is redrawn too: its title matches include
+// the adds; 新刊, when shown, has its adds and 出版社 names redrawn (also
+// on a language change; unified-app D19); and the purchase list, when shown
+// (shop-purchase-list D8).
 async function renderQueue() {
   const [{ writes, adds }, refused, pending, known, variants] = await Promise.all([
     pendingCount(),
@@ -1493,6 +1560,7 @@ async function renderQueue() {
   // (shop-purchase-list D9).
   $("#attention").hidden = refused.length === 0 || !$("#view-purchases").hidden;
   if (!$("#view-search").hidden) await renderSearch();
+  if (!$("#view-triage").hidden) await renderOwnerLists();
   if (!$("#view-purchases").hidden) await renderPurchases($("#purchase-list"));
 }
 document.addEventListener("shop:queue", () => renderQueue());
@@ -1879,6 +1947,7 @@ async function chooseLang(value) {
   if (value === currentLang()) return;
   setLang(value);
   relabel();
+  relabelCandidates();
   await put("prefs", currentLang(), "lang");
   // The filter's option labels ("any store") are written by renderFilter.
   if (!$("#app").hidden) {
@@ -1937,12 +2006,36 @@ async function boot() {
   // D12: what is cached shows at once; route() then follows the session.
   // With no stored session (signed out) nothing shows before sign-in; the
   // stores themselves are kept, since the outbox may hold unsent writes.
+  // D14: the first panel is 新刊 for #triage, or when it was the last
+  // view shown; the hash is cleared so a later reload follows the memory.
+  const hashed = location.hash === "#triage";
+  if (hashed) clearTriageHash();
+  const first = hashed || (await get("prefs", "view")) === "triage" ? "triage" : "list";
+  viewRestored = true;
+  pendingPanel = first;
   if (storedSession() && (await renderList()) > 0) {
     $("#app").hidden = false;
-    showPanel("list");
+    pendingPanel = null;
+    showPanel(first);
   }
   await route();
 }
+
+function clearTriageHash() {
+  history.replaceState(null, "", location.pathname + location.search);
+}
+
+// #triage while the app runs shows 新刊 (D14).
+// Arriving on a sign-in form, it is shown once the owner is in.
+window.addEventListener("hashchange", () => {
+  if (location.hash !== "#triage") return;
+  clearTriageHash();
+  if (appView) showPanel("triage");
+  else pendingPanel = "triage";
+});
+
+// 新刊's decisions are sent as a cart toggle's are (unified-app D3).
+initTriage({ send: () => sync() });
 
 showPanel("list");
 boot();

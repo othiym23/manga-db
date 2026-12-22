@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,6 +23,9 @@ from shop_files import (  # noqa: E402  (scripts/app is not a package)
     precache_problems,
     vendor_problems,
 )
+
+sys.path.insert(0, str(REPO / "scripts" / "deploy"))
+from smoke import CREDIT  # noqa: E402  (the two copies: index.html and smoke.py)
 
 
 def _copy(tmp_path: Path) -> Path:
@@ -97,3 +101,32 @@ def test_shop_loader_script_is_in_the_body():
     page = (SHOP / "index.html").read_text()
     assert page.index("<body>") < page.index('import("./app.js")')
     assert page.index('import("./app.js")') > page.index('id="message"')
+
+
+class _ElementText(HTMLParser):
+    """The text inside the element with the given id."""
+
+    def __init__(self, element_id: str):
+        super().__init__()
+        self.element_id = element_id
+        self.depth = 0
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.depth or ("id", self.element_id) in attrs:
+            self.depth += 1
+
+    def handle_endtag(self, tag):
+        if self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if self.depth:
+            self.text.append(data)
+
+
+def test_shop_page_has_credit_line():
+    """Moved from test_triage_vendor.py with the triage page (unified-app)."""
+    parser = _ElementText("credit")
+    parser.feed((SHOP / "index.html").read_text())
+    assert " ".join("".join(parser.text).split()) == CREDIT

@@ -12,10 +12,18 @@ so a file is recorded only when it commits. The first failure stops the run.
 
 Usage: migrate.py --dsn DSN [--dir supabase/migrations] [--storage FILE]
                   [--dry-run]
+       migrate.py --dsn DSN [--dir supabase/migrations] --check
 
 --storage FILE runs an idempotent SQL file (supabase/storage/setup.sql) after
 the migrations, every time, in one transaction, without recording it.
 The DSN may also come from the MIGRATE_DSN environment variable.
+
+--check is read-only (unified-app D20; run by deploy:migrated before every
+deploy:sync): one READ ONLY transaction, no history table created. It prints
+`unapplied <file>` for each file not recorded (every file when there is no
+history table yet) and exits 1 if any, else `all migrations applied` and 0.
+With DEPLOY_FIRST_INSTALL=1 it warns and exits 0 without connecting: the
+first install's sync comes before the database exists (README step 2).
 """
 
 import argparse
@@ -61,6 +69,16 @@ def ensure_history(conn: psycopg.Connection) -> None:
             conn.execute(statement)
 
 
+def migrations(directory: Path) -> list[Migration]:
+    """Every migration file, sorted by file name (never listing order)."""
+    found = []
+    for path in sorted(directory.iterdir(), key=lambda p: p.name):
+        match = FILE_NAME.match(path.name)
+        if match and path.is_file():
+            found.append(Migration(match[1], match[2], path))
+    return found
+
+
 def pending(conn: psycopg.Connection, directory: Path) -> list[Migration]:
     """Files not yet recorded, sorted by file name (never listing order)."""
     done = {
@@ -69,12 +87,24 @@ def pending(conn: psycopg.Connection, directory: Path) -> list[Migration]:
             "SELECT version FROM supabase_migrations.schema_migrations"
         )
     }
-    found = []
-    for path in sorted(directory.iterdir(), key=lambda p: p.name):
-        match = FILE_NAME.match(path.name)
-        if match and path.is_file() and match[1] not in done:
-            found.append(Migration(match[1], match[2], path))
-    return found
+    return [m for m in migrations(directory) if m.version not in done]
+
+
+def check(conn: psycopg.Connection, directory: Path) -> int:
+    """Print the unapplied files; 1 if any. Never writes (D20)."""
+    with conn.transaction():
+        conn.execute("SET TRANSACTION READ ONLY")
+        has_history = conn.execute(
+            "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL"
+        ).fetchone()[0]
+        todo = pending(conn, directory) if has_history else migrations(directory)
+    for migration in todo:
+        print(f"unapplied {migration.path.name}")
+    if todo:
+        print("apply them first: deploy:migrate (deploy/README.md)", file=sys.stderr)
+        return 1
+    print("all migrations applied")
+    return 0
 
 
 def apply(conn: psycopg.Connection, migration: Migration) -> None:
@@ -100,9 +130,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", type=Path, default=Path("supabase/migrations"))
     parser.add_argument("--storage", type=Path)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
+    if args.check and (args.dry_run or args.storage):
+        parser.error("--check takes no --dry-run or --storage")
+    if args.check and os.environ.get("DEPLOY_FIRST_INSTALL") == "1":
+        print(
+            "warning: DEPLOY_FIRST_INSTALL=1: migrations not checked (first install only)"
+        )
+        return 0
     if not args.dsn:
         parser.error("--dsn (or MIGRATE_DSN) is required")
+
+    if args.check:
+        try:
+            with psycopg.connect(args.dsn, autocommit=True) as conn:
+                return check(conn, args.dir)
+        except psycopg.OperationalError as e:
+            print(f"cannot check migrations ({e}); is deploy:tunnel running?")
+            return 2
 
     with psycopg.connect(args.dsn, autocommit=True) as conn:
         ensure_history(conn)

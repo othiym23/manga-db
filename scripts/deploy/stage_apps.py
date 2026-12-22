@@ -1,12 +1,15 @@
-"""Stage the two PWAs for deploy:sync (private-app-icons D2, D3).
+"""Stage the PWA and the moved page for deploy:sync (private-app-icons D2,
+D3; unified-app D7).
 
     uv run --locked python scripts/deploy/stage_apps.py
 
 Copies app/shop/ and app/triage/ (no dotfiles, no config.js) into a stage
 folder OUTSIDE the repository: $MANGA_APP_STAGE, else app-stage/ beside the
 owner's default art folder (~/projects/manga-db-private/app-stage). When the
-owner's source for an app exists in `icons.private_sources()`, generates that
-app's four icons from it over the placeholders. The staged shop's sw.js VERSION
+owner's source for an app in `icons.APPS` (the shop) exists in
+`icons.private_sources()`, generates that app's four icons from it over the
+placeholders. triage/ is the moved page alone: an owner's triage.png is
+neither checked nor used. The staged shop's sw.js VERSION
 is always rewritten from the staged files. The owner's art is never copied:
 only the icons made from it land in the stage (plus the Amazon mark, a file
 the owner supplies, copied as is), and being outside the checkout
@@ -24,6 +27,7 @@ import icons  # noqa: E402
 import shop_files  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
+STAGED = ("shop", "triage")  # copied; icons are made for icons.APPS only
 AMAZON_MARK = "amazon-mark.png"  # optional owner source, copied as is (32×32)
 
 
@@ -67,14 +71,13 @@ def stage(app_root: Path, stage_root: Path, sources: Path, make=icons.make_icons
         problem = icons.source_problem(src) if owners[app] else None
         if problem is not None:
             raise SystemExit(problem)
-    for app in icons.APPS:
-        src = sources / f"{app}.png"
+    for app in STAGED:
         out = stage_root / app
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         _copy_app(app_root / app, out)
-        if owners[app]:
-            make(src, out)
+        if owners.get(app):
+            make(sources / f"{app}.png", out)
         if app == "shop" and mark.exists():
             shutil.copyfile(mark, out / AMAZON_MARK)
     shop_files.write_version(stage_root / "shop")

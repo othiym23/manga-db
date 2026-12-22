@@ -121,6 +121,9 @@ procedure, Studio access and recovery are in `deploy/README.md`.
 - Schema changes reach euterpe only through `deploy:migrate` over
   `deploy:tunnel`, which records versions in the Supabase CLI's history table
   (so `supabase db push` stays possible). A deployed migration is never edited.
+- `deploy:sync` runs `deploy:migrated` first and refuses while a migration is
+  unapplied, so every sync needs `deploy:tunnel` and `MIGRATE_DSN`
+  (`DEPLOY_FIRST_INSTALL=1` only on a first install; `deploy/README.md`).
 - The `worker` service runs the discovery worker daily at 03:30 JST (10:30 PST);
   after `deploy:sync` the owner rebuilds it (`deploy/README.md` step 12). NDL
   clients share one lock in turns (ADR-012), so the loaders may run during the
@@ -148,13 +151,13 @@ procedure, Studio access and recovery are in `deploy/README.md`.
   lines) and their owner-approved exemption lists.
 - `manga.sql`: generated snapshot of the schema (`mise run db:dump`), checked by
   `db:test`. Do not edit.
-- `app/triage/`: the triage page, static files served by the `ts` sidecar at
-  `/triage` (`deploy/README.md` step 13). `config.js` is written on euterpe and
-  never committed; `vendor/supabase.js` is pinned by checksum.
+- `app/shop/triage.js`: 新刊 (internally "triage"), a ☰ view of the shop app
+  (unified-app). `app/triage/` is now only the moved page: one `index.html`,
+  served at `/triage/`, that loads nothing and points to 漫画女神.
 - `~/projects/manga-db-private/app-stage/` (outside the repository;
-  `MANGA_APP_STAGE` overrides): `deploy:stage-apps` copies `app/shop/` and
-  `app/triage/` here for `deploy:sync`, with icons made from the owner's
-  copyrighted art, which stays outside the repository in
+  `MANGA_APP_STAGE` overrides): `deploy:stage-apps` copies `app/shop/` and the
+  moved page `app/triage/` here for `deploy:sync`, with the shop's icons made
+  from the owner's copyrighted art, which stays outside the repository in
   `~/projects/manga-db-private/icon-sources/` (`MANGA_ICON_SOURCES`). The
   committed icons and `app/icon-sources/` are placeholders. Needs macOS only
   when the art is present.

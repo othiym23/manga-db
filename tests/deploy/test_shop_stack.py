@@ -24,11 +24,13 @@ from decimal import Decimal
 from urllib.parse import parse_qs, unquote, urlparse
 from zoneinfo import ZoneInfo
 
+import owner_mfa
 import psycopg
 import pytest
 import requests
 import smoke
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
+from psycopg.rows import dict_row
 
 from tests.colour import (
     ON_PASTEL,
@@ -45,6 +47,9 @@ from tests.deploy.conftest import (
     EMAIL,
     PASSWORD,
     REPO,
+    TRIAGE_TITLE,
+    add_candidate,
+    clear_candidates,
     docker_available,
     expect_amazon_mark,
     fresh_code,
@@ -618,6 +623,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("preset");
     t.objectStore("prefs").delete("filter");
     t.objectStore("prefs").delete("newStores");
+    t.objectStore("prefs").delete("view"); // the remembered view (D14)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -643,11 +649,154 @@ def world(stack):
 
 
 def test_password_alone_shows_nothing(stack, world, shop_page):
-    _password(shop_page)
-    expect(shop_page.locator("#message")).to_be_hidden()
-    shop_page.wait_for_load_state("networkidle")
-    expect(_cards(shop_page)).to_have_count(0)
-    expect(shop_page.locator("#scan-fab")).to_be_hidden()
+    """After the password alone (aal1) no candidate is listed, and a reload
+    still asks for the code (D16: folds the triage page's aal1 tests). A
+    candidate exists, so an app that listed at aal1 would show a card."""
+    clear_candidates(stack)
+    add_candidate(stack, "80", _isbn13("978400000080"))
+    try:
+        _password(shop_page)
+        expect(shop_page.locator("#message")).to_be_hidden()
+        shop_page.wait_for_load_state("networkidle")
+        expect(_cards(shop_page)).to_have_count(0)
+        expect(shop_page.locator("article.candidate")).to_have_count(0)
+        expect(shop_page.locator("#scan-fab")).to_be_hidden()
+        shop_page.reload()
+        expect(shop_page.locator("#otp")).to_be_visible()
+        expect(shop_page.locator("#signin")).to_be_hidden()
+        expect(shop_page.locator("#message")).to_be_hidden()
+        shop_page.wait_for_load_state("networkidle")
+        expect(shop_page.locator("article.candidate")).to_have_count(0)
+        expect(_cards(shop_page)).to_have_count(0)
+    finally:
+        clear_candidates(stack)
+
+
+LOAD_FAILED = "読み込めませんでした / Failed to load (config.js?)"
+
+
+def test_loader_failure_and_slow_config(stack, owner, webkit):
+    """A missing /shop/config.js says "Failed to load"; a slow one still
+    loads, and the failure text is never shown while it is awaited (D16:
+    retargeted from the triage page's two loader tests)."""
+    config = f'export const anonKey = "{stack["keys"]["ANON_KEY"]}";\n'
+    missing = _shop_context(webkit, stack)
+    try:
+        missing.route(f"{SHOP}config.js", lambda r: r.fulfill(status=404, body="no"))
+        page = missing.new_page()
+        page.goto(SHOP)
+        expect(page.locator("#message")).to_contain_text(LOAD_FAILED)
+    finally:
+        missing.close()
+
+    slow = _shop_context(webkit, stack)
+    try:
+
+        def late(route):
+            time.sleep(6)
+            route.fulfill(body=config, content_type=MIME[".js"])
+
+        slow.route(f"{SHOP}config.js", late)
+        # #message is overwritten once the page loads, so a failure text shown
+        # during the wait would be gone when the test looked: record it.
+        slow.add_init_script(
+            """new MutationObserver(() => {
+                const m = document.getElementById("message");
+                if (m && m.textContent.includes("読み込めませんでした")) {
+                    window.sawLoadFailure = true;
+                }
+            }).observe(document, {subtree: true, childList: true,
+                                  characterData: true, attributes: true});"""
+        )
+        page = slow.new_page()
+        page.goto(SHOP, wait_until="commit")
+        expect(page.locator("#signin")).to_be_visible(timeout=30000)
+        assert page.evaluate("window.sawLoadFailure") is None
+    finally:
+        slow.close()
+
+
+def test_otp_full_width_and_format(stack, world, shop_page):
+    """A full-width code reaches /verify as ASCII digits; a short one shows the
+    6-digit error, which follows English from ☰ (D16: retargeted from the
+    triage page's two #otp tests)."""
+    page = shop_page
+    _password(page)
+    with page.expect_request(
+        lambda r: r.url.endswith("/verify") and r.method == "POST"
+    ) as sent:
+        page.fill("#otp input[name=code]", "１２３　４５６")
+        page.click("#otp button[type=submit]")
+    assert json.loads(sent.value.post_data)["code"] == "123456"
+    expect(page.locator("#otp button[type=submit]")).to_be_enabled()
+    page.fill("#otp input[name=code]", "12")
+    page.click("#otp button[type=submit]")
+    error = page.locator("#otp .error")
+    expect(error).to_have_text("6桁の数字を入力してください")
+    _from_menu(page, '[data-lang="en"]')
+    expect(error).to_have_text("Enter the 6-digit code")
+
+
+def test_submit_buttons_disabled_while_running(stack, world, shop_page):
+    """A double click on each submit sends one request, and the button is
+    enabled again afterwards (D16: retargeted from the triage page's two
+    submit tests)."""
+    page = shop_page
+    tokens, challenges = [], []
+    page.on(
+        "request",
+        lambda r: tokens.append(r.url) if "/auth/v1/token" in r.url else None,
+    )
+    page.on(
+        "request",
+        lambda r: challenges.append(r.url) if r.url.endswith("/challenge") else None,
+    )
+    page.fill("#signin input[name=email]", EMAIL)
+    page.fill("#signin input[name=password]", PASSWORD)
+    page.evaluate(
+        """() => {
+            const b = document.querySelector("#signin button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(page.locator("#otp")).to_be_visible()
+    assert len(tokens) == 1, tokens
+    expect(page.locator("#signin button[type=submit]")).to_be_enabled()
+    page.fill("#otp input[name=code]", "000000")
+    page.evaluate(
+        """() => {
+            const b = document.querySelector("#otp button[type=submit]");
+            b.click();
+            b.click();
+        }"""
+    )
+    expect(page.locator("#otp .error")).not_to_be_empty()
+    assert len(challenges) == 1, challenges
+    expect(page.locator("#otp button[type=submit]")).to_be_enabled()
+
+
+def test_error_handlers_after_render(stack, world, shop_signed_in):
+    """After the app view shows, browser noise leaves #message alone and a
+    real error is shown (D16: retargeted from the triage page's two handler
+    tests)."""
+    page = shop_signed_in
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message:
+        "ResizeObserver loop completed with undelivered notifications"}))"""
+    )
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error", {message: "x"}))"""
+    )  # no error object: a resource or cross-origin event
+    page.wait_for_timeout(300)
+    expect(page.locator("#message")).to_be_hidden()
+    page.evaluate(
+        """() => window.dispatchEvent(new ErrorEvent("error",
+            {message: "boom", error: new Error("real failure")}))"""
+    )
+    expect(page.locator("#message")).to_have_text("real failure")
+    page.evaluate("""() => { Promise.reject(new Error("boom")); }""")
+    expect(page.locator("#message")).to_have_text("boom")
 
 
 # The stored supabase-js session (auth.storageKey "manga-megami-shop"):
@@ -777,7 +926,7 @@ def test_language_toggle(shop_signed_in):
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(menu).to_be_visible()
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊"])
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-menu="list"]')).to_be_focused()
     expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
@@ -794,7 +943,9 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-lang="en"]')
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "Scan")
-    expect(views).to_have_text(["Shopping list", "Search", "Checkout", "Purchases"])
+    expect(views).to_have_text(
+        ["Shopping list", "Search", "Checkout", "Purchases", "Newly published"]
+    )
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-lang="en"]')).to_have_attribute("aria-current", "true")
     expect(menu.locator('[data-lang="ja"]')).not_to_have_attribute(
@@ -814,7 +965,7 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-lang="ja"]')
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "スキャン")
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊"])
     expect(menu.locator('[data-lang="ja"]')).to_have_attribute("aria-current", "true")
     # 購入履歴 shows its own view and closes the menu.
     _from_menu(page, '[data-menu="purchases"]')
@@ -1698,6 +1849,20 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     _fresh(page)
     a1 = world["a1"]
     expect(_card(page, a1)).to_be_visible()  # this world, before offline
+    # Signed out from 買い物リスト, a #triage arriving on the sign-in form
+    # shows 新刊 once the owner is in (Task 5 review). This comes first,
+    # so the test still ends on a finished pass (the shared context's next
+    # test must not meet one cut off by the page closing).
+    _from_menu(page, "#signout")
+    expect(page.locator("#signin")).to_be_visible()
+    page.evaluate('() => { location.hash = "#triage"; }')
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+    _from_menu(page, '[data-menu="list"]')
+    expect(_card(page, a1)).to_be_visible()
     dialogs = []
 
     def accept(dialog):
@@ -1708,6 +1873,9 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     try:
         _cart_button(page, a1).click()
         expect(_pending(page)).to_have_text("1")
+        # Signed out from 新刊: its list is cleared behind the form.
+        _from_menu(page, '[data-menu="triage"]')
+        expect(page.locator("#view-triage")).to_be_visible()
         page.once("dialog", accept)
         _from_menu(page, "#signout")
         expect(page.locator("#signin")).to_be_visible()
@@ -1719,7 +1887,10 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     _password(page)
     page.fill("#otp input[name=code]", fresh_code(owner))
     page.click("#otp button[type=submit]")
-    _app_shown(page)
+    expect(page.locator("#app")).to_be_visible()
+    # Back in the app on 新刊, its list loads again (Task 5 review).
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
     _await_status(page, stack, a1, "in cart")
     expect(_pending(page)).to_have_text("0")
 
@@ -1756,6 +1927,7 @@ def test_error_classes(shop_signed_in):
             classifyError(notFound, 404),
             classifyError({ code: "55000", message: "not buyable" }, 400),
             classifyError({ code: "P0002", message: "no add" }, 400),
+            classifyError(unique("candidate_decision_pkey"), 409),
           ];
         }""",
         FUNCTION_NOT_FOUND,
@@ -1770,6 +1942,7 @@ def test_error_classes(shop_signed_in):
         "stop",
         "attention",
         "attention",
+        "replayed",
     ]
 
 
@@ -2096,6 +2269,822 @@ def test_attention_dismiss(stack, world, shop_signed_in):
     expect(page.locator(f'#purchase-list li[data-op-id="{gone}"]')).to_have_count(0)
     expect(_attention_item(page, gone)).to_have_count(0)
     assert dialogs == ["confirm", "confirm", "confirm", "confirm"]
+
+
+# The triage kind (unified-app D10, D11, D13) -------------------------------
+
+DECIDE_ROUTE = "**/rest/v1/rpc/decide_candidate"
+
+# Queues a decision on a candidate as 新刊 will, applied locally at once.
+ENQUEUE_DECISION = """async ([copyId, decision, label, row]) => {
+  const { applyDecision, enqueue } = await import(new URL("sync.js", location.href));
+  return enqueue(
+    "triage",
+    { copy_id: copyId, decision },
+    (t, e) => applyDecision(t, e.payload, e),
+    { label, row },
+  );
+}"""
+
+# Runs a pass, or waits for the one running and the one queued after it.
+SYNC_NOW = """async () => {
+  const { syncNow } = await import(new URL("sync.js", location.href));
+  return syncNow();
+}"""
+
+# The device's snapshot, for the copies `ids`: shop_copy's status by id, and
+# which of them shop_pending_copy holds.
+READ_SNAPSHOT = """(ids) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const store = open.result.transaction("snapshot").objectStore("snapshot");
+    const copies = store.get("shop_copy");
+    const pending = store.get("shop_pending_copy");
+    pending.onerror = () => reject(pending.error);
+    pending.onsuccess = () => {
+      open.result.close();
+      const mine = (entry) => (entry?.rows ?? []).filter((r) => ids.includes(r["個別資料_id"]));
+      resolve({
+        copy: Object.fromEntries(mine(copies.result).map((r) => [r["個別資料_id"], r.status])),
+        pending: mine(pending.result).map((r) => r["個別資料_id"]),
+      });
+    };
+  };
+})"""
+
+
+def _candidate(stack, copy_id: int) -> dict:
+    """The copy's discovery_candidates row, as the page would read it."""
+    with psycopg.connect(stack["dsn"], row_factory=dict_row) as conn:
+        row = conn.execute(
+            "SELECT * FROM discovery_candidates WHERE 個別資料_id = %s", (copy_id,)
+        ).fetchone()
+    assert row is not None, copy_id
+    return json.loads(json.dumps(row, default=str))
+
+
+def _decide(page, stack, copy_id: int, decision: str, volume: str, row=None) -> str:
+    row = row or _candidate(stack, copy_id)
+    return page.evaluate(
+        ENQUEUE_DECISION, [copy_id, decision, f"{TRIAGE_TITLE} {volume}", row]
+    )
+
+
+def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
+    """Decisions queue, apply at once, survive a refresh while queued (the
+    insert joins the cart toggle's change: D11's hazard), replay, and their
+    refusals read as D13 says; a kept decision's item clears when the copy
+    reaches it elsewhere, a dismissal's never does."""
+    page = shop_signed_in
+    context = page.context
+    volumes = {"a": "50", "b": "51", "c": "52", "d": "53"}
+    clear_candidates(stack)
+    try:
+        ids = {
+            key: add_candidate(stack, volume, _isbn13(f"9784000000{volume}"))
+            for key, volume in volumes.items()
+            if key != "d"
+        }
+        a, b, c = ids["a"], ids["b"], ids["c"]
+        rows = {key: _candidate(stack, copy_id) for key, copy_id in ids.items()}
+        hits = {"n": 0}
+
+        def serialize_failure(route):
+            hits["n"] += 1
+            route.fulfill(
+                status=400,
+                json={"code": "40001", "message": "could not serialize access"},
+            )
+
+        # 1. Offline: 買いたい for A and 見送り for B; A shows on the want
+        # list at once, and goes in the cart.
+        context.set_offline(True)
+        try:
+            _decide(page, stack, a, "want", volumes["a"], rows["a"])
+            _decide(page, stack, b, "dismiss", volumes["b"], rows["b"])
+            _preset(page, "want")
+            expect(_card(page, a).locator(".status")).to_have_text("買いたい")
+            _cart_button(page, a).click()
+            expect(_cart_button(page, a)).to_have_attribute("aria-pressed", "true")
+            expect(_pending(page)).to_have_text("3")
+            page.route(DECIDE_ROUTE, serialize_failure)
+        finally:
+            context.set_offline(False)
+
+        # 2. Each send fails with 40001: all three stay queued, and the
+        # refresh re-applies them over the server's rows.
+        try:
+            page.click("#send")
+            result = page.evaluate(SYNC_NOW)
+            assert result["left"] == 3, result
+            assert hits["n"] >= 4  # withRetry's three retries
+            expect(_pending(page)).to_have_text("3")
+            local = page.evaluate(READ_SNAPSHOT, [a, b])
+            assert local == {"copy": {str(a): "in cart"}, "pending": []}, local
+            expect(_cart_button(page, a)).to_have_attribute("aria-pressed", "true")
+            assert _status(stack, a) == "pending"
+        finally:
+            page.unroute(DECIDE_ROUTE, serialize_failure)
+
+        # 3. Sent: A is want, then in cart; B is gone.
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(_pending(page)).to_have_text("0")
+        assert _status(stack, a) == "in cart"
+        with psycopg.connect(stack["dsn"]) as conn:
+            assert (
+                conn.execute("SELECT 1 FROM 個別資料 WHERE id = %s", (b,)).fetchone()
+                is None
+            )
+        expect(page.locator("#attention li")).to_have_count(0)
+
+        # 4. C was dismissed elsewhere: this device's 見送り needs attention.
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("SELECT dismiss_discovered(%s)", (c,))
+        dismissed = _decide(page, stack, c, "dismiss", volumes["c"], rows["c"])
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(page.locator("#attention li")).to_have_count(1)
+        expect(_attention_item(page, dismissed)).to_contain_text(
+            f"{TRIAGE_TITLE} {volumes['c']}: 他で処理済み（見送り済み）"
+        )
+
+        # 5. D was set to 調査中 elsewhere: 買いたい needs attention, until D
+        # is 買いたい elsewhere too.
+        d = add_candidate(stack, volumes["d"], _isbn13(f"9784000000{volumes['d']}"))
+        row_d = _candidate(stack, d)
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = 'research' WHERE id = %s", (d,))
+        wanted = _decide(page, stack, d, "want", volumes["d"], row_d)
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(page.locator("#attention li")).to_have_count(2)
+        expect(_attention_item(page, wanted)).to_contain_text(
+            f"{TRIAGE_TITLE} {volumes['d']}: 他で処理済み（現在 調査中）"
+        )
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (d,))
+        page.click("#send")
+        page.evaluate(SYNC_NOW)
+        expect(_attention_item(page, wanted)).to_have_count(0)
+        expect(_attention_item(page, dismissed)).to_have_count(1)
+    finally:
+        clear_candidates(stack)
+
+
+# 新刊, a view of the app (unified-app D2, D4, D12; moved from
+# test_stack.py's triage page, D16). Candidates use 巻次 60 and up, each with
+# its own ISBN: clear_candidates keeps the 体現形, whose ISBN is unique.
+
+TRIAGE_OFFLINE = "オフラインです。接続すると読み込みます"
+
+
+@pytest.fixture
+def no_candidates(stack):
+    clear_candidates(stack)
+    yield
+    clear_candidates(stack)
+
+
+def _open_triage(page) -> None:
+    """☰ → 新刊, then wait until the list has loaded."""
+    _from_menu(page, '[data-menu="triage"]')
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+def _candidate_card(page, copy_id: int):
+    return page.locator(f'#view-triage article.candidate[data-copy-id="{copy_id}"]')
+
+
+def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, Locator]:
+    """Adds a candidate, opens 新刊 again, and returns its id and card."""
+    copy_id = add_candidate(stack, volume, isbn)
+    _open_triage(page)
+    card = _candidate_card(page, copy_id)
+    expect(card).to_be_visible()
+    return copy_id, card
+
+
+def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
+    """Signed in, 新刊 lists the candidates newest first, each with its
+    title, 巻次 and ISBN, in the app's palette, under the credit line."""
+    page = shop_signed_in
+    older, newer = _isbn13("978400000060"), _isbn13("978400000061")
+    old_id = add_candidate(stack, "60", older, "1 hour")
+    new_id = add_candidate(stack, "61", newer)
+    _open_triage(page)
+    expect(page.locator("#triage-empty")).to_be_hidden()
+    expect(page.locator("#signin")).to_be_hidden()
+    expect(page.locator("#otp")).to_be_hidden()
+    expect(page.locator("#credit")).to_be_visible()
+    expect(page.locator("#credit")).to_have_text(smoke.CREDIT)
+    # Other pending copies may exist: look only at this test's own cards, and
+    # check their order within the whole list.
+    ids = page.eval_on_selector_all(
+        "#view-triage article.candidate",
+        "(cards) => cards.map((c) => Number(c.dataset.copyId))",
+    )
+    assert new_id in ids and old_id in ids
+    assert ids.index(new_id) < ids.index(old_id)
+    for copy_id, volume, isbn in ((new_id, "61", newer), (old_id, "60", older)):
+        card = _candidate_card(page, copy_id)
+        expect(card).to_be_visible()
+        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
+            TRIAGE_TITLE
+        )
+        expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
+        expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
+    card = _candidate_card(page, new_id)
+    for scheme in SCHEMES:
+        page.emulate_media(color_scheme=scheme)
+        t = THEME[scheme]
+        for locator, key, want in (
+            (page.locator("body"), "surface", t["bg"]),  # painted on :root
+            (card, "background", t["card"]),
+            (card.locator(".title dd"), "color", t["text"]),
+            (card.locator("button[data-action=want]"), "background", PRIMARY),
+            (card.locator("button[data-action=want]"), "color", ON_PASTEL),
+            *(
+                (card.locator(f"button[data-action={a}]"), "background", t["card"])
+                for a in ("queued", "research", "dismiss")
+            ),
+        ):
+            assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
+    page.emulate_media(color_scheme="no-preference")
+
+
+def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
+    """The list answers with no rows: other tests (and the worker) may leave
+    pending copies in the module's database, so the reply is the fixture."""
+    page = shop_signed_in
+    page.route(
+        lambda url: urlparse(url).path.endswith("/rest/v1/discovery_candidates"),
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body="[]"
+        ),
+    )
+    _open_triage(page)
+    expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+    expect(page.locator("#triage-empty")).to_be_visible()
+    expect(page.locator("#triage-empty")).to_have_text("候補はもうありません")
+
+
+def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
+    """D16 new test 1 (Opening 新刊 from the menu; Back to shopping from
+    the menu): from 会計, 新刊 is listed, marked current, with the menu
+    closed, no scan button and no sign-in form; 買い物リスト brings the scan
+    button back; a copy discovered meanwhile is listed when 新刊 opens."""
+    page = shop_signed_in
+    menu, fab = page.locator("#menu"), page.locator("#scan-fab")
+    _from_menu(page, '[data-menu="checkout"]')
+    expect(page.locator("#view-checkout")).to_be_visible()
+    _open_triage(page)
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#view-checkout")).to_be_hidden()
+    expect(menu.locator('[data-menu="triage"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu.locator('[data-menu="checkout"]')).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(menu).to_be_hidden()
+    expect(fab).to_be_hidden()
+    expect(page.locator("#signin")).to_be_hidden()
+    expect(page.locator("#otp")).to_be_hidden()
+    _from_menu(page, '[data-menu="list"]')
+    expect(menu).to_be_hidden()
+    expect(page.locator("#view-list")).to_be_visible()
+    expect(page.locator("#view-triage")).to_be_hidden()
+    expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
+    expect(fab).to_be_visible()
+    _listed_candidate(stack, page, "62", _isbn13("978400000062"))
+
+
+def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
+    """D16 new test 2 (Reopening on 新刊; Opening at /shop/#triage): the
+    app reopens on the view last shown (the first showPanel("list") at module
+    load must not overwrite it before boot reads it), `#triage` opens 新刊
+    from a real launch and is cleared, a hash change while running does the
+    same, and any other last view reopens on 買い物リスト."""
+    page = shop_signed_in
+    menu = page.locator("#menu")
+    _open_triage(page)
+    page.reload()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#view-list")).to_be_hidden()
+    expect(menu.locator('[data-menu="triage"]')).to_have_attribute(
+        "aria-current", "page"
+    )
+    # A launch at /shop/#triage (not a same-document hash change).
+    _from_menu(page, '[data-menu="list"]')
+    page.goto("about:blank")
+    page.goto(f"{SHOP}#triage")
+    expect(page.locator("#view-triage")).to_be_visible()
+    assert page.url == SHOP
+    # The hashchange listener, while the app runs.
+    _from_menu(page, '[data-menu="list"]')
+    expect(page.locator("#view-list")).to_be_visible()
+    page.evaluate('() => { location.hash = "#triage"; }')
+    expect(page.locator("#view-triage")).to_be_visible()
+    assert page.url == SHOP
+    # Any other last view reopens on the list.
+    _from_menu(page, '[data-menu="checkout"]')
+    page.goto("about:blank")
+    page.goto(SHOP)
+    expect(page.locator("#view-list")).to_be_visible()
+    expect(page.locator("#view-triage")).to_be_hidden()
+
+
+MOVED = (REPO / "app" / "triage").resolve()
+# supabase-js's default session key on the old page (unified-app D6).
+OLD_SESSION_KEY = f"sb-{urlparse(API).hostname.split('.')[0]}-auth-token"
+STANDALONE = """
+Object.defineProperty(Navigator.prototype, "standalone", {
+  get: () => true,
+  configurable: true,
+});
+localStorage.setItem("triage.lang", "en");
+localStorage.setItem(%s, "{}");
+window.readKeys = [];
+const getItem = Storage.prototype.getItem;
+Storage.prototype.getItem = function (key) {
+  window.readKeys.push(key);
+  return getItem.call(this, key);
+};
+""" % json.dumps(OLD_SESSION_KEY)
+
+
+def test_moved_page(stack, webkit, shop_aal2_context):
+    """D16 new test 6 (In a browser tab; From the old Home Screen icon):
+    /triage/ in a tab goes to /shop/#triage, which opens 新刊; installed, it
+    stays, says where 新刊 went, links nowhere, asks the server nothing, and
+    removes the old page's language and session keys without reading them."""
+
+    def serve(route):
+        name = urlparse(route.request.url).path.removeprefix("/triage/")
+        path = (MOVED / (name or "index.html")).resolve()
+        if not path.is_file() or not path.is_relative_to(MOVED):
+            route.fulfill(status=404, body="not found")
+            return
+        route.fulfill(
+            body=path.read_bytes(),
+            content_type=MIME.get(path.suffix, "application/octet-stream"),
+        )
+
+    context = _shop_context(
+        webkit, stack, storage_state=shop_aal2_context.storage_state()
+    )
+    context.route(f"{API}/triage/**", serve)
+    try:
+        tab = context.new_page()
+        seen = []
+        tab.on(
+            "framenavigated",
+            lambda frame: seen.append(frame.url) if frame == tab.main_frame else None,
+        )
+        tab.goto(f"{API}/triage/", wait_until="commit")
+        expect(tab.locator("#view-triage")).to_be_visible()
+        assert f"{API}/shop/#triage" in seen
+        tab.close()
+
+        installed = context.new_page()
+        installed.add_init_script(STANDALONE)
+        asked = []
+        installed.on("request", lambda r: asked.append(urlparse(r.url).path))
+        installed.goto(f"{API}/triage/")
+        body = installed.locator("body")
+        expect(body).to_contain_text("漫画女神に移りました")
+        expect(body).to_contain_text("削除できます")
+        installed.wait_for_load_state("load")
+        assert installed.url == f"{API}/triage/"
+        expect(installed.locator("a")).to_have_count(0)
+        assert not [p for p in asked if p.startswith(("/rest", "/auth"))], asked
+        assert installed.evaluate("() => window.readKeys") == []
+        left = installed.evaluate(
+            "(keys) => keys.map((k) => localStorage.getItem(k))",
+            ["triage.lang", OLD_SESSION_KEY],
+        )
+        assert left == [None, None]
+        installed.close()
+    finally:
+        context.close()
+
+
+def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
+    """A 978 candidate shows Amazon's cover with the tag (the app's mark), a
+    placeholder shows an empty box and no tag, and a 979 candidate has no box
+    and no request (spec: A stand-in cover from Amazon)."""
+    page = shop_signed_in
+    covered_isbn = _isbn13("978400000063")
+    blank_isbn = _isbn13("978400000064")
+    requests_made = []
+
+    def host(route):
+        requests_made.append((route.request.url, route.request.headers.get("referer")))
+        covered = route.request.url == _amazon_url(covered_isbn)
+        route.fulfill(
+            body=(FIXTURE_COVER if covered else FIXTURE_PLACEHOLDER).read_bytes(),
+            content_type="image/jpeg" if covered else "image/gif",
+            headers=COVER_CORS,
+        )
+
+    page.route(COVER_ROUTE, host)
+    covered = add_candidate(stack, "63", covered_isbn)
+    blank = add_candidate(stack, "64", blank_isbn)
+    none = add_candidate(stack, "65", _isbn13("979100000065"))
+    _open_triage(page)
+
+    def card(copy_id):
+        return _candidate_card(page, copy_id)
+
+    expect(card(covered)).to_be_visible()
+    expect(card(covered).locator(".cover-box > img")).to_have_js_property(
+        "naturalWidth", 299
+    )
+    expect_amazon_mark(card(covered))
+    expect(card(covered).locator(".amazon-tag img.amazon-mark")).to_have_js_property(
+        "src", f"{SHOP}amazon-mark.png"
+    )
+    # The placeholder: the box stays, the image and the tag are hidden.
+    expect(card(blank).locator(".cover-box")).to_have_count(1)
+    expect(card(blank).locator(".cover-box > img")).to_be_hidden()
+    expect(card(blank).locator(".amazon-tag img.amazon-mark")).to_be_hidden()
+    expect(card(none)).to_be_visible()
+    expect(card(none).locator(".cover-box")).to_have_count(0)
+    page.wait_for_load_state("networkidle")
+    urls = {url for url, _ in requests_made}
+    assert {_amazon_url(covered_isbn), _amazon_url(blank_isbn)} <= urls
+    assert all(not referer for _, referer in requests_made)
+
+
+def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
+    """English from the app's menu: a listed card's buttons, field labels and
+    edition read in English (D2: the app's labels)."""
+    page = shop_signed_in
+    _, card = _listed_candidate(stack, page, "66", _isbn13("978400000066"))
+    expect(card.locator('[data-field="edition_type"]')).to_have_text("単行本")
+    _from_menu(page, '[data-lang="en"]')
+    expect(page.locator('#view-triage h2 [data-i18n="menuTriage"]')).to_have_text(
+        "Newly published"
+    )
+    for action, label in (
+        ("want", "Want"),
+        ("queued", "Later"),
+        ("research", "Research"),
+        ("dismiss", "Dismiss"),
+    ):
+        expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
+    for field, label in (
+        ("title", "Title"),
+        ("edition", "Edition"),
+        ("volume", "Volume"),
+    ):
+        expect(card.locator(f'dt[data-i18n="triage.{field}"]')).to_have_text(label)
+    expect(card.locator('[data-field="edition_type"]')).to_have_text("Tankōbon")
+
+
+def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_signed_in):
+    """At 390 and 320 px, in Japanese and then English from ☰, no action
+    button's label is wider than the button, and each is a 44 px tap area
+    (D12: the row wraps whole buttons)."""
+    page = shop_signed_in
+    _listed_candidate(stack, page, "67", _isbn13("978400000067"))
+    measure = """() => [...document.querySelectorAll("#view-triage .candidate .actions button")]
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return [b.textContent.trim(), b.scrollWidth > b.clientWidth, r.width, r.height];
+        })"""
+    try:
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                buttons = page.evaluate(measure)
+                assert buttons, (width, lang)
+                for label, overflows, w, h in buttons:
+                    assert not overflows, (width, lang, label)
+                    assert w >= 44 and h >= 44, (width, lang, label, w, h)
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def test_triage_offline_says_so_and_reloads_on_reconnect(
+    stack, no_candidates, shop_signed_in
+):
+    """Offline, the list says so in words, not Safari's "TypeError: Load
+    failed", and lists nothing; the network back reloads it without a tap
+    (the `online` sync)."""
+    page = shop_signed_in
+    copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
+    status = page.locator("#triage-status")
+    context = page.context
+    try:
+        context.set_offline(True)
+        _from_menu(page, '[data-menu="triage"]')
+        expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
+        expect(status).not_to_contain_text("TypeError")
+        expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+    finally:
+        context.set_offline(False)
+    expect(_candidate_card(page, copy_id)).to_be_visible()
+    expect(status).to_be_hidden()
+
+
+# Decisions from the cards (unified-app D3, D11, D13, D16): a tap queues the
+# decision in the outbox, the card leaves at once, and the pass sends it.
+# Candidates use 巻次 40–42 (the worker's release: no other test's 巻 lies
+# between them) and 70 and up, each with its own ISBN.
+
+
+def _choose(card, action: str) -> None:
+    """Taps one of a candidate card's actions."""
+    card.locator(f"button[data-action={action}]").click()
+
+
+def _gone(stack, copy_id: int) -> bool:
+    with psycopg.connect(stack["dsn"]) as conn:
+        return (
+            conn.execute("SELECT 1 FROM 個別資料 WHERE id = %s", (copy_id,)).fetchone()
+            is None
+        )
+
+
+def _await_gone(page, stack, copy_id: int, timeout: float = 15) -> None:
+    """Polls the database until the copy is deleted (a dismissal)."""
+    deadline = time.monotonic() + timeout
+    while not _gone(stack, copy_id):
+        assert time.monotonic() < deadline, (copy_id, _device_queues(page))
+        page.wait_for_timeout(200)
+
+
+def _redrawn(page, act) -> None:
+    """Runs `act` (which reads the list again) and waits until the list has
+    been drawn anew: #triage-count holds a marker until then."""
+    page.evaluate("document.querySelector('#triage-count').textContent = 'stale'")
+    act()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+# The queued decisions: [kind, copy id, decision] in the outbox.
+READ_DECISIONS = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const request = open.result.transaction("outbox").objectStore("outbox").getAll();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      open.result.close();
+      resolve(request.result.map((e) => [e.kind, e.payload.copy_id, e.payload.decision]));
+    };
+  };
+})"""
+
+
+def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
+    """買いたい, 後で and 見送り (asked first, in the old wording): each card
+    leaves at once, and the sync sets want and queued, and deletes the
+    dismissed copy while its ISBN stays seen."""
+    page = shop_signed_in
+    isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72")}
+    ids = {v: add_candidate(stack, v, isbn) for v, isbn in isbns.items()}
+    _open_triage(page)
+    cards = {v: _candidate_card(page, copy_id) for v, copy_id in ids.items()}
+    for card in cards.values():
+        expect(card).to_be_visible()
+    _choose(cards["70"], "want")
+    expect(cards["70"]).to_have_count(0)
+    _choose(cards["71"], "queued")
+    expect(cards["71"]).to_have_count(0)
+    dialogs = []
+
+    def accept(dialog):
+        dialogs.append((dialog.type, dialog.message))
+        dialog.accept()
+
+    page.once("dialog", accept)
+    _choose(cards["72"], "dismiss")
+    expect(cards["72"]).to_have_count(0)
+    assert dialogs == [("confirm", f"「{TRIAGE_TITLE}」 72を見送りますか？")]
+    _await_status(page, stack, ids["70"], "want")
+    _await_status(page, stack, ids["71"], "queued")
+    _await_gone(page, stack, ids["72"])
+    with psycopg.connect(stack["dsn"]) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM seen_identifier WHERE identifier = %s",
+            (isbns["72"],),
+        ).fetchone() == (1,)
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_triage_stale_cards(stack, no_candidates, shop_signed_in):
+    """Handled elsewhere reaches 要確認, and the owner's choice beats the
+    worker's release (D16 new test 5, D18): 後で on a card set to 買いたい
+    elsewhere needs attention, and the shopping list shows 買いたい; 後で on a
+    card the worker released overrides the release."""
+    page = shop_signed_in
+    owned = add_candidate(stack, "40", _isbn13("978400000040"))
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (owned,))
+    elsewhere = add_candidate(stack, "42", _isbn13("978400000042"))
+    released = add_candidate(stack, "41", _isbn13("978400000041"), released=True)
+    _open_triage(page)
+    cards = {
+        copy_id: _candidate_card(page, copy_id) for copy_id in (elsewhere, released)
+    }
+    for card in cards.values():
+        expect(card).to_be_visible()
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (elsewhere,))
+        moved = conn.execute(
+            "SELECT 個別資料_id, 巻次, status::text FROM release_pending_copies()"
+        ).fetchall()
+    # The precondition: the worker released 「41」 to want, as 「40」 is owned.
+    assert moved == [(released, "41", "want")], moved
+    assert _status(stack, released) == "want"
+    # Both taps in one task: the first decision's sync reloads the list, and
+    # 「41」, no longer pending on the server, would leave it before a second
+    # click could land.
+    page.evaluate(
+        """(ids) => {
+          for (const id of ids) {
+            document
+              .querySelector(`#view-triage article[data-copy-id="${id}"] button[data-action=queued]`)
+              .click();
+          }
+        }""",
+        [elsewhere, released],
+    )
+    for card in cards.values():
+        expect(card).to_have_count(0)
+    _await_status(page, stack, released, "queued")
+    expect(page.locator("#attention li")).to_have_count(1)
+    expect(page.locator("#attention li")).to_contain_text(
+        f"{TRIAGE_TITLE} 42: 他で処理済み（現在 買いたい）"
+    )
+    expect(page.locator("#attention li", has_text=f"{TRIAGE_TITLE} 41")).to_have_count(
+        0
+    )
+    assert _status(stack, elsewhere) == "want"
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "want")
+    expect(_card(page, elsewhere).locator(".status")).to_have_text("買いたい")
+
+
+def test_triage_refused_dismissal_reaches_attention(
+    stack, no_candidates, shop_signed_in
+):
+    """A failed write keeps the candidate: a dismissal refused for purchase
+    records says so in 要確認 (in English too, from ☰), and the copy, still
+    pending, is listed again."""
+    page = shop_signed_in
+    copy_id, card = _listed_candidate(stack, page, "73", _isbn13("978400000073"))
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO physical_item_details (個別資料_id) VALUES (%s)", (copy_id,)
+        )
+    try:
+        page.once("dialog", lambda dialog: dialog.accept())
+        _choose(card, "dismiss")
+        item = page.locator("#attention li")
+        expect(item).to_have_count(1)
+        expect(item).to_contain_text(
+            f"{TRIAGE_TITLE} 73: 購入記録があるため見送りできません"
+        )
+        expect(_candidate_card(page, copy_id)).to_be_visible()
+        assert _status(stack, copy_id) == "pending"
+        _from_menu(page, '[data-lang="en"]')
+        expect(item).to_contain_text(
+            f"{TRIAGE_TITLE} 73: Has purchase records; can't dismiss"
+        )
+    finally:
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "DELETE FROM physical_item_details WHERE 個別資料_id = %s", (copy_id,)
+            )
+
+
+def test_triage_offline_decision_queued(stack, no_candidates, shop_signed_in):
+    """D16 new test 3: offline, decisions queue and the cards leave; the
+    shopping list shows the kept copy at once; a queued decision's candidate
+    is not listed again while it waits, even after a reload from the server
+    (Review Focus 4); once sent, the database has them."""
+    page = shop_signed_in
+    context = page.context
+    later = add_candidate(stack, "74", _isbn13("978400000074"))
+    wanted = add_candidate(stack, "75", _isbn13("978400000075"))
+    _open_triage(page)
+    cards = {copy_id: _candidate_card(page, copy_id) for copy_id in (later, wanted)}
+    for card in cards.values():
+        expect(card).to_be_visible()
+
+    def serialize_failure(route):
+        route.fulfill(
+            status=400, json={"code": "40001", "message": "could not serialize access"}
+        )
+
+    context.set_offline(True)
+    try:
+        _choose(cards[later], "queued")
+        expect(cards[later]).to_have_count(0)
+        _choose(cards[wanted], "want")
+        expect(cards[wanted]).to_have_count(0)
+        expect(_pending(page)).to_have_text("2")
+        _from_menu(page, '[data-menu="list"]')
+        _preset(page, "want")
+        expect(_card(page, wanted).locator(".status")).to_have_text("買いたい")
+        page.route(DECIDE_ROUTE, serialize_failure)
+    finally:
+        context.set_offline(False)
+    try:
+        _redrawn(page, lambda: _from_menu(page, '[data-menu="triage"]'))
+        for card in cards.values():
+            expect(card).to_have_count(0)
+        _redrawn(page, lambda: page.click("#send"))
+        for card in cards.values():
+            expect(card).to_have_count(0)
+        assert _status(stack, later) == "pending"
+        expect(_pending(page)).to_have_text("2")
+    finally:
+        page.unroute(DECIDE_ROUTE, serialize_failure)
+    page.click("#send")
+    _await_status(page, stack, later, "queued")
+    _await_status(page, stack, wanted, "want")
+    expect(_pending(page)).to_have_text("0")
+
+
+def test_triage_replay_is_not_a_conflict(stack, no_candidates, shop_signed_in):
+    """D16 new test 4: a decision that reached the server but whose answer was
+    lost stays queued; its replay is read as done, not as handled elsewhere."""
+    page = shop_signed_in
+    copy_id, card = _listed_candidate(stack, page, "76", _isbn13("978400000076"))
+    first = {"done": False}
+
+    def lose_answer(route):
+        if first["done"]:
+            route.fallback()
+            return
+        first["done"] = True
+        route.fetch()
+        route.abort()
+
+    page.route(DECIDE_ROUTE, lose_answer)
+    _choose(card, "want")
+    expect(card).to_have_count(0)
+    _await_status(page, stack, copy_id, "want")
+    assert first["done"]
+    # Moved on since: only the op's own record (step 1) passes the replay; as
+    # a fresh decision it would be refused as handled elsewhere (step 7), not
+    # recorded as already at the decision (step 5).
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (copy_id,))
+    expect(_pending(page)).to_have_text("1")
+    page.click("#send")
+    expect(_pending(page)).to_have_text("0")
+    expect(page.locator("#attention li")).to_have_count(0)
+    assert _status(stack, copy_id) == "in cart"
+
+
+class _aal1_session:
+    """Swaps the page's stored session (auth.storageKey "manga-megami-shop")
+    for a password-only (aal1) one, and puts the aal2 one back afterwards: the
+    context is shared by later tests."""
+
+    KEY = "manga-megami-shop"
+
+    def __init__(self, page, anon: str):
+        self.page = page
+        self.anon = anon
+
+    def __enter__(self):
+        self.saved = self.page.evaluate("(k) => localStorage.getItem(k)", self.KEY)
+        session = owner_mfa.sign_in(API, self.anon, EMAIL, PASSWORD)
+        self.page.evaluate(
+            "([k, v]) => localStorage.setItem(k, v)", [self.KEY, json.dumps(session)]
+        )
+        return self
+
+    def __exit__(self, *exc):
+        self.page.evaluate(
+            "([k, v]) => localStorage.setItem(k, v)", [self.KEY, self.saved]
+        )
+
+
+def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
+    """#93 and #91: a decision sent once the session is below aal2 leaves 新刊
+    for the code prompt, with the cards out of the DOM; the decision waits on
+    the device, unsent."""
+    page = shop_signed_in
+    copy_id, card = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
+    with _aal1_session(page, stack["keys"]["ANON_KEY"]):
+        # No route: the pass's own aal2 probe is refused at aal1, and that
+        # refusal is what leads to #otp.
+        _choose(card, "want")
+        expect(page.locator("#otp")).to_be_visible()
+        assert page.locator("#triage-list").inner_html().strip() == ""
+        assert page.locator("article.candidate").count() == 0
+        assert _status(stack, copy_id) == "pending"
+        assert page.evaluate(READ_DECISIONS) == [["triage", copy_id, "want"]]
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------
@@ -4384,6 +5373,22 @@ def _open_search(page) -> None:
     expect(page.locator("#search-input")).to_be_visible()
 
 
+def _open_owner_lists(page) -> None:
+    """☰ → 新刊, where the adds and the unlinked 出版社 names are listed
+    above the candidates (unified-app D19)."""
+    _from_menu(page, '[data-menu="triage"]')
+    expect(page.locator("#view-triage")).to_be_visible()
+
+
+def _settled_box(page, locator, timeout: float = 15) -> dict:
+    """`locator`'s box, polled until a redraw leaves it in place (#362)."""
+    deadline = time.monotonic() + timeout
+    while (box := locator.bounding_box()) is None:
+        assert time.monotonic() < deadline, locator
+        page.wait_for_timeout(100)
+    return box
+
+
 def _unsent_adds(page):
     return page.locator("#unsent-adds")
 
@@ -4477,7 +5482,8 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
         page.wait_for_timeout(200)
     assert rows == [(None, "queued", "research")]
     expect(_unsent_adds(page)).to_have_text("0")
-    item = page.locator("#adds li", has_text=title)
+    _open_owner_lists(page)
+    item = page.locator("#view-triage #adds li", has_text=title)
     expect(item).to_have_attribute("data-copy-status", "research")
     expect(item.get_by_role("button", name="調査中")).to_have_attribute(
         "aria-pressed", "true"
@@ -4744,8 +5750,8 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
     page.click("#send")  # a refresh mirrors the outcome
-    _open_search(page)
-    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    _open_owner_lists(page)
+    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
     expect(item).to_have_attribute("data-reason", "not_found")
     expect(item).to_contain_text("要確認")
@@ -4794,8 +5800,8 @@ def test_add_answer_without_sync(stack, world, shop_signed_in):
     )
     _add_scanned(page, UNTRACKED)
     ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
-    _open_search(page)
-    item = page.locator(f'#adds li[data-isbn="{UNTRACKED}"]')
+    _open_owner_lists(page)
+    item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "queued")
     expect(item).to_contain_text("処理待ち")
     with psycopg.connect(stack["dsn"]) as conn:
@@ -4947,9 +5953,14 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
             (ids[3], p_a, p_b, json.dumps(found)),
         )
     _fresh(page)
-    _open_search(page)
     item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
     count = page.locator("#kept-adds-count")
+    # The count opens 新刊 at the adds (no 出版社 name is listed).
+    expect(count).to_have_text("2")
+    count.click()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#variants")).to_be_hidden()
+    expect(page.locator("#view-triage #adds")).to_be_in_viewport()
     # Online, the add with a record shows its ISBN's cover, straight from the
     # host by ISBN-10, in its fixed 52 × 74 box (spec: An add's cover, when
     # shown, is never stored).
@@ -4959,7 +5970,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     assert f"{COVER_HOST}/images/P/4088725093.09.LZZZZZZZ.jpg" in covers, covers
     assert img.get_attribute("referrerpolicy") == "no-referrer"
     assert img.get_attribute("loading") == "lazy"
-    box = item[3].locator(".found .cover").bounding_box()
+    box = _settled_box(page, item[3].locator(".found .cover"))
     assert (box["width"], box["height"]) == (52, 74), box
     # A placeholder is no cover: the 1 × 1 reply leaves the box empty, and the
     # card is as tall as the same add with a cover.
@@ -4980,7 +5991,8 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     twin.scroll_into_view_if_needed()  # its cover is lazy
     expect(twin.locator(".found .cover img")).to_be_visible()
     expect(twin.locator(".found .cover img")).to_have_js_property("naturalWidth", 299)
-    assert twin.bounding_box()["height"] == item[2].bounding_box()["height"]
+    twin_box = _settled_box(page, twin)
+    assert twin_box["height"] == _settled_box(page, item[2])["height"]
     twin.evaluate("(li) => li.remove()")
     # Kept adds counted and listed first.
     expect(page.locator("#kept-adds")).to_be_visible()
@@ -5235,21 +6247,31 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
             conn, FOREIGN, "not_found", title=f"{TITLE}洋書"
         )
         (publishers,) = conn.execute("SELECT count(*) FROM 出版社").fetchone()
+    page.set_viewport_size({"width": 390, "height": 844})
     _fresh(page)
-    _open_search(page)
     count = page.locator("#kept-adds-count")
     # Six kept adds; the variant a kept add names is not counted again.
     expect(count).to_have_text("6")
-    # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
-    expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
-    foreign_item = _add_item(page, foreign_op)
-    expect(foreign_item.locator("button.retry")).to_be_visible()
-    expect(foreign_item.locator("button.withdraw")).to_be_visible()
-    expect(foreign_item.locator("button.make")).to_have_count(0)
     dialog = _settle(page)
     context = page.context
     context.set_offline(True)
     try:
+        # The count opens 新刊 (unified-app D19): offline, from 買い物リスト,
+        # every kept-add action is there, and 検索 lists no adds. Only the
+        # candidates say offline.
+        count.click()
+        expect(page.locator("#view-triage")).to_be_visible()
+        # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
+        foreign_item = page.locator(f'#view-triage #adds li[data-op-id="{foreign_op}"]')
+        expect(foreign_item.locator("button.retry")).to_be_visible()
+        expect(foreign_item.locator("button.withdraw")).to_be_visible()
+        expect(foreign_item.locator("button.make")).to_have_count(0)
+        expect(_add_item(page, made_op).locator("button.make")).to_be_visible()
+        expect(page.locator("#view-search #adds")).to_have_count(0)
+        expect(page.locator("#triage-status")).to_have_text(
+            TRIAGE_OFFLINE, timeout=20000
+        )
+        expect(foreign_item).to_be_visible()  # still listed, offline
         # 本から作成: the followed 著作 listed with no query; choosing one
         # prefills its latest volume's 出版社; an empty 巻次 queues nothing.
         _add_item(page, made_op).locator("button.make").click()
@@ -5396,7 +6418,7 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
         kept, kept_op = _kept_add(conn, SETTLE[0], "not_found")
         suggested = _variant(conn, KADOKAWA, kadokawa)
     _fresh(page)
-    _open_search(page)
+    _open_owner_lists(page)
     count = page.locator("#kept-adds-count")
     expect(count).to_have_text("2")
     row = page.locator(f'#variants li[data-variant-id="{suggested}"]')

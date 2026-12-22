@@ -1,10 +1,10 @@
-"""Make both PWAs' icons from app/icon-sources/ with macOS `sips`
+"""Make the PWA's icons from app/icon-sources/ with macOS `sips`
 (pwa-theme-and-icons D6, D7).
 
     mise run icons
 
-Reads app/icon-sources/{shop,triage}.png (square, at least 1024 px), writes
-icon-180/192/512.png and icon-maskable-512.png into app/<app>/, records each
+Reads app/icon-sources/shop.png (square, at least 1024 px), writes
+icon-180/192/512.png and icon-maskable-512.png into app/shop/, records the
 source's sha256 in app/icon-sources/sources.json and rewrites the shop's
 sw.js VERSION. The committed sources and icons are public placeholders, so CI
 and euterpe need no image tool. The owner's copyrighted art is never committed:
@@ -27,7 +27,8 @@ APP = REPO / "app"
 SOURCES = APP / "icon-sources"
 SHOP = APP / "shop"
 
-APPS = ("shop", "triage")
+# 新刊 is a view of the shop; /triage/ is a page with no icons (unified-app D7).
+APPS = ("shop",)
 SIZES = (180, 192, 512)
 MASKABLE = 410  # inner size, padded to 512 so it sits in the 80% safe zone
 PAD = "111113"

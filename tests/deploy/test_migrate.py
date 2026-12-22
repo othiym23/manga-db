@@ -156,3 +156,48 @@ def test_dsn_required(argv, monkeypatch, capsys):
     monkeypatch.delenv("MIGRATE_DSN", raising=False)
     with pytest.raises(SystemExit):
         migrate.main(argv)
+
+
+def test_check_reports_unapplied(pg_dsn, tmp_path, capsys):
+    # unified-app D20: deploy:sync refuses while a migration is unapplied.
+    # --check is read-only: no history table is created, nothing recorded.
+    one = write(tmp_path / "one", {"001_a.sql": "CREATE TABLE a (id int);"})
+    two = write(
+        tmp_path / "two",
+        {
+            "001_a.sql": "CREATE TABLE a (id int);",
+            "002_b.sql": "CREATE TABLE b (id int);",
+        },
+    )
+    assert migrate.main(["--dsn", pg_dsn, "--dir", str(two), "--check"]) == 1
+    printed = capsys.readouterr().out
+    assert "unapplied 001_a.sql" in printed and "unapplied 002_b.sql" in printed
+    assert not exists(pg_dsn, "supabase_migrations.schema_migrations")
+
+    assert migrate.main(["--dsn", pg_dsn, "--dir", str(one)]) == 0
+    before = recorded(pg_dsn)
+    capsys.readouterr()
+    assert migrate.main(["--dsn", pg_dsn, "--dir", str(two), "--check"]) == 1
+    printed = capsys.readouterr().out
+    assert "unapplied 002_b.sql" in printed and "001_a.sql" not in printed
+    assert recorded(pg_dsn) == before == [("001", "a")]
+
+    assert migrate.main(["--dsn", pg_dsn, "--dir", str(two)]) == 0
+    capsys.readouterr()
+    assert migrate.main(["--dsn", pg_dsn, "--dir", str(two), "--check"]) == 0
+    assert "all migrations applied" in capsys.readouterr().out
+
+
+def test_check_refuses_write_flags(monkeypatch, capsys):
+    monkeypatch.setenv("MIGRATE_DSN", "postgresql://unused@127.0.0.1:1/x")
+    with pytest.raises(SystemExit):
+        migrate.main(["--check", "--dry-run"])
+    assert "--check takes no --dry-run or --storage" in capsys.readouterr().err
+
+
+def test_check_passes_on_a_first_install(monkeypatch, capsys):
+    # Step 2's first sync comes before the stack exists: no database to ask.
+    monkeypatch.delenv("MIGRATE_DSN", raising=False)
+    monkeypatch.setenv("DEPLOY_FIRST_INSTALL", "1")
+    assert migrate.main(["--check"]) == 0
+    assert "DEPLOY_FIRST_INSTALL" in capsys.readouterr().out

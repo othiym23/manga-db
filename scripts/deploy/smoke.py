@@ -20,6 +20,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import urljoin, urlsplit
 
 import owner_mfa
 import psycopg
@@ -184,9 +185,12 @@ CREDIT = (
 
 
 def triage_page_served(ctx: Context) -> None:
-    # The page is public (no auth); the data it shows is not. Tailscale Serve's
-    # file handler is read from source, not seen live, so check both the page
-    # and its script's Content-Type (a module script needs a JavaScript type).
+    # /triage/ is the moved page (unified-app D6, D17): it sends a browser tab
+    # to /shop/#triage and loads no config.js. 新刊 itself is the shop's
+    # triage.js, and the one install is the shop's manifest, whose icons must
+    # be served (#318). Tailscale Serve's file handler is read from source,
+    # not seen live, so check the Content-Types too (a module script needs a
+    # JavaScript type).
     with requests.Session() as s:
         # Without the slash Tailscale Serve answers 302 to /triage/; a 200
         # would be index.html served there, with broken relative links.
@@ -200,29 +204,56 @@ def triage_page_served(ctx: Context) -> None:
         page = s.get(f"{ctx.base_url}/triage/", timeout=TIMEOUT)
         if page.status_code != 200:
             raise CheckFailed(f"/triage/ returned {page.status_code}, expected 200")
-        if CREDIT not in " ".join(page.text.split()):
-            raise CheckFailed("/triage/ lacks the NDL/JPRO credit line")
-        js = s.get(f"{ctx.base_url}/triage/triage.js", timeout=TIMEOUT)
-        config = s.get(f"{ctx.base_url}/triage/config.js", timeout=TIMEOUT)
-    if js.status_code != 200:
-        raise CheckFailed(f"/triage/triage.js returned {js.status_code}, expected 200")
-    kind = js.headers.get("Content-Type", "")
-    if not kind.startswith(("text/javascript", "application/javascript")):
-        raise CheckFailed(f"/triage/triage.js is {kind!r}, expected a JavaScript type")
-    # config.js is not in git: without it the page hangs on 読み込み中…. Compare
-    # its body with the anon key we hold, and never print either.
-    if config.status_code != 200:
+        if "/shop/#triage" not in page.text:
+            raise CheckFailed("/triage/ does not lead to /shop/#triage")
+        if "config.js" in page.text:
+            raise CheckFailed("/triage/ names config.js: the old page is served")
+        js = s.get(f"{ctx.base_url}/shop/triage.js", timeout=TIMEOUT)
+        kind = js.headers.get("Content-Type", "")
+        if js.status_code != 200 or not kind.startswith(
+            ("text/javascript", "application/javascript")
+        ):
+            raise CheckFailed(
+                f"/shop/triage.js returned {js.status_code} as {kind!r}, "
+                "expected 200 as a JavaScript type"
+            )
+        manifest_url = f"{ctx.base_url}/shop/manifest.json"
+        r = s.get(manifest_url, timeout=TIMEOUT)
+        kind = r.headers.get("Content-Type", "")
+        media = kind.split(";", 1)[0].strip().lower()
+        try:
+            manifest = r.json() if r.status_code == 200 else None
+        except ValueError:
+            manifest = None
+        if (
+            media not in ("application/json", "application/manifest+json")
+            or not isinstance(manifest, dict)
+            or manifest.get("name") != "漫画女神"
+        ):
+            raise CheckFailed(
+                f"/shop/manifest.json returned {r.status_code} as {kind!r}, "
+                "expected 200 as JSON (application/json or "
+                "application/manifest+json) named 漫画女神"
+            )
+        # The first icon it names; none (or a malformed list) fetches the
+        # manifest again, which then fails as not image/png.
+        icons = manifest.get("icons")
+        first = icons[0] if isinstance(icons, list) and icons else None
+        src = first.get("src", "") if isinstance(first, dict) else ""
+        icon_url = urljoin(manifest_url, str(src))
+        icon = s.get(icon_url, timeout=TIMEOUT)
+    icon_path = urlsplit(icon_url).path
+    kind = icon.headers.get("Content-Type", "")
+    if icon.status_code != 200 or not kind.startswith("image/png"):
         raise CheckFailed(
-            f"/triage/config.js returned {config.status_code}, expected 200"
+            f"{icon_path} returned {icon.status_code} as {kind!r}, "
+            "expected 200 as image/png"
         )
-    if ctx.anon_key not in config.text:
-        raise CheckFailed("/triage/config.js does not contain the anon key")
 
 
 def shop_app_served(ctx: Context) -> None:
-    # The shopping app (app/shop), served like the triage page: the page, its
-    # service worker, the barcode decoder and config.js. Public files; the
-    # data they show is not.
+    # The shopping app (app/shop): the page, its service worker, the barcode
+    # decoder and config.js. Public files; the data they show is not.
     with requests.Session() as s:
         bare = s.get(f"{ctx.base_url}/shop", timeout=TIMEOUT, allow_redirects=False)
         where = bare.headers.get("Location")
@@ -244,7 +275,8 @@ def shop_app_served(ctx: Context) -> None:
             f"/shop/vendor/zxing_reader.wasm returned {wasm.status_code} "
             f"as {kind!r}, expected 200 as application/wasm"
         )
-    # As for triage: compare with the anon key we hold, and never print either.
+    # config.js is not in git: compare with the anon key we hold, and never
+    # print either.
     if config.status_code != 200:
         raise CheckFailed(
             f"/shop/config.js returned {config.status_code}, expected 200"
