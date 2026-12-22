@@ -1145,7 +1145,9 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
 
 # True once no sync pass holds or waits for the sync lock (sync.js
 # lockedPass): a pass's snapshot read can still be in flight after its write
-# was sent and the pill hid, and a write queued then is drawn over by it.
+# was sent and the pill hid, and the redraw that follows it replaces every
+# card, moving what a test measures or scrolls. (A press that spans it is
+# safe: a redraw waits while a press is in progress, cart-tap-race D1.)
 SYNC_IDLE = """async () => {
   const { held, pending } = await navigator.locks.query();
   return ![...held, ...pending].some((lock) => lock.name === "shop-sync");
@@ -1191,7 +1193,6 @@ def test_status_pill(stack, world, shop_signed_in):
     _await_status(page, stack, a1, "want")
     page.wait_for_timeout(2500)
     assert page.evaluate("window.__pillSeen") == []
-    _sync_idle(page)
     # A write held past two seconds: 「送信待ち 1」, then nothing once sent.
     held = []
 
@@ -1215,8 +1216,6 @@ def test_status_pill(stack, world, shop_signed_in):
                 pass  # the page gave up on it already
     _await_status(page, stack, a2, "in cart")
     expect(pill).to_be_hidden()
-    # The pass that sent it ends (its snapshot read) before going offline.
-    _sync_idle(page)
     page.context.set_offline(True)
     try:
         _cart_button(page, a1).click()
@@ -2174,6 +2173,71 @@ def test_queue_survives_relaunch(stack, world, shop_signed_in):
         expect(_pending(relaunched)).to_have_text("0")
     finally:
         relaunched.close()
+
+
+# From now on, holds open each transaction that reads shop_copy from the
+# device's snapshot, until window.__release is set, by chaining reads on it
+# (window.__held counts them). Only those reads wait: a readwrite hold would
+# hold every write too, since WebKit runs one readwrite transaction at a time.
+HOLD_SHOP_COPY = """() => {
+  window.__release = false;
+  window.__held = 0;
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (key) {
+    const request = get.call(this, key);
+    if (this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+      window.__held += 1;
+      const store = this;
+      const spin = () => {
+        if (!window.__release) get.call(store, key).onsuccess = spin;
+      };
+      spin();
+    }
+    return request;
+  };
+}"""
+
+# Notes, from now on, when the list is redrawn (its cards replaced) or a
+# redraw is put off because a press is in progress (#list aria-busy).
+WATCH_REDRAW = """() => {
+  window.__redrawn = false;
+  new MutationObserver(() => { window.__redrawn = true; })
+    .observe(document.querySelector("#list"), {childList: true});
+}"""
+REDRAWN_OR_OWED = """() => window.__redrawn
+  || document.querySelector("#list").getAttribute("aria-busy") === "true"
+"""
+
+
+def test_cart_tap_spans_redraw(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: Putting a copy in the cart): A tap that
+    spans a redraw. A redraw starts and its reads are held; the owner presses
+    a1's 「カゴに入れる」; the reads go on, and the redraw comes due while the
+    press is held; the press ends: the copy is in the cart (#295: the redraw
+    replaced the pressed button, and WebKit sent no click)."""
+    page = shop_signed_in
+    _fresh(page)
+    a1 = world["a1"]
+    expect(_card(page, a1)).to_have_attribute("data-status", "want")
+    _sync_idle(page)  # no pass's redraw but the one started below
+    box = _cart_button(page, a1).bounding_box()
+    assert box
+    page.evaluate(WATCH_REDRAW)
+    page.evaluate(HOLD_SHOP_COPY)
+    try:
+        # A redraw with no pointer: 「欲しい」 again, from the keyboard.
+        page.locator('#presets button[data-preset="want"]').focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.__held > 0")  # its reads wait
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        assert not page.evaluate("window.__redrawn"), "the redraw was not held"
+    finally:
+        page.evaluate("() => { window.__release = true; }")
+    page.wait_for_function(REDRAWN_OR_OWED)  # the redraw has come due
+    page.mouse.up()
+    expect(_cart_button(page, a1)).to_have_attribute("aria-pressed", "true")
+    _await_status(page, stack, a1, "in cart")
 
 
 def test_partial_replay(stack, world, shop_signed_in):
