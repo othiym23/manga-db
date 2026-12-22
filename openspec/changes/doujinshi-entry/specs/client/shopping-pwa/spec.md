@@ -5,16 +5,19 @@
 ### Requirement: A 同人誌 is entered from the market
 
 The market preset and circle browsing SHALL offer 「同人誌を登録」 (English "Add
-doujinshi"), which opens a form taking a title (required), one or more
-サークル in order, an event and its 回次 (optional), a 成人指定 (required), a
-date, a cover photo (optional) and the copy's status. The form SHALL work with
-no network, from the synced data:
+doujinshi"), which opens a view of its own taking a title (required), one or
+more サークル in order, an event and its 回次 (optional), whether the book is a
+既刊, a 成人指定 (required), a date, a cover photo (optional) and the copy's
+status. The form SHALL work with no network, from the synced data:
 
 - a サークル SHALL be found by name, reading or romanized name, as circle
   browsing finds one, and 「新しいサークル…」 (English "New circle…") SHALL take
-  a name and a reading (both required) and a romanized name (optional), refusing
-  on the device a reading the reading rules refuse. With no circle chosen,
-  the 同人誌 SHALL be recorded under the unknown stand-in;
+  a name and a reading (both required) and a romanized name (optional). Hiragana
+  typed in the reading SHALL be converted to katakana, and a reading the reading
+  rules still refuse SHALL be refused on the device. A circle created this way
+  SHALL be offered by later entries on the device, and every entry naming it
+  SHALL send the same new circle, so the server creates it once. With no circle
+  chosen, the 同人誌 SHALL be recorded under the unknown stand-in;
 - the event SHALL be chosen from the held 即売会, with the 回次 typed as a
   number above zero. The 即売会 and 回次 last used on the device SHALL be
   prefilled. The form SHALL NOT create a 即売会;
@@ -26,7 +29,11 @@ no network, from the synced data:
   SHALL have none chosen until the owner chooses one;
 - the status SHALL be `pending`, `want`, `purchased` or `shelved`: `purchased`
   by default when the date is today, `want` otherwise. A `purchased` copy SHALL
-  take the date as its purchase date, with no 購入.
+  take the date as its purchase date, with no 購入;
+- the date SHALL also be the 同人誌's publication date, unless 「既刊」 (English
+  "Back issue") is on: then the 同人誌 SHALL have no publication date, and the
+  event SHALL be cleared, to be chosen only when the event it was first sold at
+  is known.
 
 When the synced data holds a 同人誌 with the same title (after NFKC
 normalization and case folding) and the same first circle, the form SHALL show
@@ -34,8 +41,9 @@ it before sending, and SHALL let the owner use it instead (requirement "A held
 同人誌 is marked bought at the event") or send the entry anyway. Sending SHALL
 put the entry in the offline write queue under a new operation id. Until the
 server's data replaces it, the new 同人誌 SHALL show at once in circle browsing,
-and in the market preset when its copy is wanted. A refused entry SHALL be
-listed as needing attention with its reason, like every queued write.
+and in the market preset when its copy is wanted, marked as waiting to be sent
+and with no 「購入済みにする」. A refused entry SHALL be listed as needing
+attention with its reason, like every queued write.
 
 #### Scenario: Entered offline at the event
 
@@ -78,6 +86,25 @@ listed as needing attention with its reason, like every queued write.
   「ねこ工房」 and the reading 「ネココウボウ」, and sends an entry under it
 - **THEN** circle browsing finds 「ねこ工房」 at once, and after the network
   returns one サークル 「ねこ工房」 exists, linked to the new 同人誌
+
+#### Scenario: Two entries share a new circle
+
+- **WHEN** the owner, with no network, sends one entry under a new circle
+  「ねこ工房」, then a second entry choosing the 「ねこ工房」 the form now
+  offers, and the network returns
+- **THEN** one サークル 「ねこ工房」 exists, linked to both new 同人誌
+
+#### Scenario: A hiragana reading is converted
+
+- **WHEN** the owner types the reading 「ねここうぼう」 for a new circle
+- **THEN** the reading reads 「ネココウボウ」, and the entry can be sent
+
+#### Scenario: A 既刊's date is its purchase date
+
+- **WHEN** on 2026-12-30 the owner enters a 同人誌 with 「既刊」 on, the date
+  left as today and the status `purchased`
+- **THEN** the event is empty, and once sent the 同人誌 has no publication date
+  and its copy is `purchased` with a purchase date on 2026-12-30
 
 #### Scenario: A reading the rules refuse
 
@@ -128,6 +155,13 @@ queue.
   with a `want` copy, and the owner chooses to use the held one
 - **THEN** no entry is queued, and that copy becomes `purchased` with the form's
   date
+
+#### Scenario: An entry waiting to be sent can't be marked bought
+
+- **WHEN** the owner has entered a `want` 同人誌 with no network, and it shows
+  in the market preset
+- **THEN** its card says it is waiting to be sent, and offers no
+  「購入済みにする」
 
 #### Scenario: Changed elsewhere
 
@@ -181,3 +215,28 @@ app SHALL count photos waiting with the waiting writes.
 - **WHEN** the entry is recorded and the photo's upload fails, and the owner
   then pulls down to sync
 - **THEN** the photo is uploaded and attached, once
+
+## MODIFIED Requirements
+
+### Requirement: The header names the view
+
+The header SHALL show the name of the view shown: 買い物リスト, 検索, 会計,
+購入履歴, 新刊 (with its count), スキャン or 同人誌を登録, and 「漫画女神」
+only on the sign-in views. A view's own heading SHALL stay in the page for
+assistive technology and SHALL NOT be drawn.
+
+#### Scenario: The bar follows the view
+
+- **WHEN** the owner chooses 会計 in the menu
+- **THEN** the header reads 「会計」, and no other heading reading 「会計」 is
+  visible on the page
+
+#### Scenario: The entry form's name
+
+- **WHEN** the owner taps 「同人誌を登録」 in the market preset
+- **THEN** the header reads 「同人誌を登録」 (English "Add doujinshi")
+
+#### Scenario: The sign-in view
+
+- **WHEN** the sign-in form is shown
+- **THEN** the header reads 「漫画女神」

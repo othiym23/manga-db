@@ -5,36 +5,39 @@
 ### Requirement: A 同人誌 is entered in one call
 
 A function SHALL record a 同人誌 from a client operation id, a title, a
-成人指定, an optional date, zero or more circles in order, an optional event and
-a copy status, in one transaction. Each circle SHALL be either an existing
-サークル or a new one given as a 優先名称, a 優先名称の読み and an optional
-romanized name; a new circle SHALL be created with its name as its
-典拠形アクセス・ポイント, or the name and the lowest free numeric qualifier
-(`(2)`, `(3)`, …) when another circle holds the name. With no circle given, the
-同人誌 SHALL link the unknown stand-in. The event SHALL be either an existing
-iteration or a held 即売会 and a 回次; an iteration of that 即売会 with that
-回次 SHALL be used when it exists and created otherwise. The function SHALL NOT
-create a 即売会. The date, when given, SHALL be the 同人誌's publication date.
-The 同人誌's access point SHALL be the base the access-point function returns
-for its title, first circle and event, or that base with the lowest free numeric
-qualifier when another
+成人指定, an optional publication date, zero or more circles in order, an
+optional event, a copy status and, for a `purchased` copy, a purchase date, in
+one transaction. Each circle SHALL be either an existing サークル or a new one
+given as a client key, a 優先名称, a 優先名称の読み and an optional romanized
+name. A new circle whose client key an earlier call recorded SHALL link the
+circle that call created, and SHALL create none; otherwise it SHALL be created
+with its name as its 典拠形アクセス・ポイント, or the name and the lowest free
+numeric qualifier (`(2)`, `(3)`, …) when another circle holds the name, and its
+key recorded. With no circle given, the 同人誌 SHALL link the unknown stand-in.
+The event SHALL be either an existing iteration or a held 即売会 and a 回次; an
+iteration of that 即売会 with that 回次 SHALL be used when it exists and created
+otherwise. The function SHALL NOT create a 即売会. The 同人誌's access point
+SHALL be the base the access-point function returns for its title, first circle
+and event, or that base with the lowest free numeric qualifier when another
 同人誌 holds it. The function SHALL create one 個別資料 of the 同人誌 with the
 given status, which SHALL be `pending`, `want`, `purchased` or `shelved`. A
-`purchased` copy SHALL take the date as its purchase date, on that day in Japan
-time (Asia/Tokyo), and SHALL be on no purchase line; a `purchased` entry with no
-date SHALL be refused. No 購入 SHALL be written. The function SHALL return the
-同人誌's id and the copy's id. A blank title, a 成人指定 outside the vocabulary,
-a missing 成人指定, a new circle with a blank name or a reading the reading
-rules refuse, a 回次 of zero or less, a stand-in named with another circle, or
-the same circle twice SHALL refuse the call, naming the field, and nothing SHALL
-be written. A 同人誌 entered this way SHALL NOT be marked as having an
-unchecked 成人指定.
+`purchased` copy SHALL take the purchase date, at noon on that day in Japan time
+(Asia/Tokyo), and SHALL be on no purchase line; a `purchased` entry with no
+purchase date, and a purchase date for any other status, SHALL be refused. No
+購入 SHALL be written. The function SHALL return the 同人誌's id and the copy's
+id. A blank title, a 成人指定 outside the vocabulary, a missing 成人指定, a new
+circle with a blank name or a reading the reading rules refuse, a client key
+recorded for another name, a 回次 of zero or less, a stand-in named with another
+circle, the same circle twice, or an argument the function does not know SHALL
+refuse the call, naming the field, and nothing SHALL be written. A 同人誌
+entered this way SHALL NOT be marked as having an unchecked 成人指定.
 
 #### Scenario: An entry with an existing circle and a new iteration
 
 - **WHEN** the function is called with title 「冬の本」, 成人指定 指定なし, the
   existing サークル 「ぱんだ亭」, event コミックマーケット 回次 109 (no such
-  iteration yet), date 2026-12-30 and status `purchased`
+  iteration yet), publication and purchase date 2026-12-30 and status
+  `purchased`
 - **THEN** the iteration コミックマーケット 109 exists, the 同人誌 has access
   point `ぱんだ亭. 冬の本 (コミックマーケット 109)`, 成人指定 指定なし and
   publication date 2026-12-30, it links 「ぱんだ亭」 at position 1, and it has
@@ -43,14 +46,21 @@ unchecked 成人指定.
 
 #### Scenario: An announced book is pending
 
-- **WHEN** the function is called with status `pending` and no date
+- **WHEN** the function is called with status `pending` and no publication date
 - **THEN** the 同人誌 has no publication date, and its one 個別資料 is `pending`
   with no purchase date
 
-#### Scenario: A purchased entry needs a date
+#### Scenario: A purchased entry needs a purchase date
 
-- **WHEN** the function is called with status `purchased` and no date
-- **THEN** the call is refused, naming the date, and nothing is written
+- **WHEN** the function is called with status `purchased` and no purchase date
+- **THEN** the call is refused, naming the purchase date, and nothing is written
+
+#### Scenario: A 既刊 bought at the event
+
+- **WHEN** the function is called with status `purchased`, purchase date
+  2026-12-30 and no publication date
+- **THEN** the 同人誌 has no publication date, and its `purchased` 個別資料 has
+  a purchase date on 2026-12-30 in Japan time
 
 #### Scenario: A status outside the four is refused
 
@@ -77,6 +87,13 @@ unchecked 成人指定.
   called with a new circle named 「ねこ工房」
 - **THEN** a second サークル is created with access point `ねこ工房 (2)`, and
   the 同人誌 links the new one
+
+#### Scenario: A new circle named again by its key
+
+- **WHEN** one call creates the new circle 「ねこ工房」 under client key K, and
+  a second call, with another operation id, names a new
+  circle 「ねこ工房」 under the same key K
+- **THEN** one サークル 「ねこ工房」 exists, and both 同人誌 link it
 
 #### Scenario: A 合同誌 keeps the circles' order
 

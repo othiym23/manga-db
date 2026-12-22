@@ -178,6 +178,8 @@ None.
 - `client/shopping-pwa`: the entry form, its dates and statuses, its cover photo
   (blurred when adult), and its place in the write queue.
 - `platform/api-access`: who may call the entry function.
+- `catalog/provenance`: the entered copy's origin, `doujinshi_entry` (added by
+  the design, D9).
 
 ## Japanese identifiers
 
