@@ -36,8 +36,8 @@ both themes) are written and seen to fail before the code. One PR, about 3 h.
 
 ## 5. Gate 4
 
-- [ ] 5.1 Scenario → test table on the change issue.
-- [ ] 5.2 Owner scans on the iPhone: an owned volume, a wanted one, an untracked
+- [x] 5.1 Scenario → test table on the change issue (#431, comment).
+- [x] 5.2 Owner scans on the iPhone: an owned volume, a wanted one, an untracked
       ISBN, and one in the cart at the till.
-- [ ] 5.3 File the follow-up: covers and 結合商標 on owned and known results
-      (`isbn_holding`, `isbn_lookup`).
+- [x] 5.3 File the follow-up (#434): covers and 結合商標 on owned and known
+      results (`isbn_holding`, `isbn_lookup`).

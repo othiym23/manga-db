@@ -5400,7 +5400,7 @@ def _owned_copies(page, lang: str) -> None:
 
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: An owned result says what is owned)
-    Two on the shelf, one in a box (online, in Japanese); Offline (the same
+    Two on the shelf, one in a box (online, in Japanese); Owned copies offline (the same
     ISBN typed with no network, in Japanese and in English)."""
     page = shop_signed_in
     shelved = world["d"]

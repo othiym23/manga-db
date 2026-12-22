@@ -56,7 +56,7 @@ SHALL show offline as online.
   one `boxed` copy
 - **THEN** the result reads 「本棚 ×2 · 箱詰」 under its band
 
-#### Scenario: Offline
+#### Scenario: Owned copies offline
 
 - **WHEN** the same ISBN is typed with no network
 - **THEN** the result reads the same, from the cached data
