@@ -742,13 +742,19 @@ deltas are the authority.
 - Modify: `openspec/changes/triage-layout/tasks.md` (tick each item whose task
   is done and tested), this plan's scenario map (test names as built)
 
-- [ ] **Step 1: Run every check.**
+- [x] **Step 1: Run every check.**
   - `mise run db:test`: every pgTAP file passes, snapshot current.
   - `uv run --locked pytest -q`: PASS.
   - `mise run check:stack`: PASS (the CI `stack` workflow runs it on the PR).
   - `mise exec -- openspec validate triage-layout --strict`: valid.
   - `mise run check`: clean.
-- [ ] **Step 2: Check the scenario map below**: each test named exists and
+  - **Ran (2026-12-22):** `db:test` rc=0, snapshot current; `pytest -q` 1538
+    passed, 113 skipped (9 min); the full `test_shop_stack.py` 98 passed in 306
+    s; `openspec validate --strict` valid; `mise run check` clean. `check:stack`
+    is left to CI's `stack` workflow. The first full stack run caught
+    `test_add_offline_sent_online`'s menu list missing 「表紙を保存」; fixed in
+    the test.
+- [x] **Step 2: Check the scenario map below**: each test named exists and
       passed. Copy the map into the PR body.
 - [ ] **Step 3: Write the PR body**: "Part of #420" (the change issue stays open
       until archive); the four body diffs from Task 2; Task 1's numbers; the
@@ -770,7 +776,7 @@ deltas are the authority.
     up; note the storage line's used MB before and after (Task 1's estimate
     against the device). Turn on Airplane Mode, type the ISBN of a volume you
     own: its cover on the left, its mark on the right, under 所有.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
       `jj commit -m "docs(openspec): triage-layout verified; scenario map (#420)"`
 
 ## Sizes (real work, no padding)

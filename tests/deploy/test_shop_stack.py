@@ -7084,8 +7084,8 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
         expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
         # The menu's sections (spec client/shopping-pwa: A header menu reaches
         # the purchase list): after the views, 「未送信の追加 1」, 最終同期, the
-        # storage line and 同期, no 「送信待ち 0」, then 日本語 | English, and
-        # サインアウト last.
+        # storage line, 表紙を保存 (triage-layout D9) and 同期, no 「送信待ち
+        # 0」, then 日本語 | English, and サインアウト last.
         _open_menu(page)
         shown = page.evaluate(MENU_ENTRIES)
         page.keyboard.press("Escape")
@@ -7098,6 +7098,7 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
             "未送信の追加 1",
             re.compile(r"^最終同期 \S+"),
             re.compile(r"^保存領域: "),
+            "表紙を保存",
             "同期",
             "日本語",
             "English",
