@@ -797,19 +797,21 @@ failure is a real shop bug: stop and report it rather than change the test.
     (one write path).
 - [ ] **Step 2: Check the scenario map below**: each test named exists and
       passed in the stack run. Copy the map into the PR body.
-- [ ] **Step 3: Write the PR body**: `Fixes #356`, `Fixes #318`, `Fixes #379`;
-      the `release_pending_copies` body diff from Task 1; the scenario map; the
-      Gate 4 steps below. `#362` is left open (see its issue).
+- [ ] **Step 3: Write the PR body**: `Fixes #318`, `Fixes #379`, and "Part of
+      #356" (the change issue stays open until archive); the
+      `release_pending_copies` body diff from Task 1; the scenario map; the Gate
+      4 steps below. `#362` is left open (see its issue).
 - [ ] **Step 4: Gate 4, on the devices** (owner, after Task 9's step 29 has run;
       names as the screen shows them):
   - **iPhone, 漫画女神:** open it online; it reloads into the new version with
     nothing to sign in. Tap ☰: it lists 買い物リスト, 検索, 会計,
     購入履歴, 新刊, then 日本語, English and サインアウト. Tap
-    新刊: the round barcode button at the bottom right is gone, and
-    要確認の追加 and 未登録の出版社名, when there are any, sit above the
-    candidate cards. Tap ☰ → 買い物リスト: the barcode button is back.
+    新刊: the round barcode button at the bottom right is gone, and the
+    sections 未登録の出版社名 and 追加した資料, when they have anything, sit
+    above the candidate cards. Tap ☰ → 買い物リスト: the barcode button is
+    back.
   - **iPhone, offline:** turn on Airplane Mode and open 漫画女神. Tap the number
-    beside 要確認の追加 (if shown): 新刊 opens at the adds, each
+    beside 要確認の追加 (if shown): 新刊 opens at 追加した資料, each
     with 再照会 and 取り下げる. 新刊 says
     「オフラインです。接続すると読み込みます」. Turn Airplane Mode off: the
     candidate cards appear without a tap.

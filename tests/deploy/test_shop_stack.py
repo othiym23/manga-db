@@ -3033,11 +3033,16 @@ def test_triage_replay_is_not_a_conflict(stack, no_candidates, shop_signed_in):
     expect(card).to_have_count(0)
     _await_status(page, stack, copy_id, "want")
     assert first["done"]
+    # Moved on since: only the op's own record (step 1) passes the replay; as
+    # a fresh decision it would be refused as handled elsewhere (step 7), not
+    # recorded as already at the decision (step 5).
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (copy_id,))
     expect(_pending(page)).to_have_text("1")
     page.click("#send")
     expect(_pending(page)).to_have_text("0")
     expect(page.locator("#attention li")).to_have_count(0)
-    assert _status(stack, copy_id) == "want"
+    assert _status(stack, copy_id) == "in cart"
 
 
 class _aal1_session:

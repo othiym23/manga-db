@@ -219,14 +219,21 @@ def triage_page_served(ctx: Context) -> None:
             )
         manifest_url = f"{ctx.base_url}/shop/manifest.json"
         r = s.get(manifest_url, timeout=TIMEOUT)
+        kind = r.headers.get("Content-Type", "")
+        media = kind.split(";", 1)[0].strip().lower()
         try:
             manifest = r.json() if r.status_code == 200 else None
         except ValueError:
             manifest = None
-        if not isinstance(manifest, dict) or manifest.get("name") != "漫画女神":
+        if (
+            media not in ("application/json", "application/manifest+json")
+            or not isinstance(manifest, dict)
+            or manifest.get("name") != "漫画女神"
+        ):
             raise CheckFailed(
-                f"/shop/manifest.json returned {r.status_code}, "
-                "expected 200 as JSON named 漫画女神"
+                f"/shop/manifest.json returned {r.status_code} as {kind!r}, "
+                "expected 200 as JSON (application/json or "
+                "application/manifest+json) named 漫画女神"
             )
         # The first icon it names; none (or a malformed list) fetches the
         # manifest again, which then fails as not image/png.

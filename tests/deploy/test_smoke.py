@@ -90,7 +90,11 @@ class FakeAPI:
         if path == "/shop/triage.js":
             return page(200, "export {};", "text/javascript; charset=utf-8")
         if path == "/shop/manifest.json":
-            return page(200, json.dumps(MANIFEST), "application/json")
+            # The other accepted type, with a parameter; plain application/json
+            # passes too.
+            return page(
+                200, json.dumps(MANIFEST), "application/manifest+json; charset=utf-8"
+            )
         if path == "/shop/icon-192.png":
             return page(200, "\x89PNG", "image/png")
         if path == "/shop":
@@ -266,6 +270,16 @@ def test_shop_triage_js_application_javascript_passes(api, ctx, capsys):
 def test_shop_manifest_other_name_fails(api, ctx, capsys):
     api.overrides[("GET", "/shop/manifest.json", "")] = page(
         200, json.dumps({**MANIFEST, "name": "新刊"}), "application/json"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL triage page served" in out
+    assert "/shop/manifest.json" in out
+
+
+def test_shop_manifest_not_json_type_fails(api, ctx, capsys):
+    api.overrides[("GET", "/shop/manifest.json", "")] = page(
+        200, json.dumps(MANIFEST), "text/plain; charset=utf-8"
     )
     assert smoke.run(ctx) == 1
     out = capsys.readouterr().out

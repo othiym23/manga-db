@@ -11,10 +11,13 @@
     <script>
       // The old page's leftovers, removed unread: its language, and
       // supabase-js's default session key, whose refresh token nobody uses.
-      localStorage.removeItem("triage.lang");
-      localStorage.removeItem(
-        `sb-${location.hostname.split(".")[0]}-auth-token`,
-      );
+      // A storage error must not block the redirect below.
+      try {
+        localStorage.removeItem("triage.lang");
+        localStorage.removeItem(
+          `sb-${location.hostname.split(".")[0]}-auth-token`,
+        );
+      } catch {}
       // In a browser tab, go straight to 新刊. Installed, a link out would
       // open the browser, where the owner is not signed in: show the message.
       if (

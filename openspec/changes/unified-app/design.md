@@ -763,9 +763,12 @@ read the adds sections, and retargets only those that do.
      reads that as `stop`. The pass stops at the first decision, and the queue
      is sent strictly in order. So every cart toggle and purchase queued after
      it would wait too, until the migration landed.
-2. **Then the apps:** `deploy:stage-apps` and `deploy:sync`. No root step, no
-   compose or route change. No worker rebuild either: `release_pending_copies`
-   changes inside the database, and the worker calls it by name.
+2. **Then the apps:** `deploy:stage-apps` and `deploy:sync`, which also prunes
+   the old page's files from euterpe's `triage/` (all but `config.js`). One
+   owner step (README step 29): delete `triage/config.js` once, a one-line
+   `rm -f` with no sudo. No compose or route change. No worker rebuild either:
+   `release_pending_copies` changes inside the database, and the worker calls it
+   by name.
 3. **`deploy:smoke`'s `triage page served` is rewritten:**
    - `/triage` → 302 → `/triage/`;
    - `/triage/` 200, naming `/shop/#triage` (its redirect target) and no
@@ -775,9 +778,9 @@ read the adds sections, and retargets only those that do.
      200 as `image/png`. That last check is what #318 asked for, now for the one
      manifest left.
 4. **`deploy/README.md`:**
-   - step 13 is rewritten: the moved page, nothing to write in
-     `triage/config.js`, which stays on euterpe unused until `/triage/` is
-     retired;
+   - step 13 is rewritten: the moved page, and nothing to write in
+     `triage/config.js`; `deploy:sync` prunes the rest of the old page, and step
+     29 has the owner delete `triage/config.js` once;
    - the sync step says it needs the tunnel and `MIGRATE_DSN` (D20);
    - step 15 is checked for triage mentions.
 

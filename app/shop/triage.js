@@ -236,6 +236,9 @@ async function decide(card, decision) {
   } finally {
     deciding.delete(id);
   }
+  // Queued: a load already in flight read the list before this decision, so
+  // it draws nothing (it would bring the card back).
+  loadToken += 1;
   card.remove();
   updateCount();
   await send();
