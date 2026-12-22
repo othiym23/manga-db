@@ -567,7 +567,8 @@ export function prefillBoard(filter) {
 
 // After a purchase is recorded: every field blank, store, currency and time
 // prefilled. `keepStore` (「会計をクリア」, D28): the store and plan stay as
-// chosen, the owner's choice still the owner's.
+// chosen, the owner's choice still the owner's. prefillBoard's refreshBoard
+// keeps the blank board, so nothing of the receipt is left (till-safety D4).
 export function resetBoard(filter, { keepStore = false } = {}) {
   const form = boardForm();
   showBoardNotice(null);
@@ -603,6 +604,115 @@ export function resetBoard(filter, { keepStore = false } = {}) {
 let restoredStore = null;
 let restoredPlan = null;
 const restoredFields = new Map();
+
+// The receipt being entered, kept on this device (till-safety D2 to D4): the
+// prefs record `board`, {fields, lines}. `fields` maps each board-wide field's
+// name to {value, touched, calculated}; `lines` maps each line's key to its
+// typed fields, by data-field. refreshBoard writes it, but only once the
+// record read at launch has been applied by the first renderBoard (D3), so a
+// draw at launch can't overwrite the receipt with a blank board. Read once
+// per page, as boardMemory is.
+const KEPT = "board";
+// The fields that are the owner's once touched (app.js setsBoard): a touched
+// one is restored as the owner's, and an untouched one is left to
+// applyStoreDefaults and applyTaxFigures, which calculate it again.
+const TOUCHABLE = [
+  "store",
+  "purchased_at",
+  "currency",
+  "plan",
+  "discount_all_percent",
+  "tax",
+  "tax_rate",
+  "prices_exclude_tax",
+  "brought_home",
+];
+// The fields that are always the owner's, restored as they were.
+const TYPED = ["total", "store_transaction_id", "tax_free"];
+let keptBoard = null;
+let keptApplied = false;
+const keptKeys = new Set(); // lines restored from the record, not yet drawn
+const keptRead = get("prefs", KEPT).then(
+  (saved) => {
+    keptBoard = saved ?? null;
+  },
+  () => {},
+);
+
+const boardField = (name) => boardForm().elements.namedItem(name);
+
+// Whether a receipt is being entered (D5): the kept board holds a line, or a
+// field of the receipt the owner set other than the store and the plan, which
+// 「会計をクリア」 keeps. As read at launch.
+export async function receiptBeingEntered() {
+  await keptRead;
+  if (!keptBoard) return false;
+  if (Object.keys(keptBoard.lines ?? {}).length > 0) return true;
+  return Object.entries(keptBoard.fields ?? {}).some(([name, field]) =>
+    name === "store" || name === "plan"
+      ? false
+      : TOUCHABLE.includes(name)
+        ? field?.touched === true
+        : field?.value !== "" && field?.value !== false && field?.value != null,
+  );
+}
+
+// The board as it is now, kept (D2). A store or plan whose 「新しい…」 form
+// is open is kept as the one chosen before it (the forms are not kept).
+function keepBoard() {
+  if (!keptApplied) return;
+  const fields = {};
+  for (const name of [...TOUCHABLE, ...TYPED]) {
+    const el = boardField(name);
+    let value = el.type === "checkbox" ? el.checked : el.value;
+    if ((name === "store" && value === NEW_STORE) || (name === "plan" && value === NEW_PLAN)) {
+      value = el.dataset.before ?? "";
+    }
+    fields[name] = { value, touched: touched(el), calculated: Boolean(el.dataset.calculated) };
+  }
+  const lines = {};
+  for (const li of boardForm().querySelectorAll("#board-lines li")) {
+    lines[lineKey(li)] = Object.fromEntries([...fieldsOf(li)].map((el) => [el.dataset.field, el.value]));
+  }
+  put("prefs", { fields, lines }, KEPT).catch(() => {
+    // kept in the page only; the next change writes again
+  });
+}
+
+// The kept record put back, once per page, by the first renderBoard (D3):
+// through restoredStore, restoredPlan and restoredFields, as 「ボードに戻す」
+// does. Returns whether anything was restored.
+function applyKept() {
+  keptApplied = true;
+  if (!keptBoard) return false;
+  const { fields = {}, lines = {} } = keptBoard;
+  for (const name of TOUCHABLE) {
+    const saved = fields[name];
+    if (saved?.touched !== true) continue;
+    const el = boardField(name);
+    if (name === "store") restoredStore = String(saved.value ?? "");
+    else if (name === "plan") {
+      restoredPlan = String(saved.value ?? "");
+      el.dataset.before = restoredPlan;
+    } else if (el.type === "checkbox") el.checked = saved.value === true;
+    else el.value = String(saved.value ?? "");
+    el.dataset.touched = "1";
+    if (saved.calculated) el.dataset.calculated = "1";
+  }
+  for (const name of TYPED) {
+    const saved = fields[name];
+    if (saved === undefined) continue;
+    const el = boardField(name);
+    if (el.type === "checkbox") el.checked = saved.value === true;
+    else el.value = String(saved.value ?? "");
+  }
+  for (const [key, values] of Object.entries(lines)) {
+    if (restoredFields.has(key)) continue;
+    restoredFields.set(key, values);
+    keptKeys.add(key);
+  }
+  return true;
+}
 
 // A time and number refused because a purchase at the board's store, that
 // time and that number (none matching none) is already recorded (23505 on
@@ -743,6 +853,7 @@ export function renderBoard(
   } = {},
 ) {
   const form = boardForm();
+  const restoring = !keptApplied && applyKept();
   const list = document.getElementById("board-lines");
   const shown = [...list.children];
   const typed = new Map(
@@ -836,6 +947,9 @@ export function renderBoard(
     }
     restoredFields.delete(key);
   }
+  // Kept fields of a line no longer on the board are dropped (D3).
+  for (const key of keptKeys) restoredFields.delete(key);
+  keptKeys.clear();
   markDuplicates(lines, owned);
   describeIsbnLines(lines, facts);
   applyLabels(list);
@@ -880,6 +994,12 @@ export function renderBoard(
   if (select.value !== NEW_STORE) select.dataset.before = select.value;
   renderPlans(programs, option);
   refreshBoard();
+  // Restored money is tidied, as leaving its field would, once the store's
+  // currency is set.
+  if (restoring) {
+    tidyAllMoney();
+    refreshBoard();
+  }
 }
 
 // The plan menu (discount-plan D4): none, then each program by name, with its
@@ -1044,6 +1164,7 @@ export function refreshBoard() {
     (blank > 0 ? ` + ${t("unpriced")} ${blank}` : "") +
     (total === null ? ` + ${t("taxUnentered")}` : "");
   form.querySelector("button[type=submit]").disabled = board === null;
+  keepBoard();
 }
 
 // A money field, once left: shown as ¥1,430 or $87.93 when it can be read.

@@ -73,6 +73,7 @@ import {
   purchaseSummary,
   readBoard,
   recordPurchase,
+  receiptBeingEntered,
   refreshBoard,
   removeBoardIsbn,
   renderBoard,
@@ -402,7 +403,7 @@ function showPanel(name) {
   panelShown = name;
   if (viewRestored) {
     try {
-      localStorage.setItem(VIEW_KEY, name === "triage" ? "triage" : "list");
+      localStorage.setItem(VIEW_KEY, name === "triage" || name === "checkout" ? name : "list");
     } catch {
       // No storage (a private window): the next launch opens on the list,
       // or on what the old prefs row still says.
@@ -801,10 +802,28 @@ $("#plan-form").addEventListener("keydown", (event) => {
 });
 
 // 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a
-// 同人誌 with no record), its label to be typed.
-$("#add-other").addEventListener("click", async () => {
-  const key = await addBoardOther();
-  await renderList();
+// 同人誌 with no record), its label to be typed. The new line is focused
+// after its redraw only if the owner hasn't moved on meanwhile (till-safety
+// D1, #441): a focusin elsewhere is a tap on another field, and an input is
+// typing in the field that kept the focus (Safari doesn't focus a tapped
+// button).
+$("#add-other").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  let moved = false;
+  const watch = (seen) => {
+    if (seen.target !== button) moved = true;
+  };
+  document.addEventListener("focusin", watch, true);
+  document.addEventListener("input", watch, true);
+  let key;
+  try {
+    key = await addBoardOther();
+    await renderList();
+  } finally {
+    document.removeEventListener("focusin", watch, true);
+    document.removeEventListener("input", watch, true);
+  }
+  if (moved) return;
   document
     .querySelector(`#board-lines li[data-line-key="${key}"] [data-field="label"]`)
     ?.focus();
@@ -2313,8 +2332,10 @@ async function chooseLang(value) {
 // takes over a page still running the old files. The page then reloads into
 // the new build at once, so the HTML and the scripts are one build. A first
 // install (no worker before) changes nothing on screen and isn't reloaded.
-// Queued writes, the cart and the board's ISBN lines are in IndexedDB; the
-// reload comes seconds after a launch or a return, before much is typed.
+// Queued writes, the cart, the board's lines and the receipt being entered
+// on the board (till-safety D2) are in IndexedDB, so a reload in the middle
+// of a receipt keeps it, and reopens on 会計 (D5). A 「新しい店…」 or plan
+// form open at the time is not kept.
 let reloading = false;
 
 function registerServiceWorker() {
@@ -2359,9 +2380,17 @@ async function boot() {
   // stores themselves are kept, since the outbox may hold unsent writes.
   // D14: the first panel is 新刊 for #triage, or when it was the last
   // view shown; the hash is cleared so a later reload follows the memory.
+  // The 会計 board, when it was the last view shown and a receipt is being
+  // entered there (till-safety D5); else the list.
   const hashed = location.hash === "#triage";
   if (hashed) clearTriageHash();
-  const first = hashed || (await rememberedView()) === "triage" ? "triage" : "list";
+  const view = hashed ? "triage" : await rememberedView();
+  const first =
+    view === "triage"
+      ? "triage"
+      : view === "checkout" && (await receiptBeingEntered())
+        ? "checkout"
+        : "list";
   viewRestored = true;
   pendingPanel = first;
   if (storedSession() && (await renderList()) > 0) {

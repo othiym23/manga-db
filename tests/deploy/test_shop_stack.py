@@ -633,6 +633,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14), as kept before
     localStorage.removeItem("shop.view"); // and now (triage-robustness D4)
+    t.objectStore("prefs").delete("board"); // the receipt being entered (till-safety D2)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
     t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
@@ -5231,6 +5232,19 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         rate.blur()
         expect(rate).to_have_value("8.633")
         expect(note).to_have_text("計算値")
+        # Scenario (client/shopping-pwa: The 会計 board is kept across a
+        # reload): Calculated fields stay calculated. The board reopens with
+        # the tax and rate still calculated, so the tax follows the total.
+        # The hand-set plan, time and luggage are checked once recorded.
+        page.reload()
+        _app_shown(page)
+        expect(page.locator("#tax")).to_have_value("$1.63")
+        expect(rate).to_have_value("8.633")
+        expect(note).to_have_text("計算値")
+        page.fill("#receipt", "21.51")
+        expect(page.locator("#tax")).to_have_value("$2.63")
+        page.fill("#receipt", "20.51")
+        expect(page.locator("#tax")).to_have_value("$1.63")
         expect(lines_sum).to_have_text("$20.51")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["e"], "purchased")
@@ -9595,3 +9609,113 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         assert not faults, "\n".join(map(str, faults))
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
+
+
+# The board's fields as the owner sees them: the store, money fields, receipt
+# number, 持ち帰り済み, and each line's key and typed fields.
+BOARD_FIELDS = """() => {
+  const f = document.getElementById("board");
+  return {
+    store: f.store.selectedOptions[0]?.textContent,
+    total: f.total.value,
+    tax: f.tax.value,
+    number: f.store_transaction_id.value,
+    home: f.brought_home.checked,
+    lines: [...document.querySelectorAll("#board-lines li")].map((li) => [
+      li.dataset.copyId ?? li.dataset.lineKey,
+      ...[...li.querySelectorAll("[data-field]")].map((el) => el.value),
+    ]),
+  };
+}"""
+
+
+def _board_at_store(page, stack, world) -> int:
+    """The board open at the test store with world c's queued copy put in the
+    cart; returns that copy."""
+    _fresh(page)
+    _preset(page, "used")
+    copy = world["c"]["queued"]
+    _cart_button(page, copy).click()
+    _await_status(page, stack, copy, "in cart")
+    _open_board(page)
+    page.select_option("#board-store", label=STORE)
+    expect(_board_line(page, copy)).to_have_count(1)
+    return copy
+
+
+def test_board_other_line_keeps_typing(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Adding a line leaves the owner's typing
+    where it is): The owner has moved on; The new line takes the focus. #441:
+    「＋ その他の明細」 focused the new 品名 after its redraw, so what the
+    owner typed in the tax meanwhile went into 品名."""
+    page = shop_signed_in
+    _board_at_store(page, stack, world)
+    page.evaluate(HOLD_SHOP_COPY)
+    try:
+        page.click("#add-other")
+        page.wait_for_function("() => window.__held > 0")  # its redraw waits
+        page.click("#tax")  # the owner goes on to the tax
+    finally:
+        page.evaluate("() => { window.__release = true; }")
+    other = page.locator("#board-lines li[data-other]")
+    expect(other).to_have_count(1)  # drawn: the handler has gone on
+    page.keyboard.type("90")
+    expect(page.locator("#tax")).to_have_value("90")
+    expect(other.locator("[data-field=label]")).to_have_value("")
+    expect(page.locator("#tax")).to_be_focused()
+    # With no other tap, the new line takes the focus.
+    page.click("#add-other")
+    expect(page.locator("#board-lines li[data-other]")).to_have_count(2)
+    expect(
+        page.locator("#board-lines li[data-other]").nth(1).locator("[data-field=label]")
+    ).to_be_focused()
+
+
+def test_board_kept_across_reload(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The 会計 board is kept across a
+    reload): A receipt kept across a reload; Nothing kept once recorded or
+    cleared. (The app reopens on 新刊 when it was shown last): The app
+    reopens on 会計 while a receipt is entered; Otherwise the app opens on
+    the shopping list. #445: only the lines were kept."""
+    page = shop_signed_in
+    board = page.locator("#view-checkout")
+    copy = _board_at_store(page, stack, world)
+    _price(page, copy).fill("660")
+    page.click("#add-other")
+    other = page.locator("#board-lines li[data-other]")
+    expect(other.locator("[data-field=label]")).to_be_focused()
+    other.locator("[data-field=label]").fill("レジ袋")
+    other.locator("[data-field=price]").fill("11")
+    page.fill("#receipt", "1,000")
+    page.fill("#board input[name=store_transaction_id]", "1234")
+    page.locator("#board input[name=brought_home]").check()
+    page.fill("#tax", "90")  # not left: no change event, so not tidied
+    before = page.evaluate(BOARD_FIELDS)
+    page.reload()
+    _app_shown(page)
+    expect(board).to_be_visible()  # reopened on 会計, with no menu tap (D5)
+    expect(page.locator("#board-lines li")).to_have_count(len(before["lines"]))
+    after = page.evaluate(BOARD_FIELDS)
+    assert after == {**before, "tax": "¥90"}  # tidied as it is restored
+    # Recorded: nothing of it is kept, and the app reopens on the list.
+    page.click("#board button[type=submit]")
+    _await_status(page, stack, copy, "purchased")
+    expect(page.locator("#board-lines li")).to_have_count(0)
+    page.reload()
+    _app_shown(page)
+    expect(page.locator("#view-list")).to_be_visible()
+    _open_board(page)
+    expect(page.locator("#receipt")).to_have_value("")
+    # Cleared: the store stays chosen (D28), but no receipt is kept, so the
+    # app again reopens on the list.
+    page.select_option("#board-store", label=STORE)
+    page.fill("#receipt", "2,000")
+    page.once("dialog", lambda d: d.accept())
+    page.click("#clear-board")
+    expect(page.locator("#receipt")).to_have_value("")
+    page.reload()
+    _app_shown(page)
+    expect(page.locator("#view-list")).to_be_visible()
+    _open_board(page)
+    expect(page.locator("#receipt")).to_have_value("")
+    expect(page.locator("#board-store option:checked")).to_have_text(STORE)
