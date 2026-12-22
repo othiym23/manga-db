@@ -13,19 +13,21 @@ from .conftest import JPEG, PNG, WEBP, serve_bytes
 
 
 class Resolver:
-    """A getaddrinfo stub: names in `table` resolve to the given address, any
+    """A getaddrinfo stub: names in `table` resolve to the given address(es), any
     other name goes to the real resolver (127.0.0.1 and localhost only, in
     these tests). Every call is recorded."""
 
-    def __init__(self, table: dict[str, str] | None = None) -> None:
+    def __init__(self, table: dict[str, str | list[str]] | None = None) -> None:
         self.table = table or {}
         self.calls: list[str] = []
 
     def __call__(self, host, port, *args, **kwargs):
         self.calls.append(host)
         if host in self.table:
+            found = self.table[host]
             return [
-                (socket.AF_INET, socket.SOCK_STREAM, 6, "", (self.table[host], port))
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+                for address in ([found] if isinstance(found, str) else found)
             ]
         return socket.getaddrinfo(host, port, *args, **kwargs)
 
@@ -88,16 +90,26 @@ def test_bad_scheme_refused():
     assert guard.fetch("ftp://x/a.jpg") == guard.Refused("bad_scheme", None)
 
 
-def test_private_address_refused(image_server):
+def test_private_address_refused(image_server, monkeypatch):
+    """Every address is checked, not only the first: 127.0.0.1 is allowed
+    here, 10.0.0.5 is not. Nothing is connected."""
     image_server.routes["/a.png"] = serve_bytes(PNG)
-    resolver = Resolver({"private.test": "10.0.0.5"})
+    connected = []
+
+    def record(address, *args, **kwargs):
+        connected.append(address)
+        raise OSError("the test refuses every connection")
+
+    monkeypatch.setattr(guard.socket, "create_connection", record)
+    resolver = Resolver({"private.test": ["127.0.0.1", "10.0.0.5"]})
     result = guard.fetch(
         image_server.url("/a.png", host="private.test"),
-        allow_loopback=False,
+        allow_loopback=True,
         resolver=resolver,
     )
     assert result == guard.Refused("private_address", None)
     assert resolver.calls == ["private.test"]
+    assert connected == []
     assert image_server.requests == []
 
 
@@ -192,15 +204,51 @@ def test_body_cut_at_cap_without_length(image_server):
     assert image_server.done["/endless"].wait(10)
 
 
-def test_slow_body_times_out(image_server, monkeypatch):
+def _raw_drip(prefix: bytes):
+    """A raw-socket server for one connection: it reads the request (or the
+    TLS ClientHello), sends prefix, then one byte every 0.2 s for up to 5 s.
+    Returns its port."""
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def run():
+        with srv:
+            conn, _ = srv.accept()
+        with conn:
+            conn.recv(65536)
+            end = time.monotonic() + 5
+            try:
+                conn.sendall(prefix)
+                while time.monotonic() < end:
+                    conn.sendall(b"a")
+                    time.sleep(0.2)
+            except OSError:
+                pass
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv.getsockname()[1]
+
+
+@pytest.mark.parametrize(
+    ("scheme", "prefix"),
+    [
+        ("http", b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n\xff\xd8"),
+        ("http", b"HTTP/1.1 200 OK\r\nX-Pad: "),
+        ("http", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4;ext="),
+        # A TLS record header promising 16 KiB, then the record dripped.
+        ("https", b"\x16\x03\x03\x40\x00"),
+    ],
+    ids=["body", "headers", "chunk-size", "tls-handshake"],
+)
+def test_slow_body_times_out(monkeypatch, scheme, prefix):
+    """The 30 s budget is total: a server dripping one byte at a time, in the
+    body, the headers, a chunk-size line or the TLS handshake, is cut off at
+    the deadline (patched to 1 s), not after each slow read."""
     monkeypatch.setattr(guard, "TOTAL_TIMEOUT_S", 1)
-    image_server.routes["/slow"] = _drip(
-        "/slow", image_server, b"\xff", 0.1, {"Content-Length": "1000"}
-    )
+    port = _raw_drip(prefix)
     started = time.monotonic()
-    result = guard.fetch(image_server.url("/slow"), allow_loopback=True)
+    result = guard.fetch(f"{scheme}://127.0.0.1:{port}/slow", allow_loopback=True)
     assert result == guard.Refused("timeout", None)
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < 1.5
 
 
 def test_loopback_to_redirects_connection(image_server, monkeypatch):
@@ -237,10 +285,14 @@ def test_https_wraps_with_url_hostname(image_server, monkeypatch):
     image_server.routes["/a.png"] = serve_bytes(PNG)
     wrapped = []
 
+    class Plain(socket.socket):
+        def do_handshake(self):
+            pass
+
     class Context:
-        def wrap_socket(self, sock, server_hostname):
+        def wrap_socket(self, sock, server_hostname, **_):
             wrapped.append(server_hostname)
-            return sock
+            return Plain(fileno=sock.detach())
 
     monkeypatch.setattr(guard.ssl, "create_default_context", Context)
     url = f"https://images.test:{image_server.port}/a.png"
@@ -259,3 +311,15 @@ def test_non_ascii_path_sent_percent_encoded(image_server):
     result = guard.fetch(image_server.url("/表紙.png"), allow_loopback=True)
     assert isinstance(result, guard.Fetched)
     assert result.bytes == PNG
+
+
+def test_international_host_name_sent_as_idna(image_server):
+    """A host in Japanese goes on the wire (Host, and SNI) in its ASCII form."""
+    image_server.routes["/a.png"] = serve_bytes(PNG)
+    url = image_server.url("/a.png", host="表紙.test")
+    result = guard.fetch(
+        url, allow_loopback=True, resolver=Resolver({"xn--mb0ao5u.test": "127.0.0.1"})
+    )
+    assert result == guard.Fetched(PNG, "image/png", url)
+    _, headers = image_server.requests[0]
+    assert headers["Host"] == f"xn--mb0ao5u.test:{image_server.port}"

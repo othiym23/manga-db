@@ -5,12 +5,17 @@ to the checked address, so DNS can't change in between. https wraps that
 socket with server_hostname set to the URL's host, so SNI and the certificate
 check are the name's. Each redirect, up to MAX_REDIRECTS, is checked the same
 way. The type comes from the first bytes, never from Content-Type.
+
+TOTAL_TIMEOUT_S is total: a watchdog shuts the socket down at the deadline,
+so a server dripping its handshake, headers or body a byte at a time can't
+hold the fetcher (which serves one request at a time) past it.
 """
 
 import http.client
 import ipaddress
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin, urlsplit
@@ -91,21 +96,65 @@ def fetch(
     Host header.
     """
     deadline = time.monotonic() + TOTAL_TIMEOUT_S
+    watchdog = _Watchdog(deadline)
     try:
-        status = None
-        for _ in range(MAX_REDIRECTS + 1):
-            result = _get(url, deadline, allow_loopback, resolver, loopback_to)
-            if isinstance(result, Fetched):
-                return result
-            url, status = result
-        # Past MAX_REDIRECTS: refused as the HTTP answer it kept giving.
-        return Refused("not_found", status)
+        result = _follow(url, deadline, watchdog, allow_loopback, resolver, loopback_to)
     except _Refusal as r:
-        return r.refused
+        result = r.refused
     except TimeoutError:
-        return Refused("timeout")
+        result = Refused("timeout")
     except OSError, http.client.HTTPException:
-        return Refused("network")
+        result = Refused("network")
+    finally:
+        watchdog.cancel()
+    # Cut off at the deadline, the read may have failed in any way, or ended
+    # early as if complete.
+    return Refused("timeout") if watchdog.expired else result
+
+
+def _follow(url, deadline, watchdog, allow_loopback, resolver, loopback_to):
+    status = None
+    for _ in range(MAX_REDIRECTS + 1):
+        result = _get(url, deadline, watchdog, allow_loopback, resolver, loopback_to)
+        if isinstance(result, Fetched):
+            return result
+        url, status = result
+    # Past MAX_REDIRECTS: refused as the HTTP answer it kept giving.
+    return Refused("not_found", status)
+
+
+class _Watchdog:
+    """Shuts the current socket down at the deadline, from a timer thread,
+    and remembers that it did, so the error that follows reads as timeout."""
+
+    def __init__(self, deadline: float) -> None:
+        self.expired = False
+        self.sock: socket.socket | None = None
+        self._lock = threading.Lock()
+        self._timer = threading.Timer(max(0.0, deadline - time.monotonic()), self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def watch(self, sock: socket.socket) -> None:
+        with self._lock:
+            self.sock = sock
+            if self.expired:
+                self._cut()
+
+    def _fire(self) -> None:
+        with self._lock:
+            self.expired = True
+            self._cut()
+
+    def _cut(self) -> None:
+        if self.sock is not None:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def cancel(self) -> None:
+        self._timer.cancel()
 
 
 def _remaining(deadline: float) -> float:
@@ -116,7 +165,7 @@ def _remaining(deadline: float) -> float:
 
 
 def _get(
-    url, deadline, allow_loopback, resolver, loopback_to
+    url, deadline, watchdog, allow_loopback, resolver, loopback_to
 ) -> Fetched | tuple[str, int]:
     """One request: the result, or a redirect's next URL and status."""
     try:
@@ -126,9 +175,16 @@ def _get(
         raise _Refusal("bad_scheme") from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise _Refusal("bad_scheme")
-    host = parts.hostname
+    try:
+        # The ASCII (IDNA) form goes to the resolver, the Host header and SNI.
+        host = parts.hostname.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise _Refusal("bad_scheme") from None
     port = port or (443 if parts.scheme == "https" else 80)
 
+    # The resolver can't be interrupted, so the watchdog doesn't bound it: the
+    # system resolver's own timeout does (a few seconds per attempt), and the
+    # time it takes still counts, since the deadline was set before it.
     try:
         infos = resolver(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror:
@@ -145,9 +201,16 @@ def _get(
     sock = socket.create_connection(
         (target, port), timeout=min(CONNECT_TIMEOUT_S, _remaining(deadline))
     )
+    watchdog.watch(sock)
     try:
         if parts.scheme == "https":
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            # wrap_socket detaches the plain socket: watch the wrapped one
+            # before the handshake starts.
+            sock = ssl.create_default_context().wrap_socket(
+                sock, server_hostname=host, do_handshake_on_connect=False
+            )
+            watchdog.watch(sock)
+            sock.do_handshake()
         name = f"[{host}]" if ":" in host else host
         default = 443 if parts.scheme == "https" else 80
         host_header = name if port == default else f"{name}:{port}"
