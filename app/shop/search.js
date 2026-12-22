@@ -7,7 +7,7 @@
 // built with textContent only; a listed or pending copy is shown as the
 // list's card, with its cart button (#268).
 import { applyLabels, currentLang } from "./i18n.js";
-import { renderCard } from "./lists.js";
+import { renderCard, titleNodes } from "./lists.js";
 
 // The owned set, as the schema's is_owned() defines it (and scan.js).
 const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
@@ -143,8 +143,10 @@ export function renderResults(matches) {
     if (match.source === "owned") li.dataset.manifestationId = String(match.key);
     if (match.source === "doujinshi") li.dataset.doujinshiId = String(match.key);
     if (match.source === "add") li.dataset.opId = match.key;
-    const title = [match.title, match.volume].filter((part) => part).join(" ");
-    li.append(line("title", title));
+    // The 巻次 kept with the title's end (ui-audit-rules D3).
+    const titleLine = line("title");
+    titleLine.replaceChildren(...titleNodes(match.title, match.volume));
+    li.append(titleLine);
     if (match.isbn) li.append(line("isbn", match.isbn));
     li.append(line("status", null, statusKey(match)));
     if (match.reason) li.append(line("reason", null, `reason.${match.reason}`));

@@ -330,6 +330,36 @@ async function addImage(card, image, className) {
 export const issueCode = (row) =>
   row["書籍JANコード"]?.startsWith("491") ? row["書籍JANコード"] : null;
 
+// A title and its 巻次 as nodes (client/app-design: A name breaks only
+// between its parts; ui-audit-rules D3): the title's last character and the
+// 巻次 share a span that never wraps (.keep), so the 巻次 never starts a line
+// alone; a no-break space alone doesn't hold after Japanese text. `volume` is
+// the 巻次's text or its element. The text reads as labelOf's: "title 巻次".
+export function titleWithVolume(title, volume) {
+  const chars = Array.from(title);
+  const keep = document.createElement("span");
+  keep.className = "keep";
+  keep.append(chars.pop() ?? "", " ", volume);
+  return [chars.join(""), keep];
+}
+
+// A title line's nodes: titleWithVolume's when there are a title and a 巻次,
+// else the one that there is. The text reads as labelOf's.
+export function titleNodes(title, volume) {
+  if (title && volume) return titleWithVolume(title, volume);
+  return [[title, volume].filter((part) => part != null && part !== "").join(" ")];
+}
+
+// `label` ("title 巻次", as labelOf joins them) as titleNodes' nodes, when it
+// ends with " " and `volume`; else the label as it is.
+export function labelNodes(label, volume) {
+  const tail = volume ? ` ${volume}` : null;
+  if (tail && label.endsWith(tail) && label.length > tail.length) {
+    return titleWithVolume(label.slice(0, -tail.length), volume);
+  }
+  return [label];
+}
+
 // One copy's card: every value in full (the CSS wraps, never elides).
 export function renderCard(row) {
   const card = document.getElementById("card").content.firstElementChild.cloneNode(true);
@@ -342,6 +372,15 @@ export function renderCard(row) {
     const value = values[el.dataset.field];
     if (value == null || value === "") el.remove();
     else el.textContent = value;
+  }
+  const titleLine = card.querySelector(".title");
+  const [name, volume] = ["著作の優先タイトル", "巻次"].map((field) =>
+    titleLine.querySelector(`[data-field="${field}"]`),
+  );
+  if (name && volume) {
+    const [head, keep] = titleWithVolume(name.textContent, volume);
+    name.textContent = head;
+    titleLine.replaceChildren(name, keep);
   }
   card.querySelector(".status").dataset.i18n = `status.${row.status}`;
   setCartButton(card, row.status);

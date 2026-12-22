@@ -60,6 +60,15 @@ body {
   padding: 0 max(1rem, env(safe-area-inset-right))
     calc(var(--fab-size) + 2 * var(--fab-gap) + env(safe-area-inset-bottom))
     max(1rem, env(safe-area-inset-left));
+  /* No line starts with 。、ー or a small kana (client/app-design: A name
+     breaks only between its parts; ui-audit-rules D3). Inherited. */
+  line-break: strict;
+}
+
+/* A title's last character and its 巻次 (lists.js titleWithVolume): the
+   巻次 never starts a line alone (ui-audit-rules D3). */
+.keep {
+  white-space: nowrap;
 }
 
 /* Above the scan button (z-index 2): the sticky header is a stacking
@@ -261,9 +270,12 @@ input {
   margin: 0;
 }
 
+/* WebKit's picker ignores min-height (drawn 26 px tall) but takes a height
+   (client/app-design: Every control has a 44 px tap area). */
 select {
   width: 100%;
-  min-height: 44px;
+  height: var(--control-height);
+  min-height: var(--control-height);
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -294,24 +306,37 @@ select {
   margin-top: 0.5rem;
 }
 
+/* Rows 8 px apart: a 36 px chip's 44 px hit box reaches 4 px above and
+   below it, so the rows' hit boxes meet without overlapping (ui-audit-rules
+   D5). */
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.5rem 0.4rem;
 }
 
 .chip {
+  position: relative;
   min-height: 36px;
   border-radius: 18px;
-  /* A chip holds a term, not a label: a long one wraps, never truncated. */
+  /* A chip holds a term, not a label: a long one wraps, never truncated,
+     and only between words (ui-audit-rules D3). */
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+/* Drawn as small as 36 px, a chip still takes a 44 px tap (ui-audit-rules
+   D5): its hit box reaches above and below it, never narrower than it. */
+.chip::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, (100% - var(--control-height)) / 2) 0;
 }
 
 #list h2,
 #list h3 {
   margin: 0.5rem 0 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #list h2 {
@@ -340,10 +365,11 @@ select {
   min-width: 0;
 }
 
-/* Every value whole, at any width: wrap anywhere, never ellipsize. */
+/* Every value whole, at any width: wrap between words (a word only when
+   it alone is too wide), never ellipsize (ui-audit-rules D3). */
 .card p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .card .title {
@@ -357,11 +383,22 @@ select {
   font-size: 0.85rem;
 }
 
-.card .imprint span + span::before {
-  content: " · ";
+/* Each part of the imprint whole where it fits, wrapping only at its own
+   words when it alone is wider than the card; the separator ends the part
+   before it, so no line starts with 「·」 (ui-audit-rules D3). */
+.card .imprint span {
+  display: inline-block;
+  max-width: 100%;
 }
 
+.card .imprint span:not(:last-child)::after {
+  content: " ·";
+}
+
+/* An identifier never breaks (ui-audit-rules D3). */
 .card .isbn {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -561,7 +598,7 @@ select {
 
 #attention li {
   margin-bottom: 0.35rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #attention .receipt {
@@ -656,7 +693,7 @@ select {
 /* A lapsed membership (plan-fees D4): a line of its own, wrapping within the
    board's width. */
 #board-lapsed {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #member-check {
@@ -914,7 +951,7 @@ select {
 
 #board-lines p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #board-lines .title {
@@ -937,9 +974,17 @@ select {
   display: flow-root;
 }
 
-#board-lines .isbn {
+/* Identifiers never break (ui-audit-rules D3). */
+#board-lines .isbn,
+#board-member .number,
+#scan-choice .isbn,
+#scan-result .isbn,
+#search-results .isbn,
+#adds .isbn,
+.purchase-line .isbn {
   white-space: nowrap;
   overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 #board-lines .cover {
@@ -1055,7 +1100,7 @@ select {
 
 #lines-sum {
   text-align: right;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Under the rate: 計算値, or that a tax with no rate isn't recorded (D23). */
@@ -1073,7 +1118,7 @@ select {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 8px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   animation: recorded-in 0.2s ease-out;
 }
 
@@ -1180,7 +1225,7 @@ select {
 
 #scan-result p {
   margin: 0 0 0.25rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #scan-result .isbn {
@@ -1245,7 +1290,7 @@ select {
 #variants p,
 #adds p {
   margin: 0 0 0.2rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #search-results .isbn,
@@ -1357,7 +1402,7 @@ select {
 
 #settle-add p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #settle-add .settle-subject,
@@ -1390,7 +1435,7 @@ select {
 #settle-add .work-results button {
   width: 100%;
   text-align: start;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #settle-add .settle-buttons {
@@ -1403,7 +1448,7 @@ select {
 #circle-results h3 {
   margin: 1rem 0 0.25rem;
   font-size: 1rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #circle-results .romanized,
@@ -1432,7 +1477,7 @@ select {
   min-height: var(--control-height);
   padding: 0.5rem 0;
   cursor: pointer;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #purchase-list .store {
@@ -1521,7 +1566,7 @@ select {
 .purchase-line p,
 .purchase-totals p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .purchase-line .publisher,
