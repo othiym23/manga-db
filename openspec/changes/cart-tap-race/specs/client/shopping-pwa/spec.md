@@ -48,6 +48,7 @@ the list between its press and its release.
 
 #### Scenario: A tap that spans a redraw
 
-- **WHEN** the owner presses 「カゴに入れる」 on a `want` copy, a sync pass
-  redraws the list, and the owner then lets go
+- **WHEN** the owner presses 「カゴに入れる」 on a `want` copy, a sync pass's
+  redraw of the list comes due while the owner holds the press, and the owner
+  then lets go
 - **THEN** the card shows 「カゴの中 ✓」, and the copy's status is `in cart`

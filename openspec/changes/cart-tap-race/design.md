@@ -25,10 +25,14 @@ The stack tests were run in WebKit, on main db66e348:
 ### D1. Put off a list redraw while a press on the list is in progress
 
 A `pointerdown` inside `#list` marks a press as in progress. While it is,
-`renderList` leaves the DOM alone and records that a redraw is owed. Its callers
-await it as before: the promise resolves when the owed redraw has run, with that
-redraw's count. While a redraw is owed, `#list` carries `aria-busy="true"`,
-which says the region is about to change. The stack test waits on it.
+`renderList` leaves the DOM alone and records that a redraw is owed. The press
+is checked where a redraw writes, after its IndexedDB reads and before its first
+DOM write, since a press may begin while the reads run. A generation counter
+lets only the latest redraw write; an earlier one still reading gives way to it.
+Its callers await it as before: the promise resolves when the owed redraw has
+run, with that redraw's count. While a redraw is owed, `#list` carries
+`aria-busy="true"`, which says the region is about to change. The stack test
+waits on it.
 
 The alternatives were:
 
@@ -45,10 +49,12 @@ unchanged. A redraw waits at most for the press's length.
 
 `pointerup`, `pointercancel` or `lostpointercapture` ends the press. The
 listeners are on `document`, because the pointer may leave the list before it is
-released. The owed redraw runs in a `setTimeout(…, 0)`. The `pointerup`,
-`mouseup` and `click` of one release are dispatched in one task, so the click
-reaches the button the press began on before the list is replaced. A tap's own
-handler then redraws as before, once the press has ended.
+released. The owed redraw runs in a `setTimeout(…, 0)`. With a mouse, the
+`pointerup`, `mouseup` and `click` of one release are dispatched in one task, so
+the click reaches the button the press began on before the list is replaced. On
+iOS the click comes later, from the tap gesture, and is hit-tested at the touch
+point, so it lands on whatever button is there then. A tap's own handler then
+redraws as before, once the press has ended.
 
 ### D3. A press older than 5 s holds nothing
 
@@ -61,14 +67,19 @@ has ended.
 
 `test_cart_tap_spans_redraw` (stack, WebKit) makes the timing deterministic:
 
-1. Hold the pass's `shop_copy` read, and start a pass with 同期.
-2. Press on a1's 「カゴに入れる」 with `mouse.down`, then let the read go.
-3. Wait until the pass's redraw has either replaced the list (main) or been put
-   off (`#list[aria-busy=true]`, the fix).
-4. Release with `mouse.up`.
-5. Expect the button pressed and the database at `in cart`.
+1. Hold open each IndexedDB transaction that reads `shop_copy` from the
+   snapshot, by chaining reads on it, until the test lets go. A readwrite hold
+   on the store won't do: WebKit runs one readwrite transaction at a time, so it
+   would hold the app's writes too.
+2. Start a redraw with no pointer (「欲しい」 again, from the keyboard), and
+   wait until its read is held.
+3. Press on a1's 「カゴに入れる」 with `mouse.down`, then let the reads go.
+4. Wait until the redraw has either replaced the list or been put off
+   (`#list[aria-busy=true]`).
+5. Release with `mouse.up`.
+6. Expect the button pressed and the database at `in cart`.
 
-The red check disables only the deferral.
+The red check disables only the press check at the write.
 
 With the fix, the `_sync_idle` waits that only kept a redraw away from a click
 are removed. The others still wait for something else, and they are listed in

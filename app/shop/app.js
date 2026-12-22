@@ -491,17 +491,20 @@ let filter = emptyFilter();
 // the one it began on is no click (WebKit sends none), so a tap spanning a
 // sync pass's redraw was lost (#295). While a press on the list is in
 // progress, a redraw is owed instead, with #list aria-busy, and runs once the
-// press ends, after its click (cart-tap-race D1, D2). A press older than
-// PRESS_LIMIT_MS holds nothing, so a lost pointerup can't freeze the list
-// (D3). Callers await the owed redraw's count as they would their own.
+// press ends (cart-tap-race D1, D2). The press is checked where a redraw
+// writes, after its reads, since a press may begin while they run; and only
+// the latest redraw writes. A press older than PRESS_LIMIT_MS holds nothing,
+// so a lost pointerup can't freeze the list (D3). Callers await the owed
+// redraw's count as they would their own.
 const PRESS_LIMIT_MS = 5000;
 let pressedAt = null;
 let owed = null;
+let drawing = 0; // the latest redraw's number
+let latestDraw = null; // and its promise
 
 const pressing = () => pressedAt !== null && Date.now() - pressedAt < PRESS_LIMIT_MS;
 
-function renderList() {
-  if (!pressing()) return drawList();
+function oweRedraw() {
   if (!owed) {
     owed = {};
     owed.promise = new Promise((resolve, reject) => {
@@ -520,15 +523,23 @@ function payOwed() {
   owed = null;
   clearTimeout(debt.timer);
   $("#list").removeAttribute("aria-busy");
-  drawList().then(debt.resolve, debt.reject);
+  renderList().then(debt.resolve, debt.reject);
+}
+
+function renderList() {
+  if (pressing()) return oweRedraw();
+  drawing += 1;
+  latestDraw = drawList(drawing);
+  return latestDraw;
 }
 
 $("#list").addEventListener("pointerdown", () => {
   pressedAt = Date.now();
 });
 
-// A release's click is dispatched in the same task as its pointerup, so the
-// owed redraw waits for the next task.
+// With a mouse, a release's click is dispatched in the same task as its
+// pointerup, so the owed redraw waits for the next task. On iOS the click
+// comes later, from the tap gesture, hit-tested at the touch point.
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   document.addEventListener(
     type,
@@ -541,7 +552,7 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   );
 }
 
-async function drawList() {
+async function drawList(draw) {
   const [
     copies,
     storeRows,
@@ -583,6 +594,9 @@ async function drawList() {
       await put("prefs", filter, "filter");
     }
   }
+  // Only the latest redraw writes, and none while a press is in progress.
+  if (draw !== drawing) return latestDraw;
+  if (pressing()) return oweRedraw();
   filter = resolveFilter(filter, stores, sections);
   const inPreset = rowsFor(preset, copies, emptyFilter());
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
