@@ -62,9 +62,9 @@ request.
 
 ## 5. Both languages (about 0.5 h)
 
-- [ ] 5.1 Test, red first: "A key in one language only", over the shop's
+- [x] 5.1 Test, red first: "A key in one language only", over the shop's
       `LABELS` (a unit test in `tests/app/`, no stack).
-- [ ] 5.2 Add whatever forms are missing. If a missing form is one #399 already
+- [x] 5.2 Add whatever forms are missing. If a missing form is one #399 already
       tracks, link it there rather than wording it here.
 
 ## 6. Verify
