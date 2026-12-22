@@ -65,11 +65,12 @@ it and its count:
 3. 候補: the candidates, each with its four actions.
 
 追加した資料 SHALL list an add while it is open or has a warning, and a settled
-add (`added` with no warning, or `withdrawn`) for 7 days after it settled. A
-settled `want` add SHALL be on the shopping list, with its cart action, from the
-next sync, whether or not it is still listed here. A section with nothing in it
-SHALL NOT be shown. Each heading SHALL stay visible under the header while any
-of its section is in view. Only 要確認's cards and
+add (`added` with no warning, or `withdrawn`) for 7 days after it settled,
+counted from when it became `added` or `withdrawn`, not from a later change to
+the add. A settled `want` add SHALL be on the shopping list, with its cart
+action, from the next sync, whether or not it is still listed here. A section
+with nothing in it SHALL NOT be shown. Each heading SHALL stay visible under the
+header while any of its section is in view. Only 要確認's cards and
 候補's cards SHALL have actions, other than an add's status.
 
 #### Scenario: Three kinds, three headings
@@ -104,17 +105,28 @@ of its section is in view. Only 要確認's cards and
 
 ### Requirement: Candidates are grouped by 出版社 and シリーズ
 
-候補 SHALL group the candidates by 出版社, then by シリーズ, with one heading
-per シリーズ reading 「出版社 › シリーズ」 (「出版社 › レーベルなし」 for those
-with none, last within the 出版社), which SHALL stay visible under 候補's
-heading while its candidates are in view. Groups SHALL be ordered by their first
-candidate, and candidates within a group by release date, as requirement
-"Candidates are ordered by release date" says.
+候補 SHALL group the candidates in blocks by 出版社, and within each block by
+シリーズ, with one heading per シリーズ reading 「出版社 › シリーズ」
+(「出版社 › レーベルなし」 for those with none), which SHALL stay visible under
+候補's heading while its candidates are in view. The 出版社 blocks SHALL be
+ordered by their first candidate in the chosen date order (requirement
+"Candidates are ordered by release date"); the シリーズ groups inside a block
+the same way, with the no-シリーズ group last in its block; and the candidates
+inside a group by the chosen date order.
 
 #### Scenario: Two シリーズ of one 出版社
 
 - **WHEN** a 出版社 has candidates in two シリーズ and one with no シリーズ
-- **THEN** 候補 shows three headings for it, the one with no シリーズ last
+- **THEN** 候補 shows three headings for it, together, the one with no シリーズ
+  last
+
+#### Scenario: Blocks by their first candidate
+
+- **WHEN** newest first is chosen, 出版社 A's newest candidate is released on
+  1月20日 and 出版社 B's on 1月25日, and A has an older candidate in a second
+  シリーズ
+- **THEN** B's block comes first, and both of A's シリーズ groups follow it
+  together
 
 ### Requirement: A work's candidates fold into one row
 
@@ -142,36 +154,53 @@ range, and the row SHALL go when none is left.
 
 ### Requirement: Candidates are ordered by release date
 
-候補 SHALL order the candidates by release date, newest or oldest first, chosen
-from a menu in its heading, newest first until the owner chooses. The choice
-SHALL be remembered on the device. Candidates with no release date SHALL come
+候補's heading SHALL hold its name, its count and one sort button, 「並べ替え」,
+on a single line at 320 px in either language. The button SHALL open a menu
+offering 新しい順 and 古い順, with a check on the chosen one, and 百合を先に as
+a checked item (requirement "Yuri candidates can come first"). 候補 SHALL order
+the candidates by release date, newest first until the owner chooses, and SHALL
+remember the choice on the device. Candidates with no release date SHALL come
 last, in the order they were discovered.
 
 #### Scenario: Oldest first
 
-- **WHEN** the owner chooses oldest first, and later opens 新刊 again
-- **THEN** within each group the earliest release date comes first, both times
+- **WHEN** the owner chooses 古い順 in the sort menu, and later opens 新刊 again
+- **THEN** within each group the earliest release date comes first, both times,
+  and the menu shows the check on 古い順
 
 #### Scenario: No date last
 
 - **WHEN** a group has a candidate with no release date
 - **THEN** it comes after the dated ones in both orders
 
+#### Scenario: The heading keeps one line
+
+- **WHEN** 新刊 is shown at 320 px wide, in Japanese and in English, with 46
+  candidates
+- **THEN** 候補's heading, its count and the sort button are on one line
+
 ### Requirement: Yuri candidates can come first
 
-候補's heading SHALL have a switch, 「百合を先に」, on until the owner turns it
-off, and remembered on the device. While it is on, the groups whose candidates
-carry the term 百合 among their effective terms (a シリーズ default included)
-SHALL come before the other groups, and within a group the 百合 candidates
-before the rest, each part in the chosen date order.
+The sort menu's 百合を先に SHALL be checked until the owner unchecks it, and
+SHALL be remembered on the device. While it is checked, 候補 SHALL order its
+groups in two passes of the rule in requirement "Candidates are grouped by
+出版社 and シリーズ": first every group with a candidate that carries the
+term 百合
+among its effective terms (a シリーズ default included), then every other group.
 
 #### Scenario: A yuri シリーズ comes first
 
-- **WHEN** the switch is on, and 候補 has a group in a シリーズ whose default
-  terms include 百合 and an older-released group with no 百合 candidate
-- **THEN** the 百合 group comes first in both date orders
+- **WHEN** 百合を先に is checked, and 候補 has a group in a シリーズ whose
+  default terms include 百合 and a newer-released group with no 百合 candidate
+- **THEN** the 百合 group comes first, in both date orders
 
-#### Scenario: Turned off
+#### Scenario: One 出版社 in both passes
 
-- **WHEN** the owner turns the switch off, and later opens 新刊 again
-- **THEN** the groups are in date order alone, both times
+- **WHEN** 百合を先に is checked, and one 出版社 has a 百合 シリーズ group and a
+  group with no 百合 candidate
+- **THEN** its 百合 group is in the first pass and its other group in the second
+
+#### Scenario: Unchecked
+
+- **WHEN** the owner unchecks 百合を先に, and later opens 新刊 again
+- **THEN** the groups are in the one-pass order alone, both times

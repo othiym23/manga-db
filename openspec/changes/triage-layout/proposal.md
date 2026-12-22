@@ -53,10 +53,11 @@ needs (2026-12-20).
   as the want list (shop-native-chrome D8).
 - **A work with 3 or more candidates folds into one row:** title, 巻次 range,
   count and mark. It opens in place to its volumes, each with its actions.
-- **Ordered by release date,** newest or oldest first, from a menu in 候補's
-  heading, remembered on the device. Undated candidates come last.
-- **Yuri first:** a switch beside the order menu puts the candidates whose
-  effective terms include 百合 ahead of the rest, on until turned off.
+- **Ordered by release date,** newest or oldest first, from the sort menu,
+  remembered on the device. Undated candidates come last.
+- **One sort menu** in 候補's heading, 「並べ替え」: 新しい順 or 古い順, and
+  百合を先に (checked until unchecked), which puts the groups with a 百合
+  candidate first.
 - **Each candidate shows only what tells it apart:** no field labels. The
   edition shows only when it isn't 単行本. The release date is short
   (「1月17日」).
@@ -78,10 +79,10 @@ needs (2026-12-20).
    the next sync puts it on the want list), and a scenario now pins it.
 2. **A work folds at 3 or more candidates** in one シリーズ. One or two stay as
    cards.
-3. **Yuri first is in this change:** a switch beside the order menu, on until
-   the owner turns it off. It reads each candidate's effective terms, so a
-   candidate in a 百合 シリーズ (百合姫コミックス, つぼみ) counts before the
-   audience work of #430 lands.
+3. **Yuri first is in this change:** an item in the sort menu, checked until the
+   owner unchecks it. It reads each candidate's effective terms, so a candidate
+   in a 百合 シリーズ (百合姫コミックス, つぼみ) counts before the audience work
+   of #430 lands.
 4. **Every owned cover is saved on the device,** "as long as that fits within
    the limitations of a PWA". The design measures the total, checks it against
    iOS's quota for a Home Screen web app, and asks for persistent storage.

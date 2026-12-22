@@ -29,6 +29,9 @@ data.
   - an unlinked name's band reads 「未登録の出版社名」 (`variantsHeading`);
   - a kept add's band reads its reason (`reason.*`: 該当なし, 候補が複数,
     未登録の出版社, 書名のみ).
+- **Two bands read alike:** an unlinked name's 「未登録の出版社名」 and a kept
+  add's 「未登録の出版社」 sit in the same section. The label pass (#423) makes
+  them read differently; noted in the label table.
 - **Under the band,** the card's content and actions are today's. Only the frame
   changes.
 
@@ -43,8 +46,10 @@ data.
     D5;
   - a warning, when there is one, in the error colour.
 - **Which adds are listed** (owner, Gate 1): an open add, an add with a warning,
-  and a settled add for 7 days after it settled. The settle time is the add's
-  `modified_at` when it reached `added` or `withdrawn`.
+  and a settled add for 7 days after it settled. The settle time is when the
+  add's `shop_add_added` or `shop_add_withdrawn` row was created (its
+  `created_at`), not the add's `modified_at`, which any later update (a warning
+  added or cleared) would move. `shop_add_state` gains it as `settled_at` (D8).
 - **Settled means cart-ready** (owner's condition): a settled `want` add's
   個別資料 is on the want list after the next sync, with 「カゴに入れる」.
   Nothing in this change delays that; a stack test pins it.
@@ -60,6 +65,9 @@ data.
 - **The actions:** a row under the body. 買いたい is filled (requirement "The
   main action is a pastel accent button"), 後で and 調べる are plain, and
   見送り is error-coloured text at the row's end.
+- **At 320 px in English,** 「Dismiss」 wraps onto its own line under Want,
+  Later and Research (EN-320 board). That is allowed (the row wraps between
+  whole controls), and Gate 4 expects it.
 - **Why:** the candidate becomes the same object the owner sees in the shop.
   That is also what shopping-pwa's "A kept candidate reaches the shopping list"
   shows once a candidate is kept.
@@ -67,11 +75,17 @@ data.
 **D5. Grouped by 出版社 › シリーズ, ordered by release date.**
 
 - **The sort:** done on the device over `discovery_candidates`' rows. The view
-  keeps its `ORDER BY created_at`, which is the tie-break.
-- **The group key** is (出版社, シリーズ_id). The no-シリーズ group of
-  each 出版社
-  comes last within it. Groups are ordered by their first candidate under the
-  chosen order.
+  keeps its `ORDER BY created_at`, which is the last tie-break.
+- **The order, in one rule** (review, Gate 2):
+  1. **出版社 blocks,** each ordered by its first candidate in the chosen date
+     order;
+  2. **シリーズ groups inside each block,** ordered the same way, with the
+     no-シリーズ group last in its block;
+  3. **candidates inside a group** by the chosen date order, undated last;
+  4. **with 百合を先に on,** the rule runs twice: first over every group that
+     has a 百合 candidate, then over every other group. A 出版社 with both kinds
+     therefore has a block in each pass.
+- **The group key** is (出版社, シリーズ_id).
 - **The sticky stack:** a group heading sticks under 候補's heading, at the
   header's height plus the section heading's.
 
@@ -92,26 +106,24 @@ data.
   stays folded until the next load, so the list doesn't jump under the owner's
   finger.
 
-**D7. The order menu.**
+**D7. One sort menu in 候補's heading.**
 
-- **Where:** a pop-up button in 候補's heading, 「発売日が新しい順」 or
-  「発売日が古い順」. It is a native `select`, as 小売店 is (shop-native-chrome
-  D7).
-- **Remembered:** in `prefs`.
+- **Why one button** (review, Gate 2): at 320 px, a select and a switch beside
+  the name and count don't fit on one line, least of all in English, and a
+  sticky heading that wraps moves the group headings' offsets.
+- **The button:** 「並べ替え」 with a ⌄, at the heading's end. It opens a short
+  menu, as iOS sort menus do (the Files app):
+  - 新しい順 and 古い順, with a check on the chosen one;
+  - 百合を先に, a checked item.
+- **The menu** reuses the ☰ menu's popover and focus handling; it closes on a
+  choice, on Escape and on a tap outside.
+- **Defaults:** newest first, and 百合を先に on (the owner asked for yuri first,
+  2026-12-20). Both remembered in `prefs`.
 - **Undated candidates** come last in both orders, newest discovered first.
-
-**D7a. Yuri first.**
-
-- **Where:** a switch beside the order menu in 候補's heading, 「百合を先に」.
-  On until the owner turns it off (the owner asked for it, 2026-12-20);
-  remembered in `prefs`.
-- **What it does:** the groups (and, inside a group, the candidates) whose
-  effective terms include the term 百合 come before the rest. The chosen date
-  order holds within each part.
-- **The terms:** `discovery_candidates` gains `term_ids`, the effective terms of
-  the candidate's 巻 as `shop_copy` computes them, so a シリーズ default
-  (百合姫コミックス, つぼみ) counts. The client finds 百合's id from the
-  snapshot's vocabulary, as 絞り込み does.
+- **The terms for 百合を先に:** `discovery_candidates` gains `term_ids`, the
+  effective terms of the candidate's 巻 as `shop_copy` computes them, so a
+  シリーズ default (百合姫コミックス, つぼみ) counts. The client finds 百合's id
+  from the snapshot's vocabulary, as 絞り込み does.
 
 **D8. Data.**
 
@@ -133,6 +145,11 @@ data.
   the migration does `DROP FUNCTION` and then `CREATE FUNCTION`, and re-states
   the grants that `platform/api-access` requires (anon refused, authenticated at
   aal2 allowed). pgTAP covers the new columns and the grants.
+- **`shop_add_state`** gains `settled_at` (D3), appended the same way.
+- **The offline snapshot** needs no version bump: each sync replaces every
+  source's rows whole, so the first sync after the deploy brings the new
+  columns. Until then an old snapshot lacks them, and the client draws today's
+  look; a test feeds it rows without the new columns.
 - **Order of deployment:** the client tolerates the columns being absent (falls
   back to today's look) for the window between `deploy:migrate` and
   `deploy:sync`.
@@ -141,11 +158,22 @@ data.
 
 - **The cover:** `cover_path`, else Amazon's for a 978 ISBN. **The mark:**
   `mark_path`.
-- **Saved at sync (owner, Gate 1):** after each sync, the client fetches every
-  owned 体現形's main 書影 and every mark that `isbn_holding` names and is not
-  yet in the `images` store, one at a time, and keeps them there (the store
-  `cache.js` already uses for list copies). An image no longer named is dropped.
-  Amazon stand-ins are not saved for owned copies; only stored 書影.
+- **Saved on the device (owner, Gate 1):** every owned 体現形's main 書影 and
+  every mark that `isbn_holding` names, kept in the `images` store `cache.js`
+  already uses for list copies. Amazon stand-ins are not saved for owned copies;
+  only stored 書影.
+- **The first fill is the owner's to start** (review, Gate 2): iOS Safari can't
+  tell Wi-Fi from cellular, so the big first fetch must not start by itself on a
+  Japanese SIM. The ☰ menu's storage line offers 「表紙を保存」; the owner
+  starts it on Wi-Fi before the trip. Once started, each later sync fetches only
+  what is missing, which is small.
+- **One at a time, resumable:** the fill works from the list of images
+  `isbn_holding` names that are not in the store, so a reload or going offline
+  loses nothing: the next sync, or a tap on 「表紙を保存」, picks up the rest.
+  No cursor is kept.
+- **Cleanup:** a saved image is dropped only when neither `isbn_holding` nor any
+  list copy in the snapshot names its key, so a list copy's cover under the same
+  key stays.
 - **Within a PWA's limits:**
   - before the first bulk fetch, the client asks for persistent storage
     (`navigator.storage.persist()`), and reads `navigator.storage.estimate()`;
@@ -163,16 +191,21 @@ data.
 
 ## Label pairs (draft for the label pass)
 
-| Key                  | 日本語                       | English              |
-| -------------------- | ---------------------------- | -------------------- |
-| `section.check`      | 要確認                       | To check             |
-| `section.adds`       | (`addsHeading`) 追加した資料 | Adds                 |
-| `section.candidates` | 候補                         | Candidates           |
-| `order.newest`       | 発売日が新しい順             | Newest first         |
-| `order.oldest`       | 発売日が古い順               | Oldest first         |
-| `fold.range`         | {first}–{last}巻             | Vols. {first}–{last} |
-| `fold.count`         | {n}冊                        | {n} vols.            |
-| `order.yuriFirst`    | 百合を先に                   | Yuri first           |
+| Key                  | 日本語                                 | English              |
+| -------------------- | -------------------------------------- | -------------------- |
+| `section.check`      | 要確認                                 | To check             |
+| `addsHeading`        | 追加した資料 (existing key, unchanged) | Adds                 |
+| `section.candidates` | 候補                                   | Candidates           |
+| `sort.button`        | 並べ替え                               | Sort                 |
+| `sort.newest`        | 新しい順                               | Newest first         |
+| `sort.oldest`        | 古い順                                 | Oldest first         |
+| `sort.yuriFirst`     | 百合を先に                             | Yuri first           |
+| `covers.save`        | 表紙を保存                             | Save covers          |
+| `fold.range`         | {first}–{last}巻                       | Vols. {first}–{last} |
+| `fold.count`         | {n}冊                                  | {n} vols.            |
+
+Note for the label pass: 「未登録の出版社名」 (`variantsHeading`) and the kept
+add's 「未登録の出版社」 (`reason.*`) appear in one section and read alike.
 
 ## Risks
 

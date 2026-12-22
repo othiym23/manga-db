@@ -34,18 +34,39 @@ either SHALL show it full size.
 
 ### Requirement: Owned covers are kept on the device
 
-After a sync, the app SHALL save on the device, at the card's display size, the
-main 書影 of every owned 体現形 and every mark the ownership snapshot names,
-fetching only those not already saved, and SHALL drop saved images it no longer
-names. It SHALL ask the browser for persistent storage before saving them, and
-SHALL stop saving, and say so in the storage line of the ☰ menu, when the
-browser's storage estimate leaves too little room.
+The ☰ menu's storage line SHALL offer 「表紙を保存」, which starts saving on
+the device, at the card's display size, the main 書影 of every owned 体現形 and
+every mark the ownership snapshot names, one at a time. The app SHALL NOT start
+this first fill by itself. Once the owner has started it, each later sync SHALL
+save those not yet saved, so a fill stopped by a reload or by going offline
+resumes. Before the first fill the app SHALL ask the browser for persistent
+storage, and it SHALL stop saving, and say so in the storage line, when the
+browser's storage estimate leaves too little room. A saved image SHALL be
+dropped only when neither the ownership snapshot nor any list copy names it.
+
+#### Scenario: Not started by itself
+
+- **WHEN** the app syncs online and the owner has never chosen 「表紙を保存」
+- **THEN** no owned cover is fetched for saving
 
 #### Scenario: Saved after a sync
 
-- **WHEN** the app syncs online and an owned 体現形 with a main 書影 has no
-  saved cover
+- **WHEN** the owner has chosen 「表紙を保存」 before, the app syncs online, and
+  an owned 体現形 with a main 書影 has no saved cover
 - **THEN** its cover is saved on the device afterwards
+
+#### Scenario: Resumed after a reload
+
+- **WHEN** the fill has saved some covers, the app is reloaded, and it syncs
+  online
+- **THEN** it saves the remaining covers and fetches none of the saved ones
+  again
+
+#### Scenario: A list copy keeps its cover
+
+- **WHEN** a cover is no longer named by the ownership snapshot but a copy on a
+  list still uses it
+- **THEN** the saved cover is kept
 
 #### Scenario: Not enough room
 
