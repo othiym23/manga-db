@@ -99,17 +99,30 @@ def fetch(
     watchdog = _Watchdog(deadline)
     try:
         result = _follow(url, deadline, watchdog, allow_loopback, resolver, loopback_to)
-    except _Refusal as r:
-        result = r.refused
-    except TimeoutError:
-        result = Refused("timeout")
-    except OSError, http.client.HTTPException:
-        result = Refused("network")
+    except Exception as error:
+        # Cut off at the deadline, the socket may fail in any way (an
+        # SSLSocket shut down from the watchdog's thread raises AttributeError
+        # or ValueError): that is a timeout, whatever its type.
+        if watchdog.expired:
+            result = Refused("timeout")
+        else:
+            result = _refusal_for(error)
     finally:
         watchdog.cancel()
-    # Cut off at the deadline, the read may have failed in any way, or ended
-    # early as if complete.
+    # A read cut off at the deadline may also end early as if complete.
     return Refused("timeout") if watchdog.expired else result
+
+
+def _refusal_for(error: BaseException) -> Refused:
+    """The refusal for an error before the deadline; anything unexpected is
+    raised again (drain records it)."""
+    if isinstance(error, _Refusal):
+        return error.refused
+    if isinstance(error, TimeoutError):
+        return Refused("timeout")
+    if isinstance(error, (OSError, http.client.HTTPException)):
+        return Refused("network")
+    raise error
 
 
 def _follow(url, deadline, watchdog, allow_loopback, resolver, loopback_to):

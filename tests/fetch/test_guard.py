@@ -2,6 +2,7 @@
 other than 127.0.0.1 resolve through a stub (cover-attach D5, D9)."""
 
 import socket
+import ssl
 import threading
 import time
 
@@ -277,24 +278,31 @@ def test_loopback_to_redirects_connection(image_server, monkeypatch):
     assert headers["Host"] == f"localhost:{image_server.port}"
 
 
-def test_https_wraps_with_url_hostname(image_server, monkeypatch):
-    """https connects to the checked address and wraps the socket with
-    server_hostname set to the URL's host. cryptography is not a dependency,
-    so the TLS context is a stub that records the call and leaves the socket
-    plain (the local server speaks http)."""
-    image_server.routes["/a.png"] = serve_bytes(PNG)
-    wrapped = []
+class _Plain(socket.socket):
+    def do_handshake(self):
+        pass
 
-    class Plain(socket.socket):
-        def do_handshake(self):
-            pass
+
+def _tls_stub(monkeypatch) -> list[str]:
+    """cryptography is not a dependency, so https is tested through a stub
+    TLS context: it records server_hostname and leaves the socket plain (the
+    local server speaks http). Returns the recorded names."""
+    wrapped: list[str] = []
 
     class Context:
         def wrap_socket(self, sock, server_hostname, **_):
             wrapped.append(server_hostname)
-            return Plain(fileno=sock.detach())
+            return _Plain(fileno=sock.detach())
 
     monkeypatch.setattr(guard.ssl, "create_default_context", Context)
+    return wrapped
+
+
+def test_https_wraps_with_url_hostname(image_server, monkeypatch):
+    """https connects to the checked address and wraps the socket with
+    server_hostname set to the URL's host."""
+    image_server.routes["/a.png"] = serve_bytes(PNG)
+    wrapped = _tls_stub(monkeypatch)
     url = f"https://images.test:{image_server.port}/a.png"
     result = guard.fetch(
         url, allow_loopback=True, resolver=Resolver({"images.test": "127.0.0.1"})
@@ -305,6 +313,26 @@ def test_https_wraps_with_url_hostname(image_server, monkeypatch):
     assert headers["Host"] == f"images.test:{image_server.port}"
 
 
+def test_deadline_before_handshake_times_out(monkeypatch):
+    """The deadline passes while the socket is being wrapped, so the watchdog
+    shuts the SSLSocket down as soon as it is watched, before its handshake (which then fails on the unwrapped
+    socket, AttributeError): still Refused("timeout"), never an exception."""
+    monkeypatch.setattr(guard, "TOTAL_TIMEOUT_S", 0.2)
+    real = ssl.create_default_context()
+
+    class Slow:
+        def wrap_socket(self, sock, **kwargs):
+            wrapped = real.wrap_socket(sock, **kwargs)
+            time.sleep(0.4)  # the deadline passes with the plain socket detached
+            return wrapped
+
+    monkeypatch.setattr(guard.ssl, "create_default_context", Slow)
+    with socket.create_server(("127.0.0.1", 0)) as srv:
+        port = srv.getsockname()[1]
+        result = guard.fetch(f"https://127.0.0.1:{port}/a.png", allow_loopback=True)
+    assert result == guard.Refused("timeout", None)
+
+
 def test_non_ascii_path_sent_percent_encoded(image_server):
     """A pasted URL may hold the path in plain Japanese: it is sent encoded."""
     image_server.routes["/%E8%A1%A8%E7%B4%99.png"] = serve_bytes(PNG)
@@ -313,13 +341,15 @@ def test_non_ascii_path_sent_percent_encoded(image_server):
     assert result.bytes == PNG
 
 
-def test_international_host_name_sent_as_idna(image_server):
+def test_international_host_name_sent_as_idna(image_server, monkeypatch):
     """A host in Japanese goes on the wire (Host, and SNI) in its ASCII form."""
     image_server.routes["/a.png"] = serve_bytes(PNG)
-    url = image_server.url("/a.png", host="表紙.test")
+    wrapped = _tls_stub(monkeypatch)
+    url = f"https://表紙.test:{image_server.port}/a.png"
     result = guard.fetch(
         url, allow_loopback=True, resolver=Resolver({"xn--mb0ao5u.test": "127.0.0.1"})
     )
     assert result == guard.Fetched(PNG, "image/png", url)
+    assert wrapped == ["xn--mb0ao5u.test"]
     _, headers = image_server.requests[0]
     assert headers["Host"] == f"xn--mb0ao5u.test:{image_server.port}"
