@@ -93,6 +93,9 @@ screenshots of 2026-12-22.
 
 - **How it looks:** 16 px corners, the card background and a shadow, with the
   band inside its top. It replaces the bordered box.
+- **In dark:** the sheet is lighter than the page and the cards, `--sheet`
+  #242428, between `--card` and `--fill`, so the grey bands still stand apart
+  from it (owner at Gate 4, 2026-12-22).
 - **Why:** each scan replaces it, so it reads as one answer rather than another
   card in a list. It stays in the page's flow, with no overlay and no gesture.
 

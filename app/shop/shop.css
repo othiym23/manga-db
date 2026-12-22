@@ -16,6 +16,9 @@
   --accent-text-2: #d3919e;
   /* The grey verdict bands' fill (shop-scan-verdict D2). */
   --fill: #efeeea;
+  /* The scan result's sheet (D7): the card's white in light; lighter than
+     the page and the cards in dark (owner, Gate 4, 2026-12-22). */
+  --sheet: #ffffff;
   /* The floating scan button (shop-purchase-list, Gate 4 changes). */
   --fab-size: 3.5rem;
   --fab-gap: 1rem;
@@ -47,6 +50,7 @@
     --accent-text: #5bcefa;
     --accent-text-2: #f5a9b8;
     --fill: #2c2c31;
+    --sheet: #242428;
   }
 }
 
@@ -1455,7 +1459,7 @@ select {
   overflow: hidden;
   padding: 0 0.75rem 0.75rem;
   border-radius: 16px;
-  background: var(--card);
+  background: var(--sheet);
   box-shadow:
     0 1px 3px rgb(0 0 0 / 0.12),
     0 4px 16px rgb(0 0 0 / 0.08);
