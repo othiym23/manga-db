@@ -35,7 +35,7 @@ either SHALL show it full size.
 ### Requirement: Owned covers are kept on the device
 
 The ☰ menu's storage line SHALL offer 「表紙を保存」, which starts saving on
-the device, at the card's display size, the main 書影 of every owned 体現形 and
+the device, at the size list copies use, the main 書影 of every owned 体現形 and
 every mark the ownership snapshot names, one at a time. The app SHALL NOT start
 this first fill by itself. Once the owner has started it, each later sync SHALL
 save those not yet saved, so a fill stopped by a reload or by going offline

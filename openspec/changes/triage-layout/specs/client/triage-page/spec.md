@@ -65,12 +65,12 @@ it and its count:
 3. 候補: the candidates, each with its four actions.
 
 追加した資料 SHALL list an add while it is open or has a warning, and a settled
-add (`added` with no warning, or `withdrawn`) for 7 days after it settled,
-counted from when it became `added` or `withdrawn`, not from a later change to
-the add. A settled `want` add SHALL be on the shopping list, with its cart
-action, from the next sync, whether or not it is still listed here. A section
-with nothing in it SHALL NOT be shown. Each heading SHALL stay visible under the
-header while any of its section is in view. Only 要確認's cards and
+add (`added` with no warning, `withdrawn`, or kept as "already tracked") for 7
+days after it settled, counted from when it reached that state, not from a later
+change to the add. A settled `want` add SHALL be on the shopping list, with its
+cart action, from the next sync, whether or not it is still listed here. A
+section with nothing in it SHALL NOT be shown. Each heading SHALL stay visible
+under the header while any of its section is in view. Only 要確認's cards and
 候補's cards SHALL have actions, other than an add's status.
 
 #### Scenario: Three kinds, three headings

@@ -46,8 +46,10 @@ data.
     D5;
   - a warning, when there is one, in the error colour.
 - **Which adds are listed** (owner, Gate 1): an open add, an add with a warning,
-  and a settled add for 7 days after it settled. The settle time is when the
-  add's `shop_add_added` or `shop_add_withdrawn` row was created (its
+  and a settled add for 7 days after it settled. An add kept as 登録済み
+  (`already_tracked`) counts as settled (owner, Gate 3): it asks nothing of the
+  owner. The settle time is when the add's `shop_add_added`,
+  `shop_add_withdrawn` or, for 登録済み, `shop_add_kept` row was created (its
   `created_at`), not the add's `modified_at`, which any later update (a warning
   added or cleared) would move. `shop_add_state` gains it as `settled_at` (D8).
 - **Settled means cart-ready** (owner's condition): a settled `want` add's
@@ -177,8 +179,9 @@ data.
 - **Within a PWA's limits:**
   - before the first bulk fetch, the client asks for persistent storage
     (`navigator.storage.persist()`), and reads `navigator.storage.estimate()`;
-  - it fetches covers through imgproxy at the card's display size (2× the
-    thumbnail), not the original, which keeps each to tens of KB;
+  - it fetches covers through imgproxy at 600 px wide, the size and key list
+    copies already use (owner, Gate 3: a smaller copy under the same key would
+    clash, and a tapped cover would be small offline), not the original;
   - if the estimate says the set won't fit in the quota with room to spare, it
     stops and says so in the storage line on ☰, and the result falls back to
     the network;
