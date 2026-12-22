@@ -360,8 +360,10 @@ export const LABELS = {
     imagesSaving: "Saving images {saved} / {total}",
     imagesSaved: "All {total} images saved",
     imagesFull: "Storage full: {saved} / {total} images saved",
-    storagePersistent: "Storage: persistent · {used} used",
-    storageTransient: "Storage: not persistent · {used} used",
+    // No "used": the line must fit one line at 320 px with wide Linux
+    // fonts (shop-native-chrome, CI 2026-12-22); the MB is plainly the use.
+    storagePersistent: "Storage: persistent · {used}",
+    storageTransient: "Storage: not persistent · {used}",
     imagesPartial: "{saved} / {total} images loaded; will retry the rest next sync",
     scan: "Scan",
     search: "Search",

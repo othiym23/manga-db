@@ -1139,6 +1139,19 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
         page.set_viewport_size({"width": 1280, "height": 720})
 
 
+# True once no sync pass holds or waits for the sync lock (sync.js
+# lockedPass): a pass's snapshot read can still be in flight after its write
+# was sent and the pill hid, and a write queued then is drawn over by it.
+SYNC_IDLE = """async () => {
+  const { held, pending } = await navigator.locks.query();
+  return ![...held, ...pending].some((lock) => lock.name === "shop-sync");
+}"""
+
+
+def _sync_idle(page) -> None:
+    page.wait_for_function(SYNC_IDLE)
+
+
 # Records each text the status pill shows, from now on.
 PILL_SEEN = """() => {
   window.__pillSeen = [];
@@ -1174,6 +1187,7 @@ def test_status_pill(stack, world, shop_signed_in):
     _await_status(page, stack, a1, "want")
     page.wait_for_timeout(2500)
     assert page.evaluate("window.__pillSeen") == []
+    _sync_idle(page)
     # A write held past two seconds: 「送信待ち 1」, then nothing once sent.
     held = []
 
@@ -1197,6 +1211,8 @@ def test_status_pill(stack, world, shop_signed_in):
                 pass  # the page gave up on it already
     _await_status(page, stack, a2, "in cart")
     expect(pill).to_be_hidden()
+    # The pass that sent it ends (its snapshot read) before going offline.
+    _sync_idle(page)
     page.context.set_offline(True)
     try:
         _cart_button(page, a1).click()
