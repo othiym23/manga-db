@@ -10,11 +10,12 @@ by pasting an image's URL, and the original image bytes are stored unchanged.
 ### Requirement: The page lists volumes with no cover
 
 The 表紙 page SHALL list every 体現形 that has no main 書影 and has a copy that
-is owned, wanted or queued. Each row SHALL show the title and 巻次, the 出版社
+is owned, wanted, queued or digital-only. Each row SHALL show the title
+and 巻次, the 出版社
 and シリーズ, the ISBN, the copy's status, and whether the volume shows Amazon's
-stand-in or nothing. The owner SHALL be able to narrow the list to owned, wanted
-or queued. The page SHALL show nothing until the owner has signed in with a
-second factor.
+stand-in or nothing. The owner SHALL be able to narrow the list to owned,
+wanted, queued or digital-only. The page SHALL show nothing until the owner has
+signed in with a second factor.
 
 #### Scenario: A volume with no cover is listed
 

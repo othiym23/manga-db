@@ -35,13 +35,14 @@ The owner chose a queue in the database for it (2026-12-22).
 
 - **A desktop page, 表紙 (`/desk/covers`),** behind the same sign-in and second
   factor as the shop. It lists every 体現形 with no main 書影 whose copies are
-  owned, wanted or queued. Each row shows:
+  owned, wanted, queued or digital-only (that last added at Gate 2). Each row
+  shows:
   - the title and 巻次, 出版社 › シリーズ, the ISBN and the copy's status;
   - whether it shows nothing or Amazon's stand-in today;
   - links to the volume's Amazon page and publisher page: the stored
     `amazon_url` and `publisher_url` when it has them, otherwise Amazon's search
-    by ISBN and the 出版社's site. The list can be narrowed to owned, wanted or
-    queued.
+    by ISBN and the 出版社's site. The list can be narrowed to owned, wanted,
+    queued or digital-only.
 - **Attach by URL.** The owner pastes an image's URL on a row, or drops an image
   dragged from another tab, and the page takes its URL from the drag, never the
   picture.
