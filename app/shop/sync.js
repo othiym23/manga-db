@@ -12,6 +12,15 @@ import { translateQueuedPurchase } from "./receipt.js";
 const MAX_RETRIES = 3; // ADR-007: clients retry SQLSTATE 40001
 const PROBE_TIMEOUT_MS = 5000;
 
+// After a pass that ended offline, app.js tries again after each delay in
+// turn, then waits for the usual triggers (offline-retry D2, #425).
+export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+
+// The delay before retry `step` (0 first), or null when none is left.
+export function retryDelay(step) {
+  return RETRY_DELAYS_MS[step] ?? null;
+}
+
 // The snapshot sources holding copies by 個別資料_id, whose status a queued
 // write changes locally: books, and wanted 同人誌.
 export const COPY_SOURCES = ["shop_copy", "doujinshi_purchase_list"];
