@@ -74,6 +74,6 @@ request.
       `mise exec -- openspec validate ui-audit-rules --strict`.
 - [x] 6.2 Scenario → test table in the PR, one row per `#### Scenario:` in the
       two deltas.
-- [ ] 6.3 Gate 4: the owner checks on an iPhone (390 px), in Japanese and
+- [x] 6.3 Gate 4: the owner checks on an iPhone (390 px), in Japanese and
       English: the list, the 会計 board, 新刊 with covers, and the header with
       the ☰ menu open.
