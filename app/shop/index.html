@@ -40,9 +40,17 @@
            要確認, オフライン, 容量不足 or 送信待ち. It opens the menu. -->
       <!-- The pill and ☰ wrap together, at the bar's end (D2). -->
       <div id="bar-end">
-      <button type="button" id="status-pill" aria-controls="menu" hidden>
+      <button
+        type="button"
+        id="status-pill"
+        aria-controls="menu"
+        aria-expanded="false"
+        hidden
+      >
         <span class="capsule"></span>
       </button>
+      <!-- The pill's text for VoiceOver, announced as it changes. -->
+      <p id="pill-status" class="visually-hidden" role="status"></p>
       <!-- The header menu (shop-purchase-list D8, Gate 4 changes): a
            disclosure button and its panel, not role="menu". In sections
            (shop-native-chrome D3): the views and 同期 (shown only in the app

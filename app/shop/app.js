@@ -234,20 +234,24 @@ let viewRestored = false;
 let pendingPanel = null;
 // Hidden too while a text field has focus (shop-native-chrome D5): an input
 // that takes typing, or a textarea. A select, a checkbox or a date opens a
-// picker, not the keyboard.
-let typing = false;
+// picker, not the keyboard. The field itself is kept: WebKit fires no
+// focusout when a focused field is removed (a 会計 line taken out of the
+// cart), so it counts only while it is still in the page and focused.
+let typingField = null;
 const TYPED =
   "textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file], [type=hidden], [type=image], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
 function showScanButton() {
+  const typing = typingField?.isConnected && document.activeElement === typingField;
   $("#scan-fab").hidden =
     !appView || typing || panelShown === "scan" || panelShown === "triage";
 }
 document.addEventListener("focusin", (event) => {
-  typing = event.target instanceof Element && event.target.matches(TYPED);
+  const field = event.target;
+  typingField = field instanceof Element && field.matches(TYPED) ? field : null;
   showScanButton();
 });
 document.addEventListener("focusout", () => {
-  typing = false;
+  typingField = null;
   showScanButton();
 });
 
@@ -315,10 +319,15 @@ function pillState() {
   return null;
 }
 
+// #pill-status announces each change of the pill's text (and its going),
+// written only when it changes, so a redraw is not announced again.
 function renderPill() {
   const pill = $("#status-pill");
   const state = pillState();
   pill.hidden = !state;
+  const announce = $("#pill-status");
+  const text = state ? state[1] : "";
+  if (announce.textContent !== text) announce.textContent = text;
   if (!state) {
     delete pill.dataset.state;
     return;
@@ -401,12 +410,14 @@ function showPanel(name) {
 function openMenu() {
   $("#menu").hidden = false;
   $("#menu-button").setAttribute("aria-expanded", "true");
+  $("#status-pill").setAttribute("aria-expanded", "true");
   [...$("#menu").querySelectorAll("button")].find((b) => !b.hidden)?.focus();
 }
 
 function closeMenu() {
   $("#menu").hidden = true;
   $("#menu-button").setAttribute("aria-expanded", "false");
+  $("#status-pill").setAttribute("aria-expanded", "false");
 }
 
 $("#menu-button").addEventListener("click", () => {
@@ -419,7 +430,7 @@ $("#menu-button").addEventListener("click", () => {
 new ResizeObserver(([entry]) => {
   const height = entry.target.getBoundingClientRect().height;
   document.documentElement.style.setProperty("--header-height", `${height}px`);
-}).observe(document.querySelector("header"));
+}).observe(document.querySelector("header"), { box: "border-box" });
 
 $("#status-pill").addEventListener("click", () => {
   if ($("#menu").hidden) openMenu();
@@ -539,6 +550,9 @@ async function renderList() {
   for (const button of document.querySelectorAll("#presets button")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
   }
+  // The redraw may remove a focused field (a 会計 line out of the cart)
+  // without a focusout: the scan button is shown again (D5).
+  showScanButton();
   return rows.length + books.length;
 }
 

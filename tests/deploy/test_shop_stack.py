@@ -1154,9 +1154,9 @@ PILL_SEEN = """() => {
 
 def test_status_pill(stack, world, shop_signed_in):
     """Scenarios (client/shopping-pwa: A status pill shows only what needs
-    the owner): Nothing waiting; A quick send shows nothing; Offline with
-    writes waiting; A refused write comes first (its colour in both
-    themes)."""
+    the owner): Nothing waiting; A quick send shows nothing; a write held
+    past two seconds (送信待ち); Offline with writes waiting; A refused write
+    comes first (its colour in both themes)."""
     page = shop_signed_in
     _fresh(page)
     a1, a2 = world["want"]
@@ -1174,6 +1174,29 @@ def test_status_pill(stack, world, shop_signed_in):
     _await_status(page, stack, a1, "want")
     page.wait_for_timeout(2500)
     assert page.evaluate("window.__pillSeen") == []
+    # A write held past two seconds: 「送信待ち 1」, then nothing once sent.
+    held = []
+
+    def hold(route):
+        if _is_copy_patch(route.request):
+            held.append(route)
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, hold)
+    try:
+        _cart_button(page, a2).click()
+        expect(pill).to_have_text("送信待ち 1")
+        assert held, "the write was not held"
+    finally:
+        page.unroute(COPY_ROUTE, hold)
+        for route in held:
+            try:
+                route.continue_()
+            except Exception:
+                pass  # the page gave up on it already
+    _await_status(page, stack, a2, "in cart")
+    expect(pill).to_be_hidden()
     page.context.set_offline(True)
     try:
         _cart_button(page, a1).click()
@@ -1414,6 +1437,16 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     page.locator("#board-store").focus()
     expect(fab).to_be_visible()
     page.locator("#board-store").blur()
+    # A focused price whose line is taken out of the cart: the field is
+    # removed with no focusout, and the button comes back. The tap is
+    # dispatched, as Safari's leaves focus where it was (it does not focus
+    # a button), where Playwright's click would move it to the button.
+    line = _board_line(page, world["c"]["in cart"])
+    line.locator("input.price").focus()
+    expect(fab).to_be_hidden()
+    line.locator("button.remove").dispatch_event("click")
+    expect(line).to_have_count(0)
+    expect(fab).to_be_visible()
     page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
     clash = page.evaluate(
         """() => {
@@ -1487,7 +1520,9 @@ def test_cover_and_mark(stack, world, shop_signed_in):
     _open_menu(page)
     expect(images).to_be_visible()
     expect(images).to_have_text(f"画像を保存中 0 / {total}")
+    deadline = time.monotonic() + 15
     while not held:
+        assert time.monotonic() < deadline, "no image download was held"
         page.wait_for_timeout(100)
     page.unroute(STORAGE_ROUTE, hold)
     for route in held:
@@ -7580,6 +7615,11 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
                 for line in SYNC_LINES:
                     expect(page.locator(line)).to_be_visible()
                 _one_line(page, HEADER_LINES, (lang, "header"), "header")
+                header = page.evaluate(
+                    """() => { const h = document.querySelector("header");
+                      return [h.scrollWidth, h.clientWidth]; }"""
+                )
+                assert header[0] <= header[1], (lang, header)
                 page.keyboard.press("Escape")
         finally:
             page.context.set_offline(False)
