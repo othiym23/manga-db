@@ -29,8 +29,8 @@ both themes) are written and seen to fail before the code. One PR, about 3 h.
 
 ## 4. 文字で読む on the camera
 
-- [ ] 4.1 Tests: "A wanted volume's result in view" and "Reading text".
-- [ ] 4.2 `#read-text` moves into a wrapper with `#camera`, positioned over its
+- [x] 4.1 Tests: "A wanted volume's result in view" and "Reading text".
+- [x] 4.2 `#read-text` moves into a wrapper with `#camera`, positioned over its
       lower right. It hides with the camera. The field's 「ISBN」 caption is
       visually hidden.
 

@@ -267,14 +267,26 @@
           <p id="scan-target" data-i18n="scanIntoBoard" hidden>
             会計に追加します
           </p>
-          <video id="camera" playsinline muted></video>
-          <p id="camera-note" data-i18n="cameraUnavailable" hidden>
-            カメラを使えません。ISBNを入力してください
-          </p>
+          <!-- The camera, and on it 「文字で読む」 (shop-scan-verdict D6):
+               reading a printed ISBN with iOS Live Text
+               (shop-read-printed-isbn D4) gives the camera up, and the
+               text it inserts is searched for ISBNs. With no camera, the
+               button follows the note instead. -->
+          <div id="camera-box">
+            <video id="camera" playsinline muted></video>
+            <p id="camera-note" data-i18n="cameraUnavailable" hidden>
+              カメラを使えません。ISBNを入力してください
+            </p>
+            <button type="button" id="read-text" data-i18n="readText">
+              文字で読む
+            </button>
+          </div>
           <p id="scan-hint" role="alert" hidden></p>
           <form id="isbn-form" novalidate>
+            <!-- The caption names the field for VoiceOver but isn't drawn:
+                 the field always reads 9784… (D6). -->
             <label>
-              <span data-i18n="isbn">ISBN</span>
+              <span class="visually-hidden" data-i18n="isbn">ISBN</span>
               <input
                 id="isbn-input"
                 name="isbn"
@@ -294,12 +306,6 @@
             </button>
             <button type="submit" data-i18n="lookUp">照会</button>
           </form>
-          <!-- Reading a printed ISBN with iOS Live Text
-               (shop-read-printed-isbn D4): the camera is given up, and
-               the text it inserts here is searched for ISBNs. -->
-          <button type="button" id="read-text" data-i18n="readText">
-            文字で読む
-          </button>
           <div id="text-read" hidden>
             <p id="text-hint" data-i18n="readTextHint">
               欄をタップして「自動入力 → テキストをスキャン」を選びます

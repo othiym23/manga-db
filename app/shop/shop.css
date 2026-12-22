@@ -1381,11 +1381,39 @@ select {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+/* 「文字で読む」 on the camera (shop-scan-verdict D6): a 44 px capsule at
+   its lower right, white on a translucent dark fill, so the ISBN row follows
+   the camera. Hidden with the camera while text is read (scan.js); with no
+   camera, a plain button under the note. */
+#camera-box {
+  position: relative;
+}
+
+#camera-box > #read-text {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+#camera-box > #camera[hidden] ~ #read-text {
+  position: static;
+  margin: 0.5rem 0 0;
+  padding: var(--control-pad);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--text);
+}
+
 /* Reading a printed ISBN (shop-read-printed-isbn D4, D5, D6): the field
    and 照会 as the ISBN row, then もう一度 and バーコードに戻る. */
-#read-text {
-  margin: 0 0 0.75rem;
-}
 
 #text-hint {
   margin: 0.75rem 0 0;

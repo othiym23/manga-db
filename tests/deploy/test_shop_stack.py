@@ -6148,14 +6148,86 @@ SLOW_CAMERA = """() => {
 }"""
 
 
+# The fake camera's picture drawn as tall as the scan view lets the camera
+# be (40vh), as a phone's upright picture is: the most it can push the result
+# down. (The canvas stream gives WebKit's video no frame size of its own.)
+TALLEST_CAMERA = "#camera { height: 40vh; }"
+
+# The boxes of the camera, 「文字で読む」, the ISBN field's caption, the
+# result's band, its one card and the card's cart button, as {top, bottom,
+# left, right, height, width}; with the viewport's height and the scroll.
+IN_VIEW = """() => {
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+    return {top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+      height: r.height, width: r.width}; };
+  const $ = (s) => document.querySelector(s);
+  return {
+    camera: box($("#camera")), read: box($("#read-text")),
+    caption: box($("#isbn-form label > span")),
+    band: box($("#scan-result .verdict")), card: box($("#scan-result article.card")),
+    cart: box($("#scan-result article.card button.cart")),
+    viewport: window.innerHeight, scroll: window.scrollY,
+  };
+}"""
+
+
 def test_read_printed_isbn(stack, world, shop_signed_in):
-    # shop-read-printed-isbn D4, D5: 「文字で読む」 gives the camera up for
-    # iOS Live Text and offers a plain field; text put into it at once (as
-    # Live Text inserts) is looked up as a scan would be.
+    """Scenarios (client/shopping-pwa: The result follows the ISBN row) A
+    wanted volume's result in view (390 × 844, the camera shown, in Japanese
+    and in English); Reading text. Also shop-read-printed-isbn D4, D5:
+    「文字で読む」 gives the camera up for iOS Live Text and offers a plain
+    field; text put into it at once (as Live Text inserts) is looked up as a
+    scan would be."""
     page = shop_signed_in
     _set_isbn(stack, world["a1"], PRINTED_ISBN)
     page.add_init_script(FAKE_CAMERA)
     _fresh(page)  # the snapshot's shop_copy has the ISBN
+    result = page.locator("#scan-result")
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        page.add_style_tag(content=TALLEST_CAMERA)
+        for lang in ("ja", "en"):
+            _from_menu(page, f'[data-lang="{lang}"]')
+            _from_menu(page, '[data-menu="list"]')
+            _open_scan(page)
+            # The camera asked for anew (leaving the view ended the last one).
+            page.wait_for_function(
+                "() => window.__tracks.some((t) => t.readyState === 'live' && t.enabled)"
+            )
+            _type_isbn(page, PRINTED_ISBN)
+            expect(result.locator("article.card")).to_have_count(1)
+            _settled(page, "#scan-result, #camera")
+            # The ISBN field still named by its caption, which isn't drawn.
+            expect(page.get_by_role("textbox", name="ISBN")).to_be_visible()
+            got = page.evaluate(IN_VIEW)
+            camera, read = got["camera"], got["read"]
+            assert camera["height"] > 300, got  # 40vh: the camera at its tallest
+            # 「文字で読む」 on the camera, 44 px tall.
+            assert 43.5 <= read["height"] <= 45, got
+            assert (
+                camera["top"] <= read["top"] and read["bottom"] <= camera["bottom"]
+            ), got
+            assert (
+                camera["left"] <= read["left"] and read["right"] <= camera["right"]
+            ), got
+            assert got["caption"]["width"] <= 1 and got["caption"]["height"] <= 1, got
+            # The band, the card and its 「カゴに入れる」 inside the viewport,
+            # without scrolling.
+            assert got["scroll"] == 0, got
+            for part in ("band", "card", "cart"):
+                assert got[part] is not None, (lang, part, got)
+                assert (
+                    0 <= got[part]["top"] and got[part]["bottom"] <= got["viewport"]
+                ), (
+                    lang,
+                    part,
+                    got,
+                )
+    finally:
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')  # the view a reload restores
+        page.set_viewport_size({"width": 1280, "height": 720})
+    _fresh(page)  # the fake camera's record of asks and tracks starts anew
     _open_scan(page)
     page.wait_for_function(LIVE_ENABLED)
     page.get_by_role("button", name="文字で読む").click()
@@ -6164,7 +6236,9 @@ def test_read_printed_isbn(stack, world, shop_signed_in):
     panel, field = page.locator("#text-read"), page.locator("#text-input")
     expect(panel).to_be_visible()
     expect(page.locator("#isbn-form")).to_be_hidden()
+    # Reading text: the camera and its control hidden, the text field shown.
     expect(page.locator("#camera")).to_be_hidden()
+    expect(page.locator("#read-text")).to_be_hidden()
     expect(field).to_be_focused()
     expect(panel).to_contain_text("自動入力 → テキストをスキャン")
     result = page.locator("#scan-result")
