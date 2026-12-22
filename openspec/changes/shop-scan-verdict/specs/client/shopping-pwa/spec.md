@@ -45,7 +45,7 @@ when known, before its ISBN or code, which SHALL be in regular weight.
 
 ### Requirement: An owned result says what is owned
 
-An owned result's band SHALL be followed by the statuses of the owned copies,
+An owned result SHALL show, after its ISBN, the statuses of the owned copies,
 each named once, in the order of the status enum, with 「×N」 when N copies,
 more than one, have it. It SHALL come from the lookup's copy statuses, so it
 SHALL show offline as online.

@@ -5554,6 +5554,9 @@ def _add_copy(stack, copy_id: int, status: str) -> int:
     return new
 
 
+# --fill, the grey verdict bands' fill (shop.css; pinned by test_app_theme).
+FILL = {"light": "#efeeea", "dark": "#2c2c31"}
+
 # The result's children, by class (the card's is "card").
 RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
 
@@ -5564,14 +5567,29 @@ VERDICTS = {
         "want": "買いたい",
         "cart": "カゴの中",
         "untracked": "未登録",
+        "known": "記録あり（リスト外）",
     },
     "en": {
         "owned": "Owned",
         "want": "Want",
         "cart": "In cart",
         "untracked": "Not tracked",
+        "known": "In the database, not on a list",
     },
 }
+
+# A verdict word drawn up to 8% wider, as a fallback font (Linux's) may draw
+# it: the longest, English knownOnly at 320 px, fits SF by about 4 px (review
+# I1).
+WIDER_WORD = "#scan-result > .verdict span { letter-spacing: 0.08em; }"
+
+# Whether the band's word is drawn whole: inside the band, which overflows
+# nothing (the sheet clips what does).
+WORD_WHOLE = """(b) => {
+  const word = b.querySelector("span").getBoundingClientRect();
+  const band = b.getBoundingClientRect();
+  return word.right <= band.right + 0.5 && b.scrollWidth <= b.clientWidth;
+}"""
 
 
 def test_scan_verdicts(stack, world, shop_signed_in):
@@ -5581,18 +5599,28 @@ def test_scan_verdicts(stack, world, shop_signed_in):
     card's status and its cart button. At 320 and 390 px, in Japanese and in
     English; the bands' fills in both themes. One world: an owned volume, a
     volume with a `want` and a `queued` copy, one with a copy in the cart and
-    a `want` one, and an untracked ISBN."""
+    a `want` one, a 体現形 with no copy (記録あり（リスト外）, the longest
+    word, never clipped: review I1), and an untracked ISBN."""
     page = shop_signed_in
     owned, wanted, carted = world["d"], world["a1"], world["c"]["in cart"]
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (owned,))
     queued = _add_copy(stack, wanted, "queued")
     cart_want = _add_copy(stack, carted, "want")
+    known = _isbn13("978400997001")
+    with psycopg.connect(stack["dsn"]) as conn:  # a second 体現形 of E 1, no copy
+        conn.execute(
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
+            "SELECT 巻_id, キャリア種別, %s, 出版社_id, 版表示 FROM 体現形 "
+            "WHERE id = (SELECT 体現形_id FROM 個別資料 WHERE id = %s)",
+            (known, world["e"]),
+        )
     isbns = {
         "owned": _isbn_of(stack, owned),
         "want": _isbn_of(stack, wanted),
         "cart": _isbn_of(stack, carted),
         "untracked": UNTRACKED,
+        "known": known,
     }
     _fresh(page)
     _shows(page, [wanted, cart_want], [owned])  # the snapshot holds this world
@@ -5609,15 +5637,25 @@ def test_scan_verdicts(stack, world, shop_signed_in):
                     where = (width, lang, case)
                     _type_isbn(page, isbn)
                     expect(result).to_have_attribute("data-isbn", isbn)
-                    # The band first, one line, 44 px, with its icon.
+                    # The band first, with its icon, its word drawn whole;
+                    # one line, 44 px, but for the longest word, which may
+                    # wrap and grow the band.
                     expect(band).to_have_count(1)
                     expect(band).to_have_text(VERDICTS[lang][case])
                     expect(band.locator("svg")).to_have_count(1)
                     children = result.evaluate(RESULT_CHILDREN)
                     assert children[0] == "verdict", (where, children)
+                    assert band.evaluate(WORD_WHOLE), where
+                    height = band.evaluate("(b) => b.getBoundingClientRect().height")
+                    if case == "known":
+                        assert children[1:3] == ["title", "isbn"], (where, children)
+                        assert height >= 43.5, (where, height)
+                        wider = page.add_style_tag(content=WIDER_WORD)
+                        assert band.evaluate(WORD_WHOLE), (where, "8% wider")
+                        wider.evaluate("(el) => el.remove()")
+                        continue
                     (box,) = _controls(page, ".verdict", "#scan-result")
                     assert box["lines"] == 1 and not box["wide"], (where, box)
-                    height = band.evaluate("(b) => b.getBoundingClientRect().height")
                     assert 43.5 <= height <= 45, (where, height)
                     assert (
                         result.locator(":scope > .kind, :scope > .status").count() == 0
@@ -5666,6 +5704,8 @@ def test_scan_verdicts(stack, world, shop_signed_in):
         # other's, in each theme (design D2).
         icons, fills = {}, {scheme: {} for scheme in SCHEMES}
         for case, isbn in isbns.items():
+            if case == "known":
+                continue
             _type_isbn(page, isbn)
             expect(result).to_have_attribute("data-isbn", isbn)
             icons[case] = band.locator("svg").evaluate("(s) => s.innerHTML")
@@ -6151,7 +6191,7 @@ SLOW_CAMERA = """() => {
 # The fake camera's picture drawn as tall as the scan view lets the camera
 # be (40vh), as a phone's upright picture is: the most it can push the result
 # down. (The canvas stream gives WebKit's video no frame size of its own.)
-TALLEST_CAMERA = "#camera { height: 40vh; }"
+TALLEST_CAMERA = "#camera { height: 100vh; }"
 
 # The boxes of the camera, 「文字で読む」, the ISBN field's caption, the
 # result's band, its one card and the card's cart button, as {top, bottom,
@@ -7821,6 +7861,13 @@ def test_magazine_scan(stack, world, shop_signed_in):
         [f"{YURI} 2014年3月号", f"{YURI} 2024年3月号"]
     )
     expect(result.locator("button.cart-owned")).to_have_count(2)
+    # One band for both (shop-scan-verdict D1), first; the code once; each
+    # issue's owned copies, and no line repeating 所蔵済み (review M2).
+    expect(result.locator(".verdict")).to_have_text("所蔵済み")
+    assert result.evaluate(RESULT_CHILDREN)[0] == "verdict"
+    assert (result.text_content() or "").count(SHARED_ISSUE) == 1
+    expect(result.locator(".owned-copies")).to_have_text(["本棚", "本棚"])
+    expect(result.locator(".issue-kind")).to_have_count(0)
     page.context.set_offline(True)
     try:
         # Wanted magazine issue scanned offline: its card, from the snapshot.
@@ -7841,6 +7888,11 @@ def test_magazine_scan(stack, world, shop_signed_in):
         _type_isbn(page, UNKNOWN_MAGAZINE)
         expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
         expect(result.locator(".verdict")).to_have_text("データベースにありません")
+        for scheme, t in _schemes(page):  # muted on the grey fill (D2)
+            _paints(
+                result.locator(".verdict"), background=FILL[scheme], color=t["muted"]
+            )
+        page.emulate_media(color_scheme="no-preference")
         expect(result.locator("button")).to_have_count(0)
     finally:
         page.context.set_offline(False)

@@ -71,6 +71,8 @@ screenshots of 2026-12-22.
   put in the cart again").
 - **Listed:** the cards' 「カゴに入れる」 stays outlined, as everywhere.
 - **未登録の号:** 「欲しい」 and 「カゴに入れる」 stay outlined, side by side.
+- **Where else:** the segmented control is `statusChoice`'s, so it also reaches
+  the add form (検索) and each kept add.
 
 **D6. 「文字で読む」 sits on the camera.**
 

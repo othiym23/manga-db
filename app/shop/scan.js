@@ -762,10 +762,9 @@ function renderVolume(
 // A catalogued magazine code's result (D10): the band for the issues
 // together, then each issue holding the code as a volume's result is,
 // matched to its copies by 体現形_id (a pre-2026 code is shared by issues
-// ten years apart): a listed issue's cards, or its title, with 「カゴに入れる」
-// when owned; then the uncatalogued reading, when there is one. With more
-// than one, each says its own verdict in a line of its own. The code once,
-// after the first title, when no card shows it.
+// ten years apart): a listed issue's cards, or its title, with its owned
+// copies and 「カゴに入れる」 when owned; then the uncatalogued reading, when
+// there is one. The code once, after the first title, when no card shows it.
 function renderIssues(code, { kind, issues, issue }, copies) {
   const blocks = issues.map((one) => ({
     one,
@@ -780,7 +779,12 @@ function renderIssues(code, { kind, issues, issue }, copies) {
     true,
     false,
   );
-  const several = blocks.length + (issue ? 1 : 0) > 1;
+  // Each issue's own verdict, in a line of its own, only where the band
+  // can't say it for all: the issues' verdicts differ, or an uncatalogued
+  // reading sits beside them; never for an owned one, whose copies' line
+  // says it (review M2).
+  const verdicts = new Set(blocks.map(({ one }) => verdictOf(one.kind, one.status).key));
+  const several = verdicts.size > 1 || Boolean(issue);
   const result = document.createElement("div");
   result.id = "scan-result";
   result.dataset.kind = kind;
@@ -798,7 +802,9 @@ function renderIssues(code, { kind, issues, issue }, copies) {
       result.append(line("isbn", code));
       codeShown = true;
     }
-    if (several) result.append(line("issue-kind", null, verdictOf(one.kind, one.status).key));
+    if (several && one.kind !== "owned") {
+      result.append(line("issue-kind", null, verdictOf(one.kind, one.status).key));
+    }
     if (one.kind === "owned") result.append(ownedCopies(one.statuses));
     if (one.kind === "owned") {
       // 「カゴに入れる」: app.js asks, then puts another copy on the board.

@@ -802,8 +802,11 @@ select {
 }
 
 /* The cart button (shop-native-chrome D10): outlined in the accent until
-   the copy is in the cart, then filled; the only filled control on a card. */
-.card button.cart {
+   the copy is in the cart, then filled; the only filled control on a card.
+   An owned scan result's 「カゴに入れる」 is drawn as one (shop-scan-verdict
+   D5). */
+.card button.cart,
+#scan-result button.cart-owned {
   margin-top: 0.35rem;
   border-color: var(--accent-text);
   background: transparent;
@@ -1464,7 +1467,8 @@ select {
 }
 
 /* The verdict band (D1, D2): 44 px, a 20 px icon and the word at 17 px
-   bold. Each verdict differs in shape (its icon) and fill, not hue alone:
+   bold. A word too long for the row wraps and the band grows, never
+   clipped by the sheet (review I1). Each verdict differs in shape (its icon) and fill, not hue alone:
    ink for 所蔵済み (inverted in dark), the owner's blue for 買いたい, pink
    for カゴの中, a grey fill for the other listed statuses, an outline for
    未登録 and muted text on grey for the rest. No radius of its own, no
@@ -1475,11 +1479,10 @@ select {
   gap: 0.5rem;
   min-height: 44px;
   margin: 0 -0.75rem 0.75rem;
-  padding: 0 0.75rem;
+  padding: 0.4rem 0.75rem;
   font-size: 17px;
   font-weight: 700;
   line-height: 1.2;
-  white-space: nowrap;
   background: var(--fill);
   color: var(--text);
 }
@@ -1713,15 +1716,6 @@ select {
 #scan-result button.add {
   width: 100%;
   margin-top: 0.5rem;
-}
-
-/* An owned result's 「カゴに入れる」, outlined in the accent as a card's
-   (D5). */
-#scan-result button.cart-owned {
-  margin-top: 0.35rem;
-  border-color: var(--accent-text);
-  background: transparent;
-  color: var(--accent-text);
 }
 
 #adds h3,
