@@ -15,12 +15,14 @@ THEME = {
         "card": "#ffffff",
         "text": "#1d1d1f",
         "accent-text": "#4CADD2",
+        "error": "#b00020",
     },
     "dark": {
         "bg": "#111113",
         "card": "#1c1c1f",
         "text": "#ececef",
         "accent-text": "#5BCEFA",
+        "error": "#ff7b7b",
     },
 }
 PRIMARY = "#5BCEFA"

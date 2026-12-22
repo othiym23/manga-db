@@ -32,17 +32,22 @@
   </head>
   <body>
     <header>
-      <h1 data-i18n="appName">漫画女神</h1>
-      <p id="offline" data-i18n="offline" role="status" hidden>オフライン</p>
-      <!-- #259: covers and marks being saved for offline use, then done. -->
-      <p id="images" role="status" hidden>
-        <span></span>
-        <progress max="1" value="0" hidden></progress>
-      </p>
+      <!-- The bar names the view shown (shop-native-chrome D1; app.js
+           renderTitle), with 新刊's count (triage.js); 「漫画女神」 on the
+           sign-in views. -->
+      <h1><span id="view-title">漫画女神</span> <span id="title-count" hidden></span></h1>
+      <!-- One status pill, only while something needs the owner (D2):
+           要確認, オフライン, 容量不足 or 送信待ち. It opens the menu. -->
+      <!-- The pill and ☰ wrap together, at the bar's end (D2). -->
+      <div id="bar-end">
+      <button type="button" id="status-pill" aria-controls="menu" hidden>
+        <span class="capsule"></span>
+      </button>
       <!-- The header menu (shop-purchase-list D8, Gate 4 changes): a
-           disclosure button and its panel, not role="menu". It holds the
-           views (shown only in the app view), the two language entries,
-           each in its own language (i18n.js LANG_NAMES), and sign-out. -->
+           disclosure button and its panel, not role="menu". In sections
+           (shop-native-chrome D3): the views and 同期 (shown only in the app
+           view), the language as a segmented control, each entry in its own
+           language (i18n.js LANG_NAMES), and サインアウト last. -->
       <div id="menu-wrap">
         <button
           type="button"
@@ -75,15 +80,58 @@
           </button>
           <!-- unified-app D4: the views first, then the settings. -->
           <button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊</button>
-          <hr data-menu-rule hidden />
-          <button type="button" data-lang="ja" lang="ja" aria-current="true">
-            日本語
-          </button>
-          <button type="button" data-lang="en" lang="en">English</button>
+          <!-- 同期 (D3): the outbox (sync.js), each count shown only when it
+               is not zero, the last sync's time, image saving (#259), the
+               storage line (D15 item 6) and the 同期 button. -->
+          <section id="menu-sync" aria-labelledby="menu-sync-heading" hidden>
+            <h2 id="menu-sync-heading" data-i18n="menu.sync">同期</h2>
+            <!-- The pending count opens to the queued receipts, each with
+                 its total (receipt-details D13); closed by default. -->
+            <details id="pending" hidden>
+              <summary>
+                <span data-i18n="pending">送信待ち</span>
+                <span class="count" role="status">0</span>
+              </summary>
+              <ul id="pending-purchases" hidden></ul>
+            </details>
+            <p id="unsent" role="status" hidden>
+              <span data-i18n="unsentAdds">未送信の追加</span>
+              <span id="unsent-adds">0</span>
+            </p>
+            <p id="kept-adds" role="status" hidden><span data-i18n="keptAdds">要確認の追加</span> <button type="button" id="kept-adds-count">0</button></p>
+            <!-- The last sync that reached the server (D15). -->
+            <p id="last-sync" role="status" hidden><span data-i18n="lastSync">最終同期</span> <time id="last-sync-time"></time></p>
+            <p id="images" role="status" hidden></p>
+            <p id="storage" role="status" hidden></p>
+            <button type="button" id="send" data-i18n="send">同期</button>
+          </section>
+          <section id="menu-language" aria-labelledby="menu-language-heading">
+            <h2 id="menu-language-heading" data-i18n="menu.language">言語</h2>
+            <div class="segmented" role="group" aria-labelledby="menu-language-heading">
+              <button type="button" data-lang="ja" lang="ja" aria-current="true">
+                日本語
+              </button>
+              <button type="button" data-lang="en" lang="en">English</button>
+            </div>
+          </section>
           <button type="button" id="signout" data-i18n="signout" hidden>
             サインアウト
           </button>
         </div>
+      </div>
+      </div>
+      <!-- Image saving's progress, along the header's lower edge (D4); its
+           words are in the menu's 同期 section. -->
+      <div
+        id="image-bar"
+        role="progressbar"
+        aria-labelledby="images"
+        aria-valuemin="0"
+        aria-valuemax="0"
+        aria-valuenow="0"
+        hidden
+      >
+        <span></span>
       </div>
     </header>
 
@@ -139,28 +187,6 @@
              while a pull from the top follows the finger, then while a sync
              the owner started runs and how it ended (D15). -->
         <p id="pull" role="status" aria-live="polite" hidden></p>
-        <!-- The outbox (sync.js): writes and adds waiting to be sent, the
-             last sync's time, the 同期 button, and the writes refused for a reason (needing
-             attention). -->
-        <div id="queue">
-          <!-- The pending count opens to the queued receipts, each with its
-               total (receipt-details D13); closed by default. -->
-          <details id="pending">
-            <summary>
-              <span data-i18n="pending">送信待ち</span>
-              <span class="count" role="status">0</span>
-            </summary>
-            <ul id="pending-purchases" hidden></ul>
-          </details>
-          <p id="unsent" role="status">
-            <span data-i18n="unsentAdds">未送信の追加</span>
-            <span id="unsent-adds">0</span>
-          </p>
-          <p id="kept-adds" role="status" hidden><span data-i18n="keptAdds">要確認の追加</span> <button type="button" id="kept-adds-count">0</button></p>
-          <!-- The last sync that reached the server (D15). -->
-          <p id="last-sync" role="status" hidden><span data-i18n="lastSync">最終同期</span> <time id="last-sync-time"></time></p>
-          <button type="button" id="send" data-i18n="send">同期</button>
-        </div>
         <section id="attention" hidden>
           <h2 data-i18n="attention">要確認</h2>
           <ul></ul>
@@ -219,7 +245,7 @@
              collection holds of it. With 「＋ スキャンして追加」 the ISBN
              goes onto the 会計 board instead. -->
         <section id="view-scan" data-view-panel="scan" hidden>
-          <h2 data-i18n="scan">スキャン</h2>
+          <h2 class="visually-hidden" data-i18n="scan">スキャン</h2>
           <p id="scan-target" data-i18n="scanIntoBoard" hidden>
             会計に追加します
           </p>
@@ -292,7 +318,7 @@
              the title filled in. The adds and their outcomes are listed in
              新刊 (unified-app D19). -->
         <section id="view-search" data-view-panel="search" hidden>
-          <h2 data-i18n="search">検索</h2>
+          <h2 class="visually-hidden" data-i18n="search">検索</h2>
           <form id="search-form" role="search" novalidate>
             <label>
               <span data-i18n="searchTitle">書名</span>
@@ -334,7 +360,7 @@
              blank (receipt-details design D13). -->
         <section id="view-checkout" data-view-panel="checkout" hidden>
           <form id="board" novalidate>
-            <h2 data-i18n="checkout">会計</h2>
+            <h2 class="visually-hidden" data-i18n="checkout">会計</h2>
             <div class="board-head">
               <label>
                 <span data-i18n="store">小売店</span>
@@ -571,14 +597,14 @@
              sent and recorded purchases, each a <details> whose lines are
              drawn when first opened (purchases.js). -->
         <section id="view-purchases" data-view-panel="purchases" hidden>
-          <h2 data-i18n="purchases">購入履歴</h2>
+          <h2 class="visually-hidden" data-i18n="purchases">購入履歴</h2>
           <ul id="purchase-list"></ul>
         </section>
         <!-- 新刊 (unified-app D2, D3): the discovered volumes, read live
              from discovery_candidates each time the view is shown (triage.js);
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
-          <h2><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
+          <h2 class="visually-hidden"><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
           <!-- The unlinked 出版社 names no kept add offering a link names
                (adds.js renderVariants; kept-add-actions D12), then the adds and
                their outcomes (adds.js), above the candidates (unified-app D19). -->
@@ -596,9 +622,6 @@
         </section>
       </div>
     </main>
-
-    <!-- D15 item 6: whether storage is persistent, and how much is used. -->
-    <p id="storage" role="status" hidden></p>
 
     <footer id="credit">
       Uses the NDL Search API (国立国会図書館サーチ). Forthcoming-book data from

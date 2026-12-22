@@ -33,7 +33,14 @@ export const LABELS = {
     noFactor:
       "確認コードの設定がありません。scripts/deploy/owner_mfa.py で登録してください。",
     loading: "読み込み中…",
-    offline: "オフライン",
+    // The header's status pill and the menu's section headings
+    // (shop-native-chrome D2, D3; Label pairs).
+    "pill.attention": "要確認 {n}",
+    "pill.offline": "オフライン",
+    "pill.storageFull": "容量不足",
+    "pill.waiting": "送信待ち {n}",
+    "menu.sync": "同期",
+    "menu.language": "言語",
     imagesSaving: "画像を保存中 {saved} / {total}",
     imagesSaved: "画像をすべて保存しました（{total}）",
     imagesFull: "容量不足：画像 {saved} / {total} を保存",
@@ -344,7 +351,12 @@ export const LABELS = {
     noFactor:
       "This account has no verification-code factor. Enrol one with scripts/deploy/owner_mfa.py.",
     loading: "Loading…",
-    offline: "Offline",
+    "pill.attention": "Attention {n}",
+    "pill.offline": "Offline",
+    "pill.storageFull": "Storage full",
+    "pill.waiting": "Waiting {n}",
+    "menu.sync": "Sync",
+    "menu.language": "Language",
     imagesSaving: "Saving images {saved} / {total}",
     imagesSaved: "All {total} images saved",
     imagesFull: "Storage full: {saved} / {total} images saved",

@@ -60,6 +60,7 @@ function emptyList() {
   $("#triage-list").replaceChildren();
   $("#triage-empty").hidden = true;
   $("#triage-count").textContent = "";
+  $("#title-count").textContent = "";
 }
 
 // Empties the list: no titles behind a form, or after a failed load. A load
@@ -191,6 +192,7 @@ function renderCard(row) {
 function updateCount() {
   const count = $("#triage-list").querySelectorAll("article.candidate").length;
   $("#triage-count").textContent = `(${count})`;
+  $("#title-count").textContent = String(count); // in the bar (shop-native-chrome D1)
   $("#triage-empty").hidden = count > 0;
 }
 

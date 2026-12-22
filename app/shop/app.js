@@ -182,9 +182,11 @@ function relabel() {
   renderMessage();
   renderImages();
   renderStorage();
+  renderTitle();
+  renderPill();
 }
 
-// The footer's storage line (D15 item 6): persisted() and the estimate's
+// The menu's storage line (D15 item 6; shop-native-chrome D3): persisted() and the estimate's
 // usage, in MB (one decimal under 10). Hidden when the API is missing.
 let storageShown = null; // {persisted, usage}, or null
 
@@ -234,6 +236,82 @@ function showScanButton() {
   $("#scan-fab").hidden = !appView || panelShown === "scan" || panelShown === "triage";
 }
 
+// The header names the view shown (shop-native-chrome D1), 新刊 with its
+// count (triage.js fills #title-count), and 「漫画女神」 on the sign-in views.
+const VIEW_TITLES = {
+  list: "menuList",
+  search: "search",
+  checkout: "checkout",
+  purchases: "purchases",
+  triage: "menuTriage",
+  scan: "scan",
+};
+function renderTitle() {
+  const inApp = !$("#app").hidden;
+  $("#view-title").textContent = t(inApp ? VIEW_TITLES[panelShown] : "appName");
+  $("#title-count").hidden = !inApp || panelShown !== "triage";
+}
+
+// The status pill (shop-native-chrome D2): one state, the first that holds,
+// or none: writes refused (要確認 N), offline (with the waiting count),
+// storage run out in the last image run (容量不足), or writes and adds
+// waiting past WAITING_PILL_MS (送信待ち N), so a normal send never shows
+// it. Tapping it opens the menu, which has the detail.
+const WAITING_PILL_MS = 2000;
+let offline = false;
+let refusedCount = 0;
+let waitingCount = 0;
+let waitingLong = false;
+let waitingTimer = null;
+
+function setOffline(value) {
+  offline = value;
+  renderPill();
+}
+
+function setWaiting(count) {
+  waitingCount = count;
+  if (count === 0) {
+    clearTimeout(waitingTimer);
+    waitingTimer = null;
+    waitingLong = false;
+  } else if (waitingTimer === null && !waitingLong) {
+    waitingTimer = setTimeout(() => {
+      waitingTimer = null;
+      waitingLong = true;
+      renderPill();
+    }, WAITING_PILL_MS);
+  }
+}
+
+function pillState() {
+  if ($("#app").hidden) return null;
+  if (refusedCount > 0) {
+    return ["attention", t("pill.attention").replace("{n}", refusedCount)];
+  }
+  if (offline) {
+    const text = t("pill.offline");
+    return ["offline", waitingCount > 0 ? `${text} · ${waitingCount}` : text];
+  }
+  if (imagesShown?.key === "imagesFull") return ["storage", t("pill.storageFull")];
+  if (waitingCount > 0 && waitingLong) {
+    return ["waiting", t("pill.waiting").replace("{n}", waitingCount)];
+  }
+  return null;
+}
+
+function renderPill() {
+  const pill = $("#status-pill");
+  const state = pillState();
+  pill.hidden = !state;
+  if (!state) {
+    delete pill.dataset.state;
+    return;
+  }
+  pill.dataset.state = state[0];
+  pill.querySelector(".capsule").textContent = state[1];
+}
+
 // The top level: "signin", "otp", "otp-missing" (no factor) or "app".
 function showView(view, message = "") {
   rendered = true;
@@ -247,14 +325,16 @@ function showView(view, message = "") {
   appView = app;
   showScanButton();
   $("#signout").hidden = view === "signin";
-  // The menu's views are the app's; on the sign-in forms it holds only the
-  // language entries (shop-purchase-list D8).
-  for (const el of document.querySelectorAll("#menu [data-menu], #menu [data-menu-rule]")) {
+  // The menu's views and 同期 are the app's; on the sign-in forms it holds
+  // only the language entries (shop-purchase-list D8).
+  for (const el of document.querySelectorAll("#menu [data-menu], #menu-sync")) {
     el.hidden = !app;
   }
   closeMenu();
-  if (!app) $("#offline").hidden = true;
+  if (!app) offline = false;
   if (!app) setImages(null);
+  renderTitle();
+  renderPill();
   setMessage(message);
 }
 
@@ -276,6 +356,7 @@ function showPanel(name) {
     put("prefs", name === "triage" ? "triage" : "list", "view").catch(() => {});
   }
   showScanButton();
+  renderTitle();
   for (const entry of document.querySelectorAll("#menu [data-menu]")) {
     if (entry.dataset.menu === name) entry.setAttribute("aria-current", "page");
     else entry.removeAttribute("aria-current");
@@ -317,6 +398,17 @@ $("#menu-button").addEventListener("click", () => {
   if ($("#menu").hidden) openMenu();
   else closeMenu();
 });
+// The header's height as --header-height, for what sits under it: the
+// menu's height (shop-native-chrome, design Risks: the bar wraps at 320 px
+// in English, so it is measured, not a constant).
+new ResizeObserver(([entry]) => {
+  const height = entry.target.getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--header-height", `${height}px`);
+}).observe(document.querySelector("header"));
+
+$("#status-pill").addEventListener("click", () => {
+  if ($("#menu").hidden) openMenu();
+});
 $("#menu").addEventListener("click", (event) => {
   const entry = event.target.closest("button");
   if (!entry) return;
@@ -340,7 +432,11 @@ $("#menu-wrap").addEventListener("focusout", (event) => {
   if (to && !$("#menu-wrap").contains(to)) closeMenu();
 });
 document.addEventListener("click", (event) => {
-  if (!$("#menu").hidden && !$("#menu-wrap").contains(event.target)) closeMenu();
+  if ($("#menu").hidden) return;
+  if ($("#menu-wrap").contains(event.target) || $("#status-pill").contains(event.target)) {
+    return;
+  }
+  closeMenu();
 });
 
 $("#scan-fab").addEventListener("click", () => {
@@ -1026,8 +1122,10 @@ $("#app").addEventListener("click", (event) => {
 });
 $("#full").addEventListener("click", () => $("#full").close());
 
-// The header's image line (#259), as {key, saved, total}, or null when
-// hidden: imagesSaving while downloading, with the bar; imagesSaved for
+// The image line (#259), in the menu's 同期 section, with the bar along the
+// header's lower edge while downloading (shop-native-chrome D4), as {key,
+// saved, total}, or null when hidden: imagesSaving while downloading, with
+// the bar; imagesSaved for
 // IMAGES_DONE_MS, then hidden; imagesFull (storage ran out) or imagesPartial
 // (some downloads failed) until the next refresh; nothing when nothing
 // needed saving.
@@ -1046,17 +1144,19 @@ function setImages(state) {
 
 function renderImages() {
   const line = $("#images");
+  const bar = $("#image-bar");
   const state = imagesShown;
   // A run that outlives sign-out stays out of the sign-in view.
   line.hidden = !state || $("#app").hidden;
+  bar.hidden = line.hidden || state.key !== "imagesSaving";
+  renderPill(); // 容量不足
   if (line.hidden) return;
-  line.querySelector("span").textContent = t(state.key)
+  line.textContent = t(state.key)
     .replace("{saved}", state.saved)
     .replace("{total}", state.total);
-  const bar = line.querySelector("progress");
-  bar.hidden = state.key !== "imagesSaving";
-  bar.max = state.total;
-  bar.value = state.saved;
+  bar.setAttribute("aria-valuemax", String(state.total));
+  bar.setAttribute("aria-valuenow", String(state.saved));
+  bar.firstElementChild.style.width = `${state.total ? (100 * state.saved) / state.total : 0}%`;
 }
 
 // Caches the covers and marks of every listed copy (the presets together
@@ -1154,7 +1254,7 @@ async function renderSearch({ lookup = true } = {}) {
     !fresh &&
     found.length > 0 &&
     [...needle].length >= LOOKUP_MIN &&
-    $("#offline").hidden
+    !offline
   ) {
     scheduleLookup(needle);
   }
@@ -1355,7 +1455,7 @@ async function route() {
     showPendingPanel();
     await renderList();
     await renderQueue();
-    $("#offline").hidden = false;
+    setOffline(true);
     if (panelShown === "triage") showCandidatesOffline();
   } else {
     showView(view);
@@ -1364,11 +1464,11 @@ async function route() {
 }
 
 // Sends the queue, then refreshes the snapshot (sync.js). No answer means
-// offline: the cached list stays, and #offline says so. A pass refused at
+// offline: the cached list stays, and the status pill says so. A pass refused at
 // aal2 shows its reason; one that left aal2 is routed by `shop:auth`.
 // `feedback`: the owner asked (a pull or 同期), so #pull shows 同期中… and
 // then how it ended (shop-adds-polish D15); the app's own syncs show nothing.
-// A pass that ends `ok` stores its time, which the outbox row shows.
+// A pass that ends `ok` stores its time, which the menu's 同期 section shows.
 async function sync({ feedback = false } = {}) {
   if (!feedback) return syncPass(() => {});
   // The strip gets one verdict whatever happens: a redraw that throws after
@@ -1424,7 +1524,7 @@ async function syncPass(verdict) {
     verdict("syncFailed");
     return;
   }
-  $("#offline").hidden = result.state !== "offline";
+  setOffline(result.state === "offline");
   await renderList();
   // 新刊 follows the server after each pass that reached it, so also when
   // the network comes back (unified-app D3).
@@ -1437,8 +1537,8 @@ async function syncPass(verdict) {
 }
 
 // The last sync that reached the server (D15): its time in `prefs`, shown in
-// the outbox row as hh:mm, with M/D before it when not today (and the year
-// when not this year), so offline the row still says when it last synced.
+// the menu's 同期 section as hh:mm, with M/D before it when not today (and the year
+// when not this year), so offline the menu still says when it last synced.
 const LAST_SYNC = "lastSync";
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -1502,7 +1602,9 @@ function attentionText(item) {
 }
 
 // #pending: the writes waiting to be sent, and #pending-purchases their
-// receipts; #unsent-adds: the adds; and #attention: the refused ones, each
+// receipts; #unsent-adds: the adds, each count hidden at zero in the menu's
+// 同期 section (shop-native-chrome D3), and the status pill from both and
+// the refused count (D2); and #attention: the refused ones, each
 // with a button to dismiss it, and a refused purchase with its receipt and
 // 「ボードに戻す」; #kept-adds: the adds and unlinked 出版社 names waiting on
 // the owner (adds.js ownerCount), hidden at none.
@@ -1519,7 +1621,12 @@ async function renderQueue() {
     knownVariants(),
   ]);
   $("#pending .count").textContent = String(writes);
+  $("#pending").hidden = writes === 0;
   $("#unsent-adds").textContent = String(adds);
+  $("#unsent").hidden = adds === 0;
+  refusedCount = refused.length;
+  setWaiting(writes + adds);
+  renderPill();
   await renderLastSync();
   const kept = ownerCount(known, variants);
   $("#kept-adds-count").textContent = String(kept);

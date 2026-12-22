@@ -79,17 +79,77 @@ header {
   top: 0;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: max(0.75rem, env(safe-area-inset-top)) 0 0.75rem;
+  gap: 0 0.5rem;
+  padding: max(0.25rem, env(safe-area-inset-top)) 0 0.25rem;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 
+/* The view's name at the bar's system size, as an iOS inline title
+   (shop-native-chrome D1). With the pill, the row MAY wrap between whole
+   controls at 320 px in English (D2), never inside the name. */
 h1 {
+  flex: 1 0 auto;
   margin: 0;
-  font-size: 1.3rem;
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* A view's own heading, kept for VoiceOver but not drawn: the bar names the
+   view (D1). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The status pill (D2): a 44 px button drawn as a 28 px capsule, in the
+   accent, or in the error colour for writes refused. */
+#status-pill {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 0.85rem;
+}
+
+#status-pill[data-state="attention"] {
+  color: var(--error);
+  font-weight: 600;
+}
+
+#status-pill .capsule {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 0.7rem;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+}
+
+/* Image saving's progress along the header's lower edge (D4). */
+#image-bar {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+}
+
+#image-bar span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.2s linear;
 }
 
 nav {
@@ -100,6 +160,13 @@ nav {
 /* The header menu (shop-purchase-list D8): the panel opens under the button,
    right-aligned and above the content; its entries are ordinary buttons of
    the one control height, one per row. */
+#bar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
 #menu-wrap {
   position: relative;
 }
@@ -112,7 +179,13 @@ nav {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  min-width: 12rem;
+  min-width: 14rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  /* Within the viewport under the header, whose height app.js measures
+     (it wraps at 320 px in English; design Risks). */
+  max-height: calc(100dvh - var(--header-height, 3.5rem) - 0.75rem);
+  overflow-y: auto;
   padding: 0.5rem;
   background: var(--card);
   border: 1px solid var(--line);
@@ -131,11 +204,75 @@ nav {
   font-weight: 600;
 }
 
-#menu hr {
-  width: 100%;
-  margin: 0.25rem 0;
-  border: 0;
+/* The menu's sections after the views (D3): 同期 and the language, each
+   under a small muted heading, then サインアウト in the error colour. */
+#menu section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.25rem;
   border-top: 1px solid var(--line);
+}
+
+#menu h2 {
+  margin: 0.25rem 0.5rem 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+#menu-sync p,
+#menu-sync details {
+  margin: 0;
+  padding: 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+#menu-sync #storage.warn {
+  color: var(--error);
+}
+
+#menu #kept-adds-count {
+  border-color: var(--line);
+}
+
+#menu #send {
+  justify-content: center;
+  border-color: var(--line);
+}
+
+/* The language (D3, as the presets' D6): one control, each segment a full
+   44 px button, the chosen one's thumb drawn inside it. */
+.segmented {
+  display: flex;
+  padding: 0;
+  border-radius: var(--control-radius);
+  background: var(--line);
+}
+
+#menu .segmented button {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  justify-content: center;
+  background: transparent;
+}
+
+#menu .segmented button[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+#menu #signout {
+  border-top-color: var(--line);
+  border-radius: 0;
+  color: var(--error);
 }
 
 /* Every button is one control high whatever its label, which never breaks
@@ -178,31 +315,6 @@ button.primary[aria-pressed="true"] {
   background: var(--secondary);
   color: var(--on-pastel);
   box-shadow: none;
-}
-
-#offline {
-  margin: 0;
-  padding: 0.2rem 0.6rem;
-  border: 1px solid var(--accent-text);
-  border-radius: 999px;
-  color: var(--accent-text);
-  font-size: 0.85rem;
-}
-
-/* #259: shares the header's free width; the text wraps rather than
-   widening the page at 320 px. */
-#images {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-#images progress {
-  display: block;
-  width: 100%;
-  height: 0.25rem;
 }
 
 #message {
@@ -469,18 +581,8 @@ select {
   background: #000;
 }
 
-#storage {
-  margin: 2rem 0 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-#storage.warn {
-  color: var(--error);
-}
-
 #credit {
-  margin: 0.5rem 0 1rem;
+  margin: 2rem 0 1rem;
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -553,29 +655,6 @@ select {
   #pull[data-state="syncing"]::before {
     animation: none;
   }
-}
-
-/* The outbox row may wrap between its items, never inside one (D8, #328). */
-#queue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-
-#pending,
-#unsent,
-#kept-adds,
-#last-sync {
-  margin: 0;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-#send {
-  flex: none;
 }
 
 #attention {
