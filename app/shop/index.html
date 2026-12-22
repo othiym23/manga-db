@@ -200,7 +200,9 @@
           <ul></ul>
         </section>
         <section id="view-list" data-view-panel="list">
-          <nav id="presets">
+          <!-- The presets (shop-native-chrome D6): one segmented control,
+               the shown list's segment marked aria-pressed. -->
+          <nav id="presets" class="segmented">
             <button type="button" data-preset="want" data-i18n="presetWant">
               買いたい本
             </button>
@@ -212,13 +214,16 @@
             </button>
           </nav>
           <!-- The store filter layer (design D10): a 小売店 section, or chips
-               for a store with no recorded layout. Saved on this device only. -->
+               for a store with no recorded layout. Saved on this device only.
+               The 小売店 picker and 絞り込み share a row; 売場 and
+               絞り込みを解除 go under them when they apply
+               (shop-native-chrome D7). -->
           <div id="filter">
-            <label>
+            <label id="store-picker">
               <span data-i18n="store">小売店</span>
               <select id="store"></select>
             </label>
-            <label hidden>
+            <label id="section-picker" hidden>
               <span data-i18n="section">売場</span>
               <select id="section"></select>
             </label>

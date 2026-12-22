@@ -1382,6 +1382,61 @@ def test_clear_filter(stack, world, shop_signed_in):
     expect(page.locator("#store")).to_have_value("")
 
 
+# Each shown element's box, as [top, bottom, left, right, height].
+BOXES = """(selector) => [...document.querySelectorAll(selector)]
+  .filter((el) => el.getClientRects().length > 0)
+  .map((el) => { const r = el.getBoundingClientRect();
+    return [r.top, r.bottom, r.left, r.right, r.height]; })"""
+
+
+def test_list_controls_fit(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The list's controls fit the first
+    screen) The first screen and Presets on one row at 320 px, and (Buttons
+    share one size; statuses are labels) One height per row, for the
+    presets. 小売店 and 絞り込み share one row, 320 and 390 px wide, in
+    Japanese and in English."""
+    page = shop_signed_in
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        _fresh(page)
+        _shows(page, [world["a1"]])
+        _sync_idle(page)
+        expect(_pill(page)).to_be_hidden()  # nothing waiting
+        _settled(page, "#list article.card")
+        first = page.locator("#list article.card").first
+        top = first.evaluate("(card) => card.getBoundingClientRect().top")
+        assert top < 300, top
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                where = (width, lang)
+                expect(page.locator("#presets button")).to_have_count(3)
+                boxes = page.evaluate(BOXES, "#presets button")
+                assert len(boxes) == 3, (where, boxes)
+                assert len({round(box[0]) for box in boxes}) == 1, (where, boxes)
+                assert len({box[4] for box in boxes}) == 1, (where, boxes)
+                assert boxes[0][4] >= 43.5, (where, boxes)
+                assert max(box[3] for box in boxes) <= width, (where, boxes)
+                _one_line(page, "#presets button", where)
+                expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
+                expect(page.locator('#presets [data-preset="want"]')).to_have_attribute(
+                    "aria-pressed", "true"
+                )
+                picker, refine = page.evaluate(BOXES, "#store, #free summary")
+                assert picker[0] < (refine[0] + refine[1]) / 2 < picker[1], (
+                    where,
+                    picker,
+                    refine,
+                )
+                _one_line(page, "#free summary", where)
+        # Choosing another segment moves the mark (320 px, English).
+        _preset(page, "used")
+        expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
 def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     page = shop_signed_in
     page.set_viewport_size({"width": 320, "height": 640})
@@ -6376,7 +6431,8 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     its own row; and an add withdrawn offline shows so at once and is sent
     online. Covers (D13): the add with a record shows its ISBN's cover, online
     only, in a box of fixed size that a 1 × 1 placeholder leaves empty; none is
-    stored."""
+    stored. Scenario One height per row (client/shopping-pwa: Buttons share
+    one size), for a kept add's rows."""
     page = shop_signed_in
     covers = []
     page.on(
@@ -6541,6 +6597,15 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         "retry",
         "withdraw",
     ]
+    # One height per row (client/shopping-pwa: Buttons share one size): the
+    # kept add's 出版社 choices, and its actions.
+    for row in (".choices", ".actions"):
+        heights = (
+            item[3]
+            .locator(f"{row} button")
+            .evaluate_all("(bs) => bs.map((b) => b.getBoundingClientRect().height)")
+        )
+        assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
     # 出版社 chosen from the app.
     item[3].get_by_role("button", name=PUBLISHER_B, exact=True).click()
     deadline = time.monotonic() + 15
@@ -7762,6 +7827,10 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
             _cart_button(page, world["a2"]).click()
             _add_scanned(page, UNTRACKED)
             expect(_pill(page)).to_have_text("オフライン · 2")
+            # One height per row (client/shopping-pwa: Buttons share one
+            # size): the header's pill and ☰.
+            bar = page.evaluate(BOXES, "#status-pill, #menu-button")
+            assert len(bar) == 2 and len({box[4] for box in bar}) == 1, bar
             for lang in ("ja", "en"):
                 _from_menu(page, f'[data-lang="{lang}"]')
                 _open_menu(page)
