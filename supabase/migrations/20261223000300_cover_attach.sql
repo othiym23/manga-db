@@ -40,7 +40,9 @@ CREATE TYPE cover_fetch_refusal AS ENUM (
 
 CREATE TABLE cover_fetch (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    体現形_id integer NOT NULL REFERENCES 体現形 (id) ON DELETE CASCADE,
+    体現形_id integer NOT NULL REFERENCES 体現形 (id) ON DELETE RESTRICT,
+    -- Design D4 says ON DELETE CASCADE; RESTRICT is used instead (coordinator ruling, 2026-12-22), so no
+    -- harness exemption is needed: a 体現形 with a request under a day old cannot be deleted until it goes.
     url text NOT NULL CHECK (url ~ '^https?://'),
     state cover_fetch_state NOT NULL DEFAULT 'pending',
     refusal cover_fetch_refusal,
@@ -68,8 +70,8 @@ or the reason it refused. The page inserts the request and polls state; the fetc
 pending rows, and the page deletes its row once the cover is saved (cover-attach D4). The bytes live
 only until then: rows finished more than a day ago are deleted. The key is the volume, the url and
 the time of the request, since the same url may be asked again after a refusal. It is the app''s own
-bookkeeping, so it has an English name and its key to 体現形 cascades (the one exemption in
-000_harness): a request has no meaning without its volume
+bookkeeping, so it has an English name; its key to 体現形 is RESTRICT like every other, so a volume with a
+request under a day old cannot be deleted
 FD: id -> 体現形_id, url, state, refusal, http_status, bytes, mime, byte_size, final_url, requested_at, claimed_at, finished_at';
 
 CREATE TRIGGER set_cover_fetch_modified_at BEFORE UPDATE ON cover_fetch

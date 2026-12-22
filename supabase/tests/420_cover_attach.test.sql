@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(28);
+SELECT plan(29);
 
 -- cover_fetch, cover_gaps and attach_main_cover (migration 20261223000300;
 -- change cover-attach, design D2, D4 and D7). One world; fixtures are in the
@@ -139,8 +139,8 @@ SELECT throws_ok(
 );
 SELECT is(
     (SELECT confdeltype::text FROM pg_constraint WHERE conrelid = 'cover_fetch'::regclass AND contype = 'f'),
-    'c',
-    'cover_fetch: its 体現形 key cascades (design D4)'
+    'r',
+    'cover_fetch: its 体現形 key is RESTRICT (a deviation from design D4''s CASCADE)'
 );
 
 -- cover_fetch: who may do what
@@ -202,6 +202,18 @@ SELECT is_empty(
             END
     $$,
     'cover_fetcher has no privilege outside cover_fetch'
+);
+
+SELECT is_empty(
+    $$
+        SELECT f.oid::regprocedure::text
+        FROM pg_proc AS f
+        WHERE
+            f.pronamespace = 'public'::regnamespace
+            AND f.prosecdef
+            AND has_function_privilege('cover_fetcher', f.oid, 'EXECUTE')
+    $$,
+    'cover_fetcher cannot EXECUTE any SECURITY DEFINER function in public'
 );
 
 -- insert notifies. pgTAP cannot see NOTIFY delivery inside one transaction;

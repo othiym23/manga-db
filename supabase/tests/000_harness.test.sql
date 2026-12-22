@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(36);
+SELECT plan(35);
 
 -- natural_sort collation
 SELECT is(
@@ -92,17 +92,6 @@ SELECT cmp_ok(
 );
 
 -- ADR-001: every FK is ON DELETE RESTRICT. Covers every later migration too.
---
--- Exemptions: a foreign key that is not RESTRICT, each with its reason
--- (owner-approved). An exemption for a key that is gone, or is RESTRICT now,
--- fails the run, so the list stays current.
-CREATE TEMPORARY TABLE fk_exemption (
-    constraint_name text PRIMARY KEY,
-    reason text NOT NULL CHECK (btrim(reason) <> '')
-);
-INSERT INTO fk_exemption (constraint_name, reason) VALUES
-('cover_fetch_体現形_id_fkey', 'cover-attach D4: a fetch request is transient app bookkeeping (rows are deleted after a day) and has no meaning without its 体現形; CASCADE lets a 体現形 be deleted without first clearing its requests');
-
 SELECT is_empty(
     $$
         SELECT conname FROM pg_constraint
@@ -110,23 +99,8 @@ SELECT is_empty(
             contype = 'f'
             AND connamespace IN (SELECT n.oid FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest'))
             AND confdeltype <> 'r'
-            AND conname NOT IN (SELECT constraint_name FROM fk_exemption)
     $$,
     'Foreign key without RESTRICT fails the run'
-);
-SELECT is_empty(
-    $$
-        SELECT e.constraint_name FROM fk_exemption AS e
-        WHERE NOT EXISTS (
-            SELECT 1 FROM pg_constraint AS c
-            WHERE
-                c.contype = 'f'
-                AND c.conname = e.constraint_name
-                AND c.connamespace IN (SELECT n.oid FROM pg_namespace AS n WHERE n.nspname IN ('public', 'ingest'))
-                AND c.confdeltype <> 'r'
-        )
-    $$,
-    'Every foreign-key exemption names a foreign key that is not RESTRICT'
 );
 
 -- Views must not bypass row-level security: they run with the caller's rights.

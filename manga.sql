@@ -7426,8 +7426,8 @@ or the reason it refused. The page inserts the request and polls state; the fetc
 pending rows, and the page deletes its row once the cover is saved (cover-attach D4). The bytes live
 only until then: rows finished more than a day ago are deleted. The key is the volume, the url and
 the time of the request, since the same url may be asked again after a refusal. It is the app''s own
-bookkeeping, so it has an English name and its key to 体現形 cascades (the one exemption in
-000_harness): a request has no meaning without its volume
+bookkeeping, so it has an English name; its key to 体現形 is RESTRICT like every other, so a volume with a
+request under a day old cannot be deleted
 FD: id -> 体現形_id, url, state, refusal, http_status, bytes, mime, byte_size, final_url, requested_at, claimed_at, finished_at';
 
 
@@ -16142,7 +16142,7 @@ ALTER TABLE ONLY public.copy_release
 --
 
 ALTER TABLE ONLY public.cover_fetch
-    ADD CONSTRAINT "cover_fetch_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE CASCADE;
+    ADD CONSTRAINT "cover_fetch_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --
