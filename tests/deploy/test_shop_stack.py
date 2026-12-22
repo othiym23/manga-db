@@ -1706,6 +1706,20 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     _fresh(page)
     a1 = world["a1"]
     expect(_card(page, a1)).to_be_visible()  # this world, before offline
+    # Signed out from 買い物リスト, a #triage arriving on the sign-in form
+    # shows 新刊候補 once the owner is in (Task 5 review). This comes first,
+    # so the test still ends on a finished pass (the shared context's next
+    # test must not meet one cut off by the page closing).
+    _from_menu(page, "#signout")
+    expect(page.locator("#signin")).to_be_visible()
+    page.evaluate('() => { location.hash = "#triage"; }')
+    _password(page)
+    page.fill("#otp input[name=code]", fresh_code(owner))
+    page.click("#otp button[type=submit]")
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+    _from_menu(page, '[data-menu="list"]')
+    expect(_card(page, a1)).to_be_visible()
     dialogs = []
 
     def accept(dialog):
