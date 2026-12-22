@@ -132,12 +132,13 @@ Airtable record ID of every row they create:
 When images are loaded, the 同人誌 step SHALL download each attachment in a
 同人誌 record's Cover field within the same run that reads the record, store it
 in the 同人誌 cover bucket with its MIME type, and link it to the record's
-同人誌 as a cover. The record's first attachment SHALL be the main cover when
-the 同人誌 has no other main cover; otherwise no loaded cover SHALL be main. A
-re-run SHALL NOT store an image again or add a second row for it, and SHALL NOT
-change which cover is main. An attachment that is not PNG, JPEG or WebP SHALL be
-skipped and reported, and the 同人誌 SHALL still load. With images off, the step
-SHALL load no cover and SHALL otherwise behave the same.
+同人誌 as a cover. The first of the record's attachments that is stored SHALL be
+the main cover when the 同人誌 has no other main cover; otherwise no loaded
+cover SHALL be main. A re-run SHALL NOT store an image again or add a second row
+for it, and SHALL NOT change which cover is main. An attachment that is not PNG,
+JPEG or WebP SHALL be skipped and reported, and the 同人誌 SHALL still load.
+With images off, the step SHALL load no cover and SHALL otherwise behave the
+same.
 
 #### Scenario: A doujinshi cover is stored and linked
 
@@ -213,11 +214,13 @@ report, and a credit the owner added in Postgres SHALL NOT be removed.
   Airtable record does not link D
 - **THEN** a re-run keeps D's credit
 
-### Requirement: A circle position taken in Postgres does not fail the step
+### Requirement: A position taken in Postgres does not fail the step
 
-When the 同人誌 step would link a circle at a position that a circle link the
-owner added in Postgres already holds, it SHALL link the circle after the last
-position in use instead, and SHALL report the 同人誌 by its record and title.
+When the 同人誌 step would link a circle, or credit a 個人, at a position that a
+link the step will not move already holds (one the owner added in Postgres, or a
+loaded link the owner changed there), it SHALL place the loaded link after the
+last position in use instead, and SHALL report the 同人誌 by its record and
+title. The 同人誌's access point SHALL name the circle at the lowest position.
 The step SHALL NOT fail at commit for it, and a re-run with no change SHALL
 write nothing and report nothing new for it.
 
@@ -226,9 +229,16 @@ write nothing and report nothing new for it.
 - **WHEN** the owner replaced a 同人誌's unknown link with サークル R at
   position 1 in Postgres, and the Airtable record later gains サークル P
 - **THEN** the step commits, the 同人誌 links R at position 1 and P at position
-  2, and the report names the 同人誌
+  2, its access point names R, and the report names the 同人誌
 
 #### Scenario: A second run is quiet
 
 - **WHEN** the step runs again with no change after that
 - **THEN** nothing is written, and the 同人誌 is not reported again
+
+#### Scenario: The owner's credit holds a position
+
+- **WHEN** the owner credited 個人 D at position 1 on a loaded 同人誌 in
+  Postgres, and its Airtable record links 作家 A only
+- **THEN** the step commits, D stays at position 1, A is credited at position 2,
+  and the report names the 同人誌

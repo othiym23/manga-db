@@ -6,8 +6,9 @@
 
 A 同人誌 SHALL be linkable to any number of 個人 who made it, each at most once
 and each at a distinct position above zero, with an optional name as credited
-(background in ADR-001 §7). A 同人誌 with no such link SHALL have no column
-standing for it. A credited 個人 SHALL NOT need to be a member of the
+(background in ADR-001 §7; ADR-009 §1 for why a printed name belongs on the
+printing). A 同人誌 with no such link SHALL have no column standing for it. A
+credited 個人 SHALL NOT need to be a member of the
 同人誌's circles. A 個人 credited on a 同人誌 SHALL NOT be deletable.
 
 #### Scenario: Two credits in order

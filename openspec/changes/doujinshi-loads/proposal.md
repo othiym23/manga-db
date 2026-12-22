@@ -125,8 +125,8 @@ None.
   it, in order, each at most once).
 - `ingestion/airtable-loaders`: "Each source record has one defined target" is
   modified (Cover and 作家 now load). Added: 同人誌 covers load into Storage;
-  作家 load as credits, with the membership report; a circle position taken in
-  Postgres no longer fails the step.
+  作家 load as credits, with the membership report; a circle or credit position
+  taken in Postgres no longer fails the step (widened by the design, D7).
 
 ## Japanese identifiers
 
