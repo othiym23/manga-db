@@ -655,8 +655,13 @@ def test_password_alone_shows_nothing(stack, world, shop_page):
     candidate exists, so an app that listed at aal1 would show a card."""
     clear_candidates(stack)
     add_candidate(stack, "80", _isbn13("978400000080"))
+    # The sign-in view (spec client/shopping-pwa: The header names the view):
+    # the bar reads 「漫画女神」 on the sign-in form and on the code form.
+    title = shop_page.locator("header h1")
+    expect(title).to_have_text("漫画女神")
     try:
         _password(shop_page)
+        expect(title).to_have_text("漫画女神")
         expect(shop_page.locator("#message")).to_be_hidden()
         shop_page.wait_for_load_state("networkidle")
         expect(_cards(shop_page)).to_have_count(0)
@@ -841,22 +846,23 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
     page.reload()  # the world was made after the fixture's first load
     for copy_id in world["want"]:
         expect(_card(page, copy_id)).to_be_visible()
-    expect(page.locator("#offline")).to_be_hidden()
+    expect(_offline(page)).to_be_hidden()
     page.context.set_offline(True)
     saved = None
     try:
         page.reload()
         for copy_id in world["want"]:
             expect(_card(page, copy_id)).to_be_visible()
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         _check_theme_offline(page, world)
         # An hour after the last online use the access token has expired:
-        # still the cache and #offline, never the sign-in form (review C1).
+        # still the cache and the offline pill, never the sign-in form
+        # (review C1).
         saved = page.evaluate(EXPIRE_SESSION)
         page.reload()
         for copy_id in world["want"]:
             expect(_card(page, copy_id)).to_be_visible()
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         expect(page.locator("#signin")).to_be_hidden()
     finally:
         page.context.set_offline(False)
@@ -865,12 +871,13 @@ def test_launch_offline_shows_cache(stack, world, shop_signed_in):
 
 
 def _check_theme_offline(page, world) -> None:
-    """The cached list, the offline badge and the menu's highlights follow the
-    scheme (pwa-theme-and-icons D1, D3)."""
+    """The cached list, the offline pill and the menu's highlights follow the
+    scheme (pwa-theme-and-icons D1, D3), and サインアウト is in the error
+    colour (shop-native-chrome D3)."""
     card = _card(page, world["want"][0])
     heading = page.locator("#list h3").first
     expect(heading).to_be_visible()
-    shown = (heading, card.locator(".status"), page.locator("#offline"))
+    shown = (heading, card.locator(".status"), _offline(page))
     for scheme, t in _schemes(page):
         _paints(page.locator("body"), surface=t["bg"])  # painted on :root
         _paints(card, background=t["card"])
@@ -891,6 +898,7 @@ def _check_theme_offline(page, world) -> None:
         _paints(current, color=t["accent-text"])
         _paints(active, color=t["accent-text"])
         _paints(page.locator('#menu [data-lang="en"]'), color=t["text"])
+        _paints(page.locator("#signout"), color=t["error"])
         _paints(page.locator("#scan-fab"), background=PRIMARY)
     page.keyboard.press("Escape")
     page.emulate_media(color_scheme="no-preference")
@@ -935,6 +943,16 @@ def test_language_toggle(shop_signed_in):
     expect(menu.locator('[data-lang="en"]')).not_to_have_attribute(
         "aria-current", "true"
     )
+    # The menu's sections (shop-native-chrome D3): the views, 同期 and the
+    # language, each after the first under its heading; the language a
+    # segmented control, its two segments on one row; サインアウト last.
+    expect(menu.locator("h2")).to_have_text(["同期", "言語"])
+    expect(menu.locator(".segmented [data-lang]")).to_have_count(2)
+    tops = langs.evaluate_all(
+        "(bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top))"
+    )
+    assert len(set(tops)) == 1, tops
+    expect(menu.locator("button:visible").last).to_have_id("signout")
     page.keyboard.press("Escape")
     expect(menu).to_be_hidden()
     expect(button).to_have_attribute("aria-expanded", "false")
@@ -1044,6 +1062,185 @@ def test_language_toggle(shop_signed_in):
         assert add_state != status, (lang, add_state)
     assert labels["en"][0] == "Waiting for lookup"
     assert choice == ["Want", "Queued", "Research"]
+
+
+# The header (shop-native-chrome) ------------------------------------------
+
+VIEW_NAMES = {
+    "ja": {
+        "list": "買い物リスト",
+        "search": "検索",
+        "checkout": "会計",
+        "purchases": "購入履歴",
+        "triage": "新刊",
+        "scan": "スキャン",
+    },
+    "en": {
+        "list": "Shopping list",
+        "search": "Search",
+        "checkout": "Checkout",
+        "purchases": "Purchases",
+        "triage": "Newly published",
+        "scan": "Scan",
+    },
+}
+
+# The headings outside the header that read `name` (or `name` and a count)
+# and are drawn: a box larger than a pixel, as a visually hidden one is not.
+DRAWN_HEADINGS = """(name) => [...document.querySelectorAll(
+    "main h1, main h2, main h3, main h4")]
+  .filter((h) => h.getClientRects().length > 0)
+  .filter((h) => {
+    const text = h.textContent.replace(/\\s+/g, " ").trim();
+    return text === name || text.startsWith(`${name} `);
+  })
+  .filter((h) => { const r = h.getBoundingClientRect(); return r.width > 1 || r.height > 1; })
+  .map((h) => h.outerHTML.slice(0, 80))"""
+
+
+def _pill(page):
+    return page.locator("#status-pill")
+
+
+def test_header_names_the_view(stack, no_candidates, shop_signed_in):
+    """Scenario The bar follows the view (client/shopping-pwa: The header
+    names the view; The sign-in view is in test_password_alone_shows_nothing):
+    every view's name in the bar, 320 and 390 px wide, in Japanese and in
+    English, 新刊 with its count; each view's own heading stays in the page
+    but is not drawn."""
+    page = shop_signed_in
+    add_candidate(stack, "82", _isbn13("978400000082"))
+    title = page.locator("header h1")
+    fab = page.locator("#scan-fab")
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang, names in VIEW_NAMES.items():
+                _from_menu(page, f'[data-lang="{lang}"]')
+                for view, name in names.items():
+                    if view == "scan":
+                        _from_menu(page, '[data-menu="list"]')
+                        fab.click()
+                    else:
+                        _from_menu(page, f'[data-menu="{view}"]')
+                    if view == "triage":
+                        candidates = page.locator("#view-triage article.candidate")
+                        expect(candidates).to_have_count(1)
+                        expect(title).to_have_text(f"{name} 1", use_inner_text=True)
+                    else:
+                        expect(title).to_have_text(name, use_inner_text=True)
+                    where = (width, lang, view)
+                    assert page.evaluate(DRAWN_HEADINGS, name) == [], where
+                    # Kept for assistive technology: in the page, not removed.
+                    if view != "list":
+                        panel = page.locator(f'[data-view-panel="{view}"]')
+                        expect(panel.locator("h2.visually-hidden")).to_have_count(1)
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+# True once no sync pass holds or waits for the sync lock (sync.js
+# lockedPass): a pass's snapshot read can still be in flight after its write
+# was sent and the pill hid, and a write queued then is drawn over by it.
+SYNC_IDLE = """async () => {
+  const { held, pending } = await navigator.locks.query();
+  return ![...held, ...pending].some((lock) => lock.name === "shop-sync");
+}"""
+
+
+def _sync_idle(page) -> None:
+    page.wait_for_function(SYNC_IDLE)
+
+
+# Records each text the status pill shows, from now on.
+PILL_SEEN = """() => {
+  window.__pillSeen = [];
+  const pill = document.querySelector("#status-pill");
+  const note = () => {
+    if (pill && !pill.hidden) window.__pillSeen.push(pill.textContent.trim());
+  };
+  new MutationObserver(note).observe(pill ?? document.body,
+    {attributes: true, childList: true, subtree: true, characterData: true});
+  note();
+}"""
+
+
+def test_status_pill(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A status pill shows only what needs
+    the owner): Nothing waiting; A quick send shows nothing; a write held
+    past two seconds (送信待ち); Offline with writes waiting; A refused write
+    comes first (its colour in both themes)."""
+    page = shop_signed_in
+    _fresh(page)
+    a1, a2 = world["want"]
+    pill = _pill(page)
+    expect(_card(page, a1)).to_be_visible()
+    expect(pill).to_have_count(1)
+    expect(pill).to_be_hidden()  # online, nothing waiting, nothing refused
+    # A quick send: into the cart and out again, each sent at once; no pill
+    # at any time, also past the two seconds.
+    page.evaluate(PILL_SEEN)
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "in cart")
+    expect(_cart_button(page, a1)).to_have_attribute("aria-pressed", "true")
+    _cart_button(page, a1).click()
+    _await_status(page, stack, a1, "want")
+    page.wait_for_timeout(2500)
+    assert page.evaluate("window.__pillSeen") == []
+    _sync_idle(page)
+    # A write held past two seconds: 「送信待ち 1」, then nothing once sent.
+    held = []
+
+    def hold(route):
+        if _is_copy_patch(route.request):
+            held.append(route)
+            return
+        route.continue_()
+
+    page.route(COPY_ROUTE, hold)
+    try:
+        _cart_button(page, a2).click()
+        expect(pill).to_have_text("送信待ち 1")
+        assert held, "the write was not held"
+    finally:
+        page.unroute(COPY_ROUTE, hold)
+        for route in held:
+            try:
+                route.continue_()
+            except Exception:
+                pass  # the page gave up on it already
+    _await_status(page, stack, a2, "in cart")
+    expect(pill).to_be_hidden()
+    # The pass that sent it ends (its snapshot read) before going offline.
+    _sync_idle(page)
+    page.context.set_offline(True)
+    try:
+        _cart_button(page, a1).click()
+        expect(_cart_button(page, a1)).to_have_attribute("aria-pressed", "true")
+        _cart_button(page, a2).click()
+        expect(pill).to_have_text("オフライン · 2")
+        pill.click()
+        expect(page.locator("#menu")).to_be_visible()
+        expect(page.locator("#menu-button")).to_have_attribute("aria-expanded", "true")
+        page.keyboard.press("Escape")
+        expect(page.locator("#menu")).to_be_hidden()
+        page.evaluate(
+            INJECT_ATTENTION,
+            [
+                _refused(
+                    "00000000-0000-4000-8000-000000000003",
+                    "status",
+                    {"id": world["b2"], "from": "want", "to": "in cart", "label": "b2"},
+                )
+            ],
+        )
+        page.evaluate("() => document.dispatchEvent(new Event('shop:queue'))")
+        expect(pill).to_have_text("要確認 1")
+        for _, t in _schemes(page):
+            _paints(pill, color=t["error"])
+        page.emulate_media(color_scheme="no-preference")
+    finally:
+        page.context.set_offline(False)
 
 
 def test_shop_credit_line(shop_page):
@@ -1245,6 +1442,27 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     # enough to uncover what the button floats over).
     _open_board(page)
     expect(fab).to_be_visible()
+    # Hidden while typing; A picker is not typing (same requirement,
+    # shop-native-chrome D5): レシート番号 takes the keyboard, 小売店 opens
+    # the system picker.
+    number = page.locator('#board input[name="store_transaction_id"]')
+    number.focus()
+    expect(fab).to_be_hidden()
+    number.blur()
+    expect(fab).to_be_visible()
+    page.locator("#board-store").focus()
+    expect(fab).to_be_visible()
+    page.locator("#board-store").blur()
+    # A focused price whose line is taken out of the cart: the field is
+    # removed with no focusout, and the button comes back. The tap is
+    # dispatched, as Safari's leaves focus where it was (it does not focus
+    # a button), where Playwright's click would move it to the button.
+    line = _board_line(page, world["c"]["in cart"])
+    line.locator("input.price").focus()
+    expect(fab).to_be_hidden()
+    line.locator("button.remove").dispatch_event("click")
+    expect(line).to_have_count(0)
+    expect(fab).to_be_visible()
     page.evaluate("() => window.scrollTo(0, document.scrollingElement.scrollHeight)")
     clash = page.evaluate(
         """() => {
@@ -1268,31 +1486,20 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     assert not clash["control"] and not clash["credit"], clash
     _from_menu(page, '[data-menu="list"]')
     page.evaluate("() => window.scrollTo(0, 0)")
-    # With a kept add at 320 px, one height per row (#333): the header's
-    # buttons, the outbox row's, and the scan view's ISBN row's. Then the
-    # outbox row (#328): each item on one line with its count, and 同期 one
-    # control high.
-    with psycopg.connect(stack["dsn"]) as conn:
-        (add_id,) = conn.execute(
-            "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
-            "RETURNING id",
-            (KEPT[0],),
-        ).fetchone()
-        conn.execute("SELECT keep_add(%s, 'not_found')", (add_id,))
-    page.click("#send")
-    expect(page.locator("#kept-adds")).to_be_visible()
+    # At 320 px, one height per row (#333): the scan view's ISBN row's
+    # buttons. The outbox row (#328) is gone: its lines are in the menu's 同期
+    # section, one line each (test_labels_and_tap_areas, scenario The header
+    # at 320 px), and the kept add that filled it is no longer needed here.
     _open_scan(page)
     expect(page.locator("#scan-fab")).to_be_hidden()  # not over the scanner
-    control = set()
-    for row in ("#queue", "#isbn-form"):
-        heights = page.locator(f"{row} button:visible").evaluate_all(
-            "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
-        )
-        assert len(heights) >= 2 and len(set(heights)) == 1, (row, heights)
-        control |= set(heights)
-    # The header's one control, the ☰ menu button (shop-purchase-list D8): a
-    # full touch target, at least as high as those rows' buttons, and whole
-    # inside the 320 px viewport.
+    heights = page.locator("#isbn-form button:visible").evaluate_all(
+        "(bs) => bs.map((b) => b.getBoundingClientRect().height)"
+    )
+    assert len(heights) >= 2 and len(set(heights)) == 1, heights
+    control = set(heights)
+    # The header's ☰ menu button (shop-purchase-list D8): a full touch
+    # target, at least as high as that row's buttons, and whole inside the
+    # 320 px viewport.
     menu = page.locator("#menu-wrap #menu-button")
     expect(menu).to_be_visible()
     box = menu.evaluate(
@@ -1301,45 +1508,57 @@ def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
     )
     assert box["height"] >= max(control), (box, control)
     assert box["top"] >= 0 and box["left"] >= 0 and box["right"] <= 320, box
-    # #last-sync must be shown, or its height (0) would pass trivially.
-    expect(page.locator("#last-sync")).to_be_visible()
-    # One line: a text item under 1.5 line-heights; #kept-adds, which holds
-    # its count as a button, under the control height plus half a line; 同期
-    # the control height (a second line would add a whole one).
-    tall = page.evaluate(
-        """() => {
-          const control = parseFloat(getComputedStyle(document.querySelector("#send")).minHeight);
-          const limits = {
-            "#pending summary": (lh) => 1.5 * lh,
-            "#unsent": (lh) => 1.5 * lh,
-            "#last-sync": (lh) => 1.5 * lh,
-            "#kept-adds": (lh) => control + 0.5 * lh,
-            "#send": () => control + 1, // WebKit may round it to 44.5
-          };
-          return Object.entries(limits).map(([sel, limit]) => {
-            const el = document.querySelector(sel);
-            const lh = parseFloat(getComputedStyle(el).lineHeight);
-            return [sel, el.getBoundingClientRect().height, limit(lh)];
-          }).filter(([, high, limit]) => !(high < limit));
-        }"""
-    )
-    assert tall == []
+
+
+STORAGE_ROUTE = f"{API}/storage/v1/**"
 
 
 def test_cover_and_mark(stack, world, shop_signed_in):
+    """Also scenarios (client/shopping-pwa: Image saving is shown) Progress
+    while saving and Done, then hidden, and (Storage status is shown)
+    Persistent and used: the header's bar and the menu's 同期 section."""
     page = shop_signed_in
+    # The world's images are new to the device. Their downloads are held, so
+    # the run is seen before its first image is stored.
+    held = []
+
+    def hold(route):
+        held.append(route)
+
+    page.route(STORAGE_ROUTE, hold)
     _fresh(page)
-    # The world's images are new to the device: the header says when they
-    # are all saved, then hides the line (#259).
-    images = page.locator("#images")
-    expect(images).to_have_text(re.compile(r"^\s*画像をすべて保存しました（\d+）\s*$"))
-    expect(images.locator("progress")).to_be_hidden()
+    bar, images = page.locator("#image-bar"), page.locator("#images")
+    expect(bar).to_be_visible()
+    expect(bar).to_have_attribute("aria-valuenow", "0")
+    total = bar.get_attribute("aria-valuemax")
+    assert int(total) > 0, total
+    assert bar.evaluate("(b) => b.closest('header') !== null")
+    _open_menu(page)
+    expect(images).to_be_visible()
+    expect(images).to_have_text(f"画像を保存中 0 / {total}")
+    deadline = time.monotonic() + 15
+    while not held:
+        assert time.monotonic() < deadline, "no image download was held"
+        page.wait_for_timeout(100)
+    page.unroute(STORAGE_ROUTE, hold)
+    for route in held:
+        try:
+            route.continue_()
+        except Exception:
+            pass  # the page gave up on it already
+    # The count rises as each image is stored, then the menu says all are
+    # saved, and the line and the bar hide (#259).
+    expect(images).to_have_text(re.compile(rf"^画像をすべて保存しました（{total}）$"))
+    expect(bar).to_be_hidden()
     expect(images).to_be_hidden(timeout=10_000)
-    # The footer's storage line has a persistence word and a used-MB value
+    # The menu's storage line has a persistence word and a used-MB value
     # (WebKit headless may say either; the shape is what is pinned).
-    expect(page.locator("#storage")).to_have_text(
+    storage = page.locator("#storage")
+    expect(storage).to_be_visible()
+    expect(storage).to_have_text(
         re.compile(r"^保存領域: 永続(でない)? · 使用 \d+(\.\d)? MB$")
     )
+    page.keyboard.press("Escape")
     card = _card(page, world["a1"])
     expect(card.locator("img.cover")).to_have_count(1)
     expect(card.locator("img.mark")).to_have_count(1)
@@ -1364,6 +1583,57 @@ def test_no_cover_no_placeholder(stack, world, shop_signed_in):
 
 
 # Amazon's cover on a card (pwa-amazon-covers D5, D8) ----------------------
+
+# Storage that is not persistent, and, with sessionStorage "quota" set,
+# full: storing an image is refused for quota (cache.js stops the run).
+SHORT_STORAGE = """(() => {
+  if (navigator.storage) navigator.storage.persisted = async () => false;
+  if (sessionStorage.getItem("quota") !== "full") return;
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args) {
+    if (this.name === "images") throw new DOMException("full", "QuotaExceededError");
+    return put.apply(this, args);
+  };
+})()"""
+
+
+def test_images_short_and_storage(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Image saving is shown) Some images not
+    downloaded and Storage full stays; (Storage status is shown) Not
+    persistent, in the warning colour in both themes."""
+    page = shop_signed_in
+    page.add_init_script(SHORT_STORAGE)
+    pill, images = _pill(page), page.locator("#images")
+
+    def fail(route):
+        route.fulfill(status=500, body="")
+
+    page.route(STORAGE_ROUTE, fail)
+    try:
+        _fresh(page)
+        _open_menu(page)
+        expect(images).to_have_text(
+            re.compile(r"^画像 \d+ / \d+ を保存（残りは次の同期で）$"), timeout=15_000
+        )
+        expect(pill).to_be_hidden()  # the menu alone says so
+        storage = page.locator("#storage")
+        expect(storage).to_have_text(re.compile(r"^保存領域: 永続でない · 使用 "))
+        for _, t in _schemes(page):
+            _paints(storage, color=t["error"])
+        page.emulate_media(color_scheme="no-preference")
+        page.keyboard.press("Escape")
+    finally:
+        page.unroute(STORAGE_ROUTE, fail)
+    page.evaluate("() => sessionStorage.setItem('quota', 'full')")
+    try:
+        _fresh(page)
+        expect(pill).to_have_text("容量不足", timeout=15_000)
+        _open_menu(page)
+        expect(images).to_have_text(re.compile(r"^容量不足：画像 \d+ / \d+ を保存$"))
+        page.keyboard.press("Escape")
+    finally:
+        page.evaluate("() => sessionStorage.removeItem('quota')")
+
 
 IMAGE_KEYS = """() => new Promise((resolve, reject) => {
   const open = indexedDB.open("shop");
@@ -1488,7 +1758,7 @@ def test_amazon_cover_offline(stack, world, shop_signed_in):
     page.context.set_offline(True)
     try:
         page.reload()
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         expect(covered.locator("img.cover")).to_have_count(1)
         expect(covered.locator("img.cover")).to_have_js_property("naturalWidth", 299)
         expect_amazon_mark(covered)
@@ -1512,7 +1782,7 @@ def test_amazon_cover_offline(stack, world, shop_signed_in):
             "UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (world["a2"],)
         )
     requests.clear()
-    page.click("#send")
+    _from_menu(page, "#send")
     deadline = time.monotonic() + 20
     while gone in (keys := page.evaluate(IMAGE_KEYS)):
         assert time.monotonic() < deadline, keys
@@ -1593,6 +1863,22 @@ def _cart_button(page, copy_id: int):
 
 def _pending(page):
     return page.locator("#pending .count")
+
+
+def _offline(page):
+    """The status pill while it says offline (spec client/shopping-pwa: A
+    status pill shows only what needs the owner), in place of the header's
+    former offline badge."""
+    return page.locator('#status-pill[data-state="offline"]')
+
+
+def _open_menu(page) -> None:
+    """Opens the header menu (☰), where the 同期 section's lines are
+    (shop-native-chrome D3); Escape closes it again."""
+    button = page.locator("#menu-button")
+    if button.get_attribute("aria-expanded") != "true":
+        button.click()
+    expect(page.locator("#menu")).to_be_visible()
 
 
 # The queued status writes' copy ids, in replay order (created_at, op id).
@@ -1744,14 +2030,14 @@ def test_partial_replay(stack, world, shop_signed_in):
     finally:
         context.set_offline(False)
     try:
-        page.click("#send")
+        _from_menu(page, "#send")
         _await_status(page, stack, first, "in cart")
         expect(_pending(page)).to_have_text("2")
         assert page.evaluate(READ_OUTBOX) == [second, third]
         assert _status(stack, second) == "want"
         assert _status(stack, third) == "want"
         blocked["on"] = False
-        page.click("#send")
+        _from_menu(page, "#send")
         _await_status(page, stack, second, "in cart")
         _await_status(page, stack, third, "in cart")
         expect(_pending(page)).to_have_text("0")
@@ -1807,8 +2093,8 @@ def test_hung_snapshot_ends_offline(stack, world, shop_signed_in):
 
     page.route(COPY_ROUTE, handle)
     try:
-        page.click("#send")
-        expect(page.locator("#offline")).to_be_visible(timeout=25_000)
+        _from_menu(page, "#send")
+        expect(_offline(page)).to_be_visible(timeout=25_000)
     finally:
         page.unroute(COPY_ROUTE, handle)
         for route in held:
@@ -1816,8 +2102,8 @@ def test_hung_snapshot_ends_offline(stack, world, shop_signed_in):
                 route.abort()
             except Exception:
                 pass  # the page gave up on it already
-    page.click("#send")
-    expect(page.locator("#offline")).to_be_hidden()
+    _from_menu(page, "#send")
+    expect(_offline(page)).to_be_hidden()
 
 
 def test_refused_write_attention(stack, world, shop_signed_in):
@@ -1990,6 +2276,18 @@ MARK_PURCHASED_LOCALLY = """(id) => new Promise((resolve, reject) => {
 })"""
 
 
+CLEAR_ATTENTION = """() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("attention", "readwrite");
+    t.objectStore("attention").clear();
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+
 def _refused(op_id: str, kind: str, payload: dict) -> dict:
     return {
         "op_id": op_id,
@@ -2035,7 +2333,7 @@ def test_attention_auto_clears(stack, world, shop_signed_in):
         conn.execute(
             "UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (world["a1"],)
         )
-    page.click("#send")
+    _from_menu(page, "#send")
     expect(_attention_item(page, still)).to_have_count(1)
     expect(_attention_item(page, done)).to_have_count(0)
 
@@ -2149,7 +2447,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
             },
         ],
     )
-    page.click("#send")  # a pass redraws the list
+    _from_menu(page, "#send")  # a pass redraws the list
     lines = _attention_item(page, receipt).locator(".receipt-line")
     expect(_attention_item(page, receipt).locator(".receipt")).to_contain_text(STORE)
     expect(_attention_item(page, receipt).locator(".receipt p").first).to_contain_text(
@@ -2384,7 +2682,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         # 2. Each send fails with 40001: all three stay queued, and the
         # refresh re-applies them over the server's rows.
         try:
-            page.click("#send")
+            _from_menu(page, "#send")
             result = page.evaluate(SYNC_NOW)
             assert result["left"] == 3, result
             assert hits["n"] >= 4  # withRetry's three retries
@@ -2397,7 +2695,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
             page.unroute(DECIDE_ROUTE, serialize_failure)
 
         # 3. Sent: A is want, then in cart; B is gone.
-        page.click("#send")
+        _from_menu(page, "#send")
         page.evaluate(SYNC_NOW)
         expect(_pending(page)).to_have_text("0")
         assert _status(stack, a) == "in cart"
@@ -2412,7 +2710,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         with psycopg.connect(stack["dsn"]) as conn:
             conn.execute("SELECT dismiss_discovered(%s)", (c,))
         dismissed = _decide(page, stack, c, "dismiss", volumes["c"], rows["c"])
-        page.click("#send")
+        _from_menu(page, "#send")
         page.evaluate(SYNC_NOW)
         expect(page.locator("#attention li")).to_have_count(1)
         expect(_attention_item(page, dismissed)).to_contain_text(
@@ -2426,7 +2724,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         with psycopg.connect(stack["dsn"]) as conn:
             conn.execute("UPDATE 個別資料 SET status = 'research' WHERE id = %s", (d,))
         wanted = _decide(page, stack, d, "want", volumes["d"], row_d)
-        page.click("#send")
+        _from_menu(page, "#send")
         page.evaluate(SYNC_NOW)
         expect(page.locator("#attention li")).to_have_count(2)
         expect(_attention_item(page, wanted)).to_contain_text(
@@ -2434,7 +2732,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         )
         with psycopg.connect(stack["dsn"]) as conn:
             conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (d,))
-        page.click("#send")
+        _from_menu(page, "#send")
         page.evaluate(SYNC_NOW)
         expect(_attention_item(page, wanted)).to_have_count(0)
         expect(_attention_item(page, dismissed)).to_have_count(1)
@@ -3009,14 +3307,14 @@ def test_triage_offline_decision_queued(stack, no_candidates, shop_signed_in):
         _redrawn(page, lambda: _from_menu(page, '[data-menu="triage"]'))
         for card in cards.values():
             expect(card).to_have_count(0)
-        _redrawn(page, lambda: page.click("#send"))
+        _redrawn(page, lambda: _from_menu(page, "#send"))
         for card in cards.values():
             expect(card).to_have_count(0)
         assert _status(stack, later) == "pending"
         expect(_pending(page)).to_have_text("2")
     finally:
         page.unroute(DECIDE_ROUTE, serialize_failure)
-    page.click("#send")
+    _from_menu(page, "#send")
     _await_status(page, stack, later, "queued")
     _await_status(page, stack, wanted, "want")
     expect(_pending(page)).to_have_text("0")
@@ -3048,7 +3346,7 @@ def test_triage_replay_is_not_a_conflict(stack, no_candidates, shop_signed_in):
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("UPDATE 個別資料 SET status = 'in cart' WHERE id = %s", (copy_id,))
     expect(_pending(page)).to_have_text("1")
-    page.click("#send")
+    _from_menu(page, "#send")
     expect(_pending(page)).to_have_text("0")
     expect(page.locator("#attention li")).to_have_count(0)
     assert _status(stack, copy_id) == "in cart"
@@ -3397,13 +3695,15 @@ def test_purchase_list(stack, world, shop_signed_in):
     try:
         page.reload()
         _app_shown(page)
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         _from_menu(page, '[data-menu="purchases"]')
         expect(rows.first).to_have_attribute("data-key", f"p:{recent}")
         lines = lines_of(rows.first)
         expect(lines).to_have_count(4)
         expect(lines.nth(2).locator(".title")).to_have_text(f"{BAG} ×1")
+        _open_menu(page)  # 最終同期 is in the menu's 同期 section
         expect(page.locator("#last-sync")).to_be_visible()
+        page.keyboard.press("Escape")
     finally:
         page.context.set_offline(False)
 
@@ -3634,6 +3934,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         )
         page.evaluate("document.dispatchEvent(new CustomEvent('shop:queue'))")
         expect(_pending(page)).to_have_text("4")
+        _open_menu(page)  # the count is in the menu's 同期 section
         expect(page.locator("#pending-purchases")).not_to_be_visible()  # closed
         page.click("#pending summary")
         expect(page.locator("#pending-purchases")).to_contain_text(
@@ -3677,7 +3978,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
     finally:
         context.set_offline(False)
     try:
-        page.click("#send")
+        _from_menu(page, "#send")
         # Accepted while the board is open: the confirmation follows (D25).
         expect(page.locator("#board-recorded")).to_contain_text(
             f"記録しました：{label}"
@@ -3685,7 +3986,7 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         _await_status(page, stack, first, "purchased")
         _await_status(page, stack, wanted, "purchased")
         _await_status(page, stack, old, "purchased")
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         # Sent, not yet in the snapshot: listed once each, 「同期待ち」 (D4).
         _from_menu(page, '[data-menu="purchases"]')
         expect(page.locator("#purchase-list > li.sent")).to_have_count(3)
@@ -3695,9 +3996,9 @@ def test_checkout_offline_once(stack, world, shop_signed_in):
         expect(page.locator("#purchase-list > li", has_text=NEW_STORE)).to_have_count(3)
     finally:
         page.unroute(COPY_ROUTE, abort_summary)
-    page.click("#send")  # a second sync sends nothing again
+    _from_menu(page, "#send")  # a second sync sends nothing again
     expect(_pending(page)).to_have_text("0")
-    expect(page.locator("#pending-purchases")).to_be_hidden()
+    expect(page.locator("#pending-purchases")).to_have_js_property("hidden", True)
     # Refreshed: each is listed once, recorded, and no queued or sent row is
     # left.
     expect(
@@ -3941,7 +4242,7 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         _scan_to_board(page, _isbn_of(stack, world["e"]))  # its want copy (D26)
         page.select_option("#board-currency", "usd")
         expect(_price(page, world["e"])).to_have_attribute("placeholder", "$")
-        page.click("#send")  # a sync redraws the board
+        _from_menu(page, "#send")  # a sync redraws the board
         # The plan chosen by hand: none at the US store stays none when the
         # date and the store change.
         page.select_option("#board-store", label=US_STORE)
@@ -4676,6 +4977,9 @@ def _scan(page, name: str, *args):
 
 
 def _open_scan(page) -> None:
+    # The keyboard closed first: the scan button hides while a text field has
+    # focus (spec client/shopping-pwa: Scanning starts from a floating button).
+    page.evaluate("() => document.activeElement?.blur()")
     page.click("#scan-fab")
     expect(page.locator("#isbn-input")).to_be_visible()
 
@@ -5499,6 +5803,15 @@ def test_title_search_offers_add(stack, world, shop_signed_in):
     )
 
 
+# The open menu's entries and 同期 lines in order, each as its text, leaving
+# out the section headings and the image line (a run may be under way).
+MENU_ENTRIES = """() => [...document.querySelectorAll(
+    "#menu [data-menu], #menu-sync > :not(h2, #images), #menu [data-lang], #signout")]
+  .filter((el) => el.getClientRects().length > 0)
+  .map((el) => (el.matches("details") ? el.querySelector("summary") : el)
+    .textContent.replace(/\\s+/g, " ").trim())"""
+
+
 def test_add_offline_sent_online(stack, world, shop_signed_in):
     page = shop_signed_in
     context = page.context
@@ -5507,6 +5820,32 @@ def test_add_offline_sent_online(stack, world, shop_signed_in):
         _add_scanned(page, UNTRACKED, "購入保留中")
         expect(_unsent_adds(page)).to_have_text("1")
         expect(page.locator("#scan-result")).to_have_attribute("data-kind", "waiting")
+        # The menu's sections (spec client/shopping-pwa: A header menu reaches
+        # the purchase list): after the views, 「未送信の追加 1」, 最終同期, the
+        # storage line and 同期, no 「送信待ち 0」, then 日本語 | English, and
+        # サインアウト last.
+        _open_menu(page)
+        shown = page.evaluate(MENU_ENTRIES)
+        page.keyboard.press("Escape")
+        expected = [
+            "買い物リスト",
+            "検索",
+            "会計",
+            "購入履歴",
+            "新刊",
+            "未送信の追加 1",
+            re.compile(r"^最終同期 \S+"),
+            re.compile(r"^保存領域: "),
+            "同期",
+            "日本語",
+            "English",
+            "サインアウト",
+        ]
+        assert len(shown) == len(expected), shown
+        for got, want in zip(shown, expected, strict=True):
+            assert want.match(got) if isinstance(want, re.Pattern) else got == want, (
+                shown
+            )
         # Checked while still offline: going online fires the page's `online`
         # handler, which syncs the outbox (#303).
         assert _server_adds(stack, UNTRACKED) == []
@@ -5555,7 +5894,7 @@ def test_add_online_sent(stack, world, shop_signed_in):
             "last_error": None,
         },
     )
-    page.click("#send")
+    _from_menu(page, "#send")
     ((_, _, status),) = _await_server_adds(page, stack, old)
     assert status == "want"
     expect(_attention_item(page, orphan)).to_have_attribute("data-kind", "add_status")
@@ -5617,7 +5956,8 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
     """同期 sends an add whose first send failed; so does a pull on the list,
     but not one on the scan view (shop-adds-polish D7, #325). Each shows
     同期中… then 同期しました in #pull, and the outbox row the last sync's
-    time, kept across a reload; offline, the strip says the sync failed (D15).
+    time (in the menu since shop-native-chrome D3), kept across a reload;
+    offline, the strip says the sync failed (D15).
     The aal2 session, in a context with touch."""
     context = _shop_context(
         webkit, stack, storage_state=shop_aal2_context.storage_state(), has_touch=True
@@ -5652,7 +5992,7 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         _add_scanned(page, UNTRACKED)
         await_posts(1)
         expect(_unsent_adds(page)).to_have_text("1")
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
         assert _server_adds(stack, UNTRACKED) == []
         # Another page's pass holds the sync lock: 同期 waits for it to end,
         # then runs, rather than being skipped (#314).
@@ -5660,7 +6000,7 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         holder.goto(f"{SHOP}manifest.json")  # same origin, without the app
         holder.evaluate(HOLD_SYNC_LOCK)
         page.evaluate(RECORD_PULL)
-        page.click("#send")
+        _from_menu(page, "#send")
         page.wait_for_timeout(500)
         assert posts["n"] == 1  # not sent while the lock is held
         holder.evaluate("() => window.releaseSyncLock()")
@@ -5709,8 +6049,11 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
         offline["on"] = True
         page.reload()
         _app_shown(page)
-        expect(page.locator("#offline")).to_be_visible()
+        expect(_offline(page)).to_be_visible()
+        _open_menu(page)  # the menu's 同期 section shows it
+        expect(last_sync).to_be_visible()
         expect(last_sync).to_have_text(shown)
+        page.keyboard.press("Escape")
         # A failed sync says so, and keeps the time. The stored time set to
         # yesterday 07:47 shows its date too.
         expected = page.evaluate(
@@ -5733,7 +6076,7 @@ def test_manual_sync(stack, world, shop_aal2_context, webkit):
             })"""
         )
         page.evaluate(RECORD_PULL)
-        page.click("#send")
+        _from_menu(page, "#send")
         assert _pull_texts(page) == ["同期中…", "同期できませんでした（オフライン）"]
         expect(last_sync).to_have_text(expected)
         # The spinner turns, unless reduced motion is asked for.
@@ -5758,7 +6101,7 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     ((add_id, _, _),) = _await_server_adds(page, stack, UNTRACKED)
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'not_found', NULL)", (add_id,))
-    page.click("#send")  # a refresh mirrors the outcome
+    _from_menu(page, "#send")  # a refresh mirrors the outcome
     _open_owner_lists(page)
     item = page.locator(f'#view-triage #adds li[data-isbn="{UNTRACKED}"]')
     expect(item).to_have_attribute("data-state", "kept")
@@ -5780,14 +6123,14 @@ def test_add_outcome_shown(stack, world, shop_signed_in):
     # Retry from the app).
     with psycopg.connect(stack["dsn"]) as conn:
         conn.execute("SELECT keep_add(%s, 'ambiguous', NULL)", (add_id,))
-    page.click("#send")
+    _from_menu(page, "#send")
     expect(item).to_have_attribute("data-reason", "ambiguous")
     item.get_by_role("button", name="再照会").click()
     deadline = time.monotonic() + 15
     while _server_adds(stack, UNTRACKED)[0][1] != "queued":
         assert time.monotonic() < deadline
         page.wait_for_timeout(200)
-    expect(page.locator("#kept-adds")).to_be_hidden()
+    expect(page.locator("#kept-adds")).to_have_js_property("hidden", True)
 
 
 def test_add_answer_without_sync(stack, world, shop_signed_in):
@@ -5966,7 +6309,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     count = page.locator("#kept-adds-count")
     # The count opens 新刊 at the adds (no 出版社 name is listed).
     expect(count).to_have_text("2")
-    count.click()
+    _from_menu(page, "#kept-adds-count")  # in the menu's 同期 section
     expect(page.locator("#view-triage")).to_be_visible()
     expect(page.locator("#variants")).to_be_hidden()
     expect(page.locator("#view-triage #adds")).to_be_in_viewport()
@@ -6004,7 +6347,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     assert twin_box["height"] == _settled_box(page, item[2])["height"]
     twin.evaluate("(li) => li.remove()")
     # Kept adds counted and listed first.
-    expect(page.locator("#kept-adds")).to_be_visible()
+    expect(page.locator("#kept-adds")).to_have_js_property("hidden", False)
     expect(count).to_have_text("2")
     listed = page.locator("#adds li")
     expect(listed.nth(0)).to_have_attribute("data-op-id", ops[3])
@@ -6075,7 +6418,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
         covers.clear()
         page.once("dialog", lambda d: d.accept())
         item[2].get_by_role("button", name="取り下げる").click()
-        expect(page.locator("#kept-adds")).to_be_hidden()
+        expect(page.locator("#kept-adds")).to_have_js_property("hidden", True)
         expect(item[2]).to_have_attribute("data-action", "withdraw")
         assert _server_add(stack, ids[2])[0] == "kept"
         # No cover offline: the list drawn again offline asks the host for
@@ -6102,7 +6445,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")
-    expect(page.locator("#kept-adds")).to_be_hidden()
+    expect(page.locator("#kept-adds")).to_have_js_property("hidden", True)
 
 
 # Kept-add actions and 出版社 variants (kept-add-actions Task 9) ------------
@@ -6268,7 +6611,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         # The count opens 新刊 (unified-app D19): offline, from 買い物リスト,
         # every kept-add action is there, and 検索 lists no adds. Only the
         # candidates say offline.
-        count.click()
+        _from_menu(page, "#kept-adds-count")
         expect(page.locator("#view-triage")).to_be_visible()
         # The 9798 add offers 再照会 and 取り下げる, never 本から作成.
         foreign_item = page.locator(f'#view-triage #adds li[data-op-id="{foreign_op}"]')
@@ -6374,7 +6717,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
             assert _add_settled(stack, add_id)[0] == "kept"
     finally:
         context.set_offline(False)
-    page.click("#send")
+    _from_menu(page, "#send")
     _await_value(page, lambda: _add_settled(stack, made), ("added", None, True))
     _await_value(page, lambda: _link_of(stack, kadokawa_variant), kadokawa)
     assert _add_settled(stack, named) == ("queued", None, False)
@@ -6405,7 +6748,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         made,
         SETTLE[0],
     ) == ("2", work_d, p_b, "purchased", True)
-    page.click("#send")
+    _from_menu(page, "#send")
     made_item = _add_item(page, made_op)
     expect(made_item).to_have_attribute("data-state", "added")
     expect(made_item.locator(".ndl")).to_have_text("NDL未確認")
@@ -6447,7 +6790,7 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
         named, named_op = _kept_add(
             conn, SETTLE[1], "unknown_publisher", SHINSEISHA, shinsei
         )
-    page.click("#send")
+    _from_menu(page, "#send")
     expect(count).to_have_text("3")
     row = page.locator(f'#variants li[data-variant-id="{other}"]')
     expect(row.locator("button.link-variant")).to_have_text(
@@ -6482,7 +6825,7 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
             )
     finally:
         context.set_offline(False)
-    page.click("#send")
+    _from_menu(page, "#send")
     _await_value(page, lambda: _link_of(stack, other), p_b)
     refused = page.locator('#attention li[data-kind="add_make"]')
     expect(refused).to_contain_text(SETTLE[0])
@@ -6641,7 +6984,7 @@ def test_circle_books(stack, world, doujinshi, shop_signed_in):
     with page.expect_response(lambda r: unquote(r.url).endswith(lookup)) as answer:
         page.locator("#search-input").press_sequentially("shiken", delay=60)
     assert answer.value.ok, answer.value.text()
-    page.click("#send")
+    _from_menu(page, "#send")
     expect(_pending(page)).to_have_text("0")
     page.wait_for_timeout(1000)
     assert len(calls) == 1
@@ -6876,7 +7219,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
         assert _new_issue(stack) == []
     finally:
         page.context.set_offline(False)
-    page.click("#send")
+    _from_menu(page, "#send")
     _await_value(page, lambda: _new_issue(stack), [(NEW_ISSUE, ["want"])])
     expect(_pending(page)).to_have_text("0")
     # 「カゴに入れる」 on the shared code's 2014年3月号: the code places two
@@ -7165,6 +7508,10 @@ def _tap_44(page, selector: str, where, root: str = "body") -> None:
 # row itself on two lines (spec client/shopping-pwa: Every row laid out alike).
 LABELLED = "button, summary"
 NOT_LABELS = "#purchase-list summary"
+# The header's view name, the pill, ☰ and the open menu's entries, and each
+# line of its 同期 section (spec client/app-design: The header at 320 px).
+HEADER_LINES = "h1, button, summary, #menu-sync p"
+SYNC_LINES = ("#pending", "#unsent", "#kept-adds", "#last-sync", "#storage", "#send")
 
 
 def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
@@ -7192,6 +7539,12 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
             [{"個別資料_id": world["e"], "price": 500}],
         )
     _cart_of_two(stack, world, page)  # reloads: the board has two lines
+    # A refused purchase, so 購入履歴 has buttons to measure (the outbox
+    # row's 同期 no longer stands in on every view); cleared before the
+    # header's check, where the pill should say offline.
+    refused = "00000000-0000-4000-8000-000000000009"
+    page.evaluate(INJECT_ATTENTION, [_refused(refused, "purchase", {"lines": []})])
+    page.evaluate("() => document.dispatchEvent(new Event('shop:queue'))")
     card = _candidate_card(page, candidate)
     try:
         # 新刊's actions with a cover at 390 px, in Japanese; then 新刊's
@@ -7240,18 +7593,52 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
             _open_scan(page)
             _one_line(page, LABELLED, (lang, "scan"), "main", skip=NOT_LABELS)
             for view, ready in (
-                ("search", "#search-input"),
+                ("search", "#add-form button[type=submit]"),
                 ("checkout", "#board"),
                 ("purchases", "#purchase-list summary"),
                 ("triage", f"{root} .actions"),
             ):
                 _from_menu(page, f'[data-menu="{view}"]')
+                if view == "search":
+                    # A title with no match: the add form's buttons, now the
+                    # outbox row's no longer stand in.
+                    page.fill("#search-input", "該当しない書名")
                 expect(page.locator(ready).first).to_be_visible()
                 _one_line(page, LABELLED, (lang, view), "main", skip=NOT_LABELS)
-            page.locator("#menu-button").click()
-            expect(page.locator("#menu")).to_be_visible()
-            _one_line(page, "h1, button", (lang, "header"), "header")
-            page.locator("#menu-button").click()
+        # The header at 320 px: the pill showing and ☰ open, with something
+        # waiting so that the 同期 section shows every line: a kept add, then
+        # offline a write and an add, beside 最終同期 and the storage line.
+        with psycopg.connect(stack["dsn"]) as conn:
+            (add_id,) = conn.execute(
+                "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
+                "RETURNING id",
+                (KEPT[0],),
+            ).fetchone()
+            conn.execute("SELECT keep_add(%s, 'not_found')", (add_id,))
+        page.evaluate(CLEAR_ATTENTION)
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')
+        _from_menu(page, "#send")
+        expect(page.locator("#kept-adds")).to_have_js_property("hidden", False)
+        page.context.set_offline(True)
+        try:
+            _cart_button(page, world["a2"]).click()
+            _add_scanned(page, UNTRACKED)
+            expect(_pill(page)).to_have_text("オフライン · 2")
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                _open_menu(page)
+                for line in SYNC_LINES:
+                    expect(page.locator(line)).to_be_visible()
+                _one_line(page, HEADER_LINES, (lang, "header"), "header")
+                header = page.evaluate(
+                    """() => { const h = document.querySelector("header");
+                      return [h.scrollWidth, h.clientWidth]; }"""
+                )
+                assert header[0] <= header[1], (lang, header)
+                page.keyboard.press("Escape")
+        finally:
+            page.context.set_offline(False)
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
 
