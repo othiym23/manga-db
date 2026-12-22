@@ -5,12 +5,12 @@
 // session, the labels, the retries and the triggers (D2). A decision on a card
 // goes through the outbox, as a cart toggle does (D3).
 import { db, leftAfterAuthError, REQUEST_TIMEOUT_MS, timed } from "./auth.js";
-import { coverOf, imageSrc, markOf } from "./cache.js";
+import { coverOf, imageSrc, markOf, snapshot } from "./cache.js";
 import { foldGroup, orderCandidates, releaseLabel, volumeRange } from "./candidates.js";
 import { labelOf } from "./cart.js";
 import { amazonImg, amazonMark } from "./cover.js";
 import { applyLabels, currentLang, t } from "./i18n.js";
-import { all } from "./idb.js";
+import { all, get, put } from "./idb.js";
 import { seriesHeading, titleWithVolume } from "./lists.js";
 import { applyDecision, enqueue, withRetry } from "./sync.js";
 
@@ -60,6 +60,7 @@ function setStatus(status) {
 }
 
 function emptyList() {
+  loaded = [];
   $("#triage-list").replaceChildren();
   $("#triage-candidates").hidden = true;
   $("#triage-empty").hidden = true;
@@ -149,6 +150,15 @@ export async function loadCandidates() {
   loadFailedOffline = false;
   setStatus(null);
   const rows = data.filter((row) => !decided.has(row["個別資料_id"]));
+  await readSort();
+  if (token !== loadToken) return undefined;
+  loaded = rows;
+  draw(rows);
+  return "ok";
+}
+
+// Draws `rows` into 候補 in the chosen order.
+function draw(rows) {
   // A fold the owner has open stays open across the redraw a decision's sync
   // brings (ruling: the list must not close under the owner's finger, D6).
   const open = new Set(
@@ -160,12 +170,77 @@ export async function loadCandidates() {
     if (open.has(foldKey(fold))) fold.open = true;
   }
   updateCount();
-  return "ok";
 }
 
-// The order 候補 is drawn in (triage-layout D5, D7): newest first, 百合を先に
-// off until the sort menu chooses.
-const sort = { newest: true, yuriFirst: false, yuriIds: new Set() };
+// The rows last loaded, which a sort choice redraws without a request.
+let loaded = [];
+
+// The order 候補 is drawn in (triage-layout D5, D7), kept in `prefs` as
+// triageSort: newest first and 百合を先に until the owner chooses (owner,
+// 2026-12-20). `yuriIds` are the 統制語 labelled 百合 in the snapshot, as
+// 絞り込み reads them.
+const SORT_KEY = "triageSort";
+const sort = { newest: true, yuriFirst: true, yuriIds: new Set() };
+
+async function readSort() {
+  const [saved, terms] = await Promise.all([get("prefs", SORT_KEY), snapshot("統制語")]);
+  sort.newest = saved?.newest ?? true;
+  sort.yuriFirst = saved?.yuriFirst ?? true;
+  sort.yuriIds = new Set(terms.filter((term) => term.label === "百合").map((term) => term.id));
+  showSort();
+}
+
+// The menu's checks: the chosen order and 百合を先に, as aria-pressed (✓).
+function showSort() {
+  const menu = $("#sort-menu");
+  menu.querySelector('[data-sort="newest"]').setAttribute("aria-pressed", String(sort.newest));
+  menu.querySelector('[data-sort="oldest"]').setAttribute("aria-pressed", String(!sort.newest));
+  menu.querySelector('[data-sort="yuri"]').setAttribute("aria-pressed", String(sort.yuriFirst));
+}
+
+function openSort() {
+  $("#sort-menu").hidden = false;
+  $("#sort-button").setAttribute("aria-expanded", "true");
+  $("#sort-menu button").focus();
+}
+
+function closeSort() {
+  $("#sort-menu").hidden = true;
+  $("#sort-button").setAttribute("aria-expanded", "false");
+}
+
+// A choice in the sort menu: saved on the device, the list redrawn from the
+// rows already loaded, the menu closed with focus back on its button.
+async function chooseSort(choice) {
+  if (choice === "yuri") sort.yuriFirst = !sort.yuriFirst;
+  else sort.newest = choice === "newest";
+  showSort();
+  closeSort();
+  $("#sort-button").focus();
+  draw(loaded);
+  await put("prefs", { newest: sort.newest, yuriFirst: sort.yuriFirst }, SORT_KEY);
+}
+
+// The sort menu opens and closes as ☰ does (D7): its button toggles it; a
+// choice, Escape (focus back to the button) and a tap outside close it.
+function initSort() {
+  $("#sort-button").addEventListener("click", () => {
+    if ($("#sort-menu").hidden) openSort();
+    else closeSort();
+  });
+  $("#sort-menu").addEventListener("click", (event) => {
+    const choice = event.target.closest("button[data-sort]")?.dataset.sort;
+    if (choice) chooseSort(choice).catch((error) => console.error(error));
+  });
+  $("#sort-wrap").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || $("#sort-menu").hidden) return;
+    closeSort();
+    $("#sort-button").focus();
+  });
+  document.addEventListener("click", (event) => {
+    if (!$("#sort-menu").hidden && !$("#sort-wrap").contains(event.target)) closeSort();
+  });
+}
 
 // One group of 候補 (triage-layout D5, D6): a section headed 「出版社 ›
 // シリーズ」 (lists.js seriesHeading, an h2 that sticks under 候補's
@@ -407,6 +482,7 @@ async function decide(card, decision) {
   // Queued: a load already in flight read the list before this decision, so
   // it draws nothing (it would bring the card back).
   loadToken += 1;
+  loaded = loaded.filter((r) => r["個別資料_id"] !== id); // a re-sort leaves it out
   const fold = card.closest("details.fold");
   const group = card.closest("section.group");
   card.remove();
@@ -426,6 +502,7 @@ async function decide(card, decision) {
 // Wires the cards' buttons; app.js calls it once, with its sync.
 export function initTriage({ send: sync }) {
   send = sync;
+  initSort();
   $("#triage-list").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
     const card = button?.closest("article.candidate");

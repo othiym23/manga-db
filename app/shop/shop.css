@@ -1760,8 +1760,55 @@ select {
 }
 
 .triage-section > .section-head h3 {
+  min-width: 0;
   margin: 0;
   font-size: 1rem;
+  white-space: nowrap;
+}
+
+/* 候補's heading row never wraps (triage-layout D7): its name and count,
+   then 並べ替え at its end. Above the group headings, so its menu paints
+   over them. */
+#triage-candidates > .section-head {
+  z-index: 2;
+}
+
+#sort-wrap {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+#sort-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  padding: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+#sort-menu button {
+  justify-content: flex-start;
+  border-color: transparent;
+}
+
+/* The chosen order and a checked 百合を先に: a ✓ before the words; the
+   others keep its room, so the words line up. */
+#sort-menu button::before {
+  content: "✓";
+  width: 1.2em;
+  visibility: hidden;
+}
+
+#sort-menu button[aria-pressed="true"]::before {
+  visibility: visible;
 }
 
 .triage-section .section-head .count {

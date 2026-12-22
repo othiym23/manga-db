@@ -631,6 +631,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
+    t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
@@ -3943,6 +3944,111 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         assert tops["section"] < tops["header"], tops  # scrolled past its top
         assert abs(tops["head"]["top"] - tops["header"]) <= 1, tops
         assert abs(tops["group"] - tops["head"]["bottom"]) <= 1, tops
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def _sort_choose(page, choice: str) -> None:
+    """Opens the sort menu (並べ替え) and chooses `choice` (data-sort)."""
+    page.locator("#sort-button").click()
+    expect(page.locator("#sort-menu")).to_be_visible()
+    page.locator(f'#sort-menu button[data-sort="{choice}"]').click()
+
+
+# 候補's heading row: the h3 and the sort button, each one line, side by side.
+HEADING_ROW = """() => {
+  const head = document.querySelector("#triage-candidates > .section-head");
+  const h3 = head.querySelector("h3");
+  const button = document.querySelector("#sort-button");
+  const range = document.createRange();
+  range.selectNodeContents(h3);
+  const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+  const a = h3.getBoundingClientRect();
+  const b = button.getBoundingClientRect();
+  return { lines: lines.size, centres: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2),
+           buttonFits: button.scrollWidth <= button.clientWidth, buttonHeight: b.height,
+           overlap: a.right > b.left + 1 };
+}"""
+
+
+def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
+    """The sort menu (spec client/triage-page: A yuri シリーズ comes first; One
+    出版社 in both passes; The heading keeps one line; Oldest first; Unchecked;
+    triage-layout D7): 新しい順 and 百合を先に by default, remembered on the
+    device."""
+    page = shop_signed_in
+    ids = _candidate_world(stack, "772")
+    button, menu = page.locator("#sort-button"), page.locator("#sort-menu")
+    pressed = {
+        k: page.locator(f'#sort-menu button[data-sort="{k}"]')
+        for k in ("newest", "oldest", "yuri")
+    }
+    try:
+        _open_triage(page)
+        # Defaults: newest first, 百合を先に checked; the 百合 group leads, and
+        # 試験社's other groups follow 試験社二's.
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "true")
+        expect(pressed["oldest"]).to_have_attribute("aria-pressed", "false")
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "true")
+        assert page.evaluate(GROUP_HEADINGS) == [
+            f"試験社 › {YURI_SERIES}",
+            "試験社二 › レーベルなし",
+            f"試験社 › {PLAIN_SERIES}",
+            "試験社 › レーベルなし",
+        ]
+        # The heading keeps one line, at 320 and 390 px, in both languages.
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                row = page.evaluate(HEADING_ROW)
+                assert row["lines"] == 1, (width, lang, row)
+                assert row["centres"] <= 2, (width, lang, row)
+                assert row["buttonFits"] and row["buttonHeight"] <= 45, (
+                    width,
+                    lang,
+                    row,
+                )
+                assert not row["overlap"], (width, lang, row)
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size({"width": 390, "height": 844})
+        # Oldest first: the menu closes, focus returns to its button, and
+        # 長編's fold opens on 巻次 1; so again after a reload.
+        _sort_choose(page, "oldest")
+        expect(menu).to_be_hidden()
+        expect(button).to_be_focused()
+        expect(button).to_have_attribute("aria-expanded", "false")
+        fold = page.locator("#triage-list details.fold")
+        fold.locator("summary").click()
+        first = fold.locator("article.candidate").first
+        expect(first).to_have_attribute("data-copy-id", str(ids["長編"][0]))
+        page.reload()  # back on 新刊, the view last shown
+        expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+        expect(pressed["oldest"]).to_have_attribute("aria-pressed", "true")
+        expect(pressed["newest"]).to_have_attribute("aria-pressed", "false")
+        fold.locator("summary").click()
+        expect(first).to_have_attribute("data-copy-id", str(ids["長編"][0]))
+        # Unchecked: the one-pass order alone, also after a reload.
+        _sort_choose(page, "yuri")
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "false")
+        one_pass = [
+            f"試験社 › {PLAIN_SERIES}",
+            f"試験社 › {YURI_SERIES}",
+            "試験社 › レーベルなし",
+            "試験社二 › レーベルなし",
+        ]
+        assert page.evaluate(GROUP_HEADINGS) == one_pass
+        page.reload()
+        expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+        expect(pressed["yuri"]).to_have_attribute("aria-pressed", "false")
+        assert page.evaluate(GROUP_HEADINGS) == one_pass
+        # Escape closes the menu, focus back on its button.
+        button.click()
+        expect(menu).to_be_visible()
+        expect(pressed["newest"]).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+        expect(button).to_be_focused()
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
 

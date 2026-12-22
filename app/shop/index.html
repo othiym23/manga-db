@@ -652,6 +652,30 @@
           <section id="triage-candidates" class="triage-section" hidden>
             <div class="section-head">
               <h3><span data-i18n="section.candidates">候補</span> <span class="count"></span></h3>
+              <!-- 並べ替え (triage-layout D7): a short menu, as iOS sort
+                   menus are; the chosen order and a checked 百合を先に
+                   show a ✓. -->
+              <div id="sort-wrap">
+                <button
+                  type="button"
+                  id="sort-button"
+                  aria-expanded="false"
+                  aria-controls="sort-menu"
+                >
+                  <span data-i18n="sort.button">並べ替え</span> ⌄
+                </button>
+                <div id="sort-menu" hidden>
+                  <button type="button" data-sort="newest" aria-pressed="true" data-i18n="sort.newest">
+                    新しい順
+                  </button>
+                  <button type="button" data-sort="oldest" aria-pressed="false" data-i18n="sort.oldest">
+                    古い順
+                  </button>
+                  <button type="button" data-sort="yuri" aria-pressed="true" data-i18n="sort.yuriFirst">
+                    百合を先に
+                  </button>
+                </div>
+              </div>
             </div>
             <div id="triage-list"></div>
           </section>

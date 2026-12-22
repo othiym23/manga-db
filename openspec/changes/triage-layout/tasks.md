@@ -30,7 +30,7 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 6. Sort
 
-- [ ] 6.1 The sort menu: 新しい順, 古い順, 百合を先に, remembered (plan Task 6)
+- [x] 6.1 The sort menu: 新しい順, 古い順, 百合を先に, remembered (plan Task 6)
 
 ## 7. Owned images
 

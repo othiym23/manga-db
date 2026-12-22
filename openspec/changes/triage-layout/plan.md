@@ -588,7 +588,7 @@ deltas are the authority.
   "Newest first"; `sort.oldest` 古い順 / "Oldest first"; `sort.yuriFirst`
   百合を先に / "Yuri first".
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
       `test_triage_sort_menu(stack, world, no_candidates, shop_signed_in)` over
       `_candidate_world`, with no `triageSort` saved:
   1. Default: 新しい順 and 百合を先に pressed; the first heading is
@@ -603,15 +603,20 @@ deltas are the authority.
   4. Uncheck 百合を先に: the first heading is 試験社 › 試験レーベル (its first
      candidate is the oldest); reload: still unchecked, same order (Unchecked).
   5. Open the menu and press Escape: closed, focus on the button.
-- [ ] **Step 2: Run it and see it fail.**
+  - **Rulings (implementation):** the menu sits in `#sort-wrap` (for its
+    outside-tap and Escape handling); `RESET_DEVICE` forgets `triageSort`. "One
+    line" is checked as one line box in the `h3`, the button's label unclipped,
+    and the two vertically centred within 2 px without overlap. A decision drops
+    its row from the loaded rows, so a re-sort does not bring its card back.
+- [x] **Step 2: Run it and see it fail.**
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k triage_sort_menu -q`.
       Expected: FAIL, no `#sort-button`.
-- [ ] **Step 3: Implement** the Interfaces above (D7), then
+- [x] **Step 3: Implement** the Interfaces above (D7), then
       `mise run shop:version`.
-- [ ] **Step 4: Run it and see it pass,** then the triage selection:
+- [x] **Step 4: Run it and see it pass,** then the triage selection:
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k triage -q`.
       Expected: PASS.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
       `jj commit -m "feat(app): 新刊's sort menu and 百合を先に (#420)"`
 
 ### Task 7: An owned result's cover and mark, saved on the device
