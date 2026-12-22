@@ -937,8 +937,8 @@ The owner's answer: "yes, consolidate it all". This fixes #379.
 - **Task `deploy:migrated`:** runs it. The DSN comes from `MIGRATE_DSN`, set
   from `op` at call time, never on the command line.
 - **`deploy:sync` depends on `deploy:migrated`,** so no app reaches euterpe
-  while its migrations are missing. The check runs before the staging and the
-  rsync.
+  while its migrations are missing. The check runs before anything is copied
+  (mise runs `depends` concurrently).
 - **Cost:** every `deploy:sync` now needs `deploy:tunnel` running and
   `MIGRATE_DSN` set. This is an owner question (see the report), since it
   changes the owner's routine for every sync.

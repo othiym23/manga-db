@@ -847,6 +847,11 @@ task.
 
 ## Scenario → test map
 
+Verified in Task 10 (2026-12-21): all 48 `#### Scenario:` titles in both spec
+deltas are rows below, and every test named below exists in the tree and passed
+(`-m stack` run: 98 passed; `tests/app`: 219 passed; pgTAP via `db:test`). No
+scenario lacks a test.
+
 Stack tests are in `tests/deploy/test_shop_stack.py` unless named otherwise;
 pgTAP cases are in `supabase/tests/400_candidate_decisions.test.sql`. "existing"
 marks a test already on main that keeps covering an unchanged scenario.

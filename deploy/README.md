@@ -1198,7 +1198,8 @@ IndexedDB. Every command is one line.
 1. Mac, with the tunnel from step 5 up:
    `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync`,
    which runs `deploy:stage-apps` first (the shop and triage files, with
-   `cover.js`).
+   `cover.js`; since step 29 the triage page is 新刊 in the shop, so this step's
+   triage files are the moved page).
 2. Owner, on the phone and the iPad, once the shop has updated through its
    version check: note the storage line's MB, tap the image button once online,
    and note the MB again. If the first run costs more than about 100 MB, say so
@@ -1207,9 +1208,9 @@ IndexedDB. Every command is one line.
    Amazon mark beneath it; a volume with a stored cover shows that one.
 4. Owner: switch to airplane mode and reload the shop: the Amazon images still
    show (they live in IndexedDB, which an app update does not clear).
-5. Owner, on the iPad: `/triage` shows Amazon's cover and the mark on a 978
-   candidate, an empty box for a book Amazon has no image of, and no box for a
-   979 ISBN.
+5. Owner, on the iPad: `/triage` (since step 29: ☰ → 「新刊」 in 漫画女神)
+   shows Amazon's cover and the mark on a 978 candidate, an empty box for a book
+   Amazon has no image of, and no box for a 979 ISBN.
 
 Rolling back is the shop and triage files from the previous commit; the saved
 images stay in IndexedDB until the app prunes them.
