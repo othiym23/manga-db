@@ -17,8 +17,8 @@ both themes) are written and seen to fail before the code. One PR, about 3 h.
 
 ## 2. Owned copies
 
-- [ ] 2.1 Tests: "Two on the shelf, one in a box" and "Offline".
-- [ ] 2.2 The owned statuses line from `item_statuses`, and the new key pair
+- [x] 2.1 Tests: "Two on the shelf, one in a box" and "Offline".
+- [x] 2.2 The owned statuses line from `item_statuses`, and the new key pair
       `copies` 「×{n}」 / "×{n}".
 
 ## 3. Add

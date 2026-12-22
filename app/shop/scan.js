@@ -41,8 +41,10 @@ export { acceptCode, MAGAZINE_CODE, normalizeIsbn };
 const LOOKUP_TIMEOUT_MS = 5000;
 const FRAME_INTERVAL_MS = 150;
 
-// The owned set, as the schema's is_owned() defines it.
-const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
+// The owned set, as the schema's is_owned() defines it, in the item_status
+// enum's order (the owned copies' line, shop-scan-verdict D3).
+const OWNED_ORDER = ["purchased", "shelved", "boxed", "stored", "superseded"];
+const OWNED = new Set(OWNED_ORDER);
 // Which status a listed volume shows when its copies differ: the one nearest
 // the shop first.
 const LISTED_ORDER = [
@@ -363,6 +365,7 @@ async function lookupOnline(isbn) {
   const waiting = adds.data.length > 0 || (await localAddWaiting(isbn));
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
+    statuses: rows.flatMap((row) => row.item_statuses ?? []),
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     pending: rows.flatMap(pendingCopies),
@@ -383,6 +386,7 @@ async function lookupOffline(isbn) {
     (await localAddWaiting(isbn));
   return {
     ...classify(rows.flatMap((row) => row.item_statuses ?? []), rows.length > 0, waiting),
+    statuses: rows.flatMap((row) => row.item_statuses ?? []),
     title: rows[0] ? titleOf(rows[0]) : null,
     parts: rows[0] ? partsOf(rows[0]) : null,
     // The pending copies' cards (D17, #278): shop_copy rows of their own,
@@ -641,6 +645,32 @@ function verdict(kind, status) {
   return p;
 }
 
+// What an owned result holds (D3): the owned copies' statuses, each once,
+// in the enum's order, with 「×N」 when N copies, more than one, have it:
+// 「本棚 ×2 · 箱詰」. Each status and its count kept on one line.
+function ownedCopies(statuses) {
+  const p = document.createElement("p");
+  p.className = "owned-copies";
+  const parts = OWNED_ORDER.flatMap((status) => {
+    const n = statuses.filter((one) => one === status).length;
+    if (n === 0) return [];
+    const part = document.createElement("span");
+    part.className = "keep";
+    const name = document.createElement("span");
+    name.dataset.i18n = `status.${status}`;
+    part.append(name);
+    if (n > 1) {
+      const count = document.createElement("span");
+      count.dataset.i18n = "copies";
+      count.dataset.n = String(n);
+      part.append(" ", count);
+    }
+    return [part];
+  });
+  parts.forEach((part, i) => p.append(...(i > 0 ? [" · ", part] : [part])));
+  return p;
+}
+
 // A copy's card on a result: as the list's, less the status the band names
 // (D4), said once.
 function resultCard(row, status) {
@@ -673,7 +703,7 @@ function titleLine(title, parts) {
 
 function renderVolume(
   isbn,
-  { kind, status: found, title, parts = null, pending = [], issue = null },
+  { kind, status: found, statuses = [], title, parts = null, pending = [], issue = null },
   copies,
 ) {
   // The snapshot's row wins: a pending copy put in the cart is in it then.
@@ -695,6 +725,7 @@ function renderVolume(
     // owner's answer 5), in regular weight (D4).
     if (title) result.append(titleLine(title, parts));
     result.append(line("isbn", isbn));
+    if (kind === "owned") result.append(ownedCopies(statuses));
   }
   if (issue) result.append(...issueLines(isbn, issue, kind !== "issue"));
   if (kind === "untracked") {
@@ -768,6 +799,7 @@ function renderIssues(code, { kind, issues, issue }, copies) {
       codeShown = true;
     }
     if (several) result.append(line("issue-kind", null, verdictOf(one.kind, one.status).key));
+    if (one.kind === "owned") result.append(ownedCopies(one.statuses));
     if (one.kind === "owned") {
       // 「カゴに入れる」: app.js asks, then puts another copy on the board.
       const cart = document.createElement("button");

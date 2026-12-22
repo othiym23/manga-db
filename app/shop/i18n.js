@@ -233,6 +233,8 @@ export const LABELS = {
     lookUp: "照会",
     clearIsbn: "ISBNを消す",
     owned: "所蔵済み",
+    // How many owned copies have a status (shop-scan-verdict D3).
+    copies: "×{n}",
     notInCollection: "未所蔵",
     noCircle: "サークルなし",
     listed: "リストにあり",
@@ -548,6 +550,7 @@ export const LABELS = {
     lookUp: "Look up",
     clearIsbn: "Clear ISBN",
     owned: "Owned",
+    copies: "×{n}",
     notInCollection: "Not in the collection",
     noCircle: "No circle",
     listed: "On a list",
@@ -667,9 +670,12 @@ export function applyLabels(root = document) {
     }
   }
   for (const el of root.querySelectorAll("[data-i18n]")) {
-    // data-year fills a label's {year} (scan.js, an inferred issue year).
-    const text = t(el.dataset.i18n);
-    el.textContent = el.dataset.year === undefined ? text : text.replace("{year}", el.dataset.year);
+    // data-year fills a label's {year} (scan.js, an inferred issue year),
+    // data-n its {n} (scan.js, a count of copies).
+    let text = t(el.dataset.i18n);
+    if (el.dataset.year !== undefined) text = text.replace("{year}", el.dataset.year);
+    if (el.dataset.n !== undefined) text = text.replace("{n}", el.dataset.n);
+    el.textContent = text;
   }
   for (const el of root.querySelectorAll("[data-error-key]")) {
     el.textContent = t(el.dataset.errorKey);

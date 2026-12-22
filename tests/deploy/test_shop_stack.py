@@ -5379,7 +5379,29 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(alone.locator(".status")).to_have_count(0)  # in the cart: the button says it
 
 
+# The owned copies' line (shop-scan-verdict D3), by language.
+OWNED_COPIES = {"ja": "本棚 ×2 · 箱詰", "en": "Shelved ×2 · Boxed"}
+
+
+def _owned_copies(page, lang: str) -> None:
+    """The owned result's copies line under its band, whole on one line, at
+    320 and 390 px."""
+    result = page.locator("#scan-result")
+    copies = result.locator(".owned-copies")
+    expect(copies).to_have_text(OWNED_COPIES[lang])
+    children = result.evaluate(RESULT_CHILDREN)
+    assert children[0] == "verdict" and "owned-copies" in children, children
+    for width in (320, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        (box,) = _controls(page, ".owned-copies", "#scan-result")
+        assert box["lines"] == 1 and not box["wide"], (width, lang, box)
+    page.set_viewport_size({"width": 1280, "height": 720})
+
+
 def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: An owned result says what is owned)
+    Two on the shelf, one in a box (online, in Japanese); Offline (the same
+    ISBN typed with no network, in Japanese and in English)."""
     page = shop_signed_in
     shelved = world["d"]
     with psycopg.connect(stack["dsn"]) as conn:
@@ -5389,17 +5411,37 @@ def test_typed_isbn_owned_offline(stack, world, shop_signed_in):
             "WHERE c.id = %s",
             (shelved,),
         ).fetchone()
+    _add_copy(stack, shelved, "boxed")
+    _add_copy(stack, shelved, "shelved")
     _fresh(page)
     _shows(page, [world["e"]], [shelved])  # the snapshot holds this world
     # Full-width digits, hyphenated as printed: ９７８-４-００９９-…
     wide = "".join(chr(ord(d) + 0xFEE0) for d in isbn)
     typed = f"{wide[:3]}-{wide[3]}-{wide[4:8]}-{wide[8:12]}-{wide[12]}"
+    result = page.locator("#scan-result")
+    _open_scan(page)
+    with page.expect_request(re.compile(r"/rest/v1/rpc/isbn_lookup")):
+        _type_isbn(page, isbn)
+    expect(result).to_have_attribute("data-kind", "owned")
+    _owned_copies(page, "ja")
     page.context.set_offline(True)
     try:
+        # Another result first, so the owned one is drawn offline anew.
+        _type_isbn(page, UNTRACKED)
+        expect(result).to_have_attribute("data-isbn", UNTRACKED)
+        _type_isbn(page, typed)
+        expect(result).to_have_attribute("data-isbn", isbn)
+        expect(result).to_have_attribute("data-kind", "owned")
+        _owned_copies(page, "ja")
+        _from_menu(page, '[data-lang="en"]')
+        _from_menu(page, '[data-menu="list"]')
         _open_scan(page)
         _type_isbn(page, typed)
-        result = page.locator("#scan-result")
-        expect(result).to_have_attribute("data-kind", "owned")
+        _owned_copies(page, "en")
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')
+        _open_scan(page)
+        _type_isbn(page, typed)
         expect(result.locator("button.cart")).to_have_count(0)
         expect(result.locator("button.cart-owned")).to_have_count(1)
         for _, t in _schemes(page):  # a plain button, not a primary one
