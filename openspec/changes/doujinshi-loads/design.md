@@ -217,7 +217,10 @@ That names the record (source record, and the CSV's title column) and the 著者
 
 - **No loaded circle** (the 同人誌 links the unknown stand-in): no check. Nobody
   can be a member of a stand-in, and the record is already reported
-  (`stand-in-circle` or `unresolved`). **My call.**
+  (`stand-in-circle` or `unresolved`). **My call.** Amended at Gate 3: the spec
+  delta now says so too ("A doujinshi's 作家 load as its credits", scenario "No
+  membership check against the stand-in"), since a plan may not follow the
+  design against the delta.
 - **Re-runs:** the line is a finding about the data, so it is repeated on each
   run while it holds, as `rating-differs` is. Today there are none: all 51 links
   are members.

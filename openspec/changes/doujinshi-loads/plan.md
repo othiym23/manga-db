@@ -352,6 +352,10 @@ add to it):
   - The report is exactly one `guest-credit` item, whose detail names P3 and C's
     access point, and one `unresolved` item, whose detail names P5. No item
     names P1 or P2.
+  - Extend the existing `test_no_circle_loads_as_unknown`: its run gets
+    `author_records=[P3's record]` and its book `作家: [P3]`. C is credited at
+    1, and `kind_values(report)` is still exactly `["stand-in-circle"]` (no
+    `guest-credit`).
 - [ ] **Step 4: Write `test_credits_follow_the_record`** (Docker), with the same
       circle and book A:
   - **Run 1:** `作家: []`. No credit.
@@ -539,6 +543,8 @@ add to it):
     - No images, no covers: `test_record_loads_as_one_owned_copy`
     - Two artists in order: `test_credits_load`
     - A guest artist is credited and reported: `test_credits_load`
+    - No membership check against the stand-in:
+      `test_no_circle_loads_as_unknown`
     - A 作家 who did not load: `test_credits_load` and `test_resolve_credits`
     - A removed 作家 is withdrawn: `test_credits_follow_the_record`, run 4
     - The owner's credit survives a re-run: `test_credits_follow_the_record`,

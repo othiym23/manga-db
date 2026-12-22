@@ -178,10 +178,13 @@ link order, each 個人 at most once. A 作家 link to a 著者 record that did 
 load SHALL be reported as unresolved, and the rest SHALL still load; the step
 SHALL NOT create or match a 個人 by name. A credited 作家 who is a member of
 none of the サークル the record links SHALL be credited and reported, naming the
-record and the 著者. On a re-run, a credit the step wrote earlier that no loaded
-record still gives SHALL be removed, provided it has not changed in Postgres
-since the step wrote it; a changed credit SHALL be kept and listed in the
-report, and a credit the owner added in Postgres SHALL NOT be removed.
+record and the 著者. When the 同人誌's only circle is the stand-in (no circle
+link loaded), there is no circle to be a member of: the membership check SHALL
+be skipped, and its 作家 SHALL be credited without a membership report (design
+D5, amended at Gate 3). On a re-run, a credit the step wrote earlier that no
+loaded record still gives SHALL be removed, provided it has not changed in
+Postgres since the step wrote it; a changed credit SHALL be kept and listed in
+the report, and a credit the owner added in Postgres SHALL NOT be removed.
 
 #### Scenario: Two artists in order
 
@@ -195,6 +198,12 @@ report, and a credit the owner added in Postgres SHALL NOT be removed.
 - **WHEN** a 同人誌 record links サークル 「ぱんだ亭」 and 作家 C, and C is a
   member of no circle the record links
 - **THEN** the 同人誌 credits C, and the report names the record and C
+
+#### Scenario: No membership check against the stand-in
+
+- **WHEN** a 同人誌 record links no サークル, so its 同人誌 links only the
+  unknown stand-in, and it links 作家 C
+- **THEN** the 同人誌 credits C, and the report has no membership line for C
 
 #### Scenario: A 作家 who did not load
 
