@@ -72,6 +72,6 @@ menu, scan button), then 5–7 (list). About 6 h in all.
 
 ## 8. Gate 4
 
-- [ ] 8.1 Scenario → test table on the change issue.
-- [ ] 8.2 Owner checks on the iPhone: the list's first screen, the menu open,
+- [x] 8.1 Scenario → test table on the change issue (#422, comment).
+- [x] 8.2 Owner checks on the iPhone: the list's first screen, the menu open,
       会計 with the keyboard up, and the list in dark.
