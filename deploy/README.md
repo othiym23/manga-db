@@ -1697,11 +1697,14 @@ command is one line.
 8. Owner, on the iPad:
    1. Open 漫画女神 online. It reloads into the new version. Choose 「新刊」 in
       ☰: the kept adds and the candidates are listed, with no sign-in.
-   2. Open the old 新刊 icon. It should show
+   2. Close 漫画女神 (swipe it away in the app switcher) and open it again from
+      the Home Screen: it opens on 「新刊」. Then choose ☰ → 「買い物リスト」,
+      close it the same way and open it again: it opens on 「買い物リスト」.
+   3. Open the old 新刊 icon. It should show
       「新刊は漫画女神に移りました。ホーム画面の漫画女神を開いてください。このアイコンは削除できます。」,
       not open 漫画女神. If it opens 漫画女神 instead, say so: that installed
       icon was not seen as a Home Screen app, and the page needs another look.
-   3. Delete the old 新刊 icon.
+   4. Delete the old 新刊 icon.
 
    If the iPad has no 漫画女神 icon: open `/shop/` in Safari, Share → Add to
    Home Screen, open it from the Home Screen, and sign in once (password and

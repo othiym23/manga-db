@@ -789,11 +789,16 @@ read the adds sections, and retargets only those that do.
 - **iPad (漫画女神 and 新刊):**
   1. Open 漫画女神 online. It reloads into the new version. Choose 新刊
      in ☰: the kept adds and the candidates are listed, with no sign-in.
-  2. Open the old 新刊 icon. It should show the message (Gate 2: open
+  2. Close 漫画女神 (swipe it away in the app switcher) and open it again from
+     the Home Screen: it opens on 「新刊」. Then choose ☰ → 「買い物リスト」,
+     close it the same way and open it again: it opens on 「買い物リスト」
+     (scenario "The iPad reopens on 新刊"; how iOS relaunches a Home Screen app
+     is checked on the device).
+  3. Open the old 新刊 icon. It should show the message (Gate 2: open
      漫画女神 from the Home Screen, and delete this icon), not redirect.
-  3. Delete the old icon.
+  4. Delete the old icon.
 
-  **Gate 4 check:** step 2 also shows whether the old icon had storage of its
+  **Gate 4 check:** step 3 also shows whether the old icon had storage of its
   own. If the moved page redirected instead of showing its message,
   `navigator.standalone` wasn't true there, and the builder looks again. Each
   installed web app having its own storage is from Apple's documentation, not
