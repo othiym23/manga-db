@@ -182,8 +182,10 @@ data.
   - if the estimate says the set won't fit in the quota with room to spare, it
     stops and says so in the storage line on ☰, and the result falls back to
     the network;
-  - the plan's first task measures the real total (owned 書影 count × the
-    resized size) and records it here, before any bulk fetch is written.
+  - **Measured on euterpe (2026-12-22, read-only):** 1,830 owned 体現形 with a
+    main 書影, originals averaging 602 KB (1,075 MB in all), and 130 marks.
+    Resized through imgproxy at about 70 KB at 600 px, that is roughly 130 MB,
+    plus a few MB of marks; at 104 px, about 11 MB.
 - **Shown:** read from the `images` store; else, online, fetched and shown;
   offline with neither, the place is empty, with no placeholder.
 - **The layout** is a card's: cover left, mark right, title and ISBN between,
