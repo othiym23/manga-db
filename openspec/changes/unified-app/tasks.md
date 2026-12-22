@@ -16,8 +16,8 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 3. The view
 
-- [ ] 3.1 新刊候補 as a view of the shop app, with its ☰ entry, styles, labels
-      and precache (plan Task 3)
+- [ ] 3.1 新刊 as a view of the shop app, with its ☰ entry, styles, labels and
+      precache (plan Task 3)
 
 ## 4. Decisions
 
@@ -25,11 +25,11 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 5. Reopen rule
 
-- [ ] 5.1 Reopening on 新刊候補, and `/shop/#triage` (plan Task 5)
+- [ ] 5.1 Reopening on 新刊, and `/shop/#triage` (plan Task 5)
 
 ## 6. Adds
 
-- [ ] 6.1 The adds and 出版社 names moved into 新刊候補 (#379; plan Task 6)
+- [ ] 6.1 The adds and 出版社 names moved into 新刊 (#379; plan Task 6)
 
 ## 7. Sign-in tests
 

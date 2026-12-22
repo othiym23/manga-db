@@ -1,6 +1,6 @@
 {
-  "name": "新刊候補",
-  "short_name": "新刊候補",
+  "name": "新刊",
+  "short_name": "新刊",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

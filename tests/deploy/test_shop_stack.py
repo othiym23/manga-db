@@ -783,7 +783,7 @@ def test_language_toggle(shop_signed_in):
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(menu).to_be_visible()
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊候補"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊"])
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-menu="list"]')).to_be_focused()
     expect(menu.locator('[data-menu="list"]')).to_have_attribute("aria-current", "page")
@@ -801,7 +801,7 @@ def test_language_toggle(shop_signed_in):
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "Scan")
     expect(views).to_have_text(
-        ["Shopping list", "Search", "Checkout", "Purchases", "New candidates"]
+        ["Shopping list", "Search", "Checkout", "Purchases", "Newly published"]
     )
     expect(langs).to_have_text(["日本語", "English"])
     expect(menu.locator('[data-lang="en"]')).to_have_attribute("aria-current", "true")
@@ -822,7 +822,7 @@ def test_language_toggle(shop_signed_in):
     _from_menu(page, '[data-lang="ja"]')
     expect(menu).to_be_hidden()
     expect(fab).to_have_attribute("aria-label", "スキャン")
-    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊候補"])
+    expect(views).to_have_text(["買い物リスト", "検索", "会計", "購入履歴", "新刊"])
     expect(menu.locator('[data-lang="ja"]')).to_have_attribute("aria-current", "true")
     # 購入履歴 shows its own view and closes the menu.
     _from_menu(page, '[data-menu="purchases"]')
@@ -1707,7 +1707,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     a1 = world["a1"]
     expect(_card(page, a1)).to_be_visible()  # this world, before offline
     # Signed out from 買い物リスト, a #triage arriving on the sign-in form
-    # shows 新刊候補 once the owner is in (Task 5 review). This comes first,
+    # shows 新刊 once the owner is in (Task 5 review). This comes first,
     # so the test still ends on a finished pass (the shared context's next
     # test must not meet one cut off by the page closing).
     _from_menu(page, "#signout")
@@ -1730,7 +1730,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     try:
         _cart_button(page, a1).click()
         expect(_pending(page)).to_have_text("1")
-        # Signed out from 新刊候補: its list is cleared behind the form.
+        # Signed out from 新刊: its list is cleared behind the form.
         _from_menu(page, '[data-menu="triage"]')
         expect(page.locator("#view-triage")).to_be_visible()
         page.once("dialog", accept)
@@ -1745,7 +1745,7 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
     page.fill("#otp input[name=code]", fresh_code(owner))
     page.click("#otp button[type=submit]")
     expect(page.locator("#app")).to_be_visible()
-    # Back in the app on 新刊候補, its list loads again (Task 5 review).
+    # Back in the app on 新刊, its list loads again (Task 5 review).
     expect(page.locator("#view-triage")).to_be_visible()
     expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
     _await_status(page, stack, a1, "in cart")
@@ -2132,7 +2132,7 @@ def test_attention_dismiss(stack, world, shop_signed_in):
 
 DECIDE_ROUTE = "**/rest/v1/rpc/decide_candidate"
 
-# Queues a decision on a candidate as 新刊候補 will, applied locally at once.
+# Queues a decision on a candidate as 新刊 will, applied locally at once.
 ENQUEUE_DECISION = """async ([copyId, decision, label, row]) => {
   const { applyDecision, enqueue } = await import(new URL("sync.js", location.href));
   return enqueue(
@@ -2290,7 +2290,7 @@ def test_triage_kind_in_the_queue(stack, world, shop_signed_in):
         clear_candidates(stack)
 
 
-# 新刊候補, a view of the app (unified-app D2, D4, D12; moved from
+# 新刊, a view of the app (unified-app D2, D4, D12; moved from
 # test_stack.py's triage page, D16). Candidates use 巻次 60 and up, each with
 # its own ISBN: clear_candidates keeps the 体現形, whose ISBN is unique.
 
@@ -2305,7 +2305,7 @@ def no_candidates(stack):
 
 
 def _open_triage(page) -> None:
-    """☰ → 新刊候補, then wait until the list has loaded."""
+    """☰ → 新刊, then wait until the list has loaded."""
     _from_menu(page, '[data-menu="triage"]')
     expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
 
@@ -2315,7 +2315,7 @@ def _candidate_card(page, copy_id: int):
 
 
 def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, Locator]:
-    """Adds a candidate, opens 新刊候補 again, and returns its id and card."""
+    """Adds a candidate, opens 新刊 again, and returns its id and card."""
     copy_id = add_candidate(stack, volume, isbn)
     _open_triage(page)
     card = _candidate_card(page, copy_id)
@@ -2324,7 +2324,7 @@ def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, Locator
 
 
 def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
-    """Signed in, 新刊候補 lists the candidates newest first, each with its
+    """Signed in, 新刊 lists the candidates newest first, each with its
     title, 巻次 and ISBN, in the app's palette, under the credit line."""
     page = shop_signed_in
     older, newer = _isbn13("978400000060"), _isbn13("978400000061")
@@ -2388,10 +2388,10 @@ def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
 
 
 def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
-    """D16 new test 1 (Opening 新刊候補 from the menu; Back to shopping from
-    the menu): from 会計, 新刊候補 is listed, marked current, with the menu
+    """D16 new test 1 (Opening 新刊 from the menu; Back to shopping from
+    the menu): from 会計, 新刊 is listed, marked current, with the menu
     closed, no scan button and no sign-in form; 買い物リスト brings the scan
-    button back; a copy discovered meanwhile is listed when 新刊候補 opens."""
+    button back; a copy discovered meanwhile is listed when 新刊 opens."""
     page = shop_signed_in
     menu, fab = page.locator("#menu"), page.locator("#scan-fab")
     _from_menu(page, '[data-menu="checkout"]')
@@ -2419,9 +2419,9 @@ def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
 
 
 def test_triage_reopen_rule(stack, no_candidates, shop_signed_in):
-    """D16 new test 2 (Reopening on 新刊候補; Opening at /shop/#triage): the
+    """D16 new test 2 (Reopening on 新刊; Opening at /shop/#triage): the
     app reopens on the view last shown (the first showPanel("list") at module
-    load must not overwrite it before boot reads it), `#triage` opens 新刊候補
+    load must not overwrite it before boot reads it), `#triage` opens 新刊
     from a real launch and is cleared, a hash change while running does the
     same, and any other last view reopens on 買い物リスト."""
     page = shop_signed_in
@@ -2508,7 +2508,7 @@ def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
     expect(card.locator('[data-field="edition_type"]')).to_have_text("単行本")
     _from_menu(page, '[data-lang="en"]')
     expect(page.locator('#view-triage h2 [data-i18n="menuTriage"]')).to_have_text(
-        "New candidates"
+        "Newly published"
     )
     for action, label in (
         ("want", "Want"),
@@ -2848,7 +2848,7 @@ class _aal1_session:
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
-    """#93 and #91: a decision sent once the session is below aal2 leaves 新刊候補
+    """#93 and #91: a decision sent once the session is below aal2 leaves 新刊
     for the code prompt, with the cards out of the DOM; the decision waits on
     the device, unsent."""
     page = shop_signed_in
@@ -5151,7 +5151,7 @@ def _open_search(page) -> None:
 
 
 def _open_owner_lists(page) -> None:
-    """☰ → 新刊候補, where the adds and the unlinked 出版社 names are listed
+    """☰ → 新刊, where the adds and the unlinked 出版社 names are listed
     above the candidates (unified-app D19)."""
     _from_menu(page, '[data-menu="triage"]')
     expect(page.locator("#view-triage")).to_be_visible()
@@ -5732,7 +5732,7 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     _fresh(page)
     item = {n: page.locator(f'#adds li[data-op-id="{ops[n]}"]') for n in range(4)}
     count = page.locator("#kept-adds-count")
-    # The count opens 新刊候補 at the adds (no 出版社 name is listed).
+    # The count opens 新刊 at the adds (no 出版社 name is listed).
     expect(count).to_have_text("2")
     count.click()
     expect(page.locator("#view-triage")).to_be_visible()
@@ -6033,7 +6033,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     context = page.context
     context.set_offline(True)
     try:
-        # The count opens 新刊候補 (unified-app D19): offline, from 買い物リスト,
+        # The count opens 新刊 (unified-app D19): offline, from 買い物リスト,
         # every kept-add action is there, and 検索 lists no adds. Only the
         # candidates say offline.
         count.click()

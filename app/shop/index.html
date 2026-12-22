@@ -74,7 +74,7 @@
             購入履歴
           </button>
           <!-- unified-app D4: the views first, then the settings. -->
-          <button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊候補</button>
+          <button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊</button>
           <hr data-menu-rule hidden />
           <button type="button" data-lang="ja" lang="ja" aria-current="true">
             日本語
@@ -290,7 +290,7 @@
         <!-- Title search (search.js) over the device's copies, owned volumes,
              同人誌 and adds, and circle search; with no match, the add form,
              the title filled in. The adds and their outcomes are listed in
-             新刊候補 (unified-app D19). -->
+             新刊 (unified-app D19). -->
         <section id="view-search" data-view-panel="search" hidden>
           <h2 data-i18n="search">検索</h2>
           <form id="search-form" role="search" novalidate>
@@ -574,11 +574,11 @@
           <h2 data-i18n="purchases">購入履歴</h2>
           <ul id="purchase-list"></ul>
         </section>
-        <!-- 新刊候補 (unified-app D2, D3): the discovered volumes, read live
+        <!-- 新刊 (unified-app D2, D3): the discovered volumes, read live
              from discovery_candidates each time the view is shown (triage.js);
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
-          <h2><span data-i18n="menuTriage">新刊候補</span> <span id="triage-count"></span></h2>
+          <h2><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
           <!-- The unlinked 出版社 names no kept add offering a link names
                (adds.js renderVariants; kept-add-actions D12), then the adds and
                their outcomes (adds.js), above the candidates (unified-app D19). -->
@@ -646,7 +646,7 @@
       </article>
     </template>
 
-    <!-- A 新刊候補 card (triage.js): the cover box is removed for an ISBN
+    <!-- A 新刊 card (triage.js): the cover box is removed for an ISBN
          with no Amazon address. -->
     <template id="candidate-card">
       <article class="candidate">

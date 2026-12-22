@@ -5,8 +5,8 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 新刊候補 becomes one more ☰ view of 漫画女神 at `/shop/`, with the
-app's sign-in, language, install and offline write queue; the kept adds and
+**Goal:** 新刊 becomes one more ☰ view of 漫画女神 at `/shop/`, with the app's
+sign-in, language, install and offline write queue; the kept adds and
 unlinked 出版社 names move into it; `/triage/` becomes a page that leads to the
 app.
 
@@ -32,7 +32,7 @@ deltas are the authority.
 - **Version control.** jj only: `jj commit -m …` per task, in the change's
   implementation workspace (`docs/workflow.md` § Version control). Never a git
   write command.
-- **No NDL request,** from tests or by hand. Nothing here needs one: 新刊候補
+- **No NDL request,** from tests or by hand. Nothing here needs one: 新刊
   reads `discovery_candidates` from the database. The hook
   `.claude/hooks/ndl-ask.sh` gates any real request.
 - **The migration** is
@@ -72,8 +72,8 @@ deltas are the authority.
 1. **The first `showPanel("list")` overwrites the remembered view.** `app.js`
    calls `showPanel("list")` at module load, before `boot()` reads `prefs.view`;
    a pref write there lands first, and the app never reopens on
-   新刊候補. Expected: `showPanel` writes `prefs.view` only after `boot()` has
-   read it (Task 5, `test_triage_reopen_rule`, its first part).
+   新刊. Expected: `showPanel` writes `prefs.view` only after `boot()` has read
+   it (Task 5, `test_triage_reopen_rule`, its first part).
 2. **Two decisions queued offline, then a refresh.** Each re-apply removes its
    copy from `shop_pending_copy` and adds or changes a `shop_copy` row. Two
    get-then-put pairs in one overlay let the last put undo the first. Expected:
@@ -310,7 +310,7 @@ deltas are the authority.
 - [ ] **Step 6: Commit.**
       `jj commit -m "feat(app): the triage outbox kind (#356)"`
 
-### Task 3: The 新刊候補 view and its menu entry
+### Task 3: The 新刊 view and its menu entry
 
 **Files:**
 
@@ -339,18 +339,18 @@ deltas are the authority.
   - `EDITIONS` (edition_type → English) stays in `triage.js`, as it is data.
 - Produces (markup, `index.html`):
   - the menu entry
-    `<button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊候補</button>`,
+    `<button type="button" data-menu="triage" data-i18n="menuTriage" hidden>新刊</button>`,
     after 購入履歴 and before the rule (D4's order);
   - `<section id="view-triage" data-view-panel="triage" hidden>` inside `#app`,
     after `#view-purchases`, holding
-    `<h2><span data-i18n="menuTriage">新刊候補</span> <span id="triage-count"></span></h2>`,
+    `<h2><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>`,
     `<p id="triage-status" role="status" hidden>`, `<div id="triage-list">` and
     `<p id="triage-empty" data-i18n="triage.empty" hidden>`;
   - `<template id="candidate-card">`: the old card's `article.candidate`,
     `.cover-box`, `dl` with `data-field` and `data-i18n="triage.<field>"`, and
     `.actions` with `button[data-action=want|queued|research|dismiss]` labelled
     `triage.want` and so on; no `.error` line.
-- Produces (labels): `menuTriage` 新刊候補 / "New candidates"; `triage.title`
+- Produces (labels): `menuTriage` 新刊 / "Newly published"; `triage.title`
   書名 / Title; `triage.edition` 版 / Edition; `triage.volume` 巻次 / Volume;
   `triage.release` 発売日 / Release date; `triage.publisher` 出版社 / Publisher;
   `triage.isbn` ISBN; `triage.want` 買いたい / Want; `triage.queued` 後で /
@@ -359,23 +359,23 @@ deltas are the authority.
   「オフラインです。接続すると読み込みます」 / "You're offline. The list loads
   when you reconnect."
 - Produces (test helpers, `test_shop_stack.py`): `_open_triage(page)` (☰ →
-  新刊候補, then waits for `#triage-count` to read `(n)`), and
+  新刊, then waits for `#triage-count` to read `(n)`), and
   `_listed_candidate(stack, page, volume, isbn) -> tuple[int, Locator]` (adds a
-  candidate, opens 新刊候補 again, returns its id and card).
+  candidate, opens 新刊 again, returns its id and card).
 
 - [ ] **Step 1: Write the failing tests** in `test_shop_stack.py`. Each clears
       the candidates before and after (`clear_candidates`).
   - `test_triage_lists_candidates_at_aal2` (from the triage test): signed in
-    on 買い物リスト, choose 新刊候補: two candidates, the newer first, each with
+    on 買い物リスト, choose 新刊: two candidates, the newer first, each with
     title, 巻次 and ISBN; `#signin` and `#otp` hidden; `#credit` visible with
     `smoke.CREDIT`; the old colour checks, against
     `#view-triage article.candidate`.
   - `test_triage_empty_list_says_so`: `discovery_candidates` routed to `[]`;
     `#triage-empty` reads 候補はありません.
-  - `test_triage_menu_entry` (D16 new test 1): on 会計, choose 新刊候補: the
-    list shows, its menu entry has `aria-current="page"`, `#menu` hidden,
-    `#scan-fab` hidden, no sign-in form. Choose 買い物リスト: marked current,
-    `#scan-fab` visible. Add a candidate, choose 新刊候補 again: listed.
+  - `test_triage_menu_entry` (D16 new test 1): on 会計, choose 新刊: the list
+    shows, its menu entry has `aria-current="page"`, `#menu` hidden, `#scan-fab`
+    hidden, no sign-in form. Choose 買い物リスト: marked current, `#scan-fab`
+    visible. Add a candidate, choose 新刊 again: listed.
   - `test_triage_amazon_cover`: as the old test, the mark's path now
     `/shop/amazon-mark.png` (`expect_amazon_mark`).
   - `test_triage_english_from_menu` (from `message_follows_language_toggle`):
@@ -387,13 +387,13 @@ deltas are the authority.
     `scrollWidth > clientWidth`, and each is at least 44 px high. The old "two
     rows" check goes (D12).
   - `test_triage_offline_says_so_and_reloads_on_reconnect`: list shown; go
-    offline; choose 新刊候補: `#triage-status` reads
+    offline; choose 新刊: `#triage-status` reads
     「オフラインです。接続すると読み込みます」, not "TypeError", and no card is
     listed. Go online: the candidate is listed, the status line hidden, with no
     tap.
   - `test_language_toggle`: its menu lists become
-    `["買い物リスト", "検索", "会計", "購入履歴", "新刊候補"]` and
-    `["Shopping list", "Search", "Checkout", "Purchases", "New candidates"]`.
+    `["買い物リスト", "検索", "会計", "購入履歴", "新刊"]` and
+    `["Shopping list", "Search", "Checkout", "Purchases", "Newly published"]`.
 - [ ] **Step 2: Delete the old tests** these replace from `test_stack.py`:
       `lists_candidates_at_aal2`, `empty_list_says_so`, `amazon_cover`,
       `credit_line`, `message_follows_language_toggle`,
@@ -411,13 +411,13 @@ deltas are the authority.
     or `"triage"`; `showPanel("triage")` calls `loadCandidates()` when `appView`
     is true, else `showCandidatesLoading()`; `showView` off the app view calls
     `clearCandidates()`; `route()`'s `"offline"` branch calls
-    `showCandidatesOffline()` when 新刊候補 is shown; `syncPass`, after a pass
-    ending `ok`, calls `loadCandidates()` when 新刊候補 is shown, and after one
+    `showCandidatesOffline()` when 新刊 is shown; `syncPass`, after a pass
+    ending `ok`, calls `loadCandidates()` when 新刊 is shown, and after one
     ending `offline` calls `showCandidatesOffline()` if the last load failed
     offline; `chooseLang` calls `relabelCandidates()`.
   - `shop.css`: append triage.css's candidate rules under
-    `/* 新刊候補 (unified-app D12) */`, scoped to `#view-triage` (and the
-    renamed ids), with `#view-triage .actions` as
+    `/* 新刊 (unified-app D12) */`, scoped to `#view-triage` (and the renamed
+    ids), with `#view-triage .actions` as
     `display: flex; flex-wrap: wrap; gap: 0.5rem` and no 420 px query. Drop the
     rules D12 lists.
   - `sw.js`: add `"triage.js"` to `PRECACHE` in name order; run
@@ -425,7 +425,7 @@ deltas are the authority.
 - [ ] **Step 5: Run them and see them pass.** The same command, then
       `uv run --locked pytest tests/app -q`. Expected: PASS.
 - [ ] **Step 6: Commit.**
-      `jj commit -m "feat(app): 新刊候補 as a view of the shop app (#356)"`
+      `jj commit -m "feat(app): 新刊 as a view of the shop app (#356)"`
 
 ### Task 4: Decisions from the cards
 
@@ -477,9 +477,8 @@ deltas are the authority.
     listed, go offline; choose 後で on one and 買いたい on the other: both cards
     leave, `#pending .count` is `2`; ☰ → 買い物リスト: the second copy's card
     shows 買いたい. Route `decide_candidate` to the 40001 answer, go online,
-    choose 新刊候補 and tap 同期: neither card is listed (Review Focus 4).
-    Unroute and tap 同期: `queued` and `want` in the database, `#pending .count`
-    `0`.
+    choose 新刊 and tap 同期: neither card is listed (Review Focus 4). Unroute
+    and tap 同期: `queued` and `want` in the database, `#pending .count` `0`.
   - `test_triage_replay_is_not_a_conflict` (D16 new test 4): route
     `decide_candidate` so its first request is sent with `route.fetch()` and its
     answer dropped with `route.abort()`, the rest continued; choose
@@ -507,9 +506,9 @@ deltas are the authority.
 - [ ] **Step 4: Implement** the Interfaces above (D3's decision part).
 - [ ] **Step 5: Run them and see them pass.** The same command. Expected: PASS.
 - [ ] **Step 6: Commit.**
-      `jj commit -m "feat(app): 新刊候補 decisions go through the outbox (#356)"`
+      `jj commit -m "feat(app): 新刊 decisions go through the outbox (#356)"`
 
-### Task 5: Reopening on 新刊候補, and `/shop/#triage`
+### Task 5: Reopening on 新刊, and `/shop/#triage`
 
 **Files:**
 
@@ -524,18 +523,18 @@ deltas are the authority.
   with `history.replaceState(null, "", location.pathname + location.search)`,
   and picks the first panel: `"triage"` for the hash or
   `prefs.view === "triage"`, else `"list"`, for both the cached first paint and
-  `route()`. A cached first paint on 新刊候補 goes through `showPanel("triage")`
+  `route()`. A cached first paint on 新刊 goes through `showPanel("triage")`
   before `appView` is set, so it shows `showCandidatesLoading()` (and, after
   Task 6, the adds); `route()`'s sync then loads the candidates. A `hashchange`
   listener shows
-  新刊候補 for `#triage` while the app runs, and clears the hash the same way.
+  新刊 for `#triage` while the app runs, and clears the hash the same way.
 
 - [ ] **Step 1: Write the failing test.** Add
       `t.objectStore("prefs").delete("view");` to `RESET_DEVICE`. Add
       `test_triage_reopen_rule` (D16 new test 2):
-  - choose 新刊候補, reload: `#view-triage` is visible and its menu entry is
+  - choose 新刊, reload: `#view-triage` is visible and its menu entry is
     current;
-  - choose 買い物リスト, `page.goto(f"{SHOP}#triage")`: 新刊候補 shows, and
+  - choose 買い物リスト, `page.goto(f"{SHOP}#triage")`: 新刊 shows, and
     `page.url` is `SHOP` (the hash cleared);
   - choose 会計, `page.goto(SHOP)`: `#view-list` shows.
 - [ ] **Step 2: Run it and see it fail.** Run
@@ -545,9 +544,9 @@ deltas are the authority.
 - [ ] **Step 4: Run it and see it pass.** The same command, then the Task 3 and
       4 tests (`-k triage`). Expected: PASS.
 - [ ] **Step 5: Commit.**
-      `jj commit -m "feat(app): reopen on 新刊候補, and /shop/#triage (#356)"`
+      `jj commit -m "feat(app): reopen on 新刊, and /shop/#triage (#356)"`
 
-### Task 6: The adds and 出版社 names move into 新刊候補
+### Task 6: The adds and 出版社 names move into 新刊
 
 **Files:**
 
@@ -560,14 +559,14 @@ deltas are the authority.
 - Produces (`app.js`): `async function renderOwnerLists()`, which draws
   `#variants` and `#adds` from `knownAdds()` and `knownVariants()` (the lines
   `renderSearch` drew, removed from it). Called by `showPanel("triage")`, by
-  `renderQueue` while 新刊候補 is shown, and by `chooseLang`. `renderQueue`
-  still redraws 検索 while it is shown (its results list adds by title). The
-  `#kept-adds-count` handler shows 新刊候補, awaits `renderOwnerLists()`, and
+  `renderQueue` while 新刊 is shown, and by `chooseLang`. `renderQueue` still
+  redraws 検索 while it is shown (its results list adds by title). The
+  `#kept-adds-count` handler shows 新刊, awaits `renderOwnerLists()`, and
   scrolls to `#variants` when shown, else `#adds`.
 - Produces (markup): `#variants` and `#adds` moved, ids and contents unchanged,
   from `#view-search` to `#view-triage`, between its `h2` and `#triage-status`,
   in that order.
-- Produces (test helper): `_open_owner_lists(page)`, ☰ → 新刊候補, waiting for
+- Produces (test helper): `_open_owner_lists(page)`, ☰ → 新刊, waiting for
   `#view-triage` to be visible, replacing `_open_search` in the tests below.
 
 - [ ] **Step 1: Retarget the tests** that read `#adds` or `#variants` (D16;
@@ -576,16 +575,16 @@ deltas are the authority.
     `#kept-adds-count`, and asserts `#view-triage` is shown with `#adds` in the
     viewport. Read `#362`'s box only after a retried condition, as that issue
     says.
-  - `test_kept_add_actions_offline` (The count opens 新刊候補): at 390 px,
-    offline, from 買い物リスト, tap `#kept-adds-count`: `#view-triage` is shown,
-    the not-found add offers 再照会 and 取り下げる, and `#view-search #adds` has
+  - `test_kept_add_actions_offline` (The count opens 新刊): at 390 px, offline,
+    from 買い物リスト, tap `#kept-adds-count`: `#view-triage` is shown, the
+    not-found add offers 再照会 and 取り下げる, and `#view-search #adds` has
     count 0; the rest as before. Also assert `#triage-status` says offline while
     the kept adds are listed (Shown offline).
   - `test_publisher_variants_listed`, `test_add_outcome_shown`,
     `test_add_answer_without_sync`: `_open_owner_lists` in place of
     `_open_search`.
   - `test_title_search_offers_add`: the search part stays in 検索; the assertion
-    on `#adds li` opens 新刊候補 first.
+    on `#adds li` opens 新刊 first.
 - [ ] **Step 2: Run them and see them fail.** Run
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k "kept_add or publisher_variants or add_outcome or add_answer or offers_add" -q`.
       Expected: FAIL, `#adds` not inside `#view-triage`.
@@ -593,7 +592,7 @@ deltas are the authority.
 - [ ] **Step 4: Run them and see them pass.** The same command, then
       `-k "triage or search"`. Expected: PASS.
 - [ ] **Step 5: Commit.**
-      `jj commit -m "feat(app): kept adds and 出版社 names in 新刊候補 (#356, fixes #379)"`
+      `jj commit -m "feat(app): kept adds and 出版社 names in 新刊 (#356, fixes #379)"`
 
 ### Task 7: The triage page's sign-in and loader tests, retargeted onto the shop
 
@@ -671,10 +670,10 @@ failure is a real shop bug: stop and report it rather than change the test.
      `matchMedia("(display-mode: standalone)").matches`, calls
      `location.replace("/shop/#triage")`;
   3. otherwise leaves the message shown. The message, in the body (`lang="ja"`,
-     with an English paragraph `lang="en"`): 「新刊候補は
+     with an English paragraph `lang="en"`): 「新刊は
      漫画女神に移りました。ホーム画面の漫画女神を開いてください。このアイコンは削除できます。」
-     / "新刊候補 is now part of 漫画女神. Open 漫画女神 from your Home Screen.
-     You can delete this icon." No `<a>` element.
+     / "Newly published has moved into 漫画女神. Open 漫画女神 from your Home
+     Screen. You can delete this icon." No `<a>` element.
 - Produces (`stage_apps.py`): `STAGED = ("shop", "triage")` are copied; icons
   are made for `icons.APPS` only. A `triage.png` in the owner's folder is
   neither checked nor used.
@@ -758,7 +757,7 @@ failure is a real shop bug: stop and report it rather than change the test.
   - Step 13, "The triage page", rewritten: `/triage/` serves the moved page,
     which leads to `/shop/#triage`; nothing to write in `triage/config.js`,
     which stays on euterpe unused until `/triage/` is retired; the smoke check
-    `triage page served` checks the moved page and the 新刊候補 files.
+    `triage page served` checks the moved page and the 新刊 files.
   - Under "Deploying to euterpe", one paragraph: `deploy:sync` runs
     `deploy:migrated` first, so it needs the tunnel (step 5) and `MIGRATE_DSN`,
     and stops, naming the files, while any migration is unapplied.
@@ -805,25 +804,25 @@ failure is a real shop bug: stop and report it rather than change the test.
       names as the screen shows them):
   - **iPhone, 漫画女神:** open it online; it reloads into the new version with
     nothing to sign in. Tap ☰: it lists 買い物リスト, 検索, 会計,
-    購入履歴, 新刊候補, then 日本語, English and サインアウト. Tap
-    新刊候補: the round barcode button at the bottom right is gone, and
+    購入履歴, 新刊, then 日本語, English and サインアウト. Tap
+    新刊: the round barcode button at the bottom right is gone, and
     要確認の追加 and 未登録の出版社名, when there are any, sit above the
     candidate cards. Tap ☰ → 買い物リスト: the barcode button is back.
   - **iPhone, offline:** turn on Airplane Mode and open 漫画女神. Tap the number
-    beside 要確認の追加 (if shown): 新刊候補 opens at the adds, each
-    with 再照会 and 取り下げる. 新刊候補 says
+    beside 要確認の追加 (if shown): 新刊 opens at the adds, each
+    with 再照会 and 取り下げる. 新刊 says
     「オフラインです。接続すると読み込みます」. Turn Airplane Mode off: the
     candidate cards appear without a tap.
-  - **iPad, 漫画女神:** open it online, tap ☰ → 新刊候補: candidate cards
+  - **iPad, 漫画女神:** open it online, tap ☰ → 新刊: candidate cards
     (title, 版, 巻次, 発売日, 出版社, ISBN, Amazon's cover where it has one)
     with the buttons 買いたい, 後で, 調べる and 見送り, and no sign-in. On a
     volume you do want, tap 買いたい: the card leaves; tap ☰ →
     買い物リスト: that title and 巻次 is listed as 買いたい. Close 漫画女神
-    from the app switcher and open it again: it opens on 新刊候補.
-  - **iPad, the old 新刊候補 icon:** open it. It shows 「新刊候補は
+    from the app switcher and open it again: it opens on 新刊.
+  - **iPad, the old 新刊 icon:** open it. It shows 「新刊は
     漫画女神に移りました…」 and the English line, with nothing to tap. If it
     opens 漫画女神's sign-in instead, stop and tell the builder
-    (`navigator.standalone` was not true there). Then delete the 新刊候補
+    (`navigator.standalone` was not true there). Then delete the 新刊
     icon.
 - [ ] **Step 5: Commit.**
       `jj commit -m "docs(openspec): unified-app verified; scenario map (#356)"`
@@ -856,12 +855,12 @@ marks a test already on main that keeps covering an unchanged scenario.
 
 | Scenario                                        | Test                                                                                           |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| The iPad reopens on 新刊候補                    | `test_triage_reopen_rule` (first part)                                                         |
-| The address names 新刊候補                      | `test_triage_reopen_rule` (second part)                                                        |
+| The iPad reopens on 新刊                        | `test_triage_reopen_rule` (first part)                                                         |
+| The address names 新刊                          | `test_triage_reopen_rule` (second part)                                                        |
 | Otherwise the app opens on the shopping list    | `test_triage_reopen_rule` (third part)                                                         |
 | Opening the list                                | existing `test_language_toggle`                                                                |
 | Views from the menu                             | `test_language_toggle` (five views, Task 3)                                                    |
-| 新刊候補 from the menu                          | `test_triage_menu_entry`                                                                       |
+| 新刊 from the menu                              | `test_triage_menu_entry`                                                                       |
 | Back to shopping from the menu                  | `test_triage_menu_entry`                                                                       |
 | Kept adds counted and listed first              | `test_kept_adds_ask_for_owner` (retargeted)                                                    |
 | Next retry shown                                | `test_kept_adds_ask_for_owner`                                                                 |
@@ -877,15 +876,15 @@ marks a test already on main that keeps covering an unchanged scenario.
 | No making from the book for a non-Japanese ISBN | `test_kept_add_actions_offline`; existing bun `test_owner_nodes_from_offers`                   |
 | A warning shown on the settled add              | existing bun `test_warning_lines`                                                              |
 | Awaiting NDL shown                              | `test_kept_add_actions_offline`                                                                |
-| The count opens 新刊候補                        | `test_kept_add_actions_offline` (count tap at 390 px, offline); `test_kept_adds_ask_for_owner` |
+| The count opens 新刊                            | `test_kept_add_actions_offline` (count tap at 390 px, offline); `test_kept_adds_ask_for_owner` |
 | Queue survives a relaunch                       | existing `test_queue_survives_relaunch`                                                        |
 | Partial failure keeps the rest                  | existing `test_partial_replay`                                                                 |
 | Serialization failure retried                   | existing `test_40001_retried`                                                                  |
 | Refused write kept for attention                | existing `test_refused_write_attention`                                                        |
-| A 新刊候補 decision made offline is queued      | `test_triage_offline_decision_queued`                                                          |
+| A 新刊 decision made offline is queued          | `test_triage_offline_decision_queued`                                                          |
 | Scan from the floating button                   | existing `test_language_toggle`; existing `test_camera_off_away_from_scan`                     |
 | Clear of the content's end                      | existing `test_isbn_not_truncated_320px`                                                       |
-| Hidden on 新刊候補                              | `test_triage_menu_entry`                                                                       |
+| Hidden on 新刊                                  | `test_triage_menu_entry`                                                                       |
 
 ### client/triage-page
 
@@ -906,6 +905,6 @@ marks a test already on main that keeps covering an unchanged scenario.
 | English from the app's menu                   | `test_triage_english_from_menu`                                                            |
 | Shown offline                                 | `test_triage_offline_says_so_and_reloads_on_reconnect`; `test_kept_add_actions_offline`    |
 | Reloads when the network returns              | `test_triage_offline_says_so_and_reloads_on_reconnect`                                     |
-| Wanted in 新刊候補, listed in the shop        | `test_triage_offline_decision_queued`; `test_triage_kind_in_the_queue`                     |
+| Wanted in 新刊, listed in the shop            | `test_triage_offline_decision_queued`; `test_triage_kind_in_the_queue`                     |
 | In a browser tab                              | `test_moved_page`                                                                          |
 | From the old Home Screen icon                 | `test_moved_page`                                                                          |

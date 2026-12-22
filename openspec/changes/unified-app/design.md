@@ -7,6 +7,9 @@ owner's Gate 2 answers and the builder check are marked "(Gate 2)".
 
 ## Changed since Gate 1
 
+The view is named 「新刊」 / "Newly published" (owner, 2026-12-21;
+was 「新刊候補」 / "New candidates").
+
 ### Approach B (owner, 2026-12-21)
 
 The owner chose approach B: one write path for the whole app. That changes what
@@ -15,10 +18,10 @@ was approved at Gate 1, so the owner should review these first.
 **Spec deltas** (`specs/client/…`):
 
 1. **shopping-pwa, "Offline write queue"** (MODIFIED). Gate 1 excepted
-   新刊候補's decisions from the queue. Now they go through it, like every write
+   新刊's decisions from the queue. Now they go through it, like every write
    except adds, which is main's text again plus a sentence naming the decisions.
-   The scenario "A 新刊候補 decision is not queued" is replaced by
-   "A 新刊候補 decision made offline is queued".
+   The scenario "A 新刊 decision is not queued" is replaced by "A 新刊 decision
+   made offline is queued".
 2. **triage-page, "A candidate can be kept or dismissed"** (newly MODIFIED; Gate
    1 left main's text alone). Each decision is a queued write. The candidate
    leaves the list as soon as the decision is queued, and a refused decision
@@ -29,18 +32,18 @@ was approved at Gate 1, so the owner should review these first.
    next reload. Two scenarios are new:
    - "Handled elsewhere reaches 要確認";
    - "A replay is not a conflict".
-3. **triage-page, "新刊候補 needs the network"** (ADDED). It now covers only the
+3. **triage-page, "新刊 needs the network"** (ADDED). It now covers only the
    list: the decision clauses are gone. The scenario "A candidate decided
    elsewhere" moved to item 2 as "Handled elsewhere reaches 要確認".
 4. **triage-page, "A kept candidate reaches the shopping list"** (ADDED). The
    copy is on the shopping list **at once**, from the device's snapshot, online
-   or offline. Gate 1 had it arrive through a sync run on leaving 新刊候補.
+   or offline. Gate 1 had it arrive through a sync run on leaving 新刊.
 
 **Proposal** (`proposal.md`). Its passages written for online-only decisions are
 revised in place, each marked "(revised at Gate 2)":
 
 - What Changes items 4 and 8 (numbered 4 and 6 at Gate 1);
-- the non-goal "Offline 新刊候補";
+- the non-goal "Offline 新刊";
 - "No schema, migration, RPC…";
 - Modified Capabilities;
 - Impact;
@@ -59,17 +62,17 @@ new outbox kind in `sync.js` (D3). Gate 1 had neither.
    - Spec: triage-page "A candidate can be kept or dismissed" no longer lists
      the discovery worker among those whose decision is not overwritten. It
      gains the scenario "The owner's choice beats the worker's release".
-6. **Kept adds and unlinked 出版社 names move into 新刊候補** (owner: "yes,
+6. **Kept adds and unlinked 出版社 names move into 新刊** (owner: "yes,
    consolidate it all"; D19). The list of adds (kept adds first, with every
    kept-add action) and 「未登録の出版社名」 move out of 検索 and into
-   新刊候補, above the candidates: moved, not duplicated. The header's
-   要確認の追加 count opens 新刊候補 there. This fixes #379.
+   新刊, above the candidates: moved, not duplicated. The header's
+   要確認の追加 count opens 新刊 there. This fixes #379.
    - Spec: shopping-pwa "Kept adds ask for the owner" is newly MODIFIED, from
-     main's text, and gains the scenario "The count opens 新刊候補". The
-     shopping-pwa menu requirement names what 新刊候補 holds.
+     main's text, and gains the scenario "The count opens 新刊". The
+     shopping-pwa menu requirement names what 新刊 holds.
    - Spec: triage-page "The page lists discovered copies after a second factor"
-     says the adds list is shown above the candidates. "新刊候補 needs the
-     network" says the adds list shows offline.
+     says the adds list is shown above the candidates. "新刊 needs the network"
+     says the adds list shows offline.
 7. **The moved page shows only a message** (Claude's call, settled by the
    coordinator; D6). Opened from the old icon, `/triage/` tells the owner to
    open 漫画女神 from the Home Screen and delete this icon. It has **no link**:
@@ -100,17 +103,17 @@ drifting out of currency with each other." At Gate 2: "yes, consolidate it all".
 
 Two goals, then:
 
-- **One icon.** 新刊候補 becomes a view of the app at `/shop/`. Everything that
-  asks the owner to decide (candidates, kept adds, unlinked 出版社 names) is in
-  that one view.
+- **One icon.** 新刊 becomes a view of the app at `/shop/`. Everything that asks
+  the owner to decide (candidates, kept adds, unlinked 出版社 names) is in that
+  one view.
 - **One data flow.** A decision on a candidate is written the way every other
   write in the app is written: queued on the device, applied to the local
   snapshot at once, and sent by the same replay. So the shopping list never
-  disagrees with what was just decided in 新刊候補, whatever the signal.
+  disagrees with what was just decided in 新刊, whatever the signal.
 
 ## Goals
 
-- 新刊候補 is one more ☰ entry in 漫画女神, with the app's sign-in, language,
+- 新刊 is one more ☰ entry in 漫画女神, with the app's sign-in, language,
   service worker and install.
 - A decision (買いたい, 後で, 調べる, 見送り) is an outbox write, replayed with
   `withRetry` like every other kind.
@@ -119,8 +122,7 @@ Two goals, then:
 - A decision another device beat lands in 要確認, named by title and 巻次. A
   replay of this device's own decision never does. The worker's release never
   beats the owner (Gate 2).
-- The kept adds and unlinked 出版社 names sit in 新刊候補, reached from ☰ or
-  the
+- The kept adds and unlinked 出版社 names sit in 新刊, reached from ☰ or the
   要確認の追加 count, offline too (Gate 2).
 - The old `/triage/` address and the old Home Screen icon lead the owner to the
   app.
@@ -144,7 +146,7 @@ Two goals, then:
 Things this design must not do:
 
 - **No second write path.** No `db.from("個別資料").update(...)` left in the
-  view. Nothing in 新刊候補 writes except through `enqueue`.
+  view. Nothing in 新刊 writes except through `enqueue`.
 - **No conflict shown for the device's own write.** A decision this device
   already applied must never read as "handled elsewhere" (D10).
 - **No second adds list** (Gate 2). The adds and 出版社 names are moved, with
@@ -203,27 +205,27 @@ the same IndexedDB transaction, and replayed by `sync.js`'s pass with
 
 ### A. Shared client, direct writes, and a sync on leaving (rejected)
 
-新刊候補 keeps its direct conditional update (`status = 'pending'`), using the
-app's `db` client, and the app runs its sync when the owner leaves the view (the
-Gate 1 design).
+新刊 keeps its direct conditional update (`status = 'pending'`), using the app's
+`db` client, and the app runs its sync when the owner leaves the view (the Gate
+1 design).
 
 - **For:** no migration, no new outbox kind; the conflict shows on the card at
   once, as it does today.
 - **Against:** two write paths. Between the decision and the next sync, the
-  shopping list disagrees with 新刊候補 (the drift window). If the signal drops
+  shopping list disagrees with 新刊 (the drift window). If the signal drops
   mid-decision, the decision is lost, and only an error line on the card says
   so. That is the "drifting out of currency" the owner wants gone.
 
 ### Offline candidates in the snapshot (rejected at Gate 1)
 
-`discovery_candidates` joins `SNAPSHOT_SOURCES`, so 新刊候補 works offline too.
+`discovery_candidates` joins `SNAPSHOT_SOURCES`, so 新刊 works offline too.
 
 - **For:** triage on a plane.
 - **Against:** the owner declined it at Gate 1 (Q2). It adds a source fetched on
   every sync, for a list that is used at home. Approach B gives the part that
   matters on the road: decisions survive a weak signal.
 
-### A header switch between shopping and 新刊候補 (rejected at Gate 1)
+### A header switch between shopping and 新刊 (rejected at Gate 1)
 
 A two-way switch in the header, in place of a menu entry.
 
@@ -244,7 +246,7 @@ The app stays at `/shop/`, with its scope, manifest, name (漫画女神), icon,
 `storageKey` (`manga-megami-shop`) and service worker. Keeping the scope keeps
 each existing install's session, snapshot and outbox.
 
-### D2. 新刊候補 is a view of the shop app (Gate 1, unchanged)
+### D2. 新刊 is a view of the shop app (Gate 1, unchanged)
 
 Its markup moves into `app/shop/index.html` as
 `<section id="view-triage" data-view-panel="triage" hidden>`, with its card
@@ -303,18 +305,18 @@ candidates (D19, Gate 2).
 
 Unchanged from Gate 1:
 
-- the 新刊候補 entry;
-- the scan button hides on 新刊候補;
-- reopening on 新刊候補 when it was the last view shown;
-- `/shop/#triage` opens 新刊候補.
+- the 新刊 entry;
+- the scan button hides on 新刊;
+- reopening on 新刊 when it was the last view shown;
+- `/shop/#triage` opens 新刊.
 
-What B changes: leaving 新刊候補 **no longer triggers a sync**. Gate 1 needed
-that sync to bring a kept candidate to the shopping list. Under B the snapshot
+What B changes: leaving 新刊 **no longer triggers a sync**. Gate 1 needed that
+sync to bring a kept candidate to the shopping list. Under B the snapshot
 already holds it (D11), and the decision's own `sync()` sends it.
 
 - **The menu's order** (Claude's call: the views first, then settings):
   1. 買い物リスト, 検索, 会計, 購入履歴;
-  2. **新刊候補**;
+  2. **新刊**;
   3. the rule, 日本語, English, サインアウト.
 
   It is a `<button data-menu="triage" data-i18n="menuTriage">`. It inherits
@@ -322,10 +324,9 @@ already holds it (D11), and the decision's own `sync()` sends it.
 
 - **The scan button:** `showScanButton()` hides `#scan-fab` when `panelShown` is
   `"scan"` or `"triage"`.
-- **The menu marks 新刊候補 current** by the existing `aria-current` loop in
+- **The menu marks 新刊 current** by the existing `aria-current` loop in
   `showPanel`.
-- **The 要確認の追加 count** in the queue strip also opens 新刊候補 (D19, Gate
-  2).
+- **The 要確認の追加 count** in the queue strip also opens 新刊 (D19, Gate 2).
 
 ### D5. One sign-in: the shop's session (Gate 1, unchanged)
 
@@ -341,11 +342,11 @@ as it empties `#list`, so no titles stay behind a sign-in form.
 - **In a browser tab:** `location.replace("/shop/#triage")`.
 - **Installed** (`navigator.standalone`, or
   `matchMedia("(display-mode: standalone)")`): a message only (Gate 2). In
-  Japanese and English, it says that 新刊候補 is now in 漫画女神, to open
+  Japanese and English, it says that 新刊 is now in 漫画女神, to open
   漫画女神 from the Home Screen, and that this icon can be deleted.
   - **No link** (Claude's call, settled by the coordinator). On iOS, a link out
     of a standalone app opens in Safari, where the owner isn't signed in, so a
-    link would lead to a sign-in form, not to 新刊候補.
+    link would lead to a sign-in form, not to 新刊.
 - **The old page's leftovers** (Claude's call). The script removes the old
   page's `localStorage` keys: `triage.lang`, and supabase-js's default session
   key `sb-<first label of the host>-auth-token`. It reads neither.
@@ -559,7 +560,7 @@ snapshot shows it no longer needs the owner:
 ### D12. Styles: triage.css folds into shop.css, scoped (Claude's call)
 
 The candidate rules of `triage.css` are appended to `shop.css` under a
-`/* 新刊候補 (unified-app D12) */` heading, each selector prefixed with
+`/* 新刊 (unified-app D12) */` heading, each selector prefixed with
 `#view-triage`. These are `#empty`, `#list`, `.candidate …`, `.error` and
 `.actions`.
 
@@ -582,7 +583,7 @@ The candidate rules of `triage.css` are appended to `shop.css` under a
 
 ### D13. 要確認 for decisions (Claude's call)
 
-The 要確認 strip (`#attention`) shows on 新刊候補. `showPanel` hides it only
+The 要確認 strip (`#attention`) shows on 新刊. `showPanel` hides it only
 on 購入履歴, so this needs no code; the design just confirms it.
 
 `attentionText` gains a branch for kind `triage`. The name is `meta.label`
@@ -607,11 +608,11 @@ kinds, stays in #399.
     not in `localStorage`: it is `prefs`' `lang` key, read in `boot()`. So
     `prefs` _is_ beside the language, and `boot()` already awaits prefs before
     its first `showPanel`.
-  - `showPanel` writes `"triage"` for 新刊候補, and `"list"` for any other
-    panel, scan included, so a launch after the scan view opens on
+  - `showPanel` writes `"triage"` for 新刊, and `"list"` for any other panel,
+    scan included, so a launch after the scan view opens on
     買い物リスト as the spec says. The write is not awaited, and a failed write
     is ignored.
-  - 新刊候補 reached through the 要確認の追加 count counts as shown (Gate 2,
+  - 新刊 reached through the 要確認の追加 count counts as shown (Gate 2,
     Claude's call): one rule, "the last view shown", is easier to predict than a
     rule that depends on how the view was reached.
 - **`#triage`:** `boot()` reads `location.hash`. If it is `#triage`, it clears
@@ -624,18 +625,18 @@ kinds, stays in #399.
   A `hashchange` listener does the same while the app runs.
 
 - **The first paint:** `boot()` today shows the cached list before `route()`.
-  When the first panel is 新刊候補, it shows that panel instead: the adds from
-  the cache at once, and 読み込み中… in place of the candidates. `route()` loads
-  the candidates once the session is at aal2.
+  When the first panel is 新刊, it shows that panel instead: the adds from the
+  cache at once, and 読み込み中… in place of the candidates. `route()` loads the
+  candidates once the session is at aal2.
   - Offline launch (`route()`'s `"offline"` view): the candidates part says
     offline. The `online` sync then loads it (D3).
 
 ### D15. Pull-down and the ⟳ button (Claude's call)
 
-- **Pull-down on 新刊候補** runs the app's normal `sync({feedback: true})`: send
-  the outbox, then refresh the snapshot. After the pass, `syncPass` reloads the
-  candidates when 新刊候補 is shown and the pass ended `ok`. `pullAllowed()`
-  needs no change: the view is inside `#app`, and the scan view is hidden.
+- **Pull-down on 新刊** runs the app's normal `sync({feedback: true})`: send the
+  outbox, then refresh the snapshot. After the pass, `syncPass` reloads the
+  candidates when 新刊 is shown and the pass ended `ok`. `pullAllowed()` needs
+  no change: the view is inside `#app`, and the scan view is hidden.
 - **The order matters:** the list is read after the sends, so a decision just
   sent doesn't flash back as a candidate.
 - **⟳ goes.**
@@ -694,13 +695,13 @@ dropped, per `tests-carry-their-weight`.
 **New stack tests,** each covering several scenarios:
 
 1. **Menu:**
-   - 会計 → 新刊候補: listed, marked current, menu closed, scan button hidden,
-     no sign-in form;
+   - 会計 → 新刊: listed, marked current, menu closed, scan button hidden, no
+     sign-in form;
    - → 買い物リスト: marked, scan button back;
-   - a copy discovered meanwhile, then → 新刊候補: listed.
+   - a copy discovered meanwhile, then → 新刊: listed.
 2. **Reopen:**
-   - show 新刊候補, reload: 新刊候補;
-   - 買い物リスト last, open `/shop/#triage`: 新刊候補, and the hash is cleared;
+   - show 新刊, reload: 新刊;
+   - 買い物リスト last, open `/shop/#triage`: 新刊, and the hash is cleared;
    - 会計 last, open `/shop/`: 買い物リスト.
 3. **Offline decision:**
    - with the list shown, go offline and choose 買いたい: the card goes, one
@@ -718,11 +719,11 @@ dropped, per `tests-carry-their-weight`.
      message, has no `<a>` element, and makes no `/rest` or `/auth` request.
 
 **The kept-add and variant tests** (Gate 2, D19): those that open 検索 to reach
-`#adds` or `#variants` open 新刊候補 instead, through a helper that replaces
+`#adds` or `#variants` open 新刊 instead, through a helper that replaces
 `_open_search` for them. These are:
 
-- `test_kept_adds_ask_for_owner`, which also taps the count: 新刊候補 is shown
-  at the list ("The count opens 新刊候補");
+- `test_kept_adds_ask_for_owner`, which also taps the count: 新刊 is shown at
+  the list ("The count opens 新刊");
 - `test_kept_add_actions_offline`, which reaches the list offline from the
   count, at 390 px ("Phone use while shopping");
 - `test_publisher_variants_listed`;
@@ -783,12 +784,12 @@ read the adds sections, and retargets only those that do.
 **Moving the installs over** (owner, after `deploy:sync`):
 
 - **iPhone (漫画女神):** open it online. It finds the new `VERSION` and reloads.
-  The session, snapshot and outbox are kept. ☰ now lists 新刊候補, and the
+  The session, snapshot and outbox are kept. ☰ now lists 新刊, and the
   要確認の追加 count opens it.
-- **iPad (漫画女神 and 新刊候補):**
-  1. Open 漫画女神 online. It reloads into the new version. Choose 新刊候補
+- **iPad (漫画女神 and 新刊):**
+  1. Open 漫画女神 online. It reloads into the new version. Choose 新刊
      in ☰: the kept adds and the candidates are listed, with no sign-in.
-  2. Open the old 新刊候補 icon. It should show the message (Gate 2: open
+  2. Open the old 新刊 icon. It should show the message (Gate 2: open
      漫画女神 from the Home Screen, and delete this icon), not redirect.
   3. Delete the old icon.
 
@@ -882,7 +883,7 @@ The scenario "The owner's choice beats the worker's release" pins it.
 release does what it did. The record of it is internal, and named in the
 function's comment.
 
-### D19. Kept adds and 出版社 names move into 新刊候補 (owner, Gate 2)
+### D19. Kept adds and 出版社 names move into 新刊 (owner, Gate 2)
 
 The owner's answer: "yes, consolidate it all". This fixes #379.
 
@@ -899,15 +900,15 @@ The owner's answer: "yes, consolidate it all". This fixes #379.
   - the add form.
 - **One code path:**
   - the part of `renderSearch` that draws `#variants` and `#adds` becomes its
-    own function. It is called when 新刊候補 is shown, from `renderQueue`
-    while 新刊候補 is shown (in place of the `renderSearch` redraw), and on a
+    own function. It is called when 新刊 is shown, from `renderQueue`
+    while 新刊 is shown (in place of the `renderSearch` redraw), and on a
     language change;
   - the click handlers on `#adds` and `#variants`, and the kept-add dialogs, are
     unchanged, since the ids move with the sections;
   - `renderSearch` no longer draws them.
 - **Offline:** the sections are drawn from the snapshot and the `adds` store, so
   they show with no network. Only the candidates part says offline.
-- **The 要確認の追加 count** (`#kept-adds-count`) shows 新刊候補 and scrolls to
+- **The 要確認の追加 count** (`#kept-adds-count`) shows 新刊 and scrolls to
   `#variants` when it is listed, else `#adds`, as it did in 検索.
   - On the phone in a shop, tapping the count reaches every kept-add action,
     offline included. The scan button hides there (D4), as it would on any view
@@ -916,11 +917,11 @@ The owner's answer: "yes, consolidate it all". This fixes #379.
 - **Spec:**
   - shopping-pwa "Kept adds ask for the owner" is MODIFIED from main's text. It
     says where the list is, what the count does, and that both work offline,
-    with the new scenario "The count opens 新刊候補". Its other scenarios are
+    with the new scenario "The count opens 新刊". Its other scenarios are
     main's, unchanged.
   - "Unlinked 出版社 names ask for the owner" already says "with the kept adds",
     so it follows with no change.
-  - The menu requirement's 新刊候補 entry now names all three things it holds.
+  - The menu requirement's 新刊 entry now names all three things it holds.
 
 ### D20. Migration first, enforced (Claude's call, settled by the coordinator; Gate 2)
 
@@ -954,15 +955,15 @@ This change moves those same triage files and tests into the shop.
 
 **Order: unified-app first.** The guess is right, for three reasons:
 
-- **The audit's 新刊候補 fixes then land once, in the shop's view.** Its task
-  2.2 (nowrap actions in a wrapping row) is done here by D12. Its triage header
+- **The audit's 新刊 fixes then land once, in the shop's view.** Its task 2.2
+  (nowrap actions in a wrapping row) is done here by D12. Its triage header
   scenario ("The header at 320 px": 「サインアウト」 and the title) loses its
-  subject, since 新刊候補 has no header of its own. The shop's header is "Every
+  subject, since 新刊 has no header of its own. The shop's header is "Every
   label in the shop at 320 px".
 - **Its 巻次 span** (task 3.2) is written once, in `app/shop/triage.js`, rather
   than in `app/triage/triage.js` and then moved.
 - **Its strings test** (D6) reads one table, the shop's `LABELS`, which now
-  holds 新刊候補's strings.
+  holds 新刊's strings.
 
 Audit first costs more:
 
@@ -974,23 +975,23 @@ Audit first costs more:
 **What `ui-audit-rules` must rebase over** when unified-app has merged:
 
 - `app/triage/` holds only the moved page: no `triage.css` or `triage.js`;
-- 新刊候補's styles are the `#view-triage` section of `shop.css`, and its module
-  is `app/shop/triage.js`;
+- 新刊's styles are the `#view-triage` section of `shop.css`, and its module is
+  `app/shop/triage.js`;
 - the triage stack tests are in `test_shop_stack.py`, on the shop's harness, so
-  its "新刊候補 in WebKit" helper is the shop's;
-- its scenarios "新刊候補's actions with a cover at 390 px" and "新刊候補's
-  controls" still hold, against the view;
+  its "新刊 in WebKit" helper is the shop's;
+- its scenarios "新刊's actions with a cover at 390 px" and "新刊's controls"
+  still hold, against the view;
 - "The header at 320 px" should be reworded to the app's header, or dropped;
 - its tasks 1.1 and 2.2 shrink (the `.actions` row is already a wrapping flex
   row);
-- its D6's "新刊候補's strings" means the shop's `LABELS`;
+- its D6's "新刊's strings" means the shop's `LABELS`;
 - (Gate 2) its "Every label in the shop at 320 px" scenario lists 検索 among the
   views to check. The kept-add cards and the 出版社 names are now in
-  新刊候補, so that view belongs in its list.
+  新刊, so that view belongs in its list.
 
-**If the audit merges first** instead, this change carries its 新刊候補 fixes
-into the `#view-triage` section and moves its new tests. That is about half an
-hour more here.
+**If the audit merges first** instead, this change carries its 新刊 fixes into
+the `#view-triage` section and moves its new tests. That is about half an hour
+more here.
 
 **No delta collision.** `ui-audit-rules` modifies shopping-pwa "Cards show every
 value in full". This change doesn't touch that requirement. It modifies:
@@ -1004,18 +1005,18 @@ The audit modifies none of those.
 
 **The audit's rules, here:** not applied. Nothing built here breaks them:
 
-- the 新刊候補 menu entry and the moved actions are shop `button`s, so nowrap
-  and at least 44 × 44 (D4, D12);
+- the 新刊 menu entry and the moved actions are shop `button`s, so nowrap and at
+  least 44 × 44 (D4, D12);
 - the actions row wraps between whole buttons (D12);
 - the moved adds sections keep the shop's styles, unchanged (D19).
 
 **The audit's yardstick** (its design, "not added by this change"):
 
-| Rule                    | This change                                                                                                                                                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Size classes            | **Left** to the 新刊候補 layout change. Today both pages are a 40 rem column, so folding in changes nothing on the iPad.                                                                                                               |
-| One menu                | **Left** to the header-and-menu change (storage line). This change moves _towards_ it and adds nothing to the bar: triage's EN, ⟳ and サインアウト go, and 新刊候補 uses ☰'s language and sign-out.                                   |
-| Scan button stays clear | **Left** to the header-and-menu change. That change will modify "Scanning starts from a floating button" (owner, 2026-12-21), which this change also modifies (hidden on 新刊候補), so it must start from this change's archived text. |
+| Rule                    | This change                                                                                                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Size classes            | **Left** to the 新刊 layout change. Today both pages are a 40 rem column, so folding in changes nothing on the iPad.                                                                                                               |
+| One menu                | **Left** to the header-and-menu change (storage line). This change moves _towards_ it and adds nothing to the bar: triage's EN, ⟳ and サインアウト go, and 新刊 uses ☰'s language and sign-out.                                   |
+| Scan button stays clear | **Left** to the header-and-menu change. That change will modify "Scanning starts from a floating button" (owner, 2026-12-21), which this change also modifies (hidden on 新刊), so it must start from this change's archived text. |
 
 **Order with the future header-and-menu change:** it will also modify "A header
 menu reaches the purchase list", so it should start after this change is
@@ -1037,7 +1038,7 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
   its surviving form.
 - **#379** (Triage page: the kept-add and 出版社 variant actions). Fixed by D19
   (Gate 2, the owner's answer): the kept adds, every kept-add action and the
-  unlinked 出版社 names are in 新刊候補.
+  unlinked 出版社 names are in 新刊.
 
 **Left open:**
 
@@ -1048,7 +1049,7 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
 - **#391** (sync lock follow-ups). None of its three items is on the decision
   path's behaviour. Its item 2 (`lockedPass` timeout detection) is a one-liner
   the builder may fold in if `sync.js` is open anyway, but it isn't needed here.
-- **#270** (filter and batch actions on 新刊候補). Its own change, built on this
+- **#270** (filter and batch actions on 新刊). Its own change, built on this
   view (Gate 1).
 - **#189** (書影 covers on triage cards). Blocked by #74. The Amazon covers stay
   as they are.
@@ -1057,10 +1058,10 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
 - **#178** (how a pending discovered copy gets purchase rows). An investigation.
   This change only routes its symptom (`has_records`) to 要確認 (D13).
 - **#362 and #295** (flaky shop stack tests). #362's test,
-  `test_kept_adds_ask_for_owner`, is retargeted to 新刊候補 here (D19). The
-  builder should read its box only after a retried condition, as #362 says,
-  since the test is being edited anyway. #362 stays open until that flake is
-  seen gone in CI. #295 is untouched.
+  `test_kept_adds_ask_for_owner`, is retargeted to 新刊 here (D19). The builder
+  should read its box only after a retried condition, as #362 says, since the
+  test is being edited anyway. #362 stays open until that flake is seen gone in
+  CI. #295 is untouched.
 - **Matched by the search but not about these files:** #356 is this change.
   #310, #291, #82, #324, #255, #54 and #407 mention triage, `SETTLED` or
   `app.js` in passing.
@@ -1068,7 +1069,7 @@ run on 2026-12-21. The terms were `app/shop/app.js`, `app.js`, `sync.js`,
 ## What's left to the builder
 
 - **Names:**
-  - the i18n keys for 新刊候補's labels (`menuTriage` and the moved triage keys,
+  - the i18n keys for 新刊's labels (`menuTriage` and the moved triage keys,
     prefixed where they clash with the shop's, such as `title` and `queued`);
   - the CSS selector details under `#view-triage`;
   - the function split out of `renderSearch` (D19);

@@ -1,4 +1,4 @@
-// 新刊候補, a view of the app (unified-app D2, D3; ported from
+// 新刊, a view of the app (unified-app D2, D3; ported from
 // app/triage/triage.js). The list is read live from discovery_candidates each
 // time the view is shown and after each sync that reaches the server, and is
 // never stored: offline, the view says so and lists nothing. The app owns the

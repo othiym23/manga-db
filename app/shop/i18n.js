@@ -76,8 +76,8 @@ export const LABELS = {
     attention: "要確認",
     changedElsewhere: "他で変更済み",
     nowStatus: "現在",
-    // 新刊候補 (unified-app D2): the view's labels, from the triage page.
-    menuTriage: "新刊候補",
+    // 新刊 (unified-app D2): the view's labels, from the triage page.
+    menuTriage: "新刊",
     "triage.title": "書名",
     "triage.edition": "版",
     "triage.volume": "巻次",
@@ -387,8 +387,8 @@ export const LABELS = {
     attention: "Needs attention",
     changedElsewhere: "Changed elsewhere",
     nowStatus: "now",
-    // 新刊候補 (unified-app D2): the view's labels, from the triage page.
-    menuTriage: "New candidates",
+    // 新刊 (unified-app D2): the view's labels, from the triage page.
+    menuTriage: "Newly published",
     "triage.title": "Title",
     "triage.edition": "Edition",
     "triage.volume": "Volume",

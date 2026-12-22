@@ -220,7 +220,7 @@ async function refreshStorage() {
 let repeatTimer = null;
 
 // The scan button (Gate 4 changes): shown on the app view, except on the
-// scan view, which it would cover and which it opens, and on 新刊候補,
+// scan view, which it would cover and which it opens, and on 新刊,
 // where there is nothing to scan (unified-app D4).
 let appView = false;
 let panelShown = "list";
@@ -283,7 +283,7 @@ function showPanel(name) {
   // Once the panel is shown: scan.js drops a stream that arrives off it.
   if (name === "scan") startCamera();
   if (name === "search") renderSearch();
-  // 新刊候補 is read live each time it is shown (unified-app D3); before the
+  // 新刊 is read live each time it is shown (unified-app D3); before the
   // session is known it only says it is loading.
   if (name === "triage") {
     renderOwnerLists();
@@ -1120,7 +1120,7 @@ function scheduleLookup(needle) {
 
 // The matches for the search box (search.js): titles, then circles with
 // their placements and 同人誌; with neither, the add form with the searched
-// title. The adds themselves are listed in 新刊候補 (renderOwnerLists;
+// title. The adds themselves are listed in 新刊 (renderOwnerLists;
 // unified-app D19); the title matches include them. Circles are drawn from
 // the cache; once circle_or_title_lookup has answered for this query, each
 // circle its rows cover is drawn with the server's 同人誌 instead.
@@ -1169,7 +1169,7 @@ async function renderSearch({ lookup = true } = {}) {
 }
 
 // The unlinked 出版社 names, then the adds and their outcomes (adds.js), in
-// 新刊候補 above the candidates (unified-app D19). Drawn from the device's
+// 新刊 above the candidates (unified-app D19). Drawn from the device's
 // adds and snapshot, so they show with no network.
 async function renderOwnerLists() {
   const [adds, variants] = await Promise.all([knownAdds(), knownVariants()]);
@@ -1278,7 +1278,7 @@ $("#variants").addEventListener("click", (event) => {
   if (li) onVariantButton(button, li.querySelector(".variant-name")?.textContent ?? "");
 });
 
-// The kept-adds count opens 新刊候補 at the unlinked names, or the adds when
+// The kept-adds count opens 新刊 at the unlinked names, or the adds when
 // none is listed (unified-app D19).
 $("#kept-adds-count").addEventListener("click", async () => {
   showPanel("triage");
@@ -1426,7 +1426,7 @@ async function syncPass(verdict) {
   }
   $("#offline").hidden = result.state !== "offline";
   await renderList();
-  // 新刊候補 follows the server after each pass that reached it, so also when
+  // 新刊 follows the server after each pass that reached it, so also when
   // the network comes back (unified-app D3).
   if (panelShown === "triage" && appView) {
     if (result.state === "ok") await loadCandidates();
@@ -1507,7 +1507,7 @@ function attentionText(item) {
 // 「ボードに戻す」; #kept-adds: the adds and unlinked 出版社 names waiting on
 // the owner (adds.js ownerCount), hidden at none.
 // The search view, when shown, is redrawn too: its title matches include
-// the adds; 新刊候補, when shown, has its adds and 出版社 names redrawn (also
+// the adds; 新刊, when shown, has its adds and 出版社 names redrawn (also
 // on a language change; unified-app D19); and the purchase list, when shown
 // (shop-purchase-list D8).
 async function renderQueue() {
@@ -2006,7 +2006,7 @@ async function boot() {
   // D12: what is cached shows at once; route() then follows the session.
   // With no stored session (signed out) nothing shows before sign-in; the
   // stores themselves are kept, since the outbox may hold unsent writes.
-  // D14: the first panel is 新刊候補 for #triage, or when it was the last
+  // D14: the first panel is 新刊 for #triage, or when it was the last
   // view shown; the hash is cleared so a later reload follows the memory.
   const hashed = location.hash === "#triage";
   if (hashed) clearTriageHash();
@@ -2025,7 +2025,7 @@ function clearTriageHash() {
   history.replaceState(null, "", location.pathname + location.search);
 }
 
-// #triage while the app runs shows 新刊候補 (D14).
+// #triage while the app runs shows 新刊 (D14).
 // Arriving on a sign-in form, it is shown once the owner is in.
 window.addEventListener("hashchange", () => {
   if (location.hash !== "#triage") return;
@@ -2034,7 +2034,7 @@ window.addEventListener("hashchange", () => {
   else pendingPanel = "triage";
 });
 
-// 新刊候補's decisions are sent as a cart toggle's are (unified-app D3).
+// 新刊's decisions are sent as a cart toggle's are (unified-app D3).
 initTriage({ send: () => sync() });
 
 showPanel("list");

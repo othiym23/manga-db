@@ -1541,7 +1541,7 @@ select {
   color: var(--muted);
 }
 
-/* 新刊候補 (unified-app D12): triage.css's candidate rules, scoped to the
+/* 新刊 (unified-app D12): triage.css's candidate rules, scoped to the
    view. Its buttons take the app's button rule (one line, 44 px), so the
    action row wraps whole buttons rather than squeezing four into a grid. */
 #triage-status,

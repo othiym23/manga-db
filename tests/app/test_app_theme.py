@@ -184,7 +184,7 @@ def test_sources_recorded(tmp_path):
     assert problems[0].endswith("run mise run icons")
 
 
-APPS = {"shop": "漫画女神", "triage": "新刊候補"}
+APPS = {"shop": "漫画女神", "triage": "新刊"}
 
 
 class _Head(HTMLParser):
@@ -249,7 +249,7 @@ def test_manifest_icons(app):
 
 def test_triage_manifest():
     manifest = json.loads((REPO / "app/triage/manifest.json").read_text())
-    assert manifest["name"] == manifest["short_name"] == "新刊候補"
+    assert manifest["name"] == manifest["short_name"] == "新刊"
     assert manifest["display"] == "standalone"
     base = "https://h/triage/manifest.json"
     assert urljoin(base, manifest["start_url"]) == "https://h/triage/"

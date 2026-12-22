@@ -34,7 +34,7 @@ const db = window.supabase.createClient(window.location.origin, anonKey);
 // D6: every label, in both languages. The data labels are glossary terms.
 const LABELS = {
   ja: {
-    heading: "新刊候補",
+    heading: "新刊",
     reload: "再読み込み",
     lang: "EN",
     signin: "サインイン",
@@ -66,7 +66,7 @@ const LABELS = {
       `「${title}」${volume ? ` ${volume}` : ""}を見送りますか？`,
   },
   en: {
-    heading: "New candidates",
+    heading: "Newly published",
     reload: "Reload",
     lang: "日本語",
     signin: "Sign in",
