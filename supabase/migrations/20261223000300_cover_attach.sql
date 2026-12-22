@@ -18,7 +18,7 @@ $$;
 
 COMMENT ON ROLE cover_fetcher IS
 'Cover fetcher: claims cover_fetch requests, downloads the image at the url and records the bytes or
-the refusal. Reads and writes cover_fetch only (cover-attach D4)';
+the refusal. Reads and writes cover_fetch only (cover-attach D4; ADR-003 §2)';
 
 ALTER ROLE cover_fetcher SET default_transaction_isolation = 'serializable';
 
@@ -27,6 +27,10 @@ ALTER ROLE cover_fetcher SET default_transaction_isolation = 'serializable';
 --
 
 CREATE TYPE cover_fetch_state AS ENUM ('pending', 'fetching', 'done', 'refused');
+
+COMMENT ON TYPE cover_fetch_state IS
+'Where a cover_fetch request stands: pending (asked), fetching (claimed by the fetcher), done (bytes
+kept) or refused (see cover_fetch_refusal) (cover-attach D4)';
 
 CREATE TYPE cover_fetch_refusal AS ENUM (
     'bad_scheme',
@@ -37,6 +41,10 @@ CREATE TYPE cover_fetch_refusal AS ENUM (
     'timeout',
     'network'
 );
+
+COMMENT ON TYPE cover_fetch_refusal IS
+'Why the fetcher refused a request: bad_scheme, private_address, not_found (any HTTP error; the
+status is beside it), not_image, too_large, timeout or network (cover-attach D4)';
 
 CREATE TABLE cover_fetch (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -71,7 +79,8 @@ pending rows, and the page deletes its row once the cover is saved (cover-attach
 only until then: rows finished more than a day ago are deleted. The key is the volume, the url and
 the time of the request, since the same url may be asked again after a refusal. It is the app''s own
 bookkeeping, so it has an English name; its key to 体現形 is RESTRICT like every other, so a volume with a
-request under a day old cannot be deleted
+request under a day old cannot be deleted. Grants: authenticated may SELECT, DELETE and INSERT
+(体現形_id, url) only; cover_fetcher may SELECT, DELETE and UPDATE the answer columns only (ADR-003 §2)
 FD: id -> 体現形_id, url, state, refusal, http_status, bytes, mime, byte_size, final_url, requested_at, claimed_at, finished_at';
 
 CREATE TRIGGER set_cover_fetch_modified_at BEFORE UPDATE ON cover_fetch
@@ -95,8 +104,8 @@ COMMENT ON FUNCTION cover_fetch_notify() IS
 -- supabase/postgres's default privileges grant anon, authenticated and
 -- service_role everything on new objects: revoke it all, then grant what D4
 -- names. The identity column needs no sequence grant.
-REVOKE ALL ON cover_fetch FROM anon, authenticated, service_role, cover_fetcher;
-REVOKE ALL ON FUNCTION cover_fetch_notify() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON cover_fetch FROM anon, authenticated, service_role, discovery_worker, cover_fetcher;
+REVOKE ALL ON FUNCTION cover_fetch_notify() FROM PUBLIC, anon, authenticated, service_role, discovery_worker;
 GRANT SELECT, DELETE ON cover_fetch TO authenticated, cover_fetcher;
 GRANT INSERT (体現形_id, url) ON cover_fetch TO authenticated;
 GRANT UPDATE (
@@ -148,7 +157,7 @@ boxed, stored), want, queued or digital-only. groups lists which, in the order o
 queued, digital; the links are the 体現形''s amazon_url and publisher_url and the 出版社''s
 homepage_url, and the page falls back from them (cover-attach D2)';
 
-REVOKE ALL ON cover_gaps FROM anon, authenticated, service_role;
+REVOKE ALL ON cover_gaps FROM anon, authenticated, service_role, discovery_worker;
 GRANT SELECT ON cover_gaps TO authenticated;
 
 --
@@ -185,9 +194,7 @@ $$;
 COMMENT ON FUNCTION attach_main_cover(integer, text, text) IS
 'Makes image_path the 体現形''s main 書影 in one transaction: the old main is unmarked, and the new
 row is inserted, or the volume''s existing row with that path is marked. Returns its id. Runs as
-the caller (cover-attach D7)';
+the caller, for authenticated only (cover-attach D7; ADR-003 §2)';
 
-REVOKE ALL ON FUNCTION attach_main_cover(integer, text, text) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION attach_main_cover(integer, text, text) FROM PUBLIC, anon, service_role, discovery_worker;
 GRANT EXECUTE ON FUNCTION attach_main_cover(integer, text, text) TO authenticated;
-GRANT SELECT, INSERT, UPDATE ON 書影 TO authenticated;
-GRANT USAGE ON SEQUENCE 書影_id_seq TO authenticated;

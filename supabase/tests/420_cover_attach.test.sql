@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(29);
+SELECT plan(31);
 
 -- cover_fetch, cover_gaps and attach_main_cover (migration 20261223000300;
 -- change cover-attach, design D2, D4 and D7). One world; fixtures are in the
@@ -98,6 +98,15 @@ SELECT is(
     ARRAY['{owned,wanted,queued}'],
     'cover_gaps: one row per volume, groups in order, for three copies'
 );
+
+SELECT set_config('request.jwt.claims', '{"role":"authenticated","aal":"aal2"}', true);
+SET LOCAL ROLE authenticated;
+SELECT is(
+    (SELECT count(*)::integer FROM cover_gaps WHERE 体現形_id = 42032),
+    1,
+    'cover_gaps: readable by authenticated at aal2'
+);
+RESET ROLE;
 
 -- cover_fetch: checks
 
@@ -204,16 +213,24 @@ SELECT is_empty(
     'cover_fetcher has no privilege outside cover_fetch'
 );
 
+-- Every function in public, whoever owns it (D4: no function).
 SELECT is_empty(
     $$
         SELECT f.oid::regprocedure::text
         FROM pg_proc AS f
         WHERE
             f.pronamespace = 'public'::regnamespace
-            AND f.prosecdef
             AND has_function_privilege('cover_fetcher', f.oid, 'EXECUTE')
     $$,
-    'cover_fetcher cannot EXECUTE any SECURITY DEFINER function in public'
+    'cover_fetcher cannot EXECUTE any function in public'
+);
+SELECT is(
+    ARRAY[
+        has_function_privilege('discovery_worker', 'attach_main_cover(integer, text, text)', 'EXECUTE'),
+        has_function_privilege('discovery_worker', 'cover_fetch_notify()', 'EXECUTE')
+    ],
+    ARRAY[false, false],
+    'discovery_worker cannot EXECUTE attach_main_cover or cover_fetch_notify'
 );
 
 -- insert notifies. pgTAP cannot see NOTIFY delivery inside one transaction;

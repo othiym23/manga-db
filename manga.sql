@@ -74,6 +74,14 @@ CREATE TYPE public.cover_fetch_refusal AS ENUM (
 
 
 --
+-- Name: TYPE cover_fetch_refusal; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.cover_fetch_refusal IS 'Why the fetcher refused a request: bad_scheme, private_address, not_found (any HTTP error; the
+status is beside it), not_image, too_large, timeout or network (cover-attach D4)';
+
+
+--
 -- Name: cover_fetch_state; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -83,6 +91,14 @@ CREATE TYPE public.cover_fetch_state AS ENUM (
     'done',
     'refused'
 );
+
+
+--
+-- Name: TYPE cover_fetch_state; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.cover_fetch_state IS 'Where a cover_fetch request stands: pending (asked), fetching (claimed by the fetcher), done (bytes
+kept) or refused (see cover_fetch_refusal) (cover-attach D4)';
 
 
 --
@@ -1271,7 +1287,7 @@ $$;
 
 COMMENT ON FUNCTION public.attach_main_cover("体現形_id" integer, image_path text, image_mime text) IS 'Makes image_path the 体現形''s main 書影 in one transaction: the old main is unmarked, and the new
 row is inserted, or the volume''s existing row with that path is marked. Returns its id. Runs as
-the caller (cover-attach D7)';
+the caller, for authenticated only (cover-attach D7; ADR-003 §2)';
 
 
 --
@@ -7427,7 +7443,8 @@ pending rows, and the page deletes its row once the cover is saved (cover-attach
 only until then: rows finished more than a day ago are deleted. The key is the volume, the url and
 the time of the request, since the same url may be asked again after a refusal. It is the app''s own
 bookkeeping, so it has an English name; its key to 体現形 is RESTRICT like every other, so a volume with a
-request under a day old cannot be deleted
+request under a day old cannot be deleted. Grants: authenticated may SELECT, DELETE and INSERT
+(体現形_id, url) only; cover_fetcher may SELECT, DELETE and UPDATE the answer columns only (ADR-003 §2)
 FD: id -> 体現形_id, url, state, refusal, http_status, bytes, mime, byte_size, final_url, requested_at, claimed_at, finished_at';
 
 
