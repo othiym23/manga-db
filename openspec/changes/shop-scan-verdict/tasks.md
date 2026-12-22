@@ -5,15 +5,15 @@ both themes) are written and seen to fail before the code. One PR, about 3 h.
 
 ## 1. Band
 
-- [ ] 1.1 Tests: every scenario of "A scan's result leads with its verdict".
-- [ ] 1.2 `scan.js`: a `verdict(kind, status)` that makes the band (icon and
+- [x] 1.1 Tests: every scenario of "A scan's result leads with its verdict".
+- [x] 1.2 `scan.js`: a `verdict(kind, status)` that makes the band (icon and
       word, by label key) as the first child of `#scan-result`, in
       `renderVolume`, `renderIssues` and the uncatalogued issue's lines. The
       `.kind` and `.status` lines it replaces go.
-- [ ] 1.3 The title before the ISBN, and the ISBN in regular weight, muted. A
+- [x] 1.3 The title before the ISBN, and the ISBN in regular weight, muted. A
       card in the result leaves out the status its band names (test: "A card's
       status and its cart button").
-- [ ] 1.4 `shop.css`: the bands (design D2) and the sheet (D7), in both themes.
+- [x] 1.4 `shop.css`: the bands (design D2) and the sheet (D7), in both themes.
 
 ## 2. Owned copies
 

@@ -5356,14 +5356,15 @@ def test_scan_wanted_online(stack, world, shop_signed_in):
     expect(result).to_have_attribute("data-kind", "listed")
     expect(result).to_have_attribute("data-status", "want")
     expect(page.locator("#message")).to_be_hidden()  # no camera is no error
-    # One ISBN on a scan result: the card's. A card's status reads as text,
-    # with no border or background; 「カゴに入れる」 is the button (#333).
+    # One ISBN on a scan result: the card's. The band names 買いたい, so the
+    # card doesn't (shop-scan-verdict D4; a card's status as text, with no
+    # border or background, is test_scan_verdicts'); 「カゴに入れる」 is the
+    # button (#333).
     expect(result.locator("article.card")).to_have_count(1)
     assert (result.text_content() or "").replace("-", "").count(FIXTURE_ISBN) == 1
-    status = result.locator("article.card .status")
-    expect(status).to_have_text("買いたい")
-    expect(status).to_have_css("border-top-width", "0px")
-    expect(status).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(result.locator(".verdict")).to_have_text("買いたい")
+    expect(result.locator("article.card .status")).to_have_count(0)
+    assert (result.text_content() or "").count("買いたい") == 1
     alone = result.locator("article.card")
     expect(alone.locator(".edition")).to_have_text("特装版")
     expect(alone.locator(".imprint")).to_contain_text(PUBLISHER)
@@ -5453,6 +5454,156 @@ def test_untracked_offers_add(shop_signed_in):
     page.get_by_role("button", name="ISBNを消す").click()
     expect(field).to_have_value("")
     expect(field).to_be_focused()
+
+
+def _add_copy(stack, copy_id: int, status: str) -> int:
+    """A new copy of `copy_id`'s 体現形 with `status`; returns its id."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        (new,) = conn.execute(
+            "INSERT INTO 個別資料 (体現形_id, status) "
+            "SELECT 体現形_id, %s FROM 個別資料 WHERE id = %s RETURNING id",
+            (status, copy_id),
+        ).fetchone()
+    return new
+
+
+# The result's children, by class (the card's is "card").
+RESULT_CHILDREN = """(r) => [...r.children].map((c) => c.classList[0] ?? c.tagName)"""
+
+# Each verdict's word by language (the app's labels).
+VERDICTS = {
+    "ja": {
+        "owned": "所蔵済み",
+        "want": "買いたい",
+        "cart": "カゴの中",
+        "untracked": "未登録",
+    },
+    "en": {
+        "owned": "Owned",
+        "want": "Want",
+        "cart": "In cart",
+        "untracked": "Not tracked",
+    },
+}
+
+
+def test_scan_verdicts(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: A scan's result leads with its
+    verdict) Owned; Wanted; In the cart at the till; Untracked; Told apart
+    without colour; and (Buttons share one size; statuses are labels) A
+    card's status and its cart button. At 320 and 390 px, in Japanese and in
+    English; the bands' fills in both themes. One world: an owned volume, a
+    volume with a `want` and a `queued` copy, one with a copy in the cart and
+    a `want` one, and an untracked ISBN."""
+    page = shop_signed_in
+    owned, wanted, carted = world["d"], world["a1"], world["c"]["in cart"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (owned,))
+    queued = _add_copy(stack, wanted, "queued")
+    cart_want = _add_copy(stack, carted, "want")
+    isbns = {
+        "owned": _isbn_of(stack, owned),
+        "want": _isbn_of(stack, wanted),
+        "cart": _isbn_of(stack, carted),
+        "untracked": UNTRACKED,
+    }
+    _fresh(page)
+    _shows(page, [wanted, cart_want], [owned])  # the snapshot holds this world
+    result = page.locator("#scan-result")
+    band = result.locator(".verdict")
+    try:
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ja", "en"):
+                _from_menu(page, f'[data-lang="{lang}"]')
+                _from_menu(page, '[data-menu="list"]')  # the scan button shows there
+                _open_scan(page)
+                for case, isbn in isbns.items():
+                    where = (width, lang, case)
+                    _type_isbn(page, isbn)
+                    expect(result).to_have_attribute("data-isbn", isbn)
+                    # The band first, one line, 44 px, with its icon.
+                    expect(band).to_have_count(1)
+                    expect(band).to_have_text(VERDICTS[lang][case])
+                    expect(band.locator("svg")).to_have_count(1)
+                    children = result.evaluate(RESULT_CHILDREN)
+                    assert children[0] == "verdict", (where, children)
+                    (box,) = _controls(page, ".verdict", "#scan-result")
+                    assert box["lines"] == 1 and not box["wide"], (where, box)
+                    height = band.evaluate("(b) => b.getBoundingClientRect().height")
+                    assert 43.5 <= height <= 45, (where, height)
+                    assert (
+                        result.locator(":scope > .kind, :scope > .status").count() == 0
+                    ), where
+                    if case == "owned":
+                        # The title, then the ISBN in regular weight.
+                        assert children[1:3] == ["title", "isbn"], (where, children)
+                        expect(result.locator(".title")).to_have_text(f"{TITLE}D 1")
+                        expect(result.locator(":scope > .isbn")).to_have_css(
+                            "font-weight", "400"
+                        )
+                    elif case == "untracked":
+                        assert children[1] == "isbn", (where, children)
+                        expect(result.locator(":scope > .isbn")).to_have_text(UNTRACKED)
+                    elif case == "want":
+                        # A card's status and its cart button: the band says
+                        # 買いたい, the want card nothing, the queued card its
+                        # status as text; each card's cart button a button.
+                        assert children[1:] == ["card", "card"], (where, children)
+                        want_card = result.locator(
+                            f'article.card[data-copy-id="{wanted}"]'
+                        )
+                        queued_card = result.locator(
+                            f'article.card[data-copy-id="{queued}"]'
+                        )
+                        expect(want_card.locator(".status")).to_have_count(0)
+                        status = queued_card.locator(".status")
+                        expect(status).to_have_text(
+                            "購入保留中" if lang == "ja" else "Queued"
+                        )
+                        expect(status).to_have_css("border-top-width", "0px")
+                        expect(status).to_have_css(
+                            "background-color", "rgba(0, 0, 0, 0)"
+                        )
+                        for card in (want_card, queued_card):
+                            expect(
+                                card.get_by_role(
+                                    "button",
+                                    name=re.compile("カゴに入れる|Add to cart"),
+                                )
+                            ).to_have_count(1)
+                    else:
+                        assert children[1:] == ["card", "card"], (where, children)
+        # Told apart without colour: each band's icon unlike the other
+        # three's; the owned, wanted and untracked bands' fills unlike each
+        # other's, in each theme (design D2).
+        icons, fills = {}, {scheme: {} for scheme in SCHEMES}
+        for case, isbn in isbns.items():
+            _type_isbn(page, isbn)
+            expect(result).to_have_attribute("data-isbn", isbn)
+            icons[case] = band.locator("svg").evaluate("(s) => s.innerHTML")
+            for scheme, t in _schemes(page):
+                got = style(band)
+                fills[scheme][case] = (got["background"], got["border"], got["color"])
+                if case == "owned":  # ink: the text colour, the card's as text
+                    _paints(band, background=t["text"], color=t["card"])
+                elif case == "want":
+                    _paints(band, background=PRIMARY, color=ON_PASTEL)
+                elif case == "cart":
+                    _paints(band, background=SECONDARY, color=ON_PASTEL)
+                else:  # outlined: no fill
+                    assert got["background"] == "rgba(0, 0, 0, 0)", got
+                    _paints(band, color=t["text"])
+        page.emulate_media(color_scheme="no-preference")
+        assert len(set(icons.values())) == 4, icons
+        for scheme, cases in fills.items():
+            backgrounds = {cases[c][0] for c in ("owned", "want", "untracked")}
+            assert len(backgrounds) == 3, (scheme, cases)
+    finally:
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
+        _from_menu(page, '[data-menu="list"]')
+        page.set_viewport_size({"width": 1280, "height": 720})
 
 
 def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
@@ -7528,7 +7679,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
         # Unknown magazine code (offline, from shop_magazine).
         _type_isbn(page, UNKNOWN_MAGAZINE)
         expect(result).to_have_attribute("data-isbn", UNKNOWN_MAGAZINE)
-        expect(result.locator(".kind")).to_have_text("データベースにありません")
+        expect(result.locator(".verdict")).to_have_text("データベースにありません")
         expect(result.locator("button")).to_have_count(0)
     finally:
         page.context.set_offline(False)
@@ -7536,7 +7687,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
     _type_isbn(page, NEW_ISSUE)
     expect(result).to_have_attribute("data-kind", "issue")
     expect(result.locator(".title")).to_have_text(f"{CARAT} {NEW_DESIGNATION}")
-    expect(result.locator(".kind")).to_have_text("未登録の号")
+    expect(result.locator(".verdict")).to_have_text("未登録の号")
     expect(result.locator("button")).to_have_text(["欲しい", "カゴに入れる"])
     assert _new_issue(stack) == []
     # 「カゴに入れる」 on it: a line on the board labelled as the result was
@@ -7550,7 +7701,7 @@ def test_magazine_scan(stack, world, shop_signed_in):
     assert _new_issue(stack) == []
     _open_scan(page)
     _type_isbn(page, NEW_ISSUE)
-    expect(result.locator(".kind")).to_have_text("未登録の号")
+    expect(result.locator(".verdict")).to_have_text("未登録の号")
     # Wanting an uncatalogued issue: 「欲しい」 offline queues issue_want and
     # writes nothing; online, the outbox creates the 巻, its 体現形 with the
     # code, and one want copy (D6, D10).
