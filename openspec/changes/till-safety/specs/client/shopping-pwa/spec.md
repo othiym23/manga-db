@@ -60,3 +60,37 @@ board SHALL keep nothing of that receipt.
   the app is reloaded, the owner enters a total of ¥2,000 on the next receipt
   and clears the board with 「会計をクリア」, and the app is reloaded again
 - **THEN** the board's total is blank after each reload
+
+## MODIFIED Requirements
+
+### Requirement: The app reopens on 新刊 when it was shown last
+
+The app SHALL remember, on the device, which view was last shown. At the next
+launch it SHALL open on 新刊 if 新刊 was last shown, and on the 会計 board if
+the board was last shown while a receipt was being entered there: the board kept
+on the device (The 会計 board is kept across a reload) holds a line, or a field
+of the receipt that the owner has set other than the store and the plan.
+Otherwise it SHALL open on 買い物リスト. Opening `/shop/#triage` SHALL show
+新刊, whatever was last shown.
+
+#### Scenario: The iPad reopens on 新刊
+
+- **WHEN** the owner shows 新刊, closes the app and launches it again
+- **THEN** 新刊 is shown
+
+#### Scenario: The address names 新刊
+
+- **WHEN** 買い物リスト was last shown and the app is opened at `/shop/#triage`
+- **THEN** 新刊 is shown
+
+#### Scenario: The app reopens on 会計 while a receipt is entered
+
+- **WHEN** the owner is entering a receipt on the 会計 board, with a line on it
+  and its price typed, and the app is reloaded
+- **THEN** the 会計 board is shown, with the receipt as it was
+
+#### Scenario: Otherwise the app opens on the shopping list
+
+- **WHEN** the 会計 board was last shown with no line on it and nothing of a
+  receipt typed, and the app is opened at `/shop/`
+- **THEN** 買い物リスト is shown

@@ -1,7 +1,8 @@
 # Design: till-safety
 
-Light path, if the owner chooses it (proposal.md). Each decision says why, so
-the owner can approve or change it.
+Light path: the owner approved the proposal, the spec delta, this design and
+`tasks.md` together on 2026-12-22, with no `plan.md`, and answered the open
+question: the app reopens on 会計 while a receipt is being entered (D5).
 
 ## Evidence
 
@@ -82,6 +83,7 @@ through `restoredFields`, which fill only blank fields. A field the owner had
 touched is set and marked touched again. A field the owner hadn't touched gets
 no saved value, so `applyStoreDefaults` and `applyTaxFigures` calculate it
 again: the prefilled tax and the calculated rate go on following the total.
+Restored money fields are tidied (¥90), as leaving the field would tidy them.
 Until the record has been applied, `refreshBoard` doesn't write it, so a draw at
 launch can't overwrite the receipt with a blank board. Saved fields for a line
 that is no longer on the board are dropped.
@@ -93,16 +95,48 @@ that is no longer on the board are dropped.
 plan kept only after 「会計をクリア」. Nothing of the old receipt is left to
 restore.
 
+### D5. The app reopens on 会計 while a receipt is being entered
+
+`showPanel` remembers the view in the `prefs` record `view` as `triage`,
+`checkout` or `list` (every other view is `list`, as before). At launch, `boot`
+opens 新刊 for `triage`, as before. For `checkout` it opens the 会計 board only
+if a receipt is being entered there, and the list otherwise.
+
+A receipt is **being entered** when the kept `board` record (D2) holds a line,
+or a board-wide field of the receipt that the owner set other than the store and
+the plan: a field marked as theirs (the time, currency, tax, rate,
+「価格は税抜」, 「持ち帰り済み」 or the discount percentage), a receipt total or
+number that isn't blank, or 「免税」 ticked. The store and the plan are left out
+because 「会計をクリア」 keeps them (D4): a cleared board holds no receipt.
+After a recording or a clear, the board has no line and none of those fields, so
+the app reopens on the list. A record from before this change, or none, holds
+nothing, so the list it is.
+
+The alternatives were:
+
+- **Reopening on 会計 whenever it was shown last.** The empty board would greet
+  the owner after any visit to it, and the current spec's "Otherwise the app
+  opens on the shopping list" exists for that case.
+- **Counting the store as typing.** After 「会計をクリア」 the store stays
+  chosen, so the app would reopen on an empty board.
+
 ## Testing
 
-- `test_board_other_line_keeps_typing` (the focus test above) covers both
-  scenarios of the first requirement: with no other tap, the focus goes to
-  品名.
-- `test_board_kept_across_reload` (the reload test above) covers "A receipt kept
-  across a reload". It extends the reload test to check the tax typed without
-  leaving the field.
-- `test_board_reload_calculated` covers "Calculated fields stay calculated".
-- `test_board_reload_forgotten` covers "Nothing kept once recorded or cleared".
+Each `#### Scenario:` in the delta, and the test that covers it, is in the table
+below. New assertions go into existing tests where one already builds the world
+they need.
 
-The red check for D1 switches off only the `focusin`/`input` guard. For D3, the
-red check switches off only the restore.
+| Scenario                                           | Test                                                                                          |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The new line takes the focus                       | `test_board_other_line_keeps_typing` (its second tap)                                         |
+| The owner has moved on                             | `test_board_other_line_keeps_typing`                                                          |
+| A receipt kept across a reload                     | `test_board_kept_across_reload`                                                               |
+| Calculated fields stay calculated                  | `test_checkout_dollar_receipt` (a reload at the worked example)                               |
+| Nothing kept once recorded or cleared              | `test_board_kept_across_reload` (after the first reload)                                      |
+| The iPad reopens on 新刊                           | `test_triage_reopen_rule` (unchanged)                                                         |
+| The address names 新刊                             | `test_triage_reopen_rule` (unchanged)                                                         |
+| The app reopens on 会計 while a receipt is entered | `test_board_kept_across_reload` (the board is shown after the reload, with no menu tap)       |
+| Otherwise the app opens on the shopping list       | `test_triage_reopen_rule` (an empty board), `test_board_kept_across_reload` (after recording) |
+
+The red check for D1 switches off only the `focusin`/`input` guard. For D3, it
+switches off only the restore, and for D5 only the choice of 会計 at launch.

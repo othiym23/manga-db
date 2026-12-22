@@ -54,12 +54,19 @@ reloads the page directly.
   board SHALL show it again after a reload. Fields the owner hasn't set, such as
   a tax calculated from the total, SHALL still be calculated after the reload.
   Recording the purchase or 「会計をクリア」 SHALL forget them.
-- **App code:** `app.js` (the 「＋ その他の明細」 handler; saving the board on
-  `input` and `change`), `cart.js` (restoring the saved fields when the board is
-  first drawn, forgetting them in `resetBoard`), and `sw.js` (VERSION).
-- **Tests:** two stack tests that fail on main, one for each requirement, and a
-  third for the "forgotten" scenario. `test_checkout_remove_line` is left as it
-  is: once the focus is fixed, it no longer has this race.
+- **Modified requirement: "The app reopens on 新刊 when it was shown last."**
+  After a reload, the app SHALL also reopen on 会計 when the board was shown
+  last while a receipt was being entered there (owner, 2026-12-22). A board with
+  no line and nothing typed still reopens on the list.
+- **App code:** `app.js` (the 「＋ その他の明細」 handler; the view remembered
+  as 会計, and chosen at launch), `cart.js` (saving the board from
+  `refreshBoard`, restoring it when the board is first drawn, forgetting it in
+  `resetBoard`), and `sw.js` (VERSION).
+- **Tests:** two stack tests that fail on main, one for each added requirement.
+  The reload test also covers the reopening on 会計 and the "forgotten"
+  scenario, and the dollar checkout test gains a reload for the calculated
+  fields. `test_checkout_remove_line` is left as it is: once the focus is fixed,
+  it no longer has this race.
 
 ## Capabilities
 
@@ -69,13 +76,11 @@ None.
 
 ### Modified Capabilities
 
-- `client/shopping-pwa`: two requirements added.
+- `client/shopping-pwa`: two requirements added, and "The app reopens on 新刊
+  when it was shown last" modified.
 
 ## Non-goals
 
-- **Reopening on the board after a reload.** The app still reopens on the list
-  (or 新刊), and the owner opens 会計 from the menu to find the receipt as it
-  was. Reopening on 会計 is a question for the owner (below).
 - **The forms opened from the board.** A 「新しい店…」 or plan form open at the
   reload is not kept. Their fields are saved only when the form is submitted.
 - **A refused receipt's held time and number** (purchase-transaction-number D8).
@@ -91,21 +96,19 @@ None.
 - **Measuring the redraw on the phone.** It decides how often #441 would hit the
   owner, but the fix doesn't depend on it.
 
-## Question for the owner
+## The owner's answer
 
-After a reload, should the app reopen on 会計 while a receipt is being entered
-there, as it reopens on 新刊? Today the spec says it shouldn't: "The app reopens
-on 新刊 when it was shown last" has the scenario "Otherwise the app opens on the
-shopping list", which opens 買い物リスト when the 会計 board was last shown.
-This change keeps the receipt either way. Reopening on 会計 would save a trip
-through the menu at the till, and would modify that requirement too.
+The question was whether, after a reload, the app should reopen on 会計 while a
+receipt is being entered there, as it reopens on 新刊. The owner answered
+**yes** on 2026-12-22, when approving the change on the light path. The modified
+requirement says when a receipt counts as being entered (design D5).
 
 ## Impact
 
-- Specs: `client/shopping-pwa` (two requirements added). The receipt number is
-  kept only for the receipt being entered, so "SHALL NOT be prefilled or
-  remembered for a store" in "The 会計 board takes the receipt's number" still
-  holds.
+- Specs: `client/shopping-pwa` (two requirements added, one modified). The
+  receipt number is kept only for the receipt being entered, so "SHALL NOT be
+  prefilled or remembered for a store" in "The 会計 board takes the receipt's
+  number" still holds.
 - Code: `app/shop/app.js`, `app/shop/cart.js`, `app/shop/sw.js` (VERSION).
   IndexedDB gains one `prefs` record, with no schema version change.
 - Tests: `tests/deploy/test_shop_stack.py`.
