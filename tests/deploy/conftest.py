@@ -372,38 +372,53 @@ TRIAGE_TITLE = "トリアージ試験"
 
 
 def add_candidate(
-    stack, volume: str, isbn: str, age: str = "0 seconds", released: bool = False
+    stack,
+    volume: str,
+    isbn: str,
+    age: str = "0 seconds",
+    released: bool = False,
+    *,
+    work: str = TRIAGE_TITLE,
+    publisher: str = "試験社",
+    series: str | None = None,
+    release_date: str | None = None,
 ) -> int:
     """A discovered volume (表現形 → 巻 → 体現形 → pending 個別資料, created `age`
-    ago) whose ISBN is seen; returns the 個別資料 id. `released` also gives the
-    copy its item_origin and the 体現形 its release_origin (both discovery:
+    ago) whose ISBN is seen; returns the 個別資料 id. The 著作 `work`, the
+    出版社 `publisher` and, when given, the シリーズ `series` of that 出版社
+    are made when missing, and the 体現形 is put in the シリーズ and given
+    `release_date` (YYYY-MM-DD). `released` also gives the copy its
+    item_origin and the 体現形 its release_origin (both discovery:
     check_origin wants the pair), and sets the 体現形's release_date to
     yesterday in Japan, so release_pending_copies would take it."""
+    english = {"試験社": "Shiken"}.get(publisher, publisher)
     with psycopg.connect(stack["dsn"]) as conn:
-        publisher = (
+        publisher_id = (
             conn.execute(
-                "INSERT INTO 出版社 (native_name, english_name) VALUES ('試験社', 'Shiken') "
-                "ON CONFLICT DO NOTHING RETURNING id"
+                "INSERT INTO 出版社 (native_name, english_name) VALUES (%s, %s) "
+                "ON CONFLICT DO NOTHING RETURNING id",
+                (publisher, english),
             ).fetchone()
             or conn.execute(
-                "SELECT id FROM 出版社 WHERE native_name = '試験社'"
+                "SELECT id FROM 出版社 WHERE native_name = %s", (publisher,)
             ).fetchone()
         )
+        work_title = work
         work = conn.execute(
             "SELECT h.id FROM 表現形 AS h JOIN 著作 AS w ON w.id = h.著作_id "
             "WHERE w.title = %s",
-            (TRIAGE_TITLE,),
+            (work_title,),
         ).fetchone()
         if work is None:
             (work_id,) = conn.execute(
                 "INSERT INTO 著作 (title, 典拠形アクセス・ポイント) VALUES (%s, %s) "
                 "RETURNING id",
-                (TRIAGE_TITLE, TRIAGE_TITLE),
+                (work_title, work_title),
             ).fetchone()
             work = conn.execute(
                 "INSERT INTO 表現形 (著作_id, language, is_original, "
                 "典拠形アクセス・ポイント) VALUES (%s, 'ja', true, %s) RETURNING id",
-                (work_id, f"{TRIAGE_TITLE}. ja"),
+                (work_id, f"{work_title}. ja"),
             ).fetchone()
             conn.execute(
                 "INSERT INTO edition_run (表現形_id, edition_type) VALUES (%s, '単行本')",
@@ -424,10 +439,25 @@ def add_candidate(
             ).fetchone()
         )
         (manifestation,) = conn.execute(
-            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示) "
-            "VALUES (%s, '冊子', %s, %s, '通常版') RETURNING id",
-            (volume_id, isbn, publisher[0]),
+            "INSERT INTO 体現形 (巻_id, キャリア種別, isbn, 出版社_id, 版表示, release_date) "
+            "VALUES (%s, '冊子', %s, %s, '通常版', %s) RETURNING id",
+            (volume_id, isbn, publisher_id[0], release_date),
         ).fetchone()
+        if series is not None:
+            series_id = (
+                conn.execute(
+                    "SELECT id FROM シリーズ WHERE 出版社_id = %s AND name = %s",
+                    (publisher_id[0], series),
+                ).fetchone()
+                or conn.execute(
+                    "INSERT INTO シリーズ (出版社_id, name) VALUES (%s, %s) RETURNING id",
+                    (publisher_id[0], series),
+                ).fetchone()
+            )
+            conn.execute(
+                "INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (%s, %s)",
+                (manifestation, series_id[0]),
+            )
         conn.execute(
             "INSERT INTO seen_identifier (source_kind, identifier) "
             "VALUES ('ndl_search', %s) ON CONFLICT DO NOTHING",
@@ -458,13 +488,20 @@ def add_candidate(
 
 
 def clear_candidates(stack) -> None:
-    """Delete every copy the triage tests made, so each starts from none."""
+    """Delete every copy the triage tests made (their 著作 titled
+    TRIAGE_TITLE…), so each starts from none, and the default terms of their
+    シリーズ (titled so too), so a shop world's terms can go."""
     copies = (
         "SELECT c.id FROM 個別資料 AS c JOIN 体現形 AS t ON t.id = c.体現形_id "
         "JOIN 巻 AS k ON k.id = t.巻_id JOIN 表現形 AS h ON h.id = k.表現形_id "
-        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title = %s"
+        "JOIN 著作 AS w ON w.id = h.著作_id WHERE w.title LIKE %s || '%%'"
     )
     with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "DELETE FROM シリーズ_統制語 WHERE シリーズ_id IN "
+            "(SELECT id FROM シリーズ WHERE name LIKE %s || '%%')",
+            (TRIAGE_TITLE,),
+        )
         # Each copy's release and origin first (unified-app D18; design D22).
         conn.execute(
             f"DELETE FROM copy_release WHERE 個別資料_id IN ({copies})", (TRIAGE_TITLE,)

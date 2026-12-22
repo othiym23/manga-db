@@ -340,6 +340,21 @@ export async function imageUrl(key) {
   return urls.get(key);
 }
 
+// An image to show (triage-layout D4, D9): the saved copy's object URL, else,
+// online, the rendition downloaded now and shown, never stored; else null
+// (offline with nothing saved, or a failed download). `image` may be null.
+export async function imageSrc(image) {
+  if (!image) return null;
+  const key = imageKey(image);
+  const saved = await imageUrl(key);
+  if (saved) return saved;
+  if (!navigator.onLine) return null;
+  const blob = await download(image);
+  if (!blob || blob === "none") return null;
+  if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob));
+  return urls.get(key);
+}
+
 // Deletes the cached images whose keys are not in `keep`, and the "no image"
 // and failure records of Amazon images not kept.
 export async function pruneImages(keep) {

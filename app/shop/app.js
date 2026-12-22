@@ -440,6 +440,12 @@ new ResizeObserver(([entry]) => {
   const height = entry.target.getBoundingClientRect().height;
   document.documentElement.style.setProperty("--header-height", `${height}px`);
 }).observe(document.querySelector("header"), { box: "border-box" });
+// 候補's heading's height as --section-head-height, for the group headings
+// that stick under it (triage-layout D5, Risks).
+new ResizeObserver(([entry]) => {
+  const height = entry.target.getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--section-head-height", `${height}px`);
+}).observe(document.querySelector("#triage-candidates > .section-head"), { box: "border-box" });
 
 $("#status-pill").addEventListener("click", () => {
   if ($("#menu").hidden) openMenu();

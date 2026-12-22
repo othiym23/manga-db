@@ -3183,9 +3183,8 @@ def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
     for copy_id, volume, isbn in ((new_id, "61", newer), (old_id, "60", older)):
         card = _candidate_card(page, copy_id)
         expect(card).to_be_visible()
-        expect(card.locator('[data-field="著作の優先タイトル"]')).to_have_text(
-            TRIAGE_TITLE
-        )
+        # The title with its 巻次, as a shop card draws it (triage-layout D4).
+        expect(card.locator(".title")).to_have_text(f"{TRIAGE_TITLE} {volume}")
         expect(card.locator('[data-field="巻次"]')).to_have_text(volume)
         expect(card.locator('[data-field="isbn"]')).to_have_text(isbn)
     card = _candidate_card(page, new_id)
@@ -3195,13 +3194,15 @@ def test_triage_lists_candidates_at_aal2(stack, no_candidates, shop_signed_in):
         for locator, key, want in (
             (page.locator("body"), "surface", t["bg"]),  # painted on :root
             (card, "background", t["card"]),
-            (card.locator(".title dd"), "color", t["text"]),
+            (card.locator(".title"), "color", t["text"]),
             (card.locator("button[data-action=want]"), "background", PRIMARY),
             (card.locator("button[data-action=want]"), "color", ON_PASTEL),
             *(
                 (card.locator(f"button[data-action={a}]"), "background", t["card"])
-                for a in ("queued", "research", "dismiss")
+                for a in ("queued", "research")
             ),
+            # 見送り: error-coloured text (triage-layout D4).
+            (card.locator("button[data-action=dismiss]"), "color", t["error"]),
         ):
             assert rgb(style(locator)[key]) == rgb(want), (scheme, key, want)
     page.emulate_media(color_scheme="no-preference")
@@ -3385,7 +3386,8 @@ def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
     page.route(COVER_ROUTE, host)
     covered = add_candidate(stack, "63", covered_isbn)
     blank = add_candidate(stack, "64", blank_isbn)
-    none = add_candidate(stack, "65", _isbn13("979100000065"))
+    # Its own 著作, so the three don't fold (triage-layout D6).
+    none = add_candidate(stack, "65", _isbn13("979100000065"), work=f"{TRIAGE_TITLE}洋")
     _open_triage(page)
 
     def card(copy_id):
@@ -3412,11 +3414,31 @@ def test_triage_amazon_cover(stack, no_candidates, shop_signed_in):
 
 
 def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
-    """English from the app's menu: a listed card's buttons, field labels and
-    edition read in English (D2: the app's labels)."""
+    """English from the app's menu: a listed card's buttons and edition read
+    in English (D2: the app's labels). A card has no field labels, and shows
+    its edition only when it is not 単行本 (triage-layout D4)."""
     page = shop_signed_in
+    bunko = add_candidate(
+        stack, "69", _isbn13("978400000069"), work=f"{TRIAGE_TITLE}文庫"
+    )
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) "
+            "SELECT k.表現形_id, '文庫版' FROM 巻 AS k JOIN 体現形 AS t ON t.巻_id = k.id "
+            "JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s "
+            "ON CONFLICT DO NOTHING",
+            (bunko,),
+        )
+        conn.execute(
+            "UPDATE 巻 SET edition_type = '文庫版' WHERE id = (SELECT t.巻_id "
+            "FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s)",
+            (bunko,),
+        )
     _, card = _listed_candidate(stack, page, "66", _isbn13("978400000066"))
-    expect(card.locator('[data-field="edition_type"]')).to_have_text("単行本")
+    bunko_card = _candidate_card(page, bunko)
+    expect(card.locator('[data-field="edition_type"]')).to_have_count(0)
+    expect(bunko_card.locator('[data-field="edition_type"]')).to_have_text("文庫版")
+    expect(page.locator("#view-triage .candidate dt")).to_have_count(0)
     _from_menu(page, '[data-lang="en"]')
     expect(page.locator('#view-triage h2 [data-i18n="menuTriage"]')).to_have_text(
         "Newly published"
@@ -3428,13 +3450,9 @@ def test_triage_english_from_menu(stack, no_candidates, shop_signed_in):
         ("dismiss", "Dismiss"),
     ):
         expect(card.locator(f"button[data-action={action}]")).to_have_text(label)
-    for field, label in (
-        ("title", "Title"),
-        ("edition", "Edition"),
-        ("volume", "Volume"),
-    ):
-        expect(card.locator(f'dt[data-i18n="triage.{field}"]')).to_have_text(label)
-    expect(card.locator('[data-field="edition_type"]')).to_have_text("Tankōbon")
+    expect(bunko_card.locator('[data-field="edition_type"]')).to_have_text(
+        "Bunko edition"
+    )
 
 
 def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_signed_in):
@@ -3540,7 +3558,13 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     dismissed copy while its ISBN stays seen."""
     page = shop_signed_in
     isbns = {v: _isbn13(f"9784000000{v}") for v in ("70", "71", "72")}
-    ids = {v: add_candidate(stack, v, isbn) for v, isbn in isbns.items()}
+    # 「70」 in a 著作 of its own, so the three don't fold (triage-layout D6).
+    ids = {
+        v: add_candidate(
+            stack, v, isbn, work=f"{TRIAGE_TITLE}{v}" if v == "70" else TRIAGE_TITLE
+        )
+        for v, isbn in isbns.items()
+    }
     _open_triage(page)
     cards = {v: _candidate_card(page, copy_id) for v, copy_id in ids.items()}
     for card in cards.values():
@@ -3763,6 +3787,164 @@ class _aal1_session:
         self.page.evaluate(
             "([k, v]) => localStorage.setItem(k, v)", [self.KEY, self.saved]
         )
+
+
+# 新刊's groups, folds and order (triage-layout Tasks 5 and 6) --------------
+
+YURI_SERIES = f"{TRIAGE_TITLE}百合レーベル"
+PLAIN_SERIES = f"{TRIAGE_TITLE}レーベル"
+
+
+def _candidate_world(stack, stem: str) -> dict:
+    """46 candidates (triage-layout plan Task 5), their ISBNs 9784<stem>…:
+    試験社 with シリーズ YURI_SERIES (default term 百合, the shop world's; a
+    PNG mark) and PLAIN_SERIES, and 試験社二 with none. 長編 1–41 in
+    PLAIN_SERIES, released from 2026-11-01 a day apart; 短編 1–2 in
+    YURI_SERIES (2027-01-10, 01-17); 単発 in 試験社 with no シリーズ
+    (2027-01-20); 他社 1 (2027-01-25) and 2 (no date) in 試験社二. Returns
+    their ids by 著作 name, a list in 巻次 order."""
+    isbn = iter(_isbn13(f"9784{stem}{n:05d}") for n in range(100))
+    ids: dict[str, list[int]] = {}
+
+    def make(name, volume, **kw):
+        work = f"{TRIAGE_TITLE}{name}"
+        ids.setdefault(name, []).append(
+            add_candidate(stack, volume, next(isbn), work=work, **kw)
+        )
+
+    first = date(2026, 11, 1)
+    for n in range(41):
+        make(
+            "長編",
+            str(n + 1),
+            series=PLAIN_SERIES,
+            release_date=(first + timedelta(days=n)).isoformat(),
+        )
+    for n, day in ((1, "2027-01-10"), (2, "2027-01-17")):
+        make("短編", str(n), series=YURI_SERIES, release_date=day)
+    make("単発", "1", release_date="2027-01-20")
+    make("他社", "1", publisher="試験社二", release_date="2027-01-25")
+    make("他社", "2", publisher="試験社二")
+    with psycopg.connect(stack["dsn"]) as conn:
+        (series,) = conn.execute(
+            "SELECT id FROM シリーズ WHERE name = %s", (YURI_SERIES,)
+        ).fetchone()
+        (yuri,) = conn.execute(
+            "SELECT u.id FROM 統制語 AS u JOIN vocabulary AS v ON v.id = u.vocabulary_id "
+            "WHERE u.label = '百合' AND v.name LIKE %s",
+            (f"{TITLE}%",),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO シリーズ_統制語 (シリーズ_id, 統制語_id) VALUES (%s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (series, yuri),
+        )
+        if not conn.execute(
+            "SELECT 1 FROM 結合商標 WHERE シリーズ_id = %s", (series,)
+        ).fetchone():
+            path = f"shop-test/triage-{series}.png"
+            _upload(stack, "composite_mark", path, _png(16, 16), "image/png")
+            conn.execute(
+                "INSERT INTO 結合商標 (シリーズ_id, image_path, image_mime) "
+                "VALUES (%s, %s, 'image/png')",
+                (series, path),
+            )
+    return ids
+
+
+SET_TRIAGE_SORT = """(sort) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("shop");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction("prefs", "readwrite");
+    t.objectStore("prefs").put(sort, "triageSort");
+    t.oncomplete = () => { open.result.close(); resolve(); };
+    t.onerror = () => reject(t.error);
+  };
+})"""
+
+# The group headings of 候補, in order, as their text.
+GROUP_HEADINGS = """() => [...document.querySelectorAll("#triage-list section.group > h2")]
+  .map((h) => h.textContent.replace(/\\s+/g, " ").trim())"""
+
+
+def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
+    """Candidates as the shop's cards, grouped by 出版社 › シリーズ and folded
+    at 3 or more (spec client/triage-page: Two シリーズ of one 出版社; A short
+    run doesn't fold; A candidate looks like the shop's card; A long series
+    folds; Deciding inside a fold; The heading says which group; Review Focus
+    5). 百合を先に off."""
+    page = shop_signed_in
+    ids = _candidate_world(stack, "771")
+    (pending,) = _query(stack, "SELECT count(*) FROM discovery_candidates")
+    assert pending >= 46, pending
+    page.evaluate(SET_TRIAGE_SORT, {"newest": True, "yuriFirst": False})
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        _open_triage(page)
+        # Two シリーズ of one 出版社, its no-シリーズ group last.
+        assert page.evaluate(GROUP_HEADINGS) == [
+            "試験社二 › レーベルなし",
+            f"試験社 › {YURI_SERIES}",
+            f"試験社 › {PLAIN_SERIES}",
+            "試験社 › レーベルなし",
+        ]
+        # A short run doesn't fold; a candidate looks like the shop's card.
+        short = [_candidate_card(page, copy_id) for copy_id in ids["短編"]]
+        for card in short:
+            expect(card).to_be_visible()
+            expect(card.locator("xpath=ancestor::details")).to_have_count(0)
+        card = short[1]  # 01-17, the newer
+        expect(card.locator(".imprint span")).to_have_text(["試験社", YURI_SERIES])
+        expect(card.locator("img.mark")).to_be_visible()
+        assert card.evaluate("(c) => c.lastElementChild.matches('img.mark')")
+        expect(card.locator(".edition")).to_have_count(0)
+        expect(card.locator("dt")).to_have_count(0)
+        expect(card.locator(".release")).to_have_text("1月17日")
+        # A long series folds: one closed row, with no card in it yet.
+        fold = page.locator("#triage-list details.fold")
+        expect(fold).to_have_count(1)
+        expect(fold).not_to_have_attribute("open", "")
+        expect(fold.locator("summary")).to_contain_text(f"{TRIAGE_TITLE}長編")
+        expect(fold.locator(".fold-range")).to_have_text("1–41巻")
+        expect(fold.locator(".fold-count")).to_have_text("41冊")
+        expect(fold.locator("article.candidate")).to_have_count(0)
+        # Deciding inside a fold: the summary and both counts follow.
+        count = page.locator("#triage-candidates > .section-head .count")
+        expect(count).to_have_text(str(pending))
+        fold.locator("summary").click()
+        expect(fold.locator("article.candidate")).to_have_count(41)
+        last = _candidate_card(page, ids["長編"][40])
+        last.locator("button[data-action=want]").click()
+        expect(last).to_have_count(0)
+        expect(fold.locator(".fold-range")).to_have_text("1–40巻")
+        expect(fold.locator(".fold-count")).to_have_text("40冊")
+        expect(count).to_have_text(str(pending - 1))
+        expect(page.locator("#title-count")).to_have_text(str(pending - 1))
+        # The heading says which group: scrolled into the fold, 候補's
+        # heading sits under the header and the group's under it.
+        _candidate_card(page, ids["長編"][19]).evaluate(
+            "(el) => el.scrollIntoView({ block: 'center' })"
+        )
+        page.wait_for_timeout(200)
+        tops = page.evaluate(
+            """(id) => {
+              const box = (el) => el.getBoundingClientRect();
+              const card = document.querySelector(`article.candidate[data-copy-id="${id}"]`);
+              return {
+                header: box(document.querySelector("header")).bottom,
+                head: box(document.querySelector("#triage-candidates > .section-head")),
+                group: box(card.closest("section.group").querySelector("h2")).top,
+                section: box(document.querySelector("#triage-candidates")).top,
+              };
+            }""",
+            ids["長編"][19],
+        )
+        assert tops["section"] < tops["header"], tops  # scrolled past its top
+        assert abs(tops["head"]["top"] - tops["header"]) <= 1, tops
+        assert abs(tops["group"] - tops["head"]["bottom"]) <= 1, tops
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):

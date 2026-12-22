@@ -25,7 +25,7 @@ One item per `plan.md` task (docs/workflow.md step 3), tests first in each.
 
 ## 5. Candidates
 
-- [ ] 5.1 Candidates as the shop's cards, grouped by 出版社 › シリーズ, folded
+- [x] 5.1 Candidates as the shop's cards, grouped by 出版社 › シリーズ, folded
       at 3 or more (plan Task 5)
 
 ## 6. Sort

@@ -514,7 +514,7 @@ deltas are the authority.
   in 試験社 with no シリーズ (2027-01-20); 他社 1 (2027-01-25) and 2 (no date)
   in 試験社二. 46 in all; returns their ids by name.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
       `test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in)`
       over `_candidate_world` (`world` gives the 百合 term), with 百合を先に
       off (`prefs` `triageSort` set to `{newest: true, yuriFirst: false}`
@@ -533,18 +533,30 @@ deltas are the authority.
   5. Scroll until 候補's `.section-head` would be above the viewport with a card
      in view: its top equals the header's bottom (±1 px), and the current
      group's `h2` sits directly under it (The heading says which group).
-- [ ] **Step 2: Update the existing triage tests** to the card:
+- [x] **Step 2: Update the existing triage tests** to the card:
       `test_triage_lists_candidates_at_aal2`'s colour checks read `.title`, not
       `.title dd`; `test_triage_english_from_menu` drops the field labels and
       checks the edition shows only for a non-単行本 candidate.
-- [ ] **Step 3: Run them and see them fail.**
+  - **Rulings (implementation):** an open fold stays open across the redraw that
+    each decision's sync brings (keyed by its group and 著作), or a decision
+    inside a 41-volume fold would close it under the owner's finger; it still
+    recounts from the server's rows. 候補's group headings are
+    `section.group[data-key] > h2`. `.actions` is the card's last row (flex
+    `order`), so the mark stays the article's last child. Tests whose three
+    candidates shared one 著作 (`test_triage_amazon_cover`,
+    `test_triage_decisions_set_status`) give one of them its own 著作, so they
+    don't fold; `test_triage_lists_candidates_at_aal2` reads the title line as a
+    shop card's (title and 巻次 together), and 見送り's colour is the error
+    colour. `_candidate_world(stack, stem)` takes an ISBN stem, as
+    `clear_candidates` keeps each 体現形 and its unique ISBN.
+- [x] **Step 3: Run them and see them fail.**
       `uv run --locked pytest -m stack tests/deploy/test_shop_stack.py -k triage -q`.
       Expected: `test_triage_groups_and_folds` FAILS (no groups).
-- [ ] **Step 4: Implement** the Interfaces above (D4, D5, D6), then
+- [x] **Step 4: Implement** the Interfaces above (D4, D5, D6), then
       `mise run shop:version`.
-- [ ] **Step 5: Run them and see them pass.** The same command, then
+- [x] **Step 5: Run them and see them pass.** The same command, then
       `uv run --locked pytest tests/app -q`. Expected: PASS.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
       `jj commit -m "feat(app): 新刊 candidates as cards, grouped and folded (#420)"`
 
 ### Task 6: The sort menu and 百合を先に

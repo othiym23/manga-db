@@ -706,39 +706,28 @@
       </article>
     </template>
 
-    <!-- A 新刊 card (triage.js): the cover box is removed for an ISBN
-         with no Amazon address. -->
+    <!-- A 新刊 card (triage.js; triage-layout D4): the shop's card, with
+         no field labels. The cover box (Amazon's image) is removed for an
+         ISBN with no Amazon address, or replaced by the stored 書影; the
+         mark is appended when there is one. Empty fields are removed. -->
     <template id="candidate-card">
-      <article class="candidate">
+      <article class="card candidate">
         <div class="cover-box">
           <p class="amazon-tag"></p>
         </div>
-        <dl>
-          <div class="title">
-            <dt data-i18n="triage.title">書名</dt>
-            <dd data-field="著作の優先タイトル"></dd>
-          </div>
-          <div>
-            <dt data-i18n="triage.edition">版</dt>
-            <dd data-field="edition_type"></dd>
-          </div>
-          <div>
-            <dt data-i18n="triage.volume">巻次</dt>
-            <dd data-field="巻次"></dd>
-          </div>
-          <div>
-            <dt data-i18n="triage.release">発売日</dt>
-            <dd data-field="release_date"></dd>
-          </div>
-          <div>
-            <dt data-i18n="triage.publisher">出版社</dt>
-            <dd data-field="出版社"></dd>
-          </div>
-          <div>
-            <dt data-i18n="triage.isbn">ISBN</dt>
-            <dd data-field="isbn"></dd>
-          </div>
-        </dl>
+        <div class="body">
+          <p class="title">
+            <span data-field="著作の優先タイトル"></span>
+            <span class="volume" data-field="巻次"></span>
+          </p>
+          <p class="edition" data-field="edition_type"></p>
+          <p class="imprint">
+            <span data-field="出版社"></span>
+            <span data-field="シリーズ"></span>
+          </p>
+          <p class="release" data-field="release_date"></p>
+          <p class="isbn" data-field="isbn"></p>
+        </div>
         <div class="actions">
           <button type="button" class="primary" data-action="want" data-i18n="triage.want">
             買いたい
@@ -747,7 +736,7 @@
           <button type="button" data-action="research" data-i18n="triage.research">
             調べる
           </button>
-          <button type="button" data-action="dismiss" data-i18n="triage.dismiss">
+          <button type="button" class="dismiss" data-action="dismiss" data-i18n="triage.dismiss">
             見送り
           </button>
         </div>
