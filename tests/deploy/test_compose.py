@@ -20,6 +20,7 @@ SERVICES = {
     "studio",
     "meta",
     "worker",
+    "fetcher",
 }
 
 pytestmark = [
@@ -156,7 +157,7 @@ def test_serve_config_only_api_and_apps():
     assert serve["TCP"] == {"443": {"HTTPS": True}}
     handlers = [h for web in serve["Web"].values() for h in web["Handlers"].values()]
     assert {"Proxy": "http://api-gw:8000"} in handlers
-    assert len(handlers) == 3  # the proxy, the triage page and the shop app
+    assert len(handlers) == 4  # the proxy, the triage page, the shop and the desk
 
 
 def test_triage_served_by_ts(config):
@@ -258,3 +259,63 @@ def test_worker_password_in_env_example():
         r"^([A-Z_][A-Z0-9_]*)=", (DEPLOY / ".env.example").read_text(), re.M
     )
     assert "DISCOVERY_WORKER_PASSWORD" in names
+
+
+def test_rest_mem_limit_survives_load(config):
+    # #319: PostgREST's memory and swap peaked at 256 MiB under load and it was
+    # OOM-killed at 128m.
+    assert int(config["services"]["rest"]["mem_limit"]) >= 256 * 1024 * 1024
+
+
+def test_fetcher_publishes_no_port(config):
+    fetcher = config["services"]["fetcher"]
+    assert "ports" not in fetcher
+    assert "volumes" not in fetcher
+    assert fetcher["restart"] == "unless-stopped"
+    assert fetcher["mem_limit"] == str(128 * 1024 * 1024)
+    assert fetcher["depends_on"]["db"]["condition"] == "service_healthy"
+
+
+def test_fetcher_env_only_its_dsn(config):
+    # No Storage key, no other role's key: its own DSN and the time zone only
+    # (spec platform/deployment, No published port).
+    e = env(config, "fetcher")
+    assert set(e) == {"COVER_FETCH_DSN", "TZ"}
+    assert e["TZ"] == "Asia/Tokyo"
+    assert e["COVER_FETCH_DSN"] == (
+        "postgresql://cover_fetcher:dummy-cover_fetcher_password@db:5432/postgres"
+    )
+
+
+def test_fetcher_no_loopback_flag():
+    # Both are for the stack tests' override only (cover-attach D5): either one
+    # in the deployed file would let the fetcher reach euterpe's own loopback.
+    text = (DEPLOY / "compose.yaml").read_text()
+    assert "COVER_FETCH_ALLOW_LOOPBACK" not in text
+    assert "COVER_FETCH_LOOPBACK_TO" not in text
+
+
+def test_fetcher_password_only_by_reference():
+    text = (DEPLOY / "compose.yaml").read_text()
+    assert re.findall(r"cover_fetcher:([^@\s]*)@", text) == [
+        "${COVER_FETCHER_PASSWORD}"
+    ]
+    names = re.findall(
+        r"^([A-Z_][A-Z0-9_]*)=", (DEPLOY / ".env.example").read_text(), re.M
+    )
+    assert "COVER_FETCHER_PASSWORD" in names
+
+
+def test_desk_mounted_read_only(config):
+    mounts = {v["target"]: v for v in config["services"]["ts"]["volumes"]}
+    assert mounts["/srv/desk"]["read_only"] is True
+    assert mounts["/srv/desk"]["source"].endswith("/desk")
+
+
+def test_serve_has_desk_handler():
+    serve = json.loads((DEPLOY / "tailscale" / "serve.json").read_text())
+    (web,) = serve["Web"].values()
+    # "/desk/", not "/desk", for the reason test_triage_served_by_ts gives.
+    assert "/desk" not in web["Handlers"]
+    assert web["Handlers"]["/desk/"] == {"Path": "/srv/desk"}
+    assert list(web["Handlers"])[-1] == "/"

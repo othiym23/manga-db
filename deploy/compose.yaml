@@ -44,7 +44,8 @@ services:
   rest:
     image: postgrest/postgrest:v14.18
     restart: unless-stopped
-    mem_limit: 128m
+    # #319: memory and swap peaked at 256 MiB under load, OOM-killed at 128m.
+    mem_limit: 384m
     depends_on:
       db:
         condition: service_healthy
@@ -230,6 +231,10 @@ services:
       # The shopping app (app/shop, copied by deploy:sync), served by the
       # "/shop/" handler in serve.json. config.js is written on euterpe.
       - ./shop:/srv/shop:ro
+      # The desktop pages (app/desk, copied by deploy:sync), served by the
+      # "/desk/" handler in serve.json (cover-attach D1). They load the
+      # shop's config.js; nothing is written here on euterpe.
+      - ./desk:/srv/desk:ro
     depends_on:
       - api-gw
 
@@ -296,6 +301,22 @@ services:
     volumes:
       - ./volumes/worker-reports:/reports
     command: ["uv", "run", "--no-sync", "python", "scripts/discover", "schedule"]
+
+  # The cover fetcher (design: cover-attach D5). It fetches the image URLs the
+  # desk page queues in cover_fetch, out to the internet, and answers in the
+  # same row; no ports, no volumes, and no key but its own role's password.
+  fetcher:
+    build: ./fetcher
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Tokyo
+      # As DISCOVER_DSN: the role's password is set by hand to the .env's value
+      # (deploy/README.md step 30); hex, as it sits in a URL.
+      COVER_FETCH_DSN: postgresql://cover_fetcher:${COVER_FETCHER_PASSWORD}@db:5432/postgres
 
 volumes:
   db-config:

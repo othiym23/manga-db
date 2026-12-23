@@ -60,7 +60,7 @@ def test_smoke_passes(stack, owner, capsys):
     )
     # The local stack has no Tailscale sidecar to serve the pages, and the page
     # tests cover them; deploy:smoke checks the served paths on euterpe.
-    skip = frozenset({"triage page served", "shop app served"})
+    skip = frozenset({"triage page served", "shop app served", "desk page served"})
     result = smoke.run(ctx, skip=skip)
     out = capsys.readouterr().out
     print(out)
@@ -117,6 +117,46 @@ def test_worker_starts(stack):
         logs = compose(workdir, project, "logs", "worker", check=False).stdout
         time.sleep(1)
     assert re.search(r"schedule: next run \d{4}-\d\d-\d\dT03:30:00\+09:00", logs), logs
+
+
+def test_fetcher_fetches_loopback_url(fetcher, image_host):
+    """The fetcher container starts as cover_fetcher and answers a queued
+    request byte for byte (cover-attach D5). The URL is 127.0.0.1's, as the
+    browser would send it; the stack's override connects it to the host
+    (host.docker.internal, a private address its own target skips checking)."""
+    stack = fetcher
+    copy_id = add_candidate(stack, "91", _isbn13("978400009901"))
+    url = f"{image_host['base']}/plain/cover.png"
+    with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+        (manifestation,) = conn.execute(
+            "SELECT 体現形_id FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+        (fetch_id,) = conn.execute(
+            "INSERT INTO cover_fetch (体現形_id, url) VALUES (%s, %s) RETURNING id",
+            (manifestation, url),
+        ).fetchone()
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                row = conn.execute(
+                    "SELECT state, refusal, http_status, mime, bytes, final_url "
+                    "FROM cover_fetch WHERE id = %s",
+                    (fetch_id,),
+                ).fetchone()
+                if row[0] not in ("pending", "fetching"):
+                    break
+                assert time.monotonic() < deadline, row[:3]
+                time.sleep(0.5)
+            logs = compose(
+                stack["workdir"], stack["project"], "logs", "fetcher", check=False
+            ).stdout
+            assert row[:4] == ("done", None, None, "image/png"), (row[:4], logs)
+            assert bytes(row[4]) == image_host["files"]["cover.png"]
+            assert row[5] == url
+            assert f"cover_fetch {fetch_id}: done" in logs, logs
+        finally:
+            conn.execute("DELETE FROM cover_fetch WHERE id = %s", (fetch_id,))
+            clear_candidates(stack)
 
 
 # Run by the worker container's Python, as discovery_worker (its own DISCOVER_DSN),

@@ -239,7 +239,7 @@ SELECT set_eq(
       INNER JOIN pg_roles AS r ON s.setrole = r.oid
       WHERE s.setdatabase = 0
         AND 'default_transaction_isolation=serializable' = ANY (s.setconfig)$$,
-    ARRAY['postgres', 'authenticator', 'authenticated', 'discovery_worker'],
+    ARRAY['postgres', 'authenticator', 'authenticated', 'discovery_worker', 'cover_fetcher'],
     'Writing roles default to serializable'
 );
 

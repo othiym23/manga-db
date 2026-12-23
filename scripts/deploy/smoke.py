@@ -4,8 +4,8 @@ test"; spec platform/api-access).
 Signed in at aal2 it checks the owner's reads, isbn_lookup,
 circle_or_title_lookup and isolation; it also checks that anon, sign-up,
 password-only (aal1) sessions, the doujinshi lookup at aal1, Studio on the
-tailnet and SMS factors are all refused, and that the triage page and the
-shop app are served. natural_sort is checked over the database tunnel. Prints
+tailnet and SMS factors are all refused, and that the triage page, the
+shop app and the desk's 表紙 page are served. natural_sort is checked over the database tunnel. Prints
 PASS/FAIL per check; exits 1 if any fails.
 
 Usage: smoke.py --url URL --anon-key KEY --email EMAIL --dsn DSN
@@ -285,6 +285,15 @@ def shop_app_served(ctx: Context) -> None:
         raise CheckFailed("/shop/config.js does not contain the anon key")
 
 
+def desk_page_served(ctx: Context) -> None:
+    # The desk's 表紙 page (cover-attach D1; spec platform/deployment, Desktop
+    # page served). It loads the shop's config.js, checked above.
+    with requests.Session() as s:
+        r = s.get(f"{ctx.base_url}/desk/covers/", timeout=TIMEOUT)
+    if r.status_code != 200:
+        raise CheckFailed(f"/desk/covers/ returned {r.status_code}, expected 200")
+
+
 Check = tuple[str, Callable[[Context], None]]
 CHECKS: list[Check] = [
     ("anon cannot read 体現形", anon_cannot_read),
@@ -300,6 +309,7 @@ CHECKS: list[Check] = [
     ("sms factor refused", sms_factor_refused),
     ("triage page served", triage_page_served),
     ("shop app served", shop_app_served),
+    ("desk page served", desk_page_served),
 ]
 
 

@@ -113,6 +113,8 @@ class FakeAPI:
                 f'export const anonKey = "{ANON}";\n',
                 "text/javascript; charset=utf-8",
             )
+        if path == "/desk/covers/":
+            return page(200, "<title>表紙</title>", "text/html; charset=utf-8")
         if path == "/project/default":
             return response(404, {})
         raise AssertionError(f"unexpected request {method} {path}")
@@ -342,6 +344,17 @@ def test_shop_config_without_key_fails(api, ctx, capsys):
     assert ANON not in out
 
 
+def test_desk_missing_fails(api, ctx, capsys):
+    # spec platform/deployment: Desktop page missing fails the smoke test.
+    api.overrides[("GET", "/desk/covers/", "")] = page(
+        404, "404 page not found", "text/plain"
+    )
+    assert smoke.run(ctx) == 1
+    out = capsys.readouterr().out
+    assert "FAIL desk page served" in out
+    assert "/desk/covers/" in out
+
+
 def test_check_names():
     assert [name for name, _ in smoke.CHECKS] == [
         "anon cannot read 体現形",
@@ -357,6 +370,7 @@ def test_check_names():
         "sms factor refused",
         "triage page served",
         "shop app served",
+        "desk page served",
     ]
 
 

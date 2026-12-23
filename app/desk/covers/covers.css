@@ -1,0 +1,274 @@
+/* The desk's 表紙 page (cover-attach D1, D2): the shop's palette
+   (pwa-theme-and-icons D1), for a desktop window; one row per volume. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f5f2;
+  --card: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #d8d6d0;
+  --error: #b00020;
+  --primary: #5bcefa;
+  --secondary: #f5a9b8;
+  --on-pastel: #1d1d1f;
+  --accent-text: #4cadd2;
+  --accent-text-2: #d3919e;
+  --fill: #efeeea;
+  --sheet: #ffffff;
+  --control-radius: 10px;
+  font-family:
+    -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --card: #1c1c1f;
+    --text: #ececef;
+    --muted: #9a9aa2;
+    --line: #34343a;
+    --error: #ff7b7b;
+    --accent-text: #5bcefa;
+    --accent-text-2: #f5a9b8;
+    --fill: #2c2c31;
+    --sheet: #242428;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+#bar-end {
+  display: flex;
+  gap: 0.5rem;
+}
+
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: 36px;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--on-pastel);
+  border-color: transparent;
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 24rem;
+}
+
+form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+input {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+}
+
+.error {
+  color: var(--error);
+}
+
+#status,
+#empty {
+  color: var(--muted);
+}
+
+/* The chips (D2): each on or off, with its count. */
+#chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+#chips button[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--on-pastel);
+  border-color: transparent;
+}
+
+#chips .count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 出版社 › シリーズ, then its rows. */
+#list section h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1rem;
+  color: var(--muted);
+}
+
+#list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+li.row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--card);
+}
+
+.thumb {
+  width: 64px;
+  min-height: 90px;
+  background: var(--fill);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+}
+
+.body p {
+  margin: 0;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.where,
+.isbn,
+.stand-in {
+  color: var(--muted);
+}
+
+.isbn {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.groups {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.group {
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: var(--fill);
+}
+
+.links {
+  display: flex;
+  gap: 1rem;
+}
+
+.links a {
+  color: var(--text);
+}
+
+input.cover-url {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+
+/* Attaching (D3, D6): the message line, then the preview, its image no more
+   than 240 px high. */
+.attach .message {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+}
+
+.preview {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--sheet);
+}
+
+.preview img {
+  display: block;
+  max-height: 240px;
+  max-width: 100%;
+}
+
+.preview p {
+  margin: 0.3rem 0 0;
+}
+
+.preview .via,
+.preview .stripped {
+  color: var(--muted);
+}
+
+.preview .small {
+  color: var(--error);
+}
+
+.preview .actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}

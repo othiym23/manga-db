@@ -59,6 +59,49 @@ CREATE TYPE public.authority_level AS ENUM (
 
 
 --
+-- Name: cover_fetch_refusal; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.cover_fetch_refusal AS ENUM (
+    'bad_scheme',
+    'private_address',
+    'not_found',
+    'not_image',
+    'too_large',
+    'timeout',
+    'network'
+);
+
+
+--
+-- Name: TYPE cover_fetch_refusal; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.cover_fetch_refusal IS 'Why the fetcher refused a request: bad_scheme, private_address, not_found (any HTTP error; the
+status is beside it), not_image, too_large, timeout or network (cover-attach D4)';
+
+
+--
+-- Name: cover_fetch_state; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public.cover_fetch_state AS ENUM (
+    'pending',
+    'fetching',
+    'done',
+    'refused'
+);
+
+
+--
+-- Name: TYPE cover_fetch_state; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TYPE public.cover_fetch_state IS 'Where a cover_fetch request stands: pending (asked), fetching (claimed by the fetcher), done (bytes
+kept) or refused (see cover_fetch_refusal) (cover-attach D4)';
+
+
+--
 -- Name: currency; Type: TYPE; Schema: public; Owner: -
 --
 
@@ -1206,6 +1249,45 @@ such add), 22023 (no ISBN on the add; no 体現形 has the ISBN and volume is NU
 (22P02, 22007/22008, 23502, 23503, 23505, 23514). SECURITY DEFINER, for discovery_worker only
 (spec catalog/volume-drafts, catalog/purchases, catalog/provenance; design D6 of shopping-pwa, D3,
 D8, D12, D22 of receipt-details; D7 of settle-kept-adds; D3, D6 to D9 of kept-add-actions)';
+
+
+--
+-- Name: attach_main_cover(integer, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.attach_main_cover("体現形_id" integer, image_path text, image_mime text) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_id integer;
+BEGIN
+    SELECT cv.id INTO v_id
+    FROM 書影 AS cv
+    WHERE cv.体現形_id = attach_main_cover."体現形_id" AND cv.image_path = attach_main_cover.image_path;
+
+    UPDATE 書影 AS cv SET is_main = false
+    WHERE cv.体現形_id = attach_main_cover."体現形_id" AND cv.is_main AND cv.id IS DISTINCT FROM v_id;
+
+    IF v_id IS NULL THEN
+        INSERT INTO 書影 (体現形_id, image_path, image_mime, is_main)
+        VALUES (attach_main_cover."体現形_id", attach_main_cover.image_path, attach_main_cover.image_mime, true)
+        RETURNING id INTO v_id;
+    ELSE
+        UPDATE 書影 AS cv SET is_main = true WHERE cv.id = v_id;
+    END IF;
+    RETURN v_id;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION attach_main_cover("体現形_id" integer, image_path text, image_mime text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.attach_main_cover("体現形_id" integer, image_path text, image_mime text) IS 'Makes image_path the 体現形''s main 書影 in one transaction: the old main is unmarked, and the new
+row is inserted, or the volume''s existing row with that path is marked. Returns its id. Runs as
+the caller, for authenticated only (cover-attach D7; ADR-003 §2)';
 
 
 --
@@ -2586,6 +2668,27 @@ wait. Never touches 巻, 巻次, 出版社 or the 著作. Errors: P0002 (the 体
 シリーズ). SECURITY DEFINER, for discovery_worker only (spec catalog/volume-drafts, "Confirmed by
 a later lookup", "The owner''s values stand", "Only the processor confirms"; D6 of
 kept-add-actions)';
+
+
+--
+-- Name: cover_fetch_notify(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cover_fetch_notify() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM pg_notify('cover_fetch', NEW.id::text);
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION cover_fetch_notify(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.cover_fetch_notify() IS 'Wakes the fetcher: notifies channel cover_fetch with the new request''s id (cover-attach D4)';
 
 
 --
@@ -7303,6 +7406,253 @@ FD: 個別資料_id -> status, released_at';
 
 
 --
+-- Name: cover_fetch; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cover_fetch (
+    id bigint NOT NULL,
+    "体現形_id" integer NOT NULL,
+    url text NOT NULL,
+    state public.cover_fetch_state DEFAULT 'pending'::public.cover_fetch_state NOT NULL,
+    refusal public.cover_fetch_refusal,
+    http_status integer,
+    bytes bytea,
+    mime text,
+    byte_size integer,
+    final_url text,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    claimed_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cover_fetch_done_check CHECK (((state <> 'done'::public.cover_fetch_state) OR ((bytes IS NOT NULL) AND (mime IS NOT NULL)))),
+    CONSTRAINT cover_fetch_mime_check CHECK ((mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text]))),
+    CONSTRAINT cover_fetch_pending_check CHECK (((state <> 'pending'::public.cover_fetch_state) OR ((bytes IS NULL) AND (refusal IS NULL)))),
+    CONSTRAINT cover_fetch_refused_check CHECK (((state <> 'refused'::public.cover_fetch_state) OR (refusal IS NOT NULL))),
+    CONSTRAINT cover_fetch_url_check CHECK ((url ~ '^https?://'::text))
+);
+
+
+--
+-- Name: TABLE cover_fetch; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.cover_fetch IS 'A request to fetch the image at a url as a cover for a 体現形, and the fetcher''s answer: the bytes,
+or the reason it refused. The page inserts the request and polls state; the fetcher service claims
+pending rows, and the page deletes its row once the cover is saved (cover-attach D4). The bytes live
+only until then: rows finished more than a day ago are deleted. The key is the volume, the url and
+the time of the request, since the same url may be asked again after a refusal. It is the app''s own
+bookkeeping, so it has an English name; its key to 体現形 is RESTRICT like every other, so a volume with a
+request under a day old cannot be deleted. Grants: authenticated may SELECT, DELETE and INSERT
+(体現形_id, url) only; cover_fetcher may SELECT, DELETE and UPDATE the answer columns only (ADR-003 §2)
+FD: id -> 体現形_id, url, state, refusal, http_status, bytes, mime, byte_size, final_url, requested_at, claimed_at, finished_at';
+
+
+--
+-- Name: cover_fetch_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cover_fetch ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.cover_fetch_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."シリーズ" (
+    id integer NOT NULL,
+    "出版社_id" integer NOT NULL,
+    name text NOT NULL,
+    "読み" public.katakana_text,
+    homepage_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
+
+
+--
+-- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
+
+
+--
+-- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."体現形_シリーズ" (
+    "体現形_id" integer NOT NULL,
+    "シリーズ_id" integer NOT NULL,
+    "シリーズ内番号" text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
+3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
+
+
+--
+-- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
+
+
+--
+-- Name: 出版社; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."出版社" (
+    id integer NOT NULL,
+    native_name text NOT NULL,
+    english_name text NOT NULL,
+    country public.territory DEFAULT 'jp'::public.territory NOT NULL,
+    homepage_url text,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
+ SELECT t.id AS "体現形_id",
+    t."巻_id",
+    k."巻次",
+    k.edition_type,
+    k."表現形_id",
+    h.language,
+    h."著作_id",
+    w.title AS "著作の優先タイトル",
+    t."キャリア種別",
+    t."版表示",
+    t.isbn,
+    m."シリーズ_id",
+    s.name AS "シリーズ",
+    m."シリーズ内番号",
+    t."出版社_id",
+    p.native_name AS "出版社",
+    t."出版者",
+    t."頒布者",
+    t."成年コミック"
+   FROM ((((((public."体現形" t
+     JOIN public."巻" k ON ((t."巻_id" = k.id)))
+     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
+     JOIN public."著作" w ON ((h."著作_id" = w.id)))
+     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
+     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
+     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
+
+
+--
+-- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
+
+
+--
+-- Name: 書影; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."書影" (
+    id integer NOT NULL,
+    "体現形_id" integer NOT NULL,
+    image_path text NOT NULL,
+    image_mime text NOT NULL,
+    is_main boolean DEFAULT false NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
+);
+
+
+--
+-- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
+
+
+--
+-- Name: cover_gaps; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.cover_gaps WITH (security_invoker='true') AS
+ SELECT s."体現形_id",
+    s."著作の優先タイトル",
+    s."巻次",
+    s."出版社",
+    s."シリーズ",
+    s.isbn,
+    g.groups,
+    t.amazon_url,
+    t.publisher_url,
+    p.homepage_url
+   FROM (((public."体現形" t
+     JOIN LATERAL ( SELECT array_remove(ARRAY[
+                CASE
+                    WHEN bool_or((c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status]))) THEN 'owned'::text
+                    ELSE NULL::text
+                END,
+                CASE
+                    WHEN bool_or((c.status = 'want'::public.item_status)) THEN 'wanted'::text
+                    ELSE NULL::text
+                END,
+                CASE
+                    WHEN bool_or((c.status = 'queued'::public.item_status)) THEN 'queued'::text
+                    ELSE NULL::text
+                END,
+                CASE
+                    WHEN bool_or((c.status = 'digital-only'::public.item_status)) THEN 'digital'::text
+                    ELSE NULL::text
+                END], NULL::text) AS groups
+           FROM public."個別資料" c
+          WHERE ((c."体現形_id" = t.id) AND (c.status = ANY (ARRAY['purchased'::public.item_status, 'shelved'::public.item_status, 'boxed'::public.item_status, 'stored'::public.item_status, 'want'::public.item_status, 'queued'::public.item_status, 'digital-only'::public.item_status])))) g ON ((cardinality(g.groups) > 0)))
+     JOIN public."体現形_一覧" s ON ((t.id = s."体現形_id")))
+     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public."書影" cv
+          WHERE ((cv."体現形_id" = t.id) AND cv.is_main))));
+
+
+--
+-- Name: VIEW cover_gaps; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON VIEW public.cover_gaps IS 'One row per 体現形 with no main 書影 and at least one 個別資料 that is owned (purchased, shelved,
+boxed, stored), want, queued or digital-only. groups lists which, in the order owned, wanted,
+queued, digital; the links are the 体現形''s amazon_url and publisher_url and the 出版社''s
+homepage_url, and the page falls back from them (cover-attach D2)';
+
+
+--
 -- Name: devices; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7611,36 +7961,6 @@ COMMENT ON TABLE public.discount_program_store IS 'A store a discount program co
 
 
 --
--- Name: シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."シリーズ" (
-    id integer NOT NULL,
-    "出版社_id" integer NOT NULL,
-    name text NOT NULL,
-    "読み" public.katakana_text,
-    homepage_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."シリーズ" IS 'The publisher''s series printed on the volume (NCR2018 §2.10 シリーズ表示); the trade''s レーベル, and labelled レーベル in the UI (ADR-004)';
-
-
---
--- Name: COLUMN "シリーズ".name; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."シリーズ".name IS 'Name as printed on the spine';
-
-
---
 -- Name: シリーズ_統制語; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7738,34 +8058,6 @@ COMMENT ON VIEW public."付与_実効" IS 'The 付与 in force per term and targ
 
 
 --
--- Name: 体現形_シリーズ; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."体現形_シリーズ" (
-    "体現形_id" integer NOT NULL,
-    "シリーズ_id" integer NOT NULL,
-    "シリーズ内番号" text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: TABLE "体現形_シリーズ"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public."体現形_シリーズ" IS 'A row: this シリーズ is printed on the 体現形. No row: none is. Change a シリーズ by UPDATE, not delete and insert (ADR-006)
-3NF: 体現形_シリーズ.シリーズ_id -> シリーズ.出版社_id = 体現形.出版社_id';
-
-
---
--- Name: COLUMN "体現形_シリーズ"."シリーズ内番号"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."体現形_シリーズ"."シリーズ内番号" IS 'Number within the シリーズ, as printed (e.g. N295-01)';
-
-
---
 -- Name: 体現形_結合商標; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7847,22 +8139,6 @@ CREATE VIEW public."体現形_実効_結合商標" WITH (security_invoker='true'
 
 
 --
--- Name: 出版社; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."出版社" (
-    id integer NOT NULL,
-    native_name text NOT NULL,
-    english_name text NOT NULL,
-    country public.territory DEFAULT 'jp'::public.territory NOT NULL,
-    homepage_url text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
 -- Name: 著作_実効_統制語; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -7938,30 +8214,6 @@ CREATE VIEW public."巻_実効_統制語" WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public."巻_実効_統制語" IS 'A 巻''s effective terms: its 著作''s effective terms ∪ the 巻''s inclusions − the 巻''s exclusions, 所有者 over 取込. Terms from the 著作 keep the 著作''s origin; direct means assigned to the 著作 or to the 巻 (spec catalog/classification)';
-
-
---
--- Name: 書影; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."書影" (
-    id integer NOT NULL,
-    "体現形_id" integer NOT NULL,
-    image_path text NOT NULL,
-    image_mime text NOT NULL,
-    is_main boolean DEFAULT false NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "書影_image_mime_check" CHECK ((image_mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))
-);
-
-
---
--- Name: COLUMN "書影".is_main; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public."書影".is_main IS 'The main cover. A flag here rather than a nullable reference on 体現形 (ADR-006)';
 
 
 --
@@ -8289,46 +8541,6 @@ CREATE VIEW public.edition_run_holdings WITH (security_invoker='true') AS
 --
 
 COMMENT ON VIEW public.edition_run_holdings IS 'Per run: 既刊 (stored) and 所蔵, derived from 個別資料 in an owned status';
-
-
---
--- Name: 体現形_一覧; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public."体現形_一覧" WITH (security_invoker='true') AS
- SELECT t.id AS "体現形_id",
-    t."巻_id",
-    k."巻次",
-    k.edition_type,
-    k."表現形_id",
-    h.language,
-    h."著作_id",
-    w.title AS "著作の優先タイトル",
-    t."キャリア種別",
-    t."版表示",
-    t.isbn,
-    m."シリーズ_id",
-    s.name AS "シリーズ",
-    m."シリーズ内番号",
-    t."出版社_id",
-    p.native_name AS "出版社",
-    t."出版者",
-    t."頒布者",
-    t."成年コミック"
-   FROM ((((((public."体現形" t
-     JOIN public."巻" k ON ((t."巻_id" = k.id)))
-     JOIN public."表現形" h ON ((k."表現形_id" = h.id)))
-     JOIN public."著作" w ON ((h."著作_id" = w.id)))
-     JOIN public."出版社" p ON ((t."出版社_id" = p.id)))
-     LEFT JOIN public."体現形_シリーズ" m ON ((t.id = m."体現形_id")))
-     LEFT JOIN public."シリーズ" s ON ((m."シリーズ_id" = s.id)));
-
-
---
--- Name: VIEW "体現形_一覧"; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON VIEW public."体現形_一覧" IS 'One row per 体現形 with its 巻, 表現形 and 著作, 版表示, 出版社 and シリーズ (NULL: none)';
 
 
 --
@@ -12672,6 +12884,22 @@ ALTER TABLE ONLY public.copy_release
 
 
 --
+-- Name: cover_fetch cover_fetch_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cover_fetch
+    ADD CONSTRAINT cover_fetch_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: cover_fetch cover_fetch_体現形_id_url_requested_at_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cover_fetch
+    ADD CONSTRAINT "cover_fetch_体現形_id_url_requested_at_key" UNIQUE ("体現形_id", url, requested_at);
+
+
+--
 -- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14158,6 +14386,13 @@ ALTER TABLE ONLY public."関連指示子"
 
 
 --
+-- Name: cover_fetch_体現形_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "cover_fetch_体現形_id_idx" ON public.cover_fetch USING btree ("体現形_id");
+
+
+--
 -- Name: digital_item_details_device_name_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14725,6 +14960,13 @@ CREATE TRIGGER clear_unchecked_rating AFTER UPDATE OF "成人指定" ON public."
 
 
 --
+-- Name: cover_fetch cover_fetch_notify; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER cover_fetch_notify AFTER INSERT ON public.cover_fetch FOR EACH ROW EXECUTE FUNCTION public.cover_fetch_notify();
+
+
+--
 -- Name: item_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -14939,6 +15181,13 @@ CREATE TRIGGER set_candidate_decision_modified_at BEFORE UPDATE ON public.candid
 --
 
 CREATE TRIGGER set_copy_release_modified_at BEFORE UPDATE ON public.copy_release FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: cover_fetch set_cover_fetch_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_cover_fetch_modified_at BEFORE UPDATE ON public.cover_fetch FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -15903,6 +16152,14 @@ ALTER TABLE ONLY public.authority_run
 
 ALTER TABLE ONLY public.copy_release
     ADD CONSTRAINT "copy_release_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cover_fetch cover_fetch_体現形_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cover_fetch
+    ADD CONSTRAINT "cover_fetch_体現形_id_fkey" FOREIGN KEY ("体現形_id") REFERENCES public."体現形"(id) ON DELETE RESTRICT;
 
 
 --

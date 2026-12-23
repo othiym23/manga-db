@@ -26,6 +26,8 @@ import stage_apps  # noqa: E402
 
 FILES = {
     "app/shop/shop.css": REPO / "app" / "shop" / "shop.css",
+    # The desk's 表紙 page keeps the shop's palette (cover-attach D1).
+    "app/desk/covers/covers.css": REPO / "app" / "desk" / "covers" / "covers.css",
 }
 
 LIGHT = {
@@ -315,6 +317,9 @@ def test_stage_placeholders(tmp_path):
     assert (out / "triage/index.html").read_bytes() == (
         REPO / "app/triage/index.html"
     ).read_bytes()
+    # the desk, served at /desk/ (cover-attach D1): copied as committed
+    assert _files(out / "desk") == _files(REPO / "app/desk")
+    assert "covers/index.html" in _files(out / "desk")
     for app in APPS:
         assert _files(out / app) == _tracked(app)
         for name in _tracked(app):
