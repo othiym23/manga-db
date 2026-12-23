@@ -93,3 +93,7 @@ because its environment changed, then
 `C.UTF-8`. Then the smoke test (step 7). euterpe was not probed, but it runs the
 same image tag and `rest` environment (amd64), so we expect the same fault and
 the same fix.
+
+**Correction at the archive (2026-12-23):** the image on euterpe has no
+`printenv`, so the deploy check is `docker inspect manga-megami-rest-1` filtered
+to the LANG line (deploy/README § 34 step 3). The deploy showed `LANG=C.UTF-8`.

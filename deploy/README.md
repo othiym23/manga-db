@@ -2019,10 +2019,11 @@ every later write behind it. No migration; the change is in
    /usr/local/bin/docker compose up -d rest
    ```
 
-3. OWNER, on euterpe: check the locale. Expected: `C.UTF-8`.
+3. OWNER, on euterpe: check the locale. Expected: `LANG=C.UTF-8`. (The image has
+   no `printenv`, and the `grep` keeps the container's secrets off the screen.)
 
    ```sh
-   /usr/local/bin/docker compose exec rest printenv LANG
+   /usr/local/bin/docker inspect manga-megami-rest-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep LANG
    ```
 
 4. Mac: the smoke test (step 7). Expected: every check `PASS`.
