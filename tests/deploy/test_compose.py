@@ -319,3 +319,10 @@ def test_serve_has_desk_handler():
     assert "/desk" not in web["Handlers"]
     assert web["Handlers"]["/desk/"] == {"Path": "/srv/desk"}
     assert list(web["Handlers"])[-1] == "/"
+
+
+def test_rest_logs_utf8(config):
+    # #488: PostgREST logs the body of every 5xx reply to stderr, which is ASCII
+    # without a locale: a Japanese character in a 55000 refusal threw there, and
+    # the client got a bare 500 with no code.
+    assert env(config, "rest")["LANG"] == "C.UTF-8"
