@@ -50,7 +50,13 @@ from Airtable. The Gate 1 answers below still stand.
 7. **`--only` is for development and testing only.** The cutover runbook
    requires a full run.
 
-## Question for Gate 1: removed links (#61, folded in 2026-12-12)
+8. **Removed links are removed and reported (owner, 2026-12-23, option a).** A
+   link row edited in Postgres is kept, as KEPT_EDITED rows are now. The report
+   item is informational and does not fail the run.
+
+Gate 1 approved by the owner on 2026-12-23.
+
+## Gate 1 question, settled: removed links (#61)
 
 A removed link is found the same way as a record loaded only by an earlier run:
 a ledger row whose source record loaded this run, but which no step's desired
