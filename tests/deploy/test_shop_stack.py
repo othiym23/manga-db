@@ -9927,3 +9927,115 @@ def test_board_kept_across_reload(stack, world, shop_signed_in):
     _app_shown(page)
     expect(board).to_be_visible()
     expect(page.locator("#receipt")).to_have_value("¥500")
+
+
+# A refusal reaches the client whole (#488, purchase-refusals) ---------------
+
+
+def test_refused_purchase_reaches_attention(stack, world, shop_signed_in):
+    """Scenario (client/shopping-pwa: A refused purchase reaches 要確認, not
+    offline): a queued purchase of a copy already on a purchase line is refused
+    with 55000 (Japanese in its DETAIL), moves to the writes needing attention,
+    and the write queued behind it is sent."""
+    page = shop_signed_in
+    _fresh(page)
+    a1, a2 = world["a1"], world["a2"]
+    with psycopg.connect(stack["dsn"]) as conn:
+        _record(conn, datetime.now(ZoneInfo("Asia/Tokyo")), [{"個別資料_id": a1}])
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+        ).fetchone()
+    refused = "00000000-0000-4000-8000-0000000000b1"
+    later = "00000000-0000-4000-8000-0000000000b2"
+    page.evaluate(
+        INJECT_OUTBOX,
+        {
+            "op_id": refused,
+            "kind": "purchase",
+            "payload": {
+                "小売店_id": store,
+                "purchased_at": "2026-12-19T01:00:00.000Z",
+                "currency": "jpy",
+                "lines": [{"個別資料_id": a1}],
+            },
+            "created_at": "2026-12-19T01:00:00.000Z",
+            "attempts": 0,
+            "last_error": None,
+        },
+    )
+    page.evaluate(
+        INJECT_OUTBOX,
+        {
+            "op_id": later,
+            "kind": "status",
+            "payload": {"id": a2, "from": "want", "to": "in cart", "label": "a2"},
+            "created_at": "2026-12-19T01:00:01.000Z",
+            "attempts": 0,
+            "last_error": None,
+        },
+    )
+    page.evaluate("document.dispatchEvent(new CustomEvent('shop:queue'))")
+    _from_menu(page, "#send")
+    _await_status(page, stack, a2, "in cart")
+    expect(_attention_item(page, refused)).to_contain_text("(55000)")
+    expect(_pill(page)).to_contain_text("要確認 1")
+    expect(_pill(page)).not_to_contain_text("オフライン")
+    assert page.evaluate(READ_OUTBOX) == []
+
+
+def test_refusals_with_japanese_text_keep_their_code(stack, owner, world):
+    """Scenarios (platform/api-access: A 55000 refusal with a Japanese DETAIL
+    keeps its code; ... with a Japanese message keeps its code), through
+    envoy at aal2."""
+    anon = stack["keys"]["ANON_KEY"]
+    token = owner_mfa.sign_in_aal2(API, anon, EMAIL, PASSWORD, fresh_code(owner))[
+        "access_token"
+    ]
+    a1 = world["a1"]
+    with psycopg.connect(stack["dsn"], autocommit=True) as conn:
+        at = datetime.now(ZoneInfo("Asia/Tokyo"))
+        _record(conn, at, [{"個別資料_id": a1}])
+        (store,) = conn.execute(
+            "SELECT id FROM 小売店 WHERE english_name = %s", (STORE,)
+        ).fetchone()
+        variant = _variant(conn, f"{TITLE}変種")
+        (publisher,) = conn.execute(
+            "SELECT id FROM 出版社 WHERE native_name = %s", (PUBLISHER,)
+        ).fetchone()
+        conn.execute("SELECT _link_variant(%s, %s)", (variant, publisher))
+
+    def call(function: str, body: dict) -> requests.Response:
+        return requests.post(
+            f"{API}/rest/v1/rpc/{function}",
+            headers={"apikey": anon, "Authorization": f"Bearer {token}"},
+            json=body,
+            timeout=20,
+        )
+
+    reply = call(
+        "record_purchase",
+        {
+            "op_id": "00000000-0000-4000-8000-0000000000c1",
+            "小売店_id": store,
+            "purchased_at": (at - timedelta(days=1)).isoformat(),
+            "currency": "jpy",
+            "lines": [{"個別資料_id": a1}],
+        },
+    )
+    body = reply.json()
+    assert body["code"] == "55000", reply.text
+    assert body["details"] == f"個別資料_id={a1} has a purchase line", reply.text
+
+    reply = call(
+        "create_publisher_for_variant",
+        {
+            "variant_id": variant,
+            "native_name": f"{TITLE}別社",
+            "english_name": "Kaimono Other",
+        },
+    )
+    body = reply.json()
+    assert body["code"] == "55000", reply.text
+    assert body["message"] == f"variant {variant} is linked to another 出版社", (
+        reply.text
+    )

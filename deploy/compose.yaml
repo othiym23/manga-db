@@ -67,6 +67,10 @@ services:
       PGRST_ADMIN_SERVER_HOST: localhost
       PGRST_JWT_SECRET: ${JWT_SECRET}
       PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY:-3600}
+      # #488: PostgREST logs the body of every 5xx reply to stderr, and the
+      # image sets no locale, so stderr is ASCII: a Japanese character in a
+      # 55000 refusal threw, and the client got a bare 500 with no code.
+      LANG: C.UTF-8
     command: ["postgrest"]
 
   auth:
