@@ -136,7 +136,22 @@ The spec delta is the authority. The design's names and copy are binding.
    `(table, field)` with the count, not one per record. Pinned in Task 5,
    `test_step_receives_every_fetched_table`.
 
-## Owner questions (Gate 3)
+## Gate 3 answers (owner, 2026-12-23)
+
+1. **The ten unread fields are split.**
+   - **Five the owner wants kept,** listed as ignored with the reason
+     `not loaded: #478` until #478 loads them: レーベル `associated magazine`;
+     作品 `US series page`, `scanlation title` and `scanlation`; 号
+     `# of pages`.
+   - **Five no longer wanted,** listed as ignored with the reason
+     `tracked elsewhere (owner, 2026-12-23)`: 作品 `日本版所持`, `英語版所持`,
+     `last checked`, `Japanese publisher` and `American publisher`.
+2. **Yes: `UNRESOLVED` counts as reported** (it's in `NOT_LOADED`).
+
+Gate 3 approved by the owner on 2026-12-23. Task 5 uses these two reasons
+instead of filing an issue itself.
+
+## Owner questions (asked at Gate 3)
 
 1. **Ten fields hold data you typed that no loader reads, and no column holds:**
    レーベル `associated magazine`; 作品 `日本版所持`, `英語版所持`,
