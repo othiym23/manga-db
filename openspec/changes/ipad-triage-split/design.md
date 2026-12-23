@@ -554,7 +554,19 @@ an older build.
 - The 要確認 pane hookup: 0.5 h.
 - Tests: 1.5 h.
 
-## Questions for the owner (Gate 2)
+## Gate 2 answers (owner, 2026-12-23)
+
+The owner approved Gate 2, taking all four recommendations, with which Claude
+Design agreed:
+
+1. Today's button order in the pane: 買いたい, 後で, 調べる, 見送り.
+2. A row follows the board: the edition when it isn't 単行本, and 「発売日未定」
+   when undated.
+3. Letter keys: W 買いたい, L 後で, R 調べる, D 見送り.
+4. After linking a name or withdrawing a kept add, the choice moves to the next
+   item at once.
+
+## Questions for the owner (asked at Gate 2)
 
 Only these change what gets built. The first two are where the updated boards
 differ from the Gate 1 boards or the spec delta.
