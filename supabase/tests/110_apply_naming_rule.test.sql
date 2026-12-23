@@ -117,16 +117,16 @@ SELECT enum_has_labels(
 
 -- Review Focus: derived names follow their tables, columns and functions
 SELECT is_empty(
-    $$ SELECT conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname ~ 'section_|_section|doujinshi|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
+    $$ SELECT conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname ~ 'section_|_section|doujinshi(?!_entry)|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
     'No constraint keeps an old name'
 );
 SELECT is_empty(
-    $$ SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('i', 'S') AND relname ~ 'section_|_section|doujinshi|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
+    $$ SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('i', 'S') AND relname ~ 'section_|_section|doujinshi(?!_entry)|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
     'No index or sequence keeps an old name'
 );
 SELECT is_empty(
     $$ SELECT t.tgname FROM pg_trigger AS t JOIN pg_class AS c ON t.tgrelid = c.oid
-       WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal AND t.tgname ~ 'section_|_section|doujinshi|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
+       WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal AND t.tgname ~ 'section_|_section|doujinshi(?!_entry)|_review|serialization_status|書籍jan|contents_type_統制語|related_出版社|namae_romaji|^check_|^assert_|^assign_|^fill_|^normalize_' $$,
     'No trigger keeps an old name'
 );
 
@@ -135,7 +135,7 @@ SELECT is_empty(
     $$
         SELECT proname FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
-          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|(?<!catalog/)doujinshi(?!_purchase_list)|_review|serialization_status|書籍jan|'
+          AND prosrc ~ ('section_シリーズ|section_統制語|小売店_section|section_id|(?<!catalog/)(?<!record_)doujinshi(?!_purchase_list|_entry|-entry)|_review|serialization_status|書籍jan|'
                      || 'contents_type_統制語|related_出版社|namae_romaji|著作_title|run_所持|unknown_関連|付与_applied|_effective_|'
                      || '体現形_summary|個人_works|contents_unknown|個別資料_ids|個別資料_statuses|'
                      || '''(tankoubon|bunkoban|kanzenban|aizouban|wideban|copybon|shinsoban|magazine|omnibus|anthology|chapbook|'
@@ -154,19 +154,20 @@ SELECT is_empty(
         FROM pg_attribute AS a JOIN pg_class AS c ON a.attrelid = c.oid
         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm')
           AND a.attnum > 0 AND NOT a.attisdropped
-          AND a.attname ~ '(doujinshi|serialization_status|namae_romaji|related_出版社|書籍jan|^section_id$)'
+          AND a.attname ~ '(doujinshi(?!_entry)|serialization_status|namae_romaji|related_出版社|書籍jan|^section_id$)'
           AND NOT (c.relname = 'section_purchase_list' AND a.attname = 'section_id')
     $$,
     'No column keeps an old English or romanized name'
 );
 
 -- Comments are API documentation (PostgREST): none names an old identifier.
--- The spec name catalog/doujinshi and the view doujinshi_purchase_list are
--- not old identifiers (ADR-010 §3: doujinshi as a loanword).
+-- The spec name catalog/doujinshi, the view doujinshi_purchase_list, and
+-- doujinshi-entry's names (the change, record_doujinshi, doujinshi_entry…)
+-- are not old identifiers (ADR-010 §3: doujinshi as a loanword).
 SELECT is_empty(
     $$
         SELECT description FROM pg_description
-        WHERE description ~ ('contents_unknown_巻|edition_type magazine|(?<!catalog/)doujinshi(?!_purchase_list)|contents_type_統制語|'
+        WHERE description ~ ('contents_unknown_巻|edition_type magazine|(?<!catalog/)(?<!record_)doujinshi(?!_purchase_list|_entry|-entry)|contents_type_統制語|'
                              || 'run_所持|付与_applied|体現形_summary|serialization_status')
     $$,
     'No comment names an old identifier'
