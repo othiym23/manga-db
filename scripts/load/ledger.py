@@ -429,6 +429,18 @@ def _apply_one(
     edited = sorted(
         c for c, v in written.items() if c not in d.sticky and current.get(c) != v
     )
+    if edited and all(c in source and current.get(c) == source[c] for c in edited):
+        # The edit made in Postgres is what Airtable now gives (the owner set
+        # a 同人誌's access point to its first circle, doujinshi-loads D7): the
+        # ledger takes it as written, and the row is not reported again.
+        written = written | {c: current.get(c) for c in edited}
+        from_source = from_source | {c: source[c] for c in edited}
+        conn.execute(
+            "UPDATE ingest.load_target SET from_source = %s, written = %s, "
+            "written_at = now() WHERE target_table = %s AND target_key = %s",
+            (Jsonb(from_source), Jsonb(written), d.target_table, Jsonb(key)),
+        )
+        edited = []
     if edited:
         report.add(
             Kind.KEPT_EDITED,
@@ -525,6 +537,33 @@ def target_keys(
         (source_table, target_table, part),
     ).fetchall()
     return {record: key for record, key in rows}
+
+
+def unedited(
+    conn: psycopg.Connection, source_table: str, target_table: str
+) -> list[Key]:
+    """Keys of the target_table rows with a ledger source of source_table whose
+    managed columns still hold what the loaders last wrote: the rows a step
+    may move. withdraw makes the same comparison. A row with no ledger entry
+    (one the owner added) or one deleted in Postgres is never among them.
+    (change doujinshi-loads, design D7)"""
+    conn.execute("SET LOCAL TimeZone = 'UTC'")
+    conn.execute("SET LOCAL IntervalStyle = 'postgres'")
+    conn.execute("SET LOCAL extra_float_digits = 1")
+    rows = conn.execute(
+        "SELECT DISTINCT t.target_key, t.written "
+        "FROM ingest.load_source AS s "
+        "INNER JOIN ingest.load_target AS t USING (target_table, target_key) "
+        "WHERE s.source_table = %s AND s.target_table = %s "
+        "ORDER BY t.target_key",
+        (source_table, target_table),
+    ).fetchall()
+    keys = []
+    for key, written in rows:
+        current = _read(conn, target_table, key, set(written))
+        if current is not None and all(current.get(c) == v for c, v in written.items()):
+            keys.append(key)
+    return keys
 
 
 def withdraw(

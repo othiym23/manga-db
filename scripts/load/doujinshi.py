@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 import access_points
 import config
@@ -177,6 +178,53 @@ def fanwork_links(
     return desired
 
 
+def place(wanted: list[int], fixed: dict[int, int]) -> dict[int, int]:
+    """Position per wanted id (サークル_id or 個人_id), in Airtable order.
+
+    A wanted id that is fixed keeps its position. Any other takes its rank
+    (1-based, in wanted order) when no fixed link and no earlier wanted link
+    has it, else the last position in use + 1 (design D7, the #223 fix)."""
+    placed: dict[int, int] = {}
+    for rank, other in enumerate(wanted, start=1):
+        in_use = set(fixed.values()) | set(placed.values())
+        if other in fixed:
+            placed[other] = fixed[other]
+        elif rank not in in_use:
+            placed[other] = rank
+        else:
+            placed[other] = max(in_use) + 1
+    return placed
+
+
+def _links_now(
+    conn: psycopg.Connection,
+    table: str,
+    column: str,
+    doujinshi_ids: set[int],
+    movable: set[tuple[int, int]],
+) -> dict[int, tuple[dict[int, int], dict[int, int]]]:
+    """同人誌_id -> (current, fixed), each {other id: display_order}.
+
+    current is every link the 同人誌 has; fixed leaves out the
+    (同人誌_id, other id) pairs in movable, the links ledger.apply may move
+    (design D7)."""
+    now: dict[int, tuple[dict[int, int], dict[int, int]]] = {
+        i: ({}, {}) for i in doujinshi_ids
+    }
+    found = conn.execute(
+        sql.SQL(
+            'SELECT "同人誌_id", {}, display_order FROM {} WHERE "同人誌_id" = ANY(%s)'
+        ).format(sql.Identifier(column), sql.Identifier(table)),
+        (sorted(doujinshi_ids),),
+    ).fetchall()
+    for doujinshi_id, other, n in found:
+        current, fixed = now[doujinshi_id]
+        current[other] = n
+        if (doujinshi_id, other) not in movable:
+            fixed[other] = n
+    return now
+
+
 def is_base_or_qualified(stored: str, base: str) -> bool:
     """Whether stored is base, or base plus a numeric qualifier " (n)".
 
@@ -275,7 +323,7 @@ def step(
     all_records: dict[str, list[dict[str, Any]]],
     report: Report,
 ) -> None:
-    """Load every 同人誌 record (design D11). Never commits."""
+    """Load every 同人誌 record (design D11; doujinshi-loads D7). Never commits."""
     records = all_records[SOURCE]
     # Airtable may reorder a record's circles: positions are rewritten row by
     # row, so the order key is checked at commit.
@@ -283,7 +331,8 @@ def step(
         'SET CONSTRAINTS "同人誌_サークル_同人誌_id_display_order_key" DEFERRED'
     )
 
-    # 1. Circle ids (rows that still exist) and the unknown stand-in.
+    # 1. Circle ids (rows that still exist), the unknown stand-in, and every
+    # stand-in.
     existing_circles = {
         i for (i,) in conn.execute('SELECT id FROM "サークル"').fetchall()
     }
@@ -295,39 +344,93 @@ def step(
     (unknown_id,) = conn.execute(
         "SELECT \"サークル_id\" FROM stand_in_circle WHERE kind = 'unknown'"
     ).fetchone()
+    stand_ins = {
+        i for (i,) in conn.execute('SELECT "サークル_id" FROM stand_in_circle')
+    }
 
     # 2. Plan, circles and iterations.
     planned = plan(records, report)
+    seen = {p.record for p in planned}
     links = {
         p.record: resolve_circles(p, circle_ids, unknown_id, report) for p in planned
     }
     iterations = _iterations(conn, {p.event for p in planned if p.event})
 
-    # 3. Access points: the base from the database function, then stable
-    # qualifiers (design D3, D15).
+    # 3. The 同人誌 this step loaded before, whose rows still exist.
+    stored = dict(
+        conn.execute('SELECT id, "典拠形アクセス・ポイント" FROM "同人誌"').fetchall()
+    )
+    loaded = {
+        r: k["id"]
+        for r, k in ledger.target_keys(conn, SOURCE, "同人誌").items()
+        if k["id"] in stored
+    }
+
+    # 4. Withdraw the circle links no record gives any more, so that what is
+    # read next is what stays (design D7).
+    ledger.withdraw(
+        conn,
+        SOURCE,
+        "同人誌_サークル",
+        seen,
+        {(r, part) for r, pairs in links.items() for part, _ in pairs},
+        report,
+    )
+
+    # 5. The links each loaded 同人誌 has now, and which the step will not move.
+    movable = {
+        (k["同人誌_id"], k["サークル_id"])
+        for k in ledger.unedited(conn, SOURCE, "同人誌_サークル")
+    }
+    circles_now = _links_now(
+        conn, "同人誌_サークル", "サークル_id", set(loaded.values()), movable
+    )
+
+    def now(record: str) -> tuple[dict[int, int], dict[int, int]]:
+        if record not in loaded:
+            return {}, {}
+        return circles_now[loaded[record]]
+
+    # 6. A stand-in only alone: a record that gives no circle wants none when
+    # the owner's circle stands and the stand-in was never loaded for it. One
+    # that was loaded stays wanted, so apply reports it kept-deleted.
+    loaded_unknown = ledger.target_keys(conn, SOURCE, "同人誌_サークル", "unknown")
+    for p in planned:
+        if (
+            [part for part, _ in links[p.record]] == ["unknown"]
+            and any(c not in stand_ins for c in now(p.record)[1])
+            and p.record not in loaded_unknown
+        ):
+            links[p.record] = []
+
+    # 7. Place the wanted links around the fixed ones.
+    placed = {
+        p.record: place([c for _, c in links[p.record]], now(p.record)[1])
+        for p in planned
+    }
+
+    def first_circle(record: str) -> int:
+        positions = now(record)[1] | placed[record]
+        return min(positions, key=positions.__getitem__)
+
+    # 8. Access points: the base from the database function, naming the circle
+    # at the lowest position, then stable qualifiers (design D3, D15; D7).
     bases = {
         p.record: conn.execute(
             'SELECT "同人誌_典拠形アクセス・ポイント"(%s, %s, %s)',
             (
                 p.values["title"],
-                links[p.record][0][1],
+                first_circle(p.record),
                 iterations.get(p.event) if p.event else None,
             ),
         ).fetchone()[0]
         for p in planned
     }
-    stored = dict(
-        conn.execute('SELECT id, "典拠形アクセス・ポイント" FROM "同人誌"').fetchall()
-    )
-    existing = {
-        r: stored[k["id"]]
-        for r, k in ledger.target_keys(conn, SOURCE, "同人誌").items()
-        if k["id"] in stored
-    }
+    existing = {r: stored[i] for r, i in loaded.items()}
     assigned, qualified = assign_access_points(bases, existing, set(stored.values()))
     for p in planned:
         if p.record in qualified:
-            stand_in = links[p.record][0][0] == "unknown"
+            stand_in = first_circle(p.record) in stand_ins
             report.add(
                 Kind.ACCESS_POINT_QUALIFIED,
                 SOURCE,
@@ -338,7 +441,7 @@ def step(
                 + ("; circle is a stand-in" if stand_in else ""),
             )
 
-    # 4. The 同人誌 rows; a new one from an empty rating is marked unchecked,
+    # The 同人誌 rows; a new one from an empty rating is marked unchecked,
     # and an existing one whose Airtable rating now differs is reported.
     keys = ledger.apply(
         conn, [doujinshi_row(p, assigned[p.record]) for p in planned], report
@@ -372,8 +475,8 @@ def step(
                 f"Airtable gives {p.rating}; kept {current}",
             )
 
-    # 5. Circle and event links: withdraw those no record gives any more, then
-    # apply (design D16).
+    # 9. Circle links at their placed positions; event and fanwork links are
+    # withdrawn, then everything is applied (design D16).
     circle_links = [
         Desired(
             SOURCE,
@@ -381,11 +484,15 @@ def step(
             "同人誌_サークル",
             part,
             {"同人誌_id": ids[p.record], "サークル_id": circle},
-            {"同人誌_id": ids[p.record], "サークル_id": circle, "display_order": n},
+            {
+                "同人誌_id": ids[p.record],
+                "サークル_id": circle,
+                "display_order": placed[p.record][circle],
+            },
         )
         for p in planned
         if p.record in ids
-        for n, (part, circle) in enumerate(links[p.record], start=1)
+        for part, circle in links[p.record]
     ]
     event_links = [
         Desired(
@@ -406,16 +513,35 @@ def step(
         if k["id"] in existing_works
     }
     fanworks = fanwork_links(planned, records, ids, work_ids, report)
-    seen = {p.record for p in planned}
     for target, desired in (
-        ("同人誌_サークル", circle_links),
         ("同人誌_即売会_回次", event_links),
         ("同人誌_著作", fanworks),
     ):
         still = {(d.source_record, d.part) for d in desired}
         ledger.withdraw(conn, SOURCE, target, seen, still, report)
-    ledger.apply(conn, circle_links + event_links + fanworks, report)
+    applied = ledger.apply(conn, circle_links + event_links + fanworks, report)
 
-    # 6. One owned copy per record, then the records gone from Airtable.
+    # 10. A link placed off its rank, that was not there and was written now.
+    for p in planned:
+        if p.record not in ids:
+            continue
+        current = now(p.record)[0]
+        for rank, (part, circle) in enumerate(links[p.record], start=1):
+            n = placed[p.record][circle]
+            if (
+                n != rank
+                and circle not in current
+                and (SOURCE, p.record, "同人誌_サークル", part) in applied
+            ):
+                report.add(
+                    Kind.POSITION_TAKEN,
+                    SOURCE,
+                    p.record,
+                    "同人誌_サークル",
+                    f"サークル link with {part} placed at {n}: "
+                    f"position {rank} is held in Postgres",
+                )
+
+    # One owned copy per record, then the records gone from Airtable.
     ledger.apply(conn, [copy_row(r, i) for r, i in sorted(ids.items())], report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)

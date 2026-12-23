@@ -92,6 +92,8 @@ def test_event_unparsed_fails_the_run():
         Kind.RATING_DIFFERS,
         Kind.STAND_IN_CIRCLE,
         Kind.ACCESS_POINT_QUALIFIED,
+        Kind.GUEST_CREDIT,
+        Kind.POSITION_TAKEN,
     ],
 )
 def test_other_new_kinds_do_not_fail_the_run(kind):
@@ -106,6 +108,8 @@ def test_kind_values():
     assert Kind.RATING_DIFFERS == "rating-differs"
     assert Kind.STAND_IN_CIRCLE == "stand-in-circle"
     assert Kind.ACCESS_POINT_QUALIFIED == "access-point-qualified"
+    assert Kind.GUEST_CREDIT == "guest-credit"
+    assert Kind.POSITION_TAKEN == "position-taken"
 
 
 def test_primary_field_and_table_id():

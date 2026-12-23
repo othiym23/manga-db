@@ -1,6 +1,8 @@
 """The 同人誌 step: plan (pure) and step (Docker) (change doujinshi, design
 D11-D16; spec ingestion/airtable-loaders)."""
 
+import pytest
+
 import doujinshi
 from tests.load.conftest import rec
 from report import Kind, Report
@@ -137,6 +139,23 @@ def test_resolved_circles_keep_airtable_order():
     assert report.items == []
 
 
+# Pure: place (design D7).
+
+
+@pytest.mark.parametrize(
+    ("wanted", "fixed", "expected"),
+    [
+        ([10, 11], {}, {10: 1, 11: 2}),  # rank free
+        ([10], {20: 1}, {10: 2}),  # rank held
+        ([20, 10], {20: 1}, {20: 1, 10: 2}),  # a fixed wanted link
+        ([10, 11], {20: 1, 21: 2}, {10: 3, 11: 4}),  # several held
+        ([10, 11, 12], {20: 2}, {10: 1, 11: 3, 12: 4}),  # order kept around a hold
+    ],
+)
+def test_place(wanted, fixed, expected):
+    assert doujinshi.place(wanted, fixed) == expected
+
+
 # Pure: access points.
 
 
@@ -249,7 +268,6 @@ def test_series_link_to_unloaded_work_is_unresolved():
 # Docker: the step.
 
 import psycopg  # noqa: E402
-import pytest  # noqa: E402
 
 import circles  # noqa: E402
 import people  # noqa: E402
@@ -592,12 +610,37 @@ def test_owner_swap_survives_rerun(migrated_db):
             (c, d, d),
         )
     report = run_step(migrated_db, circle, book)
+    usagi_ap = "うさぎ堂. 夏の本 (コミックマーケット 107)"
     assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
-    assert books(migrated_db)[0][1] == "うさぎ堂. 夏の本 (コミックマーケット 107)"
+    assert books(migrated_db)[0][1] == usagi_ap
     found = kind_values(report)
     assert "kept-deleted" in found
     kept = [i for i in report.items if i.kind is Kind.KEPT_DELETED]
     assert [i.target.split(" ")[0] for i in kept] == ["同人誌_サークル"]
+    # Review Focus 1: a link the ledger won't recreate is not "placed".
+    assert "position-taken" not in found
+
+    # Run 3 (#223): Airtable gains a circle; the owner's うさぎ堂 holds 1.
+    gained = [rec("A", **BOOK | {"サークル": [C1]})]
+    report = run_step(migrated_db, circle, gained)
+    assert links(migrated_db) == [("夏の本", "うさぎ堂", 1), ("夏の本", "ぱんだ亭", 2)]
+    assert books(migrated_db)[0][1] == usagi_ap
+    assert [(i.kind, i.source_record, i.target) for i in report.items] == [
+        (Kind.POSITION_TAKEN, A, "同人誌_サークル")
+    ]
+
+    # Run 4: a second run is quiet.
+    before = (links(migrated_db), books(migrated_db))
+    report = run_step(migrated_db, circle, gained)
+    assert report.items == []
+    assert (links(migrated_db), books(migrated_db)) == before
+
+    # Run 5 (Review Focus 2): Airtable drops the circle again; no stand-in is
+    # put next to the owner's うさぎ堂.
+    report = run_step(migrated_db, circle, book)
+    assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
+    assert books(migrated_db)[0][1] == usagi_ap
+    assert kind_values(report) == ["stand-in-circle"]
 
 
 @pytest.mark.docker
