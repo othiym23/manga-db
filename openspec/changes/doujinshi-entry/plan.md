@@ -128,7 +128,8 @@ resolving `VERSION` by hand.
    `test_entry_offline_at_the_event` (a double click, then one outbox entry).
 3. **The form after a reload mid-entry** (iOS reloads a PWA under memory
    pressure, design D13): the fields typed come back. Pinned in Task 4, in
-   `test_entry_checks_on_device` (reload, then the draft is there).
+   `test_entry_checks_on_device` (reload, then the draft is there; since the
+   final review's I1, launch opens on 新刊 and 「同人誌を登録」 restores it).
 4. **"Today" just after midnight in Japan:** the date must be the device's local
    date, not UTC's (`toISOString` would give the day before). Pinned in Task 4:
    the offline test runs at 2026-12-30 00:30 in Asia/Tokyo and expects

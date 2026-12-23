@@ -330,9 +330,12 @@ Two entries queued offline may both name a circle created on the spot.
   (part two); 「送信」 and 「キャンセル」.
 - **At 320 px**, labels sit above their fields; the 成人指定 and status controls
   wrap between whole buttons, as triage-layout D4 allowed.
-- **A draft** of the fields is kept in `prefs` as the owner types, and the form
-  reopens with it after the app is reloaded (iOS may reload a PWA after the
-  camera, under memory pressure); it is cleared on send or cancel (my call).
+- **A draft** of the fields is kept in `prefs` as the owner types, and
+  「同人誌を登録」 reopens the form with it after the app is reloaded (iOS may
+  reload a PWA after the camera, under memory pressure); it is cleared on send
+  or cancel (my call). Part one does not reopen the form at launch: launch keeps
+  "The app reopens on 新刊 when it was shown last" (final review I1). Part two,
+  which brings the camera, may add that with a MODIFIED delta of it.
 - **Modules:** `app/shop/entry.js` (pure: defaults, checks, payload, local rows;
   tested in bun) and `app/shop/entry-form.js` (the view). Part two adds
   `app/shop/photo.js`.

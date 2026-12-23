@@ -1908,15 +1908,22 @@ entry function, its op table and the origin check). Every command is one line.
    A missing schedule is added in Studio (table `即売会_回次_開催`) from
    Comiket's own announcement.
 
-7. OWNER, on the iPhone: open 漫画女神 online so it updates. Enter one test
-   同人誌 online and one offline (airplane mode), then 同期. Mark one wanted
-   book bought. Open 「購入済みにする」's date sheet and check that it shows and
-   closes properly (it has only been tested in desktop browsers). To remove the
-   test rows, run this one line in Studio's SQL editor, in one transaction (the
-   origin check runs at commit), with the test 同人誌's id for `<id>`:
+7. OWNER, on the iPhone: open 漫画女神 online so it updates. Open the entry form
+   and check that it lists コミックマーケット and the four 成人指定 before going
+   offline: until a 同期 after the update refreshes the device's copy, it has
+   neither, and every 「送信」 is blocked. Enter one test 同人誌 online
+   as 買いたい and one offline (airplane mode), then 同期. Mark the online test
+   同人誌 bought (not a real wanted copy: undoing that needs Studio). Open
+   「購入済みにする」's date sheet and check that it shows and closes properly
+   (it has only been tested in desktop browsers). To remove the test rows, run
+   this one line in Studio's SQL editor, once for each test 同人誌's id as
+   `<id>`, in one transaction (the origin check runs at commit). It also removes
+   a circle made with 「新しいサークル…」 once no 同人誌 links it, with its
+   `doujinshi_entry_circle` row. A 回次 the first entry made for 109 stays: keep
+   it.
 
    ```sql
-   BEGIN; DELETE FROM doujinshi_entry WHERE 同人誌_id = <id>; DELETE FROM item_origin WHERE 個別資料_id IN (SELECT id FROM 個別資料 WHERE 同人誌_id = <id>); DELETE FROM 個別資料 WHERE 同人誌_id = <id>; DELETE FROM 同人誌_サークル WHERE 同人誌_id = <id>; DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id = <id>; DELETE FROM 同人誌 WHERE id = <id>; COMMIT;
+   BEGIN; DELETE FROM doujinshi_entry WHERE 同人誌_id = <id>; DELETE FROM item_origin WHERE 個別資料_id IN (SELECT id FROM 個別資料 WHERE 同人誌_id = <id>); DELETE FROM 個別資料 WHERE 同人誌_id = <id>; DELETE FROM 同人誌_サークル WHERE 同人誌_id = <id>; DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id = <id>; DELETE FROM 同人誌 WHERE id = <id>; WITH gone AS (DELETE FROM doujinshi_entry_circle AS e WHERE NOT EXISTS (SELECT 1 FROM 同人誌_サークル AS l WHERE l.サークル_id = e.サークル_id) RETURNING e.サークル_id) DELETE FROM サークル WHERE id IN (SELECT サークル_id FROM gone); COMMIT;
    ```
 
 Rolling back is `deploy:sync` of the previous shop files; the migrations can

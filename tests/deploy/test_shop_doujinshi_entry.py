@@ -227,13 +227,22 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
 
         # 0. A wanted book bought offline (D12): 「購入済みにする」 on its
         # market card, the date kept; the card leaves the market at once.
+        # Two quick taps, on its card and then the pending one's, open one
+        # sheet, and confirming marks only the first (final review L-b).
         wanted = _card(page, doujinshi["want"])
-        wanted.locator("button.bought").click()
+        announced = _card(page, doujinshi["pending"])
+        page.evaluate(
+            "([a, b]) => { for (const id of [a, b]) document.querySelector("
+            '`article.card[data-copy-id="${id}"] button.bought`).click(); }',
+            [doujinshi["want"], doujinshi["pending"]],
+        )
         sheet = page.locator("#bought-sheet")
+        expect(sheet.locator("#bought-sheet-title")).to_have_text(DOUJINSHI_WANT)
         expect(sheet.locator("input[type=date]")).to_have_value("2026-12-30")
         sheet.locator("button.confirm").click()
         expect(sheet).to_be_hidden()
         expect(wanted).to_have_count(0)
+        expect(announced).to_be_visible()
         assert _kinds(page) == ["bought"], _device_queues(page)
 
         # 1. Under the cached circle at コミックマーケット 109, all ages, the
@@ -317,7 +326,12 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
             (made,) = conn.execute(
                 "SELECT count(*) FROM サークル WHERE 優先名称 = %s", (NEKO,)
             ).fetchone()
+            (pending,) = conn.execute(
+                "SELECT status::text FROM 個別資料 WHERE id = %s",
+                (doujinshi["pending"],),
+            ).fetchone()
         assert made == 1
+        assert pending == "pending"
         assert _device_queues(page) == {"outbox": [], "attention": []}
     finally:
         context.close()
@@ -428,8 +442,15 @@ def test_entry_checks_on_device(stack, world, doujinshi, shop_signed_in):
         + f"{TITLE}確認の本"
         + "'"
     )
+    # Left for 新刊 and relaunched, the app opens on 新刊, not on the form
+    # (final review I1: a draft does not take over launch); 「同人誌を登録」
+    # then brings the draft back.
+    _from_menu(page, '[data-menu="triage"]')
+    expect(page.locator("#view-triage")).to_be_visible()
     page.reload()
-    expect(page.locator("#view-doujinshi")).to_be_visible()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#view-doujinshi")).to_be_hidden()
+    _open_form(page)
     expect(page.locator("#entry-title")).to_have_value(f"{TITLE}確認の本")
     expect(page.locator("#entry-chosen li", has_text=CIRCLE)).to_be_visible()
 
@@ -498,6 +519,18 @@ def test_local_entry_survives_circle_lookup(stack, world, doujinshi, shop_signed
         assert _kinds(page) == ["doujinshi"], _device_queues(page)
     finally:
         page.unroute(route)
+    # Circle browsing's own 「購入済みにする」 (final review L-a): the held
+    # wanted copy is marked bought with the sheet's date, and shows as owned.
+    held.locator("button.bought").click()
+    sheet = page.locator("#bought-sheet")
+    expect(sheet.locator("#bought-sheet-title")).to_have_text(DOUJINSHI_WANT)
+    date = sheet.locator("input[type=date]").input_value()
+    sheet.locator("button.confirm").click()
+    expect(sheet).to_be_hidden()
+    expect(held).to_have_attribute("data-state", "owned")
+    _await_status(page, stack, doujinshi["want"], "purchased")
+    got = _entered(stack, DOUJINSHI_WANT)
+    assert (got["status"], str(got["day"]), got["items"]) == ("purchased", date, 0), got
 
 
 REFUSAL = {

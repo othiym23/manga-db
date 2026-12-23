@@ -90,7 +90,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { refusalField } from "./entry.js";
-import { hasEntryDraft, initEntryForm, openBoughtSheet, openEntryForm } from "./entry-form.js";
+import { initEntryForm, openBoughtSheet, openEntryForm } from "./entry-form.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
@@ -2427,12 +2427,9 @@ async function boot() {
     pendingPanel = null;
     showPanel(first);
   }
-  // A draft of the entry form reopens it as it was (doujinshi-entry D13):
-  // iOS may reload the app after the camera.
-  if (storedSession() && (await hasEntryDraft())) {
-    pendingPanel = null;
-    await openEntryForm({ restore: true });
-  }
+  // A draft of the entry form does not reopen it here: launch keeps the
+  // view above, and 「同人誌を登録」 brings the draft back (doujinshi-entry
+  // final review I1; part two's camera reload revisits this).
   await route();
 }
 

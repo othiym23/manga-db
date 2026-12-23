@@ -145,13 +145,13 @@ function dateChanged() {
   if (!state.statusChosen) state.status = defaultStatus(state.date, today());
 }
 
-// Opens the form: with a draft, as it was (D13: iOS may reload the app after
-// the camera); else fresh, with the event last used on the device and
-// `circleId` chosen. `from` is the panel to return to.
-export async function openEntryForm({ circleId = null, from = "list", restore = false } = {}) {
+// Opens the form: with a draft, as it was (D13); else fresh, with the event
+// last used on the device and `circleId` chosen. `from` is the panel to
+// return to.
+export async function openEntryForm({ circleId = null, from = "list" } = {}) {
   data = await readData();
   const draft = await get("prefs", DRAFT);
-  if (draft && (restore || circleId == null)) {
+  if (draft && circleId == null) {
     state = draft;
   } else {
     const last = (await get("prefs", LAST_EVENT)) ?? null;
@@ -178,11 +178,6 @@ export async function openEntryForm({ circleId = null, from = "list", restore = 
   say($("#entry-error"), null);
   draw();
   hooks.show("doujinshi");
-}
-
-// Whether a draft waits, for boot.
-export async function hasEntryDraft() {
-  return Boolean(await get("prefs", DRAFT));
 }
 
 function draw() {
@@ -504,21 +499,31 @@ async function boughtDate() {
 
 // #bought-sheet for `row` ({個別資料_id, status, title}): the date, then
 // 「購入済みにする」 marks it bought; キャンセル or Escape does nothing.
+// `boughtOpening` is set before the date's IndexedDB read, so a second tap
+// while one sheet is opening does nothing: two close listeners would mark
+// both copies bought on one confirm (final review L-b).
+let boughtOpening = false;
+
 export async function openBoughtSheet(row) {
   const dialog = $("#bought-sheet");
-  if (dialog.open) return;
-  $("#bought-sheet-title").textContent = row.title ?? "";
-  $("#bought-date").value = await boughtDate();
-  applyLabels(dialog);
-  dialog.returnValue = "";
-  dialog.addEventListener(
-    "close",
-    () => {
-      if (dialog.returnValue === "confirm") markBought(row, $("#bought-date").value);
-    },
-    { once: true },
-  );
-  dialog.showModal();
+  if (dialog.open || boughtOpening) return;
+  boughtOpening = true;
+  try {
+    $("#bought-sheet-title").textContent = row.title ?? "";
+    $("#bought-date").value = await boughtDate();
+    applyLabels(dialog);
+    dialog.returnValue = "";
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (dialog.returnValue === "confirm") markBought(row, $("#bought-date").value);
+      },
+      { once: true },
+    );
+    dialog.showModal();
+  } finally {
+    boughtOpening = false; // once shown, dialog.open guards
+  }
 }
 
 // Leaves the form for the panel it was opened from, dropping the draft
