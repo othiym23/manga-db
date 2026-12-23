@@ -114,7 +114,8 @@ already handles edits and shared rows. (my call)
   (question 2). `exit_status` returns 1 whenever an `UNACCOUNTED` item is
   present, whatever `allow_skips` says.
 - `NOT_LOADED`: the kinds that name a record as not loaded:
-  `{SKIPPED, MERGED, KEPT_DELETED, AWAITING_DOUJINSHI, DIGITAL_NOT_LOADED}`.
+  `{SKIPPED, MERGED, UNRESOLVED, KEPT_DELETED, AWAITING_DOUJINSHI, DIGITAL_NOT_LOADED}`
+  (UNRESOLVED added in implementation).
   - KEPT_DELETED counts because the owner deleted the row in Postgres: that is
     known, not a gap. (my call)
   - DIGITAL_NOT_LOADED on a 号 that is both print and digital doesn't matter:
@@ -194,7 +195,9 @@ fixture.
   - `IGNORED: dict[str, dict[str, str]]`: field to reason. It starts with
     出版社 `created`: "the owner's sort key for an Airtable view; Postgres keeps
     its own created_at". The rest are found while writing the list:
-    - 購入 `fees` (not loaded, per the purchases module docstring);
+    - (購入 `fees` was listed here, but purchases.py reads and reports each
+      value, so it is in READ, as 号 `purchases` and `stories` are: an
+      implementation ruling.)
     - formula and rollup fields the loaders recompute;
     - links to unloaded tables.
 - **`uncovered(schema)`** returns `(table, field)` for every field of a loaded
