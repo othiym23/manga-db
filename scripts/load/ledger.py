@@ -620,7 +620,9 @@ def withdraw(
       row is deleted, then its ledger entries, and reported LINK_REMOVED,
       unless silent(record, part) holds (a row the loader made itself, such
       as the 同人誌 stand-in circle's link, was never removed in Airtable);
-    - otherwise it is kept, with its ledger entries, and reported KEPT_EDITED.
+    - otherwise, or when the row's modified_at is later than the ledger's
+      written_at (a column no loader writes, such as notes, was edited), it
+      is kept, with its ledger entries, and reported KEPT_EDITED.
 
     Returns the number of rows deleted. Callers run it before applying the
     new rows (a withdrawn link may block its replacement). Never commits.
@@ -630,15 +632,20 @@ def withdraw(
     conn.execute("SET LOCAL IntervalStyle = 'postgres'")
     conn.execute("SET LOCAL extra_float_digits = 1")
     rows = conn.execute(
-        "SELECT s.source_record, s.part, s.target_key, t.written "
+        "SELECT s.source_record, s.part, s.target_key, t.written, t.written_at "
         "FROM ingest.load_source AS s "
         "INNER JOIN ingest.load_target AS t USING (target_table, target_key) "
         "WHERE s.source_table = %s AND s.target_table = %s "
         "ORDER BY s.source_record, s.part",
         (source_table, target_table),
     ).fetchall()
+    (tracks_modified,) = conn.execute(
+        "SELECT EXISTS (SELECT FROM information_schema.columns "
+        "WHERE table_schema = %s AND table_name = %s AND column_name = 'modified_at')",
+        (SCHEMA, target_table),
+    ).fetchone()
     deleted = 0
-    for record, part, key, written in rows:
+    for record, part, key, written, written_at in rows:
         if (record, part) in still_desired or not in_scope(record, part):
             continue
         d = Desired(source_table, record, target_table, part, {}, {})
@@ -655,7 +662,18 @@ def withdraw(
         if current is None:
             _unlink(conn, d, key)
             continue
-        if edited := sorted(c for c, v in written.items() if current.get(c) != v):
+        edited = sorted(c for c, v in written.items() if current.get(c) != v)
+        if (
+            not edited
+            and tracks_modified
+            and _modified_since(conn, target_table, key, written_at)
+        ):
+            # A column no loader writes (notes) was edited: every loader
+            # write sets written_at = now() in the transaction that writes
+            # the row, and update_modified_at sets modified_at = now(), so
+            # only a write from elsewhere leaves modified_at later.
+            edited = ["modified_at"]
+        if edited:
             report.add(
                 Kind.KEPT_EDITED,
                 source_table,
@@ -681,6 +699,19 @@ def withdraw(
             )
         deleted += 1
     return deleted
+
+
+def _modified_since(
+    conn: psycopg.Connection, table: str, key: Key, written_at: Any
+) -> bool:
+    """Whether the row was modified after the loaders last wrote it
+    (airtable-coverage-check, final review I1)."""
+    cond, params = _where_key(key)
+    found = conn.execute(
+        sql.SQL("SELECT modified_at > %s FROM {} WHERE {}").format(_table(table), cond),
+        [written_at, *params],
+    ).fetchone()
+    return found is not None and found[0] is True
 
 
 def repoint(

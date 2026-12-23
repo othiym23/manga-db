@@ -181,6 +181,7 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
         f"load-{stamp}"
     )
     assert (result["partial"], result["exit_status"]) == (False, 0)
+    assert result["images"] is False  # --no-images is no cutover record (I3)
     assert result["fetched_at"]
     tables = result["tables"]
     for table, fetched in all_records.items():

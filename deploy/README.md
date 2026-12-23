@@ -376,8 +376,8 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 
 `mise run load -- --only 作品 紙単行本` runs chosen source tables only,
 `--no-images` skips covers and label marks (then no Storage settings are
-needed), and `--allow-skips` makes skipped, merged and unresolved items stop
-failing the exit status. A check of every Storage bucket (all three:
+needed), and `--allow-skips` makes skipped, merged, folded and unresolved items
+stop failing the exit status. A check of every Storage bucket (all three:
 `cover_image`, `composite_mark` and `doujinshi_cover_image`) runs before
 anything is fetched; a failed check exits 2.
 
@@ -390,10 +390,10 @@ force a retry, which starts the step over). A failure is recoverable: run
 
 Read `data/review/<run>.csv` (gitignored; one row per item: kind, source table
 and record, target, detail, candidates, and the record's Airtable title). Exit
-status 1 means skipped, merged or unresolved items; the other kinds are
-informational. Fix a skipped or merged item in Airtable, fix other data in the
-app (app edits survive re-runs), then run `mise run load` again: finished tables
-are no-ops.
+status 1 means skipped, merged, folded (a twin folded into its first twin's row)
+or unresolved items; the other kinds are informational. Fix a skipped or merged
+item in Airtable, fix other data in the app (app edits survive re-runs), then
+run `mise run load` again: finished tables are no-ops.
 
 Each run also prints a coverage line per table and writes
 `data/review/coverage-<stamp>.json`, with the same `<stamp>` as the run's
@@ -1987,10 +1987,10 @@ re-export.
    ```
 
 6. Check the summary. It should read
-   `{"partial":false,"allow_skips":false,"failed_step":null,"exit_status":0,"unaccounted":0,"discarded":0,"not_run":0}`:
+   `{"partial":false,"allow_skips":false,"failed_step":null,"exit_status":0,"images":true,"unaccounted":0,"discarded":0,"not_run":0,"unknown_fields":0}`:
 
    ```sh
-   jq -c '{partial, allow_skips, failed_step, exit_status, unaccounted: (.unaccounted | length), discarded: ([.tables[].discarded] | add), not_run: ([.tables[].not_run] | add)}' "$(ls -t data/review/coverage-*.json | head -1)"
+   jq -c '{partial, allow_skips, failed_step, exit_status, images, unaccounted: (.unaccounted | length), discarded: ([.tables[].discarded] | add), not_run: ([.tables[].not_run] | add), unknown_fields: (.unknown_fields | length)}' "$(ls -t data/review/coverage-*.json | head -1)"
    ```
 
 7. Keep the record, then ask Claude to commit it on a branch and open its PR:
@@ -2000,8 +2000,9 @@ re-export.
    ```
 
 These summaries are not a cutover record: one with `partial: true`,
-`allow_skips: true`, a `failed_step`, any `discarded` or `not_run` count, or any
-unaccounted record. Run again until one passes.
+`allow_skips: true`, `images: false` (a `--no-images` run), a `failed_step`, any
+`discarded` or `not_run` count, any unaccounted record, or any unknown field.
+Run again until one passes.
 
 ## Studio
 

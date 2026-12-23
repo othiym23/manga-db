@@ -122,6 +122,7 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     (summary_path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     assert summary["partial"] is True
+    assert summary["images"] is True
     assert summary["tables"]["出版社"]["not_run"] == 1
     for path in tmp_path.rglob("*"):
         if path.is_file():

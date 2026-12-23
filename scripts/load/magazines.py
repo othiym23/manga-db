@@ -612,12 +612,15 @@ def load(
         report,
     )
 
+    # A link is withdrawn only while its 雑誌 loads in this run and has no
+    # UNRESOLVED item on the table: a skipped 雑誌 keeps its links (D8).
     coded = [m for m in magazines if m.code is not None]
+    flagged = report.flagged(MAGAZINE, CODE)
     ledger.withdraw(
         conn,
         MAGAZINE,
         CODE,
-        lambda record, part: record in seen,
+        lambda record, part: record in work_ids and record not in flagged,
         {(m.record, "") for m in coded},
         report,
     )
@@ -660,11 +663,12 @@ def load(
             term_rows.append(
                 Desired(MAGAZINE, m.record, TERM, f"{role}:{label}", natural, natural)
             )
+    flagged = report.flagged(MAGAZINE, TERM)
     ledger.withdraw(
         conn,
         MAGAZINE,
         TERM,
-        lambda record, part: record in seen,
+        lambda record, part: record in work_ids and record not in flagged,
         {(d.source_record, d.part) for d in term_rows},
         report,
     )

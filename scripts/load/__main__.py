@@ -253,6 +253,7 @@ def run_load(args: argparse.Namespace) -> int:
             failed_step=failed_step,
             report=rep,
             titles=names_of,
+            images=not args.no_images,
             unknown=coverage.unknown_field_counts(every, known, checked),
         ),
     )

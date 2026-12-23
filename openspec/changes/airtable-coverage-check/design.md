@@ -270,6 +270,7 @@ unaccounted would bury the real error.)
   "exit_status": 0,
   "failed_step": null,
   "fetched_at": "2026-12-24T01:02:03Z",
+  "images": true,
   "only": [],
   "partial": false,
   "tables": {
@@ -289,7 +290,9 @@ unaccounted would bury the real error.)
 }
 ```
 
-`fetched_at` is taken just before the first fetch.
+`fetched_at` is taken just before the first fetch. `images` is false for a
+`--no-images` run, which loads no 書影, cover or レーベル mark and so is no
+cutover record (final review I3).
 
 ## D8. Removed links (#61)
 

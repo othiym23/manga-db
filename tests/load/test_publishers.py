@@ -311,3 +311,24 @@ def test_relationship_rerun_is_stable_and_edit_is_kept(migrated_db):
         assert conn.execute(
             "SELECT relationship FROM publisher_relationships"
         ).fetchone() == ("joint venture",)
+    # An edit to notes, a column no loader writes, keeps the row too: its
+    # modified_at is later than the ledger's written_at (final review I1).
+    other = rec("3", **{"会社名": "講談社"})
+    child["fields"]["parent company"] = [other["id"]]
+    run(migrated_db, [child, parent, other])
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            "UPDATE publisher_relationships SET notes = 'joint until 2001' "
+            "WHERE relationship = 'is owned by'"
+        )
+    child["fields"]["parent company"] = []
+    _, report = run(migrated_db, [child, parent, other])
+    # The first edge, still withdrawn and still edited, is reported again.
+    assert sorted((i.kind, i.detail) for i in report.items) == [
+        (Kind.KEPT_EDITED, "withdrawn by Airtable; edited in Postgres: modified_at"),
+        (Kind.KEPT_EDITED, "withdrawn by Airtable; edited in Postgres: relationship"),
+    ]
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT notes FROM publisher_relationships WHERE notes IS NOT NULL"
+        ).fetchone() == ("joint until 2001",)

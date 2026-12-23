@@ -464,3 +464,19 @@ def test_load_and_reload(cli, monkeypatch, tmp_path, migrated_db):  # noqa: F811
         'JOIN "巻" AS k ON k.id = t."巻_id" '
         "WHERE k.\"巻次\" IN ('613号', '626号') ORDER BY 1",
     ) == [("613号", None), ("626号", None)]
+
+    # コミック百合姫 is skipped in this run (no 雑誌名): its 雑誌コード and
+    # 付与 rows stay, never withdrawn as removed in Airtable (final review I2).
+    blanked = rec(YURIHIME["id"][3:], **(YURIHIME["fields"] | {"雑誌名": ""}))
+    use(
+        monkeypatch,
+        world | {"雑誌": [blanked if m is YURIHIME else m for m in world["雑誌"]]},
+    )
+    cli.main(["load", "--no-images", "--only", "雑誌", "号", "--allow-skips"])
+    assert not [r for r in report_rows(tmp_path) if r["kind"] == "link-removed"]
+    for table in ("著作_雑誌コード", "付与"):
+        assert rows(
+            migrated_db,
+            f'SELECT count(*) FROM "{table}" AS l JOIN "著作" AS w '
+            "ON w.id = l.\"著作_id\" WHERE w.title = 'コミック百合姫'",
+        ) == [(1,)], table

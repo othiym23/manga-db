@@ -85,13 +85,15 @@ def check(
     records: Mapping[str, list[dict[str, Any]]],
     report: Report,
     checked: Sequence[str],
-    discarded: Mapping[str, int] = {},
-    not_run: Mapping[str, int] = {},
+    discarded: Mapping[str, int] | None = None,
+    not_run: Mapping[str, int] | None = None,
 ) -> dict[str, TableCoverage]:
     """Classify every record of each checked table, in `checked` order, and add
     one UNACCOUNTED item to `report` per unaccounted record. A table of a
     failed step (`discarded`) or never reached (`not_run`) only gets its count,
     and is not classified (D6)."""
+    discarded = discarded or {}
+    not_run = not_run or {}
     index = _Index.of(report)
     result: dict[str, TableCoverage] = {}
     for table in checked:
@@ -209,17 +211,21 @@ def summary(
     failed_step: str | None,
     report: Report,
     titles: Mapping[tuple[str, str], str],
+    images: bool,
     unknown: Mapping[tuple[str, str], int] | None = None,
 ) -> dict[str, Any]:
-    """The coverage summary, D7's shape exactly. It holds counts, and record
-    IDs and titles for unaccounted records only: no base ID, no DSN. `unknown`
-    is unknown_field_counts' result."""
+    """The coverage summary, D7's shape plus `images`: false for a
+    --no-images run, which loaded no cover or label mark and so is no
+    cutover record (final review I3). It holds counts, and record IDs and
+    titles for unaccounted records only: no base ID, no DSN. `unknown` is
+    unknown_field_counts' result."""
     unknown = unknown or {}
     return {
         "allow_skips": allow_skips,
         "exit_status": exit_status,
         "failed_step": failed_step,
         "fetched_at": fetched_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "images": images,
         "only": list(only),
         "partial": partial,
         "tables": {

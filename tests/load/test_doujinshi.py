@@ -908,6 +908,24 @@ def test_credits_load(migrated_db):
     ]
     assert all(i.source_record == A for i in report.items)
 
+    # B is skipped in this run (ヨミ blanked): its credit is UNRESOLVED and
+    # stays, never withdrawn as removed in Airtable (final review I2).
+    blanked = [
+        person(2, "鈴木花子", "", "Suzuki Hanako") if a["id"] == P2 else a
+        for a in AUTHORS
+    ]
+    report = run_step(
+        migrated_db,
+        [rec("C1", **PANDA_MEMBERS), rec("C2", **USAGI | {"著者": [P3]})],
+        [rec("A", **BOOK | {"作家": [P1, P2, P3, P5]})],
+        author_records=blanked,
+    )
+    assert credits(migrated_db) == [(P1, 1), (P2, 2), (P3, 3)]
+    assert Kind.LINK_REMOVED not in {i.kind for i in report.items}
+    assert (Kind.UNRESOLVED, f"作家 link with {P2}: not loaded as 個人") in [
+        (i.kind, i.detail) for i in report.items
+    ]
+
 
 @pytest.mark.docker
 def test_credits_follow_the_record(migrated_db):

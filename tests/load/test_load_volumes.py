@@ -390,6 +390,22 @@ def test_credit_unknown_once(migrated_db):
     assert [i.source_record for i in kinds(report, Kind.UNRESOLVED)] == [v1["id"]]
     assert not kinds(report, Kind.LINK_REMOVED)
     assert rows(migrated_db, sources) == [(v1["id"],), (v2["id"],)]
+    # A credit whose 著作 did not load holds every one of its sources, not
+    # only the first, out of withdraw (final review M1).
+    credit = volumes.Credit(
+        "W",
+        "P",
+        "unknown",
+        volumes.MANGA,
+        "V1",
+        ((volumes.MANGA, "V1"), (volumes.MANGA, "V2")),
+    )
+    report = Report()
+    _, held = volumes._credit_rows(
+        [credit], volumes.Ids({}, {}, {"P": 1}, {}, {}), {}, report
+    )
+    assert sorted(held) == [(volumes.MANGA, "V1"), (volumes.MANGA, "V2")]
+    assert [i.source_record for i in report.items] == ["V1"]
 
 
 def test_light_novel_credits_have_roles(migrated_db):

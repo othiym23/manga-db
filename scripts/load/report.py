@@ -161,7 +161,10 @@ class Report:
     def flagged(self, source_table: str, target_table: str) -> set[str]:
         """Records of source_table with a FAILING or RELATION_KEPT item on
         target_table (its target is the table, or starts with it and a space):
-        withdraw leaves their links alone (airtable-coverage-check D8)."""
+        withdraw leaves their links alone (airtable-coverage-check D8). An
+        item marks only its own record: a row with several ledger sources
+        (volumes' credits, reported once on the first) needs its caller to
+        hold the other sources too (volumes._credit_rows, final review M1)."""
         return {
             item.source_record
             for item in self.items
