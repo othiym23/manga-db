@@ -8,18 +8,18 @@ No schema change, no NDL request.
 
 ## 1. Gate
 
-- [ ] 1.1 Owner approves the proposal, spec delta, design and tasks together.
+- [x] 1.1 Owner approves the proposal, spec delta, design and tasks together.
 
 ## 2. The presets (red first)
 
-- [ ] 2.1 New bun test `tests/app/test_shop_lists.py`, in the style of
+- [x] 2.1 New bun test `tests/app/test_shop_lists.py`, in the style of
       `test_shop_cache.py` (one bun process; `auth.js` and `idb.js` stubbed so
       `lists.js` imports): `rowsFor` over one copy in each status gives the used
       bookstore `out of print` and the market only `in cart` (D1). Red, then
       `PRESETS`. Red check: restore only the old `PRESETS.market` and
       `PRESETS.used`, marked `// DISABLED FOR RED CHECK`. The grouping needs a
       DOM, which no bun test has, so 2.2's stack test covers it.
-- [ ] 2.2 Stack tests that expect books at the market, rewritten to the delta:
+- [x] 2.2 Stack tests that expect books at the market, rewritten to the delta:
       `test_presets_hide_committed` (want list and used bookstore only),
       `test_out_of_print_market_only` → `test_out_of_print_used_bookstore`, the
       last line of `test_queued_used_bookstore_only`, and the market's
@@ -33,12 +33,12 @@ No schema change, no NDL request.
 
 ## 3. Verify
 
-- [ ] 3.1 The changed stack tests alone (`STACK_WORKERS=1`), then both shop
+- [x] 3.1 The changed stack tests alone (`STACK_WORKERS=1`), then both shop
       stack files.
-- [ ] 3.2 `uv run --locked pytest -q`, `mise run check`,
+- [x] 3.2 `uv run --locked pytest -q`, `mise run check`,
       `mise exec -- openspec validate market-doujinshi-only --strict`.
-- [ ] 3.3 A scenario → test table below.
+- [x] 3.3 A scenario → test table below.
 
 ## Scenario → test
 
-To fill in at 3.3.
+The map is `.superpowers/market-map.md`.

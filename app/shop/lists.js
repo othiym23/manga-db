@@ -11,8 +11,8 @@ import { applyLabels, t } from "./i18n.js";
 // leaves them out as well).
 export const PRESETS = {
   want: ["want", "in cart"],
-  used: ["want", "queued", "research", "in cart"],
-  market: ["want", "out of print", "in cart"],
+  used: ["want", "queued", "research", "out of print", "in cart"],
+  market: ["in cart"],
 };
 
 // Filter = {store, section, free}. `store` is the chosen 小売店 id (a section
@@ -272,7 +272,8 @@ export function seriesHeading(row) {
 // The list's nodes (shop-native-chrome D8): a section per group, headed by
 // an h2 that sticks under the header while the group's cards scroll. On the
 // want list a group is a シリーズ (h2.group-series, seriesHeading); on the
-// other presets, a 出版社 (h2.group-publisher). Then the 同人誌
+// used bookstore, a 出版社 (h2.group-publisher); at the market, one group of
+// the cart's books (h2.group-cart). Then the 同人誌
 // (doujinshiRowsFor), a group per first サークル (h2.group-circle).
 export function renderList(preset, rows, doujinshi = []) {
   const fragment = document.createDocumentFragment();
@@ -286,7 +287,13 @@ export function renderList(preset, rows, doujinshi = []) {
     group.append(title);
     fragment.append(group);
   };
-  for (const row of rows) {
+  // The market lists only its cart books (PRESETS): one group, first, headed
+  // 「カゴの中」, whose cards name their own 出版社 (market-doujinshi-only D2).
+  if (preset === "market" && rows.length > 0) {
+    open("cart", heading("h2", "group-cart", null, "status.in cart"));
+    for (const row of rows) group.append(renderCard(row, { list: true, named: [] }));
+  }
+  for (const row of preset === "market" ? [] : rows) {
     const next = bySeries
       ? `${row["出版社_id"]} ${row["シリーズ_id"]}`
       : `${row["出版社_id"]}`;
