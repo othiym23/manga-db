@@ -90,11 +90,13 @@ DASHBOARD_USERNAME=supabase
 JWT_EXPIRY=3600
 END
 chown root:root .env && chmod 600 .env
-grep -E '^(ANON_KEY|POSTGRES_PASSWORD)=' .env
+grep -E '^(ANON_KEY|POSTGRES_PASSWORD|SERVICE_ROLE_KEY)=' .env
 ```
 
-Copy those two values into the 1Password item, labelled `ANON_KEY` and
-`POSTGRES_PASSWORD`.
+Copy those three values into the 1Password item, labelled `ANON_KEY`,
+`POSTGRES_PASSWORD` and `SERVICE_ROLE_KEY`. The loader needs the service key to
+upload covers and label marks (step 11); without it, `mise run load` exits 2
+before fetching anything.
 
 ### 4. OWNER: start the stack
 
