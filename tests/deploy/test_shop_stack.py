@@ -3329,7 +3329,9 @@ def _open_triage(page) -> None:
 
 
 def _candidate_card(page, copy_id: int):
-    return page.locator(f'#view-triage article.candidate[data-copy-id="{copy_id}"]')
+    return page.locator(
+        f'#triage-list-pane article.candidate[data-copy-id="{copy_id}"]'
+    )
 
 
 def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, Locator]:
@@ -3692,7 +3694,7 @@ def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_sig
 
 
 def test_triage_offline_says_so_and_reloads_on_reconnect(
-    stack, no_candidates, shop_signed_in
+    stack, world, no_candidates, shop_signed_in
 ):
     """Offline, the list says so in words, not Safari's "TypeError: Load
     failed", and lists nothing; the network back reloads it without a tap
@@ -3700,9 +3702,20 @@ def test_triage_offline_says_so_and_reloads_on_reconnect(
     page = shop_signed_in
     # In the split, whose detail pane says what the list says (Review Focus
     # 4), not 「候補はもうありません」.
+    # With an unlinked 出版社 name in 要確認, the candidate chosen stays the
+    # choice through the offline load and after it (review, Important 2).
+    with psycopg.connect(stack["dsn"]) as conn:
+        variant = _variant(conn, f"{TITLE}分割社")
+    _fresh(page)
     page.set_viewport_size(SPLIT_VIEWPORT)
     try:
         copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
+        name = page.locator(
+            f'#triage-list-pane #variants li[data-variant-id="{variant}"]'
+        )
+        expect(name).to_be_visible()
+        card.click()
+        _split_chosen(page, copy_id, f"{TRIAGE_TITLE} 68")
         status = page.locator("#triage-status")
         empty = page.locator("#triage-detail .detail-empty")
         context = page.context
@@ -3714,11 +3727,13 @@ def test_triage_offline_says_so_and_reloads_on_reconnect(
             expect(page.locator("#view-triage article.candidate")).to_have_count(0)
             expect(empty).to_be_visible()
             expect(empty).to_have_text(TRIAGE_OFFLINE)
+            expect(name).not_to_have_attribute("aria-current", "true")
         finally:
             context.set_offline(False)
         expect(_candidate_card(page, copy_id)).to_be_visible()
         expect(status).to_be_hidden()
         expect(empty).to_be_hidden()
+        _split_chosen(page, copy_id, f"{TRIAGE_TITLE} 68")
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 
@@ -4569,6 +4584,21 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         release_date="2027-01-24",
     )
     _set_edition(stack, special, "新装版")
+    # The 新装版's cover is a real image (the others placeholders), so the
+    # pane's cover can be tapped.
+    special_isbn = _candidate(stack, special)["isbn"]
+    page.route(
+        COVER_ROUTE,
+        lambda route: route.fulfill(
+            body=(
+                FIXTURE_COVER
+                if route.request.url == _amazon_url(special_isbn)
+                else FIXTURE_PLACEHOLDER
+            ).read_bytes(),
+            content_type="image/jpeg",
+            headers=COVER_CORS,
+        ),
+    )
     undated = add_candidate(stack, "1", next(isbn), work=f"{SPLIT_TITLE}未定")
     singles = [special, undated] + [
         add_candidate(
@@ -4714,7 +4744,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         # the 新装版.
         cards[1].click()
         _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
-        expect(pane.locator(".release")).to_contain_text("発売日未定")
+        expect(pane.locator(".release")).to_have_text(re.compile(r"^\s*発売日未定\s*$"))
         cards[0].click()
         _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
         detail = pane.locator("article.candidate-detail")
@@ -4736,6 +4766,12 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         expect(detail.locator(".bar button.primary")).to_have_attribute(
             "data-action", "want"
         )
+        # The pane's cover shows full size when tapped (client/shopping-pwa:
+        # Tapping either image SHALL show it full size).
+        detail.locator(".cover-box > img").click()
+        expect(page.locator("#full")).to_be_visible()
+        page.locator("#full").click()
+        expect(page.locator("#full")).to_be_hidden()
         # A folded work chosen by a tap: it opens, and its first card (the
         # newest, 4) is chosen.
         fold = list_pane.locator("details.fold")

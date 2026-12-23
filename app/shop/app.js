@@ -1347,9 +1347,10 @@ async function confirmRecorded() {
 
 // A cover or mark, tapped (on the list or a result's card): shown full size
 // until the next tap.
-// In the split a tap on a 新刊 row chooses it instead (ipad-triage-split D2).
+// In the split a tap on a 新刊 row chooses it instead (ipad-triage-split D2),
+// and the detail pane's cover and mark show full size.
 $("#app").addEventListener("click", (event) => {
-  const img = event.target.closest("article.card img");
+  const img = event.target.closest("article.card img, #triage-detail .candidate-detail img");
   if (!img || (splitWidth.matches && img.closest("#triage-list-pane"))) return;
   $("#full img").src = img.src;
   $("#full img").alt = img.alt;

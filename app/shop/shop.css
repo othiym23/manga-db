@@ -2356,6 +2356,19 @@ details[open] > summary.section-head::before {
     height: 51px;
   }
 
+  /* Amazon's tag sits on the thumbnail's corner, so a cover that loads
+     late doesn't make its row taller (D3: the list's place holds). */
+  html[data-panel="triage"] #triage-list-pane .candidate .cover-box {
+    position: relative;
+  }
+
+  html[data-panel="triage"] #triage-list-pane .candidate .amazon-tag {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+  }
+
   html[data-panel="triage"] #triage-list-pane img.mark {
     height: 36px;
   }

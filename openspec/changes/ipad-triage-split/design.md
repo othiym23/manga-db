@@ -208,8 +208,11 @@ tinted background, as on the board. The tint is a plain colour in a new
 variable, `--chosen` (about `#e3f5fd` light and `#1f3440` dark, set beside the
 theme's other colours), with a 3 px `--primary` bar at the row's start. It uses
 no `color-mix()`, which arrived in Safari 16.2, so it looks right on any 16.x.
-Rows stay at least 44 px tall (`client/app-design`). 追加した資料's rows are
-unchanged and can't be chosen.
+Rows stay at least 44 px tall (`client/app-design`). A candidate's row and a
+fold's summary are as tall as the 51 px thumbnail with their padding and
+borders, whether a cover is drawn or not, so a cover that arrives late or
+empties (a placeholder) never moves the rows below it (D3, as built in Task 3).
+追加した資料's rows are unchanged and can't be chosen.
 
 A tap on a row (anywhere on the card or `<li>`) chooses it. Its hidden buttons
 can't be hit. In one column a tap on a card's body does nothing new, and its
@@ -261,10 +264,13 @@ buttons work as today (my call).
   is next shown.
 - **The list's place:** before a redraw, the chosen row's offset within the list
   pane is read; after it, the pane's `scrollTop` is set so the row is back at
-  that offset. Safari has no CSS scroll anchoring (`overflow-anchor`), so it is
-  done by hand. A candidate inserted above therefore moves neither the choice
-  nor the row on screen. When the chosen row is gone, `scrollTop` is left as it
-  was.
+  that offset. Safari 16.7 has no CSS scroll anchoring, so it is done by hand.
+  Current WebKit does anchor (found in the stack run, where it moved the list a
+  second time), so the list pane sets `overflow-anchor: none`: Safari 16.7 drops
+  the declaration it doesn't know, and on a newer browser the hand-made restore
+  is still the only adjustment. A candidate inserted above therefore moves
+  neither the choice nor the row on screen. When the chosen row is gone,
+  `scrollTop` is left as it was.
 - **Where it lives:** in `triage.js`, which owns the list, the pane and the
   keys. `app.js`'s `renderOwnerLists()` gives it a map from key to a function
   drawing a fresh card (`renderAdds([add])[0]`, `renderVariants([v])[0]`), then
@@ -423,10 +429,13 @@ is used, because the owner's exact version is unconfirmed: among them
 | `localStorage`, `JSON`                            | long before 16                         | the choice                               |
 | A plain hex colour in a custom property           | long before 16                         | the chosen row's tint (no `color-mix()`) |
 
+One declaration newer than 16.7 is set, and is ignored there by design:
+`overflow-anchor: none` on the list pane (D3), so that a browser with scroll
+anchoring doesn't move the list a second time after the hand-made restore.
+
 Not used, because they are newer than 16.7:
 
-- CSS: scroll anchoring (`overflow-anchor`, unsupported), CSS nesting,
-  `text-wrap`, `@starting-style`, and the `popover` attribute;
+- CSS: CSS nesting, `text-wrap`, `@starting-style`, and the `popover` attribute;
 - JS: `Object.groupBy`, `Set` methods, `Promise.withResolvers` and
   `Array.fromAsync`.
 
@@ -533,9 +542,9 @@ now says so. The behaviour is unchanged: a key in a dialog's field does nothing.
   tests scope to `#triage-detail`.
 - **[iPadOS may claim a bare letter]** → None is known for a Home Screen web
   app, but the claim rests on docs. The Gate 4 device check presses each key.
-- **[Hand-made scroll anchoring can jump if images load after the redraw]** →
-  Covers keep their box size before they load (today's `.cover-box`, and the
-  row's fixed thumbnail size), so the offsets don't move.
+- **[Hand-made scroll anchoring can jump if images load after the redraw]** → A
+  row is as tall as its thumbnail whether the cover has loaded or emptied (D2's
+  min-height), so the offsets don't move.
 - **[A redraw of 要確認 replaces the pane's card while the owner reads it]** →
   It is drawn only when that item's data changed, and is owed during a press. A
   form open in it is a `<dialog>`, outside the pane.

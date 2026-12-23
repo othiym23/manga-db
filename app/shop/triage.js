@@ -68,6 +68,7 @@ function setStatus(status) {
 
 function emptyList() {
   loaded = [];
+  candidatesListed = false;
   $("#triage-list").replaceChildren();
   $("#triage-candidates").hidden = true;
   $("#triage-empty").hidden = true;
@@ -191,6 +192,7 @@ export async function loadCandidates({ shown = false } = {}) {
 
 function show(rows) {
   loaded = rows;
+  candidatesListed = true;
   draw(rows);
 }
 
@@ -233,6 +235,9 @@ const folded = new Set();
 
 // The rows last loaded, which a sort choice redraws without a request.
 let loaded = [];
+// Whether the last load drew the candidates; not after an offline or error
+// ending, or a clear, while a chosen candidate is held (ipad-triage-split D3).
+let candidatesListed = false;
 
 // The order 候補 is drawn in (triage-layout D5, D7), kept in `prefs` as
 // triageSort: newest first and 百合を先に until the owner chooses (owner,
@@ -484,6 +489,8 @@ function renderDetail(row) {
   const node = $("#candidate-detail").content.firstElementChild.cloneNode(true);
   node.dataset.copyId = row["個別資料_id"];
   fillFields(node, row);
+  // Undated, the line reads 「発売日未定」 alone.
+  if (node.querySelector(".release .undated")) node.querySelector(".release .label").remove();
   addImages(node, row);
   applyLabels(node);
   cardRows.set(node, row);
@@ -749,6 +756,14 @@ export function reconcileChoice({ restoring = false } = {}) {
   const from = restoring ? remembered() : chosen;
   const key = from?.key ?? null;
   const scroll = { scroll: restoring };
+  // The candidates didn't draw (offline, or an error): a chosen candidate is
+  // held, unmarked and not saved over, until they do.
+  if (key?.startsWith("copy:") && !candidatesListed) {
+    chosen = from;
+    markChosen();
+    drawPane();
+    return;
+  }
   if (key && items.some((el) => choiceKeyOf(el) === key)) {
     choose(key, scroll);
     return;
@@ -811,7 +826,7 @@ function drawPane({ force = false } = {}) {
   body.replaceChildren(...(node ? [node] : []));
   empty.hidden = Boolean(node);
   if (node) return;
-  const nothing = choosable().length === 0;
+  const nothing = choosable().length === 0 || (key?.startsWith("copy:") && !candidatesListed);
   empty.dataset.i18n =
     loadFailedOffline && nothing ? "triage.offline" : resolved ? "triage.empty" : "loading";
   empty.textContent = t(empty.dataset.i18n);
