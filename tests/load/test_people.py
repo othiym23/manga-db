@@ -350,3 +350,20 @@ def test_one_sided_link_loads_once_and_rerun_adds_nothing(migrated_db):
     b2 = rec("B", **b["fields"] | {"別名": [A]})
     assert run_step(migrated_db, [a, b2]).items == []
     assert links(migrated_db) == first
+    # removed on both sides while B is skipped: B is out of scope, so the
+    # row stays (D8)
+    a2 = rec("A", **FULL | {"別名": []})
+    skipped = rec("B", **{k: v for k, v in b2["fields"].items() if k != "ヨミ"})
+    skipped["fields"]["別名"] = []
+    report = run_step(migrated_db, [a2, skipped])
+    assert links(migrated_db) == first
+    assert [i.kind for i in report.items] == [Kind.SKIPPED]
+    # removed on both sides: the row goes, and is reported (#61, D8)
+    a2 = rec("A", **FULL | {"別名": []})
+    b3 = rec("B", **b2["fields"] | {"別名": []})
+    report = run_step(migrated_db, [a2, b3])
+    assert links(migrated_db) == []
+    (item,) = report.items
+    assert item.kind is Kind.LINK_REMOVED and item.source_record == A
+    assert item.target.startswith("個人と個人との関連 ")
+    assert report.exit_status(False) == 0

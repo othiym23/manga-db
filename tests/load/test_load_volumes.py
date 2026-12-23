@@ -372,13 +372,40 @@ def test_joining_edition_volumes_go_to_the_original(migrated_db):
 def test_credit_unknown_once(migrated_db):
     # Role-less creators load as unknown credits
     w = work("W1", "A")
-    report = run(
-        migrated_db, records([w], [manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")])
-    )
+    v1, v2 = manga("V1", w, 1, "A1"), manga("V2", w, 2, "A2")
+    report = run(migrated_db, records([w], [v1, v2]))
     assert rows(migrated_db, CREDIT_QUERY) == [
         ("山田太郎", "unknown", "著作", "A", None)
     ]
     assert len(kinds(report, Kind.UNKNOWN_CREDIT)) == 1
+    # The 著者 gone from Airtable: the credit is UNRESOLVED on V1 only, and
+    # neither copy's link is withdrawn, as its 著者 did not load (D8).
+    sources = (
+        "SELECT source_record FROM ingest.load_source "
+        "WHERE target_table = '関連' ORDER BY 1"
+    )
+    assert rows(migrated_db, sources) == [(v1["id"],), (v2["id"],)]
+    without = records([w], [v1, v2]) | {"著者": [SATO, SUZUKI]}
+    report = run(migrated_db, without)
+    assert [i.source_record for i in kinds(report, Kind.UNRESOLVED)] == [v1["id"]]
+    assert not kinds(report, Kind.LINK_REMOVED)
+    assert rows(migrated_db, sources) == [(v1["id"],), (v2["id"],)]
+    # A credit whose 著作 did not load holds every one of its sources, not
+    # only the first, out of withdraw (final review M1).
+    credit = volumes.Credit(
+        "W",
+        "P",
+        "unknown",
+        volumes.MANGA,
+        "V1",
+        ((volumes.MANGA, "V1"), (volumes.MANGA, "V2")),
+    )
+    report = Report()
+    _, held = volumes._credit_rows(
+        [credit], volumes.Ids({}, {}, {"P": 1}, {}, {}), {}, report
+    )
+    assert sorted(held) == [(volumes.MANGA, "V1"), (volumes.MANGA, "V2")]
+    assert [i.source_record for i in report.items] == ["V1"]
 
 
 def test_light_novel_credits_have_roles(migrated_db):
@@ -788,19 +815,29 @@ def test_deleting_copy_one_keeps_copy_two(migrated_db):
         assert rows(migrated_db, COPIES) == [(v1["id"], 1), (v2["id"], 2)]
 
 
-def test_role_change_reports_the_old_credit(migrated_db):
+def test_role_change_removes_the_old_credit(migrated_db):
     w = work("W1", "B")
     run(migrated_db, records([w], [], [book("B1", w, "B", 1, 挿絵画家=[SUZUKI["id"]])]))
     changed = book("B1", w, "B", 1, 作家=[SATO["id"], SUZUKI["id"]])
     report = run(migrated_db, records([w], [], [changed]))
-    gone = kinds(report, Kind.GONE)
-    assert [(i.source_record, i.detail) for i in gone] == [
-        (
-            changed["id"],
-            f"no longer produced: 関連 part {SUZUKI['id']}:挿絵者; kept in Postgres",
-        )
+    assert not kinds(report, Kind.GONE)
+    removed = kinds(report, Kind.LINK_REMOVED)
+    assert [i.source_record for i in removed] == [changed["id"]]
+    assert removed[0].target.startswith("関連 ")
+    assert len(rows(migrated_db, CREDIT_QUERY)) == 2  # the old credit is gone
+    # A dropped credit edited in Postgres is kept, reported KEPT_EDITED by
+    # withdraw only, not also GONE (link tables are left to withdraw, D8).
+    execute(
+        migrated_db,
+        'UPDATE "関連" SET "個人_id" = (SELECT id FROM "個人" WHERE "優先名称" = %s) '
+        'WHERE "個人_id" = (SELECT id FROM "個人" WHERE "優先名称" = %s)',
+        ("山田太郎", "鈴木一郎"),
+    )
+    report = run(migrated_db, records([w], [], [book("B1", w, "B", 1)]))
+    assert [(i.kind, i.target.split()[0]) for i in report.items] == [
+        (Kind.KEPT_EDITED, "関連")
     ]
-    assert len(rows(migrated_db, CREDIT_QUERY)) == 3  # the old credit is kept
+    assert len(rows(migrated_db, CREDIT_QUERY)) == 2
 
 
 def test_volume_title_drops_the_edition_marker(migrated_db):
@@ -841,6 +878,10 @@ def test_copy_leaving_its_edition_by_巻次(migrated_db, leaving):
         by_record = {r[0]: r[1:] for r in rows(migrated_db, ITEMS_BY_RECORD)}
         assert by_record[left["id"]] == ("2", "通常版", None, 1)
         assert by_record[stays["id"]][0] == "1"
+        # Each 体現形 keeps one シリーズ membership: the copy's link follows it
+        # and is not withdrawn (D8).
+        assert count(migrated_db, "体現形_シリーズ") == 2
+        assert not kinds(report, Kind.LINK_REMOVED)
 
 
 def test_copy_leaving_its_edition_by_版表示(migrated_db):
@@ -886,6 +927,13 @@ def test_deleted_manifestation_is_only_kept_deleted(migrated_db):
             for i in report.items
             if i.kind != Kind.UNKNOWN_CREDIT
         ] == [(Kind.KEPT_DELETED, "体現形")]
+    # Blocked below its 体現形, the copy keeps the 著作 credit Airtable dropped
+    # (D8): withdraw leaves a blocked table alone.
+    report = run(
+        migrated_db, records([w], [manga("V1", w, 1, "A1", 著者=[SATO["id"]])])
+    )
+    assert not kinds(report, Kind.LINK_REMOVED)
+    assert ("山田太郎", "unknown", "著作", "A", None) in rows(migrated_db, CREDIT_QUERY)
 
 
 def test_gap_run_follows_its_record_to_another_expression(migrated_db):

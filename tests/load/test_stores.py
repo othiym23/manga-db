@@ -82,7 +82,8 @@ def test_same_name_is_merged_and_reported():
     report = Report()
     desired = stores.plan(records, report)
     (item,) = report.items
-    assert item.kind is Kind.MERGED
+    assert item.kind is Kind.FOLDED
+    assert item.candidates == records[0]["id"]
     assert item.source_record == records[1]["id"]
     assert records[0]["id"] in item.detail
     assert desired[0].values == desired[1].values

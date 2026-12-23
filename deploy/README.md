@@ -376,8 +376,8 @@ env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=PO
 
 `mise run load -- --only 作品 紙単行本` runs chosen source tables only,
 `--no-images` skips covers and label marks (then no Storage settings are
-needed), and `--allow-skips` makes skipped, merged and unresolved items stop
-failing the exit status. A check of every Storage bucket (all three:
+needed), and `--allow-skips` makes skipped, merged, folded and unresolved items
+stop failing the exit status. A check of every Storage bucket (all three:
 `cover_image`, `composite_mark` and `doujinshi_cover_image`) runs before
 anything is fetched; a failed check exits 2.
 
@@ -390,10 +390,23 @@ force a retry, which starts the step over). A failure is recoverable: run
 
 Read `data/review/<run>.csv` (gitignored; one row per item: kind, source table
 and record, target, detail, candidates, and the record's Airtable title). Exit
-status 1 means skipped, merged or unresolved items; the other kinds are
-informational. Fix a skipped or merged item in Airtable, fix other data in the
-app (app edits survive re-runs), then run `mise run load` again: finished tables
-are no-ops.
+status 1 means skipped, merged, folded (a twin folded into its first twin's row)
+or unresolved items; the other kinds are informational. Fix a skipped or merged
+item in Airtable, fix other data in the app (app edits survive re-runs), then
+run `mise run load` again: finished tables are no-ops.
+
+Each run also prints a coverage line per table and writes
+`data/review/coverage-<stamp>.json`, with the same `<stamp>` as the run's
+`load-<stamp>.csv`. It counts every Airtable record as loaded, reported or
+excluded (a table deliberately left out), and every record it cannot place as
+unaccounted. An `unaccounted` line exits 1 even with `--allow-skips`: it is a
+loader gap, not data. `unknown-field` lines (a field in the fetched records that
+`airtable_schema.json` lacks, so a field added in Airtable since the last schema
+export) and `link-removed` lines (a link deleted in Airtable and withdrawn here)
+are informational and do not change the exit status. A full run (no `--only`)
+first reads the base's table list, which needs the token's `schema.bases:read`
+scope: a token without it gets a 403, and the run exits 2 before fetching a
+record. A 401 or a reply of an unexpected shape exits 2 too.
 
 Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
 so it is slow):
@@ -1928,6 +1941,68 @@ entry function, its op table and the origin check). Every command is one line.
 
 Rolling back is `deploy:sync` of the previous shop files; the migrations can
 stay (the old app never calls the function).
+
+## Cutover from Airtable
+
+The last load from Airtable, after which Airtable is no longer the source.
+Nothing changes on euterpe itself: no migration, no `deploy:sync`, no service.
+The load runs from the Mac over the tunnel, as in step 11.
+
+A cutover is ready only when the coverage summary shows nothing unaccounted for,
+and every IGNORED field in `scripts/load/fields.py` still reads as intended. The
+owner kept five fields for #478 and chose to load the volume `notes` fields
+(#485); until that loader lands they stay IGNORED with their reason. A new
+Airtable field shows up as an `unknown-field` row (exit 0), and
+`test_every_schema_field_is_read_or_ignored` fails on it after a schema
+re-export.
+
+1. Freeze Airtable edits (the owner, by hand).
+2. On the Mac, re-export the schema and diff it, then ask Claude to update
+   `scripts/load/fields.py` for any new field:
+
+   ```sh
+   uv run --locked python scripts/airtable-schema-export.py
+   ```
+
+   ```sh
+   jj diff airtable_schema.json
+   ```
+
+   ```sh
+   uv run --locked pytest tests/load/test_cli.py -k every_schema_field -q
+   ```
+
+3. Clear the skips and merges in Airtable first (#54): the load must exit 0.
+4. On the Mac, in one terminal, open the tunnel and leave it running:
+
+   ```sh
+   mise run deploy:tunnel
+   ```
+
+5. On the Mac, in another terminal, run the full load, with no `--only` and no
+   `--allow-skips`:
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" mise run load
+   ```
+
+6. Check the summary. It should read
+   `{"partial":false,"allow_skips":false,"failed_step":null,"exit_status":0,"images":true,"unaccounted":0,"discarded":0,"not_run":0,"unknown_fields":0}`:
+
+   ```sh
+   jq -c '{partial, allow_skips, failed_step, exit_status, images, unaccounted: (.unaccounted | length), discarded: ([.tables[].discarded] | add), not_run: ([.tables[].not_run] | add), unknown_fields: (.unknown_fields | length)}' "$(ls -t data/review/coverage-*.json | head -1)"
+   ```
+
+7. Keep the record, then ask Claude to commit it on a branch and open its PR:
+
+   ```sh
+   mkdir -p docs/cutover && cp "$(ls -t data/review/coverage-*.json | head -1)" docs/cutover/coverage-$(date +%F).json
+   ```
+
+These summaries are not a cutover record: one with `partial: true`,
+`allow_skips: true`, `images: false` (a `--no-images` run), a `failed_step`, any
+`discarded` or `not_run` count, any unaccounted record, or any unknown field.
+Run again until one passes.
 
 ## Studio
 

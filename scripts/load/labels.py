@@ -7,7 +7,7 @@ the name: several labels share one (BIG COMICS and BIG COMICS SPECIAL are both
 2026-12-12). It is still read for the 版型 (config.IMPRINT_EDITION). A label
 whose 出版社 is missing or was not loaded this run is UNRESOLVED; one with no
 spine text is SKIPPED; two records with the same publisher and spine text are
-twins (the first keeps its values, the later is MERGED). With Images, レーベルロゴ
+twins (the first keeps its values, the later is FOLDED). With Images, レーベルロゴ
 attachments become 結合商標 rows of the シリーズ.
 """
 
@@ -71,12 +71,13 @@ def plan(
         if key in first:
             owner, values = first[key]
             report.add(
-                Kind.MERGED,
+                Kind.FOLDED,
                 SOURCE,
                 record["id"],
                 TARGET,
                 f"same 出版社 and name {name!r} as {owner}; "
                 f"the row keeps {owner}'s values",
+                candidates=owner,
             )
         else:
             first[key] = (record["id"], values)

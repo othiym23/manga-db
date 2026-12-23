@@ -40,6 +40,16 @@ PRIMARY_FIELD = {
     "号": "title",
     "購入": "name",
     "同人誌": "同人誌名",
+    "電子単行本": "単行本のタイトル",
+    "掲載": "Name",
+}
+
+# Source tables no loader reads yet, by table name: (table id, reason). A full
+# run fetches their records' primary field and reports each as excluded
+# (airtable-coverage-check D2).
+EXCLUDED_TABLES: dict[str, tuple[str, str]] = {
+    "電子単行本": ("tbl7eBgGJU99Zbsge", "digital volumes: loader is #451"),
+    "掲載": ("tblq56fSC7TeefEdv", "serializations: #19"),
 }
 
 # Airtable Country select values -> territory enum values.

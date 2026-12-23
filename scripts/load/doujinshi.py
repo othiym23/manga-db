@@ -503,31 +503,46 @@ def step(
 
     # 4. Withdraw the circle links and credits no record gives any more, so
     # that what is read next is what stays (design D7).
+    # A record with an UNRESOLVED link on the table keeps its links: the
+    # other end did not load, so the link was not removed (D8).
     for target, wanted in (("同人誌_サークル", links), ("同人誌_関連", credits)):
+        flagged = report.flagged(SOURCE, target)
         ledger.withdraw(
             conn,
             SOURCE,
             target,
-            seen,
+            lambda record, part, flagged=flagged: (
+                record in seen and record not in flagged
+            ),
             {(r, part) for r, pairs in wanted.items() for part, _ in pairs},
             report,
+            # The stand-in circle's link is the loader's own fallback, not an
+            # Airtable link: deleted without a LINK_REMOVED item (D8).
+            silent=(lambda record, part: part == "unknown")
+            if target == "同人誌_サークル"
+            else None,
         )
 
     # 5. The links each loaded 同人誌 has now, and which the step will not move.
+    # A loaded link this run does not want, which withdraw kept because its
+    # other end did not load (UNRESOLVED), holds its position (final review I2).
     links_now = {
         target: _links_now(
             conn,
             target,
             column,
             set(loaded.values()),
-            {
-                (k["同人誌_id"], k[column])
-                for k in ledger.unedited(conn, SOURCE, target)
+            {(k["同人誌_id"], k[column]) for k in ledger.unedited(conn, SOURCE, target)}
+            & {
+                (loaded[r], other)
+                for r, pairs in wanted.items()
+                if r in loaded
+                for _, other in pairs
             },
         )
-        for target, column in (
-            ("同人誌_サークル", "サークル_id"),
-            ("同人誌_関連", "個人_id"),
+        for target, column, wanted in (
+            ("同人誌_サークル", "サークル_id", links),
+            ("同人誌_関連", "個人_id", credits),
         )
     }
 
@@ -705,7 +720,17 @@ def step(
         ("同人誌_著作", fanworks),
     ):
         still = {(d.source_record, d.part) for d in desired}
-        ledger.withdraw(conn, SOURCE, target, seen, still, report)
+        flagged = report.flagged(SOURCE, target)
+        ledger.withdraw(
+            conn,
+            SOURCE,
+            target,
+            lambda record, part, flagged=flagged: (
+                record in seen and record not in flagged
+            ),
+            still,
+            report,
+        )
     applied = ledger.apply(
         conn, circle_links + credit_links + event_links + fanworks, report
     )

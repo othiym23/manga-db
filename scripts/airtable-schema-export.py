@@ -9,8 +9,10 @@ Prerequisites:
 
 Usage:
     1. Set the two variables below
-    2. Run: python airtable_schema_export.py
-    3. Output: airtable_schema.json in the current directory
+    2. Run: python airtable_schema_export.py [--raw PATH]
+    3. Output: airtable_schema.json in the current directory; with --raw, the
+       metadata API's reply is also written to PATH exactly as received (the
+       read-only capture behind tests/load/fixtures/airtable_meta_tables.json)
 
 Finding your credentials:
     - Personal Access Token: https://airtable.com/create/tokens
@@ -19,6 +21,7 @@ Finding your credentials:
       in the URL: https://airtable.com/appXXXXXXXXXXXXXX/...
 """
 
+import argparse
 import requests
 import json
 import sys
@@ -33,7 +36,7 @@ BASE_ID = os.environ["BASE_ID"]  # your base ID
 OUTPUT_FILE = "airtable_schema.json"
 
 
-def export_schema():
+def export_schema(raw_path=None):
     url = f"https://api.airtable.com/v0/meta/bases/{BASE_ID}/tables"
     headers = {"Authorization": f"Bearer {AIRTABLE_PAT}"}
 
@@ -43,6 +46,11 @@ def export_schema():
         sys.exit(1)
 
     raw = resp.json()
+    if raw_path:
+        with open(raw_path, "w", encoding="utf-8") as fp:
+            json.dump(raw, fp, ensure_ascii=False, indent=2)
+            fp.write("\n")
+        print(f"Wrote the reply as received to {raw_path}")
     tables = []
 
     for t in raw.get("tables", []):
@@ -98,4 +106,10 @@ def export_schema():
 
 
 if __name__ == "__main__":
-    export_schema()
+    parser = argparse.ArgumentParser(description="Export the base's schema.")
+    parser.add_argument(
+        "--raw",
+        metavar="PATH",
+        help="also write the metadata API's reply, as received, to PATH",
+    )
+    export_schema(parser.parse_args().raw)

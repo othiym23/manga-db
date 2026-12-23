@@ -114,7 +114,9 @@ def test_same_publisher_and_name_are_merged():
     ]
     report = Report()
     desired = labels.plan(records, {PUB: 7}, report)
-    assert [i.kind for i in report.items] == [Kind.MERGED]
+    assert [(i.kind, i.candidates) for i in report.items] == [
+        (Kind.FOLDED, records[0]["id"])
+    ]
     assert desired[0].values == desired[1].values
     assert desired[1].values["notes"] == "first"
 
@@ -221,7 +223,7 @@ def test_twin_split_by_a_spine_text_edit_on_rerun(migrated_db):
         publishers.step(conn, {"出版社": [pub]}, Report())
         conn.commit()
     first = run(migrated_db, {"出版社": [pub], "レーベル": [a, b]})
-    assert [i.kind for i in first.items] == [Kind.MERGED]
+    assert [(i.kind, i.candidates) for i in first.items] == [(Kind.FOLDED, a["id"])]
     b["fields"]["spine text"] = "BIG COMICS SPECIAL"
     assert run(migrated_db, {"出版社": [pub], "レーベル": [a, b]}).items == []
     with psycopg.connect(migrated_db) as conn:

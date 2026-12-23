@@ -492,6 +492,15 @@ def kind_values(report):
     return sorted(i.kind.value for i in report.items)
 
 
+def removed(report):
+    """Target tables of the report's LINK_REMOVED items; asserts the run
+    reported nothing else but STAND_IN_CIRCLE (airtable-coverage-check D8)."""
+    assert all(
+        i.kind in (Kind.LINK_REMOVED, Kind.STAND_IN_CIRCLE) for i in report.items
+    )
+    return [i.target.split(" ")[0] for i in report.items if i.kind is Kind.LINK_REMOVED]
+
+
 @pytest.mark.docker
 def test_record_loads_as_one_owned_copy(migrated_db):
     # With images off, a Cover loads nothing (No images, no covers).
@@ -705,6 +714,8 @@ def test_circle_added_in_airtable_replaces_unknown(migrated_db):
     report = run_step(migrated_db, circle, [rec("A", **BOOK)])
     assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
     assert books(migrated_db)[0][1] == AP
+    # The stand-in's link is deleted (links above) but not reported: it was
+    # never an Airtable link (D8).
     assert report.items == []
 
 
@@ -715,7 +726,7 @@ def test_cleared_event_removes_link(migrated_db):
     report = run_step(migrated_db, circle, [rec("A", **BOOK | {"Event": None})])
     assert events(migrated_db) == []
     assert books(migrated_db)[0][1] == "ぱんだ亭. 夏の本"
-    assert report.items == []
+    assert removed(report) == ["同人誌_即売会_回次"]
 
 
 @pytest.mark.docker
@@ -772,7 +783,8 @@ def test_owner_swap_survives_rerun(migrated_db):
     report = run_step(migrated_db, circle, book)
     assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
     assert books(migrated_db)[0][1] == usagi_ap
-    assert kind_values(report) == ["stand-in-circle"]
+    assert kind_values(report) == ["link-removed", "stand-in-circle"]
+    assert removed(report) == ["同人誌_サークル"]  # ぱんだ亭's link
 
 
 @pytest.mark.docker
@@ -868,7 +880,7 @@ def test_removed_series_link_is_withdrawn(migrated_db):
     assert rows(migrated_db, fanworks) == [("夏の本", "原作")]
     report = run_step(migrated_db, circle, [rec("A", **BOOK)], work)
     assert rows(migrated_db, fanworks) == []
-    assert report.items == []
+    assert removed(report) == ["同人誌_著作"]
 
 
 @pytest.mark.docker
@@ -895,6 +907,24 @@ def test_credits_load(migrated_db):
         ),
     ]
     assert all(i.source_record == A for i in report.items)
+
+    # B is skipped in this run (ヨミ blanked): its credit is UNRESOLVED and
+    # stays, never withdrawn as removed in Airtable (final review I2).
+    blanked = [
+        person(2, "鈴木花子", "", "Suzuki Hanako") if a["id"] == P2 else a
+        for a in AUTHORS
+    ]
+    report = run_step(
+        migrated_db,
+        [rec("C1", **PANDA_MEMBERS), rec("C2", **USAGI | {"著者": [P3]})],
+        [rec("A", **BOOK | {"作家": [P1, P2, P3, P5]})],
+        author_records=blanked,
+    )
+    assert credits(migrated_db) == [(P1, 1), (P2, 2), (P3, 3)]
+    assert Kind.LINK_REMOVED not in {i.kind for i in report.items}
+    assert (Kind.UNRESOLVED, f"作家 link with {P2}: not loaded as 個人") in [
+        (i.kind, i.detail) for i in report.items
+    ]
 
 
 @pytest.mark.docker
@@ -932,7 +962,7 @@ def test_credits_follow_the_record(migrated_db):
 
     report = run([P1])  # B is withdrawn; the owner's D stays
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]
-    assert report.items == []
+    assert removed(report) == ["同人誌_関連"]
 
     report = run([P4, P1])  # Review Focus 3: D adopted, not duplicated
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]

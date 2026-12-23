@@ -233,6 +233,17 @@ def test_two_authors_one_circle_load_and_rerun_adds_nothing(migrated_db):
     assert len(first) == 2
     assert run_step(migrated_db, [a, b], [c]).items == []
     assert rows(migrated_db, m) == first
+    # B dropped from the circle's 著者: only B's membership goes (#61, D8)
+    c2 = rec("C", **c["fields"] | {"著者": [A]})
+    report = run_step(migrated_db, [a, b], [c2])
+    names = (
+        'SELECT p."優先名称" FROM "個人_サークル" AS m '
+        'INNER JOIN "個人" AS p ON p.id = m."個人_id"'
+    )
+    assert rows(migrated_db, names) == [("山田太郎",)]
+    (item,) = report.items
+    assert item.kind is Kind.LINK_REMOVED and item.source_record == B
+    assert item.target.startswith("個人_サークル ")
 
 
 @pytest.mark.docker

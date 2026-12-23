@@ -198,5 +198,16 @@ def step(
             'SELECT "個人_id", "関連先_個人_id" FROM "個人と個人との関連"'
         ).fetchall()
     )
-    # load's report_gone already lists the link rows with their 著者 source.
-    ledger.apply(conn, plan_aliases(records, person_ids, existing, report), report)
+    aliases = plan_aliases(records, person_ids, existing, report)
+    # A pair removed in Airtable while both 著者 still load is deleted and
+    # reported (D8, #61); report_gone in load covers only records gone from
+    # Airtable, which keep their links.
+    ledger.withdraw(
+        conn,
+        SOURCE,
+        LINK,
+        lambda record, part: record in person_ids and part in person_ids,
+        {(d.source_record, d.part) for d in aliases},
+        report,
+    )
+    ledger.apply(conn, aliases, report)

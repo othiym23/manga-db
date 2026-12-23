@@ -2,7 +2,7 @@
 
 Natural key native_name (出版社_native_name_key). Two records with the same 会社名
 are twins: both tie to one row, the first keeps its values, the later is
-reported MERGED. A blank 会社名 or an unmapped Country is SKIPPED.
+reported FOLDED. A blank 会社名 or an unmapped Country is SKIPPED.
 """
 
 from typing import Any
@@ -60,11 +60,12 @@ def plan(records: list[dict[str, Any]], report: Report) -> list[Desired]:
         if key in first:
             owner, values = first[key]
             report.add(
-                Kind.MERGED,
+                Kind.FOLDED,
                 SOURCE,
                 record["id"],
                 TARGET,
                 f"same 会社名 {key!r} as {owner}; the row keeps {owner}'s values",
+                candidates=owner,
             )
         else:
             first[key] = (record["id"], values)
@@ -110,35 +111,6 @@ def plan_relationships(
     return desired
 
 
-def report_removed_links(
-    conn: psycopg.Connection,
-    records: list[dict[str, Any]],
-    current: set[str],
-    report: Report,
-) -> None:
-    """Report GONE for each loaded edge whose parent link Airtable dropped.
-
-    Only records still loaded this run are checked (report_gone covers whole
-    records). The edge stays in Postgres.
-    """
-    links = {r["id"]: set(r["fields"].get("parent company", [])) for r in records}
-    rows = conn.execute(
-        "SELECT source_record, part, target_key FROM ingest.load_source "
-        "WHERE source_table = %s AND target_table = %s "
-        "ORDER BY source_record, part",
-        (SOURCE, RELATIONSHIPS),
-    ).fetchall()
-    for record, part, key in rows:
-        if record in current and part not in links.get(record, set()):
-            report.add(
-                Kind.GONE,
-                SOURCE,
-                record,
-                f"{RELATIONSHIPS} {key}",
-                f"parent company link {part} gone from Airtable; kept in Postgres",
-            )
-
-
 def load(
     conn: psycopg.Connection, records: list[dict[str, Any]], report: Report
 ) -> dict[str, int]:
@@ -153,8 +125,18 @@ def load(
         for record, key in ledger.target_keys(conn, SOURCE, TARGET).items()
         if record in current
     }
-    ledger.apply(conn, plan_relationships(records, ids, report), report)
-    report_removed_links(conn, records, current, report)
+    relationships = plan_relationships(records, ids, report)
+    # An edge removed in Airtable while both 出版社 still load is deleted and
+    # reported (D8, #61); one whose parent was skipped stays, UNRESOLVED.
+    ledger.withdraw(
+        conn,
+        SOURCE,
+        RELATIONSHIPS,
+        lambda record, part: record in ids and part in ids,
+        {(d.source_record, d.part) for d in relationships},
+        report,
+    )
+    ledger.apply(conn, relationships, report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
     return ids
 

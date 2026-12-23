@@ -1,15 +1,20 @@
+import ast
 import builtins
+import copy as copy_mod
+import csv
 import importlib.util
+import json
 from pathlib import Path
 
 import dotenv
 import psycopg
 import pytest
+import requests
 
 import config
 import source
 import storage
-from tests.load.conftest import REPO, rec
+from tests.load.conftest import REPO, fake_base, rec
 from report import Kind
 
 LOAD = REPO / "scripts" / "load"
@@ -114,6 +119,11 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     seen = capsys.readouterr()
     text = seen.out + seen.err
     assert "127.0.0.1:1" in text
+    (summary_path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert summary["partial"] is True
+    assert summary["images"] is True
+    assert summary["tables"]["出版社"]["not_run"] == 1
     for path in tmp_path.rglob("*"):
         if path.is_file():
             text += path.read_text(encoding="utf-8", errors="replace")
@@ -136,7 +146,8 @@ class _FakeConn:
 
 
 def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypatch):
-    # Issue #127: "failed (CheckViolation)" alone is undiagnosable.
+    # Issue #127: "failed (CheckViolation)" alone is undiagnosable. The failed
+    # step's tables are discarded, the later ones not run (D6).
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("AIRTABLE_PAT", "pat")
@@ -145,9 +156,12 @@ def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypa
     monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", "sk")
     monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
-    monkeypatch.setattr(
-        source, "fetch", lambda api, base, tables: {t: [] for t in tables}
-    )
+    counts = {"紙単行本": 2, "書籍": 1, "同人誌": 1}
+    fetched = {
+        t: [rec(f"{t}{i}") for i in range(counts.get(t, 0))]
+        for t in config.AIRTABLE_TABLES
+    }
+    monkeypatch.setattr(source, "fetch", lambda api, base, tables: fetched)
     monkeypatch.setattr(cli.db, "connect", lambda dsn: _FakeConn())
 
     def boom(conn, records, report, **kw):
@@ -155,11 +169,25 @@ def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypa
             "体現形 1 does not match シリーズ 2 publisher"
         )
 
-    monkeypatch.setitem(cli.STEPS, "出版社", boom)
-    assert cli.main(["load", "--only", "出版社"]) == 1
-    err = capsys.readouterr().err
-    assert "failed (CheckViolation)" in err
-    assert "体現形 1 does not match シリーズ 2 publisher" in err
+    monkeypatch.setitem(cli.STEPS, "紙単行本", boom)
+    monkeypatch.setitem(cli.STEPS, "書籍", boom)
+    assert cli.main(["load", "--only", "紙単行本", "書籍", "同人誌"]) == 1
+    seen = capsys.readouterr()
+    assert "failed (CheckViolation)" in seen.err
+    assert "体現形 1 does not match シリーズ 2 publisher" in seen.err
+    assert "紙単行本: 2 fetched; 2 discarded (step failed)" in seen.out
+    assert "書籍: 1 fetched; 1 discarded (step failed)" in seen.out
+    (path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
+    text = path.read_text(encoding="utf-8")
+    summary = json.loads(text)
+    assert summary["failed_step"] == "紙単行本+書籍"
+    assert summary["tables"]["紙単行本"]["discarded"] == 2
+    assert summary["tables"]["書籍"]["discarded"] == 1
+    assert summary["tables"]["同人誌"]["not_run"] == 1
+    assert summary["unaccounted"] == []
+    for table in ("紙単行本", "書籍", "同人誌"):
+        for r in fetched[table]:
+            assert r["id"] not in seen.out and r["id"] not in text
 
 
 def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
@@ -238,7 +266,26 @@ class FakeConn:
         self.rollbacks += 1
 
 
+def marking(*tables):
+    """A fake step that marks every fetched record of its tables loaded."""
+
+    def step(conn, all_records, report):
+        for table in tables:
+            for r in all_records[table]:
+                report.mark_loaded(table, r["id"])
+
+    return step
+
+
+def summary(tmp_path) -> dict:
+    """The newest coverage summary."""
+    path = max((tmp_path / "data" / "review").glob("coverage-*.json"))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def run_with_steps(cli, monkeypatch, tmp_path, steps, only, fake_fetch=True):
+    """Run load --no-images with these steps: --only `only`, or, when `only`
+    is empty, a full run with --allow-skips."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("LOAD_DSN", "postgresql://u:p@127.0.0.1:1/postgres")
@@ -253,7 +300,8 @@ def run_with_steps(cli, monkeypatch, tmp_path, steps, only, fake_fetch=True):
             lambda api, base, tables: {t: [rec("1")] for t in tables},
         )
     monkeypatch.setattr(cli, "STEPS", steps)
-    return cli.main(["load", "--no-images", "--only", *only]), conn
+    scope = ["--only", *only] if only else ["--allow-skips"]
+    return cli.main(["load", "--no-images", *scope]), conn
 
 
 def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
@@ -265,6 +313,8 @@ def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
         report.add(Kind.SKIPPED, "出版社", "recX")
         calls.append(1)
         if len(calls) == 1:
+            # Review Focus 4: the failed attempt's loaded set must not count.
+            report.mark_loaded("出版社", rec("1")["id"])
             raise psycopg.errors.SerializationFailure("retry me")
 
     status, conn = run_with_steps(
@@ -274,13 +324,16 @@ def test_retried_step_reports_its_items_once(cli, monkeypatch, tmp_path):
     assert conn.rollbacks == 1
     csvs = list((tmp_path / "data" / "review").glob("load-*.csv"))
     assert len(csvs) == 1
-    assert csvs[0].read_text(encoding="utf-8").count("recX") == 1
+    text = csvs[0].read_text(encoding="utf-8")
+    assert text.count("recX") == 1
+    unaccounted = [
+        r for r in csv.DictReader(text.splitlines()) if r["kind"] == "unaccounted"
+    ]
+    assert [r["source_record"] for r in unaccounted] == [rec("1")["id"]]
     assert status == 1  # the one SKIPPED item fails the run
 
 
 def test_report_titles_come_from_the_primary_field(cli, monkeypatch, tmp_path):
-    import csv
-
     def step(conn, all_records, report):
         report.add(Kind.SKIPPED, "紙単行本", all_records["紙単行本"][0]["id"])
 
@@ -303,21 +356,105 @@ def test_primary_fields_match_the_airtable_schema():
 
     schema = json.loads((REPO / "airtable_schema.json").read_text(encoding="utf-8"))
     by_id = {t["id"]: t for t in schema["tables"]}
-    for name, table_id in config.AIRTABLE_TABLES.items():
+    tables = {
+        **config.AIRTABLE_TABLES,
+        **{name: tid for name, (tid, _) in config.EXCLUDED_TABLES.items()},
+    }
+    for name, table_id in tables.items():
         table = by_id[table_id]
         (primary,) = [f for f in table["fields"] if f["id"] == table["primaryFieldId"]]
         assert config.PRIMARY_FIELD[name] == primary["name"]
 
 
-def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path):
+def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path, capsys):
     seen = []
 
     def step(conn, all_records, report):
         seen.append(sorted(all_records))
+        marking("stores")(conn, all_records, report)
 
-    status, _ = run_with_steps(cli, monkeypatch, tmp_path, {"stores": step}, ["stores"])
+    def no_read(*a, **k):
+        pytest.fail("a partial run read the table list or the extra tables")
+
+    # Review Focus 5: a field the committed schema lacks is reported once per
+    # (table, field), with its record count, and changes no exit status.
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {
+            t: [rec(n, **{"Pinned?": True}) for n in "12"] if t == "stores" else []
+            for t in tables
+        },
+    )
+    monkeypatch.setattr(source, "base_tables", no_read)
+    monkeypatch.setattr(source, "fetch_titles", no_read)
+    status, _ = run_with_steps(
+        cli, monkeypatch, tmp_path, {"stores": step}, ["stores"], False
+    )
     assert seen == [sorted(config.AIRTABLE_TABLES)]
     assert status == 0
+    assert "coverage (partial):" in capsys.readouterr().out
+    result = summary(tmp_path)
+    assert result["partial"] is True
+    assert list(result["tables"]) == ["stores"]
+    assert result["unknown_fields"] == [
+        {"field": "Pinned?", "records": 2, "table": "stores"}
+    ]
+    (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    rows = [
+        (r["source_table"], r["target"], r["detail"])
+        for r in csv.DictReader(path.read_text(encoding="utf-8").splitlines())
+        if r["kind"] == "unknown-field"
+    ]
+    assert rows == [("stores", "Pinned?", "not in airtable_schema.json: 2 records")]
+
+
+def _constants(path: Path) -> set[str]:
+    """The string constants of a module, docstrings excluded."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                docstrings.add(id(first.value))
+    return {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    }
+
+
+def test_every_schema_field_is_read_or_ignored():
+    import fields
+
+    schema = fields.load_schema()
+    assert fields.uncovered(schema) == []
+    for table in fields.READ:
+        assert not fields.READ[table] & set(fields.IGNORED.get(table, {})), table
+
+    def edited(change):
+        copy = copy_mod.deepcopy(schema)
+        tid = config.AIRTABLE_TABLES["出版社"]
+        (table,) = [t for t in copy["tables"] if t["id"] == tid]
+        change(table["fields"])
+        return copy
+
+    new = {"id": "fldNEW", "name": "新しい欄", "type": "singleLineText"}
+    assert fields.uncovered(edited(lambda f: f.append(new))) == [("出版社", "新しい欄")]
+
+    def drop(f):
+        f[:] = [x for x in f if x["name"] != "会社名"]
+
+    assert fields.uncovered(edited(drop)) == [("出版社", "会社名")]
+    # A stale READ guard (D4): each name is named by some loader module.
+    named = set().union(
+        *(_constants(p) for p in LOAD.glob("*.py") if p.name != "fields.py")
+    )
+    stale = sorted((t, f) for t, names in fields.READ.items() for f in names - named)
+    assert stale == []
 
 
 def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
@@ -326,6 +463,7 @@ def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
 
     def both(conn, all_records, report):
         calls.append(1)
+        marking("紙単行本", "書籍")(conn, all_records, report)
 
     steps = {"紙単行本": both, "書籍": both}
     status, conn = run_with_steps(
@@ -337,6 +475,73 @@ def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "紙単行本: 1 records read" in out
     assert "書籍: 1 records read" in out
+
+
+def test_unaccounted_records_fail_even_with_allow_skips(
+    cli, monkeypatch, tmp_path, capsys
+):
+    # 作品's step marks nothing, and the base has a table nobody loads: both
+    # are unaccounted, and --allow-skips does not hide them.
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {
+            t: [rec("1", **{config.PRIMARY_FIELD[t]: f"{t}の題"})] for t in tables
+        },
+    )
+    new = rec("N1", Name="新しい行")
+    other = rec("N2", Name="別の行")
+    # Listed in reverse id order: the coverage lines follow table id.
+    fake_base(
+        monkeypatch,
+        extra={"新しい表": [new], "別の表": [other]},
+        unknown=[
+            source.BaseTable("tblNEW00000000001", "新しい表", "Name"),
+            source.BaseTable("tblAAA00000000001", "別の表", "Name"),
+        ],
+    )
+    steps = {t: marking(t) for t in config.AIRTABLE_TABLES}
+    steps["作品"] = lambda conn, all_records, report: None
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, steps, [], False)
+    assert status == 1
+    out = capsys.readouterr().out
+    assert f"unaccounted: 作品 {rec('1')['id']} 作品の題" in out
+    assert f"unaccounted: 新しい表 {new['id']} 新しい行" in out
+    assert out.index("unaccounted: 別の表") < out.index("unaccounted: 新しい表")
+    (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    rows = [
+        (r["source_table"], r["source_record"], r["title"])
+        for r in csv.DictReader(path.read_text(encoding="utf-8").splitlines())
+        if r["kind"] == "unaccounted"
+    ]
+    assert sorted(rows) == [
+        ("作品", rec("1")["id"], "作品の題"),
+        ("別の表", other["id"], "別の行"),
+        ("新しい表", new["id"], "新しい行"),
+    ]
+
+
+def test_table_list_refused_stops_before_loading(cli, monkeypatch, tmp_path, capsys):
+    # Review Focus 1: a token without schema.bases:read stops a full run
+    # before any step, naming the scope.
+    response = requests.Response()
+    response.status_code = 403
+
+    def refused(api, base_id):
+        raise requests.HTTPError("403 Client Error", response=response)
+
+    def no_fetch(*a, **k):
+        pytest.fail("records were fetched")
+
+    monkeypatch.setattr(source, "base_tables", refused)
+    monkeypatch.setattr(source, "fetch", no_fetch)
+    ran = []
+    steps = {t: lambda conn, r, rep: ran.append(1) for t in config.AIRTABLE_TABLES}
+    status, _ = run_with_steps(cli, monkeypatch, tmp_path, steps, [], False)
+    assert status == 2
+    assert ran == []
+    err = capsys.readouterr().err
+    assert "schema.bases:read" in err and "HTTP 403" in err
 
 
 @pytest.mark.parametrize("value", ["0", "-3", "x"])

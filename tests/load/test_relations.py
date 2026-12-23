@@ -214,24 +214,25 @@ def test_app_entered_relation_is_kept(migrated_db):
 
 
 @pytest.mark.docker
-def test_pair_loaded_from_another_work_is_kept(migrated_db):
+def test_pair_dropped_by_one_work_loads_for_another(migrated_db):
     # X's link loads the pair; X then drops it and edition Y of X's 著作 links
-    # the same pair. Y's link is RELATION_KEPT (the row is X's), and X's row is
-    # GONE. A pair freed in the same run (X moving to another pair) is loaded
-    # for Y on the second run.
+    # the same pair. X's row is withdrawn before Y's is applied, so Y's link
+    # loads in the same run instead of being RELATION_KEPT (D8).
     parent = tw.work("A", "親")
     link = {"関連作品": [parent["id"]], "関連の種類": "続編"}
     child_x = tw.work("1", "子", **link)
     edition_y = tw.work("2", "子（新装版）", **link)
     run_works(migrated_db, parent, child_x)
-    (row,) = tw.rows(migrated_db, 'SELECT id FROM "著作間の関連"')
     report = run_works(migrated_db, parent, tw.work("1", "子"), edition_y)
-    (kept,) = of_kind(report, Kind.RELATION_KEPT)
-    assert kept.source_record == edition_y["id"]
-    assert f"{row[0]}" in kept.detail
-    gone = [i for i in of_kind(report, Kind.GONE) if "著作間の関連" in i.target]
-    assert [i.source_record for i in gone] == [child_x["id"]]
+    assert not of_kind(report, Kind.RELATION_KEPT)
+    removed = of_kind(report, Kind.LINK_REMOVED)
+    assert [i.source_record for i in removed] == [child_x["id"]]
     assert tw.rows(migrated_db, PAIRS) == [("親", "子", "続編")]
+    assert tw.rows(
+        migrated_db,
+        "SELECT source_record FROM ingest.load_source "
+        "WHERE target_table = '著作間の関連'",
+    ) == [(edition_y["id"],)]
 
 
 @pytest.mark.docker
@@ -246,13 +247,36 @@ def test_edited_relation_is_kept_edited(migrated_db):
         Kind.KEPT_EDITED
     ]
     assert tw.rows(migrated_db, PAIRS) == [("親", "子", "外伝")]
+    # Dropped in Airtable once edited: kept, reported KEPT_EDITED by withdraw
+    # only, not also GONE (link tables are left to withdraw, D8).
+    report = run_works(migrated_db, records[0], tw.work("B", "子"))
+    assert [
+        (i.kind, i.detail.split(":")[0])
+        for i in report.items
+        if i.target.startswith("著作間の関連")
+    ] == [(Kind.KEPT_EDITED, "withdrawn by Airtable; edited in Postgres")]
+    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "外伝")]
 
 
 @pytest.mark.docker
-def test_dropped_link_is_gone_and_kept(migrated_db):
+def test_dropped_link_is_removed_and_reported(migrated_db):
     parent, child = parent_and_child()
     run_works(migrated_db, parent, child)
+    # A link that is skipped (no 関連の種類) or whose 記述対象 did not load is
+    # reported by its own item and keeps its row (D8): never withdrawn.
+    for kind, records in (
+        (Kind.SKIPPED, [parent, tw.work("B", "子", 関連作品=[parent["id"]])]),
+        (Kind.UNRESOLVED, [child]),
+    ):
+        report = run_works(migrated_db, *records)
+        assert [i.source_record for i in of_kind(report, kind)] == [child["id"]]
+        assert not of_kind(report, Kind.LINK_REMOVED)
+        assert tw.rows(migrated_db, PAIRS) == [("親", "子", "スピンオフ")]
     report = run_works(migrated_db, parent, tw.work("B", "子"))
-    gone = [i for i in of_kind(report, Kind.GONE) if "著作間の関連" in i.target]
-    assert [i.source_record for i in gone] == [child["id"]]
-    assert tw.rows(migrated_db, PAIRS) == [("親", "子", "スピンオフ")]
+    removed = [
+        (i.source_record, i.target.split(" ")[0])
+        for i in of_kind(report, Kind.LINK_REMOVED)
+    ]
+    assert removed == [(child["id"], "著作間の関連")]
+    assert not [i for i in of_kind(report, Kind.GONE) if "著作間の関連" in i.target]
+    assert tw.rows(migrated_db, PAIRS) == []

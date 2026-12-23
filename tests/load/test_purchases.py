@@ -7,6 +7,7 @@ import psycopg
 import pytest
 
 import config
+import coverage
 import ledger
 import purchases
 import stores
@@ -121,8 +122,16 @@ def test_same_order_id_same_day_merged():
     assert [d.source_record for d in desired] == [a["id"]]
     assert lines == {a["id"]: [11, 12]}
     (item,) = report.items
-    assert (item.kind, item.source_record) == (Kind.MERGED, b["id"])
+    assert (item.kind, item.source_record, item.candidates) == (
+        Kind.FOLDED,
+        b["id"],
+        a["id"],
+    )
     assert a["id"] in item.detail
+    # The twin wrote nothing of its own: it is loaded when its first twin is
+    # (design D1, rule 2), so the coverage check never calls it unaccounted.
+    report.mark_loaded("購入", a["id"])
+    assert coverage.classify("購入", b["id"], report) is coverage.Category.LOADED
 
 
 @pytest.mark.parametrize(

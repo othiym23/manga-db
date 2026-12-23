@@ -118,13 +118,15 @@ def test_edit_in_postgres_survives(migrated_db):
 
 
 def test_row_deleted_in_postgres_stays_deleted(migrated_db):
-    run(migrated_db, [pub(REC_A, "集英社")])
+    _, first = run(migrated_db, [pub(REC_A, "集英社")])
+    assert (SRC, REC_A) in first.loaded
     with psycopg.connect(migrated_db) as conn:
         conn.execute("""DELETE FROM "出版社" WHERE native_name = '集英社'""")
     keys, report = run(migrated_db, [pub(REC_A, "集英社")])
     assert row(migrated_db, "集英社") is None
     assert kinds(report) == [(Kind.KEPT_DELETED, REC_A)]
     assert keys == {}
+    assert report.loaded == set()  # KEPT_DELETED: the row no longer exists
 
 
 def test_new_record_is_inserted_on_rerun(migrated_db):
@@ -444,7 +446,14 @@ def test_all_sources_leaving_together_refresh_in_place(migrated_db):
 def withdraw(dsn, seen, still_desired):
     report = Report()
     with psycopg.connect(dsn) as conn:
-        deleted = ledger.withdraw(conn, SRC, "出版社", seen, still_desired, report)
+        deleted = ledger.withdraw(
+            conn,
+            SRC,
+            "出版社",
+            lambda record, part: record in seen,
+            still_desired,
+            report,
+        )
         conn.commit()
     return deleted, report
 
@@ -476,7 +485,31 @@ def test_withdraw_deletes_an_unedited_row(migrated_db):
     assert row(migrated_db, "講談社") is not None
     assert sources(migrated_db) == [(REC_B, "")]
     assert target_rows(migrated_db) == 1
-    assert report.items == []
+    (item,) = report.items
+    assert item.kind is Kind.LINK_REMOVED and item.source_record == REC_A
+    assert item.detail == "removed in Airtable"
+    assert report.exit_status(False) == 0
+
+
+def test_link_tables_are_leaves(migrated_db):
+    # withdraw deletes rows of these tables, so nothing may reference them
+    # (airtable-coverage-check D8).
+    names = sorted(ledger.LINK_TABLES)
+    with psycopg.connect(migrated_db) as conn:
+        found = conn.execute(
+            "SELECT relname FROM pg_class "
+            "WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' "
+            "AND relname = ANY(%s) ORDER BY relname",
+            (names,),
+        ).fetchall()
+        referencing = conn.execute(
+            "SELECT conname FROM pg_constraint WHERE contype = 'f' AND confrelid IN "
+            "(SELECT oid FROM pg_class WHERE relname = ANY(%s) "
+            "AND relnamespace = 'public'::regnamespace)",
+            (names,),
+        ).fetchall()
+    assert sorted(r[0] for r in found) == names
+    assert referencing == []
 
 
 def test_withdraw_keeps_an_edited_row_and_reports_kept_edited(migrated_db):
