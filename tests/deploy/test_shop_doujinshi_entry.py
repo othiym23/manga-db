@@ -349,7 +349,7 @@ def test_entry_dates_and_pending(stack, world, entry_events, shop_signed_in):
     # the first pass starts.
     _preset(page, "market")
     expect(
-        page.locator(f'[data-copy-id="{world["c"]["out of print"]}"]')
+        page.locator(f'#list [data-copy-id="{world["c"]["in cart"]}"]')
     ).to_be_visible()
     _sync_idle(page)
     page.context.set_offline(True)

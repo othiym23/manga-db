@@ -1377,9 +1377,12 @@ def test_presets_hide_committed(stack, world, shop_signed_in):
     page = shop_signed_in
     _fresh(page)
     c = world["c"]
-    for preset in ("want", "used", "market"):
+    for preset in ("want", "used"):
         _preset(page, preset)
         _shows(page, [c["want"]], [c["proxy request"], c["ordered"]])
+    # The market lists no book but the cart's; none of the committed ones.
+    _preset(page, "market")
+    _shows(page, [c["in cart"]], [c["want"], c["proxy request"], c["ordered"]])
 
 
 # Where a group's heading is drawn, with 出版社B's group scrolled so that
@@ -1473,15 +1476,17 @@ def test_want_list_order(stack, world, shop_signed_in):
     assert not any("›" in t for t in texts), texts
 
 
-def test_out_of_print_market_only(stack, world, shop_signed_in):
+def test_out_of_print_used_bookstore(stack, world, shop_signed_in):
+    """Scenario Out of print at the used bookstore."""
     page = shop_signed_in
     _fresh(page)
     out_of_print = world["c"]["out of print"]
     _shows(page, [world["c"]["want"]], [out_of_print])
-    _preset(page, "market")
-    _shows(page, [out_of_print])
     _preset(page, "used")
-    _shows(page, [world["c"]["want"]], [out_of_print])
+    _shows(page, [world["c"]["want"], out_of_print])
+    expect(_card(page, out_of_print).locator(".status")).to_have_text("長期品切れ")
+    _preset(page, "market")
+    _shows(page, [world["c"]["in cart"]], [out_of_print])
 
 
 def test_queued_used_bookstore_only(stack, world, shop_signed_in):
@@ -1500,7 +1505,7 @@ def test_queued_used_bookstore_only(stack, world, shop_signed_in):
     imprint = _card(page, world["a1"]).locator(".imprint")
     expect(imprint).to_have_text(SERIES_1)
     _preset(page, "market")
-    _shows(page, [world["c"]["want"]], [queued])
+    _shows(page, [world["c"]["in cart"]], [world["c"]["want"], queued])
 
 
 def test_store_section_filter(stack, world, shop_signed_in):
@@ -8764,11 +8769,13 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
     )
     assert _status(stack, pending) == "shelved"
     _shows(page, [want], [pending])
-    _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
-    # A store filter saved at a bookstore narrows the books only.
+    c = world["c"]
+    _shows(page, [c["in cart"]], [c["out of print"], c["want"], doujinshi["owned"]])
+    # A store filter saved at a bookstore narrows the books only: the cart's
+    # 青年 book is not in 8F 百合, and the 同人誌 stays.
     page.select_option("#store", label=STORE)
     page.select_option("#section", label="8F 百合")
-    _shows(page, [world["d"], want], [world["c"]["out of print"]])
+    _shows(page, [want], [world["d"], c["in cart"]])
     # Into the cart from the market list, onto the 会計 board, and bought.
     _cart_button(page, want).click()
     _await_status(page, stack, want, "in cart")
@@ -8784,6 +8791,59 @@ def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_i
             "SELECT count(*) FROM purchase_item WHERE 個別資料_id = %s", (want,)
         ).fetchone()
     assert lines == 1
+
+
+def _second_circle(stack) -> int:
+    """A second サークル 試験サークル二 (reading after 試験サークル's) with one
+    `want` 同人誌; returns the copy id."""
+    name = f"{CIRCLE}二"
+    with psycopg.connect(stack["dsn"]) as conn:
+        (circle,) = conn.execute(
+            "INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, "
+            "優先名称_ローマ字読み形) VALUES (%s, 'シケンサークルニ', %s, %s) RETURNING id",
+            (name, name, f"{CIRCLE_ROMAJI} Two"),
+        ).fetchone()
+        (book,) = conn.execute(
+            "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
+            "VALUES (%s, %s, '指定なし') RETURNING id",
+            (f"{TITLE}同人誌・二", f"{name}. {TITLE}同人誌・二"),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order) "
+            "VALUES (%s, %s, 1)",
+            (book, circle),
+        )
+        (copy_id,) = conn.execute(
+            "INSERT INTO 個別資料 (同人誌_id, status) VALUES (%s, 'want') RETURNING id",
+            (book,),
+        ).fetchone()
+    return copy_id
+
+
+def test_market_lists_cart_books_first(stack, world, doujinshi, shop_signed_in):
+    """Scenarios The market lists no wanted book; A book in the cart is listed
+    at the market; 同人誌 still grouped by サークル (market-doujinshi-only D2)."""
+    second = _second_circle(stack)
+    page = shop_signed_in
+    _fresh(page)
+    c = world["c"]
+    first = doujinshi["want"]
+    _preset(page, "market")
+    _shows(page, [c["in cart"], first, second], [c["want"], world["d"]])
+    # One group of the cart's books, headed 「カゴの中」, naming their
+    # 出版社 on the cards, above both サークル groups, which keep their order.
+    cart_group = _group_of(page, c["in cart"])
+    expect(cart_group).to_have_class("group-cart")
+    expect(cart_group).to_have_text("カゴの中")
+    expect(_card(page, c["in cart"])).to_contain_text(PUBLISHER_B)
+    headings = page.locator("#list h2")
+    expect(headings).to_have_text(["カゴの中", CIRCLE, f"{CIRCLE}二"])
+    # Title search still finds the wanted book the market doesn't list.
+    _open_search(page)
+    page.fill("#search-input", f"{TITLE}D")
+    expect(
+        page.locator(f'#search-results li[data-copy-id="{world["d"]}"]')
+    ).to_be_visible()
 
 
 def test_circle_books(stack, world, doujinshi, shop_signed_in):
