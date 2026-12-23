@@ -404,6 +404,7 @@ function showView(view, message = "") {
 // (shop-adds-polish D10, #332).
 function showPanel(name) {
   closeMenu();
+  hideUndoBar(); // its card is no longer in view (undo-bar D7)
   if (name === "checkout") prefillBoard(filter);
   endTextRead(); // the scan view opens on barcodes (shop-read-printed-isbn D4)
   if (name !== "scan") stopCamera();
@@ -593,7 +594,18 @@ async function drawList(draw) {
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
   const rows = rowsFor(preset, copies, filter);
   const books = doujinshiRowsFor(preset, doujinshi, circles);
+  // A focused card button keeps focus across the redraw, on the same button
+  // of the same copy's new card (undo-bar D5: the returned card's
+  // 「購入済みにする」 stays focused through the sync's redraw).
+  const focused = document.activeElement?.closest?.("#list article.card button[class]");
+  const refocus = focused && {
+    id: focused.closest("article.card").dataset.copyId,
+    cls: focused.classList[0],
+  };
   $("#list").replaceChildren(listNodes(preset, rows, books));
+  if (refocus) {
+    $(`#list article.card[data-copy-id="${refocus.id}"] button.${refocus.cls}`)?.focus();
+  }
   $("#empty").hidden = rows.length + books.length > 0;
   $("#add-doujinshi").hidden = preset !== "market";
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
@@ -1221,6 +1233,90 @@ function showRecorded(text) {
     line.textContent = "";
   }, RECORDED_MS);
 }
+
+// The undo bar (undo-bar D1–D7): after 「購入済みにする」 on a market card,
+// 「購入済みにしました」 and 「買いたいに戻す」 for UNDO_MS, the time held while
+// the bar has focus or a finger on it and restarted in full after. One bar:
+// a second mark replaces its row, and its status is cleared, then written on
+// the next frame, so it is announced again (D3). The title is for VoiceOver
+// only (D5). Focus is never moved to it.
+const UNDO_MS = 8000;
+let undoRow = null;
+let undoTimer = 0;
+let undoHeld = { focus: false, pointer: false };
+
+function startUndoTimer() {
+  clearTimeout(undoTimer);
+  if (undoHeld.focus || undoHeld.pointer) return;
+  undoTimer = setTimeout(hideUndoBar, UNDO_MS);
+}
+
+function hideUndoBar() {
+  clearTimeout(undoTimer);
+  undoRow = null;
+  undoHeld = { focus: false, pointer: false };
+  const bar = $("#undo-bar");
+  bar.hidden = true;
+  bar.querySelector("[role=status]").replaceChildren();
+}
+
+function showUndoBar(row) {
+  const bar = $("#undo-bar");
+  const status = bar.querySelector("[role=status]");
+  undoRow = row;
+  status.replaceChildren();
+  bar.hidden = false;
+  requestAnimationFrame(() => {
+    if (undoRow !== row) return;
+    const done = document.createElement("span");
+    done.className = "done";
+    done.dataset.i18n = "undoBar.done";
+    done.textContent = t("undoBar.done");
+    const title = document.createElement("span");
+    title.className = "visually-hidden";
+    title.textContent = `${t("colon")}${row.title ?? ""}`;
+    status.replaceChildren(done, title);
+  });
+  startUndoTimer();
+}
+
+const undoBar = $("#undo-bar");
+undoBar.addEventListener("focusin", () => {
+  undoHeld.focus = true;
+  clearTimeout(undoTimer);
+});
+undoBar.addEventListener("focusout", (event) => {
+  if (undoBar.contains(event.relatedTarget)) return;
+  undoHeld.focus = false;
+  if (undoRow) startUndoTimer();
+});
+undoBar.addEventListener("pointerdown", () => {
+  undoHeld.pointer = true;
+  clearTimeout(undoTimer);
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  undoBar.addEventListener(type, () => {
+    undoHeld.pointer = false;
+    if (undoRow) startUndoTimer();
+  });
+}
+
+// 「買いたいに戻す」 on the bar: undo-bought's undo for that copy, online or
+// offline; then focus goes to the returned card's 「購入済みにする」, else
+// to the list, not lost with the hidden button (D5).
+undoBar.querySelector("button").addEventListener("click", async () => {
+  const row = undoRow;
+  if (!row) return;
+  hideUndoBar();
+  await unmarkBought(row);
+  await latestDraw;
+  const back = $(`#list article.card[data-copy-id="${row.個別資料_id}"] button.bought`);
+  if (back) back.focus();
+  else {
+    $("#list").tabIndex = -1;
+    $("#list").focus();
+  }
+});
 
 // After a sync pass: a purchase gone from the queue and not refused was
 // recorded, and says so if the board is open; a refused one is left to the
@@ -2505,7 +2601,10 @@ $("#list").addEventListener("click", async (event) => {
   const id = Number(card.dataset.copyId);
   const row = (await snapshot("doujinshi_purchase_list")).find((r) => r.個別資料_id === id);
   if (!row) return;
-  openBoughtSheet({ 個別資料_id: id, status: card.dataset.status, title: row.title });
+  openBoughtSheet(
+    { 個別資料_id: id, status: card.dataset.status, title: row.title },
+    { onMarked: showUndoBar },
+  );
 });
 
 // 「買いたいに戻す」 on an owned 同人誌, in circle browsing or title search

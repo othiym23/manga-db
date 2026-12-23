@@ -1,5 +1,10 @@
 # Design: undo-bar
 
+**Gate (owner, 2026-12-23): approved with all three recommendations:** (1) the
+bar stays 8 seconds, held while touched or focused (D2); (2) it sits bottom
+left, beside the scan button (D6); (3) no bar after 「同人誌を登録」's "use the
+one I already have" (D4).
+
 Light path. Every decision below is a proposal for the gate (#491 holds the
 facts).
 

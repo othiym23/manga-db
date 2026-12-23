@@ -8,11 +8,11 @@ No migration, no NDL request.
 
 ## 1. Gate
 
-- [ ] 1.1 Owner approves the proposal, spec delta, design and tasks together.
+- [x] 1.1 Owner approves the proposal, spec delta, design and tasks together.
 
 ## 2. Implementation (red first)
 
-- [ ] 2.1 **Stack test, red,** `test_undo_bar` in
+- [x] 2.1 **Stack test, red,** `test_undo_bar` in
       `tests/deploy/test_shop_doujinshi_entry.py`, one world (the `doujinshi`
       fixture's `want` and `pending` copies, both on market cards), WebKit with
       an iPhone viewport, `page.clock.install()` for the 8 s: "Put back from the
@@ -23,7 +23,7 @@ No migration, no NDL request.
       shown for a mark in 検索" assertion to `test_undo_bought`, where circle
       browsing already marks a copy bought. Run the file alone
       (`STACK_WORKERS=1`): it fails on the missing `#undo-bar`.
-- [ ] 2.2 **The bar (D1–D8).** `index.html` `#undo-bar` (status line and
+- [x] 2.2 **The bar (D1–D8).** `index.html` `#undo-bar` (status line and
       button); `shop.css` its position (D6); `entry-form.js`: `markBought`
       returns whether it queued, `openBoughtSheet(row, { onMarked })` calls it
       on confirm (D4); `app.js`: `showUndoBar` / `hideUndoBar` beside
@@ -39,22 +39,22 @@ No migration, no NDL request.
 
 ## 3. Verify
 
-- [ ] 3.1 The changed stack file alone (`STACK_WORKERS=1`);
+- [x] 3.1 The changed stack file alone (`STACK_WORKERS=1`);
       `uv run --locked pytest -q`; `mise run check`;
       `mise exec -- openspec validate undo-bar --strict`.
-- [ ] 3.2 A scenario → test table below, for all 7 scenarios.
-- [ ] 3.3 deploy/README: a phone check step for the owner (online and offline:
+- [x] 3.2 A scenario → test table below, for all 7 scenarios.
+- [x] 3.3 deploy/README: a phone check step for the owner (online and offline:
       mark a card bought, tap the bar; mark one, let it go; VoiceOver hears
       「購入済みにしました」), naming cards by title as the screen shows them.
 
 ## Scenario → test
 
-| Spec                | Scenario                                        | Test |
-| ------------------- | ----------------------------------------------- | ---- |
-| client/shopping-pwa | Put back from the bar online                    |      |
-| client/shopping-pwa | Put back from the bar offline                   |      |
-| client/shopping-pwa | The bar goes by itself                          |      |
-| client/shopping-pwa | The bar stays while it has focus                |      |
-| client/shopping-pwa | A second mark replaces the bar                  |      |
-| client/shopping-pwa | Clear of the scan button and the home indicator |      |
-| client/shopping-pwa | Not shown for a mark in 検索                    |      |
+| Spec                | Scenario                                        | Test                                             |
+| ------------------- | ----------------------------------------------- | ------------------------------------------------ |
+| client/shopping-pwa | Put back from the bar online                    | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | Put back from the bar offline                   | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | The bar goes by itself                          | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | The bar stays while it has focus                | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | A second mark replaces the bar                  | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | Clear of the scan button and the home indicator | `test_shop_doujinshi_entry.py::test_undo_bar`    |
+| client/shopping-pwa | Not shown for a mark in 検索                    | `test_shop_doujinshi_entry.py::test_undo_bought` |
