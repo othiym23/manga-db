@@ -810,14 +810,19 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         expect(back).to_be_focused()
         _sync(page)
         assert _copy(stack, want) == ("want", None)
+        assert _device_queues(page) == {"outbox": [], "attention": []}
 
         # A second mark replaces the bar: one bar, for the latest copy; its
         # tap puts back only that one.
         _mark_card(page, want)
         expect(status).to_contain_text(DOUJINSHI_WANT)
         _mark_card(page, pending)
-        expect(bar).to_have_count(1)
+        expect(page.locator("#undo-bar:visible")).to_have_count(1)
+        expect(
+            page.locator('[role="status"]', has_text="購入済みにしました")
+        ).to_have_count(1)
         expect(status).to_have_text(f"購入済みにしました：{DOUJINSHI_PENDING}")
+        expect(status).not_to_contain_text(DOUJINSHI_WANT)
         undo.click()
         expect(bar).to_be_hidden()
         expect(_card(page, pending)).to_be_visible()
@@ -826,9 +831,14 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         assert _copy(stack, want)[0] == "purchased"
 
         # The bar stays while it has focus, and then goes by itself: the time
-        # restarts in full once focus leaves.
+        # restarts in full once focus leaves. Real time is stopped once the
+        # bar's status is written (on the next frame), so only run_for moves
+        # the clock: a loaded runner can't spend the 8 s.
         _mark_card(page, pending)
-        page.clock.run_for(7_500)
+        expect(status).to_contain_text(DOUJINSHI_PENDING)
+        # A number is Unix time in seconds in Python's pause_at.
+        page.clock.pause_at((page.evaluate("Date.now()") + 2) / 1000)
+        page.clock.run_for(7_400)
         expect(bar).to_be_visible()
         undo.focus()
         page.clock.run_for(9_000)
@@ -839,6 +849,7 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         page.clock.run_for(600)
         expect(bar).to_be_hidden()
         expect(_card(page, pending)).to_have_count(0)
+        page.clock.resume()
         _sync(page)
         assert _copy(stack, pending)[0] == "purchased"
 

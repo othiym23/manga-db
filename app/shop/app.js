@@ -604,7 +604,9 @@ async function drawList(draw) {
   };
   $("#list").replaceChildren(listNodes(preset, rows, books));
   if (refocus) {
-    $(`#list article.card[data-copy-id="${refocus.id}"] button.${refocus.cls}`)?.focus();
+    $(`#list article.card[data-copy-id="${refocus.id}"] button.${refocus.cls}`)?.focus({
+      preventScroll: true,
+    });
   }
   $("#empty").hidden = rows.length + books.length > 0;
   $("#add-doujinshi").hidden = preset !== "market";
@@ -2603,7 +2605,9 @@ $("#list").addEventListener("click", async (event) => {
   if (!row) return;
   openBoughtSheet(
     { 個別資料_id: id, status: card.dataset.status, title: row.title },
-    { onMarked: showUndoBar },
+    // Only while the list is still shown: a view opened before the write
+    // was queued keeps the bar off (undo-bar D7).
+    { onMarked: (marked) => panelShown === "list" && showUndoBar(marked) },
   );
 });
 
