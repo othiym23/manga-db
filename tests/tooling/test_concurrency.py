@@ -6,6 +6,7 @@ connections to a throwaway container: once at READ COMMITTED (the row locks,
 ADR-007 §3) and once at the roles' default, SERIALIZABLE (ADR-007 §1).
 """
 
+import json
 import re
 import secrets
 import subprocess
@@ -151,13 +152,18 @@ def _isolation(out):
 BARRIER = 7341  # advisory lock key the gate session holds while the race is set up
 
 
-def _race(container, setup):
-    """Session 1 adds 体現形 4 to KADOKAWA's シリーズ 1 and stops before COMMIT;
-    session 2 then moves 体現形 4 to 一迅社 and blocks on session 1's row lock.
-    Only then does the gate open and session 1 commit. Each step waits for the
-    server to report the state the next step needs, so the interleaving is the
-    same on every run. `setup` is SQL run first in both sessions (empty: the
-    role default). Returns {session: (exit code, isolation, stderr)}."""
+SERIES_INSERT = "INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (4, 1);\n"
+PUBLISHER_MOVE = "UPDATE 体現形 SET 出版社_id = 2 WHERE id = 4;\n"
+
+
+def _race(container, setup, first=SERIES_INSERT, second=PUBLISHER_MOVE):
+    """Session 1 runs `first` (by default: adds 体現形 4 to KADOKAWA's シリーズ
+    1) and stops before COMMIT; session 2 then runs `second` (by default:
+    moves 体現形 4 to 一迅社) and blocks on a lock session 1 holds. Only then
+    does the gate open and session 1 commit. Each step waits for the server to
+    report the state the next step needs, so the interleaving is the same on
+    every run. `setup` is SQL run first in both sessions (empty: the role
+    default). Returns {session: (exit code, isolation, stderr, stdout)}."""
     gate = _session(container, "race-gate")
     gate.stdin.write("SELECT pg_advisory_lock(%d);\n" % BARRIER)
     gate.stdin.flush()
@@ -175,8 +181,7 @@ def _race(container, setup):
     )
     session1 = _session(container, "race-s1")
     session1.stdin.write(
-        script + "INSERT INTO 体現形_シリーズ (体現形_id, シリーズ_id) VALUES (4, 1);\n"
-        f"SELECT pg_advisory_lock_shared({BARRIER});\n"
+        script + first + f"SELECT pg_advisory_lock_shared({BARRIER});\n"
         "COMMIT;\n"
     )
     session1.stdin.close()
@@ -185,9 +190,7 @@ def _race(container, setup):
     )
 
     session2 = _session(container, "race-s2")
-    session2.stdin.write(
-        script + "UPDATE 体現形 SET 出版社_id = 2 WHERE id = 4;\nCOMMIT;\n"
-    )
+    session2.stdin.write(script + second + "COMMIT;\n")
     session2.stdin.close()
     _wait_until(
         container, _waiting_on_lock("race-s2"), "session 2 to block on session 1"
@@ -199,8 +202,8 @@ def _race(container, setup):
     out2, err2 = session2.communicate(timeout=60)
     gate.communicate(timeout=60)
     return {
-        "session 1": (session1.returncode, _isolation(out1), err1),
-        "session 2": (session2.returncode, _isolation(out2), err2),
+        "session 1": (session1.returncode, _isolation(out1), err1, out1),
+        "session 2": (session2.returncode, _isolation(out2), err2, out2),
     }
 
 
@@ -226,3 +229,76 @@ def test_conflicting_concurrent_writes_at_the_default_isolation_level(container)
     err = next(iter(failed.values()))[2]
     assert "40001" in err or "23514" in err, outcomes
     assert _psql(container, MISMATCHED, "-tA").strip() == "0"
+
+
+# record_doujinshi (doujinshi-entry D4, D6): the sessions run as the owner at
+# aal2. postgres's own default isolation (SERIALIZABLE) holds: SET ROLE does
+# not apply authenticated's settings, and PostgREST's authenticator has the
+# same default (ADR-007 §1).
+AS_OWNER = (
+    "SET ROLE authenticated;\n"
+    "SELECT set_config('request.jwt.claims', "
+    "'{\"role\":\"authenticated\",\"aal\":\"aal2\"}', false);\n"
+)
+ENTRY_FIXTURES = """
+INSERT INTO サークル (id, 優先名称, 優先名称の読み, 典拠形アクセス・ポイント)
+VALUES (45001, '競合亭', 'キョウゴウテイ', '競合亭');
+INSERT INTO 即売会_回次 (即売会_id, 回次)
+SELECT id, 109 FROM 即売会 WHERE 優先名称 = 'コミックマーケット';
+"""
+ENTRY = (
+    '{"title": "%s", "成人指定": "指定なし", "status": "want", '
+    '"circles": [{"サークル_id": 45001}], '
+    '"event": {"即売会": "コミックマーケット", "回次": 109}}'
+)
+
+
+def _record(op, title="競合の本"):
+    return f"SELECT record_doujinshi('{op}', '{ENTRY % title}')::text;\n"
+
+
+def _result(out):
+    # The function's reply, not set_config's echo of the claims.
+    found = re.findall(r"^\s*(\{.*\"同人誌_id\".*\})\s*$", out, re.MULTILINE)
+    assert len(found) == 1, out
+    return json.loads(found[0])
+
+
+def test_record_doujinshi_races(container):
+    # Scenario "Replayed after a lost response" (catalog/doujinshi), and D6's
+    # backstop: a concurrent entry is a 40001 to retry, never a 23505 (which
+    # the app would send to attention).
+    _psql(container, ENTRY_FIXTURES)
+    op_a = "45000000-0000-4000-8000-000000000001"
+    op_b = "45000000-0000-4000-8000-000000000002"
+    op_c = "45000000-0000-4000-8000-000000000003"
+
+    # The same op id twice: the second collides on doujinshi_entry_pkey.
+    same = _race(container, AS_OWNER, _record(op_a), _record(op_a))
+    assert all(o[1] == "serializable" for o in same.values()), same
+    assert same["session 1"][0] == 0, same
+    assert same["session 2"][0] != 0, same
+    assert "40001" in same["session 2"][2], same
+    assert "23505" not in same["session 2"][2], same
+    first = _result(same["session 1"][3])
+    retried = _result(_psql(container, AS_OWNER + _record(op_a), "-tA"))
+    assert retried == {**first, "replayed": True}, (first, retried)
+
+    # Two op ids, the same title, circle and event: the same access point.
+    other = _race(
+        container, AS_OWNER, _record(op_b, "競合の本二"), _record(op_c, "競合の本二")
+    )
+    assert other["session 1"][0] == 0, other
+    assert other["session 2"][0] != 0, other
+    assert "40001" in other["session 2"][2], other
+    assert "23505" not in other["session 2"][2], other
+    _psql(container, AS_OWNER + _record(op_c, "競合の本二"), "-tA")
+    points = _psql(
+        container,
+        "SELECT d.典拠形アクセス・ポイント FROM doujinshi_entry AS e "
+        "JOIN 同人誌 AS d ON d.id = e.同人誌_id "
+        f"WHERE e.op_id IN ('{op_b}', '{op_c}') ORDER BY e.op_id;",
+        "-tA",
+    ).splitlines()
+    base = "競合亭. 競合の本二 (コミックマーケット 109)"
+    assert points == [base, f"{base} (2)"], points

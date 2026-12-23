@@ -294,3 +294,367 @@ line and 購入 of a checkout or reconciliation copy, the add, the discovery run
 source_table:record, and the entry''s op id of a doujinshi_entry copy (item_doujinshi_entry_op,
 doujinshi-entry D9). NULL sources: a row created before origins that the backfill could not
 attribute. Runs with the caller''s rights (spec catalog/provenance; design D22)';
+
+--
+-- record_doujinshi: one 同人誌 entry, idempotent by op id (D2–D8, D10, D11)
+--
+
+CREATE FUNCTION record_doujinshi(op_id uuid, entry jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    -- ASCII white space and U+3000, which titles and names are trimmed of (D3).
+    c_space CONSTANT text := ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(12288);
+    v_key text;
+    v_value jsonb;
+    v_title text;
+    v_status item_status;
+    v_publication date;
+    v_purchase date;
+    v_circle jsonb;
+    v_new jsonb;
+    v_ord integer;
+    v_path text;
+    v_id integer;
+    v_client uuid;
+    v_name text;
+    v_text text;
+    v_reading name_reading;
+    v_bad boolean;
+    v_romaji text;
+    v_recorded_name text;
+    v_ids integer[] := '{}';
+    v_seen text[] := '{}';
+    v_creates jsonb := '[]';
+    v_event_id integer;
+    v_round integer;
+    v_iteration integer;
+    v_book integer;
+    v_copy integer;
+    v_base text;
+    v_point text;
+    v_n integer;
+BEGIN
+    -- 1. Replay: an op already recorded returns its ids and writes nothing.
+    SELECT e.同人誌_id, e.個別資料_id
+    INTO v_book, v_copy
+    FROM doujinshi_entry AS e
+    WHERE e.op_id = record_doujinshi.op_id;
+
+    IF FOUND THEN
+        RETURN jsonb_build_object('同人誌_id', v_book, '個別資料_id', v_copy, 'replayed', true);
+    END IF;
+
+    -- 2. Validate every key before any write (D10). Each refusal is 22023
+    -- with DETAIL the key's path.
+    IF record_doujinshi.op_id IS NULL THEN
+        RAISE EXCEPTION 'record_doujinshi: an op id is required' USING ERRCODE = '22023', DETAIL = 'op_id';
+    END IF;
+    IF jsonb_typeof(record_doujinshi.entry) IS DISTINCT FROM 'object' THEN
+        RAISE EXCEPTION 'record_doujinshi: the entry is not an object' USING ERRCODE = '22023', DETAIL = 'entry';
+    END IF;
+    FOR v_key IN SELECT k FROM jsonb_object_keys(record_doujinshi.entry) AS k ORDER BY k LOOP
+        IF v_key NOT IN ('title', '成人指定', 'status', 'publication_date', 'purchase_date', 'circles', 'event') THEN
+            RAISE EXCEPTION 'record_doujinshi: unknown key %', v_key USING ERRCODE = '22023', DETAIL = v_key;
+        END IF;
+    END LOOP;
+
+    v_title := btrim(record_doujinshi.entry ->> 'title', c_space);
+    IF jsonb_typeof(record_doujinshi.entry -> 'title') IS DISTINCT FROM 'string' OR v_title = '' THEN
+        RAISE EXCEPTION 'record_doujinshi: a title is required' USING ERRCODE = '22023', DETAIL = 'title';
+    END IF;
+
+    IF jsonb_typeof(record_doujinshi.entry -> '成人指定') IS DISTINCT FROM 'string'
+        OR NOT EXISTS (SELECT 1 FROM 成人指定 AS r WHERE r.name = record_doujinshi.entry ->> '成人指定')
+    THEN
+        RAISE EXCEPTION 'record_doujinshi: a 成人指定 from the vocabulary is required'
+            USING ERRCODE = '22023', DETAIL = '成人指定';
+    END IF;
+
+    IF jsonb_typeof(record_doujinshi.entry -> 'status') IS DISTINCT FROM 'string'
+        OR record_doujinshi.entry ->> 'status' NOT IN ('pending', 'want', 'purchased', 'shelved')
+    THEN
+        RAISE EXCEPTION 'record_doujinshi: the status must be pending, want, purchased or shelved'
+            USING ERRCODE = '22023', DETAIL = 'status';
+    END IF;
+    v_status := (record_doujinshi.entry ->> 'status')::item_status;
+
+    FOREACH v_key IN ARRAY ARRAY['publication_date', 'purchase_date'] LOOP
+        v_value := record_doujinshi.entry -> v_key;
+        CONTINUE WHEN v_value IS NULL OR jsonb_typeof(v_value) = 'null';
+        IF jsonb_typeof(v_value) <> 'string'
+            OR v_value #>> '{}' !~ '^\d{4}-\d{2}-\d{2}$'
+            OR NOT pg_input_is_valid(v_value #>> '{}', 'date')
+        THEN
+            RAISE EXCEPTION 'record_doujinshi: % is not an ISO date', v_key USING ERRCODE = '22023', DETAIL = v_key;
+        END IF;
+    END LOOP;
+    v_publication := (record_doujinshi.entry ->> 'publication_date')::date;
+    v_purchase := (record_doujinshi.entry ->> 'purchase_date')::date;
+    IF v_status = 'purchased' AND v_purchase IS NULL THEN
+        RAISE EXCEPTION 'record_doujinshi: a purchased entry needs a purchase date'
+            USING ERRCODE = '22023', DETAIL = 'purchase_date';
+    ELSIF v_status <> 'purchased' AND v_purchase IS NOT NULL THEN
+        RAISE EXCEPTION 'record_doujinshi: only a purchased entry takes a purchase date'
+            USING ERRCODE = '22023', DETAIL = 'purchase_date';
+    END IF;
+
+    -- Circles (D5), in order. v_ids holds each circle's id, NULL for one to
+    -- create; v_seen catches the same circle twice.
+    v_value := record_doujinshi.entry -> 'circles';
+    IF v_value IS NOT NULL AND jsonb_typeof(v_value) <> 'null' THEN
+        IF jsonb_typeof(v_value) <> 'array' THEN
+            RAISE EXCEPTION 'record_doujinshi: circles is not an array' USING ERRCODE = '22023', DETAIL = 'circles';
+        END IF;
+        FOR v_circle, v_ord IN SELECT c.value, c.ord FROM jsonb_array_elements(v_value) WITH ORDINALITY AS c (value, ord)
+        LOOP
+            v_path := format('circles[%s]', v_ord - 1);
+            IF jsonb_typeof(v_circle) <> 'object'
+                OR (SELECT count(*) FROM jsonb_object_keys(v_circle)) <> 1
+                OR NOT (v_circle ? 'サークル_id' OR v_circle ? 'new')
+            THEN
+                RAISE EXCEPTION 'record_doujinshi: a circle is {"サークル_id": n} or {"new": {…}}'
+                    USING ERRCODE = '22023', DETAIL = v_path;
+            END IF;
+
+            IF v_circle ? 'サークル_id' THEN
+                v_text := v_circle ->> 'サークル_id';
+                v_id := NULL;
+                IF jsonb_typeof(v_circle -> 'サークル_id') = 'number' AND v_text ~ '^\d{1,9}$' THEN
+                    SELECT s.id INTO v_id FROM サークル AS s WHERE s.id = v_text::integer;
+                END IF;
+                IF v_id IS NULL THEN
+                    RAISE EXCEPTION 'record_doujinshi: no such サークル %', v_text
+                        USING ERRCODE = '22023', DETAIL = v_path || '.サークル_id';
+                END IF;
+            ELSE
+                v_new := v_circle -> 'new';
+                IF jsonb_typeof(v_new) <> 'object' THEN
+                    RAISE EXCEPTION 'record_doujinshi: a new circle is an object'
+                        USING ERRCODE = '22023', DETAIL = v_path || '.new';
+                END IF;
+                FOR v_key IN SELECT k FROM jsonb_object_keys(v_new) AS k ORDER BY k LOOP
+                    IF v_key NOT IN ('key', '優先名称', '優先名称の読み', '優先名称_ローマ字読み形') THEN
+                        RAISE EXCEPTION 'record_doujinshi: unknown key % in a new circle', v_key
+                            USING ERRCODE = '22023', DETAIL = v_path || '.new.' || v_key;
+                    END IF;
+                END LOOP;
+                IF jsonb_typeof(v_new -> 'key') IS DISTINCT FROM 'string'
+                    OR NOT pg_input_is_valid(v_new ->> 'key', 'uuid')
+                THEN
+                    RAISE EXCEPTION 'record_doujinshi: a new circle needs a uuid key'
+                        USING ERRCODE = '22023', DETAIL = v_path || '.new.key';
+                END IF;
+                v_client := (v_new ->> 'key')::uuid;
+
+                v_name := btrim(v_new ->> '優先名称', c_space);
+                IF jsonb_typeof(v_new -> '優先名称') IS DISTINCT FROM 'string' OR v_name = '' THEN
+                    RAISE EXCEPTION 'record_doujinshi: a new circle needs a name'
+                        USING ERRCODE = '22023', DETAIL = v_path || '.優先名称';
+                END IF;
+
+                -- The reading: NFKC (U+3000 and half-width katakana become
+                -- what name_reading allows), trimmed, then the domain's checks.
+                v_bad := jsonb_typeof(v_new -> '優先名称の読み') IS DISTINCT FROM 'string';
+                IF NOT v_bad THEN
+                    BEGIN
+                        v_reading := btrim(normalize(v_new ->> '優先名称の読み', nfkc), c_space)::name_reading;
+                    EXCEPTION
+                        WHEN SQLSTATE '23514' THEN
+                            v_bad := true;
+                    END;
+                END IF;
+                IF v_bad THEN
+                    RAISE EXCEPTION 'record_doujinshi: the reading does not meet name_reading''s rules'
+                        USING ERRCODE = '22023', DETAIL = v_path || '.優先名称の読み';
+                END IF;
+
+                v_romaji := nullif(btrim(v_new ->> '優先名称_ローマ字読み形', c_space), '');
+                IF v_new ? '優先名称_ローマ字読み形'
+                    AND jsonb_typeof(v_new -> '優先名称_ローマ字読み形') NOT IN ('string', 'null')
+                THEN
+                    RAISE EXCEPTION 'record_doujinshi: the romanized name is not a string'
+                        USING ERRCODE = '22023', DETAIL = v_path || '.優先名称_ローマ字読み形';
+                END IF;
+
+                -- A key an earlier entry recorded links its circle, if the
+                -- name is the same (D5).
+                SELECT k.サークル_id, s.優先名称
+                INTO v_id, v_recorded_name
+                FROM doujinshi_entry_circle AS k
+                INNER JOIN サークル AS s ON k.サークル_id = s.id
+                WHERE k.client_key = v_client;
+                IF FOUND AND v_recorded_name <> v_name THEN
+                    RAISE EXCEPTION 'record_doujinshi: client key % was recorded for サークル %', v_client, v_recorded_name
+                        USING ERRCODE = '22023', DETAIL = v_path || '.new.key';
+                ELSIF NOT FOUND THEN
+                    v_id := NULL;
+                    IF ('key:' || v_client) = ANY(v_seen) THEN
+                        RAISE EXCEPTION 'record_doujinshi: the same circle twice'
+                            USING ERRCODE = '22023', DETAIL = 'circles';
+                    END IF;
+                    v_seen := v_seen || ('key:' || v_client);
+                    v_creates := v_creates || jsonb_build_object(
+                        'ord', v_ord, 'key', v_client, 'name', v_name, 'reading', v_reading, 'romaji', v_romaji
+                    );
+                END IF;
+            END IF;
+
+            IF v_id IS NOT NULL THEN
+                IF ('id:' || v_id) = ANY(v_seen) THEN
+                    RAISE EXCEPTION 'record_doujinshi: the same circle twice'
+                        USING ERRCODE = '22023', DETAIL = 'circles';
+                END IF;
+                v_seen := v_seen || ('id:' || v_id);
+            END IF;
+            v_ids := v_ids || v_id;
+        END LOOP;
+
+        IF cardinality(v_ids) > 1
+            AND EXISTS (SELECT 1 FROM stand_in_circle AS s WHERE s.サークル_id = ANY(v_ids))
+        THEN
+            RAISE EXCEPTION 'record_doujinshi: a stand-in circle cannot be named with another'
+                USING ERRCODE = '22023', DETAIL = 'circles';
+        END IF;
+    END IF;
+
+    -- The event (D7): an iteration, or a held 即売会 and a 回次.
+    v_value := record_doujinshi.entry -> 'event';
+    IF v_value IS NOT NULL AND jsonb_typeof(v_value) <> 'null' THEN
+        IF jsonb_typeof(v_value) <> 'object' THEN
+            RAISE EXCEPTION 'record_doujinshi: the event is not an object' USING ERRCODE = '22023', DETAIL = 'event';
+        END IF;
+        FOR v_key IN SELECT k FROM jsonb_object_keys(v_value) AS k ORDER BY k LOOP
+            IF v_key NOT IN ('即売会_回次_id', '即売会', '回次') THEN
+                RAISE EXCEPTION 'record_doujinshi: unknown key % in the event', v_key
+                    USING ERRCODE = '22023', DETAIL = 'event.' || v_key;
+            END IF;
+        END LOOP;
+        IF v_value ? '即売会_回次_id' THEN
+            v_text := v_value ->> '即売会_回次_id';
+            IF v_value ? '即売会' OR v_value ? '回次' THEN
+                v_text := NULL;
+            ELSIF jsonb_typeof(v_value -> '即売会_回次_id') = 'number' AND v_text ~ '^\d{1,9}$' THEN
+                SELECT r.id INTO v_iteration FROM 即売会_回次 AS r WHERE r.id = v_text::integer;
+            END IF;
+            IF v_iteration IS NULL THEN
+                RAISE EXCEPTION 'record_doujinshi: no such iteration' USING ERRCODE = '22023', DETAIL = 'event';
+            END IF;
+        ELSE
+            IF jsonb_typeof(v_value -> '即売会') = 'string' THEN
+                SELECT e.id INTO v_event_id FROM 即売会 AS e WHERE e.優先名称 = v_value ->> '即売会';
+            END IF;
+            IF v_event_id IS NULL THEN
+                RAISE EXCEPTION 'record_doujinshi: no 即売会 named %', v_value ->> '即売会'
+                    USING ERRCODE = '22023', DETAIL = 'event.即売会';
+            END IF;
+            v_text := v_value ->> '回次';
+            IF jsonb_typeof(v_value -> '回次') IS DISTINCT FROM 'number'
+                OR v_text !~ '^\d{1,9}$'
+                OR v_text::integer <= 0
+            THEN
+                RAISE EXCEPTION 'record_doujinshi: the 回次 must be a positive integer'
+                    USING ERRCODE = '22023', DETAIL = 'event.回次';
+            END IF;
+            v_round := v_text::integer;
+            SELECT r.id INTO v_iteration FROM 即売会_回次 AS r WHERE r.即売会_id = v_event_id AND r.回次 = v_round;
+        END IF;
+    END IF;
+
+    -- 3. The op row first, its keys deferred (D4): a concurrent replay
+    -- collides on doujinshi_entry_pkey, the key step 1 read, as 40001.
+    v_book := nextval(pg_get_serial_sequence('public.同人誌', 'id'));
+    v_copy := nextval(pg_get_serial_sequence('public.個別資料', 'id'));
+    SET CONSTRAINTS doujinshi_entry_同人誌_id_fkey, doujinshi_entry_個別資料_id_fkey DEFERRED;
+    INSERT INTO doujinshi_entry (op_id, 同人誌_id, 個別資料_id)
+    VALUES (record_doujinshi.op_id, v_book, v_copy);
+
+    -- 4. New circles (D5, D6): the lowest free qualifier, each candidate
+    -- read before it is inserted, so a concurrent insert is a 40001.
+    FOR v_new IN SELECT c.value FROM jsonb_array_elements(v_creates) AS c (value) LOOP
+        v_base := v_new ->> 'name';
+        v_n := 1;
+        LOOP
+            v_point := CASE WHEN v_n = 1 THEN v_base ELSE format('%s (%s)', v_base, v_n) END;
+            EXIT WHEN NOT EXISTS (SELECT 1 FROM サークル AS s WHERE s.典拠形アクセス・ポイント = v_point);
+            v_n := v_n + 1;
+        END LOOP;
+        INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, 優先名称_ローマ字読み形)
+        VALUES (v_base, v_new ->> 'reading', v_point, v_new ->> 'romaji')
+        RETURNING id INTO v_id;
+        INSERT INTO doujinshi_entry_circle (client_key, サークル_id) VALUES ((v_new ->> 'key')::uuid, v_id);
+        v_ids[(v_new ->> 'ord')::integer] := v_id;
+    END LOOP;
+
+    IF cardinality(v_ids) = 0 THEN
+        SELECT ARRAY[s.サークル_id] INTO v_ids FROM stand_in_circle AS s WHERE s.kind = 'unknown';
+    END IF;
+
+    -- The iteration (D7): never a 即売会.
+    IF v_event_id IS NOT NULL AND v_iteration IS NULL THEN
+        INSERT INTO 即売会_回次 (即売会_id, 回次)
+        VALUES (v_event_id, v_round)
+        ON CONFLICT ON CONSTRAINT 即売会_回次_natural_key DO NOTHING
+        RETURNING id INTO v_iteration;
+        IF v_iteration IS NULL THEN
+            SELECT r.id INTO v_iteration FROM 即売会_回次 AS r WHERE r.即売会_id = v_event_id AND r.回次 = v_round;
+        END IF;
+    END IF;
+
+    -- The 同人誌's access point (D6), as the circles'.
+    v_base := 同人誌_典拠形アクセス・ポイント(v_title, v_ids[1], v_iteration);
+    v_n := 1;
+    LOOP
+        v_point := CASE WHEN v_n = 1 THEN v_base ELSE format('%s (%s)', v_base, v_n) END;
+        EXIT WHEN NOT EXISTS (SELECT 1 FROM 同人誌 AS d WHERE d.典拠形アクセス・ポイント = v_point);
+        v_n := v_n + 1;
+    END LOOP;
+
+    INSERT INTO 同人誌 (id, title, publication_date, 典拠形アクセス・ポイント, 成人指定)
+    VALUES (v_book, v_title, v_publication, v_point, record_doujinshi.entry ->> '成人指定');
+    INSERT INTO 同人誌_サークル (同人誌_id, サークル_id, display_order)
+    SELECT v_book, c.id, c.ord FROM unnest(v_ids) WITH ORDINALITY AS c (id, ord);
+    IF v_iteration IS NOT NULL THEN
+        INSERT INTO 同人誌_即売会_回次 (同人誌_id, 即売会_回次_id) VALUES (v_book, v_iteration);
+    END IF;
+
+    -- The copy, bought at noon in Japan on its purchase date (D8), and its
+    -- origin (D9).
+    INSERT INTO 個別資料 (id, 同人誌_id, status, purchase_date)
+    VALUES (v_copy, v_book, v_status, (v_purchase + time '12:00') AT TIME ZONE 'Asia/Tokyo');
+    INSERT INTO item_origin (個別資料_id, source, originated_at) VALUES (v_copy, 'doujinshi_entry', now());
+
+    SET CONSTRAINTS doujinshi_entry_同人誌_id_fkey, doujinshi_entry_個別資料_id_fkey IMMEDIATE;
+
+    RETURN jsonb_build_object('同人誌_id', v_book, '個別資料_id', v_copy, 'replayed', false);
+END;
+$$;
+
+COMMENT ON FUNCTION record_doujinshi(uuid, jsonb) IS
+'Records a 同人誌 entered in the app, with its circles, event iteration and one copy, in one call,
+once per client op id; returns {"同人誌_id", "個別資料_id", "replayed"}. entry''s keys (D3): title
+(trimmed of ASCII white space and U+3000), 成人指定 (a 成人指定.name), status (pending, want,
+purchased or shelved), publication_date, purchase_date (ISO dates; purchase_date for purchased
+only, and required for it), circles (in order, each {"サークル_id": n} or {"new": {key, 優先名称,
+優先名称の読み, 優先名称_ローマ字読み形?}}; none links the unknown stand-in) and event
+({"即売会_回次_id": n} or {"即売会": <優先名称>, "回次": n}). Steps: (1) an op id already in
+doujinshi_entry returns its ids with replayed: true and writes nothing; (2) every key is checked
+before any write, and a refusal is 22023 with DETAIL the key''s path (title, 成人指定, status,
+purchase_date, circles, circles[N].優先名称の読み, circles[N].new.key, event.即売会, event.回次, an
+unknown key itself, …); a new circle''s reading is NFKC-normalized and trimmed, then must pass
+name_reading; (3) the op row is inserted first, its keys deferred, so a concurrent replay is a
+40001; (4) a new circle whose key doujinshi_entry_circle holds links that circle when its 優先名称
+is the name sent (else 22023 circles[N].new.key), and is otherwise created with the lowest free
+access point (name, name (2), …) and its key recorded; the iteration is found or created, never
+the 即売会; the 同人誌''s access point is 同人誌_典拠形アクセス・ポイント''s base or the lowest free
+qualifier after it; the copy''s purchase date is noon Asia/Tokyo on the date given, its origin
+doujinshi_entry. No 購入 is written, and no 同人誌_成人指定_未確認 row. SECURITY INVOKER: the owner
+may do each step; the caller retries 40001 (ADR-007) (doujinshi-entry D2–D8, D10, D11)';
+
+REVOKE EXECUTE ON FUNCTION record_doujinshi(uuid, jsonb)
+FROM PUBLIC, anon, service_role, discovery_worker;
+GRANT EXECUTE ON FUNCTION record_doujinshi(uuid, jsonb)
+TO authenticated;
