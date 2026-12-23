@@ -629,13 +629,20 @@ def test_blocked_url_goes_through_queue(stack, fetcher, image_host, attach):
 
 
 def test_queue_refusal_shown(stack, fetcher, image_host, attach):
-    """Scenario: Not an image (through the queue). Nothing is stored."""
+    """Scenario: Not an image (through the queue). Nothing is stored.
+    Pasting the same URL again asks afresh: the refused request is replaced
+    by a new one, not read again (a timeout may not recur)."""
     page, manifestation = attach
-    _paste(page, manifestation, f"{image_host['base']}/plain/page.html")
+    url = f"{image_host['base']}/plain/page.html"
+    _paste(page, manifestation, url)
     message = _row(page, manifestation).locator(".attach .message")
     expect(message).to_have_text("画像ではありません", timeout=10_000)
     expect(_row(page, manifestation).locator(".preview")).to_be_hidden()
     assert _covers(stack, manifestation) == []
+    made = _requests_made(stack)
+    _paste(page, manifestation, url)  # shows 「取得中…」 at once
+    expect(message).to_have_text("画像ではありません", timeout=10_000)
+    assert (_requests_made(stack), _fetch_rows(stack, manifestation)) == (made + 1, 1)
 
 
 def test_clipboard_image_refused(stack, attach):

@@ -121,6 +121,8 @@ CASES = [
     ),
     ("sniff", [{"bytes": list(b"RIFF\x10\x00\x00\x00WEBPVP8 ")}], "image/webp"),
     ("sniff", [{"bytes": list(b"<!doctype html><title>x</title>")}], None),
+    # All 8 bytes of PNG's signature, as the fetcher checks (guard.py).
+    ("sniff", [{"bytes": [0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0]}], None),
     ("sniff", [{"bytes": list(b"RIFF\x10\x00\x00\x00WAVEfmt ")}], None),
     ("withoutSizeCode", [f"{AMAZON_IMG}/81abc._SL500_.jpg"], f"{AMAZON_IMG}/81abc.jpg"),
     (

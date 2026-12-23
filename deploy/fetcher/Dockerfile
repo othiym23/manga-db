@@ -18,4 +18,10 @@ RUN uv sync --locked --no-dev --no-install-project
 
 COPY app/scripts/fetch scripts/fetch
 
-CMD ["uv", "run", "--no-sync", "python", "scripts/fetch", "serve"]
+# It reads untrusted bytes from the open internet, so it runs as a system
+# user with no home; the venv's python is called directly, since uv would
+# want a writable cache.
+RUN useradd --system --no-create-home fetcher
+USER fetcher
+
+CMD ["/app/.venv/bin/python", "scripts/fetch", "serve"]

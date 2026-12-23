@@ -416,6 +416,9 @@ def fetcher(stack, owner):
     assert up.returncode == 0, (
         up.stderr + compose(workdir, project, "logs", "fetcher", check=False).stdout
     )
+    # It reads untrusted bytes from the internet: never as root.
+    uid = compose(workdir, project, "exec", "-T", "fetcher", "id", "-u").stdout
+    assert uid.strip() not in ("", "0"), uid
     return stack
 
 

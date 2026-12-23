@@ -320,13 +320,27 @@ function queueRefusal(row) {
 }
 
 // The queue's try (D4): the job's request for this URL if it has one (the
-// same URL pasted again), else a new one; then its state, polled every 500 ms
+// same URL pasted again) and it wasn't refused, else a new one; then its state, polled every 500 ms
 // for up to 30 s, and the bytes, read once. `job.requests` holds the
 // request's id, so saving or cancelling deletes it; on no answer the request
 // is kept. Throws a Refusal for the fetcher's refusal or no answer.
 async function queueBytes(id, url, job) {
   const current = () => job.token === attaching.get(id)?.token;
   let requestId = job.requests.get(url);
+  if (requestId != null) {
+    // A refused request is asked afresh (a timeout or network failure may
+    // not recur); a done or waiting one is read.
+    const { data: kept } = await db
+      .from("cover_fetch")
+      .select("state")
+      .eq("id", requestId)
+      .maybeSingle();
+    if (!kept || kept.state === "refused") {
+      await db.from("cover_fetch").delete().eq("id", requestId);
+      job.requests.delete(url);
+      requestId = null;
+    }
+  }
   if (requestId == null) {
     const { data, error } = await db
       .from("cover_fetch")

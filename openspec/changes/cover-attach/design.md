@@ -111,9 +111,9 @@ Each row has a URL field that accepts a paste, and the whole row accepts a drop.
     queue (D4);
   - **an HTTP error from a host that allows CORS** is shown as it is (「404」),
     with no queue, since the fetcher would get the same answer.
-- **The format comes from the bytes:** JPEG `FF D8 FF`, PNG `89 50 4E 47`, WebP
-  `RIFF....WEBP`. Anything else is refused. These are the three types
-  `書影.image_mime` allows.
+- **The format comes from the bytes:** JPEG `FF D8 FF`, PNG
+  `89 50 4E 47 0D 0A 1A 0A`, WebP `RIFF....WEBP`. Anything else is refused.
+  These are the three types `書影.image_mime` allows.
 - **Pixel size:** from `createImageBitmap(new Blob([bytes]))`. It decodes the
   image only; the bytes are never drawn back out.
 
@@ -122,7 +122,9 @@ Each row has a URL field that accepts a paste, and the whole row accepts a drop.
 **The table** is `cover_fetch`. It is an English name, like `shop_add_state`,
 for the app's own bookkeeping, and is not in the glossary. Its columns:
 
-- `id`, and `体現形_id` (references 体現形, `ON DELETE CASCADE`);
+- `id`, and `体現形_id` (references 体現形, `ON DELETE RESTRICT` like every
+  other key, so a volume with a request under a day old can't be deleted until
+  the request goes; changed from CASCADE in Task 1);
 - `url` (text, http or https only, by a check);
 - `state`, an enum `cover_fetch_state` (`pending`, `fetching`, `done`,
   `refused`);
@@ -176,13 +178,18 @@ only need to live until the page saves them.
 - it inserts the request;
 - it polls only `state`, `refusal` and `http_status` every 500 ms, for up to 30
   s;
-- once the state is `done`, it reads `bytes` once, as raw bytes: PostgREST
-  returns a single bytea column unencoded with
-  `Accept: application/octet-stream`, never as hex JSON;
+- once the state is `done`, it reads `bytes` once, as PostgREST's hex JSON
+  (`\x…`), decoded by `rules.js` `bytesFromHex`. PostgREST v14 refuses
+  `Accept: application/octet-stream` on a table read (406, PGRST107; seen on the
+  stack, Task 5), so the queue path costs twice the transfer. The browser path
+  is unaffected;
 - it shows 「取得中…」, then the image or the refusal, in words, for example
   「サイトが拒否しました（403）」 or 「画像ではありません」;
-- after 30 s it says the fetcher hasn't answered, and keeps the request, so a
-  later look can still pick it up.
+- after 30 s it says the fetcher hasn't answered, keeps the request, and says to
+  paste the same address again. Pasting the same URL on the same row reuses that
+  request: a `done` one is read, a `pending` or `fetching` one is polled again,
+  and a `refused` one is deleted and asked afresh. A different URL replaces it.
+  Nothing scans for kept requests when the page loads.
 
 There is no Realtime service in the stack (removed, deploy/compose.yaml), so the
 page polls.
@@ -221,8 +228,12 @@ both already dependencies). `python scripts/fetch serve`:
   owner's first real use (see Risks).
 
 **Testing the guards:** `COVER_FETCH_ALLOW_LOOPBACK=1` lets tests reach a local
-image server. Only the test compose override and pytest set it. The deployment
-check fails if `deploy/compose.yaml` sets it.
+image server. It admits loopback only, never private addresses. With it,
+`COVER_FETCH_LOOPBACK_TO` names the host a loopback URL is connected to (the
+stack's `host.docker.internal`); without the flag a loopback host is refused
+first, so that variable alone does nothing. Only the test compose override and
+pytest set them. The deployment check fails if `deploy/compose.yaml` sets
+either.
 
 **The compose service:** `fetcher`.
 
@@ -356,8 +367,8 @@ deploy/README.md gains a step for the owner:
 2. Set the role's password in the database to the same value (as step 5 does for
    the worker).
 3. Run `deploy:migrate` and `deploy:sync`.
-4. `docker compose up -d --build fetcher`, and `docker compose up -d ts`, for
-   the new mount.
+4. `docker compose up -d --build fetcher`, and `docker compose up -d rest ts`:
+   `rest` for its new 384m limit (#319), `ts` for the new mount.
 
 ## Risks
 
@@ -370,7 +381,10 @@ deploy/README.md gains a step for the owner:
   fetcher sends none. If the first real use shows refusals that a Referer would
   fix, that's a follow-up, not a guess now.
 - **Two tabs:** two saves for one volume race on the main flag. The unique index
-  makes the second fail, and the page shows it and reloads the row.
+  (or a serialization failure) makes the second fail. The page shows the error
+  in 「保存できませんでした（…）」 and enables 「保存」 again; it doesn't reload
+  the row. Saving again succeeds, since `attach_main_cover` unmarks the other
+  tab's main.
 
 ## Left to the plan
 

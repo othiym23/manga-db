@@ -90,7 +90,8 @@ design.md D1–D10). The design's numbers and names are binding.
 
 - **Refused addresses:** loopback, private, link-local, multicast, reserved,
   unspecified, and `100.64.0.0/10`. `COVER_FETCH_ALLOW_LOOPBACK=1` allows
-  loopback and private only. Only the tests set it.
+  loopback only (Task 2 ruling), with `COVER_FETCH_LOOPBACK_TO` naming the host
+  a loopback URL is connected to. Only the tests set them.
 
 ## Review Focus
 
