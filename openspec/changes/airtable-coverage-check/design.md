@@ -451,7 +451,15 @@ Searched 2026-12-23 for `ledger.py`, `report.py`, `__main__.py`, `config.py`,
 - **#155 (stale docstrings in people and labels): left open.** It's a tidy. The
   people comment D8 touches (`step`'s note on report_gone) is rewritten anyway.
 
-## Questions for the owner
+## Gate 2 answers (owner, 2026-12-23)
+
+1. Yes: every full run reads the base's table list from the metadata API.
+2. Yes: a folded twin still fails the run, as `FOLDED`.
+3. Yes: a purchase's removed copy link stays report-only (receipt-details D21).
+
+Gate 2 approved by the owner on 2026-12-23.
+
+## Questions for the owner (asked at Gate 2)
 
 1. **May every full run read the base's table list from Airtable's metadata
    API?** It's one read-only request per run (D2), so a table you add is caught
