@@ -6,7 +6,7 @@ One item per task in `plan.md`.
 
 - [x] 1.1 Brainstorm design.md from the Gate 1 answers (Gate 2 approved
       2026-12-23)
-- [ ] 1.2 Write plan.md and rewrite this file one checkbox per plan task
+- [x] 1.2 Write plan.md and rewrite this file one checkbox per plan task
       (verify: owner approves at Gate 3)
 
 ## 2. Accounting
@@ -35,12 +35,12 @@ One item per task in `plan.md`.
 
 ## 5. Verification
 
-- [ ] 5.1 Every check, the scenario → test map, and the draft PR (`Fixes #61`,
+- [x] 5.1 Every check, the scenario → test map, and the draft PR (`Fixes #61`,
       `Fixes #129`) (plan Task 9)
-- [ ] 5.2 OWNER-OR-CONTROLLER, with the owner's OK at the time: the dry run
+- [x] 5.2 OWNER-OR-CONTROLLER, with the owner's OK at the time: the dry run
       against live Airtable into a throwaway local database, read-only (verify:
       zero unaccounted records, or each one explained) (plan Task 10)
-- [ ] 5.3 Gate 4: the owner reviews the result, then archive the change
+- [x] 5.3 Gate 4: the owner reviews the result, then archive the change
       (`/opsx:archive`)
 
 ## Scenario → test map
