@@ -29,6 +29,26 @@ export const LABELS = {
     noCover: "表紙なし",
     amazonStandIn: "Amazonの仮表紙",
     coverUrl: "画像のURLを貼り付け",
+    fetching: "取得中…",
+    viaBrowser: "ブラウザで取得",
+    viaServer: "サーバーで取得",
+    smallImage: "小さい画像です（1000px未満）",
+    stripped: "サイズ指定を外した画像（{size}）",
+    save: "保存",
+    cancel: "やめる",
+    saving: "保存中…",
+    saveFailed: "保存できませんでした",
+    copyAddress: "画像のアドレスをコピーしてください",
+    notUrl: "画像のアドレスではありません",
+    noAnswer: "取得サービスが応答しません（依頼は残してあります）",
+    unreadable: "画像を読み込めません",
+    "refusal.bad_scheme": "http・https のアドレスではありません",
+    "refusal.private_address": "内部のアドレスには取りに行きません",
+    "refusal.not_found": "サイトが拒否しました（{status}）",
+    "refusal.not_image": "画像ではありません",
+    "refusal.too_large": "大きすぎます（10MB超）",
+    "refusal.timeout": "時間切れです",
+    "refusal.network": "サイトにつながりません",
   },
   en: {
     "title.covers": "Covers",
@@ -56,6 +76,26 @@ export const LABELS = {
     noCover: "No cover",
     amazonStandIn: "Amazon's stand-in",
     coverUrl: "Paste an image URL",
+    fetching: "Fetching…",
+    viaBrowser: "Fetched by the browser",
+    viaServer: "Fetched by the server",
+    smallImage: "Small image (under 1000px)",
+    stripped: "Image without the size code ({size})",
+    save: "Save",
+    cancel: "Cancel",
+    saving: "Saving…",
+    saveFailed: "Could not save",
+    copyAddress: "Copy the image's address instead",
+    notUrl: "Not an image address",
+    noAnswer: "The fetcher hasn't answered (the request is kept)",
+    unreadable: "The image can't be read",
+    "refusal.bad_scheme": "Not an http or https address",
+    "refusal.private_address": "Won't fetch from an internal address",
+    "refusal.not_found": "The site refused ({status})",
+    "refusal.not_image": "Not an image",
+    "refusal.too_large": "Too large (over 10MB)",
+    "refusal.timeout": "Timed out",
+    "refusal.network": "Can't reach the site",
   },
 };
 
@@ -80,20 +120,25 @@ export function setLang(value) {
   }
 }
 
-// A label in the current language; a missing key shows itself.
-export function t(key) {
-  return LABELS[lang][key] ?? key;
+// A label in the current language, its `{name}`s filled from params; a
+// missing key shows itself.
+export function t(key, params = null) {
+  const label = LABELS[lang][key] ?? key;
+  return params ? label.replace(/\{(\w+)\}/g, (all, name) => params[name] ?? all) : label;
 }
 
-// Fills [data-i18n] (text), [data-i18n-label] (aria-label) and
-// [data-i18n-placeholder] under root; for the whole document also the page
-// language and title (`titleKey`).
+// Fills [data-i18n] (text, with the JSON params in data-i18n-params),
+// [data-i18n-label] (aria-label) and [data-i18n-placeholder] under root; for
+// the whole document also the page language and title (`titleKey`).
 export function applyLabels(root = document, titleKey = null) {
   if (root === document) {
     document.documentElement.lang = lang;
     if (titleKey) document.title = t(titleKey);
   }
-  for (const el of root.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  for (const el of root.querySelectorAll("[data-i18n]")) {
+    const params = el.dataset.i18nParams ? JSON.parse(el.dataset.i18nParams) : null;
+    el.textContent = t(el.dataset.i18n, params);
+  }
   for (const el of root.querySelectorAll("[data-i18n-label]")) {
     el.setAttribute("aria-label", t(el.dataset.i18nLabel));
   }

@@ -459,6 +459,9 @@ class _ImageHost(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", f"/cors/{name}")
             self.send_header("Content-Length", "0")
+            # A browser's CORS fetch checks the redirect too (WebKit refuses a
+            # 302 without it), so the page reads /redirect/ itself.
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             return
         body, mime = IMAGE_HOST_FILES[name]
@@ -478,7 +481,7 @@ class _ImageHost(BaseHTTPRequestHandler):
 def image_host():
     """A local image host for the desk's stack tests (cover-attach D9):
     /cors/<name> with Access-Control-Allow-Origin: *, /plain/<name> without,
-    and /redirect/<name>, a 302 to /cors/<name>. It listens on every address,
+    and /redirect/<name>, a 302 to /cors/<name> (with the header too). It listens on every address,
     since the fetcher's container reaches it through host-gateway (the
     bridge's address on Linux), but the URL is 127.0.0.1's: the browser uses
     it as is, and the stack's fetcher connects it to host.docker.internal.

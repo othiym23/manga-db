@@ -1,6 +1,8 @@
 """app/desk/covers/rules.js, run in bun (mise's tools; no browser, no stack):
-the 表紙 page's list rules (cover-attach D2). The groups a row is listed
-under, its Amazon and publisher links, and the list's order; and the desk's
+the 表紙 page's rules (cover-attach D2, D3, D6, D7). The groups a row is
+listed under, its Amazon and publisher links, and the list's order; the URL
+taken from a paste or a drop, the format by the bytes, Amazon's size code,
+the size check and the object path; and the desk's
 string table, app/desk/i18n.js. One bun process answers every case; no link
 is ever fetched."""
 
@@ -35,6 +37,11 @@ ISBN = "9784009999992"
 AMAZON = "https://www.amazon.co.jp/dp/4009999999"
 PUBLISHER_PAGE = "https://example.invalid/books/1"
 HOMEPAGE = "https://example.invalid/"
+
+IMG = "https://img.example.invalid/c.jpg"
+IMG_AMP = f"{IMG}?a=1&amp;b=2"
+AMAZON_IMG = "https://m.media-amazon.com/images/I"
+SHA = "ab" * 32
 
 # 出版社 › シリーズ (none last), then the title, then natural 巻次.
 UNORDERED = [
@@ -93,15 +100,78 @@ CASES = [
     ),
     ("groupOf", [_row(groups=["queued"])], ["queued"]),
     ("groupOf", [_row()], []),
+    # Attaching (cover-attach D3, D6, D7).
+    ("urlFromPaste", ["  https://img.example.invalid/c.jpg\n"], IMG),
+    ("urlFromPaste", ["表紙の画像"], None),
+    ("urlFromPaste", ["javascript:alert(1)"], None),
+    ("urlFromPaste", ["img.example.invalid/c.jpg"], None),
+    ("urlFromDrop", [{"uriList": f"# comment\r\n{IMG}\r\n"}], IMG),
+    (
+        "urlFromDrop",
+        [{"html": f'<meta charset="utf-8"><img alt="x" src="{IMG_AMP}">'}],
+        f"{IMG}?a=1&b=2",
+    ),
+    ("urlFromDrop", [{"uriList": "", "html": "<p>no image</p>"}], None),
+    ("urlFromDrop", [{}], None),
+    ("sniff", [{"bytes": [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]}], "image/jpeg"),
+    (
+        "sniff",
+        [{"bytes": [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]}],
+        "image/png",
+    ),
+    ("sniff", [{"bytes": list(b"RIFF\x10\x00\x00\x00WEBPVP8 ")}], "image/webp"),
+    ("sniff", [{"bytes": list(b"<!doctype html><title>x</title>")}], None),
+    ("sniff", [{"bytes": list(b"RIFF\x10\x00\x00\x00WAVEfmt ")}], None),
+    ("withoutSizeCode", [f"{AMAZON_IMG}/81abc._SL500_.jpg"], f"{AMAZON_IMG}/81abc.jpg"),
+    (
+        "withoutSizeCode",
+        [f"{AMAZON_IMG}/81abc._SX331_BO1,204,203,200_.jpg"],
+        f"{AMAZON_IMG}/81abc.jpg",
+    ),
+    (
+        "withoutSizeCode",
+        ["https://images-na.ssl-images-amazon.com/images/I/81abc._SL500_.jpg"],
+        "https://images-na.ssl-images-amazon.com/images/I/81abc.jpg",
+    ),
+    ("withoutSizeCode", ["https://img.example.invalid/81abc._SL500_.jpg"], None),
+    (
+        "withoutSizeCode",
+        ["https://media-amazon.com.example.invalid/a._SL500_.jpg"],
+        None,
+    ),
+    ("withoutSizeCode", [f"{AMAZON_IMG}/81abc.jpg"], None),
+    ("larger", [{"w": 764, "h": 1200}, {"w": 764, "h": 1200}], "a"),
+    ("larger", [{"w": 764, "h": 1200}, {"w": 500, "h": 785}], "a"),
+    ("larger", [{"w": 500, "h": 785}, {"w": 764, "h": 1200}], "b"),
+    ("isSmall", [{"w": 999, "h": 500}], True),
+    ("isSmall", [{"w": 1000, "h": 1500}], False),
+    ("objectPath", [7, SHA, "image/jpeg"], f"7/{SHA}.jpg"),
+    ("objectPath", [7, SHA, "image/png"], f"7/{SHA}.png"),
+    ("objectPath", [7, SHA, "image/webp"], f"7/{SHA}.webp"),
+    # PostgREST v14's JSON for a bytea: `\\x` and hex (PGRST107 refuses
+    # application/octet-stream on a table read; checked on the stack).
+    ("bytesFromHex", ["\\x89504e47ff00"], [0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00]),
+    ("bytesFromHex", ["\\x"], []),
+    ("bytesFromHex", ["89504e47"], None),
+    ("bytesFromHex", ["\\x8950z"], None),
+    ("bytesFromHex", ["\\x895"], None),
 ]
 
 SCRIPT = """
 const rules = await import(`${process.argv[1]}/rules.js`);
 const { LABELS } = await import(`${process.argv[1]}/../i18n.js`);
 const cases = JSON.parse(process.argv[2]);
+// {bytes: [...]} stands for a Uint8Array, which JSON can't carry.
+const arg = (value) => (value?.bytes ? new Uint8Array(value.bytes) : value);
+// A case that throws answers {error}, so one case can't hide the rest.
 const answers = cases.map(([fn, args]) => {
-  const answer = rules[fn](...args);
-  return fn === "ordered" ? answer.map((row) => row["体現形_id"]) : answer;
+  try {
+    const answer = rules[fn](...args.map(arg));
+    if (fn === "ordered") return answer.map((row) => row["体現形_id"]);
+    return answer instanceof Uint8Array ? [...answer] : answer;
+  } catch (error) {
+    return { error: String(error) };
+  }
 });
 console.log(JSON.stringify({ answers, labels: LABELS }));
 """

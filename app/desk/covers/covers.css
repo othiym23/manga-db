@@ -232,3 +232,43 @@ input.cover-url {
   width: 100%;
   margin-top: 0.4rem;
 }
+
+/* Attaching (D3, D6): the message line, then the preview, its image no more
+   than 240 px high. */
+.attach .message {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+}
+
+.preview {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--sheet);
+}
+
+.preview img {
+  display: block;
+  max-height: 240px;
+  max-width: 100%;
+}
+
+.preview p {
+  margin: 0.3rem 0 0;
+}
+
+.preview .via,
+.preview .stripped {
+  color: var(--muted);
+}
+
+.preview .small {
+  color: var(--error);
+}
+
+.preview .actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
