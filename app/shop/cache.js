@@ -83,7 +83,9 @@ export const SNAPSHOT_SOURCES = [
     select: "*, 即売会_回次(回次, 即売会(優先名称))",
     order: ["サークル_id", "即売会_回次_id", "参加日"],
   },
-  { name: "stand_in_circle", select: "サークル_id", order: "サークル_id" },
+  // kind tells the unknown stand-in, which an entry with no circle links
+  // (doujinshi-entry D15, D16).
+  { name: "stand_in_circle", select: "サークル_id, kind", order: "サークル_id" },
   // The 同人誌 entry form (doujinshi-entry D14): the four 成人指定 (and their
   // JPRO codes, for the blur), the held 即売会, and their iterations with
   // each one's schedule, so the date offers the event's days offline.

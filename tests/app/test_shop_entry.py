@@ -54,6 +54,8 @@ const readings = {
   hiragana: e.normalizeReading("ねここうぼう"),
   halfWidth: e.normalizeReading("ﾈｺ"),
   spaced: e.normalizeReading("　ネコ "),
+  // ゟ (U+309F) is hiragana only after NFKC (より): NFKC comes first.
+  yori: e.normalizeReading("ゟ"),
   verdicts: Object.fromEntries([
     "neko", "ヤマダ, Jタ", "マポロ 3ゴウ", "FLOWERCHILD", "フラワーチャイルド", "ふじタ", "藤タ",
     "ヤマダ,Jタ", "ヤマダ，Jタ", "ヤマダ, J, タ", " ネコ", "ネコ\u0007",
@@ -67,8 +69,12 @@ const books = [
   { 同人誌_id: 3, title: "SPY本", サークル_id: [44] },
   { 同人誌_id: 4, title: "夏の本", サークル_id: [45, 44] },
   { 同人誌_id: -3, title: "猫の本", サークル_id: [-7] },
+  { 同人誌_id: 5, title: "誰の本", サークル_id: [1] },
 ];
-const dup = (title, firstCircle) => e.findDuplicate({ title, firstCircle }, books)?.同人誌_id ?? null;
+// The stand-ins, as the snapshot's stand_in_circle holds them (with kind).
+const standIns = [{ サークル_id: 1, kind: "unknown" }, { サークル_id: 2, kind: "unlisted" }];
+const dup = (title, firstCircle) =>
+  e.findDuplicate({ title, firstCircle }, books, standIns)?.同人誌_id ?? null;
 const duplicates = {
   spaced: dup("　冬の本 ", 44),
   exact: dup("冬の本", 44),
@@ -78,6 +84,8 @@ const duplicates = {
   width: dup("ｓｐｙ本", 44),
   newCircle: dup("猫の本", -7),
   noCircle: dup("冬の本", null),
+  // No circle chosen: a book under the unknown stand-in (fix round 1).
+  noCircleUnknown: dup("誰の本", null),
 };
 
 // The payload (D3).
@@ -101,12 +109,14 @@ const ctx = {
   ratings: [{ name: "指定なし", jpro_code: "00", informal_name: "All ages" }],
   events: [{ id: 1, 優先名称: "コミックマーケット" }],
   iterations: [{ id: 9, 即売会_id: 1, 回次: 109 }],
-  circles: [panda],
+  circles: [panda, { id: 1, 優先名称: "[サークル不明]" }],
+  standIns,
 };
 const ids = { 同人誌_id: -11, 個別資料_id: -12, circles: { [neko.client_key]: -7 } };
 const local = {
   purchased: e.localRows(payloads.newToday, ids, ctx),
   want: e.localRows(payloads.newCircle, ids, ctx),
+  noCircle: e.localRows(payloads.noCircle, ids, ctx),
 };
 
 const fields = Object.fromEntries([
@@ -157,6 +167,7 @@ def test_readings(answers):
     assert r["hiragana"] == "ネココウボウ"
     assert r["halfWidth"] == "ネコ"
     assert r["spaced"] == "ネコ"
+    assert r["yori"] == "ヨリ"
     assert r["verdicts"] == {
         "neko": "katakana",
         "ヤマダ, Jタ": None,
@@ -183,6 +194,7 @@ def test_duplicates(answers):
         "width": 3,
         "newCircle": -3,
         "noCircle": None,
+        "noCircleUnknown": 5,
     }
 
 
@@ -252,6 +264,11 @@ def test_local_rows(answers):
     }
     assert bought["wanted"] is None
     assert bought["circles"] == []
+    # No circle: the unknown stand-in, as the server links it.
+    no_circle = answers["local"]["noCircle"]
+    assert no_circle["list"]["サークル_id"] == [1]
+    assert no_circle["list"]["サークル"] == ["[サークル不明]"]
+    assert no_circle["wanted"]["サークル_id"] == [1]
     assert want["list"]["所蔵"] is False
     assert want["list"]["サークル_id"] == [-7, 44]
     assert want["list"]["サークル"] == ["ねこ工房", "ぱんだ亭"]

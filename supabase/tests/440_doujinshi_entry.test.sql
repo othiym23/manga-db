@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
-SELECT plan(40);
+SELECT plan(43);
 
 -- doujinshi-entry (#312): the doujinshi_entry origin, the operation tables
 -- doujinshi_entry and doujinshi_entry_circle, check_origin's rule for the
@@ -204,6 +204,7 @@ SELECT is(
             || ' | ' || c.同人誌_id || ' | purchase lines '
             || (SELECT count(*) FROM purchase_item AS p WHERE p.個別資料_id = c.id)
             || ' | replayed ' || (x.r ->> 'replayed')
+            || ' | ' || pv.item_source || ' ' || (pv.item_doujinshi_entry_op = '44000000-0000-4000-8000-000000000101')
         FROM result AS x
         JOIN 同人誌 AS d ON d.id = (x.r ->> '同人誌_id')::integer
         JOIN 個別資料 AS c ON c.id = (x.r ->> '個別資料_id')::integer
@@ -211,11 +212,12 @@ SELECT is(
         JOIN 同人誌_即売会_回次 AS di ON di.同人誌_id = d.id
         JOIN 即売会_回次 AS i ON i.id = di.即売会_回次_id
         JOIN 即売会 AS e ON e.id = i.即売会_id
+        JOIN item_provenance AS pv ON pv.個別資料_id = c.id
         WHERE x.name = 'winter'
     ),
     'ぱんだ亭. 冬の本 (コミックマーケット 109) | 指定なし | 2026-12-30 | 44001@1 | コミックマーケット 109 | '
     || 'purchased true | ' || ((SELECT r ->> '同人誌_id' FROM result WHERE name = 'winter'))
-    || ' | purchase lines 0 | replayed false',
+    || ' | purchase lines 0 | replayed false | doujinshi_entry true',
     'An entry with an existing circle and a new iteration'
 );
 
@@ -497,6 +499,28 @@ SELECT is(
     '22023 titel',
     'an unknown key is refused'
 );
+SELECT is(
+    pg_temp.refused($${
+        "title": "拒否の本", "成人指定": "指定なし", "status": "want",
+        "circles": [{"new": {"key": "44100000-0000-4000-8000-000000000009", "優先名称": "拒否工房",
+                     "優先名称の読み": "キョヒコウボウ", "読み": "キョヒ"}}]
+    }$$),
+    '22023 circles[0].new.読み',
+    'an unknown key in a new circle is refused'
+);
+SELECT is(
+    pg_temp.refused($${
+        "title": "拒否の本", "成人指定": "指定なし", "status": "want",
+        "circles": [
+            {"new": {"key": "44100000-0000-4000-8000-000000000009", "優先名称": "拒否工房",
+                     "優先名称の読み": "キョヒコウボウ"}},
+            {"new": {"key": "44100000-0000-4000-8000-000000000009", "優先名称": "拒否工房",
+                     "優先名称の読み": "キョヒコウボウ"}}
+        ]
+    }$$),
+    '22023 circles',
+    'the same new client key twice in one call is the same circle twice'
+);
 
 INSERT INTO result VALUES ('trimmed', pg_temp.rec('44000000-0000-4000-8000-000000000111', $${
     "title": "　冬の本　 ", "成人指定": "指定なし", "status": "want", "circles": [{"サークル_id": 44001}]
@@ -554,6 +578,10 @@ SELECT is(
     '1 1 1 true false true',
     'Replayed after a lost response'
 );
+
+-- Every copy the function made passes the deferred checks: check_origin's
+-- doujinshi_entry rule and the circle links (catalog/provenance).
+SELECT lives_ok('SET CONSTRAINTS ALL IMMEDIATE', 'An entered copy records its origin (record_doujinshi''s copies)');
 
 -- platform/api-access
 SELECT is(

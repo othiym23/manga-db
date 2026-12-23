@@ -375,8 +375,10 @@ Two entries queued offline may both name a circle created on the spot.
 
 Before sending, the form looks in the snapshot (local rows included) for a
 同人誌 whose title equals the entry's after NFKC and lower-casing, and whose
-first circle is the entry's first (by id, or by client key for a new one). If
-found, it shows that book with its status and:
+first circle is the entry's first (by id, or by client key for a new one). With
+no circle chosen, the entry's first circle is the unknown stand-in, which the
+server will link (a same-titled book under it is likely the same one; fix round
+1). If found, it shows that book with its status and:
 
 - 「購入済みにする」 when its copy is `want` or `pending` (D12, with the form's
   date), which closes the form and queues no entry;

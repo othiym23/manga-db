@@ -49,13 +49,15 @@ export const defaultStatus = (date, today) => (date === today ? "purchased" : "w
 // every zone from UTC−3 to UTC+14 (D8).
 export const noonTokyo = (date) => `${date}T12:00:00+09:00`;
 
-// The iPhone's kana keyboard types hiragana: each becomes its katakana
-// (U+3041–U+3096, +0x60), then NFKC (half-width katakana, U+3000), then trim.
+// The iPhone's kana keyboard types hiragana. NFKC first (half-width
+// katakana, U+3000, and compatibility forms such as ゟ, which become
+// hiragana), then each hiragana becomes its katakana (U+3041–U+3096, +0x60),
+// then trim.
 export function normalizeReading(text) {
-  const katakana = String(text ?? "").replace(/[\u3041-\u3096]/g, (c) =>
+  const katakana = String(text ?? "").normalize("NFKC").replace(/[\u3041-\u3096]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 0x60),
   );
-  return katakana.normalize("NFKC").trim();
+  return katakana.trim();
 }
 
 // name_reading's four CHECKs (manga.sql), reported in this order: a katakana
@@ -76,15 +78,21 @@ export function readingProblem(text) {
   return null;
 }
 
+// The unknown stand-in's サークル_id, from the snapshot's stand_in_circle
+// rows: an entry with no circle is recorded under it (D3).
+export const unknownStandIn = (standIns = []) =>
+  standIns.find((row) => row.kind === "unknown")?.サークル_id ?? null;
+
 // A held 同人誌 like the entry (D16): the same title after NFKC, case
 // folding and trimming, and the same first circle (a new circle by its local
-// id). `books` are 同人誌_一覧 rows, local ones included.
-export function findDuplicate({ title, firstCircle }, books) {
-  if (firstCircle == null) return null;
+// id; with none chosen, the unknown stand-in). `books` are 同人誌_一覧 rows,
+// local ones included; `standIns` the snapshot's stand_in_circle rows.
+export function findDuplicate({ title, firstCircle }, books, standIns = []) {
+  const first = firstCircle ?? unknownStandIn(standIns);
+  if (first == null) return null;
   const wanted = fold(title).trim();
   return (
-    books.find((b) => (b.サークル_id ?? [])[0] === firstCircle && fold(b.title).trim() === wanted) ??
-    null
+    books.find((b) => (b.サークル_id ?? [])[0] === first && fold(b.title).trim() === wanted) ?? null
   );
 }
 
@@ -127,14 +135,24 @@ export function entryPayload(form) {
 // row, a doujinshi_purchase_list row for a pending or wanted copy, and a
 // サークル row per new circle. `ids` are the local (negative) ids kept on the
 // queued entry: {同人誌_id, 個別資料_id, circles: {key: id}}. `ctx` holds the
-// snapshot's 成人指定 (ratings), 即売会 (events), 即売会_回次 (iterations) and
-// サークル (circles). The access point is the server's to make, so null.
-export function localRows(payload, ids, { ratings = [], events = [], iterations = [], circles = [] }) {
-  const linked = payload.circles.map((c) =>
+// snapshot's 成人指定 (ratings), 即売会 (events), 即売会_回次 (iterations),
+// サークル (circles) and stand_in_circle (standIns): an entry with no circle
+// links the unknown stand-in, as the server does. The access point is the
+// server's to make, so null.
+export function localRows(
+  payload,
+  ids,
+  { ratings = [], events = [], iterations = [], circles = [], standIns = [] },
+) {
+  const nameOf = (id) => circles.find((s) => s.id === id)?.優先名称 ?? null;
+  const unknown = unknownStandIn(standIns);
+  const chosen = payload.circles.map((c) =>
     c.new
       ? { id: ids.circles[c.new.key], name: c.new.優先名称 }
-      : { id: c.サークル_id, name: circles.find((s) => s.id === c.サークル_id)?.優先名称 ?? null },
+      : { id: c.サークル_id, name: nameOf(c.サークル_id) },
   );
+  const linked =
+    chosen.length === 0 && unknown != null ? [{ id: unknown, name: nameOf(unknown) }] : chosen;
   const event = payload.event ? events.find((e) => e.優先名称 === payload.event.即売会) : null;
   const iteration = event ? iterationOf(iterations, event.id, payload.event.回次) : null;
   const rating = ratings.find((r) => r.name === payload.成人指定);
