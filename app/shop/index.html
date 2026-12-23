@@ -731,6 +731,10 @@
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
           <h2 class="visually-hidden"><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
+          <!-- The list pane (ipad-triage-split D1): the whole view in one
+               column; at 1100 px and wider (shop.css, triage.js SPLIT_QUERY)
+               the left of two panes, each scrolling on its own. -->
+          <div id="triage-list-pane">
           <!-- Three sections, each with a heading that sticks under the bar
                (triage-layout D1): 要確認, the unlinked 出版社 names no kept add
                offering a link names (adds.js renderVariants; kept-add-actions
@@ -782,6 +786,13 @@
             <div id="triage-list"></div>
           </section>
           <p id="triage-empty" data-i18n="triage.empty" hidden>候補はもうありません</p>
+          </div>
+          <!-- The detail pane (D4): the chosen item, beside the list at
+               1100 px and wider; not drawn below. -->
+          <aside id="triage-detail" aria-label="詳細" data-i18n-label="triage.detail">
+            <div class="detail-body"></div>
+            <p class="detail-empty" hidden></p>
+          </aside>
         </section>
       </div>
     </main>
@@ -877,6 +888,12 @@
           </button>
         </div>
       </article>
+    </template>
+
+    <!-- The chosen candidate in the detail pane (ipad-triage-split D4);
+         filled in by triage.js. -->
+    <template id="candidate-detail">
+      <article class="candidate-detail"></article>
     </template>
 
     <!-- A wanted or pending 同人誌 copy's card (lists.js), in the market

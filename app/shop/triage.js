@@ -17,6 +17,11 @@ import { applyDecision, enqueue, withRetry } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
+// The window width at which 新刊 splits into a list pane and a detail pane
+// (ipad-triage-split D7); shop.css's `@media (min-width: 1100px)` holds the
+// same width, and the two must agree.
+export const SPLIT_QUERY = "(min-width: 1100px)";
+
 // edition_type values (the enum in manga.sql) are Japanese already; English
 // gets a label map, with the raw value as the fallback in both languages.
 export const EDITIONS = {
@@ -437,7 +442,13 @@ function renderCard(row) {
   for (const el of card.querySelectorAll("[data-field]")) {
     const field = el.dataset.field;
     const value = row[field] ?? null;
-    if (value === null || value === "" || (field === "edition_type" && value === "単行本")) {
+    if (field === "release_date" && (value === null || value === "")) {
+      // Kept, as 「発売日未定」, for the split's row (ipad-triage-split
+      // Gate 2 answer 2); shop.css hides it in one column.
+      el.classList.add("undated");
+      el.removeAttribute("data-field");
+      el.dataset.i18n = "triage.noDate";
+    } else if (value === null || value === "" || (field === "edition_type" && value === "単行本")) {
       el.remove();
     } else if (field === "edition_type") {
       el.dataset.edition = value;

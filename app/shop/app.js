@@ -150,6 +150,7 @@ import {
   relabelCandidates,
   showCandidatesLoading,
   showCandidatesOffline,
+  SPLIT_QUERY,
 } from "./triage.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -381,6 +382,8 @@ function showView(view, message = "") {
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
+  // A form keeps body's column even when 新刊 was the last panel (D1).
+  document.documentElement.dataset.panel = app ? panelShown : view;
   appView = app;
   showScanButton();
   $("#signout").hidden = view === "signin";
@@ -412,6 +415,8 @@ function showPanel(name) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
   panelShown = name;
+  // For shop.css: the split at 1100 px is 新刊's alone (ipad-triage-split D1).
+  document.documentElement.dataset.panel = name;
   if (viewRestored) {
     try {
       localStorage.setItem(VIEW_KEY, name === "triage" || name === "checkout" ? name : "list");
@@ -2213,12 +2218,20 @@ let pulled = 0;
 let syncsShown = 0; // syncs the owner started that have not ended
 let syncShownTimer = null;
 
+// In 新刊's split (ipad-triage-split D1) the list pane scrolls, not the
+// document, so the pull also waits for the pane's top, and starts only from a
+// touch inside it: a drag in the detail pane never syncs.
+const splitWidth = matchMedia(SPLIT_QUERY);
+const listPane = () =>
+  panelShown === "triage" && splitWidth.matches ? $("#triage-list-pane") : null;
+
 const pullAllowed = () =>
   appShown() &&
   $("#view-scan").hidden &&
   !document.querySelector("dialog[open]") &&
   !$("#pull").dataset.state?.startsWith("sync") &&
-  (document.scrollingElement?.scrollTop ?? 0) <= 0;
+  (document.scrollingElement?.scrollTop ?? 0) <= 0 &&
+  (listPane()?.scrollTop ?? 0) <= 0;
 
 // #pull is aria-live: its text is written only when its state changes, since
 // a rewrite of the same text is announced again.
@@ -2279,7 +2292,10 @@ function endSyncFeedback(key) {
 document.addEventListener(
   "touchstart",
   (event) => {
-    pullFrom = event.touches.length === 1 && pullAllowed() ? event.touches[0].clientY : null;
+    const pane = listPane();
+    const inside = !pane || pane.contains(event.target);
+    pullFrom =
+      event.touches.length === 1 && inside && pullAllowed() ? event.touches[0].clientY : null;
   },
   { passive: true },
 );

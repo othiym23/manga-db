@@ -1191,19 +1191,29 @@ def _pill(page):
     return page.locator("#status-pill")
 
 
+# An element's width, and body's one-column cap (40rem; the root's font is
+# 17 px, so 680 px less body's side padding leaves a 646 px column).
+COLUMN_WIDTH = """(selector) => ({
+  width: document.querySelector(selector).getBoundingClientRect().width,
+  cap: parseFloat(getComputedStyle(document.documentElement).fontSize) * 40,
+})"""
+
+
 def test_header_names_the_view(stack, no_candidates, shop_signed_in):
     """Scenarios The bar follows the view and The entry form's name
     (client/shopping-pwa: The header names the view; The sign-in view is in
     test_password_alone_shows_nothing): every view's name in the bar, the
-    entry form's reached from the market preset's 「同人誌を登録」, 320 and 390 px wide, in Japanese and in
-    English, 新刊 with its count; each view's own heading stays in the page
-    but is not drawn."""
+    entry form's reached from the market preset's 「同人誌を登録」, 320, 390
+    and 1180 px wide, in Japanese and in English, 新刊 with its count; each
+    view's own heading stays in the page but is not drawn. At 1180, 買い物リスト
+    keeps its one column (ipad-triage-split, scenario Other views keep one
+    column): the split is 新刊's alone."""
     page = shop_signed_in
     add_candidate(stack, "82", _isbn13("978400000082"))
     title = page.locator("header h1")
     fab = page.locator("#scan-fab")
     try:
-        for width in (320, 390):
+        for width in (320, 390, 1180):
             page.set_viewport_size({"width": width, "height": 844})
             for lang, names in VIEW_NAMES.items():
                 _from_menu(page, f'[data-lang="{lang}"]')
@@ -1225,6 +1235,11 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
                         expect(title).to_have_text(name, use_inner_text=True)
                     where = (width, lang, view)
                     assert page.evaluate(DRAWN_HEADINGS, name) == [], where
+                    if view == "list":
+                        # Within body's 40rem column, as at 390 px (the
+                        # 1180 case).
+                        wide = page.evaluate(COLUMN_WIDTH, "#list")
+                        assert 0 < wide["width"] <= wide["cap"], (where, wide)
                     # Kept for assistive technology: in the page, not removed.
                     if view != "list":
                         panel = page.locator(f'[data-view-panel="{view}"]')
@@ -4423,6 +4438,213 @@ def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
         page.locator("#triage-list details.fold > summary").first.focus()
         expect(menu).to_be_hidden()
     finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+# 新刊 split in two at 1100 px (ipad-triage-split) --------------------------
+
+SPLIT_TITLE = f"{TRIAGE_TITLE}分割"
+SPLIT_SERIES = f"{TRIAGE_TITLE}分割レーベル"
+
+
+def _set_edition(stack, copy_id: int, edition: str) -> None:
+    """Moves the candidate's 巻 to the edition_type `edition`."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) "
+            "SELECT k.表現形_id, %s FROM 巻 AS k JOIN 体現形 AS t ON t.巻_id = k.id "
+            "JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s "
+            "ON CONFLICT DO NOTHING",
+            (edition, copy_id),
+        )
+        conn.execute(
+            "UPDATE 巻 SET edition_type = %s WHERE id = (SELECT t.巻_id "
+            "FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s)",
+            (edition, copy_id),
+        )
+
+
+# The list pane's drawn rows (a candidate card, a fold's summary, a 要確認
+# item): each one's height, its text as drawn, how many lines its title and
+# its sub-line (the edition and the date) take, and the sub-line as read
+# (the separator after the edition is the stylesheet's).
+SPLIT_ROWS = """() => {
+  const lines = (els) => {
+    const tops = new Set();
+    for (const el of els) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+    }
+    return tops.size;
+  };
+  const pane = document.querySelector("#triage-list-pane");
+  return [...pane.querySelectorAll(
+    "article.candidate, details.fold > summary, #variants > li, #kept > li",
+  )]
+    .filter((row) => row.getClientRects().length > 0)
+    .map((row) => ({
+      id: row.dataset.copyId ?? null,
+      height: row.getBoundingClientRect().height,
+      text: row.innerText.replace(/\\s+/g, " ").trim(),
+      title: row.matches("article") ? lines(row.querySelectorAll(".title")) : null,
+      sub: row.matches("article") ? lines(row.querySelectorAll(".edition, .release")) : null,
+      subText: [...row.querySelectorAll(".edition, .release")]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => {
+          const after = getComputedStyle(el, "::after").content;
+          return el.textContent + (after.startsWith('"') ? JSON.parse(after) : "");
+        })
+        .join(""),
+    }));
+}"""
+
+
+# A pull begun on the element `selector`, moved down 100 px and not let go
+# (as PULL, whose events start on #app); then a touchcancel, which ends it.
+PULL_FROM = """([selector, cancel]) => {
+  const target = document.querySelector(selector);
+  const fire = (type, y, down) => {
+    const event = new Event(type, { bubbles: true });
+    const touch = { identifier: 1, target, clientX: 100, clientY: y };
+    Object.defineProperty(event, "touches", { value: down ? [touch] : [] });
+    Object.defineProperty(event, "changedTouches", { value: [touch] });
+    target.dispatchEvent(event);
+  };
+  if (cancel) {
+    fire("touchcancel", 120, false);
+    return;
+  }
+  fire("touchstart", 20, true);
+  for (let y = 30; y <= 120; y += 10) fire("touchmove", y, true);
+}"""
+
+
+def test_triage_split_layout(stack, no_candidates, shop_signed_in):
+    """新刊 in two panes at 1100 px and wider, one column below (spec
+    client/triage-page: An iPad held landscape; A row's edition and missing
+    date; An iPad held portrait). Five candidates, one 新装版 released
+    1月24日 and one 単行本 with no date, and a 著作 with four in one
+    シリーズ (a fold). The spec's 特装版 is a 版表示, not an edition_type, so
+    the edition shown is 新装版's."""
+    page = shop_signed_in
+    isbn = iter(_isbn13(f"9784773{n:05d}") for n in range(20))
+    special = add_candidate(
+        stack, "1", next(isbn), work=f"{SPLIT_TITLE}新装", release_date="2027-01-24"
+    )
+    _set_edition(stack, special, "新装版")
+    undated = add_candidate(stack, "1", next(isbn), work=f"{SPLIT_TITLE}未定")
+    singles = [special, undated] + [
+        add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}単発{n}",
+            release_date=f"2027-02-0{n}",
+        )
+        for n in (1, 2, 3)
+    ]
+    for n in (1, 2, 3, 4):
+        add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}連載",
+            series=SPLIT_SERIES,
+            release_date=f"2027-03-0{n}",
+        )
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    cards = [
+        list_pane.locator(f'article.candidate[data-copy-id="{c}"]') for c in singles
+    ]
+    list_buttons = list_pane.locator("article.candidate button[data-action]")
+
+    def split_shown(where) -> None:
+        expect(pane).to_be_visible()
+        expect(list_buttons).to_have_count(4 * len(singles))
+        hidden = list_buttons.evaluate_all(
+            "(all) => all.every((b) => b.getClientRects().length === 0)"
+        )
+        assert hidden, where
+
+    def column_shown(where) -> None:
+        expect(pane).to_be_hidden()
+        for card in cards:
+            for action in ("want", "queued", "research", "dismiss"):
+                expect(card.locator(f"button[data-action={action}]")).to_be_visible()
+
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        for card in cards:
+            expect(card).to_be_visible()
+        expect(list_pane.locator("details.fold")).to_have_count(1)
+        split_shown("1180")
+        rows = page.evaluate(SPLIT_ROWS)
+        by_id = {row["id"]: row for row in rows}
+        assert by_id[str(special)]["subText"] == "新装版 · 1月24日", rows
+        assert by_id[str(undated)]["subText"] == "発売日未定", rows
+        expect(cards[1].locator(".edition")).to_have_count(0)
+        assert "単行本" not in by_id[str(undated)]["text"], rows
+        assert len(rows) == len(singles) + 1, rows  # the cards and the fold
+        assert all(row["height"] >= 44 for row in rows), rows
+        # Pull to sync in the split (design D1): only from the list pane,
+        # and only at its top; a drag in the detail pane never syncs.
+        strip = page.locator("#pull")
+        page.evaluate(PULL_FROM, ["#triage-detail", False])
+        expect(strip).to_be_hidden()
+        page.evaluate(PULL_FROM, ["#triage-detail", True])
+        page.evaluate(PULL_FROM, ["#triage-list-pane .section-head", False])
+        expect(strip).to_have_text("離して同期")
+        page.evaluate(PULL_FROM, ["#triage-list-pane .section-head", True])
+        expect(strip).to_be_hidden()
+        page.set_viewport_size({"width": 1180, "height": 400})  # the pane scrolls
+        list_pane.evaluate("(pane) => { pane.scrollTop = 40; }")
+        assert list_pane.evaluate("(pane) => pane.scrollTop") > 0
+        assert page.evaluate("() => document.scrollingElement.scrollTop") == 0
+        page.evaluate(PULL_FROM, ["#triage-list-pane article.candidate", False])
+        expect(strip).to_be_hidden()
+        page.evaluate(PULL_FROM, ["#triage-list-pane article.candidate", True])
+        list_pane.evaluate("(pane) => { pane.scrollTop = 0; }")
+        # The width rule, read from the window (design D7): 1099 is one
+        # column, 1100 the split.
+        page.set_viewport_size({"width": 1099, "height": 820})
+        column_shown("1099")
+        page.set_viewport_size({"width": 1100, "height": 820})
+        split_shown("1100")
+        # Portrait: one column of cards with their actions, as on main.
+        page.set_viewport_size({"width": 1024, "height": 768})
+        column_shown("1024")
+        wide = page.evaluate(COLUMN_WIDTH, "#triage-list")
+        assert 0 < wide["width"] <= wide["cap"], wide
+        # English and dark at 1180: each row's title and sub-line on one
+        # line (client/app-design: A label stays on one line), and 候補's
+        # heading row too.
+        page.set_viewport_size(SPLIT_VIEWPORT)
+        _from_menu(page, '[data-lang="en"]')
+        for scheme, chosen in (("dark", "#1f3440"), ("light", "#e3f5fd")):
+            page.emulate_media(color_scheme=scheme)
+            split_shown(scheme)
+            rows = page.evaluate(SPLIT_ROWS)
+            by_id = {row["id"]: row for row in rows}
+            assert by_id[str(special)]["subText"] == "New edition · Jan 24", rows
+            assert by_id[str(undated)]["subText"] == "No date", rows
+            for row in rows:
+                if row["id"] is not None:
+                    assert row["title"] == 1 and row["sub"] == 1, (scheme, row)
+                assert row["height"] >= 44, (scheme, row)
+            heading = page.evaluate(HEADING_ROW)
+            assert heading["lines"] == 1 and not heading["overlap"], (scheme, heading)
+            assert heading["buttonFits"], (scheme, heading)
+            tint = page.evaluate(
+                "() => getComputedStyle(document.documentElement)"
+                ".getPropertyValue('--chosen').trim()"
+            )
+            assert tint == chosen, (scheme, tint)
+    finally:
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
         page.set_viewport_size(SHOP_VIEWPORT)
 
 
@@ -8628,7 +8850,7 @@ def test_triage_sections(stack, world, no_candidates, shop_signed_in):
     expect(_add_item(page, settled["f"])).to_have_count(0)
     expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
     order = page.evaluate(
-        """() => [...document.querySelectorAll("#view-triage > .triage-section")]
+        """() => [...document.querySelectorAll("#triage-list-pane > .triage-section")]
           .map((el) => el.id)"""
     )
     assert order == ["triage-check", "adds", "triage-candidates"], order

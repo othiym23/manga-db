@@ -11,13 +11,13 @@ Size: about 5.5 hours. No schema change, no NDL request.
 
 - [x] 1.1 Gate 1: proposal and spec delta approved (owner, 2026-12-23)
 - [x] 1.2 Gate 2: design approved (owner, 2026-12-23)
-- [ ] 1.3 Gate 3: `plan.md` approved
+- [x] 1.3 Gate 3: `plan.md` approved (owner, 2026-12-23)
 
 ## 2. Implementation (plan tasks)
 
 - [x] 2.1 Stack tests default to 1024 × 768; every 新刊 and 要確認 stack test
       still passes (plan Task 1)
-- [ ] 2.2 The split layout and compact rows at 1100 px:
+- [x] 2.2 The split layout and compact rows at 1100 px:
       `test_triage_split_layout` (first part) and `test_header_names_the_view`
       (plan Task 2)
 - [ ] 2.3 The choice and the candidate pane: `test_triage_split_layout`,

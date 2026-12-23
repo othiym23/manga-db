@@ -19,6 +19,9 @@
   /* The scan result's sheet (D7): the card's white in light; lighter than
      the page and the cards in dark (owner, Gate 4, 2026-12-22). */
   --sheet: #ffffff;
+  /* 新刊's chosen row in the split (ipad-triage-split D2): a plain colour,
+     since color-mix() is newer than Safari 16.0 (D8). */
+  --chosen: #e3f5fd;
   /* The floating scan button (shop-purchase-list, Gate 4 changes). */
   --fab-size: 3.5rem;
   --fab-gap: 1rem;
@@ -53,6 +56,7 @@
     --accent-text-2: #f5a9b8;
     --fill: #2c2c31;
     --sheet: #242428;
+    --chosen: #1f3440;
   }
 }
 
@@ -2241,6 +2245,119 @@ details[open] > summary.section-head::before {
 #triage-list details.fold > summary .fold-count {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+/* 新刊's undated row label (ipad-triage-split, Gate 2 answer 2): only the
+   split's compact row shows 「発売日未定」; one column stays as it was. The
+   detail pane is the split's alone. */
+#view-triage .candidate .release.undated,
+#triage-detail {
+  display: none;
+}
+
+/* 新刊 in two panes (ipad-triage-split D1, D2), by the window's width:
+   triage.js's SPLIT_QUERY holds the same 1100 px, and the two must agree.
+   Scoped to 新刊 (html[data-panel], set by app.js showPanel), so other views
+   keep body's one column. Under the header, a list pane and a detail pane,
+   each as tall as the window below the header and scrolling on its own. */
+@media (min-width: 1100px) {
+  html[data-panel="triage"] body {
+    max-width: none;
+    padding-bottom: 0;
+  }
+
+  html[data-panel="triage"] #view-triage {
+    display: grid;
+    grid-template-columns: minmax(20rem, 26rem) 1fr;
+    gap: 0 1rem;
+  }
+
+  html[data-panel="triage"] #triage-list-pane,
+  html[data-panel="triage"] #triage-detail {
+    height: calc(100dvh - var(--header-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  html[data-panel="triage"] #triage-detail {
+    display: flex;
+    flex-direction: column;
+    padding-left: 1rem;
+    border-left: 1px solid var(--line);
+  }
+
+  /* Sticky inside the list pane, which scrolls: its top, not the
+     viewport's (D1). */
+  html[data-panel="triage"] .triage-section > .section-head {
+    top: 0;
+  }
+
+  html[data-panel="triage"] #triage-list h2 {
+    top: var(--section-head-height);
+  }
+
+  /* The compact row (D2): the card restyled, its cover small, the title
+     with its 巻次, then the edition and the date on one sub-line, and the
+     mark; no buttons, 出版社 or ISBN. */
+  html[data-panel="triage"] #triage-list-pane .candidate {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding: 0.4rem 0.6rem;
+    cursor: pointer;
+  }
+
+  html[data-panel="triage"] #triage-list-pane .candidate :is(.actions, .imprint, .isbn) {
+    display: none;
+  }
+
+  html[data-panel="triage"] #triage-list-pane .candidate :is(.edition, .release, .release.undated) {
+    display: inline;
+  }
+
+  /* Every candidate has a .release (a date or 「発売日未定」), so the
+     edition always ends with the separator, and no line starts with 「·」. */
+  html[data-panel="triage"] #triage-list-pane .candidate .edition::after {
+    content: " · ";
+  }
+
+  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box, .candidate .cover-box > img, summary img.cover) {
+    width: 36px;
+  }
+
+  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box > img, summary img.cover) {
+    height: 51px;
+  }
+
+  html[data-panel="triage"] #triage-list-pane img.mark {
+    height: 36px;
+  }
+
+  /* A closed fold's row: its 巻次 range and count on one sub-line. */
+  html[data-panel="triage"] #triage-list-pane details.fold > summary :is(.fold-range, .fold-count) {
+    display: inline;
+    margin-right: 0.5em;
+  }
+
+  /* A 要確認 row: its band, then its name or its title and ISBN. */
+  html[data-panel="triage"] #triage-list-pane :is(#variants, #kept) > li > :not(.verdict, .variant-name, .title, .isbn) {
+    display: none;
+  }
+
+  html[data-panel="triage"] #triage-list-pane :is(#variants, #kept) > li {
+    cursor: pointer;
+  }
+
+  /* Each row a 44 px tap target at least (client/app-design). */
+  html[data-panel="triage"] #triage-list-pane :is(article.candidate, details.fold > summary, #variants > li, #kept > li) {
+    min-height: 44px;
+  }
+
+  /* The chosen row: a plain tint (no color-mix(), for Safari 16.0; D8) and
+     a bar at its start. */
+  html[data-panel="triage"] #triage-list-pane :is(article.candidate, details.fold > summary, #variants > li, #kept > li)[aria-current="true"] {
+    background: var(--chosen);
+    border-left: 3px solid var(--primary);
+  }
 }
 
 /* 同人誌を登録 (doujinshi-entry D13): one column, labels above their
