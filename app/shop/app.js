@@ -86,7 +86,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
-import { all, get, keys, put } from "./idb.js";
+import { all, del, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
   doujinshiRowsFor,
@@ -100,6 +100,7 @@ import {
   sectionOf,
   storeValue,
 } from "./lists.js";
+import { pressGuard } from "./press.js";
 import { clashKind, fillLabel } from "./receipt.js";
 import {
   boardCopy,
@@ -249,6 +250,12 @@ let panelShown = "list";
 // shown by route() when no cached list showed it first.
 let viewRestored = false;
 let pendingPanel = null;
+// Kept in localStorage, written as it is shown: an IndexedDB write waits
+// behind any other (WebKit runs one readwrite transaction at a time), and
+// one still waiting when the app closes is lost (triage-robustness D4).
+// Before this change it was the prefs row "view": boot reads that only while
+// localStorage has none, and deletes it once read (rememberedView).
+const VIEW_KEY = "shop.view";
 // Hidden too while a text field has focus (shop-native-chrome D5): an input
 // that takes typing, or a textarea. A select, a checkbox or a date opens a
 // picker, not the keyboard. The field itself is kept: WebKit fires no
@@ -394,7 +401,12 @@ function showPanel(name) {
   }
   panelShown = name;
   if (viewRestored) {
-    put("prefs", name === "triage" ? "triage" : "list", "view").catch(() => {});
+    try {
+      localStorage.setItem(VIEW_KEY, name === "triage" ? "triage" : "list");
+    } catch {
+      // No storage (a private window): the next launch opens on the list,
+      // or on what the old prefs row still says.
+    }
   }
   showScanButton();
   renderTitle();
@@ -504,69 +516,20 @@ $("#scan-fab").addEventListener("click", () => {
 let preset = "want";
 let filter = emptyFilter();
 
-// A redraw replaces every card, and a press that ends on a button other than
-// the one it began on is no click (WebKit sends none), so a tap spanning a
-// sync pass's redraw was lost (#295). While a press on the list is in
-// progress, a redraw is owed instead, with #list aria-busy, and runs once the
-// press ends (cart-tap-race D1, D2). The press is checked where a redraw
-// writes, after its reads, since a press may begin while they run; and only
-// the latest redraw writes. A press older than PRESS_LIMIT_MS holds nothing,
-// so a lost pointerup can't freeze the list (D3). Callers await the owed
-// redraw's count as they would their own.
-const PRESS_LIMIT_MS = 5000;
-let pressedAt = null;
-let owed = null;
+// A redraw replaces every card, so while a press on the list is in progress
+// a redraw is owed instead, and runs once the press ends (press.js;
+// cart-tap-race D1–D3). The press is checked where a redraw writes, after its
+// reads, since a press may begin while they run; and only the latest redraw
+// writes. Callers await the owed redraw's count as they would their own.
+const listPress = pressGuard($("#list"));
 let drawing = 0; // the latest redraw's number
 let latestDraw = null; // and its promise
 
-const pressing = () => pressedAt !== null && Date.now() - pressedAt < PRESS_LIMIT_MS;
-
-function oweRedraw() {
-  if (!owed) {
-    owed = {};
-    owed.promise = new Promise((resolve, reject) => {
-      owed.resolve = resolve;
-      owed.reject = reject;
-    });
-    owed.timer = setTimeout(payOwed, PRESS_LIMIT_MS - (Date.now() - pressedAt));
-    $("#list").setAttribute("aria-busy", "true");
-  }
-  return owed.promise;
-}
-
-function payOwed() {
-  const debt = owed;
-  if (!debt) return;
-  owed = null;
-  clearTimeout(debt.timer);
-  $("#list").removeAttribute("aria-busy");
-  renderList().then(debt.resolve, debt.reject);
-}
-
 function renderList() {
-  if (pressing()) return oweRedraw();
+  if (listPress.pressing()) return listPress.owe(renderList);
   drawing += 1;
   latestDraw = drawList(drawing);
   return latestDraw;
-}
-
-$("#list").addEventListener("pointerdown", () => {
-  pressedAt = Date.now();
-});
-
-// With a mouse, a release's click is dispatched in the same task as its
-// pointerup, so the owed redraw waits for the next task. On iOS the click
-// comes later, from the tap gesture, hit-tested at the touch point.
-for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-  document.addEventListener(
-    type,
-    () => {
-      if (pressedAt === null) return;
-      pressedAt = null;
-      setTimeout(payOwed, 0);
-    },
-    true,
-  );
 }
 
 async function drawList(draw) {
@@ -613,7 +576,7 @@ async function drawList(draw) {
   }
   // Only the latest redraw writes, and none while a press is in progress.
   if (draw !== drawing) return latestDraw;
-  if (pressing()) return oweRedraw();
+  if (listPress.pressing()) return listPress.owe(renderList);
   filter = resolveFilter(filter, stores, sections);
   const inPreset = rowsFor(preset, copies, emptyFilter());
   renderFilter(filter, { rows: inPreset, stores, sections, terms, publishers, series });
@@ -1628,10 +1591,13 @@ document.addEventListener("shop:add", async (event) => {
 
 // Routing ----------------------------------------------------------------
 
+// Shows boot's or a hash's pending panel; true when it showed one.
 function showPendingPanel() {
   const name = pendingPanel;
   pendingPanel = null;
-  if (name && name !== panelShown) showPanel(name);
+  if (!name || name === panelShown) return false;
+  showPanel(name);
+  return true;
 }
 
 async function route() {
@@ -1640,7 +1606,15 @@ async function route() {
     showView("otp-missing", "noFactor");
   } else if (view === "app") {
     showView("app");
-    showPendingPanel();
+    // 新刊 shown before the app view was up (a cached launch, D12, or
+    // signing in again on it) only said 「読み込み中…」: it loads now, not
+    // when a sync ends ok, which one waiting on the lock may not (#415;
+    // triage-robustness D3). A pending panel shown here loads itself.
+    if (!showPendingPanel() && panelShown === "triage") {
+      loadCandidates({ shown: true }).catch((error) =>
+        setMessage({ text: String(error?.message ?? error) }),
+      );
+    }
     await renderList();
     await renderQueue();
     await sync();
@@ -1683,7 +1657,27 @@ async function sync({ feedback = false, retry = false } = {}) {
   }
 }
 
+// The passes running, on #app's data-passes: a signal for the stack tests
+// that a pass's redraws, 新刊's reload and its image run are over, which come
+// after the sync lock is let go (triage-robustness D5), as #images'
+// data-runs is for image runs.
+let passes = 0;
+
+function countPass(step) {
+  passes += step;
+  $("#app").dataset.passes = String(passes);
+}
+
 async function syncPass(verdict, retry = false) {
+  countPass(1);
+  try {
+    await runPass(verdict, retry);
+  } finally {
+    countPass(-1);
+  }
+}
+
+async function runPass(verdict, retry) {
   let result;
   try {
     result = await syncNow();
@@ -2367,7 +2361,7 @@ async function boot() {
   // view shown; the hash is cleared so a later reload follows the memory.
   const hashed = location.hash === "#triage";
   if (hashed) clearTriageHash();
-  const first = hashed || (await get("prefs", "view")) === "triage" ? "triage" : "list";
+  const first = hashed || (await rememberedView()) === "triage" ? "triage" : "list";
   viewRestored = true;
   pendingPanel = first;
   if (storedSession() && (await renderList()) > 0) {
@@ -2376,6 +2370,30 @@ async function boot() {
     showPanel(first);
   }
   await route();
+}
+
+// The view last shown (D14): localStorage's, else, on a device updated from
+// before triage-robustness D4, the old prefs row, which is then moved into
+// localStorage and deleted, so it is read once.
+async function rememberedView() {
+  let view = null;
+  try {
+    view = localStorage.getItem(VIEW_KEY);
+  } catch {
+    // No storage: the prefs row, if any, and it stays.
+    return get("prefs", "view");
+  }
+  if (view !== null) return view;
+  view = await get("prefs", "view");
+  if (view === undefined || view === null) return view;
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    return view; // not moved: the row stays for the next launch
+  }
+  // Not awaited: boot needn't wait behind another write for it.
+  del("prefs", "view").catch(() => {});
+  return view;
 }
 
 function clearTriageHash() {
