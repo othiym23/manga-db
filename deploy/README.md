@@ -513,7 +513,8 @@ not seen live), the fallback is a small static web server behind envoy; see the
 The `doujinshi` change (#66) reshapes `同人誌`, drops `events`, and loads the
 Airtable 同人誌 table. Every command below is one line; run them with the tunnel
 from step 5 up, outside the worker's 03:30 JST window. The commands assume no
-Storage upload (`--no-images`): the 同人誌 step loads no covers.
+Storage upload (`--no-images`). With images on, the 同人誌 step also loads each
+record's covers, and its 作家 as credits; the first such load is section 30.
 
 1. Mac: apply the migration, dry run first, then the sync. The migration refuses
    to run if `同人誌` or `events` has a row.
@@ -535,7 +536,8 @@ Storage upload (`--no-images`): the 同人誌 step loads no covers.
    those copies. It was deleted when the change was archived (#66).
 
 3. Mac: load the circles and the 同人誌 (one `--only` with both names; a second
-   `--only` would replace the first).
+   `--only` would replace the first). This loads no covers; to load them, and
+   the 作家 credits, with Storage, follow section 30 instead.
 
    ```sh
    env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run load -- --no-images --only サークル 同人誌
@@ -1710,6 +1712,56 @@ command is one line.
    If the iPad has no 漫画女神 icon: open `/shop/` in Safari, Share → Add to
    Home Screen, open it from the Home Screen, and sign in once (password and
    code).
+
+### 30. doujinshi loads
+
+The `doujinshi-loads` change (#311) adds one migration,
+`20261224000100_doujinshi_credit_order.sql` (`同人誌_関連.display_order`), and
+loads each 同人誌's 作家 as credits and its Airtable covers into Storage (47
+images, 79 MB, a few minutes). Run it after the PR merges, with the app idle (a
+serialization retry downloads every image again, #132), and outside the worker's
+03:30 JST window. No `deploy:sync` is needed: the loader runs from the Mac.
+Every command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`.
+2. Mac, in another: check, read-only, that the credit table is empty before the
+   migration. Expected: `0`.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -tAc 'SELECT count(*) FROM "同人誌_関連";'
+   ```
+
+3. The dry run. Expected:
+   `would apply 20261224000100_doujinshi_credit_order.sql` (with any other
+   unapplied migration listed too).
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+   Then the migration.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+4. The load: 著者, circles and 同人誌, with covers. 著者 is in the run so that a
+   作家 added in Airtable since the last load is credited.
+
+   ```sh
+   env LOAD_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" STORAGE_URL=https://manga-megami.<tailnet>.ts.net/storage/v1 STORAGE_SERVICE_KEY="$(op item get manga-megami --fields label=SERVICE_ROLE_KEY --reveal)" mise run load -- --only 著者 サークル 同人誌
+   ```
+
+5. The check, read-only. Expected as of 2026-12-22: `47|47|51` (covers, main
+   covers, credits).
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -tAc 'SELECT (SELECT count(*) FROM "同人誌_書影"), (SELECT count(*) FROM "同人誌_書影" WHERE is_main), (SELECT count(*) FROM "同人誌_関連");'
+   ```
+
+6. Read `data/review/<run>.csv`. `skipped` and `unresolved` lines name what did
+   not load; `guest-credit` and `position-taken` lines are informational. A run
+   with skips exits 1; `--allow-skips` loads the rest.
 
 ## Studio
 
