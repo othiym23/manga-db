@@ -1,5 +1,13 @@
 # Design: undo-bought
 
+**Gate approved by the owner on 2026-12-23 (light path: proposal, spec deltas,
+design and tasks together).** All five recommendations
+accepted: 「買いたいに戻す」 on the row in circle browsing and title search, no
+pop-up; always back to 買いたい (an unsent mark is simply
+dropped); 購入済み copies only; 「送信待ち」 copies get the button once synced;
+a copy on a 会計 購入 is refused into 要確認, and #481 decides the
+per-day 購入 case.
+
 Light path. Every decision below is a proposal for the gate (#482 holds the
 facts). Built on doujinshi-entry D12 (「購入済みにする」, kind `bought`) and D15
 (local rows).
