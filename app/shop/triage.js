@@ -796,9 +796,11 @@ export function reconcileChoice({ restoring = false } = {}) {
 // choice moves at once, as after a decision, without waiting for 要確認's
 // redraw (a linked name stays listed, reading 送信待ち, until a sync accepts
 // it): to the item after it, or the one before when it was the last (a
-// closed fold opening to its first card).
-export function advanceChoice() {
-  if (!resolved || !chosen) return;
+// closed fold opening to its first card). Only while `key`, the item acted
+// on, is still the choice: a press that spanned a sync taking it off the
+// list already moved the choice on (design D5).
+export function advanceChoice(key) {
+  if (!resolved || chosen?.key !== key) return;
   const items = choosable();
   const at = items.findIndex((el) => choiceKeyOf(el) === chosen.key);
   if (at < 0) return; // already gone: the redraw's reconcile chose

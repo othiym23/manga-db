@@ -9161,42 +9161,71 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     expect(count).to_have_text("1")
     # At 1180, offline (ipad-triage-split D4; design question 4): K1 withdrawn
     # from the detail pane, once confirmed, chooses K2 at once, before 要確認
-    # is drawn again; drawn again, K1's row reads 送信待ち.
+    # is drawn again; drawn again, K1's row reads 送信待ち. Then online, K2's
+    # 取り下げる is pressed while a sync takes K2 off the list (the worker
+    # settled it): the sync chooses K3, and the withdrawal the press still
+    # makes leaves K3 chosen, not the item after it (fix round 1).
     with psycopg.connect(stack["dsn"]) as conn:
-        mine = [
-            _kept_add(conn, _isbn13(f"97840099884{n}"), "not_found")[1] for n in (5, 6)
-        ]
+        ids = {}
+        for n in (5, 6, 7):
+            add_id, op = _kept_add(conn, _isbn13(f"97840099884{n}"), "not_found")
+            ids[op] = add_id
     _from_menu(page, "#send")
-    expect(count).to_have_text("3")
+    expect(count).to_have_text("4")
     pane = page.locator("#triage-detail")
     list_pane = page.locator("#triage-list-pane")
     order = list_pane.locator("#kept > li").evaluate_all(
         "(all) => all.map((li) => li.dataset.opId)"
     )
-    at = min(order.index(op) for op in mine)
-    k1, k2 = order[at], order[at + 1]
-    assert {k1, k2} == set(mine), order
+    at = min(order.index(op) for op in ids)
+    k1, k2, k3 = order[at : at + 3]
+    assert {k1, k2, k3} == set(ids), order
     page.set_viewport_size(SPLIT_VIEWPORT)
-    context.set_offline(True)
     try:
-        list_pane.locator(f'li[data-op-id="{k1}"]').click()
-        withdraw = pane.locator(f'li[data-op-id="{k1}"] button.withdraw')
+        context.set_offline(True)
+        try:
+            list_pane.locator(f'li[data-op-id="{k1}"]').click()
+            withdraw = pane.locator(f'li[data-op-id="{k1}"] button.withdraw')
+            expect(withdraw).to_be_visible()
+            page.evaluate(HOLD_CHECK_REDRAWS)
+            seen = _answering(page, accept=True)
+            withdraw.click()
+            assert len(seen) == 1 and seen[0].endswith("もう照会しません。"), seen
+            expect(pane.locator(f'li[data-op-id="{k2}"]')).to_be_visible()
+            expect(list_pane.locator(f'#kept li[data-op-id="{k1}"]')).to_have_count(1)
+            page.evaluate(RELEASE_CHECK_REDRAWS)
+            expect(list_pane.locator(f'li[data-op-id="{k1}"] .state')).to_have_text(
+                "送信待ち"
+            )
+            expect(list_pane.locator(f'li[data-op-id="{k2}"]')).to_have_attribute(
+                "aria-current", "true"
+            )
+        finally:
+            context.set_offline(False)
+        _from_menu(page, "#send")
+        _sync_idle(page)
+        withdraw = pane.locator(f'li[data-op-id="{k2}"] button.withdraw')
         expect(withdraw).to_be_visible()
-        page.evaluate(HOLD_CHECK_REDRAWS)
-        seen = _answering(page, accept=True)
-        withdraw.click()
-        assert len(seen) == 1 and seen[0].endswith("もう照会しません。"), seen
-        expect(pane.locator(f'li[data-op-id="{k2}"]')).to_be_visible()
-        expect(list_pane.locator(f'#kept li[data-op-id="{k1}"]')).to_have_count(1)
-        page.evaluate(RELEASE_CHECK_REDRAWS)
-        expect(list_pane.locator(f'li[data-op-id="{k1}"] .state')).to_have_text(
-            "送信待ち"
+        box = withdraw.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        _query(stack, "SELECT keep_add(%s, 'already_tracked')", ids[k2])
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        expect(list_pane.locator(f'#kept li[data-op-id="{k2}"]')).to_have_count(0)
+        expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
+            "aria-current", "true"
         )
-        expect(list_pane.locator(f'li[data-op-id="{k2}"]')).to_have_attribute(
+        expect(pane).to_have_attribute("aria-busy", "true")
+        seen = _answering(page, accept=True)
+        page.mouse.up()
+        expect(pane.locator(f'li[data-op-id="{k3}"]')).to_be_visible()
+        assert len(seen) == 1, seen
+        _sync_idle(page)
+        expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
             "aria-current", "true"
         )
     finally:
-        context.set_offline(False)
         page.set_viewport_size({"width": 390, "height": 844})
 
 
@@ -9299,18 +9328,19 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
     expect(count).to_have_text("1")
     # At 1180 (ipad-triage-split D4; design question 4): N1 linked from the
     # detail pane, offline, chooses N2 at once while N1 waits, still listed;
-    # after the sync, N1's row is gone.
+    # N2 linked through the picker chooses N3 at once too (fix round 1);
+    # after the sync, N1's and N2's rows are gone.
     with psycopg.connect(stack["dsn"]) as conn:
-        mine = [_variant(conn, f"{TITLE}社{n}", kadokawa) for n in ("一", "二")]
+        mine = [_variant(conn, f"{TITLE}社{n}", kadokawa) for n in ("一", "二", "三")]
     _from_menu(page, "#send")
     pane = page.locator("#triage-detail")
     list_pane = page.locator("#triage-list-pane")
-    expect(list_pane.locator("#variants > li")).to_have_count(2)
+    expect(list_pane.locator("#variants > li")).to_have_count(3)
     order = list_pane.locator("#variants > li").evaluate_all(
         "(all) => all.map((li) => Number(li.dataset.variantId))"
     )
     assert sorted(order) == sorted(mine), order
-    n1, n2 = order
+    n1, n2, n3 = order
     page.set_viewport_size(SPLIT_VIEWPORT)
     try:
         page.context.set_offline(True)
@@ -9321,12 +9351,23 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
             expect(list_pane.locator(f'li[data-variant-id="{n1}"]')).to_have_attribute(
                 "data-waiting", "true"
             )
+            pane.locator(f'li[data-variant-id="{n2}"] button.pick').click()
+            expect(dialog).to_be_visible()
+            dialog.locator("select[name=publisher]").select_option(str(p_b))
+            dialog.locator("button.send").click()
+            expect(dialog).to_be_hidden()
+            expect(pane.locator(f'li[data-variant-id="{n3}"]')).to_be_visible()
+            expect(list_pane.locator(f'li[data-variant-id="{n2}"]')).to_have_attribute(
+                "data-waiting", "true"
+            )
         finally:
             page.context.set_offline(False)
         _from_menu(page, "#send")
         _await_value(page, lambda: _link_of(stack, n1), kadokawa)
-        expect(list_pane.locator(f'li[data-variant-id="{n1}"]')).to_have_count(0)
-        expect(list_pane.locator(f'li[data-variant-id="{n2}"]')).to_have_attribute(
+        _await_value(page, lambda: _link_of(stack, n2), p_b)
+        for n in (n1, n2):
+            expect(list_pane.locator(f'li[data-variant-id="{n}"]')).to_have_count(0)
+        expect(list_pane.locator(f'li[data-variant-id="{n3}"]')).to_have_attribute(
             "aria-current", "true"
         )
     finally:

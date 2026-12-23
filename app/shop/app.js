@@ -1634,28 +1634,39 @@ $("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
 // A 出版社 name's link, from a kept add's card or the list of unlinked names
 // (kept-add-actions D12): the suggested 出版社 in one tap, or the picker,
 // which can also create one. The variant's printed name labels the write.
-// Linked from the split's pane, the choice moves on once the link is queued
-// (ipad-triage-split, design question 4).
+// Linked from the split's pane, by either path, the choice moves on once
+// the link (or the 出版社 made for it) is queued (ipad-triage-split, design
+// question 4).
 function onVariantButton(button, name) {
   const variantId = Number(button.dataset.variantId);
+  const key = paneItemKey(button);
+  const advance = () => {
+    if (key) advanceChoice(key);
+  };
   if (button.classList.contains("link-variant")) {
-    const fromPane = Boolean(button.closest("#triage-detail"));
-    linkVariant(variantId, Number(button.dataset.publisherId), name, sync)
-      // A refusal stays unhandled, so #message shows it as before.
-      .then(() => {
-        if (fromPane) advanceChoice();
-      });
+    // A failure to queue stays unhandled, so #message shows it; a server
+    // refusal comes through the attention list.
+    linkVariant(variantId, Number(button.dataset.publisherId), name, sync).then(advance);
     return true;
   }
   if (button.classList.contains("pick")) {
     openSettle(
       $("#settle-add"),
-      { mode: "link", variantId, variantName: name, label: name },
+      { mode: "link", variantId, variantName: name, label: name, onQueued: advance },
       sync,
     ).catch((error) => console.error(error));
     return true;
   }
   return false;
+}
+
+// The choice key of the 要確認 item in the split's pane that `el` is in
+// (ipad-triage-split D3), else null: an action from the list or one column
+// moves no choice.
+function paneItemKey(el) {
+  const li = el.closest("#triage-detail .check-item > li");
+  if (!li) return null;
+  return li.dataset.opId ? `add:${li.dataset.opId}` : `name:${li.dataset.variantId}`;
 }
 
 // A button pressed on a listed add (adds.js renders them): a status, set on
@@ -1689,13 +1700,13 @@ $("#view-triage").addEventListener("click", (event) => {
   } else if (button.classList.contains("withdraw")) {
     if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) {
       // Withdrawn from the split's pane, the choice moves on once it is
-      // queued (ipad-triage-split, design question 4).
-      const fromPane = Boolean(li.closest("#triage-detail"));
-      withdrawAdd(opId, label, sync)
-        // A refusal stays unhandled, so #message shows it as before.
-        .then(() => {
-          if (fromPane) advanceChoice();
-        });
+      // queued (ipad-triage-split, design question 4). A failure to queue
+      // stays unhandled, so #message shows it; a server refusal comes
+      // through the attention list.
+      const key = paneItemKey(li);
+      withdrawAdd(opId, label, sync).then(() => {
+        if (key) advanceChoice(key);
+      });
     }
   } else if (button.classList.contains("make")) {
     knownAdds()
