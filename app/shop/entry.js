@@ -164,7 +164,7 @@ export function localRows(
   const shared = {
     同人誌_id: ids.同人誌_id,
     title: payload.title,
-    典拠形アクセス・ポイント: null,
+    "典拠形アクセス・ポイント": null,
     サークル_id: linked.map((c) => c.id),
     サークル: linked.map((c) => c.name),
     即売会_回次_id: iteration?.id ?? null,
