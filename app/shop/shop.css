@@ -2349,12 +2349,16 @@ details[open] > summary.section-head::before {
     content: " · ";
   }
 
-  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box, .candidate .cover-box > img, summary img.cover) {
+  /* A stored 書影 is an img.cover straight in the card, with no
+     .cover-box (triage.js addImages): the thumbnail's box too, so it
+     doesn't make its row taller when it loads (D2, D3). */
+  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box, .candidate .cover-box > img, .candidate > img.cover, summary img.cover) {
     width: 36px;
   }
 
-  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box > img, summary img.cover) {
+  html[data-panel="triage"] #triage-list-pane :is(.candidate .cover-box > img, .candidate > img.cover, summary img.cover) {
     height: 51px;
+    object-fit: contain;
   }
 
   /* Amazon's tag sits on the thumbnail's corner, so a cover that loads

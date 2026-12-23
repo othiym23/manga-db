@@ -382,7 +382,10 @@ function renderFold(fold) {
     if (details.dataset.chooseFirst) {
       delete details.dataset.chooseFirst;
       const first = foldRows.get(details)?.[0];
-      if (details.open && first) choose(`copy:${first["個別資料_id"]}`, { scroll: false });
+      if (details.open && first) {
+        choose(`copy:${first["個別資料_id"]}`, { scroll: false });
+        chosenByOwner();
+      }
     } else if (resolved) reconcileChoice();
   });
   return details;
@@ -629,8 +632,33 @@ async function decide(row, decision) {
   if (group && !group.querySelector("article.candidate, details.fold")) group.remove();
   updateCount();
   reconcileChoice();
+  settleChoice();
   await send();
 }
+
+// After an action moves the choice (a decision, or a link or a withdrawal
+// from the pane), the decision keys and the pane's buttons wait SETTLE_MS
+// (ipad-triage-split D6): a bouncing key sends down, up, down with no
+// repeat, and a quick second tap lands on the next item's button, drawn in
+// the same place; either would decide the next item too. ↑ and ↓ don't
+// wait, and an item the owner chooses (a tap on its row, ↑ or ↓) ends the
+// wait: it is the one meant. While it lasts the pane is aria-disabled, so
+// VoiceOver (and a test's click) knows its buttons do nothing yet.
+const SETTLE_MS = 350;
+let movedAt = -Infinity;
+let settleTimer = null;
+function settleChoice() {
+  movedAt = Date.now();
+  $("#triage-detail").setAttribute("aria-disabled", "true");
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(chosenByOwner, SETTLE_MS);
+}
+function chosenByOwner() {
+  movedAt = -Infinity;
+  clearTimeout(settleTimer);
+  $("#triage-detail").removeAttribute("aria-disabled");
+}
+const settling = () => Date.now() - movedAt < SETTLE_MS;
 
 // The split's choice (ipad-triage-split D3): one key, `copy:<個別資料_id>`,
 // `add:<op_id>` or `name:<variant id>`, with its index in list order, read
@@ -652,7 +680,7 @@ export function setCheckItems(map) {
 }
 
 // The key of an article.candidate, #kept > li or #variants > li, else null.
-export function choiceKeyOf(el) {
+function choiceKeyOf(el) {
   if (el.matches("article.candidate")) return `copy:${el.dataset.copyId}`;
   if (el.matches("#kept > li")) return `add:${el.dataset.opId}`;
   if (el.matches("#variants > li")) return `name:${el.dataset.variantId}`;
@@ -702,10 +730,12 @@ function anchorOf() {
 const paneOffset = (row) =>
   row.getBoundingClientRect().top - $("#triage-list-pane").getBoundingClientRect().top;
 
+// The chosen row's mark, in the split only: one column stays as on main,
+// with no card that VoiceOver calls current.
 function markChosen() {
   const pane = $("#triage-list-pane");
   for (const el of pane.querySelectorAll('[aria-current="true"]')) el.removeAttribute("aria-current");
-  if (resolved && chosen) shownRow(chosen.key)?.setAttribute("aria-current", "true");
+  if (split.matches && resolved && chosen) shownRow(chosen.key)?.setAttribute("aria-current", "true");
 }
 
 function openFold(fold) {
@@ -715,7 +745,7 @@ function openFold(fold) {
 
 // Chooses the item `key`: marks its row, draws the pane, and remembers it.
 // A key in a closed fold takes the fold's place in the order.
-export function choose(key, { scroll = true } = {}) {
+function choose(key, { scroll = true } = {}) {
   const items = choosable();
   let at = items.findIndex((el) => choiceKeyOf(el) === key);
   if (at < 0) at = items.indexOf(foldHolding(key));
@@ -757,7 +787,7 @@ function remembered() {
 // a closed fold stays chosen, the fold opened only when `restoring` (the
 // first resolve after 新刊 is shown); a key gone gives way to the item at its
 // index, clamped. Restoring reads the remembered choice, or item 0.
-export function reconcileChoice({ restoring = false } = {}) {
+function reconcileChoice({ restoring = false } = {}) {
   if (!resolved) {
     drawPane();
     return;
@@ -805,7 +835,9 @@ export function advanceChoice(key) {
   const at = items.findIndex((el) => choiceKeyOf(el) === chosen.key);
   if (at < 0) return; // already gone: the redraw's reconcile chose
   const next = items[at + 1] ?? items[at - 1];
-  if (next) chooseItem(next, { scroll: false });
+  if (!next) return;
+  chooseItem(next, { scroll: false });
+  settleChoice();
 }
 
 // One of 新刊's parts has drawn: once both have since it was shown, the
@@ -883,6 +915,7 @@ function drawPane({ force = false } = {}) {
 // the document's view. No list redraw either way.
 split.addEventListener("change", () => {
   if ($("#view-triage").hidden) return;
+  markChosen();
   const row = resolved && chosen ? shownRow(chosen.key) : null;
   if (split.matches) {
     drawPane({ force: true });
@@ -932,10 +965,11 @@ function onKey(event) {
     if (!next) return;
     event.preventDefault(); // the focused pane would scroll otherwise
     chooseItem(next);
+    chosenByOwner();
     return;
   }
   const decision = DECISION_KEYS[event.code];
-  if (!decision || !chosen.key.startsWith("copy:")) return;
+  if (!decision || !chosen.key.startsWith("copy:") || settling()) return;
   const row = loaded.find((r) => `copy:${r["個別資料_id"]}` === chosen.key);
   if (!row || deciding.has(row["個別資料_id"]) || !shownRow(chosen.key)) return;
   decide(row, decision);
@@ -952,6 +986,17 @@ export function initTriage({ send: sync }) {
     const row = cardRows.get(button?.closest("article.candidate"));
     if (row) decide(row, button.dataset.action);
   });
+  // Just after an action moved the choice, a tap on the pane's buttons is
+  // stopped before any handler, app.js's 要確認 ones included.
+  $("#triage-detail").addEventListener(
+    "click",
+    (event) => {
+      if (!settling() || !event.target.closest("button")) return;
+      event.stopPropagation();
+      event.preventDefault();
+    },
+    true,
+  );
   // The pane's actions (design D4): the same decision, from its card.
   $("#triage-detail").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
@@ -969,6 +1014,8 @@ export function initTriage({ send: sync }) {
     }
     const row = event.target.closest("article.candidate, #variants > li, #kept > li");
     const key = row && choiceKeyOf(row);
-    if (key) choose(key, { scroll: false });
+    if (!key) return;
+    choose(key, { scroll: false });
+    chosenByOwner();
   });
 }

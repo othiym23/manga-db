@@ -349,7 +349,15 @@ hold:
   released and pressed again. This applies to every key, arrows included, as the
   delta says ("Each press SHALL act at most once"), and it also covers a flaky
   keyboard's stuck repeats;
-- no decision on the chosen candidate is in flight (`deciding`).
+- no decision on the chosen candidate is in flight (`deciding`);
+- the choice did not move because of an action (a decision, or a link or a
+  withdrawal from the pane) in the last 350 ms (`SETTLE_MS`). A bouncing key
+  sends down, up, down, each with `repeat: false`, and the choice has already
+  moved, so the second press would decide the next candidate; the pane draws the
+  next bar in the same place, so a quick second tap would too. One guard covers
+  both: the pane's buttons are stopped (and the pane `aria-disabled`) for the
+  same 350 ms. ↑ and ↓ never wait, and a choice the owner makes (a tap on a row,
+  ↑ or ↓) ends the wait, since that item is the one meant.
 
 The keys, read from `event.code` so that the layout (US or JIS), Caps Lock and
 the input source don't matter:
@@ -546,8 +554,9 @@ now says so. The behaviour is unchanged: a key in a dialog's field does nothing.
   row is as tall as its thumbnail whether the cover has loaded or emptied (D2's
   min-height), so the offsets don't move.
 - **[A redraw of 要確認 replaces the pane's card while the owner reads it]** →
-  It is drawn only when that item's data changed, and is owed during a press. A
-  form open in it is a `<dialog>`, outside the pane.
+  It is drawn afresh on every redraw of 要確認 (every queued write and every
+  sync), and is owed during a press. A form open in it is a `<dialog>`, outside
+  the pane.
 
 ## Migration
 

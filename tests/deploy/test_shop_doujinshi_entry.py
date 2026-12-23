@@ -895,4 +895,4 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         _from_menu(page, '[data-menu="search"]')
         expect(bar).to_be_hidden()
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)

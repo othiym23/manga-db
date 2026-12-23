@@ -69,7 +69,7 @@ Size: about 5.5 hours. No schema change, no NDL request.
 | Decided elsewhere meanwhile           | test_triage_split_choice (DB update, reload)                           | 2.3  |
 | ↓ moves the choice                    | test_triage_split_choice (_split_keys)                                 | 2.6  |
 | A key decides                         | test_triage_split_choice (_split_keys: L; IME and ⌘L/⌃D do nothing)    | 2.6  |
-| A held key decides once               | test_triage_split_choice (_split_keys: held L)                         | 2.6  |
+| A held key decides once               | test_triage_split_choice (_split_keys: held L; bounced L; double tap)  | 2.6  |
 | ↓ onto a closed fold                  | test_triage_split_choice (_split_keys)                                 | 2.6  |
 | Typing in a form                      | test_kept_add_actions_offline (keys in the 本から作成 dialog)          | 2.6  |
 | Touch alone                           | test_triage_split_choice (調べる by tap)                               | 2.4  |

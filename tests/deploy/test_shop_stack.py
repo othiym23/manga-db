@@ -3847,6 +3847,15 @@ RELEASE_CHECK_REDRAWS = """() => {
 }"""
 
 
+def _pane_settled(page) -> None:
+    """The split's pane takes presses again: the 350 ms after an action moved
+    the choice are over (ipad-triage-split D6). A raw mouse press doesn't
+    wait for it as a click does."""
+    expect(page.locator("#triage-detail")).not_to_have_attribute(
+        "aria-disabled", "true"
+    )
+
+
 def _press_across_reload(page, decide, decided, button) -> None:
     """`decide()` reloads 新刊 by its sync; that reload's request is held,
     `button` is pressed, the reload comes due and redraws (or is owed), then
@@ -3869,6 +3878,7 @@ def _press_across_reload(page, decide, decided, button) -> None:
             assert time.monotonic() < deadline, "the decision asked for no reload"
             page.wait_for_timeout(50)
         button.scroll_into_view_if_needed()
+        _pane_settled(page)
         box = button.bounding_box()
         assert box
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
@@ -4576,6 +4586,23 @@ def _set_edition(stack, copy_id: int, edition: str) -> None:
 # item): each one's height, its text as drawn, how many lines its title and
 # its sub-line (the edition and the date) take, and the sub-line as read
 # (the separator after the edition is the stylesheet's).
+# A 200 × 300 img.cover put in a card in place of its .cover-box, as a
+# stored 書影 is drawn; its drawn size, before the card is put back.
+STORED_COVER = """(card) => {
+  const img = document.createElement("img");
+  img.className = "cover";
+  img.width = 200;
+  img.height = 300;
+  const box = card.querySelector(".cover-box");
+  if (box) box.replaceWith(img);
+  else card.prepend(img);
+  const { width, height } = img.getBoundingClientRect();
+  if (box) img.replaceWith(box);
+  else img.remove();
+  return { width: Math.round(width), height: Math.round(height) };
+}"""
+
+
 SPLIT_ROWS = """() => {
   const lines = (els) => {
     const tops = new Set();
@@ -4749,6 +4776,13 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         assert "単行本" not in by_id[str(undated)]["text"], rows
         assert len(rows) == len(singles) + 1, rows  # the cards and the fold
         assert all(row["height"] >= 44 for row in rows), rows
+        # A stored 書影 (an img.cover in the card, with no .cover-box;
+        # triage.js addImages) takes the thumbnail's box (D2), so its row
+        # can't grow when it loads.
+        stored = list_pane.locator(
+            f'article.candidate[data-copy-id="{undated}"]'
+        ).evaluate(STORED_COVER)
+        assert stored == {"width": 36, "height": 51}, stored
         # Pull to sync in the split (design D1): only from the list pane,
         # and only at its top; a drag in the detail pane never syncs.
         strip = page.locator("#pull")
@@ -5127,8 +5161,10 @@ def _split_keys(page, stack, isbn) -> None:
     page.keyboard.press("Escape")
     expect(page.locator("#sort-menu")).to_be_hidden()
     _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
-    # At 1024 px, one column: W does nothing.
+    # At 1024 px, one column: no row is marked current, as on main (for
+    # VoiceOver), and W does nothing.
     page.set_viewport_size(SHOP_VIEWPORT)
+    expect(list_pane.locator('[aria-current="true"]')).to_have_count(0)
     page.keyboard.press("w")
     page.set_viewport_size(SPLIT_VIEWPORT)
     _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
@@ -5141,6 +5177,50 @@ def _split_keys(page, stack, isbn) -> None:
     _sync_idle(page)
     assert _status(stack, keyed["C"]) == "pending"
     assert _status(stack, fold[1]) == "pending"
+    # A bouncing key and a fast double tap (design D6): a press within
+    # 350 ms of an action moving the choice does nothing, and one after it
+    # acts. The page's clock is Playwright's, paused ahead of the page's own
+    # time (as test_undo_bar does), so only run_for moves it.
+    detail = page.locator("#triage-detail")
+    page.clock.install()
+    _reopened(page)
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    page.clock.pause_at((page.evaluate("Date.now()") + 5_000) / 1000)
+    # L down, up, down, with no repeat: 巻次 1 only.
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    expect(row(fold[1])).to_have_count(0)
+    _split_chosen(page, fold[2], f"{SPLIT_TITLE}鍵連載 2")
+    page.clock.run_for(30)
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    # After the window, the pane's 調べる decides 巻次 2; a second tap 50 ms
+    # later, on 巻次 3's 調べる, does nothing. The pane is aria-disabled
+    # meanwhile, which Playwright's click would wait out: force taps anyway.
+    page.clock.run_for(400)
+    detail.locator("button[data-action=research]").click()
+    expect(row(fold[2])).to_have_count(0)
+    page.clock.run_for(50)
+    _split_chosen(page, fold[3], f"{SPLIT_TITLE}鍵連載 3")
+    expect(detail).to_have_attribute("aria-disabled", "true")
+    detail.locator("button[data-action=research]").click(force=True)
+    page.clock.run_for(50)
+    _split_chosen(page, fold[3], f"{SPLIT_TITLE}鍵連載 3")
+    # After the window, W decides 巻次 3.
+    page.clock.run_for(400)
+    expect(detail).not_to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("w")
+    expect(row(fold[3])).to_have_count(0)
+    page.clock.resume()
+    _from_menu(page, "#send")
+    for copy_id, status in (
+        (fold[1], "queued"),
+        (fold[2], "research"),
+        (fold[3], "want"),
+    ):
+        _await_status(page, stack, copy_id, status)
+    _sync_idle(page)
+    assert _status(stack, keyed["C"]) == "pending"
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
@@ -9307,6 +9387,7 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         _sync_idle(page)
         withdraw = pane.locator(f'li[data-op-id="{k2}"] button.withdraw')
         expect(withdraw).to_be_visible()
+        _pane_settled(page)
         box = withdraw.bounding_box()
         assert box
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
