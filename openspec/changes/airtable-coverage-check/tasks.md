@@ -13,7 +13,7 @@ One item per task in `plan.md`.
 
 - [x] 2.1 `Report.loaded`, `merge` and `mark_loaded`, the four new kinds,
       `apply`'s loaded set, and folded twins (plan Task 1)
-- [ ] 2.2 The base's table list (failing closed), `EXCLUDED_TABLES` and the
+- [x] 2.2 The base's table list (failing closed), `EXCLUDED_TABLES` and the
       primary-field fetch, the no-live-request guard; the owner's live capture
       of the table list (plan Task 2)
 - [ ] 2.3 `coverage.py`, the printed coverage, the exit status and the summary

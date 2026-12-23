@@ -1,0 +1,1143 @@
+{
+  "provisional": "built from airtable_schema.json; replace with a live capture (plan Task 2 Step 7)",
+  "tables": [
+    {
+      "id": "tblcutLTtqrybBlGz",
+      "name": "出版社",
+      "primaryFieldId": "fld6UpzZaXjsKWoFa",
+      "fields": [
+        {
+          "id": "fld6UpzZaXjsKWoFa",
+          "name": "会社名",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldsbttLAuXyxzCtJ",
+          "name": "English name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fld15EdHadN1qvKOK",
+          "name": "parent company",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldK6lOFUUkjSCraB",
+          "name": "Country",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldfI3crV1Y0NXbBe",
+          "name": "web home",
+          "type": "url"
+        },
+        {
+          "id": "fldH4xcyX0jLjAaXj",
+          "name": "imprints",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldj48UQ3nuTBAaO1",
+          "name": "JP series",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldIiRsqQVykU3sRU",
+          "name": "US series",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldUbxSVUVoihpAje",
+          "name": "periodicals",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldEOfMc6PNKE3WvK",
+          "name": "total series",
+          "type": "formula"
+        },
+        {
+          "id": "fldSs9fsLqNyrwV2t",
+          "name": "# JP series",
+          "type": "count"
+        },
+        {
+          "id": "fld86DffHK2Jc7I6w",
+          "name": "# US series",
+          "type": "count"
+        },
+        {
+          "id": "fldxlftjnlmPYypfC",
+          "name": "合計",
+          "type": "formula"
+        },
+        {
+          "id": "fldojlT1mlCcI2LXU",
+          "name": "巻数",
+          "type": "rollup"
+        },
+        {
+          "id": "fld8aoji9Jr3gH6dq",
+          "name": "号数",
+          "type": "rollup"
+        },
+        {
+          "id": "fldB3rtp1xCoXbQQv",
+          "name": "Notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "fldZiK7HAU7ZEsC2c",
+          "name": "created",
+          "type": "createdTime"
+        }
+      ]
+    },
+    {
+      "id": "tbloZMxwcAxVuvBvN",
+      "name": "レーベル",
+      "primaryFieldId": "fldud1BIq3xF6dSxm",
+      "fields": [
+        {
+          "id": "fldud1BIq3xF6dSxm",
+          "name": "spine text",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldqEGVIRoL7BACqA",
+          "name": "imprint name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fld9tG6siNyYUvClk",
+          "name": "associated magazine",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldlmunSJYyStdceo",
+          "name": "出版社",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldfJB5Y0etf2xqas",
+          "name": "レーベルロゴ",
+          "type": "multipleAttachments"
+        },
+        {
+          "id": "fldsef4Ztj5GqSufF",
+          "name": "web home",
+          "type": "url"
+        },
+        {
+          "id": "fldSEu4ICoaGWoPXO",
+          "name": "manga",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldv2xIwtO2vPRe8J",
+          "name": "LN volumes",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldo4y5L8zELhtEPB",
+          "name": "電子の巻",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldNJqEJTuHYztWIb",
+          "name": "合計",
+          "type": "formula"
+        },
+        {
+          "id": "fldyG5unJtQf00Bs7",
+          "name": "紙単行本数",
+          "type": "count"
+        },
+        {
+          "id": "fldDMGLGCNRfvMzI9",
+          "name": "電子単行本数",
+          "type": "count"
+        },
+        {
+          "id": "fldPyEApXVB7Tnjka",
+          "name": "書籍数",
+          "type": "count"
+        },
+        {
+          "id": "fldFQVBAbkt9s46IF",
+          "name": "Notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tblQ9IrSgJvGaxBdW",
+      "name": "紙単行本",
+      "primaryFieldId": "fld6WHzH3JSKegm7g",
+      "fields": [
+        {
+          "id": "fld6WHzH3JSKegm7g",
+          "name": "単行本のタイトル",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldfLfoyZm7gKBJ7k",
+          "name": "作品",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld4j5As2WNEorCih",
+          "name": "巻次",
+          "type": "number"
+        },
+        {
+          "id": "fldHvC9SsMi2LTi77",
+          "name": "著者",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldAHPenRZTcV5Xon",
+          "name": "著者ヨミ",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldkMRg5PoIekEeOA",
+          "name": "レーベル",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldLe3xo9awm9j33y",
+          "name": "status",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldqbu2yIkQDJj8gJ",
+          "name": "read?",
+          "type": "singleSelect"
+        },
+        {
+          "id": "flduVA26DL8UnVViQ",
+          "name": "購入",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldOYprw6HqLO73vj",
+          "name": "common name for series",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldoDe0QgnPySXxlU",
+          "name": "出版社",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldQKwbCps5o7nC1M",
+          "name": "書影",
+          "type": "multipleAttachments"
+        },
+        {
+          "id": "fldJcMLtsZDbxVmmQ",
+          "name": "レーベルロゴ",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fld7OkxXJ5rRzSBrr",
+          "name": "発行元表記",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldp20UFliSLOH34m",
+          "name": "Amazon page",
+          "type": "url"
+        },
+        {
+          "id": "fldLoYrcJcAwLXjEa",
+          "name": "publisher page",
+          "type": "url"
+        },
+        {
+          "id": "fldliFqoaWinhdtln",
+          "name": "release date",
+          "type": "date"
+        },
+        {
+          "id": "fldMyhdHllBRiYr04",
+          "name": "created",
+          "type": "createdTime"
+        },
+        {
+          "id": "fldcJxYZNApgUOT2z",
+          "name": "last modified",
+          "type": "lastModifiedTime"
+        },
+        {
+          "id": "fldmvyyRpUHF9OsLE",
+          "name": "購入日 (from purchase)",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fld7ZDwk7fZ84HRWK",
+          "name": "notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tbl7eBgGJU99Zbsge",
+      "name": "電子単行本",
+      "primaryFieldId": "fldtBCsiBOQKVBulh",
+      "fields": [
+        {
+          "id": "fldtBCsiBOQKVBulh",
+          "name": "単行本のタイトル",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldUvOmIkVWUr4WKB",
+          "name": "作品",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldpvUVOnbDy0PArY",
+          "name": "巻数",
+          "type": "number"
+        },
+        {
+          "id": "flde0bYtA67XmLoSR",
+          "name": "漫画家",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldNgHJ9llNMnP1zN",
+          "name": "インプリント",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldHgXjuSSji1ZiN4",
+          "name": "last chapter",
+          "type": "number"
+        },
+        {
+          "id": "fldyXGthznEP9dZ3M",
+          "name": "status",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldHOfEB7Pg2xC9YU",
+          "name": "purchase",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldVOtzLtHhDVs4Dh",
+          "name": "漫画家の音読み",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldn07djZPFEaSx71",
+          "name": "imprint publisher",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldo73VaQs3Mytp3u",
+          "name": "cover",
+          "type": "multipleAttachments"
+        },
+        {
+          "id": "fld5u1MmEhUqStINV",
+          "name": "release date",
+          "type": "date"
+        },
+        {
+          "id": "fldAtDqgtQ8KxbAFi",
+          "name": "Amazon page",
+          "type": "url"
+        },
+        {
+          "id": "fldlCuGgr7atiioAA",
+          "name": "publisher page",
+          "type": "url"
+        },
+        {
+          "id": "fldG9TBjdqDFrb4Fd",
+          "name": "notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "fldN1tzNnzX0OtNVm",
+          "name": "created",
+          "type": "createdTime"
+        },
+        {
+          "id": "fldUaAGFxuQf52QfL",
+          "name": "last modified",
+          "type": "lastModifiedTime"
+        },
+        {
+          "id": "fldivgz9YmD11r2fa",
+          "name": "mangaka",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldhEe1SpkK17MaKX",
+          "name": "series name",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldXl0wze50TXJtPL",
+          "name": "publishers",
+          "type": "singleLineText"
+        }
+      ]
+    },
+    {
+      "id": "tbl4DSHrNW2op1SfF",
+      "name": "同人誌",
+      "primaryFieldId": "fldUIVq8DPWUCdJIL",
+      "fields": [
+        {
+          "id": "fldUIVq8DPWUCdJIL",
+          "name": "同人誌名",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldUoFpsw0l4wQ6Ld",
+          "name": "サークル",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld4dsgNqOkDNBrI9",
+          "name": "作家",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldorzeaSYEL2aXLa",
+          "name": "Series",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldA30P20pQ4uLUFs",
+          "name": "Event",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldwiPF5Plkwu4nBa",
+          "name": "Publication date",
+          "type": "date"
+        },
+        {
+          "id": "fldyG9N9N3HtyvX75",
+          "name": "Content rating",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld4NCdOIodxfGLxi",
+          "name": "Cover",
+          "type": "multipleAttachments"
+        },
+        {
+          "id": "fldRpgDEso4vSK35K",
+          "name": "Purchase link",
+          "type": "url"
+        },
+        {
+          "id": "fldZ5xxsLS5PidOCm",
+          "name": "Notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tblRFkA38JTMTPbrs",
+      "name": "書籍",
+      "primaryFieldId": "fld58EXH82W1WmOd4",
+      "fields": [
+        {
+          "id": "fld58EXH82W1WmOd4",
+          "name": "単行本のタイトル",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldgfL8imuQxzOsnz",
+          "name": "作品",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld3CVzy3LjZ3TPza",
+          "name": "インプリント",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldhnLI17yjSHZ6pc",
+          "name": "巻数",
+          "type": "number"
+        },
+        {
+          "id": "flduxvEtuRcPg4Ckc",
+          "name": "作家",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldqKIBxlOoQsCEHL",
+          "name": "挿絵画家",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldkufBMj5n0FFt4n",
+          "name": "status",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld3HacqtxYW4fsbb",
+          "name": "purchases",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldWoHzvPBYlESbgp",
+          "name": "cover",
+          "type": "multipleAttachments"
+        },
+        {
+          "id": "fldLxwpIAJOhIKqZr",
+          "name": "publish date",
+          "type": "date"
+        },
+        {
+          "id": "fldPEUe4hIuKVjDYY",
+          "name": "Created",
+          "type": "createdTime"
+        },
+        {
+          "id": "fldAonCTOfwkWk73L",
+          "name": "Last Modified",
+          "type": "lastModifiedTime"
+        },
+        {
+          "id": "fldlLk9S9DvD4w5v0",
+          "name": "notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tblLmf6jJQaXMOw8i",
+      "name": "雑誌",
+      "primaryFieldId": "fldQ9XRZoPcuHjfJF",
+      "fields": [
+        {
+          "id": "fldQ9XRZoPcuHjfJF",
+          "name": "雑誌名",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldMyiBwkhozUZw1C",
+          "name": "Romanized name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldXtnsYiWdOgeSsV",
+          "name": "publisher",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldPfKjAyO4XgiGjZ",
+          "name": "type",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld63so8yYA4GPtDf",
+          "name": "demographic",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldxcQbhHzmMCbtvV",
+          "name": "schedule",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldWvrVSrduTqmMOQ",
+          "name": "English publisher name",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldbXLU8JWObyRlnV",
+          "name": "号",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldQmLcv4Km3bewy2",
+          "name": "合計",
+          "type": "count"
+        },
+        {
+          "id": "fldTemeO1t4nLIV33",
+          "name": "Notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tbln0j9HE34uKopkl",
+      "name": "号",
+      "primaryFieldId": "fldlGjxaRToymL9Fk",
+      "fields": [
+        {
+          "id": "fldlGjxaRToymL9Fk",
+          "name": "title",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldDCHPcQ81kSDbWH",
+          "name": "periodical",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldW4YtUbRzn8CXpM",
+          "name": "volume number",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldEQs6nsgWQHnSKO",
+          "name": "publication date",
+          "type": "date"
+        },
+        {
+          "id": "fld8rjJcOHlONFU0S",
+          "name": "sale date",
+          "type": "date"
+        },
+        {
+          "id": "fldeU3U2itI4fwvDS",
+          "name": "# of pages",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldQSh68spbEkhQwH",
+          "name": "ISBN / ASIN",
+          "type": "barcode"
+        },
+        {
+          "id": "fldnQJMMhGGvu44Qk",
+          "name": "status",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld9cG7bzZtmlNwiS",
+          "name": "purchases",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldDFe5ob5oDIItuZ",
+          "name": "format",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld89hYXBn0jGa2Wz",
+          "name": "Notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "fldmBKdUdm2uiuAqX",
+          "name": "stories",
+          "type": "multipleRecordLinks"
+        }
+      ]
+    },
+    {
+      "id": "tblXcd6NK8KeiblbU",
+      "name": "作品",
+      "primaryFieldId": "fldPKlN6sDwby3RdR",
+      "fields": [
+        {
+          "id": "fldPKlN6sDwby3RdR",
+          "name": "原題",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldSyxdGUH7xUa9SE",
+          "name": "public title",
+          "type": "formula"
+        },
+        {
+          "id": "fldee2iqL8ivt1jTE",
+          "name": "アンソロジー",
+          "type": "checkbox"
+        },
+        {
+          "id": "fldmQHqpX5w3Kimqy",
+          "name": "完結",
+          "type": "checkbox"
+        },
+        {
+          "id": "fldi2NeEzgtfAImpT",
+          "name": "日本版所持",
+          "type": "number"
+        },
+        {
+          "id": "fldmTLVBEGZ3sc7kN",
+          "name": "日本版既刊",
+          "type": "number"
+        },
+        {
+          "id": "flddTm25eUgBsyrhT",
+          "name": "JP series page",
+          "type": "url"
+        },
+        {
+          "id": "fldGOTmbuXR37XmgF",
+          "name": "US series page",
+          "type": "url"
+        },
+        {
+          "id": "fldMP6sNxYcPnW3WD",
+          "name": "scanlation title",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldswMAtIxcNR830c",
+          "name": "scanlation",
+          "type": "url"
+        },
+        {
+          "id": "fldhTM9HmePCs6WRa",
+          "name": "licensed title",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldNMjYkLDOPngFYd",
+          "name": "Baka Updates",
+          "type": "url"
+        },
+        {
+          "id": "fldh8uGJkSfURFzLy",
+          "name": "関連作品",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldz1HVUDSCkrDZnJ",
+          "name": "関連の種類",
+          "type": "singleSelect"
+        },
+        {
+          "id": "flduN2EfZLH7kErYZ",
+          "name": "licensed?",
+          "type": "checkbox"
+        },
+        {
+          "id": "fldGqPMa1pj3LM3W1",
+          "name": "英語版所持",
+          "type": "number"
+        },
+        {
+          "id": "fldGuBPODYg6kgHA5",
+          "name": "英語版既刊",
+          "type": "number"
+        },
+        {
+          "id": "fldvcndiphGFniCJF",
+          "name": "Japanese publisher",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldbMdPRQAUdj1p7S",
+          "name": "American publisher",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldrrtuHziiLm9ybP",
+          "name": "Unpurchased volumes",
+          "type": "formula"
+        },
+        {
+          "id": "fldMOXrdWLbXKbGdM",
+          "name": "manga",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld2PuePwnVGPauns",
+          "name": "電子の巻",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldIMfkP3EZ3O97wg",
+          "name": "LN volumes",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld2dzeuxXqrO8TF9",
+          "name": "doujinshi",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldRDKH4fwRYhwlJN",
+          "name": "stories",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldgqQNmvfsbeEtcz",
+          "name": "Notes",
+          "type": "richText"
+        },
+        {
+          "id": "fld2BYhCRQmjIzIUZ",
+          "name": "last checked",
+          "type": "dateTime"
+        },
+        {
+          "id": "fldRP5Zf5HYnjqy1n",
+          "name": "Created",
+          "type": "createdTime"
+        },
+        {
+          "id": "fldWbBaeqWJIdQ41v",
+          "name": "Last Modified",
+          "type": "lastModifiedTime"
+        },
+        {
+          "id": "fldpDI1u6D4ixjNR0",
+          "name": "From field: 関連作品",
+          "type": "multipleRecordLinks"
+        }
+      ]
+    },
+    {
+      "id": "tblq56fSC7TeefEdv",
+      "name": "掲載",
+      "primaryFieldId": "fldiEYuCn6ySvoaxy",
+      "fields": [
+        {
+          "id": "fldiEYuCn6ySvoaxy",
+          "name": "Name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldpUzokVZG3Xv0uZ",
+          "name": "type",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldTQ1mdSCrvM9IaD",
+          "name": "publication",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldO26wwrZ1ekBtex",
+          "name": "mangaka",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldjyJn8K5z6FXPgm",
+          "name": "pp.",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldR7OUgJ4Xl9w8uB",
+          "name": "series",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldeUIeqVU7hnRCcN",
+          "name": "chapter no.",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldzs6lJLpiRJXAtK",
+          "name": "scanlation",
+          "type": "url"
+        },
+        {
+          "id": "fldX3eVyWUdQdjh0M",
+          "name": "Notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "fld5kHiF5pcEfwnNp",
+          "name": "音読み (from mangaka)",
+          "type": "multipleLookupValues"
+        }
+      ]
+    },
+    {
+      "id": "tbloW8fK9NsigigJ2",
+      "name": "著者",
+      "primaryFieldId": "fldFQ5Ck7QXFgzta2",
+      "fields": [
+        {
+          "id": "fldFQ5Ck7QXFgzta2",
+          "name": "名前",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldvq98TbVudOW8SX",
+          "name": "ヨミ",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldAGfE7JBsompZHY",
+          "name": "romaji name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldH0yzhCKoqmymOV",
+          "name": "サークル",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldciFdyZ0rrgx4wN",
+          "name": "Baka Updates",
+          "type": "url"
+        },
+        {
+          "id": "fldD3yHYi8eYGu4MQ",
+          "name": "Bsky",
+          "type": "url"
+        },
+        {
+          "id": "fld8K0pGdMNvvmwlg",
+          "name": "X",
+          "type": "url"
+        },
+        {
+          "id": "fldCiyAwQG0VTesbK",
+          "name": "Pixiv",
+          "type": "url"
+        },
+        {
+          "id": "fldEBlUxtY5IxC5Oa",
+          "name": "BOOTH",
+          "type": "url"
+        },
+        {
+          "id": "fldxfpynMC7iFv4Df",
+          "name": "manga",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldSaWp9blEaJ1Nvq",
+          "name": "doujinshi",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldwEHJSGrbIMJBHh",
+          "name": "stories",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldng7v1hW5TnTEtB",
+          "name": "books (author)",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldKvkA9esJvTx4ih",
+          "name": "books (illustrator)",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld8k0MPUiKidvwuE",
+          "name": "電子の巻",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld4FNPRgpyDlG1zz",
+          "name": "別名",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld4P2ykpEcLKaExG",
+          "name": "From field: 別名",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldkrpMtjeARXn7Sa",
+          "name": "notes",
+          "type": "richText"
+        }
+      ]
+    },
+    {
+      "id": "tblNZ6o2JYzDKhSiN",
+      "name": "サークル",
+      "primaryFieldId": "fldUxyWv2m4WMj7z9",
+      "fields": [
+        {
+          "id": "fldUxyWv2m4WMj7z9",
+          "name": "Name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldN9meLJWfJLZqgT",
+          "name": "著者",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldcHPaUfrnBKvZhQ",
+          "name": "ヨミ",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldZsqF0uJgNErk0G",
+          "name": "romaji name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldiySp4i2xdpVj4h",
+          "name": "X",
+          "type": "url"
+        },
+        {
+          "id": "fldjzG0K13KwIuO9o",
+          "name": "メロンブックス",
+          "type": "url"
+        },
+        {
+          "id": "fldeQYXYYeGcmQQvI",
+          "name": "pixiv",
+          "type": "url"
+        },
+        {
+          "id": "fldOpVHVXMMngcGpd",
+          "name": "BOOTH",
+          "type": "url"
+        },
+        {
+          "id": "fldwfnxVmCOGLtzFM",
+          "name": "doujinshi",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fld8GBZ1rkVo8yjRn",
+          "name": "notes",
+          "type": "multilineText"
+        }
+      ]
+    },
+    {
+      "id": "tblQ6uorLlkH1VlaT",
+      "name": "販売店",
+      "primaryFieldId": "fldcnz6l2P2O5h4C0",
+      "fields": [
+        {
+          "id": "fldcnz6l2P2O5h4C0",
+          "name": "name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldnG9fKvVxQurDlI",
+          "name": "URL",
+          "type": "url"
+        },
+        {
+          "id": "fldwEYKtBys3hUFuy",
+          "name": "country",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldlN3xJbVAHLeIvc",
+          "name": "Notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "flduO5fm6NnWsmdM5",
+          "name": "orders",
+          "type": "multipleRecordLinks"
+        }
+      ]
+    },
+    {
+      "id": "tblUYSZt2peIFw2Xa",
+      "name": "購入",
+      "primaryFieldId": "fldM7OjUcCmGIEObw",
+      "fields": [
+        {
+          "id": "fldM7OjUcCmGIEObw",
+          "name": "name",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldLlguggDgJMbhzh",
+          "name": "store order ID",
+          "type": "singleLineText"
+        },
+        {
+          "id": "fldhYNYXnOremEyoo",
+          "name": "date",
+          "type": "date"
+        },
+        {
+          "id": "fldDKvbvTOoIw1xVG",
+          "name": "status",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fldhdrZ9eN7TFEfyy",
+          "name": "販売店",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldnaAbN1tNrCP1T2",
+          "name": "cover (from volumes)",
+          "type": "multipleLookupValues"
+        },
+        {
+          "id": "fldrRgUBC8QBT0Reb",
+          "name": "shipping method",
+          "type": "singleSelect"
+        },
+        {
+          "id": "fld7qIJWQ47pd8qWP",
+          "name": "shipping",
+          "type": "currency"
+        },
+        {
+          "id": "fldfQBI0A7fCW9N2y",
+          "name": "fees",
+          "type": "currency"
+        },
+        {
+          "id": "fldTKH3cicEseJbRv",
+          "name": "total ¥",
+          "type": "currency"
+        },
+        {
+          "id": "fldy2zhd2lIzthMbX",
+          "name": "total $",
+          "type": "currency"
+        },
+        {
+          "id": "fld3G1vGPB3JW7Glw",
+          "name": "order page",
+          "type": "url"
+        },
+        {
+          "id": "fldhRn309xn4uHqLU",
+          "name": "volumes",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldYb7Y4EoWxs5nYj",
+          "name": "LN volumes",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldHVIUNH6U3cE1hK",
+          "name": "issues",
+          "type": "multipleRecordLinks"
+        },
+        {
+          "id": "fldv6dzyQnMdU6qy4",
+          "name": "Created",
+          "type": "createdTime"
+        },
+        {
+          "id": "fldGlR4eD1uSNUKwp",
+          "name": "notes",
+          "type": "multilineText"
+        },
+        {
+          "id": "fldxFQjtpVzBvXxOP",
+          "name": "電子の巻",
+          "type": "multipleRecordLinks"
+        }
+      ]
+    }
+  ]
+}

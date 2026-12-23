@@ -303,7 +303,11 @@ def test_primary_fields_match_the_airtable_schema():
 
     schema = json.loads((REPO / "airtable_schema.json").read_text(encoding="utf-8"))
     by_id = {t["id"]: t for t in schema["tables"]}
-    for name, table_id in config.AIRTABLE_TABLES.items():
+    tables = {
+        **config.AIRTABLE_TABLES,
+        **{name: tid for name, (tid, _) in config.EXCLUDED_TABLES.items()},
+    }
+    for name, table_id in tables.items():
         table = by_id[table_id]
         (primary,) = [f for f in table["fields"] if f["id"] == table["primaryFieldId"]]
         assert config.PRIMARY_FIELD[name] == primary["name"]

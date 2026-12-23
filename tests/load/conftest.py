@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import psycopg
+import pyairtable
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -19,6 +20,17 @@ _spec = importlib.util.spec_from_file_location(
 )
 deploy_conftest = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(deploy_conftest)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_airtable(monkeypatch):
+    """Every pyairtable request goes through Api.request: refuse it, so no test
+    reaches Airtable (airtable-coverage-check global constraints)."""
+
+    def refuse(self, *args, **kwargs):
+        raise AssertionError("no live Airtable request in tests")
+
+    monkeypatch.setattr(pyairtable.Api, "request", refuse)
 
 
 @pytest.fixture(scope="session")
