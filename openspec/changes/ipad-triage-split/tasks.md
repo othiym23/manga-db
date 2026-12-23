@@ -30,7 +30,7 @@ Size: about 5.5 hours. No schema change, no NDL request.
 - [x] 2.5 要確認 items in the pane: the split passes in
       `test_kept_adds_ask_for_owner`, `test_publisher_variants_listed` and
       `test_kept_add_actions_offline` (plan Task 5)
-- [ ] 2.6 The keyboard: `test_triage_split_choice`, and the dialog keys in
+- [x] 2.6 The keyboard: `test_triage_split_choice`, and the dialog keys in
       `test_kept_add_actions_offline` (plan Task 6)
 
 ## 3. Verify and ship

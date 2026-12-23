@@ -4912,7 +4912,7 @@ def test_triage_split_choice(stack, no_candidates, shop_signed_in):
     Inside an open fold; The last one decided; Touch alone; Chosen again after
     a relaunch; Decided elsewhere meanwhile; design D3, D4). The world: cards
     A, B and C, then a fold of 巻次 1–4, then a fold of 巻次 7–9, then D last.
-    Every step is a tap; no key is sent."""
+    The taps first; then the keys (_split_keys)."""
     page = shop_signed_in
     isbn = iter(_isbn13(f"9784774{n:05d}") for n in range(20))
     cards = {
@@ -5038,8 +5038,103 @@ def test_triage_split_choice(stack, no_candidates, shop_signed_in):
         _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
         _reopened(page)
         _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
+        _split_keys(page, stack, isbn)
     finally:
         page.set_viewport_size(SHOP_VIEWPORT)
+
+
+def _split_keys(page, stack, isbn) -> None:
+    """The keyboard in the split (spec client/triage-page: ↓ moves the
+    choice; A key decides; A held key decides once; design D6; Review Focus
+    1 and 2), on a fresh A, B and C, then a closed fold of 巻次 1–3, in a
+    group of their own that sorts first (the newest dates)."""
+    keyed = {
+        name: add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}鍵{name}",
+            publisher="試験社三",
+            release_date=f"2027-06-0{3 - n}",
+        )
+        for n, name in enumerate("ABC")
+    }
+    fold = {
+        n: add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}鍵連載",
+            publisher="試験社三",
+            release_date=f"2027-05-0{4 - n}",
+        )
+        for n in (1, 2, 3)
+    }
+    list_pane = page.locator("#triage-list-pane")
+
+    def row(copy_id):
+        return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+    _reopened(page)
+    row(keyed["A"]).click()
+    _split_chosen(page, keyed["A"], f"{SPLIT_TITLE}鍵A 1")
+    # ↓ twice and ↑ once: B.
+    for key in ("ArrowDown", "ArrowDown", "ArrowUp"):
+        page.keyboard.press(key)
+    _split_chosen(page, keyed["B"], f"{SPLIT_TITLE}鍵B 1")
+    # L (後で): B leaves, and C is chosen.
+    page.keyboard.press("l")
+    expect(row(keyed["B"])).to_have_count(0)
+    _split_chosen(page, keyed["C"], f"{SPLIT_TITLE}鍵C 1")
+    # L held on A: A leaves and C is chosen; the key's repeat (Playwright's
+    # second down sends repeat: true) decides nothing more. C is still
+    # listed, and ↓ then opens the fold onto its first card (a C decided
+    # would have chosen it already, and ↓ would go to 巻次 2).
+    row(keyed["A"]).click()
+    _split_chosen(page, keyed["A"], f"{SPLIT_TITLE}鍵A 1")
+    page.keyboard.down("l")
+    expect(row(keyed["A"])).to_have_count(0)
+    _split_chosen(page, keyed["C"], f"{SPLIT_TITLE}鍵C 1")
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    expect(row(keyed["C"])).to_be_visible()
+    folds = list_pane.locator("details.fold")
+    expect(folds.first).not_to_have_attribute("open", "")
+    page.keyboard.press("ArrowDown")
+    expect(folds.first).to_have_attribute("open", "")
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    expect(row(keyed["C"])).to_be_visible()
+    # ⌘L and ⌃D are Safari's and iPadOS's (Review Focus 1): nothing.
+    page.keyboard.press("Meta+l")
+    page.keyboard.press("Control+d")
+    # ☰ open, then 並べ替え open (Review Focus 2): ↓ and W do nothing.
+    page.locator("#menu-button").click()
+    expect(page.locator("#menu")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("w")
+    page.locator("#menu-button").click()
+    expect(page.locator("#menu")).to_be_hidden()
+    page.locator("#sort-button").click()
+    expect(page.locator("#sort-menu")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("w")
+    page.keyboard.press("Escape")
+    expect(page.locator("#sort-menu")).to_be_hidden()
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    # At 1024 px, one column: W does nothing.
+    page.set_viewport_size(SHOP_VIEWPORT)
+    page.keyboard.press("w")
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    expect(row(keyed["C"])).to_be_visible()
+    # A decision is sent at once (online), so the server tells what was
+    # decided: A and B, and not C or 巻次 1.
+    _from_menu(page, "#send")
+    for copy_id in (keyed["A"], keyed["B"]):
+        _await_status(page, stack, copy_id, "queued")
+    _sync_idle(page)
+    assert _status(stack, keyed["C"]) == "pending"
+    assert _status(stack, fold[1]) == "pending"
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
@@ -9225,6 +9320,32 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
         expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
             "aria-current", "true"
         )
+        # Typing in a form (design D6): K3's 本から作成 tapped in the pane;
+        # with the work search focused, then the dialog's キャンセル, an arrow
+        # (↓, or ↑ when K3 is last, so it would move) and L move nothing and
+        # queue nothing.
+        queued = len(page.evaluate(READ_QUEUES)["outbox"])
+        last = list_pane.evaluate(
+            """(pane, op) => {
+              const items = [...pane.querySelectorAll(
+                "#variants > li, #kept > li, #triage-list article.candidate, #triage-list details.fold")];
+              return items.at(-1)?.dataset.opId === op;
+            }""",
+            k3,
+        )
+        arrow = "ArrowUp" if last else "ArrowDown"
+        pane.locator(f'li[data-op-id="{k3}"] button.make').click()
+        expect(dialog).to_be_visible()
+        for field in ("input[name=workQuery]", "button.cancel"):
+            dialog.locator(field).focus()
+            page.keyboard.press(arrow)
+            page.keyboard.press("l")
+            expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
+                "aria-current", "true"
+            )
+            assert len(page.evaluate(READ_QUEUES)["outbox"]) == queued, field
+        dialog.locator("button.cancel").click()
+        expect(dialog).to_be_hidden()
     finally:
         page.set_viewport_size({"width": 390, "height": 844})
 
