@@ -3,7 +3,9 @@
 // #view-doujinshi, over the synced data, so it works with no network. The
 // rules are entry.js's; this module holds the view's state, draws it, keeps a
 // draft in prefs as the owner types, and queues the entry (sync.js kind
-// `doujinshi`).
+// `doujinshi`). It also holds 「購入済みにする」 (D12: sync.js kind `bought`)
+// and its date sheet, #bought-sheet, offered by the form's duplicate notice,
+// the market cards and circle browsing.
 import { snapshot } from "./cache.js";
 import {
   dateChoice,
@@ -13,6 +15,7 @@ import {
   iterationOf,
   kanaReading,
   localRows,
+  noonTokyo,
   normalizeReading,
   readingProblem,
   scheduleDays,
@@ -20,8 +23,8 @@ import {
 } from "./entry.js";
 import { applyLabels, t } from "./i18n.js";
 import { del, get, put } from "./idb.js";
-import { searchCircles } from "./search.js";
-import { applyEntry, enqueue } from "./sync.js";
+import { markableCopy, searchCircles } from "./search.js";
+import { applyEntry, enqueue, setLocalStatus } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -53,6 +56,8 @@ let hooks = { show: () => {}, refresh: () => {}, send: () => {} };
 let state = null;
 let data = null;
 let sending = false;
+// The held copy the duplicate notice offers to mark bought, or null.
+let duplicateCopy = null;
 
 const today = () => todayOf(new Date());
 
@@ -99,10 +104,18 @@ function say(line, key) {
 }
 
 async function readData() {
-  const [circles, standIns, events, iterations, ratings, books] = await Promise.all(
-    ["サークル", "stand_in_circle", "即売会", "即売会_回次", "成人指定", "同人誌_一覧"].map(snapshot),
+  const [circles, standIns, events, iterations, ratings, books, wanted] = await Promise.all(
+    [
+      "サークル",
+      "stand_in_circle",
+      "即売会",
+      "即売会_回次",
+      "成人指定",
+      "同人誌_一覧",
+      "doujinshi_purchase_list",
+    ].map(snapshot),
   );
-  return { circles, standIns, events, iterations, ratings, books };
+  return { circles, standIns, events, iterations, ratings, books, wanted };
 }
 
 function saveDraft() {
@@ -353,9 +366,9 @@ function problemOf() {
   return null;
 }
 
-// D16: a held 同人誌 like the entry, shown with its status; 「別の同人誌として
-// 登録」 sends the entry anyway. (The want and pending ones' 「購入済みにする」
-// is plan Task 5's.)
+// D16: a held 同人誌 like the entry, shown with its status; 「購入済みにする」
+// for its `want` or `pending` copy (D12, with the form's date), and
+// 「別の同人誌として登録」, which sends the entry anyway.
 function showDuplicate(book) {
   const box = $("#entry-duplicate");
   const statuses = (book.item_statuses ?? []).map((s) => t(`status.${s}`)).join(" · ");
@@ -364,6 +377,13 @@ function showDuplicate(book) {
   if (statuses) text.append(" ", el("span", { className: "status", text: statuses }));
   const parts = [text];
   if (book.所蔵) parts.push(el("p", { className: "owned", i18n: "ownedAlready" }));
+  const local = new Map(data.wanted.map((row) => [row.個別資料_id, row.status]));
+  duplicateCopy = markableCopy(book, local);
+  if (duplicateCopy) {
+    parts.push(
+      el("button", { className: "bought", i18n: "markBought", attrs: { type: "button" } }),
+    );
+  }
   parts.push(
     el("button", { className: "another", i18n: "addAsAnother", attrs: { type: "button" } }),
   );
@@ -448,7 +468,62 @@ async function submit() {
   }
 }
 
-function cancel() {
+// 「購入済みにする」 (D12): queues the copy's compare-and-set from the status
+// shown to `purchased`, with `date` at noon in Japan (D8) as its purchase
+// date and no 購入, and shows it at once: the copy leaves the market and
+// circle browsing counts it owned. Never for a copy still waiting to be sent
+// (a local id, D15): its callers don't offer it. Writes no lastEvent: the
+// date is a purchase date, as a 既刊's is.
+const marking = new Set();
+export async function markBought(row, date) {
+  const id = row.個別資料_id;
+  if (marking.has(id) || !date) return;
+  marking.add(id);
+  try {
+    await enqueue(
+      "bought",
+      { id, from: row.status, to: "purchased", purchase_date: noonTokyo(date), label: row.title },
+      (tx) => setLocalStatus(tx, id, "purchased"),
+    );
+  } finally {
+    marking.delete(id);
+  }
+  hooks.refresh();
+  hooks.send();
+}
+
+// The sheet's date, prefilled as the form's (D12, D14): from the event last
+// used on the device, today when it is one of its days, else its first day;
+// with no schedule or no event, today. A 既刊's debut event is never the
+// event last used (D8), so it never decides this date.
+async function boughtDate() {
+  const [iterations, last] = await Promise.all([snapshot("即売会_回次"), get("prefs", LAST_EVENT)]);
+  const iteration = last ? iterationOf(iterations, last.即売会_id, last.回次) : null;
+  return dateChoice(scheduleDays(iteration), today()).chosen;
+}
+
+// #bought-sheet for `row` ({個別資料_id, status, title}): the date, then
+// 「購入済みにする」 marks it bought; キャンセル or Escape does nothing.
+export async function openBoughtSheet(row) {
+  const dialog = $("#bought-sheet");
+  if (dialog.open) return;
+  $("#bought-sheet-title").textContent = row.title ?? "";
+  $("#bought-date").value = await boughtDate();
+  applyLabels(dialog);
+  dialog.returnValue = "";
+  dialog.addEventListener(
+    "close",
+    () => {
+      if (dialog.returnValue === "confirm") markBought(row, $("#bought-date").value);
+    },
+    { once: true },
+  );
+  dialog.showModal();
+}
+
+// Leaves the form for the panel it was opened from, dropping the draft
+// (キャンセル, or the held copy marked bought instead).
+function leave() {
   const from = state?.from ?? "list";
   state = null;
   del("prefs", DRAFT).catch(() => {});
@@ -462,7 +537,7 @@ export function initEntryForm(given) {
     event.preventDefault();
     submit();
   });
-  $("#entry-cancel").addEventListener("click", cancel);
+  $("#entry-cancel").addEventListener("click", leave);
   $("#entry-title").addEventListener("input", (event) => {
     state.title = event.target.value;
     changed();
@@ -565,6 +640,15 @@ export function initEntryForm(given) {
     drawStatus();
   });
   $("#entry-duplicate").addEventListener("click", (event) => {
+    if (event.target.closest("button.bought") && duplicateCopy) {
+      // The held one instead (D16): no entry is queued.
+      const copy = duplicateCopy;
+      const { date } = state;
+      duplicateCopy = null;
+      leave();
+      markBought(copy, date);
+      return;
+    }
     if (!event.target.closest("button.another")) return;
     state.another = true;
     submit();

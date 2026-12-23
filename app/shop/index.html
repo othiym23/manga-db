@@ -869,7 +869,9 @@
       </article>
     </template>
 
-    <!-- A wanted 同人誌 copy's card (lists.js), in the market preset. -->
+    <!-- A wanted or pending 同人誌 copy's card (lists.js), in the market
+         preset: 「購入済みにする」 (doujinshi-entry D12), or 「送信待ち」 and
+         no buttons for an entry still waiting to be sent (D15). -->
     <template id="doujinshi-card">
       <article class="card doujinshi">
         <div class="body">
@@ -877,8 +879,12 @@
           <p class="imprint" data-field="circles"></p>
           <p class="edition" data-field="event"></p>
           <p class="status"></p>
+          <p class="waiting" data-i18n="pending" hidden>送信待ち</p>
           <button type="button" class="cart" data-i18n="addToCart">
             カゴに入れる
+          </button>
+          <button type="button" class="bought" data-i18n="markBought">
+            購入済みにする
           </button>
         </div>
       </article>
@@ -977,6 +983,25 @@
           番号を直す
         </button>
         <button value="record" data-i18n="memberRecord">このまま記録</button>
+      </form>
+    </dialog>
+
+    <!-- 「購入済みにする」 (entry-form.js; doujinshi-entry D12): the book, the
+         purchase date (prefilled as the entry form's date is) and one tap to
+         confirm. Escape cancels. -->
+    <dialog id="bought-sheet" aria-labelledby="bought-sheet-title">
+      <form method="dialog">
+        <p><strong id="bought-sheet-title"></strong></p>
+        <label>
+          <span data-i18n="entry.date">日付</span>
+          <input id="bought-date" name="date" type="date" required />
+        </label>
+        <button value="confirm" class="confirm primary" data-i18n="markBought">
+          購入済みにする
+        </button>
+        <button value="cancel" class="cancel" formnovalidate data-i18n="cancel">
+          キャンセル
+        </button>
       </form>
     </dialog>
 

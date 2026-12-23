@@ -412,6 +412,7 @@ CIRCLE = "試験サークル"
 CIRCLE_ROMAJI = "Shiken Circle"
 DOUJINSHI_OWNED = f"{TITLE}同人誌・所蔵"
 DOUJINSHI_WANT = f"{TITLE}同人誌・欲しい"
+DOUJINSHI_PENDING = f"{TITLE}同人誌・未定"
 MARKET = "コミックマーケット"
 SERIES_1 = f"{TITLE}レーベル一"
 SERIES_2 = f"{TITLE}レーベル二"
@@ -8643,10 +8644,11 @@ def test_triage_sections(stack, world, no_candidates, shop_signed_in):
 
 
 def _doujinshi(stack) -> dict:
-    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`
-    and one `want` 同人誌, the wanted one at コミックマーケット 109, and a
-    placement there on 2026-12-30 at め-01a. Returns the copy ids ("owned",
-    "want"), the 同人誌 ids ("owned_book", "want_book") and the circle id."""
+    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`,
+    one `want` and one `pending` 同人誌, the wanted one at コミックマーケット
+    109, and a placement there on 2026-12-30 at め-01a. Returns the copy ids
+    ("owned", "want", "pending"), the 同人誌 ids ("owned_book", "want_book",
+    "pending_book") and the circle id."""
     with psycopg.connect(stack["dsn"]) as conn:
         (circle,) = conn.execute(
             "INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, "
@@ -8668,6 +8670,7 @@ def _doujinshi(stack) -> dict:
         for key, title, status in (
             ("owned", DOUJINSHI_OWNED, "shelved"),
             ("want", DOUJINSHI_WANT, "want"),
+            ("pending", DOUJINSHI_PENDING, "pending"),
         ):
             (book,) = conn.execute(
                 "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
@@ -8703,7 +8706,8 @@ def doujinshi(stack, world):
 
 
 def _circle(page, circle_id: int):
-    return page.locator(f'#circle-results [data-circle-id="{circle_id}"]')
+    # The section: its 「同人誌を登録」 button carries the id too.
+    return page.locator(f'#circle-results section.circle[data-circle-id="{circle_id}"]')
 
 
 def _circle_book(page, circle_id: int, book_id: int):
@@ -8718,18 +8722,48 @@ def _group_of(page, copy_id: int):
 
 
 def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
+    """Also Scenario An announced 同人誌 at the market, and Changed elsewhere
+    (doujinshi-entry D12, D17)."""
     page = shop_signed_in
     _fresh(page)
-    want = doujinshi["want"]
-    _shows(page, [world["a1"]], [want, doujinshi["owned"]])  # not on the want list
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    # Not on the want list.
+    _shows(page, [world["a1"]], [want, pending, doujinshi["owned"]])
     _preset(page, "market")
     card = _card(page, want)
     expect(card).to_contain_text(DOUJINSHI_WANT)
     expect(card).to_contain_text(CIRCLE)
     expect(card).to_contain_text(f"{MARKET} 109")
+    expect(card.locator("button.bought")).to_have_text("購入済みにする")
     group = _group_of(page, want)
     expect(group).to_have_class("group-circle")
     expect(group).to_have_text(CIRCLE)
+    # The pending one, under the same circle after the wanted one (its title
+    # sorts first), says 「未定」 and can be marked bought.
+    announced = _card(page, pending)
+    expect(announced).to_contain_text(DOUJINSHI_PENDING)
+    expect(announced.locator(".status")).to_have_text("未定")
+    expect(announced.locator("button.bought")).to_have_text("購入済みにする")
+    expect(_group_of(page, pending)).to_have_text(CIRCLE)
+    expect(
+        page.locator(
+            f'xpath=//article[@data-copy-id="{want}"]'
+            f'/following-sibling::article[@data-copy-id="{pending}"]'
+        )
+    ).to_have_count(1)
+    # Changed elsewhere: shelved after the snapshot was read, so marking it
+    # bought ends in attention, and the copy stays shelved.
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (pending,))
+    announced.locator("button.bought").click()
+    sheet = page.locator("#bought-sheet")
+    expect(sheet).to_be_visible()
+    sheet.locator("button.confirm").click()
+    expect(page.locator("#attention li", has_text=DOUJINSHI_PENDING)).to_contain_text(
+        "他で変更済み"
+    )
+    assert _status(stack, pending) == "shelved"
+    _shows(page, [want], [pending])
     _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
     # A store filter saved at a bookstore narrows the books only.
     page.select_option("#store", label=STORE)

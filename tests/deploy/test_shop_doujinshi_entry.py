@@ -10,6 +10,7 @@ shared context's refresh token.
 """
 
 from datetime import datetime
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -21,6 +22,7 @@ from tests.deploy.conftest import docker_available
 from tests.deploy.test_shop_stack import (
     CIRCLE,
     DOUJINSHI_OWNED,
+    DOUJINSHI_WANT,
     MARKET,
     SHOP,
     TITLE,
@@ -32,6 +34,8 @@ from tests.deploy.test_shop_stack import (
     _open_menu,
     _preset,
     _shop_context,
+    _await_status,
+    _card,
     _sync_idle,
 )
 
@@ -139,6 +143,17 @@ def _outbox(page) -> list:
     return _device_queues(page)["outbox"]
 
 
+def _kinds(page) -> list:
+    """The outbox's kinds, sorted (it is read in op id order)."""
+    return sorted(entry["kind"] for entry in _outbox(page))
+
+
+def _form_date(page) -> str:
+    """The form's date, from whichever control it shows (D14)."""
+    day = page.locator("#entry-day")
+    return (day if day.is_visible() else page.locator("#entry-date")).input_value()
+
+
 def _await_sent(page, timeout_ms: int = 20_000) -> None:
     """Until the outbox is empty (each poll a page wait, not a sleep)."""
     for _ in range(timeout_ms // 100):
@@ -191,7 +206,9 @@ def _entered(stack, title: str) -> dict:
 def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, webkit):
     """Scenarios Entered offline at the event; A new circle offline; Two
     entries share a new circle; A hiragana reading is converted; The event is
-    remembered (client/shopping-pwa: A 同人誌 is entered from the market)."""
+    remembered (client/shopping-pwa: A 同人誌 is entered from the market); A
+    wanted book bought offline; An entry waiting to be sent can't be marked
+    bought (A held 同人誌 is marked bought at the event)."""
     context = _shop_context(
         webkit,
         stack,
@@ -208,6 +225,17 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
         context.set_offline(True)
         page.clock.set_fixed_time(datetime(2026, 12, 30, 0, 30, tzinfo=TOKYO))
 
+        # 0. A wanted book bought offline (D12): 「購入済みにする」 on its
+        # market card, the date kept; the card leaves the market at once.
+        wanted = _card(page, doujinshi["want"])
+        wanted.locator("button.bought").click()
+        sheet = page.locator("#bought-sheet")
+        expect(sheet.locator("input[type=date]")).to_have_value("2026-12-30")
+        sheet.locator("button.confirm").click()
+        expect(sheet).to_be_hidden()
+        expect(wanted).to_have_count(0)
+        assert _kinds(page) == ["bought"], _device_queues(page)
+
         # 1. Under the cached circle at コミックマーケット 109, all ages, the
         # date and status as prefilled; 「送信」 tapped twice queues one entry.
         winter = f"{TITLE}冬の本"
@@ -220,7 +248,7 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
         _rating(page, "All ages")
         page.dblclick("#entry-send")
         _closed_on_send(page)
-        assert len(_outbox(page)) == 1, _device_queues(page)
+        assert _kinds(page) == ["bought", "doujinshi"], _device_queues(page)
         # Circle browsing lists it as owned at once.
         _from_menu(page, '[data-menu="search"]')
         page.fill("#search-input", CIRCLE)
@@ -238,6 +266,11 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
         _status(page, "want").click()
         _rating(page, "All ages")
         _send(page)
+        # Its market card waits to be sent: no 「購入済みにする」, and no
+        # cart button, whose status write the server would refuse (D15).
+        waiting = page.locator("#list article.card.doujinshi", has_text=cat)
+        expect(waiting).to_contain_text("送信待ち")
+        expect(waiting.locator("button")).to_have_count(0)
 
         # 3. The new circle, offered by the search now.
         cat2 = f"{TITLE}ねこの本2"
@@ -246,7 +279,7 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
         _choose_circle(page, "ネココウ", NEKO)
         _rating(page, "All ages")
         _send(page)
-        assert len(_outbox(page)) == 3, _device_queues(page)
+        assert len(_outbox(page)) == 4, _device_queues(page)
 
         # The event is remembered.
         _open_form(page)
@@ -272,6 +305,14 @@ def test_entry_offline_at_the_event(stack, world, doujinshi, shop_aal2_context, 
         assert _entered(stack, cat)["circles"] == [NEKO]
         assert _entered(stack, cat)["status"] == "want"
         assert _entered(stack, cat2)["circles"] == [NEKO]
+        # The wanted book bought offline: purchased on 2026-12-30 in Japan,
+        # with no 購入.
+        bought = _entered(stack, DOUJINSHI_WANT)
+        assert (bought["status"], bought["day"], bought["items"]) == (
+            "purchased",
+            datetime(2026, 12, 30).date(),
+            0,
+        ), bought
         with psycopg.connect(stack["dsn"]) as conn:
             (made,) = conn.execute(
                 "SELECT count(*) FROM サークル WHERE 優先名称 = %s", (NEKO,)
@@ -362,9 +403,9 @@ def test_entry_dates_and_pending(stack, world, entry_events, shop_signed_in):
 
 
 def test_entry_checks_on_device(stack, world, doujinshi, shop_signed_in):
-    """Scenarios A reading the rules refuse; No rating, no request; and the
-    draft kept across a reload (Review Focus 3), and a held 同人誌 shown
-    before sending (D16)."""
+    """Scenarios A reading the rules refuse; No rating, no request; Offered
+    from the entry form; and the draft kept across a reload (Review Focus 3),
+    and a held 同人誌 shown before sending (D16)."""
     page = shop_signed_in
     _fresh(page)
     _open_form(page)
@@ -400,7 +441,63 @@ def test_entry_checks_on_device(stack, world, doujinshi, shop_signed_in):
     expect(duplicate).to_contain_text(DOUJINSHI_OWNED)
     expect(duplicate).to_contain_text("所蔵あり")
     expect(duplicate.locator("button.another")).to_have_text("別の同人誌として登録")
+    expect(duplicate.locator("button.bought")).to_have_count(0)  # owned
     assert _outbox(page) == []
+
+    # Offered from the entry form: the held wanted one, marked bought with
+    # the form's date, and no entry queued.
+    page.fill("#entry-title", DOUJINSHI_WANT)
+    page.click("#entry-send")
+    expect(duplicate).to_contain_text(DOUJINSHI_WANT)
+    date = _form_date(page)
+    duplicate.locator("button.bought").click()
+    expect(page.locator("#view-doujinshi")).to_be_hidden()
+    _await_status(page, stack, doujinshi["want"], "purchased")
+    assert "doujinshi" not in _kinds(page), _device_queues(page)
+    got = _entered(stack, DOUJINSHI_WANT)
+    assert (str(got["day"]), got["items"]) == (date, 0), got
+
+
+def test_local_entry_survives_circle_lookup(stack, world, doujinshi, shop_signed_in):
+    """Review Focus 1: a waiting entry under a held circle stays listed in
+    circle browsing once circle_or_title_lookup has answered, entered from
+    the circle's own 「同人誌を登録」. The entry's send is aborted, so it stays
+    queued while online."""
+    page = shop_signed_in
+    _fresh(page)
+    _preset(page, "market")
+    expect(_card(page, doujinshi["want"])).to_be_visible()  # the snapshot holds it
+    route = "**/rest/v1/rpc/record_doujinshi"
+    page.route(route, lambda r: r.abort())
+    try:
+        _from_menu(page, '[data-menu="search"]')
+        lookup = "/rest/v1/rpc/circle_or_title_lookup"
+        with page.expect_response(lambda r: unquote(r.url).endswith(lookup)) as answer:
+            page.fill("#search-input", CIRCLE)
+        assert answer.value.ok, answer.value.text()
+        circle = _circle(page, doujinshi["circle"])
+        held = circle.locator(f'li[data-doujinshi-id="{doujinshi["want_book"]}"]')
+        expect(held.locator("button.bought")).to_have_text("購入済みにする")
+        circle.locator("button.add-doujinshi").click()
+        expect(page.locator("#view-doujinshi")).to_be_visible()
+        expect(page.locator("#entry-chosen li", has_text=CIRCLE)).to_be_visible()
+        local = f"{TITLE}検索の本"
+        page.fill("#entry-title", local)
+        _status(page, "want").click()
+        _rating(page, "All ages")
+        _send(page)
+        expect(page.locator("#view-search")).to_be_visible()
+        book = circle.locator("li", has_text=local)
+        expect(book).to_have_attribute("data-state", "wanted")
+        expect(book).to_contain_text("送信待ち")
+        expect(book.locator("button")).to_have_count(0)
+        # Still listed after the pass that failed to send it, and the queued
+        # entry is still there.
+        _sync_idle(page)
+        expect(book).to_be_visible()
+        assert _kinds(page) == ["doujinshi"], _device_queues(page)
+    finally:
+        page.unroute(route)
 
 
 REFUSAL = {

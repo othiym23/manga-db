@@ -90,7 +90,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { refusalField } from "./entry.js";
-import { hasEntryDraft, initEntryForm, openEntryForm } from "./entry-form.js";
+import { hasEntryDraft, initEntryForm, openBoughtSheet, openEntryForm } from "./entry-form.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
@@ -2488,6 +2488,34 @@ initEntryForm({
   send: () => sync(),
 });
 $("#add-doujinshi").addEventListener("click", () => openEntryForm({ from: "list" }));
+
+// 「購入済みにする」 on a 同人誌's market card (doujinshi-entry D12): the
+// date sheet, from the status the card shows.
+$("#list").addEventListener("click", async (event) => {
+  const button = event.target.closest("article.card button.bought");
+  if (!button) return;
+  const card = button.closest("article.card");
+  const id = Number(card.dataset.copyId);
+  const row = (await snapshot("doujinshi_purchase_list")).find((r) => r.個別資料_id === id);
+  if (!row) return;
+  openBoughtSheet({ 個別資料_id: id, status: card.dataset.status, title: row.title });
+});
+
+// Circle browsing: 「購入済みにする」 on a wanted or pending 同人誌 (D12), and
+// 「同人誌を登録」 with the circle chosen (D13), back to the search after.
+$("#circle-results").addEventListener("click", (event) => {
+  const bought = event.target.closest("button.bought");
+  if (bought) {
+    openBoughtSheet({
+      個別資料_id: Number(bought.dataset.copyId),
+      status: bought.dataset.status,
+      title: bought.closest("li").querySelector(".title")?.textContent ?? "",
+    });
+    return;
+  }
+  const add = event.target.closest("button.add-doujinshi");
+  if (add) openEntryForm({ circleId: Number(add.dataset.circleId), from: "search" });
+});
 
 showPanel("list");
 boot();

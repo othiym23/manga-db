@@ -829,6 +829,48 @@ select {
   box-shadow: none;
 }
 
+/* 「購入済みにする」 beside 「カゴに入れる」 on a 同人誌's card, and under a
+   book in circle browsing (doujinshi-entry D12); and 「同人誌を登録」 under a
+   circle's books. */
+.card button.bought {
+  margin: 0.35rem 0 0 0.4rem;
+}
+
+#circle-results button.bought,
+#circle-results button.add-doujinshi {
+  margin-top: 0.35rem;
+}
+
+/* An entry still waiting to be sent (D15). */
+.card .waiting,
+#circle-results .waiting {
+  color: var(--muted);
+}
+
+/* The date sheet of 「購入済みにする」 (D12). */
+#bought-sheet {
+  max-width: min(22rem, calc(100vw - 2rem));
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+#bought-sheet form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#bought-sheet p,
+#bought-sheet label {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+#bought-sheet label {
+  display: grid;
+}
+
 /* The 会計 board (mockup Checkout): store and time side by side, a line per
    copy with its price on the right, then the totals and 「購入を記録」. */
 #board {

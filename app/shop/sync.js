@@ -331,13 +331,16 @@ function failure(error, status) {
 
 // D5: compare-and-set. Zero rows back means the copy is no longer `from`: if
 // it is already `to`, an earlier send got through (a replay); otherwise the
-// copy changed elsewhere, and the write needs attention.
-async function replayStatus({ payload: { id, from, to } }) {
+// copy changed elsewhere, and the write needs attention. A `bought` write
+// (「購入済みにする」, doujinshi-entry D12) sets its purchase_date with the
+// status, in the same compare-and-set.
+async function replayStatus({ payload: { id, from, to, purchase_date } }) {
+  const change = purchase_date ? { status: to, purchase_date } : { status: to };
   const { data, error, status } = await withRetry(
     timedRequest((signal) =>
       db
         .from("個別資料")
-        .update({ status: to })
+        .update(change)
         .eq("id", id)
         .eq("status", from)
         .select("id,status")
@@ -462,6 +465,8 @@ const REPLAY = {
   issue_want: replayRpc("want_magazine_issue"),
   triage: replayTriage,
   doujinshi: replayDoujinshi,
+  // 「購入済みにする」 (doujinshi-entry D12): a status write with its date.
+  bought: replayStatus,
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot, given the
@@ -476,6 +481,7 @@ const REAPPLY = {
   triage: applyDecision,
   // No SETTLED.doujinshi: a refused entry is dismissed by the owner.
   doujinshi: applyEntry,
+  bought: (t, { id, to }) => setLocalStatus(t, id, to),
 };
 
 // Whether the server has the add `opId` and it is no longer kept.
@@ -500,6 +506,13 @@ const SETTLED = {
   status: ({ id, to }, rows) =>
     COPY_SOURCES.some((name) =>
       (rows[name] ?? []).some((row) => row["個別資料_id"] === id && row.status === to),
+    ),
+  // A `purchased` 同人誌 copy leaves doujinshi_purchase_list, so 同人誌_一覧's
+  // copy statuses are read as well (doujinshi-entry D12).
+  bought: ({ id, to }, rows) =>
+    SETTLED.status({ id, to }, rows) ||
+    (rows["同人誌_一覧"] ?? []).some((row) =>
+      (row["個別資料_id"] ?? []).some((copy, i) => copy === id && row.item_statuses?.[i] === to),
     ),
   add: (_payload, rows, opId) => (rows.shop_add_state ?? []).some((row) => row.op_id === opId),
   add_status: ({ add_op_id, status }, rows) =>
