@@ -20,6 +20,9 @@ from playwright.sync_api import expect
 from tests.deploy import test_shop_stack as shop_stack
 from tests.deploy.conftest import docker_available
 from tests.deploy.test_shop_stack import (
+    _circle_book,
+    _open_search,
+    _record,
     CIRCLE,
     DOUJINSHI_OWNED,
     DOUJINSHI_WANT,
@@ -590,3 +593,131 @@ def test_entry_form_fits(stack, world, shop_signed_in):
                 expect(send).to_be_in_viewport()
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def _copy(stack, copy_id: int) -> tuple:
+    """The copy's status and purchase date."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        return conn.execute(
+            "SELECT status::text, purchase_date FROM 個別資料 WHERE id = %s", (copy_id,)
+        ).fetchone()
+
+
+def _sync(page) -> None:
+    """☰ → 同期, then until the outbox and attention are empty."""
+    _open_menu(page)
+    page.click("#send")
+    _await_sent(page)
+
+
+def _mark_bought(page, book) -> None:
+    """「購入済みにする」 on a circle's 同人誌, confirmed with the date shown."""
+    book.locator("button.bought").click()
+    sheet = page.locator("#bought-sheet")
+    sheet.locator("button.confirm").click()
+    expect(sheet).to_be_hidden()
+
+
+def test_undo_bought(stack, world, doujinshi, shop_signed_in):
+    """Scenarios A mistaken tap put right online; Offered in title search;
+    Undone offline after it was sent; Undone before it was sent; Bought at
+    会計; Not offered on a shelved copy (client/shopping-pwa: A 同人誌 marked
+    bought is put back to 買いたい; undo-bought D1–D6). One world: the
+    `want` copy is marked bought and put back in each way in turn."""
+    page = shop_signed_in
+    context = page.context
+    want, circle = doujinshi["want"], doujinshi["circle"]
+    _fresh(page)
+    _preset(page, "market")
+    expect(_card(page, want)).to_be_visible()
+    _sync_idle(page)
+    _open_search(page)
+    lookup = "/rest/v1/rpc/circle_or_title_lookup"
+    with page.expect_response(lambda r: unquote(r.url).endswith(lookup)):
+        page.fill("#search-input", "シケン")
+    book = _circle_book(page, circle, doujinshi["want_book"])
+
+    # Not offered on a shelved copy.
+    shelved = _circle_book(page, circle, doujinshi["owned_book"])
+    expect(shelved).to_have_attribute("data-state", "owned")
+    expect(shelved.locator("button")).to_have_count(0)
+
+    # A mistaken tap put right online: marked bought and sent, then put back
+    # there; at once wanted with 「購入済みにする」, and the copy want with no
+    # purchase date after the sync, nothing waiting.
+    _mark_bought(page, book)
+    expect(book.locator("button.unbought")).to_have_text("買いたいに戻す")
+    _await_sent(page)
+    assert _copy(stack, want)[0] == "purchased"
+    _sync_idle(page)
+    book.locator("button.unbought").click()
+    expect(book).to_have_attribute("data-state", "wanted")
+    expect(book.locator("button.bought")).to_have_text("購入済みにする")
+    _await_sent(page)
+    assert _copy(stack, want) == ("want", None)
+    # Its card is back at the market.
+    _from_menu(page, '[data-menu="list"]')
+    _preset(page, "market")
+    expect(_card(page, want)).to_be_visible()
+
+    # Offered in title search, for a copy purchased elsewhere; undone offline
+    # after it was sent: one write waits until the network returns.
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "UPDATE 個別資料 SET status = 'purchased', "
+            "purchase_date = '2026-12-30 12:00+09' WHERE id = %s",
+            (want,),
+        )
+    _fresh(page)
+    _sync_idle(page)
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_WANT)
+    result = page.locator(
+        f'#search-results li[data-doujinshi-id="{doujinshi["want_book"]}"]'
+    )
+    expect(result.locator("button.unbought")).to_have_text("買いたいに戻す")
+    context.set_offline(True)
+    try:
+        result.locator("button.unbought").click()
+        expect(result).to_have_attribute("data-status", "want")
+        assert _kinds(page) == ["unbought"], _device_queues(page)
+        assert _copy(stack, want)[0] == "purchased"
+    finally:
+        context.set_offline(False)
+    _sync(page)
+    assert _copy(stack, want) == ("want", None)
+
+    # Undone before it was sent: offline, marked bought then put back with
+    # no send under way, so the waiting write is dropped and nothing is sent.
+    # The circles' lookup answers first, so its redraw can't replace the row
+    # under the tap.
+    with page.expect_response(lambda r: unquote(r.url).endswith(lookup)):
+        page.fill("#search-input", "シケン")
+    expect(book.locator("button.bought")).to_be_visible()
+    context.set_offline(True)
+    try:
+        _mark_bought(page, book)
+        expect(book.locator("button.unbought")).to_be_visible()
+        assert _kinds(page) == ["bought"], _device_queues(page)
+        _sync_idle(page)
+        book.locator("button.unbought").click()
+        expect(book.locator("button.bought")).to_be_visible()
+        assert _outbox(page) == [], _device_queues(page)
+    finally:
+        context.set_offline(False)
+    _sync(page)
+    assert _copy(stack, want) == ("want", None)
+
+    # Bought at 会計 (a 購入 recorded elsewhere): refused, listed as needing
+    # attention saying why, and the copy stays purchased.
+    with psycopg.connect(stack["dsn"]) as conn:
+        _record(conn, "2026-12-30 13:00+09", [{"個別資料_id": want, "price": 500}])
+    _fresh(page)
+    _sync_idle(page)
+    _open_search(page)
+    page.fill("#search-input", DOUJINSHI_WANT)
+    result.locator("button.unbought").click()
+    expect(page.locator("#attention li", has_text=DOUJINSHI_WANT)).to_contain_text(
+        "購入に記録済みのため戻せません"
+    )
+    assert _copy(stack, want)[0] == "purchased"

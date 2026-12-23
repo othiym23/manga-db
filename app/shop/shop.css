@@ -831,12 +831,15 @@ select {
 
 /* 「購入済みにする」 beside 「カゴに入れる」 on a 同人誌's card, and under a
    book in circle browsing (doujinshi-entry D12); and 「同人誌を登録」 under a
-   circle's books. */
+   circle's books; 「買いたいに戻す」 in its place on an owned book, there and in
+   title search (undo-bought D1). */
 .card button.bought {
   margin: 0.35rem 0 0 0.4rem;
 }
 
 #circle-results button.bought,
+#circle-results button.unbought,
+#search-results button.unbought,
 #circle-results button.add-doujinshi {
   margin-top: 0.35rem;
 }

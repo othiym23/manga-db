@@ -263,6 +263,69 @@ export function applyEntry(t, _payload, entry) {
   for (const circle of rows.circles ?? []) add("サークル", circle, "id");
 }
 
+// The owned set, as the schema's is_owned() defines it (search.js's).
+const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
+
+// doujinshi_purchase_list's columns taken from a 同人誌_一覧 row.
+const WANTED_COLUMNS = [
+  "同人誌_id",
+  "title",
+  "典拠形アクセス・ポイント",
+  "サークル_id",
+  "サークル",
+  "即売会_回次_id",
+  "即売会",
+  "回次",
+  "成人指定",
+  "informal_name",
+];
+
+// 「買いたいに戻す」 applied to the snapshot inside transaction `t` (over
+// "snapshot"; undo-bought D3): the copy is `want` in 同人誌_一覧 (所蔵
+// recomputed from its copies) and in doujinshi_purchase_list, whose row is
+// built from the 同人誌_一覧 row, as applyEntry's are, when a refresh has
+// dropped it (purchased copies leave it), so its card returns to the market
+// at once. The doujinshi_purchase_list change is made once 同人誌_一覧 has
+// been read, so the row it builds from is in hand. enqueue's applyLocal,
+// and REAPPLY.unbought on each fresh snapshot while it is queued.
+export function applyUnbought(t, { id }) {
+  changeSource(t, "同人誌_一覧", (list) => {
+    let found = null;
+    let changed = false;
+    for (const row of list.rows) {
+      const i = (row["個別資料_id"] ?? []).indexOf(id);
+      if (i < 0) continue;
+      found = row;
+      if (row.item_statuses[i] !== "want") {
+        row.item_statuses = row.item_statuses.with(i, "want");
+        changed = true;
+      }
+      const held = row.item_statuses.some((status) => OWNED.has(status));
+      if (row["所蔵"] !== held) {
+        row["所蔵"] = held;
+        changed = true;
+      }
+    }
+    changeSource(t, "doujinshi_purchase_list", (wanted) => {
+      const rows = wanted.rows.filter((row) => row["個別資料_id"] === id);
+      if (rows.length === 0) {
+        if (!found) return false;
+        const shared = Object.fromEntries(WANTED_COLUMNS.map((c) => [c, found[c] ?? null]));
+        wanted.rows.push({ 個別資料_id: id, status: "want", notes: null, ...shared });
+        return true;
+      }
+      let moved = false;
+      for (const row of rows) {
+        if (row.status === "want") continue;
+        row.status = "want";
+        moved = true;
+      }
+      return moved;
+    });
+    return changed;
+  });
+}
+
 // Adds a copy that no snapshot holds (a pending copy put in the cart from a
 // scan result: design D17, #278) to the device's shop_copy, so the list and
 // the 会計 board show it until the next refresh brings the real row.
@@ -442,6 +505,31 @@ async function replayDoujinshi({ op_id, payload }) {
   return error ? failure(error, status) : DONE;
 }
 
+// A 同人誌 copy's failure to be put back (undo-bought D3, D4): a 55000 with
+// HINT changed_elsewhere is read as a compare-and-set that missed, {from:
+// purchased, to: want, actual: the status the DETAIL names}, so app.js shows
+// the changed-elsewhere line; HINT on_purchase is kept for its own label.
+export function unboughtFailure(error, status) {
+  const result = failure(error, status);
+  if (result.outcome !== "attention" || error?.code !== "55000") return result;
+  if (error.hint !== "changed_elsewhere") return result;
+  return {
+    ...result,
+    reason: { ...result.reason, from: "purchased", to: "want", actual: error.details ?? null },
+  };
+}
+
+// 「買いたいに戻す」 (undo-bought D4): unmark_doujinshi_bought writes nothing
+// for a copy already put back, so a replay is harmless.
+async function replayUnbought({ payload: { id } }) {
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db.rpc("unmark_doujinshi_bought", { copy_id: id }).abortSignal(signal),
+    ),
+  );
+  return error ? unboughtFailure(error, status) : DONE;
+}
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
 const REPLAY = {
@@ -467,11 +555,12 @@ const REPLAY = {
   doujinshi: replayDoujinshi,
   // 「購入済みにする」 (doujinshi-entry D12): a status write with its date.
   bought: replayStatus,
+  unbought: replayUnbought,
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot, given the
 // transaction, the entry's payload and the entry (for its meta).
-const REAPPLY = {
+export const REAPPLY = {
   status: (t, { id, to }) => setLocalStatus(t, id, to),
   purchase: (t, { lines }) => {
     for (const line of lines ?? []) {
@@ -482,6 +571,7 @@ const REAPPLY = {
   // No SETTLED.doujinshi: a refused entry is dismissed by the owner.
   doujinshi: applyEntry,
   bought: (t, { id, to }) => setLocalStatus(t, id, to),
+  unbought: applyUnbought,
 };
 
 // Whether the server has the add `opId` and it is no longer kept.
@@ -502,7 +592,7 @@ function variantLinked(id, rows) {
 // purchase can't be
 // told: the snapshot holds neither 購入 nor purchase_op, and bought copies
 // leave shop_copy whoever bought them, so purchases are only dismissed.
-const SETTLED = {
+export const SETTLED = {
   status: ({ id, to }, rows) =>
     COPY_SOURCES.some((name) =>
       (rows[name] ?? []).some((row) => row["個別資料_id"] === id && row.status === to),
@@ -514,6 +604,8 @@ const SETTLED = {
     (rows["同人誌_一覧"] ?? []).some((row) =>
       (row["個別資料_id"] ?? []).some((copy, i) => copy === id && row.item_statuses?.[i] === to),
     ),
+  // Put back to 買いたい (undo-bought D3): the copy is `want` on the server.
+  unbought: ({ id }, rows) => SETTLED.bought({ id, to: "want" }, rows),
   add: (_payload, rows, opId) => (rows.shop_add_state ?? []).some((row) => row.op_id === opId),
   add_status: ({ add_op_id, status }, rows) =>
     (rows.shop_add_state ?? []).some(
@@ -770,6 +862,37 @@ export function syncNow() {
       return syncNow();
     });
   return next;
+}
+
+// 「買いたいに戻す」 on a copy whose 「購入済みにする」 write is still in the
+// outbox (undo-bought D5): with the sync lock free, the write is deleted and
+// the copy given back the status it was marked from, in one transaction, and
+// nothing is sent; true then. With the lock held (a pass under way may be
+// sending it), no such write, or no Web Locks, false: the caller queues
+// `unbought`, which the outbox sends after the `bought` write. The lock is
+// held across the read and the delete, so no pass reads the entry meanwhile.
+export async function dropWaitingBought(id) {
+  if (!navigator.locks?.request) return false;
+  const isMark = (entry) => entry.kind === "bought" && entry.payload?.id === id;
+  if (!(await all("outbox")).some(isMark)) return false;
+  const dropped = await navigator.locks.request("shop-sync", { ifAvailable: true }, async (lock) => {
+    if (!lock) return false;
+    let found = false;
+    await tx(["outbox", "snapshot"], "readwrite", (t) => {
+      const outbox = t.objectStore("outbox");
+      const request = outbox.getAll();
+      request.onsuccess = () => {
+        const entry = request.result.filter(isMark).sort(byReplayOrder).at(-1);
+        if (!entry) return;
+        found = true;
+        outbox.delete(entry.op_id);
+        setLocalStatus(t, id, entry.payload.from);
+      };
+    });
+    return found;
+  });
+  if (dropped) changed();
+  return dropped;
 }
 
 // Writes and adds still on the device.

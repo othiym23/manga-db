@@ -31,7 +31,8 @@ function byResult(a, b) {
 }
 
 // Match = {source: "copy" | "owned" | "doujinshi" | "add", key, title,
-// volume, isbn, status, reason, row}; `row` is a copy's shop_copy row (a
+// volume, isbn, status, reason, row, undo}; `undo` is a 同人誌's
+// undoableCopy (undo-bought D1); `row` is a copy's shop_copy row (a
 // pending copy's is marked `unlisted`, as scan.js marks its own, so the cart
 // adds it to the device's shop_copy). `status` is the copy's status, "owned", a
 // 同人誌's (doujinshiState: "owned", its wanted status, or "none"), or the
@@ -94,6 +95,7 @@ export function searchTitles(
       isbn: null,
       status: state === "owned" ? "owned" : (status ?? "none"),
       reason: null,
+      undo: undoableCopy(row, local),
     });
   }
   for (const add of adds) {
@@ -127,8 +129,20 @@ function line(className, text, key) {
   return p;
 }
 
+// 「買いたいに戻す」 for `copy` (undoableCopy's): button.unbought with the
+// copy's data-copy-id (undo-bought D1).
+function unboughtButton(copy) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "unbought";
+  button.dataset.i18n = "unmarkBought";
+  button.dataset.copyId = String(copy["個別資料_id"]);
+  return button;
+}
+
 // One <li> per match: data-source, data-status, and the copy id, 体現形 id or
-// op id; the title and volume, the ISBN when there is one, and the status. A
+// op id; the title and volume, the ISBN when there is one, and the status; a
+// 同人誌 with a `purchased` copy, 「買いたいに戻す」 (undo-bought D1). A
 // listed copy's <li> holds its card instead (lists.js renderCard, #268).
 export function renderResults(matches) {
   const items = matches.map((match) => {
@@ -150,6 +164,7 @@ export function renderResults(matches) {
     if (match.isbn) li.append(line("isbn", match.isbn));
     li.append(line("status", null, statusKey(match)));
     if (match.reason) li.append(line("reason", null, `reason.${match.reason}`));
+    if (match.undo) li.append(unboughtButton(match.undo));
     applyLabels(li);
     return li;
   });
@@ -177,11 +192,19 @@ const localStatuses = (wanted) =>
 // A 同人誌_一覧 row as {state: "owned" | "wanted" | "neither", status?,
 // copyId?}: owned when any copy is (所蔵, or a local status in the owned
 // set), else wanted with the first wanted copy's status and id, in copy
-// order.
+// order. 所蔵 is read only when the device has no status for any of the
+// row's copies: a copy put back to 買いたい on the device (undo-bought D3)
+// is still owned in a row read before it.
+function devicesStatuses(row, local) {
+  const ids = row["個別資料_id"] ?? [];
+  return (row.item_statuses ?? []).map((status, i) => local.get(ids[i]) ?? status);
+}
+
 export function doujinshiState(row, local = new Map()) {
   const ids = row["個別資料_id"] ?? [];
-  const statuses = (row.item_statuses ?? []).map((status, i) => local.get(ids[i]) ?? status);
-  if (row["所蔵"] || statuses.some((status) => OWNED.has(status))) return { state: "owned" };
+  const statuses = devicesStatuses(row, local);
+  const held = ids.some((id) => local.has(id)) ? false : row["所蔵"];
+  if (held || statuses.some((status) => OWNED.has(status))) return { state: "owned" };
   const i = statuses.findIndex((s) => WANTED.has(s));
   return i >= 0 ? { state: "wanted", status: statuses[i], copyId: ids[i] } : { state: "neither" };
 }
@@ -193,6 +216,18 @@ export function markableCopy(row, local = new Map()) {
   const { status, copyId } = doujinshiState(row, local);
   if (!MARKABLE_BOUGHT.includes(status) || copyId == null || isLocalCopy(copyId)) return null;
   return { 個別資料_id: copyId, status, title: row.title };
+}
+
+// The copy 「買いたいに戻す」 is offered for (undo-bought D1, D6), as
+// {個別資料_id, title}, or null: the first `purchased` copy in copy order,
+// by the device's status where it has one, of a 同人誌 the server knows (not
+// one still waiting to be sent, D15). A `shelved` copy never offers it.
+export function undoableCopy(row, local = new Map()) {
+  if (row?.["同人誌_id"] == null || isLocalCopy(row["同人誌_id"])) return null;
+  const ids = row["個別資料_id"] ?? [];
+  const i = devicesStatuses(row, local).findIndex((status) => status === "purchased");
+  if (i < 0 || isLocalCopy(ids[i])) return null;
+  return { 個別資料_id: ids[i], title: row.title };
 }
 
 const circleKey = (circle) => circle["優先名称の読み"] ?? circle["優先名称"];
@@ -266,8 +301,10 @@ export function formatDay(date, lang = currentLang()) {
 // its 同人誌, each <li data-doujinshi-id data-state> with its title and
 // state, and then button.add-doujinshi (「同人誌を登録」 with the circle:
 // doujinshi-entry D13). A wanted or `pending` 同人誌 has button.bought
-// (「購入済みにする」, D12, with the copy's data-copy-id and data-status); one
-// still waiting to be sent says 「送信待ち」 instead (D15). sources: {books,
+// (「購入済みにする」, D12, with the copy's data-copy-id and data-status), and
+// an owned one with a `purchased` copy button.unbought (「買いたいに戻す」,
+// undo-bought D1) in its place; one still waiting to be sent says
+// 「送信待ち」 instead (D15). sources: {books,
 // fresh, wanted, placements}; `fresh`, when given, is circle_or_title_lookup's
 // answer, used for each circle its rows cover (any row links it): a circle
 // the answer leaves out keeps the cached `books`. The device's own rows (a
@@ -310,8 +347,11 @@ export function renderCircles(
         state === "owned" ? "owned" : state === "wanted" ? `status.${status}` : "notInCollection";
       li.append(line("status", null, key));
       const copy = markableCopy(row, local);
+      const undo = undoableCopy(row, local);
       if (isLocalCopy(row["同人誌_id"])) {
         li.append(line("waiting", null, "pending"));
+      } else if (undo) {
+        li.append(unboughtButton(undo));
       } else if (copy) {
         const bought = document.createElement("button");
         bought.type = "button";

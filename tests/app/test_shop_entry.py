@@ -18,13 +18,15 @@ SCRIPT = r"""
 Bun.plugin({ name: "stub", setup(build) {
   build.onLoad({ filter: /\/app\/shop\/auth\.js$/ }, () => ({ loader: "js",
     contents: "export const db = {}; export const REQUEST_TIMEOUT_MS = 1;" +
-      " export const timed = async () => ({});" }));
+      " export const timed = async () => ({}); export const leftAfterAuthError = async () => false;" }));
   build.onLoad({ filter: /\/app\/shop\/idb\.js$/ }, () => ({ loader: "js",
     contents: "export const del = async () => {}; export const get = async () => {};" +
       " export const keys = async () => []; export const put = async () => {};" +
       " export const tx = async () => {}; export const all = async () => [];" }));
 }});
 const e = await import(process.argv[1]);
+const search = await import(process.argv[1].replace(/entry\.js$/, "search.js"));
+const sync = await import(process.argv[1].replace(/entry\.js$/, "sync.js"));
 
 // Dates (D14): a three-day schedule, embedded as PostgREST gives a
 // one-to-one (an object), or as an array; no schedule.
@@ -127,7 +129,88 @@ const fields = Object.fromEntries([
   "event", "event.即売会", "event.回次", "titel", null,
 ].map((d) => [String(d), e.refusalField(d)]));
 
-console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields }));
+// 「買いたいに戻す」 (undo-bought D1, D3, D6): the copy offered, by the
+// device's status (doujinshi_purchase_list rows) first.
+const book = (id, copies, statuses, extra = {}) => ({ 同人誌_id: id, title: `本${id}`,
+  個別資料_id: copies, item_statuses: statuses, 所蔵: statuses.some((s) => s !== "want"), ...extra });
+const deviceSays = new Map([[30, "purchased"], [40, "want"]]);
+const pick = (row) => search.undoableCopy(row, deviceSays)?.個別資料_id ?? null;
+const undoable = {
+  purchased: pick(book(1, [10], ["purchased"])),
+  firstPurchased: pick(book(2, [20, 21, 22], ["shelved", "purchased", "purchased"])),
+  markedHere: pick(book(3, [30], ["want"])),
+  undoneHere: pick(book(4, [40], ["purchased"])),
+  shelved: pick(book(5, [50], ["shelved"])),
+  local: pick(book(-6, [-60], ["purchased"])),
+  bookCopy: pick({ 個別資料_id: 70, 体現形_id: 7, status: "purchased" }),
+  title: search.undoableCopy(book(1, [10], ["purchased"]))?.title ?? null,
+  // A 同人誌 whose copy is undone here shows as wanted, whatever 所蔵 says.
+  state: search.doujinshiState(book(4, [40], ["purchased"]), deviceSays),
+};
+
+// A fake transaction over the snapshot store: get answers on a later
+// microtask, in the order asked, as IndexedDB does.
+function fakeTx(sources) {
+  return { objectStore: () => ({
+    get(name) {
+      const request = {};
+      queueMicrotask(() => { request.result = structuredClone(sources[name]);
+        request.onsuccess?.(); });
+      return request;
+    },
+    put(entry, name) { sources[name] = entry; },
+  }) };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const listRow = { 同人誌_id: 5, title: "冬の本", "典拠形アクセス・ポイント": "ぱんだ亭. 冬の本",
+  サークル_id: [44], サークル: ["ぱんだ亭"], 即売会_回次_id: 9, 即売会: "コミックマーケット",
+  回次: 109, 成人指定: "指定なし", informal_name: "All ages", 成人指定_未確認: false,
+  publication_date: null, purchase_url: null, 著作_id: [], 所蔵: true,
+  個別資料_id: [10, 11], item_statuses: ["purchased", "want"] };
+// The refresh dropped the copy from doujinshi_purchase_list: its row comes back.
+const dropped = { 同人誌_一覧: { rows: [structuredClone(listRow)] },
+  doujinshi_purchase_list: { rows: [] }, shop_copy: { rows: [] } };
+sync.REAPPLY.unbought(fakeTx(dropped), { id: 10 });
+await settle();
+// Still listed (marked on this device, not yet refreshed): only its status.
+const listed = { 同人誌_一覧: { rows: [{ ...structuredClone(listRow), 所蔵: false,
+  item_statuses: ["want", "want"] }] },
+  doujinshi_purchase_list: { rows: [{ 個別資料_id: 10, status: "purchased", 同人誌_id: 5 }] },
+  shop_copy: { rows: [] } };
+sync.REAPPLY.unbought(fakeTx(listed), { id: 10 });
+await settle();
+// Another copy owned: 所蔵 stays.
+const other = { 同人誌_一覧: { rows: [{ ...structuredClone(listRow),
+  item_statuses: ["purchased", "shelved"] }] },
+  doujinshi_purchase_list: { rows: [] }, shop_copy: { rows: [] } };
+sync.REAPPLY.unbought(fakeTx(other), { id: 10 });
+await settle();
+const list = (statuses) => ({ 同人誌_一覧: [{ 個別資料_id: [10], item_statuses: statuses }] });
+const reapplied = {
+  dropped: { list: dropped.同人誌_一覧.rows[0], wanted: dropped.doujinshi_purchase_list.rows },
+  listed: { list: listed.同人誌_一覧.rows[0], wanted: listed.doujinshi_purchase_list.rows },
+  otherOwned: other.同人誌_一覧.rows[0].所蔵,
+  settled: {
+    want: sync.SETTLED.unbought({ id: 10 }, list(["want"])),
+    purchased: sync.SETTLED.unbought({ id: 10 }, list(["purchased"])),
+    wantedList: sync.SETTLED.unbought({ id: 10 },
+      { doujinshi_purchase_list: [{ 個別資料_id: 10, status: "want" }] }),
+  },
+};
+
+// The replay's refusals (D3): HINT changed_elsewhere as the status line,
+// on_purchase kept for the attention line.
+const refusal = (code, hint, details) =>
+  sync.unboughtFailure({ code, hint, details, message: "refused" }, 400);
+const replies = {
+  changed: refusal("55000", "changed_elsewhere", "shelved"),
+  onPurchase: refusal("55000", "on_purchase", "個別資料_id=10 has a purchase line"),
+  notDoujinshi: refusal("22023", null, "copy_id"),
+  offline: sync.unboughtFailure(new TypeError("Load failed"), 0),
+};
+
+console.log(JSON.stringify({ dates, readings, duplicates, payloads, local, fields, undoable,
+  reapplied, replies }));
 """
 
 
@@ -307,3 +390,68 @@ def test_refusal_fields(answers):
         "titel": None,
         "null": None,
     }
+
+
+def test_undoable_copy(answers):
+    """undo-bought D1, D6: the first `purchased` copy, by the device's status
+    first; none for a `shelved` copy, a local 同人誌 or a book copy."""
+    assert answers["undoable"] == {
+        "purchased": 10,
+        "firstPurchased": 21,
+        "markedHere": 30,
+        "undoneHere": None,
+        "shelved": None,
+        "local": None,
+        "bookCopy": None,
+        "title": "本1",
+        "state": {"state": "wanted", "status": "want", "copyId": 40},
+    }
+
+
+def test_unbought_reapply_and_settled(answers):
+    """undo-bought D3: the copy is `want` locally, its doujinshi_purchase_list
+    row put back from 同人誌_一覧 when a refresh dropped it; settled when
+    the server lists it `want`."""
+    got = answers["reapplied"]
+    assert got["dropped"]["list"]["item_statuses"] == ["want", "want"]
+    assert got["dropped"]["list"]["所蔵"] is False
+    assert got["dropped"]["wanted"] == [
+        {
+            "個別資料_id": 10,
+            "status": "want",
+            "notes": None,
+            "同人誌_id": 5,
+            "title": "冬の本",
+            "典拠形アクセス・ポイント": "ぱんだ亭. 冬の本",
+            "サークル_id": [44],
+            "サークル": ["ぱんだ亭"],
+            "即売会_回次_id": 9,
+            "即売会": "コミックマーケット",
+            "回次": 109,
+            "成人指定": "指定なし",
+            "informal_name": "All ages",
+        }
+    ]
+    assert got["listed"]["wanted"] == [
+        {"個別資料_id": 10, "status": "want", "同人誌_id": 5}
+    ]
+    assert got["listed"]["list"]["所蔵"] is False
+    assert got["otherOwned"] is True
+    assert got["settled"] == {"want": True, "purchased": False, "wantedList": True}
+
+
+def test_unbought_refusals(answers):
+    """undo-bought D3: HINT changed_elsewhere becomes the changed-elsewhere
+    line's {from, to, actual}; on_purchase keeps its hint for the label."""
+    replies = answers["replies"]
+    assert replies["changed"]["outcome"] == "attention"
+    assert {k: replies["changed"]["reason"][k] for k in ("from", "to", "actual")} == {
+        "from": "purchased",
+        "to": "want",
+        "actual": "shelved",
+    }
+    assert replies["onPurchase"]["outcome"] == "attention"
+    assert replies["onPurchase"]["reason"]["hint"] == "on_purchase"
+    assert "to" not in replies["onPurchase"]["reason"]
+    assert replies["notDoujinshi"]["outcome"] == "attention"
+    assert replies["offline"]["outcome"] == "stop"
