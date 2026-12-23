@@ -12,7 +12,7 @@ two (8–11) starts from `main` after it.
       race test (plan Task 2)
 - [x] 1.3 `entry.js`'s rules and the snapshot sources `成人指定`, `即売会` and
       `即売会_回次`, with bun tests (plan Task 3)
-- [ ] 1.4 The entry form and its queued write, with the stack tests (plan
+- [x] 1.4 The entry form and its queued write, with the stack tests (plan
       Task 4)
 - [ ] 1.5 「購入済みにする」, `pending` at the market, waiting cards and
       「同人誌を登録」 per circle (plan Task 5)

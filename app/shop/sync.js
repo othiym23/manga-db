@@ -49,7 +49,8 @@ export async function withRetry(request) {
 //   replayed  23505 on purchase_op_pkey: the purchase is already recorded
 //             under this op id (D4), so the write is done; likewise
 //             candidate_decision_pkey, a decision already applied under
-//             this op id (unified-app D10);
+//             this op id (unified-app D10); and doujinshi_entry_pkey, a
+//             同人誌 entry recorded under this op id (doujinshi-entry D4);
 //   attention a data error, which no retry fixes: SQLSTATE class 22 or 23
 //             (such as 23505 on 購入_natural_key, Review Focus 1), P0001,
 //             55000 (record_purchase: a copy no longer buyable, D4; an add
@@ -70,7 +71,11 @@ export function classifyError(error, status) {
   if (code === "40001") return "retry";
   if (code === "23505") {
     const text = `${error.message ?? ""} ${error.details ?? ""}`;
-    if (text.includes("purchase_op_pkey") || text.includes("candidate_decision_pkey")) {
+    if (
+      text.includes("purchase_op_pkey") ||
+      text.includes("candidate_decision_pkey") ||
+      text.includes("doujinshi_entry_pkey")
+    ) {
       return "replayed";
     }
   }
@@ -238,6 +243,26 @@ export function applyDecision(t, { copy_id, decision }, entry) {
   });
 }
 
+// A 同人誌 entry's local rows (doujinshi-entry D15), applied to the snapshot
+// inside transaction `t` (over "snapshot"): entry.meta.rows, built once by
+// entry.js localRows when the entry was queued, so every re-apply adds the
+// same rows. Each row is added only when its id is absent, so a new circle
+// two entries share is added once. enqueue's applyLocal, and
+// REAPPLY.doujinshi on each fresh snapshot while the entry is queued.
+export function applyEntry(t, _payload, entry) {
+  const rows = entry?.meta?.rows;
+  if (!rows) return;
+  const add = (name, row, key) =>
+    changeSource(t, name, (source) => {
+      if (source.rows.some((r) => r[key] === row[key])) return false;
+      source.rows.push(row);
+      return true;
+    });
+  add("同人誌_一覧", rows.list, "同人誌_id");
+  if (rows.wanted) add("doujinshi_purchase_list", rows.wanted, "個別資料_id");
+  for (const circle of rows.circles ?? []) add("サークル", circle, "id");
+}
+
 // Adds a copy that no snapshot holds (a pending copy put in the cart from a
 // scan result: design D17, #278) to the device's shop_copy, so the list and
 // the 会計 board show it until the next refresh brings the real row.
@@ -401,6 +426,19 @@ async function replayTriage({ op_id, payload: { copy_id, decision } }) {
   return error ? failure(error, status) : DONE;
 }
 
+// A 同人誌 entered in the app (doujinshi-entry D2, D4): record_doujinshi is
+// idempotent by op_id, so a replay of a recorded entry returns replayed:
+// true and writes nothing. Its refusals (22023, DETAIL the field's path)
+// go to attention, where app.js names the field (entry.js refusalField).
+async function replayDoujinshi({ op_id, payload }) {
+  const { error, status } = await withRetry(
+    timedRequest((signal) =>
+      db.rpc("record_doujinshi", { op_id, entry: payload }).abortSignal(signal),
+    ),
+  );
+  return error ? failure(error, status) : DONE;
+}
+
 // A kind with no replay here stays queued and is skipped: it never holds up
 // the others.
 const REPLAY = {
@@ -423,6 +461,7 @@ const REPLAY = {
   // a code another issue holds) goes to attention.
   issue_want: replayRpc("want_magazine_issue"),
   triage: replayTriage,
+  doujinshi: replayDoujinshi,
 };
 
 // Re-applies a still-queued write to a freshly fetched snapshot, given the
@@ -435,6 +474,8 @@ const REAPPLY = {
     }
   },
   triage: applyDecision,
+  // No SETTLED.doujinshi: a refused entry is dismissed by the owner.
+  doujinshi: applyEntry,
 };
 
 // Whether the server has the add `opId` and it is no longer kept.

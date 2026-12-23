@@ -260,6 +260,105 @@
           </div>
           <div id="list"></div>
           <p id="empty" data-i18n="empty" hidden>該当する資料はありません</p>
+          <!-- The market preset's 「同人誌を登録」 (doujinshi-entry D13), at
+               the foot of its 同人誌, shown even when none are wanted. -->
+          <button type="button" id="add-doujinshi" data-i18n="addDoujinshi" hidden>
+            同人誌を登録
+          </button>
+        </section>
+
+        <!-- 同人誌を登録 (doujinshi-entry D13; entry-form.js): its own view,
+             reached from the market preset, the fields top to bottom in
+             D13's order, labels above their fields. Works offline. -->
+        <section id="view-doujinshi" data-view-panel="doujinshi" hidden>
+          <h2 class="visually-hidden" data-i18n="addDoujinshi">同人誌を登録</h2>
+          <form id="entry-form" novalidate>
+            <label>
+              <span data-i18n="entry.title">タイトル</span>
+              <input id="entry-title" name="title" autocomplete="off" />
+            </label>
+            <fieldset id="entry-circles">
+              <legend data-i18n="entry.circle">サークル</legend>
+              <ul id="entry-chosen" class="entry-chips"></ul>
+              <label>
+                <span class="visually-hidden" data-i18n="entry.circleSearch">サークルを検索</span>
+                <input
+                  id="entry-circle-query"
+                  type="search"
+                  autocomplete="off"
+                  data-i18n-placeholder="entry.circleSearch"
+                />
+              </label>
+              <ul id="entry-circle-matches"></ul>
+              <button
+                type="button"
+                id="entry-new-circle"
+                aria-expanded="false"
+                aria-controls="entry-new"
+                data-i18n="newCircle"
+              >
+                新しいサークル…
+              </button>
+              <div id="entry-new" hidden>
+                <label>
+                  <span data-i18n="entry.circleName">名称</span>
+                  <input id="entry-new-name" autocomplete="off" />
+                </label>
+                <label>
+                  <span data-i18n="entry.reading">読み</span>
+                  <input id="entry-new-reading" autocomplete="off" />
+                </label>
+                <label>
+                  <span data-i18n="entry.romaji">ローマ字読み</span>
+                  <input
+                    id="entry-new-romaji"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                  />
+                </label>
+                <p class="error" role="alert"></p>
+                <button type="button" id="entry-new-add" data-i18n="entry.addCircle">
+                  追加
+                </button>
+              </div>
+            </fieldset>
+            <div class="entry-event">
+              <label>
+                <span data-i18n="entry.event">即売会</span>
+                <select id="entry-event"></select>
+              </label>
+              <label>
+                <span data-i18n="entry.round">回次</span>
+                <input id="entry-round" inputmode="numeric" autocomplete="off" />
+              </label>
+            </div>
+            <label class="entry-check">
+              <input id="entry-back-issue" type="checkbox" />
+              <span data-i18n="backIssue">既刊</span>
+            </label>
+            <div class="entry-date">
+              <label id="entry-date-label" for="entry-date" data-i18n="entry.date">日付</label>
+              <select id="entry-day" hidden></select>
+              <input id="entry-date" type="date" />
+            </div>
+            <fieldset id="entry-rating">
+              <legend data-i18n="entry.rating">成人指定</legend>
+              <div class="buttons"></div>
+            </fieldset>
+            <fieldset id="entry-status">
+              <legend data-i18n="entry.status">状態</legend>
+              <div class="buttons"></div>
+            </fieldset>
+            <div id="entry-duplicate" role="status" hidden></div>
+            <p id="entry-error" class="error" role="alert"></p>
+            <div class="entry-buttons">
+              <button type="submit" id="entry-send" class="primary" data-i18n="settleSend">
+                送信
+              </button>
+              <button type="button" id="entry-cancel" data-i18n="cancel">キャンセル</button>
+            </div>
+          </form>
         </section>
 
         <!-- Scan (scan.js): the camera, or a typed ISBN, then what the

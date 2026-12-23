@@ -54,6 +54,8 @@ const readings = {
   hiragana: e.normalizeReading("ねここうぼう"),
   halfWidth: e.normalizeReading("ﾈｺ"),
   spaced: e.normalizeReading("　ネコ "),
+  // As typed (entry-form.js): converted, not trimmed, so 「, 」 can be typed.
+  typing: e.kanaReading("やまだ, "),
   // ゟ (U+309F) is hiragana only after NFKC (より): NFKC comes first.
   yori: e.normalizeReading("ゟ"),
   verdicts: Object.fromEntries([
@@ -167,6 +169,7 @@ def test_readings(answers):
     assert r["hiragana"] == "ネココウボウ"
     assert r["halfWidth"] == "ネコ"
     assert r["spaced"] == "ネコ"
+    assert r["typing"] == "ヤマダ, "
     assert r["yori"] == "ヨリ"
     assert r["verdicts"] == {
         "neko": "katakana",
