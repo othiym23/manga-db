@@ -29,6 +29,7 @@ from tests.deploy.test_shop_stack import (
     DOUJINSHI_WANT,
     MARKET,
     SHOP,
+    SHOP_VIEWPORT,
     TITLE,
     _app_shown,
     _circle,
@@ -593,7 +594,7 @@ def test_entry_form_fits(stack, world, shop_signed_in):
                 send.scroll_into_view_if_needed()
                 expect(send).to_be_in_viewport()
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def _copy(stack, copy_id: int) -> tuple:
@@ -894,4 +895,4 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         _from_menu(page, '[data-menu="search"]')
         expect(bar).to_be_hidden()
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)

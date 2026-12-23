@@ -62,6 +62,16 @@ DARK = {
     "--sheet": "#242428",
 }
 
+# Tokens one file adds to the shared palette: 新刊's chosen row in the split
+# (ipad-triage-split D2), a plain colour since color-mix() is newer than
+# Safari 16.0 (D8).
+EXTRA = {
+    "app/shop/shop.css": {
+        "light": {"--chosen": "#e3f5fd"},
+        "dark": {"--chosen": "#1f3440"},
+    },
+}
+
 _HEXTOKEN = re.compile(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;")
 _DARK_BLOCK = re.compile(
     r"@media \(prefers-color-scheme: dark\) \{\s*:root \{(.*?)\n  \}\s*\}", re.S
@@ -95,8 +105,9 @@ def parsed() -> dict[str, dict[str, dict]]:
 
 def test_palette(parsed):
     for name, themes in parsed.items():
-        assert themes["light"] == LIGHT, name
-        assert themes["dark"] == DARK, name
+        extra = EXTRA.get(name, {})
+        assert themes["light"] == {**LIGHT, **extra.get("light", {})}, name
+        assert themes["dark"] == {**DARK, **extra.get("dark", {})}, name
     for name, path in FILES.items():
         assert "--accent:" not in path.read_text(), name
 
@@ -113,6 +124,9 @@ def test_contrast(parsed):
             # A grey verdict band's word (shop-scan-verdict D2).
             for fg in ("--text", "--muted"):
                 assert contrast(t[fg], t["--fill"]) >= 4.5, (name, scheme, fg)
+                # A chosen row's title and sub-line (ipad-triage-split D2).
+                if "--chosen" in t:
+                    assert contrast(t[fg], t["--chosen"]) >= 4.5, (name, scheme, fg)
             for fg in ("--accent-text", "--accent-text-2"):
                 if scheme == "dark":
                     floors = {t["--bg"]: 4.5, t["--card"]: 4.5, t["--sheet"]: 4.5}

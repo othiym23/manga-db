@@ -856,7 +856,8 @@ export function renderVariants(variants) {
 //   create  the native name, prefilled with the printed name, and the
 //           English name, both required.
 // `request` is {mode, addOpId, variantId, variantName, editionType, found,
-// offers, label}.
+// offers, label, onQueued}; onQueued, if given, is called once the write is
+// queued (app.js: a link from the split's pane moves the choice on).
 // 「送信」 checks the form (settleProblem), shows the problem's label and
 // queues nothing, or queues the write and closes; it is disabled while a send
 // runs, so a double tap queues one write. A call while the dialog is open, or
@@ -1050,6 +1051,7 @@ export async function openSettle(dialog, request, send = syncNow) {
         part(".error").textContent = t(problem);
       } else {
         dialog.close();
+        request.onQueued?.();
       }
     }
   };

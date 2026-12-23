@@ -532,6 +532,13 @@ def _world(stack) -> dict:
     }
 
 
+# The iPad's portrait size: below the split width (1100 px), so 新刊 stays in
+# one column by default, with the same 640 px column as 1280 px. A split test
+# passes SPLIT_VIEWPORT (ipad-triage-split).
+SHOP_VIEWPORT = {"width": 1024, "height": 768}
+SPLIT_VIEWPORT = {"width": 1180, "height": 820}
+
+
 def _shop_context(webkit, stack, **options):
     """A browser context that serves app/shop/ at /shop/, with config.js
     holding the stack's anon key, and no service worker. `options` go to
@@ -553,7 +560,8 @@ def _shop_context(webkit, stack, **options):
             content_type=MIME.get(path.suffix, "application/octet-stream"),
         )
 
-    context = webkit.new_context(service_workers="block", **options)
+    viewport = options.pop("viewport", SHOP_VIEWPORT)
+    context = webkit.new_context(service_workers="block", viewport=viewport, **options)
     context.route(f"{API}/shop/**", serve)
     context.route(COVER_ROUTE, _placeholder)
     return context
@@ -648,6 +656,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14), as kept before
     localStorage.removeItem("shop.view"); // and now (triage-robustness D4)
+    localStorage.removeItem("shop.triageChoice"); // the split's chosen candidate
     t.objectStore("prefs").delete("board"); // the receipt being entered (till-safety D2)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
@@ -1182,19 +1191,29 @@ def _pill(page):
     return page.locator("#status-pill")
 
 
+# An element's width, and body's one-column cap (40rem; the root's font is
+# 17 px, so 680 px less body's side padding leaves a 646 px column).
+COLUMN_WIDTH = """(selector) => ({
+  width: document.querySelector(selector).getBoundingClientRect().width,
+  cap: parseFloat(getComputedStyle(document.documentElement).fontSize) * 40,
+})"""
+
+
 def test_header_names_the_view(stack, no_candidates, shop_signed_in):
     """Scenarios The bar follows the view and The entry form's name
     (client/shopping-pwa: The header names the view; The sign-in view is in
     test_password_alone_shows_nothing): every view's name in the bar, the
-    entry form's reached from the market preset's 「同人誌を登録」, 320 and 390 px wide, in Japanese and in
-    English, 新刊 with its count; each view's own heading stays in the page
-    but is not drawn."""
+    entry form's reached from the market preset's 「同人誌を登録」, 320, 390
+    and 1180 px wide, in Japanese and in English, 新刊 with its count; each
+    view's own heading stays in the page but is not drawn. At 1180, 買い物リスト
+    keeps its one column (ipad-triage-split, scenario Other views keep one
+    column): the split is 新刊's alone."""
     page = shop_signed_in
     add_candidate(stack, "82", _isbn13("978400000082"))
     title = page.locator("header h1")
     fab = page.locator("#scan-fab")
     try:
-        for width in (320, 390):
+        for width in (320, 390, 1180):
             page.set_viewport_size({"width": width, "height": 844})
             for lang, names in VIEW_NAMES.items():
                 _from_menu(page, f'[data-lang="{lang}"]')
@@ -1216,12 +1235,17 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
                         expect(title).to_have_text(name, use_inner_text=True)
                     where = (width, lang, view)
                     assert page.evaluate(DRAWN_HEADINGS, name) == [], where
+                    if view == "list":
+                        # Within body's 40rem column, as at 390 px (the
+                        # 1180 case).
+                        wide = page.evaluate(COLUMN_WIDTH, "#list")
+                        assert 0 < wide["width"] <= wide["cap"], (where, wide)
                     # Kept for assistive technology: in the page, not removed.
                     if view != "list":
                         panel = page.locator(f'[data-view-panel="{view}"]')
                         expect(panel.locator("h2.visually-hidden")).to_have_count(1)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # True once no sync pass holds or waits for the sync lock (sync.js
@@ -1466,7 +1490,7 @@ def test_want_list_order(stack, world, shop_signed_in):
             assert abs(got["top"] - got["header"]) <= 1, where
             assert got["shown"], where
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
     # The used bookstore list: one heading per 出版社.
     _preset(page, "used")
     used = page.locator("#list h2.group-publisher")
@@ -1615,7 +1639,7 @@ def test_list_controls_fit(stack, world, shop_signed_in):
         _preset(page, "used")
         expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
@@ -3305,7 +3329,9 @@ def _open_triage(page) -> None:
 
 
 def _candidate_card(page, copy_id: int):
-    return page.locator(f'#view-triage article.candidate[data-copy-id="{copy_id}"]')
+    return page.locator(
+        f'#triage-list-pane article.candidate[data-copy-id="{copy_id}"]'
+    )
 
 
 def _listed_candidate(stack, page, volume: str, isbn: str) -> tuple[int, Locator]:
@@ -3380,6 +3406,15 @@ def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
     expect(page.locator("#view-triage article.candidate")).to_have_count(0)
     expect(page.locator("#triage-empty")).to_be_visible()
     expect(page.locator("#triage-empty")).to_have_text("候補はもうありません")
+    # Nothing listed, in the split: the detail pane says so too.
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        empty = page.locator("#triage-detail .detail-empty")
+        expect(empty).to_be_visible()
+        expect(empty).to_have_text("候補はもうありません")
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
@@ -3655,29 +3690,52 @@ def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_sig
                     assert not overflows, (width, lang, label)
                     assert w >= 44 and h >= 44, (width, lang, label, w, h)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_triage_offline_says_so_and_reloads_on_reconnect(
-    stack, no_candidates, shop_signed_in
+    stack, world, no_candidates, shop_signed_in
 ):
     """Offline, the list says so in words, not Safari's "TypeError: Load
     failed", and lists nothing; the network back reloads it without a tap
     (the `online` sync)."""
     page = shop_signed_in
-    copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
-    status = page.locator("#triage-status")
-    context = page.context
+    # In the split, whose detail pane says what the list says (Review Focus
+    # 4), not 「候補はもうありません」.
+    # With an unlinked 出版社 name in 要確認, the candidate chosen stays the
+    # choice through the offline load and after it (review, Important 2).
+    with psycopg.connect(stack["dsn"]) as conn:
+        variant = _variant(conn, f"{TITLE}分割社")
+    _fresh(page)
+    page.set_viewport_size(SPLIT_VIEWPORT)
     try:
-        context.set_offline(True)
-        _from_menu(page, '[data-menu="triage"]')
-        expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
-        expect(status).not_to_contain_text("TypeError")
-        expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+        copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
+        name = page.locator(
+            f'#triage-list-pane #variants li[data-variant-id="{variant}"]'
+        )
+        expect(name).to_be_visible()
+        card.click()
+        _split_chosen(page, copy_id, f"{TRIAGE_TITLE} 68")
+        status = page.locator("#triage-status")
+        empty = page.locator("#triage-detail .detail-empty")
+        context = page.context
+        try:
+            context.set_offline(True)
+            _from_menu(page, '[data-menu="triage"]')
+            expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
+            expect(status).not_to_contain_text("TypeError")
+            expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+            expect(empty).to_be_visible()
+            expect(empty).to_have_text(TRIAGE_OFFLINE)
+            expect(name).not_to_have_attribute("aria-current", "true")
+        finally:
+            context.set_offline(False)
+        expect(_candidate_card(page, copy_id)).to_be_visible()
+        expect(status).to_be_hidden()
+        expect(empty).to_be_hidden()
+        _split_chosen(page, copy_id, f"{TRIAGE_TITLE} 68")
     finally:
-        context.set_offline(False)
-    expect(_candidate_card(page, copy_id)).to_be_visible()
-    expect(status).to_be_hidden()
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # Decisions from the cards (unified-app D3, D11, D13, D16): a tap queues the
@@ -3761,6 +3819,79 @@ TRIAGE_REDRAWN_OR_OWED = """() => window.__redrawn
   || document.querySelector("#triage-list").getAttribute("aria-busy") === "true"
 """
 CANDIDATES_ROUTE = re.compile(r".*/rest/v1/discovery_candidates.*")
+# The same for the split's detail pane (#triage-detail, ipad-triage-split D5).
+WATCH_PANE_REDRAW = """() => {
+  window.__paneRedrawn = false;
+  new MutationObserver(() => { window.__paneRedrawn = true; })
+    .observe(document.querySelector("#triage-detail .detail-body"), {childList: true});
+}"""
+PANE_REDRAWN_OR_OWED = """() => window.__paneRedrawn
+  || document.querySelector("#triage-detail").getAttribute("aria-busy") === "true"
+"""
+# 要確認 is drawn again on each `shop:queue` and after each sync pass (app.js
+# renderQueue): these hold both from now on (the event stopped, the shop-sync
+# Web Lock taken, as HOLD_SYNC_LOCK does), then let them go with one redraw,
+# so a test can see what a tap did before 要確認 is drawn again.
+HOLD_CHECK_REDRAWS = """() => new Promise((held) => {
+  window.__holdQueue = (event) => event.stopImmediatePropagation();
+  window.addEventListener("shop:queue", window.__holdQueue, true);
+  navigator.locks.request("shop-sync", () => {
+    held();
+    return new Promise((release) => { window.__releaseChecks = release; });
+  });
+})"""
+RELEASE_CHECK_REDRAWS = """() => {
+  window.removeEventListener("shop:queue", window.__holdQueue, true);
+  window.__releaseChecks();
+  document.dispatchEvent(new CustomEvent("shop:queue"));
+}"""
+
+
+def _pane_settled(page) -> None:
+    """The split's pane takes presses again: the 350 ms after an action moved
+    the choice are over (ipad-triage-split D6). A raw mouse press doesn't
+    wait for it as a click does."""
+    expect(page.locator("#triage-detail")).not_to_have_attribute(
+        "aria-disabled", "true"
+    )
+
+
+def _press_across_reload(page, decide, decided, button) -> None:
+    """`decide()` reloads 新刊 by its sync; that reload's request is held,
+    `button` is pressed, the reload comes due and redraws (or is owed), then
+    the press ends (#453; triage-robustness D1, D2)."""
+    held, holding = [], {"on": True}
+
+    def hold(route):
+        if holding["on"]:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(CANDIDATES_ROUTE, hold)
+    try:
+        decide()
+        expect(decided).to_have_count(0)
+        page.evaluate(WATCH_TRIAGE_REDRAW)
+        deadline = time.monotonic() + 15
+        while not held:
+            assert time.monotonic() < deadline, "the decision asked for no reload"
+            page.wait_for_timeout(50)
+        button.scroll_into_view_if_needed()
+        _pane_settled(page)
+        box = button.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        assert not page.evaluate("window.__redrawn"), "the reload was not held"
+        holding["on"] = False
+        for route in held:
+            route.continue_()
+        page.wait_for_function(TRIAGE_REDRAWN_OR_OWED)
+        page.mouse.up()
+    finally:
+        holding["on"] = False
+        page.unroute(CANDIDATES_ROUTE, hold)
 
 
 def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
@@ -3805,38 +3936,47 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     expect(cards["79"]).to_have_count(0)
     # 「70」's decision reloads 新刊; its request is held, 後で on 「71」 is
     # pressed, the reload comes due, then the press ends.
-    held, holding = [], {"on": True}
-
-    def hold(route):
-        if holding["on"]:
-            held.append(route)
-        else:
-            route.continue_()
-
-    page.route(CANDIDATES_ROUTE, hold)
+    _press_across_reload(
+        page,
+        lambda: _choose(cards["70"], "want"),
+        cards["70"],
+        cards["71"].locator("button[data-action=queued]"),
+    )
+    expect(cards["71"]).to_have_count(0)
+    # The same at 1180, pressing 後で in the detail pane (spec: A pane tap
+    # that spans a reload; design D5): 「86」's decision chooses 「88」, and
+    # 後で on 「88」 is held across 「86」's reload. Added once 「71」's pass is
+    # over (a write during it can fail to serialize).
+    _sync_idle(page)
+    split = {
+        v: add_candidate(
+            stack,
+            v,
+            _isbn13(f"9784000000{v}"),
+            work=f"{TRIAGE_TITLE}{v}",
+            release_date=f"2027-05-0{9 - int(v) % 10}",
+        )
+        for v in ("86", "88")
+    }
+    detail = page.locator("#triage-detail")
+    page.set_viewport_size(SPLIT_VIEWPORT)
     try:
-        _choose(cards["70"], "want")
-        expect(cards["70"]).to_have_count(0)
-        page.evaluate(WATCH_TRIAGE_REDRAW)
-        deadline = time.monotonic() + 15
-        while not held:
-            assert time.monotonic() < deadline, "70's pass asked for no reload"
-            page.wait_for_timeout(50)
-        later = cards["71"].locator("button[data-action=queued]")
-        later.scroll_into_view_if_needed()
-        box = later.bounding_box()
-        assert box
-        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        page.mouse.down()
-        assert not page.evaluate("window.__redrawn"), "the reload was not held"
-        holding["on"] = False
-        for route in held:
-            route.continue_()
-        page.wait_for_function(TRIAGE_REDRAWN_OR_OWED)
-        page.mouse.up()
+        _open_triage(page)
+        _candidate_card(page, split["86"]).click()
+        expect(detail.locator("article")).to_have_attribute(
+            "data-copy-id", str(split["86"])
+        )
+        _press_across_reload(
+            page,
+            lambda: detail.locator("button[data-action=want]").click(),
+            _candidate_card(page, split["86"]),
+            detail.locator(
+                f'article[data-copy-id="{split["88"]}"] button[data-action=queued]'
+            ),
+        )
+        expect(_candidate_card(page, split["88"])).to_have_count(0)
     finally:
-        holding["on"] = False
-        page.unroute(CANDIDATES_ROUTE, hold)
+        page.set_viewport_size(SHOP_VIEWPORT)
     expect(cards["71"]).to_have_count(0)
     dialogs = []
 
@@ -3850,6 +3990,8 @@ def test_triage_decisions_set_status(stack, no_candidates, shop_signed_in):
     assert dialogs == [("confirm", f"「{TRIAGE_TITLE}」 72を見送りますか？")]
     _await_status(page, stack, ids["70"], "want")
     _await_status(page, stack, ids["71"], "queued")
+    _await_status(page, stack, split["86"], "want")
+    _await_status(page, stack, split["88"], "queued")
     _await_gone(page, stack, ids["72"])
     with psycopg.connect(stack["dsn"]) as conn:
         assert conn.execute(
@@ -4252,7 +4394,7 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         expect(three.locator(".fold-count")).to_have_text("2冊")
         expect(three.locator("article.candidate")).to_have_count(2)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # 候補's heading under the bar, and the group's under it (sticky settled).
@@ -4414,7 +4556,671 @@ def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
         page.locator("#triage-list details.fold > summary").first.focus()
         expect(menu).to_be_hidden()
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+# 新刊 split in two at 1100 px (ipad-triage-split) --------------------------
+
+SPLIT_TITLE = f"{TRIAGE_TITLE}分割"
+SPLIT_SERIES = f"{TRIAGE_TITLE}分割レーベル"
+
+
+def _set_edition(stack, copy_id: int, edition: str) -> None:
+    """Moves the candidate's 巻 to the edition_type `edition`."""
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute(
+            "INSERT INTO edition_run (表現形_id, edition_type) "
+            "SELECT k.表現形_id, %s FROM 巻 AS k JOIN 体現形 AS t ON t.巻_id = k.id "
+            "JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s "
+            "ON CONFLICT DO NOTHING",
+            (edition, copy_id),
+        )
+        conn.execute(
+            "UPDATE 巻 SET edition_type = %s WHERE id = (SELECT t.巻_id "
+            "FROM 体現形 AS t JOIN 個別資料 AS c ON c.体現形_id = t.id WHERE c.id = %s)",
+            (edition, copy_id),
+        )
+
+
+# The list pane's drawn rows (a candidate card, a fold's summary, a 要確認
+# item): each one's height, its text as drawn, how many lines its title and
+# its sub-line (the edition and the date) take, and the sub-line as read
+# (the separator after the edition is the stylesheet's).
+# A 200 × 300 img.cover put in a card in place of its .cover-box, as a
+# stored 書影 is drawn; its drawn size, before the card is put back.
+STORED_COVER = """(card) => {
+  const img = document.createElement("img");
+  img.className = "cover";
+  img.width = 200;
+  img.height = 300;
+  const box = card.querySelector(".cover-box");
+  if (box) box.replaceWith(img);
+  else card.prepend(img);
+  const { width, height } = img.getBoundingClientRect();
+  if (box) img.replaceWith(box);
+  else img.remove();
+  return { width: Math.round(width), height: Math.round(height) };
+}"""
+
+
+SPLIT_ROWS = """() => {
+  const lines = (els) => {
+    const tops = new Set();
+    for (const el of els) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+    }
+    return tops.size;
+  };
+  const pane = document.querySelector("#triage-list-pane");
+  return [...pane.querySelectorAll(
+    "article.candidate, details.fold > summary, #variants > li, #kept > li",
+  )]
+    .filter((row) => row.getClientRects().length > 0)
+    .map((row) => ({
+      id: row.dataset.copyId ?? null,
+      height: row.getBoundingClientRect().height,
+      text: row.innerText.replace(/\\s+/g, " ").trim(),
+      title: row.matches("article") ? lines(row.querySelectorAll(".title")) : null,
+      sub: row.matches("article") ? lines(row.querySelectorAll(".edition, .release")) : null,
+      subText: [...row.querySelectorAll(".edition, .release")]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => {
+          const after = getComputedStyle(el, "::after").content;
+          return el.textContent + (after.startsWith('"') ? JSON.parse(after) : "");
+        })
+        .join(""),
+    }));
+}"""
+
+
+# A pull begun on the element `selector`, moved down 100 px and not let go
+# (as PULL, whose events start on #app); then a touchcancel, which ends it.
+PULL_FROM = """([selector, cancel]) => {
+  const target = document.querySelector(selector);
+  const fire = (type, y, down) => {
+    const event = new Event(type, { bubbles: true });
+    const touch = { identifier: 1, target, clientX: 100, clientY: y };
+    Object.defineProperty(event, "touches", { value: down ? [touch] : [] });
+    Object.defineProperty(event, "changedTouches", { value: [touch] });
+    target.dispatchEvent(event);
+  };
+  if (cancel) {
+    fire("touchcancel", 120, false);
+    return;
+  }
+  fire("touchstart", 20, true);
+  for (let y = 30; y <= 120; y += 10) fire("touchmove", y, true);
+}"""
+
+
+def _split_chosen(page, copy_id: int, title: str) -> None:
+    """The candidate `copy_id` is the split's choice (design D3): its row,
+    and no other, is marked in the list pane, and the detail pane shows its
+    title with its 巻次."""
+    marked = page.locator('#triage-list-pane [aria-current="true"]')
+    expect(marked).to_have_count(1)
+    expect(marked).to_have_attribute("data-copy-id", str(copy_id))
+    detail = page.locator("#triage-detail article.candidate-detail")
+    expect(detail).to_have_attribute("data-copy-id", str(copy_id))
+    expect(detail.locator(".title")).to_have_text(title)
+
+
+def test_triage_split_layout(stack, no_candidates, shop_signed_in):
+    """新刊 in two panes at 1100 px and wider, one column below (spec
+    client/triage-page: An iPad held landscape; A row's edition and missing
+    date; An iPad held portrait). Five candidates, one 新装版 released
+    1月24日 and one 単行本 with no date, and a 著作 with four in one
+    シリーズ (a fold). In the split the document itself doesn't scroll
+    (design D1), and the NDL credit stays in view under the panes."""
+    page = shop_signed_in
+    isbn = iter(_isbn13(f"9784773{n:05d}") for n in range(20))
+    special = add_candidate(
+        stack,
+        "1",
+        next(isbn),
+        work=f"{SPLIT_TITLE}新装",
+        series=SPLIT_SERIES,
+        release_date="2027-01-24",
+    )
+    _set_edition(stack, special, "新装版")
+    # The 新装版's cover is a real image (the others placeholders), so the
+    # pane's cover can be tapped.
+    special_isbn = _candidate(stack, special)["isbn"]
+    page.route(
+        COVER_ROUTE,
+        lambda route: route.fulfill(
+            body=(
+                FIXTURE_COVER
+                if route.request.url == _amazon_url(special_isbn)
+                else FIXTURE_PLACEHOLDER
+            ).read_bytes(),
+            content_type="image/jpeg",
+            headers=COVER_CORS,
+        ),
+    )
+    undated = add_candidate(stack, "1", next(isbn), work=f"{SPLIT_TITLE}未定")
+    singles = [special, undated] + [
+        add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}単発{n}",
+            release_date=f"2027-02-0{n}",
+        )
+        for n in (1, 2, 3)
+    ]
+    # The fold is another 出版社's, released earlier, so it comes after the
+    # five cards (candidates.js onePass): [新装, 単発3, 単発2, 単発1, 未定].
+    serial = [
+        add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}連載",
+            publisher="試験社二",
+            series=SPLIT_SERIES,
+            release_date=f"2026-12-0{n}",
+        )
+        for n in (1, 2, 3, 4)
+    ]
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    cards = [
+        list_pane.locator(f'article.candidate[data-copy-id="{c}"]') for c in singles
+    ]
+    list_buttons = list_pane.locator("article.candidate button[data-action]")
+
+    def split_shown(where) -> None:
+        expect(pane).to_be_visible()
+        # The document doesn't scroll in the split (design D1), and the
+        # NDL credit is still drawn, under the panes.
+        fits = page.evaluate(
+            "() => document.scrollingElement.scrollHeight <= innerHeight"
+        )
+        assert fits, where
+        expect(page.locator("#credit")).to_be_in_viewport()
+        expect(list_buttons).to_have_count(
+            4 * list_pane.locator("article.candidate").count()
+        )
+        hidden = list_buttons.evaluate_all(
+            "(all) => all.every((b) => b.getClientRects().length === 0)"
+        )
+        assert hidden, where
+
+    def column_shown(where) -> None:
+        expect(pane).to_be_hidden()
+        for card in cards:
+            for action in ("want", "queued", "research", "dismiss"):
+                expect(card.locator(f"button[data-action={action}]")).to_be_visible()
+
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        for card in cards:
+            expect(card).to_be_visible()
+        expect(list_pane.locator("details.fold")).to_have_count(1)
+        split_shown("1180")
+        order = list_pane.locator("article.candidate").evaluate_all(
+            "(all) => all.map((c) => Number(c.dataset.copyId))"
+        )
+        assert order == [special, *singles[:1:-1], undated], order
+        # Shown with nothing chosen (design D3): the first item is chosen.
+        _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
+        rows = page.evaluate(SPLIT_ROWS)
+        by_id = {row["id"]: row for row in rows}
+        assert by_id[str(special)]["subText"] == "新装版 · 1月24日", rows
+        assert by_id[str(undated)]["subText"] == "発売日未定", rows
+        expect(cards[1].locator(".edition")).to_have_count(0)
+        assert "単行本" not in by_id[str(undated)]["text"], rows
+        assert len(rows) == len(singles) + 1, rows  # the cards and the fold
+        assert all(row["height"] >= 44 for row in rows), rows
+        # A stored 書影 (an img.cover in the card, with no .cover-box;
+        # triage.js addImages) takes the thumbnail's box (D2), so its row
+        # can't grow when it loads.
+        stored = list_pane.locator(
+            f'article.candidate[data-copy-id="{undated}"]'
+        ).evaluate(STORED_COVER)
+        assert stored == {"width": 36, "height": 51}, stored
+        # Pull to sync in the split (design D1): only from the list pane,
+        # and only at its top; a drag in the detail pane never syncs.
+        strip = page.locator("#pull")
+        page.evaluate(PULL_FROM, ["#triage-detail", False])
+        expect(strip).to_be_hidden()
+        page.evaluate(PULL_FROM, ["#triage-detail", True])
+        page.evaluate(PULL_FROM, ["#triage-list-pane .section-head", False])
+        expect(strip).to_have_text("離して同期")
+        page.evaluate(PULL_FROM, ["#triage-list-pane .section-head", True])
+        expect(strip).to_be_hidden()
+        page.set_viewport_size({"width": 1180, "height": 400})  # the pane scrolls
+        split_shown("1180 × 400")
+        list_pane.evaluate("(pane) => { pane.scrollTop = 40; }")
+        assert list_pane.evaluate("(pane) => pane.scrollTop") > 0
+        assert page.evaluate("() => document.scrollingElement.scrollTop") == 0
+        page.evaluate(PULL_FROM, ["#triage-list-pane article.candidate", False])
+        expect(strip).to_be_hidden()
+        page.evaluate(PULL_FROM, ["#triage-list-pane article.candidate", True])
+        list_pane.evaluate("(pane) => { pane.scrollTop = 0; }")
+        # The width rule, read from the window (design D7): 1099 is one
+        # column, 1100 the split.
+        page.set_viewport_size({"width": 1099, "height": 820})
+        column_shown("1099")
+        page.set_viewport_size({"width": 1100, "height": 820})
+        split_shown("1100")
+        # Portrait: one column of cards with their actions, as on main.
+        page.set_viewport_size({"width": 1024, "height": 768})
+        column_shown("1024")
+        wide = page.evaluate(COLUMN_WIDTH, "#triage-list")
+        assert 0 < wide["width"] <= wide["cap"], wide
+        # English and dark at 1180: each row's title and sub-line on one
+        # line (client/app-design: A label stays on one line), and 候補's
+        # heading row too.
+        page.set_viewport_size(SPLIT_VIEWPORT)
+        _from_menu(page, '[data-lang="en"]')
+        for scheme, chosen in (("dark", "#1f3440"), ("light", "#e3f5fd")):
+            page.emulate_media(color_scheme=scheme)
+            split_shown(scheme)
+            rows = page.evaluate(SPLIT_ROWS)
+            by_id = {row["id"]: row for row in rows}
+            assert by_id[str(special)]["subText"] == "New edition · Jan 24", rows
+            assert by_id[str(undated)]["subText"] == "No date", rows
+            for row in rows:
+                if row["id"] is not None:
+                    assert row["title"] == 1 and row["sub"] == 1, (scheme, row)
+                assert row["height"] >= 44, (scheme, row)
+            heading = page.evaluate(HEADING_ROW)
+            assert heading["lines"] == 1 and not heading["overlap"], (scheme, heading)
+            assert heading["buttonFits"], (scheme, heading)
+            # The chosen row is tinted (design D2).
+            marked = list_pane.locator('[aria-current="true"]')
+            assert rgb(style(marked)["background"]) == rgb(chosen), scheme
+            # The language switched with an item in the pane (Review Focus
+            # 5): its labels and its date follow.
+            expect(pane.locator(".bar button")).to_have_text(
+                ["Want", "Later", "Research", "Dismiss"]
+            )
+            expect(pane.locator(".release")).to_have_text(
+                re.compile(r"^\s*Release date\s+Jan 24\s*$")
+            )
+            expect(pane.locator(".hint")).to_have_text(
+                "Deciding moves to the next candidate."
+            )
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
+        # A tap shows a candidate (design D4): first the undated one, then
+        # the 新装版.
+        cards[1].click()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        expect(pane.locator(".release")).to_have_text(re.compile(r"^\s*発売日未定\s*$"))
+        cards[0].click()
+        _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
+        detail = pane.locator("article.candidate-detail")
+        expect(detail.locator(".edition")).to_have_text("新装版")
+        expect(detail.locator(".release")).to_have_text(
+            re.compile(r"^\s*発売日\s+1月24日\s*$")
+        )
+        expect(detail.locator(".imprint")).to_have_text(
+            re.compile(rf"^\s*試験社\s+{SPLIT_SERIES}\s*$")
+        )
+        expect(detail.locator(".isbn")).to_have_text(_candidate(stack, special)["isbn"])
+        expect(detail.locator(".hint")).to_have_text("判断すると次の候補が選ばれます。")
+        expect(detail.locator(".bar button")).to_have_text(
+            ["買いたい", "後で", "調べる", "見送り"]
+        )
+        assert detail.locator(".bar button").evaluate_all(
+            "(all) => all.map((b) => b.dataset.action)"
+        ) == ["want", "queued", "research", "dismiss"]
+        expect(detail.locator(".bar button.primary")).to_have_attribute(
+            "data-action", "want"
+        )
+        # The pane's cover shows full size when tapped (client/shopping-pwa:
+        # Tapping either image SHALL show it full size).
+        detail.locator(".cover-box > img").click()
+        expect(page.locator("#full")).to_be_visible()
+        page.locator("#full").click()
+        expect(page.locator("#full")).to_be_hidden()
+        # A folded work chosen by a tap: it opens, and its first card (the
+        # newest, 4) is chosen.
+        fold = list_pane.locator("details.fold")
+        fold.locator("summary").click()
+        expect(fold).to_have_attribute("open", "")
+        expect(fold.locator("article.candidate")).to_have_count(4)
+        _split_chosen(page, serial[3], f"{SPLIT_TITLE}連載 4")
+        # Turned while a candidate is chosen: the fifth, at 1366 × 1024; in
+        # one column its card is in view, and back in the split it is the
+        # choice again.
+        page.set_viewport_size({"width": 1366, "height": 1024})
+        cards[1].click()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        page.set_viewport_size({"width": 1024, "height": 768})
+        column_shown("1024, turned")
+        expect(cards[1]).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 1366, "height": 1024})
+        expect(pane).to_be_visible()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        # A sync keeps the choice and the place (design D3): the list pane
+        # scrolled, a candidate listed above the chosen one, then 同期.
+        page.set_viewport_size({"width": 1180, "height": 400})
+        cards[1].evaluate("(row) => row.scrollIntoView({ block: 'center' })")
+        assert list_pane.evaluate("(pane) => pane.scrollTop") > 0
+        # The row's place within the list pane: 同期's strip (#pull) moves
+        # both panes while it shows.
+        top = (
+            "(row) => row.getBoundingClientRect().top"
+            " - row.closest('#triage-list-pane').getBoundingClientRect().top"
+        )
+        before = cards[1].evaluate(top)
+        newer = add_candidate(
+            stack, "1", next(isbn), work=f"{SPLIT_TITLE}新着", release_date="2027-02-10"
+        )
+        _redrawn(page, lambda: _from_menu(page, "#send"))
+        expect(
+            list_pane.locator(f'article.candidate[data-copy-id="{newer}"]')
+        ).to_have_count(1)
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        after = cards[1].evaluate(top)
+        assert abs(after - before) <= 2, (before, after)
+        # Still there once the covers have loaded (a placeholder's box
+        # empties): a row's height doesn't depend on its cover.
+        page.wait_for_timeout(1000)
+        assert abs(cards[1].evaluate(top) - before) <= 2, before
+    finally:
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+def _reopened(page) -> None:
+    """Reloads the app, which reopens on 新刊 (shop.view), and waits until
+    the list has loaded."""
+    page.reload()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+def test_triage_split_choice(stack, no_candidates, shop_signed_in):
+    """Deciding from the pane chooses the next item, and the choice survives
+    a reload (spec client/triage-page: Deciding from the pane; 見送り asks
+    first in the pane; The next one is chosen; The next item is a closed fold;
+    Inside an open fold; The last one decided; Touch alone; Chosen again after
+    a relaunch; Decided elsewhere meanwhile; design D3, D4). The world: cards
+    A, B and C, then a fold of 巻次 1–4, then a fold of 巻次 7–9, then D last.
+    The taps first; then the keys (_split_keys)."""
+    page = shop_signed_in
+    isbn = iter(_isbn13(f"9784774{n:05d}") for n in range(20))
+    cards = {
+        name: add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択{name}",
+            release_date=f"2027-03-0{3 - n}",
+        )
+        for n, name in enumerate("ABC")
+    }
+    # 試験社二's シリーズ group comes before its no-シリーズ group (D5), and
+    # in each fold the newest is first: 巻次 1, and 巻次 7.
+    first_fold = {
+        n: add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択連載",
+            publisher="試験社二",
+            series=SPLIT_SERIES,
+            release_date=f"2027-01-0{5 - n}",
+        )
+        for n in (1, 2, 3, 4)
+    }
+    second_fold = {
+        n: add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択続刊",
+            publisher="試験社二",
+            release_date=f"2026-12-{20 - n:02d}",
+        )
+        for n in (7, 8, 9)
+    }
+    last = add_candidate(
+        stack,
+        "1",
+        next(isbn),
+        work=f"{SPLIT_TITLE}選択D",
+        publisher="試験社二",
+        release_date="2026-11-01",
+    )
+    list_pane = page.locator("#triage-list-pane")
+    detail = page.locator("#triage-detail")
+    statuses = {}
+
+    def row(copy_id):
+        return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+    def tap(action, copy_id, status):
+        detail.locator(f"button[data-action={action}]").click()
+        expect(row(copy_id)).to_have_count(0)
+        statuses[copy_id] = status
+
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        _split_chosen(page, cards["A"], f"{SPLIT_TITLE}選択A 1")
+        tap("want", cards["A"], "want")
+        _split_chosen(page, cards["B"], f"{SPLIT_TITLE}選択B 1")
+        # 見送り, the question cancelled: B is still listed and chosen, and
+        # nothing is queued for it.
+        dialogs = []
+
+        def cancel(dialog):
+            dialogs.append(dialog.message)
+            dialog.dismiss()
+
+        page.once("dialog", cancel)
+        detail.locator("button[data-action=dismiss]").click()
+        assert dialogs == [f"「{SPLIT_TITLE}選択B」 1を見送りますか？"]
+        expect(row(cards["B"])).to_be_visible()
+        _split_chosen(page, cards["B"], f"{SPLIT_TITLE}選択B 1")
+        expect(detail.locator("button[data-action=dismiss]")).to_be_enabled()
+        assert [d for d in page.evaluate(READ_DECISIONS) if d[1] == cards["B"]] == []
+        tap("queued", cards["B"], "queued")
+        _split_chosen(page, cards["C"], f"{SPLIT_TITLE}選択C 1")
+        # The next item is the closed fold: it opens to its first candidate.
+        tap("want", cards["C"], "want")
+        folds = list_pane.locator("details.fold")
+        expect(folds.nth(0)).to_have_attribute("open", "")
+        _split_chosen(page, first_fold[1], f"{SPLIT_TITLE}選択連載 1")
+        # Inside an open fold, the next candidate in it.
+        folds.nth(1).locator("summary").click()
+        row(second_fold[7]).click()
+        _split_chosen(page, second_fold[7], f"{SPLIT_TITLE}選択続刊 7")
+        tap("queued", second_fold[7], "queued")
+        _split_chosen(page, second_fold[8], f"{SPLIT_TITLE}選択続刊 8")
+        # The last one decided: the item before it.
+        row(last).click()
+        _split_chosen(page, last, f"{SPLIT_TITLE}選択D 1")
+        tap("queued", last, "queued")
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
+        # Touch alone: chosen by a tap, 調べる tapped.
+        row(first_fold[2]).click()
+        _split_chosen(page, first_fold[2], f"{SPLIT_TITLE}選択連載 2")
+        tap("research", first_fold[2], "research")
+        _split_chosen(page, first_fold[3], f"{SPLIT_TITLE}選択連載 3")
+        _from_menu(page, "#send")
+        for copy_id, status in statuses.items():
+            _await_status(page, stack, copy_id, status)
+        _sync_idle(page)
+        # 巻次 3, chosen inside its fold, is chosen again after a reload, its
+        # fold opened (folds start closed when 新刊 is shown).
+        _reopened(page)
+        expect(folds.nth(0)).to_have_attribute("open", "")
+        expect(row(first_fold[3])).to_be_visible()
+        _split_chosen(page, first_fold[3], f"{SPLIT_TITLE}選択連載 3")
+        # 巻次 8 and 9, two left, are cards after the reload. 8, chosen, then
+        # set to want on another device: after a reload the item now at its
+        # place, 9, is chosen; and chosen again after another.
+        row(second_fold[8]).click()
+        _split_chosen(page, second_fold[8], f"{SPLIT_TITLE}選択続刊 8")
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'want' WHERE id = %s", (second_fold[8],)
+            )
+        _reopened(page)
+        expect(row(second_fold[8])).to_have_count(0)
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
+        _reopened(page)
+        _split_chosen(page, second_fold[9], f"{SPLIT_TITLE}選択続刊 9")
+        _split_keys(page, stack, isbn)
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+def _split_keys(page, stack, isbn) -> None:
+    """The keyboard in the split (spec client/triage-page: ↓ moves the
+    choice; A key decides; A held key decides once; design D6; Review Focus
+    1 and 2), on a fresh A, B and C, then a closed fold of 巻次 1–3, in a
+    group of their own that sorts first (the newest dates)."""
+    keyed = {
+        name: add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}鍵{name}",
+            publisher="試験社三",
+            release_date=f"2027-06-0{3 - n}",
+        )
+        for n, name in enumerate("ABC")
+    }
+    fold = {
+        n: add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}鍵連載",
+            publisher="試験社三",
+            release_date=f"2027-05-0{4 - n}",
+        )
+        for n in (1, 2, 3)
+    }
+    list_pane = page.locator("#triage-list-pane")
+
+    def row(copy_id):
+        return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+    _reopened(page)
+    row(keyed["A"]).click()
+    _split_chosen(page, keyed["A"], f"{SPLIT_TITLE}鍵A 1")
+    # ↓ twice and ↑ once: B.
+    for key in ("ArrowDown", "ArrowDown", "ArrowUp"):
+        page.keyboard.press(key)
+    _split_chosen(page, keyed["B"], f"{SPLIT_TITLE}鍵B 1")
+    # L (後で): B leaves, and C is chosen.
+    page.keyboard.press("l")
+    expect(row(keyed["B"])).to_have_count(0)
+    _split_chosen(page, keyed["C"], f"{SPLIT_TITLE}鍵C 1")
+    # L held on A: A leaves and C is chosen; the key's repeat (Playwright's
+    # second down sends repeat: true) decides nothing more. C is still
+    # listed, and ↓ then opens the fold onto its first card (a C decided
+    # would have chosen it already, and ↓ would go to 巻次 2).
+    row(keyed["A"]).click()
+    _split_chosen(page, keyed["A"], f"{SPLIT_TITLE}鍵A 1")
+    page.keyboard.down("l")
+    expect(row(keyed["A"])).to_have_count(0)
+    _split_chosen(page, keyed["C"], f"{SPLIT_TITLE}鍵C 1")
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    expect(row(keyed["C"])).to_be_visible()
+    folds = list_pane.locator("details.fold")
+    expect(folds.first).not_to_have_attribute("open", "")
+    page.keyboard.press("ArrowDown")
+    expect(folds.first).to_have_attribute("open", "")
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    expect(row(keyed["C"])).to_be_visible()
+    # ⌘L and ⌃D are Safari's and iPadOS's (Review Focus 1): nothing.
+    page.keyboard.press("Meta+l")
+    page.keyboard.press("Control+d")
+    # A key that belongs to an IME's composition (Japanese input): nothing.
+    page.evaluate(
+        """() => document.body.dispatchEvent(new KeyboardEvent("keydown",
+          { code: "KeyL", key: "Process", keyCode: 229, isComposing: true,
+            bubbles: true }))"""
+    )
+    # ☰ open, then 並べ替え open (Review Focus 2): ↓ and W do nothing.
+    page.locator("#menu-button").click()
+    expect(page.locator("#menu")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("w")
+    page.locator("#menu-button").click()
+    expect(page.locator("#menu")).to_be_hidden()
+    page.locator("#sort-button").click()
+    expect(page.locator("#sort-menu")).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("w")
+    page.keyboard.press("Escape")
+    expect(page.locator("#sort-menu")).to_be_hidden()
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    # At 1024 px, one column: no row is marked current, as on main (for
+    # VoiceOver), and W does nothing.
+    page.set_viewport_size(SHOP_VIEWPORT)
+    expect(list_pane.locator('[aria-current="true"]')).to_have_count(0)
+    page.keyboard.press("w")
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    expect(row(keyed["C"])).to_be_visible()
+    # A decision is sent at once (online), so the server tells what was
+    # decided: A and B, and not C or 巻次 1.
+    _from_menu(page, "#send")
+    for copy_id in (keyed["A"], keyed["B"]):
+        _await_status(page, stack, copy_id, "queued")
+    _sync_idle(page)
+    assert _status(stack, keyed["C"]) == "pending"
+    assert _status(stack, fold[1]) == "pending"
+    # A bouncing key and a fast double tap (design D6): a press within
+    # 350 ms of an action moving the choice does nothing, and one after it
+    # acts. The page's clock is Playwright's, paused ahead of the page's own
+    # time (as test_undo_bar does), so only run_for moves it.
+    detail = page.locator("#triage-detail")
+    page.clock.install()
+    _reopened(page)
+    _split_chosen(page, fold[1], f"{SPLIT_TITLE}鍵連載 1")
+    page.clock.pause_at((page.evaluate("Date.now()") + 5_000) / 1000)
+    # L down, up, down, with no repeat: 巻次 1 only.
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    expect(row(fold[1])).to_have_count(0)
+    _split_chosen(page, fold[2], f"{SPLIT_TITLE}鍵連載 2")
+    page.clock.run_for(30)
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    # After the window, the pane's 調べる decides 巻次 2; a second tap 50 ms
+    # later, on 巻次 3's 調べる, does nothing. The pane is aria-disabled
+    # meanwhile, which Playwright's click would wait out: force taps anyway.
+    page.clock.run_for(400)
+    detail.locator("button[data-action=research]").click()
+    expect(row(fold[2])).to_have_count(0)
+    page.clock.run_for(50)
+    _split_chosen(page, fold[3], f"{SPLIT_TITLE}鍵連載 3")
+    expect(detail).to_have_attribute("aria-disabled", "true")
+    detail.locator("button[data-action=research]").click(force=True)
+    page.clock.run_for(50)
+    _split_chosen(page, fold[3], f"{SPLIT_TITLE}鍵連載 3")
+    # After the window, W decides 巻次 3.
+    page.clock.run_for(400)
+    expect(detail).not_to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("w")
+    expect(row(fold[3])).to_have_count(0)
+    page.clock.resume()
+    _from_menu(page, "#send")
+    for copy_id, status in (
+        (fold[1], "queued"),
+        (fold[2], "research"),
+        (fold[3], "want"),
+    ):
+        _await_status(page, stack, copy_id, status)
+    _sync_idle(page)
+    assert _status(stack, keyed["C"]) == "pending"
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
@@ -4422,16 +5228,29 @@ def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signe
     for the code prompt, with the cards out of the DOM; the decision waits on
     the device, unsent."""
     page = shop_signed_in
-    copy_id, card = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
-    with _aal1_session(page, stack["keys"]["ANON_KEY"]):
-        # No route: the pass's own aal2 probe is refused at aal1, and that
-        # refusal is what leads to #otp.
-        _choose(card, "want")
-        expect(page.locator("#otp")).to_be_visible()
-        assert page.locator("#triage-list").inner_html().strip() == ""
-        assert page.locator("article.candidate").count() == 0
-        assert _status(stack, copy_id) == "pending"
-        assert page.evaluate(READ_DECISIONS) == [["triage", copy_id, "want"]]
+    # In the split, so the detail pane shows the candidate when the session
+    # drops: it must empty with the list (Review Focus 3).
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        copy_id, _ = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
+        detail = page.locator("#triage-detail")
+        expect(detail.locator("article.candidate-detail")).to_have_attribute(
+            "data-copy-id", str(copy_id)
+        )
+        with _aal1_session(page, stack["keys"]["ANON_KEY"]):
+            # No route: the pass's own aal2 probe is refused at aal1, and that
+            # refusal is what leads to #otp. In the split the decision is the
+            # pane's.
+            detail.locator("button[data-action=want]").click()
+            expect(page.locator("#otp")).to_be_visible()
+            assert page.locator("#triage-list").inner_html().strip() == ""
+            assert page.locator("article.candidate").count() == 0
+            expect(detail.locator("article")).to_have_count(0)
+            expect(detail.locator("button")).to_have_count(0)
+            assert _status(stack, copy_id) == "pending"
+            assert page.evaluate(READ_DECISIONS) == [["triage", copy_id, "want"]]
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------
@@ -6130,7 +6949,7 @@ def _owned_copies(page, lang: str) -> None:
         page.set_viewport_size({"width": width, "height": 844})
         (box,) = _controls(page, ".owned-copies", "#scan-result")
         assert box["lines"] == 1 and not box["wide"], (width, lang, box)
-    page.set_viewport_size({"width": 1280, "height": 720})
+    page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # Owned results' images (triage-layout D9) -----------------------------------
@@ -6535,7 +7354,7 @@ def test_untracked_offers_add(shop_signed_in):
                 assert abs((add[3] - add[2]) - (row[3] - row[2])) < 1, (where, add, row)
     finally:
         _from_menu(page, '[data-lang="ja"]')
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def _add_copy(stack, copy_id: int, status: str) -> int:
@@ -6736,7 +7555,7 @@ def test_scan_verdicts(stack, world, shop_signed_in):
         page.emulate_media(color_scheme="no-preference")
         _from_menu(page, '[data-lang="ja"]')
         _from_menu(page, '[data-menu="list"]')
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
@@ -7272,7 +8091,7 @@ def test_read_printed_isbn(stack, world, shop_signed_in):
     finally:
         _from_menu(page, '[data-lang="ja"]')
         _from_menu(page, '[data-menu="list"]')  # the view a reload restores
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
     _fresh(page)  # the fake camera's record of asks and tracks starts anew
     _open_scan(page)
     page.wait_for_function(LIVE_ENABLED)
@@ -8155,6 +8974,55 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")
     expect(page.locator("#kept-adds")).to_have_js_property("hidden", True)
+    # At 1180 (ipad-triage-split D4, D5): another add the record gives two
+    # 出版社, chosen in the list pane, shows its card in the detail pane, its
+    # band, 「出版社を選ぶ」 and both 出版社. One pressed while 要確認 is drawn
+    # again still counts, as in one column (spec: A kept add in the pane; the
+    # press guard on the pane).
+    with psycopg.connect(stack["dsn"]) as conn:
+        several, several_op = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id, op_id",
+            (KEPT[3],),
+        ).fetchone()
+        conn.execute(
+            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s], %s::jsonb)",
+            (several, p_a, p_b, json.dumps(found)),
+        )
+    several_op = str(several_op)
+    _from_menu(page, "#send")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    row = list_pane.locator(f'li[data-op-id="{several_op}"]')
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        expect(row).to_be_visible()
+        row.click()
+        card = pane.locator(f'li[data-op-id="{several_op}"]')
+        expect(card.locator(".verdict").first).to_have_text("候補が複数")
+        expect(card).to_contain_text("出版社を選ぶ")
+        expect(card.locator("button.publisher")).to_have_count(2)
+        context.set_offline(True)
+        try:
+            page.evaluate(WATCH_PANE_REDRAW)
+            button = card.get_by_role("button", name=PUBLISHER_B, exact=True)
+            box = button.bounding_box()
+            assert box
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.evaluate("() => document.dispatchEvent(new CustomEvent('shop:queue'))")
+            page.wait_for_function(PANE_REDRAWN_OR_OWED)
+            page.mouse.up()
+            expect(row).to_have_attribute("data-action", "publisher")
+        finally:
+            context.set_offline(False)
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+    _from_menu(page, "#send")
+    deadline = time.monotonic() + 15
+    while _server_add(stack, several)[0::2] != ("queued", p_b):
+        assert time.monotonic() < deadline, _server_add(stack, several)
+        page.wait_for_timeout(200)
 
 
 # Kept-add actions and 出版社 variants (kept-add-actions Task 9) ------------
@@ -8472,6 +9340,101 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     expect(made_item).to_have_attribute("data-state", "added")
     expect(made_item.locator(".ndl")).to_have_text("NDL未確認")
     expect(count).to_have_text("1")
+    # At 1180, offline (ipad-triage-split D4; design question 4): K1 withdrawn
+    # from the detail pane, once confirmed, chooses K2 at once, before 要確認
+    # is drawn again; drawn again, K1's row reads 送信待ち. Then online, K2's
+    # 取り下げる is pressed while a sync takes K2 off the list (the worker
+    # settled it): the sync chooses K3, and the withdrawal the press still
+    # makes leaves K3 chosen, not the item after it (fix round 1).
+    with psycopg.connect(stack["dsn"]) as conn:
+        ids = {}
+        for n in (5, 6, 7):
+            add_id, op = _kept_add(conn, _isbn13(f"97840099884{n}"), "not_found")
+            ids[op] = add_id
+    _from_menu(page, "#send")
+    expect(count).to_have_text("4")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    order = list_pane.locator("#kept > li").evaluate_all(
+        "(all) => all.map((li) => li.dataset.opId)"
+    )
+    at = min(order.index(op) for op in ids)
+    k1, k2, k3 = order[at : at + 3]
+    assert {k1, k2, k3} == set(ids), order
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        context.set_offline(True)
+        try:
+            list_pane.locator(f'li[data-op-id="{k1}"]').click()
+            withdraw = pane.locator(f'li[data-op-id="{k1}"] button.withdraw')
+            expect(withdraw).to_be_visible()
+            page.evaluate(HOLD_CHECK_REDRAWS)
+            seen = _answering(page, accept=True)
+            withdraw.click()
+            assert len(seen) == 1 and seen[0].endswith("もう照会しません。"), seen
+            expect(pane.locator(f'li[data-op-id="{k2}"]')).to_be_visible()
+            expect(list_pane.locator(f'#kept li[data-op-id="{k1}"]')).to_have_count(1)
+            page.evaluate(RELEASE_CHECK_REDRAWS)
+            expect(list_pane.locator(f'li[data-op-id="{k1}"] .state')).to_have_text(
+                "送信待ち"
+            )
+            expect(list_pane.locator(f'li[data-op-id="{k2}"]')).to_have_attribute(
+                "aria-current", "true"
+            )
+        finally:
+            context.set_offline(False)
+        _from_menu(page, "#send")
+        _sync_idle(page)
+        withdraw = pane.locator(f'li[data-op-id="{k2}"] button.withdraw')
+        expect(withdraw).to_be_visible()
+        _pane_settled(page)
+        box = withdraw.bounding_box()
+        assert box
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        _query(stack, "SELECT keep_add(%s, 'already_tracked')", ids[k2])
+        page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        expect(list_pane.locator(f'#kept li[data-op-id="{k2}"]')).to_have_count(0)
+        expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+        expect(pane).to_have_attribute("aria-busy", "true")
+        seen = _answering(page, accept=True)
+        page.mouse.up()
+        expect(pane.locator(f'li[data-op-id="{k3}"]')).to_be_visible()
+        assert len(seen) == 1, seen
+        _sync_idle(page)
+        expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+        # Typing in a form (design D6): K3's 本から作成 tapped in the pane;
+        # with the work search focused, then the dialog's キャンセル, an arrow
+        # (↓, or ↑ when K3 is last, so it would move) and L move nothing and
+        # queue nothing.
+        queued = len(page.evaluate(READ_QUEUES)["outbox"])
+        last = list_pane.evaluate(
+            """(pane, op) => {
+              const items = [...pane.querySelectorAll(
+                "#variants > li, #kept > li, #triage-list article.candidate, #triage-list details.fold")];
+              return items.at(-1)?.dataset.opId === op;
+            }""",
+            k3,
+        )
+        arrow = "ArrowUp" if last else "ArrowDown"
+        pane.locator(f'li[data-op-id="{k3}"] button.make').click()
+        expect(dialog).to_be_visible()
+        for field in ("input[name=workQuery]", "button.cancel"):
+            dialog.locator(field).focus()
+            page.keyboard.press(arrow)
+            page.keyboard.press("l")
+            expect(list_pane.locator(f'li[data-op-id="{k3}"]')).to_have_attribute(
+                "aria-current", "true"
+            )
+            assert len(page.evaluate(READ_QUEUES)["outbox"]) == queued, field
+        dialog.locator("button.cancel").click()
+        expect(dialog).to_be_hidden()
+    finally:
+        page.set_viewport_size({"width": 390, "height": 844})
 
 
 def test_publisher_variants_listed(stack, world, shop_signed_in):
@@ -8571,6 +9534,52 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
     assert _link_of(stack, shinsei) == created[1]
     expect(page.locator("#variants")).to_be_hidden()
     expect(count).to_have_text("1")
+    # At 1180 (ipad-triage-split D4; design question 4): N1 linked from the
+    # detail pane, offline, chooses N2 at once while N1 waits, still listed;
+    # N2 linked through the picker chooses N3 at once too (fix round 1);
+    # after the sync, N1's and N2's rows are gone.
+    with psycopg.connect(stack["dsn"]) as conn:
+        mine = [_variant(conn, f"{TITLE}社{n}", kadokawa) for n in ("一", "二", "三")]
+    _from_menu(page, "#send")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    expect(list_pane.locator("#variants > li")).to_have_count(3)
+    order = list_pane.locator("#variants > li").evaluate_all(
+        "(all) => all.map((li) => Number(li.dataset.variantId))"
+    )
+    assert sorted(order) == sorted(mine), order
+    n1, n2, n3 = order
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        page.context.set_offline(True)
+        try:
+            list_pane.locator(f'li[data-variant-id="{n1}"]').click()
+            pane.locator(f'li[data-variant-id="{n1}"] button.link-variant').click()
+            expect(pane.locator(f'li[data-variant-id="{n2}"]')).to_be_visible()
+            expect(list_pane.locator(f'li[data-variant-id="{n1}"]')).to_have_attribute(
+                "data-waiting", "true"
+            )
+            pane.locator(f'li[data-variant-id="{n2}"] button.pick').click()
+            expect(dialog).to_be_visible()
+            dialog.locator("select[name=publisher]").select_option(str(p_b))
+            dialog.locator("button.send").click()
+            expect(dialog).to_be_hidden()
+            expect(pane.locator(f'li[data-variant-id="{n3}"]')).to_be_visible()
+            expect(list_pane.locator(f'li[data-variant-id="{n2}"]')).to_have_attribute(
+                "data-waiting", "true"
+            )
+        finally:
+            page.context.set_offline(False)
+        _from_menu(page, "#send")
+        _await_value(page, lambda: _link_of(stack, n1), kadokawa)
+        _await_value(page, lambda: _link_of(stack, n2), p_b)
+        for n in (n1, n2):
+            expect(list_pane.locator(f'li[data-variant-id="{n}"]')).to_have_count(0)
+        expect(list_pane.locator(f'li[data-variant-id="{n3}"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def _section_head(page, section: str):
@@ -8619,7 +9628,7 @@ def test_triage_sections(stack, world, no_candidates, shop_signed_in):
     expect(_add_item(page, settled["f"])).to_have_count(0)
     expect(_section_head(page, "triage-candidates")).to_have_text(f"候補 {pending}")
     order = page.evaluate(
-        """() => [...document.querySelectorAll("#view-triage > .triage-section")]
+        """() => [...document.querySelectorAll("#triage-list-pane > .triage-section")]
           .map((el) => el.id)"""
     )
     assert order == ["triage-check", "adds", "triage-candidates"], order
@@ -9554,7 +10563,7 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
         finally:
             page.context.set_offline(False)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 IMPRINT = ("ASCII Media Works", "ASCII MEDIA WORKS")  # sample names (spec)
@@ -9777,7 +10786,7 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
             faults += _title_faults(result.locator(".title"), title, "12", "scan")
         assert not faults, "\n".join(map(str, faults))
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # The board's fields as the owner sees them: the store, money fields, receipt

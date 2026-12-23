@@ -731,57 +731,68 @@
              never stored, so offline it says so and lists nothing. -->
         <section id="view-triage" data-view-panel="triage" hidden>
           <h2 class="visually-hidden"><span data-i18n="menuTriage">新刊</span> <span id="triage-count"></span></h2>
-          <!-- Three sections, each with a heading that sticks under the bar
-               (triage-layout D1): 要確認, the unlinked 出版社 names no kept add
-               offering a link names (adds.js renderVariants; kept-add-actions
-               D12) and the kept adds waiting on the owner, each led by a band
-               (D2); 追加した資料, the other adds as rows, closed until opened
-               (D3); and 候補, the candidates. An empty one is hidden. -->
-          <section id="triage-check" class="triage-section" hidden>
-            <div class="section-head">
-              <h3><span data-i18n="section.check">要確認</span> <span class="count"></span></h3>
-            </div>
-            <ul id="variants" hidden></ul>
-            <ul id="kept" hidden></ul>
-          </section>
-          <details id="adds" class="triage-section" hidden>
-            <summary class="section-head">
-              <h3><span data-i18n="addsHeading">追加した資料</span> <span class="count"></span></h3>
-            </summary>
-            <ul></ul>
-          </details>
-          <p id="triage-status" role="status" hidden></p>
-          <section id="triage-candidates" class="triage-section" hidden>
-            <div class="section-head">
-              <h3><span data-i18n="section.candidates">候補</span> <span class="count"></span></h3>
-              <!-- 並べ替え (triage-layout D7): a short menu, as iOS sort
-                   menus are; the chosen order and a checked 百合を先に
-                   show a ✓. -->
-              <div id="sort-wrap">
-                <button
-                  type="button"
-                  id="sort-button"
-                  aria-expanded="false"
-                  aria-controls="sort-menu"
-                >
-                  <span data-i18n="sort.button">並べ替え</span> ⌄
-                </button>
-                <div id="sort-menu" hidden>
-                  <button type="button" data-sort="newest" aria-pressed="true" data-i18n="sort.newest">
-                    新しい順
+          <!-- The list pane (ipad-triage-split D1): the whole view in one
+               column; at 1100 px and wider (shop.css, triage.js SPLIT_QUERY)
+               the left of two panes, each scrolling on its own. -->
+          <div id="triage-list-pane">
+            <!-- Three sections, each with a heading that sticks under the bar
+                 (triage-layout D1): 要確認, the unlinked 出版社 names no kept add
+                 offering a link names (adds.js renderVariants; kept-add-actions
+                 D12) and the kept adds waiting on the owner, each led by a band
+                 (D2); 追加した資料, the other adds as rows, closed until opened
+                 (D3); and 候補, the candidates. An empty one is hidden. -->
+            <section id="triage-check" class="triage-section" hidden>
+              <div class="section-head">
+                <h3><span data-i18n="section.check">要確認</span> <span class="count"></span></h3>
+              </div>
+              <ul id="variants" hidden></ul>
+              <ul id="kept" hidden></ul>
+            </section>
+            <details id="adds" class="triage-section" hidden>
+              <summary class="section-head">
+                <h3><span data-i18n="addsHeading">追加した資料</span> <span class="count"></span></h3>
+              </summary>
+              <ul></ul>
+            </details>
+            <p id="triage-status" role="status" hidden></p>
+            <section id="triage-candidates" class="triage-section" hidden>
+              <div class="section-head">
+                <h3><span data-i18n="section.candidates">候補</span> <span class="count"></span></h3>
+                <!-- 並べ替え (triage-layout D7): a short menu, as iOS sort
+                     menus are; the chosen order and a checked 百合を先に
+                     show a ✓. -->
+                <div id="sort-wrap">
+                  <button
+                    type="button"
+                    id="sort-button"
+                    aria-expanded="false"
+                    aria-controls="sort-menu"
+                  >
+                    <span data-i18n="sort.button">並べ替え</span> ⌄
                   </button>
-                  <button type="button" data-sort="oldest" aria-pressed="false" data-i18n="sort.oldest">
-                    古い順
-                  </button>
-                  <button type="button" data-sort="yuri" aria-pressed="true" data-i18n="sort.yuriFirst">
-                    百合を先に
-                  </button>
+                  <div id="sort-menu" hidden>
+                    <button type="button" data-sort="newest" aria-pressed="true" data-i18n="sort.newest">
+                      新しい順
+                    </button>
+                    <button type="button" data-sort="oldest" aria-pressed="false" data-i18n="sort.oldest">
+                      古い順
+                    </button>
+                    <button type="button" data-sort="yuri" aria-pressed="true" data-i18n="sort.yuriFirst">
+                      百合を先に
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div id="triage-list"></div>
-          </section>
-          <p id="triage-empty" data-i18n="triage.empty" hidden>候補はもうありません</p>
+              <div id="triage-list"></div>
+            </section>
+            <p id="triage-empty" data-i18n="triage.empty" hidden>候補はもうありません</p>
+          </div>
+          <!-- The detail pane (D4): the chosen item, beside the list at
+               1100 px and wider; not drawn below. -->
+          <aside id="triage-detail" aria-label="詳細" data-i18n-label="triage.detail">
+            <div class="detail-body"></div>
+            <p class="detail-empty" data-i18n="loading" hidden>読み込み中…</p>
+          </aside>
         </section>
       </div>
     </main>
@@ -865,6 +876,47 @@
           <p class="isbn" data-field="isbn"></p>
         </div>
         <div class="actions">
+          <button type="button" class="primary" data-action="want" data-i18n="triage.want">
+            買いたい
+          </button>
+          <button type="button" data-action="queued" data-i18n="triage.queued">後で</button>
+          <button type="button" data-action="research" data-i18n="triage.research">
+            調べる
+          </button>
+          <button type="button" class="dismiss" data-action="dismiss" data-i18n="triage.dismiss">
+            見送り
+          </button>
+        </div>
+      </article>
+    </template>
+
+    <!-- The chosen candidate in the detail pane (ipad-triage-split D4),
+         filled in by triage.js as a card is: the large cover (or the stored
+         書影), the title with its 巻次, the edition when it isn't 単行本,
+         出版社 and シリーズ, 「発売日」 with the short date (or
+         「発売日未定」), the ISBN, the hint, and the card's four actions at
+         the foot, in its order. The mark is appended when there is one. -->
+    <template id="candidate-detail">
+      <article class="candidate-detail">
+        <div class="cover-box">
+          <p class="amazon-tag"></p>
+        </div>
+        <p class="title">
+          <span data-field="著作の優先タイトル"></span>
+          <span class="volume" data-field="巻次"></span>
+        </p>
+        <p class="edition" data-field="edition_type"></p>
+        <p class="imprint">
+          <span data-field="出版社"></span>
+          <span data-field="シリーズ"></span>
+        </p>
+        <p class="release">
+          <span class="label" data-i18n="triage.released">発売日</span>
+          <span data-field="release_date"></span>
+        </p>
+        <p class="isbn" data-field="isbn"></p>
+        <p class="hint" data-i18n="triage.nextHint">判断すると次の候補が選ばれます。</p>
+        <div class="bar">
           <button type="button" class="primary" data-action="want" data-i18n="triage.want">
             買いたい
           </button>

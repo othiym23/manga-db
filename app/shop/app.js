@@ -143,13 +143,18 @@ import {
   syncNow,
 } from "./sync.js";
 import {
+  advanceChoice,
   clearCandidates,
   initTriage,
   lastLoadOffline,
   loadCandidates,
+  markDrawn,
   relabelCandidates,
+  setCheckItems,
   showCandidatesLoading,
   showCandidatesOffline,
+  SPLIT_QUERY,
+  triageShown,
 } from "./triage.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -381,6 +386,8 @@ function showView(view, message = "") {
   $("#signin").hidden = view !== "signin";
   $("#otp").hidden = view !== "otp";
   $("#app").hidden = !app;
+  // A form keeps body's column even when 新刊 was the last panel (D1).
+  document.documentElement.dataset.panel = app ? panelShown : view;
   appView = app;
   showScanButton();
   $("#signout").hidden = view === "signin";
@@ -412,6 +419,8 @@ function showPanel(name) {
     panel.hidden = panel.dataset.viewPanel !== name;
   }
   panelShown = name;
+  // For shop.css: the split at 1100 px is 新刊's alone (ipad-triage-split D1).
+  document.documentElement.dataset.panel = name;
   if (viewRestored) {
     try {
       localStorage.setItem(VIEW_KEY, name === "triage" || name === "checkout" ? name : "list");
@@ -432,6 +441,7 @@ function showPanel(name) {
   // 新刊 is read live each time it is shown (unified-app D3); before the
   // session is known it only says it is loading.
   if (name === "triage") {
+    triageShown(); // the split's choice waits for both parts (ipad-triage-split D3)
     renderOwnerLists();
     if (appView) loadCandidates({ shown: true });
     else showCandidatesLoading();
@@ -1339,9 +1349,11 @@ async function confirmRecorded() {
 
 // A cover or mark, tapped (on the list or a result's card): shown full size
 // until the next tap.
+// In the split a tap on a 新刊 row chooses it instead (ipad-triage-split D2),
+// and the detail pane's cover and mark show full size.
 $("#app").addEventListener("click", (event) => {
-  const img = event.target.closest("article.card img");
-  if (!img) return;
+  const img = event.target.closest("article.card img, #triage-detail .candidate-detail img");
+  if (!img || (splitWidth.matches && img.closest("#triage-list-pane"))) return;
   $("#full img").src = img.src;
   $("#full img").alt = img.alt;
   $("#full").showModal();
@@ -1574,6 +1586,15 @@ async function renderOwnerLists() {
   $("#adds ul").replaceChildren(...renderAddRows(rows, titles));
   $("#adds .count").textContent = String(rows.length);
   $("#adds").hidden = rows.length === 0;
+  // The split's pane draws a chosen 要確認 item's card afresh from these
+  // (ipad-triage-split D4); its choice follows the redraw (D3).
+  setCheckItems(
+    new Map([
+      ...listed.map((variant) => [`name:${variant.id}`, () => renderVariants([variant])[0]]),
+      ...kept.map((add) => [`add:${add.op_id}`, () => renderAdds([add], now)[0]]),
+    ]),
+  );
+  markDrawn("check");
 }
 
 // 追加した資料's open state, kept on this device (triage-layout D3).
@@ -1613,21 +1634,39 @@ $("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
 // A 出版社 name's link, from a kept add's card or the list of unlinked names
 // (kept-add-actions D12): the suggested 出版社 in one tap, or the picker,
 // which can also create one. The variant's printed name labels the write.
+// Linked from the split's pane, by either path, the choice moves on once
+// the link (or the 出版社 made for it) is queued (ipad-triage-split, design
+// question 4).
 function onVariantButton(button, name) {
   const variantId = Number(button.dataset.variantId);
+  const key = paneItemKey(button);
+  const advance = () => {
+    if (key) advanceChoice(key);
+  };
   if (button.classList.contains("link-variant")) {
-    linkVariant(variantId, Number(button.dataset.publisherId), name, sync);
+    // A failure to queue stays unhandled, so #message shows it; a server
+    // refusal comes through the attention list.
+    linkVariant(variantId, Number(button.dataset.publisherId), name, sync).then(advance);
     return true;
   }
   if (button.classList.contains("pick")) {
     openSettle(
       $("#settle-add"),
-      { mode: "link", variantId, variantName: name, label: name },
+      { mode: "link", variantId, variantName: name, label: name, onQueued: advance },
       sync,
     ).catch((error) => console.error(error));
     return true;
   }
   return false;
+}
+
+// The choice key of the 要確認 item in the split's pane that `el` is in
+// (ipad-triage-split D3), else null: an action from the list or one column
+// moves no choice.
+function paneItemKey(el) {
+  const li = el.closest("#triage-detail .check-item > li");
+  if (!li) return null;
+  return li.dataset.opId ? `add:${li.dataset.opId}` : `name:${li.dataset.variantId}`;
 }
 
 // A button pressed on a listed add (adds.js renders them): a status, set on
@@ -1659,7 +1698,16 @@ $("#view-triage").addEventListener("click", (event) => {
   } else if (button.classList.contains("publisher")) {
     chooseAddPublisher(opId, Number(button.dataset.publisherId), label, sync);
   } else if (button.classList.contains("withdraw")) {
-    if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) withdrawAdd(opId, label, sync);
+    if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) {
+      // Withdrawn from the split's pane, the choice moves on once it is
+      // queued (ipad-triage-split, design question 4). A failure to queue
+      // stays unhandled, so #message shows it; a server refusal comes
+      // through the attention list.
+      const key = paneItemKey(li);
+      withdrawAdd(opId, label, sync).then(() => {
+        if (key) advanceChoice(key);
+      });
+    }
   } else if (button.classList.contains("make")) {
     knownAdds()
       .then((known) => {
@@ -2213,12 +2261,20 @@ let pulled = 0;
 let syncsShown = 0; // syncs the owner started that have not ended
 let syncShownTimer = null;
 
+// In 新刊's split (ipad-triage-split D1) the list pane scrolls, not the
+// document, so the pull also waits for the pane's top, and starts only from a
+// touch inside it: a drag in the detail pane never syncs.
+const splitWidth = matchMedia(SPLIT_QUERY);
+const listPane = () =>
+  panelShown === "triage" && splitWidth.matches ? $("#triage-list-pane") : null;
+
 const pullAllowed = () =>
   appShown() &&
   $("#view-scan").hidden &&
   !document.querySelector("dialog[open]") &&
   !$("#pull").dataset.state?.startsWith("sync") &&
-  (document.scrollingElement?.scrollTop ?? 0) <= 0;
+  (document.scrollingElement?.scrollTop ?? 0) <= 0 &&
+  (listPane()?.scrollTop ?? 0) <= 0;
 
 // #pull is aria-live: its text is written only when its state changes, since
 // a rewrite of the same text is announced again.
@@ -2279,7 +2335,10 @@ function endSyncFeedback(key) {
 document.addEventListener(
   "touchstart",
   (event) => {
-    pullFrom = event.touches.length === 1 && pullAllowed() ? event.touches[0].clientY : null;
+    const pane = listPane();
+    const inside = !pane || pane.contains(event.target);
+    pullFrom =
+      event.touches.length === 1 && inside && pullAllowed() ? event.touches[0].clientY : null;
   },
   { passive: true },
 );
