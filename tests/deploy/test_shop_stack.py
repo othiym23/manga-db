@@ -3819,6 +3819,32 @@ TRIAGE_REDRAWN_OR_OWED = """() => window.__redrawn
   || document.querySelector("#triage-list").getAttribute("aria-busy") === "true"
 """
 CANDIDATES_ROUTE = re.compile(r".*/rest/v1/discovery_candidates.*")
+# The same for the split's detail pane (#triage-detail, ipad-triage-split D5).
+WATCH_PANE_REDRAW = """() => {
+  window.__paneRedrawn = false;
+  new MutationObserver(() => { window.__paneRedrawn = true; })
+    .observe(document.querySelector("#triage-detail .detail-body"), {childList: true});
+}"""
+PANE_REDRAWN_OR_OWED = """() => window.__paneRedrawn
+  || document.querySelector("#triage-detail").getAttribute("aria-busy") === "true"
+"""
+# 要確認 is drawn again on each `shop:queue` and after each sync pass (app.js
+# renderQueue): these hold both from now on (the event stopped, the shop-sync
+# Web Lock taken, as HOLD_SYNC_LOCK does), then let them go with one redraw,
+# so a test can see what a tap did before 要確認 is drawn again.
+HOLD_CHECK_REDRAWS = """() => new Promise((held) => {
+  window.__holdQueue = (event) => event.stopImmediatePropagation();
+  window.addEventListener("shop:queue", window.__holdQueue, true);
+  navigator.locks.request("shop-sync", () => {
+    held();
+    return new Promise((release) => { window.__releaseChecks = release; });
+  });
+})"""
+RELEASE_CHECK_REDRAWS = """() => {
+  window.removeEventListener("shop:queue", window.__holdQueue, true);
+  window.__releaseChecks();
+  document.dispatchEvent(new CustomEvent("shop:queue"));
+}"""
 
 
 def _press_across_reload(page, decide, decided, button) -> None:
@@ -8767,6 +8793,55 @@ def test_kept_adds_ask_for_owner(stack, world, shop_signed_in):
     _await_add_state(page, stack, ids[2], "withdrawn")
     expect(item[2]).to_have_attribute("data-state", "withdrawn")
     expect(page.locator("#kept-adds")).to_have_js_property("hidden", True)
+    # At 1180 (ipad-triage-split D4, D5): another add the record gives two
+    # 出版社, chosen in the list pane, shows its card in the detail pane, its
+    # band, 「出版社を選ぶ」 and both 出版社. One pressed while 要確認 is drawn
+    # again still counts, as in one column (spec: A kept add in the pane; the
+    # press guard on the pane).
+    with psycopg.connect(stack["dsn"]) as conn:
+        several, several_op = conn.execute(
+            "INSERT INTO shop_add (op_id, isbn) VALUES (gen_random_uuid(), %s) "
+            "RETURNING id, op_id",
+            (KEPT[3],),
+        ).fetchone()
+        conn.execute(
+            "SELECT keep_add(%s, 'ambiguous', '2 publishers', ARRAY[%s, %s], %s::jsonb)",
+            (several, p_a, p_b, json.dumps(found)),
+        )
+    several_op = str(several_op)
+    _from_menu(page, "#send")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    row = list_pane.locator(f'li[data-op-id="{several_op}"]')
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        expect(row).to_be_visible()
+        row.click()
+        card = pane.locator(f'li[data-op-id="{several_op}"]')
+        expect(card.locator(".verdict").first).to_have_text("候補が複数")
+        expect(card).to_contain_text("出版社を選ぶ")
+        expect(card.locator("button.publisher")).to_have_count(2)
+        context.set_offline(True)
+        try:
+            page.evaluate(WATCH_PANE_REDRAW)
+            button = card.get_by_role("button", name=PUBLISHER_B, exact=True)
+            box = button.bounding_box()
+            assert box
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.evaluate("() => document.dispatchEvent(new CustomEvent('shop:queue'))")
+            page.wait_for_function(PANE_REDRAWN_OR_OWED)
+            page.mouse.up()
+            expect(row).to_have_attribute("data-action", "publisher")
+        finally:
+            context.set_offline(False)
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
+    _from_menu(page, "#send")
+    deadline = time.monotonic() + 15
+    while _server_add(stack, several)[0::2] != ("queued", p_b):
+        assert time.monotonic() < deadline, _server_add(stack, several)
+        page.wait_for_timeout(200)
 
 
 # Kept-add actions and 出版社 variants (kept-add-actions Task 9) ------------
@@ -9084,6 +9159,45 @@ def test_kept_add_actions_offline(stack, world, shop_signed_in):
     expect(made_item).to_have_attribute("data-state", "added")
     expect(made_item.locator(".ndl")).to_have_text("NDL未確認")
     expect(count).to_have_text("1")
+    # At 1180, offline (ipad-triage-split D4; design question 4): K1 withdrawn
+    # from the detail pane, once confirmed, chooses K2 at once, before 要確認
+    # is drawn again; drawn again, K1's row reads 送信待ち.
+    with psycopg.connect(stack["dsn"]) as conn:
+        mine = [
+            _kept_add(conn, _isbn13(f"97840099884{n}"), "not_found")[1] for n in (5, 6)
+        ]
+    _from_menu(page, "#send")
+    expect(count).to_have_text("3")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    order = list_pane.locator("#kept > li").evaluate_all(
+        "(all) => all.map((li) => li.dataset.opId)"
+    )
+    at = min(order.index(op) for op in mine)
+    k1, k2 = order[at], order[at + 1]
+    assert {k1, k2} == set(mine), order
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    context.set_offline(True)
+    try:
+        list_pane.locator(f'li[data-op-id="{k1}"]').click()
+        withdraw = pane.locator(f'li[data-op-id="{k1}"] button.withdraw')
+        expect(withdraw).to_be_visible()
+        page.evaluate(HOLD_CHECK_REDRAWS)
+        seen = _answering(page, accept=True)
+        withdraw.click()
+        assert len(seen) == 1 and seen[0].endswith("もう照会しません。"), seen
+        expect(pane.locator(f'li[data-op-id="{k2}"]')).to_be_visible()
+        expect(list_pane.locator(f'#kept li[data-op-id="{k1}"]')).to_have_count(1)
+        page.evaluate(RELEASE_CHECK_REDRAWS)
+        expect(list_pane.locator(f'li[data-op-id="{k1}"] .state')).to_have_text(
+            "送信待ち"
+        )
+        expect(list_pane.locator(f'li[data-op-id="{k2}"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+    finally:
+        context.set_offline(False)
+        page.set_viewport_size({"width": 390, "height": 844})
 
 
 def test_publisher_variants_listed(stack, world, shop_signed_in):
@@ -9183,6 +9297,40 @@ def test_publisher_variants_listed(stack, world, shop_signed_in):
     assert _link_of(stack, shinsei) == created[1]
     expect(page.locator("#variants")).to_be_hidden()
     expect(count).to_have_text("1")
+    # At 1180 (ipad-triage-split D4; design question 4): N1 linked from the
+    # detail pane, offline, chooses N2 at once while N1 waits, still listed;
+    # after the sync, N1's row is gone.
+    with psycopg.connect(stack["dsn"]) as conn:
+        mine = [_variant(conn, f"{TITLE}社{n}", kadokawa) for n in ("一", "二")]
+    _from_menu(page, "#send")
+    pane = page.locator("#triage-detail")
+    list_pane = page.locator("#triage-list-pane")
+    expect(list_pane.locator("#variants > li")).to_have_count(2)
+    order = list_pane.locator("#variants > li").evaluate_all(
+        "(all) => all.map((li) => Number(li.dataset.variantId))"
+    )
+    assert sorted(order) == sorted(mine), order
+    n1, n2 = order
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        page.context.set_offline(True)
+        try:
+            list_pane.locator(f'li[data-variant-id="{n1}"]').click()
+            pane.locator(f'li[data-variant-id="{n1}"] button.link-variant').click()
+            expect(pane.locator(f'li[data-variant-id="{n2}"]')).to_be_visible()
+            expect(list_pane.locator(f'li[data-variant-id="{n1}"]')).to_have_attribute(
+                "data-waiting", "true"
+            )
+        finally:
+            page.context.set_offline(False)
+        _from_menu(page, "#send")
+        _await_value(page, lambda: _link_of(stack, n1), kadokawa)
+        expect(list_pane.locator(f'li[data-variant-id="{n1}"]')).to_have_count(0)
+        expect(list_pane.locator(f'li[data-variant-id="{n2}"]')).to_have_attribute(
+            "aria-current", "true"
+        )
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def _section_head(page, section: str):

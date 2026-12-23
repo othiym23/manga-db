@@ -1290,7 +1290,7 @@ select {
 #scan-choice .isbn,
 #scan-result .isbn,
 #search-results .isbn,
-#kept .isbn,
+:is(#kept, .check-item) .isbn,
 .purchase-line .isbn {
   white-space: nowrap;
   overflow-wrap: normal;
@@ -1678,11 +1678,12 @@ select {
 }
 
 /* Title search and adds (search.js, adds.js): a result or an add per row,
-   every value shown whole. */
+   every value shown whole. A 要確認 item's card in the split's detail pane
+   (.check-item, ipad-triage-split D4) is styled as in #kept or #variants. */
 #search-results,
 #circle-results ul,
-#variants,
-#kept,
+:is(#variants, .check-item),
+:is(#kept, .check-item),
 #adds ul {
   display: grid;
   gap: 0.5rem;
@@ -1693,8 +1694,8 @@ select {
 
 #search-results li,
 #circle-results li,
-#variants li,
-#kept li,
+:is(#variants, .check-item) li,
+:is(#kept, .check-item) li,
 #adds li {
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--line);
@@ -1704,21 +1705,21 @@ select {
 
 #search-results p,
 #circle-results p,
-#variants p,
-#kept p,
+:is(#variants, .check-item) p,
+:is(#kept, .check-item) p,
 #adds p {
   margin: 0 0 0.2rem;
   overflow-wrap: break-word;
 }
 
 #search-results .isbn,
-#kept .isbn {
+:is(#kept, .check-item) .isbn {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 #search-results .status,
 #circle-results .status,
-#kept .state,
+:is(#kept, .check-item) .state,
 #adds .state {
   font-weight: 700;
 }
@@ -1728,18 +1729,18 @@ select {
   color: var(--accent-text);
 }
 
-#kept li[data-state="kept"] .state,
+:is(#kept, .check-item) li[data-state="kept"] .state,
 #adds li[data-state="refused"] .state {
   color: var(--error);
 }
 
-#kept .note,
-#kept .detail,
-#kept .next,
-#kept .choose,
-#kept .variant,
-#kept .ndl,
-#kept .found,
+:is(#kept, .check-item) .note,
+:is(#kept, .check-item) .detail,
+:is(#kept, .check-item) .next,
+:is(#kept, .check-item) .choose,
+:is(#kept, .check-item) .variant,
+:is(#kept, .check-item) .ndl,
+:is(#kept, .check-item) .found,
 #adds .ndl,
 #adds li[data-state="withdrawn"] .state,
 #adds li[data-reason="already_tracked"] .state {
@@ -1748,14 +1749,14 @@ select {
 
 /* A settled add's 「注意」 lines (kept-add-actions D17): worth a look, not a
    refusal. */
-#kept .warning,
+:is(#kept, .check-item) .warning,
 #adds .warning {
   color: var(--error);
 }
 
 /* What the worker's record said (shop-adds-polish D3): muted lines, set off
    from the owner's own ISBN, title and note above them. */
-#kept .found {
+:is(#kept, .check-item) .found {
   display: flow-root;
   margin: 0.2rem 0 0.3rem;
   padding-left: 0.6rem;
@@ -1764,14 +1765,14 @@ select {
 
 /* The add's cover (D13): a box of fixed size, there whether or not the image
    loads, so a missing or placeholder cover moves nothing. */
-#kept .found .cover {
+:is(#kept, .check-item) .found .cover {
   float: right;
   width: 52px;
   height: 74px;
   margin-left: 0.5rem;
 }
 
-#kept .found .cover img {
+:is(#kept, .check-item) .found .cover img {
   display: block;
   width: 100%;
   height: 100%;
@@ -1780,15 +1781,15 @@ select {
 
 /* The 出版社 to choose among, then 再照会 and 取り下げる, each in a row of
    their own (D5). */
-#kept .choices,
-#kept .actions,
-#variants .choices {
+:is(#kept, .check-item) .choices,
+:is(#kept, .check-item) .actions,
+:is(#variants, .check-item) .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
 }
 
-#kept .choices {
+:is(#kept, .check-item) .choices {
   margin-bottom: 0.4rem;
 }
 

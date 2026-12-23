@@ -143,12 +143,14 @@ import {
   syncNow,
 } from "./sync.js";
 import {
+  advanceChoice,
   clearCandidates,
   initTriage,
   lastLoadOffline,
   loadCandidates,
   markDrawn,
   relabelCandidates,
+  setCheckItems,
   showCandidatesLoading,
   showCandidatesOffline,
   SPLIT_QUERY,
@@ -1584,7 +1586,15 @@ async function renderOwnerLists() {
   $("#adds ul").replaceChildren(...renderAddRows(rows, titles));
   $("#adds .count").textContent = String(rows.length);
   $("#adds").hidden = rows.length === 0;
-  markDrawn("check"); // the split's choice follows the redraw (ipad-triage-split D3)
+  // The split's pane draws a chosen 要確認 item's card afresh from these
+  // (ipad-triage-split D4); its choice follows the redraw (D3).
+  setCheckItems(
+    new Map([
+      ...listed.map((variant) => [`name:${variant.id}`, () => renderVariants([variant])[0]]),
+      ...kept.map((add) => [`add:${add.op_id}`, () => renderAdds([add], now)[0]]),
+    ]),
+  );
+  markDrawn("check");
 }
 
 // 追加した資料's open state, kept on this device (triage-layout D3).
@@ -1624,10 +1634,17 @@ $("#add-form").insertBefore(addFormStatus, $("#add-form button[type=submit]"));
 // A 出版社 name's link, from a kept add's card or the list of unlinked names
 // (kept-add-actions D12): the suggested 出版社 in one tap, or the picker,
 // which can also create one. The variant's printed name labels the write.
+// Linked from the split's pane, the choice moves on once the link is queued
+// (ipad-triage-split, design question 4).
 function onVariantButton(button, name) {
   const variantId = Number(button.dataset.variantId);
   if (button.classList.contains("link-variant")) {
-    linkVariant(variantId, Number(button.dataset.publisherId), name, sync);
+    const fromPane = Boolean(button.closest("#triage-detail"));
+    linkVariant(variantId, Number(button.dataset.publisherId), name, sync)
+      // A refusal stays unhandled, so #message shows it as before.
+      .then(() => {
+        if (fromPane) advanceChoice();
+      });
     return true;
   }
   if (button.classList.contains("pick")) {
@@ -1670,7 +1687,16 @@ $("#view-triage").addEventListener("click", (event) => {
   } else if (button.classList.contains("publisher")) {
     chooseAddPublisher(opId, Number(button.dataset.publisherId), label, sync);
   } else if (button.classList.contains("withdraw")) {
-    if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) withdrawAdd(opId, label, sync);
+    if (window.confirm(`${label}\n${t("confirmWithdraw")}`)) {
+      // Withdrawn from the split's pane, the choice moves on once it is
+      // queued (ipad-triage-split, design question 4).
+      const fromPane = Boolean(li.closest("#triage-detail"));
+      withdrawAdd(opId, label, sync)
+        // A refusal stays unhandled, so #message shows it as before.
+        .then(() => {
+          if (fromPane) advanceChoice();
+        });
+    }
   } else if (button.classList.contains("make")) {
     knownAdds()
       .then((known) => {

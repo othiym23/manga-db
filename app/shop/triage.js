@@ -792,6 +792,20 @@ export function reconcileChoice({ restoring = false } = {}) {
   chooseItem(items[Math.min(Math.max(from?.index ?? 0, 0), items.length - 1)], scroll);
 }
 
+// A link or a withdrawal queued from the pane (design question 4): the
+// choice moves at once, as after a decision, without waiting for 要確認's
+// redraw (a linked name stays listed, reading 送信待ち, until a sync accepts
+// it): to the item after it, or the one before when it was the last (a
+// closed fold opening to its first card).
+export function advanceChoice() {
+  if (!resolved || !chosen) return;
+  const items = choosable();
+  const at = items.findIndex((el) => choiceKeyOf(el) === chosen.key);
+  if (at < 0) return; // already gone: the redraw's reconcile chose
+  const next = items[at + 1] ?? items[at - 1];
+  if (next) chooseItem(next, { scroll: false });
+}
+
 // One of 新刊's parts has drawn: once both have since it was shown, the
 // remembered choice is restored; after that each draw reconciles.
 export function markDrawn(part) {
@@ -827,11 +841,13 @@ function drawPane({ force = false } = {}) {
   // ends, so its click lands on the button it began on (design D5).
   if (panePress.pressing()) {
     paneOwedForce ||= force;
-    panePress.owe(() => {
-      const owedForce = paneOwedForce;
-      paneOwedForce = false;
-      drawPane({ force: owedForce });
-    });
+    panePress
+      .owe(() => {
+        const owedForce = paneOwedForce;
+        paneOwedForce = false;
+        drawPane({ force: owedForce });
+      })
+      .catch((error) => console.error(error));
     return;
   }
   const body = $("#triage-detail .detail-body");
@@ -841,7 +857,14 @@ function drawPane({ force = false } = {}) {
     const row = loaded.find((r) => `copy:${r["個別資料_id"]}` === key);
     if (row && shownRow(key)) node = renderDetail(row);
   } else if (key && shownRow(key)) {
-    node = checkItems.get(key)?.() ?? null;
+    // A 要確認 item (design D4): its card as 要確認 draws it, alone, with no
+    // bar; its buttons work through app.js's handlers on #view-triage.
+    const card = checkItems.get(key)?.() ?? null;
+    if (card) {
+      node = document.createElement("ul");
+      node.className = "check-item";
+      node.append(card);
+    }
   }
   paneKey = node ? key : null;
   body.replaceChildren(...(node ? [node] : []));
