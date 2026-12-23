@@ -2035,6 +2035,49 @@ Nothing is tried live on the owner's data: a refusal needs a copy already on a
 purchase line, and step 3 shows the setting is in place. Rolling back is
 removing the `LANG` line, then step 2 again; the fault comes back with it.
 
+### 35. The undo bar
+
+The `undo-bar` change (#491) adds an undo bar to the shop app: after
+「購入済みにする」 on a 同人誌's card at the market
+preset, 「購入済みにしました」
+with a 「買いたいに戻す」 button shows at the bottom left, beside the scan
+button, for 8 seconds. No migration. Every command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the sync. It runs `deploy:migrated` and `deploy:stage-apps` first.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+2. OWNER, on euterpe: nothing. No compose file, worker or Storage policy
+   changes, so nothing is rebuilt or restarted.
+3. Mac: the smoke test (step 7). Expected: every check `PASS`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+4. OWNER, on the iPhone: open 漫画女神 online so it updates. Choose the market
+   preset and use a test 同人誌 that is 買いたい there (enter one in the form if
+   none is left from § 32); its card shows its title and 「購入済みにする」.
+   - Online: tap 「購入済みにする」 on its card and confirm the date. The card
+     goes, and the bar at the bottom left reads 「購入済みにしました」 with
+     「買いたいに戻す」. Tap that: the bar goes and the card is back at once,
+     with 「購入済みにする」.
+   - Let it go: mark it bought again and touch nothing. The bar goes after 8
+     seconds and the card stays off the market preset. Put it back with
+     「買いたいに戻す」 in 検索 (§ 33).
+   - Offline (airplane mode): mark it bought from its card, then tap
+     「買いたいに戻す」 on the bar. The card is back, and the menu's 同期
+     section shows no write waiting.
+   - VoiceOver on: mark it bought from its card. VoiceOver says
+     「購入済みにしました」 and the title, and focus stays on the list.
+
+   Remove the test 同人誌 afterwards with § 32 step 7's line.
+
+Rolling back is `deploy:sync` of the previous shop files.
+
 ## Cutover from Airtable
 
 The last load from Airtable, after which Airtable is no longer the source.

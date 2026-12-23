@@ -468,11 +468,12 @@ async function submit() {
 // date and no 購入, and shows it at once: the copy leaves the market and
 // circle browsing counts it owned. Never for a copy still waiting to be sent
 // (a local id, D15): its callers don't offer it. Writes no lastEvent: the
-// date is a purchase date, as a 既刊's is.
+// date is a purchase date, as a 既刊's is. Resolves true once queued, false
+// for a repeat tap or no date (undo-bar D4).
 const marking = new Set();
 export async function markBought(row, date) {
   const id = row.個別資料_id;
-  if (marking.has(id) || !date) return;
+  if (marking.has(id) || !date) return false;
   marking.add(id);
   try {
     await enqueue(
@@ -485,6 +486,7 @@ export async function markBought(row, date) {
   }
   hooks.refresh();
   hooks.send();
+  return true;
 }
 
 // 「買いたいに戻す」 (undo-bought D1–D3, D5): puts `row`'s copy
@@ -522,12 +524,14 @@ async function boughtDate() {
 
 // #bought-sheet for `row` ({個別資料_id, status, title}): the date, then
 // 「購入済みにする」 marks it bought; キャンセル or Escape does nothing.
+// `onMarked(row)` is called once the mark is queued: the market card passes
+// it to show the undo bar; circle browsing passes nothing (undo-bar D4).
 // `boughtOpening` is set before the date's IndexedDB read, so a second tap
 // while one sheet is opening does nothing: two close listeners would mark
 // both copies bought on one confirm (final review L-b).
 let boughtOpening = false;
 
-export async function openBoughtSheet(row) {
+export async function openBoughtSheet(row, { onMarked } = {}) {
   const dialog = $("#bought-sheet");
   if (dialog.open || boughtOpening) return;
   boughtOpening = true;
@@ -539,7 +543,10 @@ export async function openBoughtSheet(row) {
     dialog.addEventListener(
       "close",
       () => {
-        if (dialog.returnValue === "confirm") markBought(row, $("#bought-date").value);
+        if (dialog.returnValue !== "confirm") return;
+        markBought(row, $("#bought-date").value).then((queued) => {
+          if (queued) onMarked?.(row);
+        });
       },
       { once: true },
     );

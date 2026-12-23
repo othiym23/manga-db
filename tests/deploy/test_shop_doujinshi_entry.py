@@ -25,6 +25,7 @@ from tests.deploy.test_shop_stack import (
     _record,
     CIRCLE,
     DOUJINSHI_OWNED,
+    DOUJINSHI_PENDING,
     DOUJINSHI_WANT,
     MARKET,
     SHOP,
@@ -647,6 +648,9 @@ def test_undo_bought(stack, world, doujinshi, shop_signed_in):
     # purchase date after the sync, nothing waiting.
     _mark_bought(page, book)
     expect(book.locator("button.unbought")).to_have_text("買いたいに戻す")
+    # Not shown for a mark in 検索 (undo-bar D4): the row's own button is
+    # the undo there.
+    expect(page.locator("#undo-bar")).to_be_hidden()
     _await_sent(page)
     assert _copy(stack, want)[0] == "purchased"
     _sync_idle(page)
@@ -721,3 +725,173 @@ def test_undo_bought(stack, world, doujinshi, shop_signed_in):
         "購入に記録済みのため戻せません"
     )
     assert _copy(stack, want)[0] == "purchased"
+
+
+def _mark_card(page, copy_id: int) -> None:
+    """「購入済みにする」 on the copy's market card, the date kept."""
+    _card(page, copy_id).locator("button.bought").click()
+    sheet = page.locator("#bought-sheet")
+    sheet.locator("button.confirm").click()
+    expect(sheet).to_be_hidden()
+    expect(_card(page, copy_id)).to_have_count(0)
+
+
+# The undo bar's box, the scan button's and the bar button's; the bottom
+# safe-area inset, read from a probe; and whether #undo-bar's own rule keeps
+# its bottom clear of the inset (headless WebKit's inset is 0, so the box
+# alone can't show it).
+BAR_GEOMETRY = """() => {
+  const box = (el) => { const r = el.getBoundingClientRect();
+    return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      width: r.width, height: r.height}; };
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;bottom:0;padding-bottom:env(safe-area-inset-bottom)";
+  document.body.append(probe);
+  const inset = probe.getBoundingClientRect().height;
+  probe.remove();
+  const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules])
+    .filter((r) => r.selectorText === "#undo-bar");
+  return {bar: box(document.querySelector("#undo-bar")),
+    fab: box(document.querySelector("#scan-fab")),
+    button: box(document.querySelector("#undo-bar button")),
+    inset, viewport: innerHeight,
+    bottomRule: rules.map((r) => r.style.getPropertyValue("bottom")).join(" ")};
+}"""
+
+
+def test_undo_bar(stack, world, doujinshi, shop_signed_in):
+    """Scenarios Put back from the bar online; A second mark replaces the
+    bar; The bar stays while it has focus; The bar goes by itself; Clear of
+    the scan button and the home indicator; Put back from the bar offline
+    (client/shopping-pwa: A card marked bought is put back from the undo
+    bar; undo-bar D1–D7). One world, on an iPhone's viewport, with the
+    page's clock Playwright's, installed before the reload."""
+    page = shop_signed_in
+    context = page.context
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    bar = page.locator("#undo-bar")
+    status = bar.locator('[role="status"]')
+    undo = bar.locator("button.unbought")
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        page.clock.install()
+        _fresh(page)
+        _preset(page, "market")
+        expect(_card(page, want)).to_be_visible()
+        _sync_idle(page)
+
+        # Put back from the bar online: a polite status says so, with the
+        # title for VoiceOver only; the tap hides the bar, the card is back
+        # with 「購入済みにする」, focused, and the copy is want after the sync.
+        _mark_card(page, want)
+        expect(bar).to_be_visible()
+        expect(status).to_have_attribute("aria-live", "polite")
+        expect(status).to_have_text(f"購入済みにしました：{DOUJINSHI_WANT}")
+        expect(status.locator(".done")).to_have_text("購入済みにしました")
+        expect(status.locator(".visually-hidden")).to_have_text(f"：{DOUJINSHI_WANT}")
+        expect(undo).to_have_text("買いたいに戻す")
+
+        # Clear of the scan button and the home indicator.
+        geometry = page.evaluate(BAR_GEOMETRY)
+        bar_box, fab = geometry["bar"], geometry["fab"]
+        assert bar_box["right"] <= fab["left"] or bar_box["top"] >= fab["bottom"], (
+            geometry
+        )
+        assert bar_box["bottom"] <= geometry["viewport"] - geometry["inset"], geometry
+        assert "safe-area-inset-bottom" in geometry["bottomRule"], geometry
+        assert geometry["button"]["width"] >= 44, geometry
+        assert geometry["button"]["height"] >= 44, geometry
+        assert bar_box["left"] >= 0 and bar_box["right"] <= 390, geometry
+
+        undo.click()
+        expect(bar).to_be_hidden()
+        back = _card(page, want).locator("button.bought")
+        expect(back).to_have_text("購入済みにする")
+        expect(back).to_be_focused()
+        _sync(page)
+        assert _copy(stack, want) == ("want", None)
+        assert _device_queues(page) == {"outbox": [], "attention": []}
+
+        # A second mark replaces the bar: one bar, for the latest copy; its
+        # tap puts back only that one.
+        _mark_card(page, want)
+        expect(status).to_contain_text(DOUJINSHI_WANT)
+        _mark_card(page, pending)
+        expect(page.locator("#undo-bar:visible")).to_have_count(1)
+        expect(
+            page.locator('[role="status"]', has_text="購入済みにしました")
+        ).to_have_count(1)
+        expect(status).to_have_text(f"購入済みにしました：{DOUJINSHI_PENDING}")
+        expect(status).not_to_contain_text(DOUJINSHI_WANT)
+        undo.click()
+        expect(bar).to_be_hidden()
+        expect(_card(page, pending)).to_be_visible()
+        expect(_card(page, want)).to_have_count(0)
+        _sync(page)
+        assert _copy(stack, want)[0] == "purchased"
+
+        # The bar stays while it has focus, and then goes by itself: the time
+        # restarts in full once focus leaves. The clock is paused before the
+        # mark, so only run_for moves it and the bar's 8 s are counted
+        # exactly, however slow the runner. pause_at needs a time at or after
+        # the page's, which keeps flowing until the call lands: 5 s ahead of
+        # the page's Date.now() is past any round trip, and the jump runs
+        # before the bar exists. Python's pause_at takes Unix seconds.
+        page.clock.pause_at((page.evaluate("Date.now()") + 5_000) / 1000)
+        _card(page, pending).locator("button.bought").click()
+        page.clock.run_for(50)  # a press's owed redraw is paid on a timer
+        sheet = page.locator("#bought-sheet")
+        sheet.locator("button.confirm").click()
+        expect(sheet).to_be_hidden()
+        page.clock.run_for(50)
+        expect(_card(page, pending)).to_have_count(0)
+        expect(bar).to_be_visible()
+        page.clock.run_for(50)  # the status is written on the next frame
+        expect(status).to_contain_text(DOUJINSHI_PENDING)
+        # At most 150 ms of the bar's time has run.
+        page.clock.run_for(7_400)
+        expect(bar).to_be_visible()
+        undo.focus()
+        page.clock.run_for(9_000)
+        expect(bar).to_be_visible()
+        page.evaluate("() => document.activeElement.blur()")
+        page.clock.run_for(7_500)
+        expect(bar).to_be_visible()
+        page.clock.run_for(600)
+        expect(bar).to_be_hidden()
+        expect(_card(page, pending)).to_have_count(0)
+        page.clock.resume()
+        _sync(page)
+        assert _copy(stack, pending)[0] == "purchased"
+
+        # Put back from the bar offline: the waiting write is dropped, so
+        # nothing waits and the copy stays want once the network returns.
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute(
+                "UPDATE 個別資料 SET status = 'want', purchase_date = NULL "
+                "WHERE id = %s",
+                (want,),
+            )
+        _fresh(page)
+        _sync_idle(page)
+        expect(_card(page, want)).to_be_visible()
+        context.set_offline(True)
+        try:
+            _mark_card(page, want)
+            assert _kinds(page) == ["bought"], _device_queues(page)
+            _sync_idle(page)
+            undo.click()
+            expect(_card(page, want)).to_be_visible()
+            assert _outbox(page) == [], _device_queues(page)
+        finally:
+            context.set_offline(False)
+        _sync(page)
+        assert _copy(stack, want) == ("want", None)
+
+        # Another view shown hides it (D7).
+        _mark_card(page, want)
+        expect(bar).to_be_visible()
+        _from_menu(page, '[data-menu="search"]')
+        expect(bar).to_be_hidden()
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 720})

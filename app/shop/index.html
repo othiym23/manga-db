@@ -809,6 +809,16 @@
       </svg>
     </button>
 
+    <!-- The undo bar (undo-bar D1, D5, D6): after 「購入済みにする」 on a
+         market card, bottom left beside the scan button, for 8 s. app.js
+         writes the status (and the title, for VoiceOver only). -->
+    <div id="undo-bar" hidden>
+      <p role="status" aria-live="polite"></p>
+      <button type="button" class="unbought" data-i18n="unmarkBought">
+        買いたいに戻す
+      </button>
+    </div>
+
     <!-- A card (lists.js): the cover is prepended and the mark appended
          once read from the image cache; a missing one leaves no element. -->
     <template id="card">
