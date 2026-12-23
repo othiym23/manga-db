@@ -901,12 +901,14 @@ const DECISION_KEYS = { KeyW: "want", KeyL: "queued", KeyR: "research", KeyD: "d
 // is not in a text field, a select or a contenteditable (the settle form's
 // fields too, inside its dialog); no modifier is held (⌘, ⌃ and ⌥ are
 // iPadOS's and Safari's; Shift is left alone too); and it is a press, not a
-// held key's repeat ("Each press SHALL act at most once").
+// held key's repeat ("Each press SHALL act at most once"); and not an
+// IME's composition key.
 // The width is read afresh: a MediaQueryList's `matches` can lag a resize
 // until the next frame (Chromium did, a key pressed just after the window
 // narrowed to 1024 px deciding as if split).
 function keyMayAct(event) {
   if (!matchMedia(SPLIT_QUERY).matches || $("#view-triage").hidden) return false;
+  if (event.isComposing || event.keyCode === 229) return false; // an IME's key
   if (document.querySelector("dialog[open]")) return false;
   if (!$("#menu").hidden || !$("#sort-menu").hidden) return false;
   if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))

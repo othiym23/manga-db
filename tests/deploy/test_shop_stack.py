@@ -5107,6 +5107,12 @@ def _split_keys(page, stack, isbn) -> None:
     # ⌘L and ⌃D are Safari's and iPadOS's (Review Focus 1): nothing.
     page.keyboard.press("Meta+l")
     page.keyboard.press("Control+d")
+    # A key that belongs to an IME's composition (Japanese input): nothing.
+    page.evaluate(
+        """() => document.body.dispatchEvent(new KeyboardEvent("keydown",
+          { code: "KeyL", key: "Process", keyCode: 229, isComposing: true,
+            bubbles: true }))"""
+    )
     # ☰ open, then 並べ替え open (Review Focus 2): ↓ and W do nothing.
     page.locator("#menu-button").click()
     expect(page.locator("#menu")).to_be_visible()

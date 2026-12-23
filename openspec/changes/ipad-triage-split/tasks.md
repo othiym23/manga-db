@@ -35,41 +35,41 @@ Size: about 5.5 hours. No schema change, no NDL request.
 
 ## 3. Verify and ship
 
-- [ ] 3.1 Format, check, `tests/app`, `openspec validate --strict`, the whole
+- [x] 3.1 Format, check, `tests/app`, `openspec validate --strict`, the whole
       stack suite with `STACK_WORKERS=1`, and the scenario map checked (plan
       Task 7)
-- [ ] 3.2 Deploy note (`deploy:sync` only, no README section) and the Gate 4
+- [x] 3.2 Deploy note (`deploy:sync` only, no README section) and the Gate 4
       checklist on the owner's iPad (plan Task 8)
 
 ## Scenario → test map
 
-| Scenario                              | Test                               | Task |
-| ------------------------------------- | ---------------------------------- | ---- |
-| An iPad held landscape                | `test_triage_split_layout`         | 2.2  |
-| A row's edition and missing date      | `test_triage_split_layout`         | 2.2  |
-| An iPad held portrait                 | `test_triage_split_layout`         | 2.2  |
-| Turned while a candidate is chosen    | `test_triage_split_layout`         | 2.3  |
-| A folded work chosen by a tap         | `test_triage_split_layout`         | 2.3  |
-| Other views keep one column           | `test_header_names_the_view`       | 2.2  |
-| A tap shows a candidate               | `test_triage_split_layout`         | 2.3  |
-| Deciding from the pane                | `test_triage_split_choice`         | 2.4  |
-| 見送り asks first in the pane         | `test_triage_split_choice`         | 2.4  |
-| A pane tap that spans a reload        | `test_triage_decisions_set_status` | 2.4  |
-| A kept add in the pane                | `test_kept_adds_ask_for_owner`     | 2.5  |
-| Shown with nothing chosen             | `test_triage_split_layout`         | 2.3  |
-| Nothing listed                        | `test_triage_empty_list_says_so`   | 2.3  |
-| The next one is chosen                | `test_triage_split_choice`         | 2.4  |
-| The last one decided                  | `test_triage_split_choice`         | 2.4  |
-| Inside an open fold                   | `test_triage_split_choice`         | 2.4  |
-| The next item is a closed fold        | `test_triage_split_choice`         | 2.4  |
-| A name linked from the pane           | `test_publisher_variants_listed`   | 2.5  |
-| A kept add withdrawn offline          | `test_kept_add_actions_offline`    | 2.5  |
-| A sync keeps the choice and the place | `test_triage_split_layout`         | 2.3  |
-| Chosen again after a relaunch         | `test_triage_split_choice`         | 2.3  |
-| Decided elsewhere meanwhile           | `test_triage_split_choice`         | 2.3  |
-| ↓ moves the choice                    | `test_triage_split_choice`         | 2.6  |
-| A key decides                         | `test_triage_split_choice`         | 2.6  |
-| A held key decides once               | `test_triage_split_choice`         | 2.6  |
-| ↓ onto a closed fold                  | `test_triage_split_choice`         | 2.6  |
-| Typing in a form                      | `test_kept_add_actions_offline`    | 2.6  |
-| Touch alone                           | `test_triage_split_choice`         | 2.4  |
+| Scenario                              | Test                                                                   | Task |
+| ------------------------------------- | ---------------------------------------------------------------------- | ---- |
+| An iPad held landscape                | test_triage_split_layout                                               | 2.2  |
+| A row's edition and missing date      | test_triage_split_layout (新装版 row, 未定 row)                        | 2.2  |
+| An iPad held portrait                 | test_triage_split_layout (1024; 1099 and 1100)                         | 2.2  |
+| Turned while a candidate is chosen    | test_triage_split_layout (1366, 1024, 1366)                            | 2.3  |
+| A folded work chosen by a tap         | test_triage_split_layout (fold tap)                                    | 2.3  |
+| Other views keep one column           | test_header_names_the_view (1180)                                      | 2.2  |
+| A tap shows a candidate               | test_triage_split_layout (tap on 未定, on 新装)                        | 2.3  |
+| Deciding from the pane                | test_triage_split_choice                                               | 2.4  |
+| 見送り asks first in the pane         | test_triage_split_choice (cancelled, then confirmed)                   | 2.4  |
+| A pane tap that spans a reload        | test_triage_decisions_set_status (1180 pass, via _press_across_reload) | 2.4  |
+| A kept add in the pane                | test_kept_adds_ask_for_owner (1180 pass)                               | 2.5  |
+| Shown with nothing chosen             | test_triage_split_layout (first show)                                  | 2.3  |
+| Nothing listed                        | test_triage_empty_list_says_so (1180 assertion)                        | 2.3  |
+| The next one is chosen                | test_triage_split_choice                                               | 2.4  |
+| The last one decided                  | test_triage_split_choice                                               | 2.4  |
+| Inside an open fold                   | test_triage_split_choice                                               | 2.4  |
+| The next item is a closed fold        | test_triage_split_choice                                               | 2.4  |
+| A name linked from the pane           | test_publisher_variants_listed (1180 pass, N1 to N3)                   | 2.5  |
+| A kept add withdrawn offline          | test_kept_add_actions_offline (1180 pass, K1 to K3)                    | 2.5  |
+| A sync keeps the choice and the place | test_triage_split_layout (insert above, 同期)                          | 2.3  |
+| Chosen again after a relaunch         | test_triage_split_choice (reload, fold reopened)                       | 2.3  |
+| Decided elsewhere meanwhile           | test_triage_split_choice (DB update, reload)                           | 2.3  |
+| ↓ moves the choice                    | test_triage_split_choice (_split_keys)                                 | 2.6  |
+| A key decides                         | test_triage_split_choice (_split_keys: L; IME and ⌘L/⌃D do nothing)    | 2.6  |
+| A held key decides once               | test_triage_split_choice (_split_keys: held L)                         | 2.6  |
+| ↓ onto a closed fold                  | test_triage_split_choice (_split_keys)                                 | 2.6  |
+| Typing in a form                      | test_kept_add_actions_offline (keys in the 本から作成 dialog)          | 2.6  |
+| Touch alone                           | test_triage_split_choice (調べる by tap)                               | 2.4  |
