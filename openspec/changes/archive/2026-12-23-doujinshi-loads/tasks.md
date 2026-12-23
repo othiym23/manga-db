@@ -30,8 +30,8 @@ One item per task in `plan.md`.
 
 ## 6. Verification
 
-- [ ] 6.1 Every check, the scenario → test map, and the PR (`Fixes #223`,
+- [x] 6.1 Every check, the scenario → test map, and the PR (`Fixes #223`,
       `Part of #311`)
-- [ ] 6.2 Gate 4: the owner runs the first load on euterpe, and the check and
+- [x] 6.2 Gate 4: the owner runs the first load on euterpe, and the check and
       the review CSV agree
-- [ ] 6.3 Archive the change (`/opsx:archive`)
+- [x] 6.3 Archive the change (`/opsx:archive`)
