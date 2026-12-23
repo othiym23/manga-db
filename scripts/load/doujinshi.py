@@ -3,6 +3,7 @@
 doujinshi-loads, D4-D7; spec ingestion/airtable-loaders).
 """
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -15,11 +16,13 @@ import access_points
 import config
 import ledger
 import people
+import storage
 from ledger import Desired
 from report import Kind, Report
 
 SOURCE = "同人誌"
 CIRCLE_SOURCE = "サークル"
+COVER = "同人誌_書影"
 AUTHOR_SOURCE = "著者"
 WORK_SOURCE = "作品"
 
@@ -271,6 +274,85 @@ def _links_now(
     return now
 
 
+def cover_rows(
+    conn: psycopg.Connection,
+    images: storage.Images,
+    ids: dict[str, int],
+    attachments: dict[str, list[dict]],
+    report: Report,
+) -> list[Desired]:
+    """同人誌_書影 rows: each record's Cover attachments, uploaded as they are
+    read (Airtable's URLs expire), in record-id order (design D6).
+
+    The first stored attachment is the main cover when the 同人誌 has no
+    other main; is_main is written at insert only, so the owner picks the
+    main cover afterwards. A cover of another type, or one that cannot be
+    fetched or uploaded, is SKIPPED by images.store."""
+    rows: list[Desired] = []
+    for record, doujinshi_id in sorted(ids.items()):
+        if not attachments.get(record):
+            continue
+        stored = images.store(
+            COVER, doujinshi_id, attachments[record], report, SOURCE, record
+        )
+        candidate = stored[0].path if stored else None
+        (other_main,) = conn.execute(
+            'SELECT EXISTS (SELECT 1 FROM "同人誌_書影" WHERE "同人誌_id" = %s '
+            "AND is_main AND image_path IS DISTINCT FROM %s)",
+            (doujinshi_id, candidate),
+        ).fetchone()
+        main = storage.main_cover(candidate, other_main)
+        for s in stored:
+            natural = {"image_path": s.path}
+            rows.append(
+                Desired(
+                    SOURCE,
+                    record,
+                    COVER,
+                    storage.sha(s.path),
+                    natural,
+                    natural
+                    | {
+                        "同人誌_id": doujinshi_id,
+                        "image_mime": s.mime,
+                        "is_main": s.path == main,
+                    },
+                    # Never demoted or promoted: a second main would break
+                    # 同人誌_書影_one_main_idx.
+                    frozenset({"is_main"}),
+                )
+            )
+    return rows
+
+
+def _report_dropped_covers(
+    conn: psycopg.Connection,
+    seen: set[str],
+    wanted: set[tuple[str, str]],
+    skipped: set[str],
+    report: Report,
+) -> None:
+    """GONE for each loaded cover of a record in seen that this run no longer
+    gives: (record, part) not in wanted. The row and its object stay (D6). A
+    record in skipped had a cover fail this run, so what it gives is not
+    known: none of its covers is reported. Call only with images on."""
+    found = conn.execute(
+        "SELECT source_record, part, target_key FROM ingest.load_source "
+        "WHERE source_table = %s AND target_table = %s "
+        "ORDER BY source_record, part",
+        (SOURCE, COVER),
+    ).fetchall()
+    for record, part, key in found:
+        if record in seen and record not in skipped and (record, part) not in wanted:
+            report.add(
+                Kind.GONE,
+                SOURCE,
+                record,
+                target=f"{COVER} {json.dumps(key, ensure_ascii=False, sort_keys=True)}",
+                detail=f"no longer produced: {COVER} part {part}; kept in Postgres",
+            )
+
+
 def is_base_or_qualified(stored: str, base: str) -> bool:
     """Whether stored is base, or base plus a numeric qualifier " (n)".
 
@@ -368,6 +450,7 @@ def step(
     conn: psycopg.Connection,
     all_records: dict[str, list[dict[str, Any]]],
     report: Report,
+    images: storage.Images | None = None,
 ) -> None:
     """Load every 同人誌 record (design D11; doujinshi-loads D7). Never commits."""
     records = all_records[SOURCE]
@@ -654,6 +737,23 @@ def step(
                 "the record's circles",
             )
 
-    # One owned copy per record, then the records gone from Airtable.
+    # Covers, with images on only (design D6).
+    if images is not None:
+        attachments = {r["id"]: r["fields"].get("Cover") or [] for r in records}
+        start = len(report.items)
+        covers = cover_rows(conn, images, ids, attachments, report)
+        skipped = {
+            i.source_record
+            for i in report.items[start:]
+            if i.kind is Kind.SKIPPED and i.target == COVER
+        }
+        ledger.apply(conn, covers, report)
+
+    # One owned copy per record, then the records gone from Airtable, and,
+    # with images, the covers a present record no longer gives.
     ledger.apply(conn, [copy_row(r, i) for r, i in sorted(ids.items())], report)
     ledger.report_gone(conn, SOURCE, {r["id"] for r in records}, report)
+    if images is not None:
+        _report_dropped_covers(
+            conn, seen, {(d.source_record, d.part) for d in covers}, skipped, report
+        )

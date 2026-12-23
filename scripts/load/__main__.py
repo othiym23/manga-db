@@ -69,7 +69,7 @@ STEPS: dict[str, Step] = {
 }
 
 # Steps that take an `images` keyword (covers, label marks).
-IMAGE_STEPS = (labels.step, volumes.step)
+IMAGE_STEPS = (labels.step, volumes.step, doujinshi.step)
 
 REVIEW_DIR = Path("data/review")
 

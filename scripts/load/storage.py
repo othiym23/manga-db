@@ -50,6 +50,7 @@ from storage_buckets import TABLE_BUCKET as TABLE_BUCKET  # noqa: E402
 RASTER = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 ALLOWED: dict[str, dict[str, str]] = {
     "書影": RASTER,
+    "同人誌_書影": RASTER,
     "結合商標": RASTER | {"image/svg+xml": "svg"},
 }
 EXTENSIONS = RASTER | {"image/svg+xml": "svg"}

@@ -312,6 +312,7 @@ def test_step_is_registered():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.STEPS["同人誌"] is doujinshi.step
+    assert doujinshi.step in module.IMAGE_STEPS
 
 
 def run_step(
@@ -340,10 +341,7 @@ def run_step(
             "サークル": circle_records,
             "同人誌": doujinshi_records,
         }
-        if images is None:
-            doujinshi.step(conn, records, report)
-        else:
-            doujinshi.step(conn, records, report, images=images)
+        doujinshi.step(conn, records, report, images=images)
         conn.commit()
     return report
 
@@ -440,14 +438,66 @@ def person_id(dsn, record):
     return key
 
 
+class _Bucket:
+    """A stand-in Storage bucket: objects is path -> MIME."""
+
+    def __init__(self):
+        self.objects: dict[str, str] = {}
+
+    def exists(self, bucket, path):
+        return path in self.objects
+
+    def upload(self, bucket, path, data, mime):
+        self.objects[path] = mime
+
+
+FILES = {
+    "uA": (b"\x89PNG one", "image/png"),
+    "uC": (b"\xff\xd8 three", "image/jpeg"),
+    "uE": (b"\x89PNG five", "image/png"),
+}
+PNG_A = {"url": "uA", "type": "image/png", "filename": "a.png"}
+PDF_B = {"url": "uB", "type": "application/pdf", "filename": "b.pdf"}
+JPEG_C = {"url": "uC", "type": "image/jpeg", "filename": "c.jpg"}
+PNG_E = {"url": "uE", "type": "image/png", "filename": "e.png"}
+
+
+def images_with(bucket, failing=()):
+    import requests
+    import storage
+
+    def fetch(url):
+        if url in failing:
+            raise requests.ConnectionError("no route")
+        return FILES[url]
+
+    return storage.Images(bucket, fetch=fetch)
+
+
+def covers(dsn):
+    return rows(
+        dsn,
+        'SELECT d.title, c.image_path, c.image_mime, c.is_main FROM "同人誌_書影" AS c '
+        'JOIN "同人誌" AS d ON d.id = c."同人誌_id" ORDER BY c.image_path',
+    )
+
+
+def doujinshi_id(dsn, title):
+    ((i,),) = rows(dsn, 'SELECT id FROM "同人誌" WHERE title = %s', (title,))
+    return i
+
+
 def kind_values(report):
     return sorted(i.kind.value for i in report.items)
 
 
 @pytest.mark.docker
 def test_record_loads_as_one_owned_copy(migrated_db):
-    report = run_step(migrated_db, [rec("C1", **PANDA)], [rec("A", **BOOK)])
+    # With images off, a Cover loads nothing (No images, no covers).
+    book = rec("A", **BOOK | {"Cover": [PNG_A]})
+    report = run_step(migrated_db, [rec("C1", **PANDA)], [book])
     assert report.items == []
+    assert covers(migrated_db) == []
     assert books(migrated_db) == [("夏の本", AP, "指定なし")]
     assert copies(migrated_db) == [("夏の本", "shelved", "unread", 1)]
     assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
@@ -875,4 +925,105 @@ def test_credits_follow_the_record(migrated_db):
 
     report = run([P4, P1])  # Review Focus 3: D adopted, not duplicated
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]
+    assert report.items == []
+
+
+@pytest.mark.docker
+def test_covers_load_once(migrated_db):
+    import hashlib
+
+    circle = [rec("C1", **PANDA)]
+    a = rec("A", **BOOK | {"同人誌名": "甲の本", "Cover": [PNG_A]})
+    b = rec("B", **BOOK | {"同人誌名": "乙の本", "Cover": [PDF_B]})
+    c = rec("C", **BOOK | {"同人誌名": "丙の本", "Cover": [JPEG_C]})
+    bucket = _Bucket()
+
+    def where(report):
+        return [(i.kind, i.source_record, i.target) for i in report.items]
+
+    # Run 1: A's and C's covers are stored and main; B's PDF is skipped.
+    report = run_step(migrated_db, circle, [a, b, c], images=images_with(bucket))
+    a_path = (
+        f"{doujinshi_id(migrated_db, '甲の本')}/"
+        f"{hashlib.sha256(FILES['uA'][0]).hexdigest()}.png"
+    )
+    c_path = (
+        f"{doujinshi_id(migrated_db, '丙の本')}/"
+        f"{hashlib.sha256(FILES['uC'][0]).hexdigest()}.jpg"
+    )
+    stored = covers(migrated_db)
+    assert sorted(stored) == sorted(
+        [
+            ("甲の本", a_path, "image/png", True),
+            ("丙の本", c_path, "image/jpeg", True),
+        ]
+    )
+    objects = dict(bucket.objects)
+    assert objects == {a_path: "image/png", c_path: "image/jpeg"}
+    assert where(report) == [(Kind.SKIPPED, B, "同人誌_書影")]
+    assert [t for t, *_ in copies(migrated_db)] == ["甲の本", "乙の本", "丙の本"]
+
+    # Run 2: no change, nothing stored again.
+    report = run_step(migrated_db, circle, [a, b, c], images=images_with(bucket))
+    assert (covers(migrated_db), bucket.objects) == (stored, objects)
+    assert where(report) == [(Kind.SKIPPED, B, "同人誌_書影")]
+
+    # Run 3 (Review Focus 4): images off touch no cover and report none gone.
+    report = run_step(migrated_db, circle, [a, b, c])
+    assert covers(migrated_db) == stored
+    assert report.items == []
+
+    # Run 4 (Review Focus 5): A's Cover is removed; C's download fails.
+    a_bare = rec("A", **BOOK | {"同人誌名": "甲の本"})
+    report = run_step(
+        migrated_db,
+        circle,
+        [a_bare, b, c],
+        images=images_with(bucket, failing={"uC"}),
+    )
+    assert covers(migrated_db) == stored
+    assert bucket.objects == objects
+    assert sorted(where(report)) == sorted(
+        [
+            (Kind.GONE, A, f'同人誌_書影 {{"id": {_cover_id(migrated_db, a_path)}}}'),
+            (Kind.SKIPPED, B, "同人誌_書影"),
+            (Kind.SKIPPED, C, "同人誌_書影"),
+        ]
+    )
+    (gone,) = [i for i in report.items if i.kind is Kind.GONE]
+    sha = hashlib.sha256(FILES["uA"][0]).hexdigest()
+    assert (
+        gone.detail == f"no longer produced: 同人誌_書影 part {sha}; kept in Postgres"
+    )
+
+
+def _cover_id(dsn, path):
+    ((i,),) = rows(dsn, 'SELECT id FROM "同人誌_書影" WHERE image_path = %s', (path,))
+    return i
+
+
+@pytest.mark.docker
+def test_app_main_cover_is_kept(migrated_db):
+    circle = [rec("C1", **PANDA)]
+    bucket = _Bucket()
+    run_step(migrated_db, circle, [rec("A", **BOOK)], images=images_with(bucket))
+    d = doujinshi_id(migrated_db, "夏の本")
+    owner = f"{d}/owner.png"
+    sql(
+        migrated_db,
+        'INSERT INTO "同人誌_書影" ("同人誌_id", image_path, image_mime, is_main) '
+        f"VALUES ({d}, '{owner}', 'image/png', true)",
+    )
+    report = run_step(
+        migrated_db,
+        circle,
+        [rec("A", **BOOK | {"Cover": [PNG_E]})],
+        images=images_with(bucket),
+    )
+    assert sorted(
+        (path == owner, main) for _, path, _, main in covers(migrated_db)
+    ) == [
+        (False, False),
+        (True, True),
+    ]
     assert report.items == []
