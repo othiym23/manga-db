@@ -205,6 +205,14 @@ def step(
     # Postgres (KEPT_DELETED) has no key here.
     circle_ids = {record: key["id"] for (_, record, _, _), key in written.items()}
     deleted = {d.source_record for d in desired} - set(circle_ids)
-    ledger.apply(
-        conn, plan_members(circles, person_ids, circle_ids, report, deleted), report
+    memberships = plan_members(circles, person_ids, circle_ids, report, deleted)
+    # The ledger source is the 著者 record, the part its サークル (D8, #61).
+    ledger.withdraw(
+        conn,
+        MEMBER_SOURCE,
+        MEMBERSHIP,
+        lambda record, part: record in person_ids and part in circle_ids,
+        {(d.source_record, d.part) for d in memberships},
+        report,
     )
+    ledger.apply(conn, memberships, report)

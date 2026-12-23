@@ -613,7 +613,14 @@ def load(
     )
 
     coded = [m for m in magazines if m.code is not None]
-    ledger.withdraw(conn, MAGAZINE, CODE, seen, {(m.record, "") for m in coded}, report)
+    ledger.withdraw(
+        conn,
+        MAGAZINE,
+        CODE,
+        lambda record, part: record in seen,
+        {(m.record, "") for m in coded},
+        report,
+    )
     ledger.apply(
         conn,
         [
@@ -657,7 +664,7 @@ def load(
         conn,
         MAGAZINE,
         TERM,
-        seen,
+        lambda record, part: record in seen,
         {(d.source_record, d.part) for d in term_rows},
         report,
     )

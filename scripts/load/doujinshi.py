@@ -508,7 +508,7 @@ def step(
             conn,
             SOURCE,
             target,
-            seen,
+            lambda record, part: record in seen,
             {(r, part) for r, pairs in wanted.items() for part, _ in pairs},
             report,
         )
@@ -705,7 +705,9 @@ def step(
         ("同人誌_著作", fanworks),
     ):
         still = {(d.source_record, d.part) for d in desired}
-        ledger.withdraw(conn, SOURCE, target, seen, still, report)
+        ledger.withdraw(
+            conn, SOURCE, target, lambda record, part: record in seen, still, report
+        )
     applied = ledger.apply(
         conn, circle_links + credit_links + event_links + fanworks, report
     )

@@ -209,11 +209,12 @@ def summary(
     failed_step: str | None,
     report: Report,
     titles: Mapping[tuple[str, str], str],
-    unknown: Mapping[tuple[str, str], int] = {},
+    unknown: Mapping[tuple[str, str], int] | None = None,
 ) -> dict[str, Any]:
     """The coverage summary, D7's shape exactly. It holds counts, and record
     IDs and titles for unaccounted records only: no base ID, no DSN. `unknown`
     is unknown_field_counts' result."""
+    unknown = unknown or {}
     return {
         "allow_skips": allow_skips,
         "exit_status": exit_status,

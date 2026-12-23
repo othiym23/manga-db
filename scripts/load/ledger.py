@@ -11,7 +11,7 @@ ISO strings, Decimals as numbers and tuples as lists, as jsonb does.
 """
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -24,6 +24,26 @@ from psycopg.types.json import Jsonb
 from report import Kind, Report
 
 SCHEMA = "public"
+
+# Leaf tables that join two loaded entities: withdraw may delete their rows, as
+# nothing references them (test_link_tables_are_leaves; airtable-coverage-check
+# D8).
+LINK_TABLES = frozenset(
+    {
+        "個人と個人との関連",
+        "個人_サークル",
+        "publisher_relationships",
+        "著作間の関連",
+        "関連",
+        "体現形_シリーズ",
+        "同人誌_サークル",
+        "同人誌_関連",
+        "同人誌_即売会_回次",
+        "同人誌_著作",
+        "著作_雑誌コード",
+        "付与",
+    }
+)
 
 type Key = dict[str, Any]
 type SourceRef = tuple[str, str, str, str]
@@ -579,27 +599,29 @@ def withdraw(
     conn: psycopg.Connection,
     source_table: str,
     target_table: str,
-    seen: set[str],
+    in_scope: Callable[[str, str], bool],
     still_desired: set[tuple[str, str]],
     report: Report,
 ) -> int:
     """Withdraw the target_table rows records of this run stop giving.
 
-    Looks at each ledger source of (source_table, target_table) whose record
-    is in seen (fetched in this run) and whose (record, part) is not in
-    still_desired. A record not seen (gone from Airtable) is never touched,
-    and neither is a row with no ledger entry (one the owner added). For each
-    such source:
+    Looks at each ledger source of (source_table, target_table) for which
+    in_scope(record, part) holds and whose (record, part) is not in
+    still_desired. in_scope says both ends still load in this run: the
+    record that holds the link list, and the record a part names, if any. A
+    source out of scope (a record gone from Airtable or skipped) is never
+    touched, and neither is a row with no ledger entry (one the owner added).
+    For each such source:
 
     - another ledger source of the row remains: only this source is unlinked;
     - the row is gone (deleted in Postgres): its ledger entries are dropped;
     - the row's managed columns still hold what the loaders last wrote: the
-      row is deleted, then its ledger entries;
+      row is deleted, then its ledger entries, and reported LINK_REMOVED;
     - otherwise it is kept, with its ledger entries, and reported KEPT_EDITED.
 
     Returns the number of rows deleted. Callers run it before applying the
     new rows (a withdrawn link may block its replacement). Never commits.
-    (change doujinshi, design D16)
+    (change doujinshi, design D16; airtable-coverage-check D8)
     """
     conn.execute("SET LOCAL TimeZone = 'UTC'")
     conn.execute("SET LOCAL IntervalStyle = 'postgres'")
@@ -614,7 +636,7 @@ def withdraw(
     ).fetchall()
     deleted = 0
     for record, part, key, written in rows:
-        if record not in seen or (record, part) in still_desired:
+        if (record, part) in still_desired or not in_scope(record, part):
             continue
         d = Desired(source_table, record, target_table, part, {}, {})
         # Read per source: an earlier source in this loop may have unlinked.
@@ -646,6 +668,13 @@ def withdraw(
             params,
         )
         _unlink(conn, d, key)
+        report.add(
+            Kind.LINK_REMOVED,
+            source_table,
+            record,
+            target=_label(d, key),
+            detail="removed in Airtable",
+        )
         deleted += 1
     return deleted
 

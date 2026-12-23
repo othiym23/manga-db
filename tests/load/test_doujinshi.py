@@ -492,6 +492,15 @@ def kind_values(report):
     return sorted(i.kind.value for i in report.items)
 
 
+def removed(report):
+    """Target tables of the report's LINK_REMOVED items; asserts the run
+    reported nothing else but STAND_IN_CIRCLE (airtable-coverage-check D8)."""
+    assert all(
+        i.kind in (Kind.LINK_REMOVED, Kind.STAND_IN_CIRCLE) for i in report.items
+    )
+    return [i.target.split(" ")[0] for i in report.items if i.kind is Kind.LINK_REMOVED]
+
+
 @pytest.mark.docker
 def test_record_loads_as_one_owned_copy(migrated_db):
     # With images off, a Cover loads nothing (No images, no covers).
@@ -705,7 +714,7 @@ def test_circle_added_in_airtable_replaces_unknown(migrated_db):
     report = run_step(migrated_db, circle, [rec("A", **BOOK)])
     assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
     assert books(migrated_db)[0][1] == AP
-    assert report.items == []
+    assert removed(report) == ["同人誌_サークル"]  # the stand-in's link (D8)
 
 
 @pytest.mark.docker
@@ -715,7 +724,7 @@ def test_cleared_event_removes_link(migrated_db):
     report = run_step(migrated_db, circle, [rec("A", **BOOK | {"Event": None})])
     assert events(migrated_db) == []
     assert books(migrated_db)[0][1] == "ぱんだ亭. 夏の本"
-    assert report.items == []
+    assert removed(report) == ["同人誌_即売会_回次"]
 
 
 @pytest.mark.docker
@@ -772,7 +781,8 @@ def test_owner_swap_survives_rerun(migrated_db):
     report = run_step(migrated_db, circle, book)
     assert links(migrated_db) == [("夏の本", "うさぎ堂", 1)]
     assert books(migrated_db)[0][1] == usagi_ap
-    assert kind_values(report) == ["stand-in-circle"]
+    assert kind_values(report) == ["link-removed", "stand-in-circle"]
+    assert removed(report) == ["同人誌_サークル"]  # ぱんだ亭's link
 
 
 @pytest.mark.docker
@@ -868,7 +878,7 @@ def test_removed_series_link_is_withdrawn(migrated_db):
     assert rows(migrated_db, fanworks) == [("夏の本", "原作")]
     report = run_step(migrated_db, circle, [rec("A", **BOOK)], work)
     assert rows(migrated_db, fanworks) == []
-    assert report.items == []
+    assert removed(report) == ["同人誌_著作"]
 
 
 @pytest.mark.docker
@@ -932,7 +942,7 @@ def test_credits_follow_the_record(migrated_db):
 
     report = run([P1])  # B is withdrawn; the owner's D stays
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]
-    assert report.items == []
+    assert removed(report) == ["同人誌_関連"]
 
     report = run([P4, P1])  # Review Focus 3: D adopted, not duplicated
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]

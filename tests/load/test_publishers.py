@@ -242,6 +242,10 @@ def test_skipped_parent_is_unresolved_even_if_loaded_before(migrated_db):
     kinds = sorted(i.kind for i in report.items)
     assert Kind.UNRESOLVED in kinds
     assert Kind.SKIPPED in kinds
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM publisher_relationships"
+        ).fetchone() == (1,)
 
 
 @pytest.mark.docker
@@ -256,20 +260,20 @@ def test_gone_parent_is_unresolved_even_if_loaded_before(migrated_db):
 
 
 @pytest.mark.docker
-def test_removed_parent_link_is_reported_and_kept(migrated_db):
+def test_removed_parent_link_is_removed_and_reported(migrated_db):
     child = rec("1", **{"会社名": "花とゆめ社", "parent company": [rec("2")["id"]]})
     parent = rec("2", **{"会社名": "白泉社"})
     run(migrated_db, [child, parent])
     child["fields"]["parent company"] = []
     _, report = run(migrated_db, [child, parent])
     (item,) = report.items
-    assert item.kind is Kind.GONE
+    assert item.kind is Kind.LINK_REMOVED
     assert item.source_record == child["id"]
-    assert parent["id"] in item.detail
+    assert item.target.startswith("publisher_relationships ")
     with psycopg.connect(migrated_db) as conn:
         assert conn.execute(
             "SELECT count(*) FROM publisher_relationships"
-        ).fetchone() == (1,)
+        ).fetchone() == (0,)
 
 
 @pytest.mark.docker
@@ -297,3 +301,13 @@ def test_relationship_rerun_is_stable_and_edit_is_kept(migrated_db):
             "SELECT relationship FROM publisher_relationships"
         ).fetchone() == ("joint venture",)
         assert before is not None
+    # removed in Airtable after the edit: kept, and reported as edited (D8)
+    child["fields"]["parent company"] = []
+    _, report = run(migrated_db, [child, parent])
+    (item,) = report.items
+    assert item.kind is Kind.KEPT_EDITED
+    assert item.detail.startswith("withdrawn by Airtable; edited in Postgres")
+    with psycopg.connect(migrated_db) as conn:
+        assert conn.execute(
+            "SELECT relationship FROM publisher_relationships"
+        ).fetchone() == ("joint venture",)
