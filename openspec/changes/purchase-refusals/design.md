@@ -1,5 +1,9 @@
 # Design: purchase-refusals
 
+Gate approved by the owner on 2026-12-23 (light path). All four recommendations:
+deploy config, not a migration; Japanese labels for the refusals in #493; no
+live refusal on euterpe beyond `printenv LANG`.
+
 Light path (proposed). D1 is the finding. D2–D5 are proposals for the gate.
 Evidence: `.superpowers/488-evidence.md` (local stack, 2026-12-23).
 
@@ -55,7 +59,7 @@ With a `code`, `classifyError` reads 55000 as `attention` (`DATA_ERROR`), so
 for the other refusals that have no label. A purchase already stuck in a
 device's outbox moves to 要確認 at its first sync after the deploy, with no
 action from the owner. A Japanese label for the two `record_purchase` refusals
-is a gate question, not part of this design.
+is #493, not part of this change.
 
 ### D4. Tests
 

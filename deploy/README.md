@@ -1994,6 +1994,47 @@ command is one line.
 Rolling back is `deploy:sync` of the previous shop files; the migration can stay
 (the old app never calls the function).
 
+### 34. Refusals with Japanese text
+
+The `purchase-refusals` change (#488) sets `LANG: C.UTF-8` on the `rest`
+service. Without it, PostgREST's stderr is ASCII, and a refusal that maps to a
+5xx status (SQLSTATE 55000, such as `record_purchase` on a copy already on a
+purchase line) and has Japanese in its text came back as a bare
+`500 Something went wrong`. The shop took that for the network failing and held
+every later write behind it. No migration; the change is in
+`deploy/compose.yaml`. Every command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the sync, which runs `deploy:migrated` first. Expected: nothing to
+   migrate.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+2. OWNER, on euterpe, in `/volume1/docker/manga-megami`: recreate `rest`. Only
+   `rest` is recreated, because only its environment changed.
+
+   ```sh
+   /usr/local/bin/docker compose up -d rest
+   ```
+
+3. OWNER, on euterpe: check the locale. Expected: `C.UTF-8`.
+
+   ```sh
+   /usr/local/bin/docker compose exec rest printenv LANG
+   ```
+
+4. Mac: the smoke test (step 7). Expected: every check `PASS`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+Nothing is tried live on the owner's data: a refusal needs a copy already on a
+purchase line, and step 3 shows the setting is in place. Rolling back is
+removing the `LANG` line, then step 2 again; the fault comes back with it.
+
 ## Cutover from Airtable
 
 The last load from Airtable, after which Airtable is no longer the source.
