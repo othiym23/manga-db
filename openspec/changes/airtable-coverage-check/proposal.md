@@ -9,16 +9,14 @@ that **25 紙単行本 records do not load**. Twenty of them are in 巻次 merge
 
 Nothing checks the load from the Airtable side. The loaders report what they
 look at. A record they never look at is invisible, and so is a whole table no
-loader reads. Today six of the base's fourteen tables are not loaded at all:
+loader reads. On 2026-12-12 six of the base's fourteen tables were not loaded.
+Since then 同人誌, 雑誌, 号 and 購入 have gained loaders. As of 2026-12-23, two
+are still not loaded:
 
-- 電子単行本
-- 同人誌
-- 雑誌
-- 号
-- 掲載
-- 購入
+- 電子単行本 (#451);
+- 掲載 (#19).
 
-ADR-003's roadmap defers them, but nothing records them as excluded.
+Nothing records them as excluded.
 
 The euterpe load is the cutover from Airtable. The owner wants proof that no row
 is lost before Airtable stops being the source of truth.
@@ -39,8 +37,8 @@ is lost before Airtable stops being the source of truth.
 
   There is no "left out on purpose" category: a loader that leaves a record out
   says so in the report. The one such rule, for サークル with no loaded member,
-  was removed from `adopt-creator-authority` on 2026-12-12, so that circles load
-  with or without members or 同人誌.
+  was removed in `adopt-creator-authority` (merged) on 2026-12-12, so that
+  circles load with or without members or 同人誌.
 
 - **A base that keeps changing.** The owner keeps using Airtable until cutover,
   so each run checks the records it fetched at that moment, and counts the
@@ -101,15 +99,15 @@ None.
   - the run fetches the excluded tables' record IDs too, read-only, IDs and
     titles only;
   - tests in `tests/load/`.
-- **Airtable API:** one extra paged read per excluded table on each run (six
+- **Airtable API:** one extra paged read per excluded table on each run (two
   tables today). No writes.
 - **Docs:** deploy/README step 11 and a new cutover section. CLAUDE.md Commands
   only if a command is added.
 - **Schema:** none. The check reads `ingest.load_source` as it is.
-- **Dependency on `adopt-creator-authority`:** the サークル step and the
-  pen-name links exist only on that branch. This change is proposed in a jj
-  workspace based on that branch. It is implemented after that branch merges,
-  and archived after it.
+- **Loaders added since this was proposed** (doujinshi-loads, shop-magazines,
+  purchase loading): the check covers their steps like any other. Each must hand
+  the check the source records it loaded, including 同人誌 credits and purchase
+  lines.
 
 ## Relies on / affects
 

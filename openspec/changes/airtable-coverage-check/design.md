@@ -9,22 +9,31 @@ This file records the current state and the questions for Gate 1.
 See proposal.md, Why.
 
 - **Steps.** `run_load` (`scripts/load/__main__.py`) fetches the tables in
-  `config.AIRTABLE_TABLES` (8 of the base's 14) and runs one SERIALIZABLE step
-  per table. The rest are never fetched: 電子単行本, 同人誌, 雑誌, 号, 掲載 and
-  購入.
+  `config.AIRTABLE_TABLES` (12 of the base's 14 as of 2026-12-23; 雑誌 and 号
+  share one step) and runs one SERIALIZABLE step per table. The rest are never
+  fetched: 電子単行本 (#451) and 掲載 (#19).
 - **Ledger.** `ingest.load_source` maps `(source_table, source_record)` to each
   row a record produced (ADR-006). Twins and copies can point at the same
   target.
-- **Report.** The report (`scripts/load/report.py`) has 18 kinds, and
-  `FAILING = {SKIPPED, MERGED, UNRESOLVED}`. A MERGED item may mean either of
-  two things:
+- **Report.** The report (`scripts/load/report.py`) has about 50 kinds, and
+  `FAILING = {SKIPPED, MERGED, UNRESOLVED, EVENT_UNPARSED, CODE_WITHHELD}`. A
+  MERGED item may mean either of two things:
   - the record folded into a twin, which loaded (出版社, レーベル, 販売店);
   - none of its group loaded (紙単行本 巻次 clusters).
 - **No silent rules.** No loader leaves a record out without a report item. The
   one exception, サークル with no loaded member, was removed from
-  `adopt-creator-authority` on 2026-12-12.
+  `adopt-creator-authority` on 2026-12-12, which has since merged.
 - **Fields.** `test_cli.py` already checks the primary fields against
   `airtable_schema.json`. Nothing checks the other fields.
+
+## Refreshed 2026-12-23
+
+The proposal waited at Gate 1 from 2026-12-12 and was rebased onto main on
+2026-12-23. The facts above are re-checked against main. What changed:
+`adopt-creator-authority` merged; 同人誌, 雑誌, 号 and 購入 gained loaders;
+doujinshi-loads added `Desired.adoptable` for owner edits to adoptable columns.
+#61 is still open: `ledger.report_gone` still reports only a whole record gone
+from Airtable. The Gate 1 answers below still stand.
 
 ## Gate 1 answers (owner, 2026-12-12)
 

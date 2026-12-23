@@ -2,7 +2,7 @@
 
 Provisional, for Gate 1. After Gate 2, superpowers writing-plans produces
 plan.md in this folder, and this file is rewritten as one checkbox per plan
-task. Implementation starts only after `adopt-creator-authority` has merged.
+task.
 
 ## 1. Design and plan
 
