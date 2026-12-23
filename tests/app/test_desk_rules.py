@@ -65,6 +65,25 @@ CASES = [
     ),
     ("publisherLink", [_row(homepage_url=HOMEPAGE)], HOMEPAGE),
     ("publisherLink", [_row()], None),
+    # Stored links come from Airtable unchecked: only an absolute http(s) URL
+    # is used, anything else is treated as absent (review fix 1).
+    (
+        "amazonLink",
+        [_row(isbn=ISBN, amazon_url="javascript:alert(1)")],
+        f"https://www.amazon.co.jp/s?k={ISBN}",
+    ),
+    (
+        "amazonLink",
+        [_row(isbn=ISBN, amazon_url="www.amazon.co.jp/dp/4009999999")],
+        f"https://www.amazon.co.jp/s?k={ISBN}",
+    ),
+    (
+        "publisherLink",
+        [_row(publisher_url="example.invalid/books/1", homepage_url=HOMEPAGE)],
+        HOMEPAGE,
+    ),
+    # No ISBN and no stored link: no Amazon link at all.
+    ("amazonLink", [_row()], None),
     ("ordered", [UNORDERED], [5, 6, 4, 2, 3, 1]),
     # The view's order (owned, wanted, queued, digital) whatever the input's.
     (

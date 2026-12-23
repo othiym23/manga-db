@@ -107,7 +107,8 @@ function rowItem(row) {
   }
 
   const links = el("p", "links");
-  links.append(link("amazon", "amazon", amazonLink(row)));
+  const amazon = amazonLink(row);
+  if (amazon) links.append(link("amazon", "amazon", amazon));
   const publisher = publisherLink(row);
   if (publisher) links.append(link("publisher", "publisher", publisher));
 
@@ -184,7 +185,15 @@ function applyChips() {
     }
     section.hidden = !any;
   }
-  $("#empty").hidden = shown > 0;
+  // Why nothing shows: no volume lacks a cover, every chip is off, or the
+  // chips that are on hold none.
+  const empty = $("#empty");
+  empty.hidden = shown > 0;
+  if (shown === 0) {
+    const key = rows.length === 0 ? "empty" : on.length === 0 ? "noGroups" : "noneInGroups";
+    empty.dataset.i18n = key;
+    empty.textContent = t(key);
+  }
 }
 
 $("#chips").addEventListener("click", (event) => {
@@ -251,6 +260,7 @@ async function route() {
   const { error, status: code } = await load();
   if (error) {
     // A refused read may mean the session left aal2: show what it calls for.
+    // Not the shop's leftAfterAuthError, which fires `shop:auth` for app.js.
     const now = code === 401 || code === 403 ? await assuranceView() : "app";
     if (now !== "app") showView(now);
     status(now === "app" || now === "offline" ? "loadFailed" : null);

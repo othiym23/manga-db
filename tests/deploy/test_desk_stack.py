@@ -168,7 +168,7 @@ def _volume(conn, title, publisher, isbn, status, series=None, **links) -> int:
     return manifestation
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def world(stack, owner):
     """表紙試験社 (with a homepage) and its シリーズ, and one volume each:
 
@@ -178,7 +178,8 @@ def world(stack, owner):
     - linked: `want`, with a stored amazon_url and publisher_url;
     - digital: `digital-only`, a 979 ISBN (no Amazon code).
 
-    Returns the 体現形 ids by name, and the ISBNs."""
+    Module-scoped: no test writes to the database. Returns the 体現形 ids by
+    name, and the ISBNs."""
     _clear_world(stack)
     isbns = {
         "want": _isbn13("978400970001"),
@@ -306,7 +307,7 @@ def test_desk_lists_want_without_cover(world, desk):
     """Scenario: A volume with no cover is listed (with 「欲しい」)."""
     row = _row(desk, world["ids"]["want"])
     expect(row.locator(".title")).to_contain_text(f"{TITLE}A")
-    expect(row.locator(".title")).to_contain_text("1")
+    expect(row.locator(".title .volume")).to_have_text("1")
     expect(row.locator(".where")).to_have_text(f"{PUBLISHER} › {SERIES}")
     expect(row.locator(".isbn")).to_contain_text(world["isbns"]["want"])
     expect(row.locator(".groups")).to_have_text("欲しい")
@@ -325,7 +326,8 @@ def test_desk_hides_volume_with_cover(world, desk):
 
 def test_desk_chip_queued_only(world, desk):
     """Scenario: Narrowed to queued. Every chip starts on, each with a count;
-    the choice is kept in localStorage across a reload."""
+    the choice is kept in localStorage across a reload. With every chip off,
+    the page says no group is chosen (not that every volume has a cover)."""
     ids = world["ids"]
     for group in ("owned", "wanted", "queued", "digital"):
         expect(_chip(desk, group)).to_have_attribute("aria-pressed", "true")
@@ -343,6 +345,9 @@ def test_desk_chip_queued_only(world, desk):
     expect(_row(desk, ids["queued"])).to_be_visible()
     expect(_row(desk, ids["want"])).to_be_hidden()
     expect(_chip(desk, "wanted")).to_have_attribute("aria-pressed", "false")
+    expect(desk.locator("#empty")).to_be_hidden()
+    _chip(desk, "queued").click()
+    expect(desk.locator("#empty")).to_have_text("表示する区分がありません")
 
 
 def test_desk_links(world, desk):
@@ -381,7 +386,8 @@ def test_desk_not_signed_in_lists_nothing(stack, owner, webkit, world):
 def test_desk_stand_in_label(world, desk):
     """Stand-in or nothing (D2): Amazon's 1×1 GIF reads 「表紙なし」, a real
     image 「Amazonの仮表紙」, and an ISBN with no Amazon code 「表紙なし」
-    with no request. Every image request is routed: none reaches Amazon."""
+    with no image, so no request. Amazon's image host is routed in every
+    context, so nothing reaches it; this test's route serves each code."""
     ids, isbns = world["ids"], world["isbns"]
     jpeg = flat_jpeg(10, 15)
     seen = []
@@ -402,4 +408,4 @@ def test_desk_stand_in_label(world, desk):
         expect(row.locator(".stand-in")).to_have_text(label)
     assert any(_isbn10(isbns["queued"]) in url for url in seen)
     assert any(_isbn10(isbns["want"]) in url for url in seen)
-    assert all(url.startswith(f"{COVER_HOST}/images/P/") for url in seen)
+    expect(_row(desk, ids["digital"]).locator("img")).to_have_count(0)

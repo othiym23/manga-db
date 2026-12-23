@@ -10,15 +10,30 @@ export function groupOf(row) {
   return GROUPS.filter((group) => groups.includes(group));
 }
 
-// The stored amazon_url, else Amazon's search for the ISBN.
+// A stored link, if it is an absolute http(s) URL; else null. The stored
+// URLs come from Airtable unchecked: a `javascript:` value must never become
+// a live link, and a bare host would resolve against /desk/covers/.
+function webUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// The stored amazon_url, else Amazon's search for the ISBN, else none.
 export function amazonLink(row) {
-  if (row.amazon_url) return row.amazon_url;
-  return `https://www.amazon.co.jp/s?k=${encodeURIComponent(row.isbn ?? "")}`;
+  const stored = webUrl(row.amazon_url);
+  if (stored) return stored;
+  if (!row.isbn) return null;
+  return `https://www.amazon.co.jp/s?k=${encodeURIComponent(row.isbn)}`;
 }
 
 // The stored publisher_url, else the 出版社's homepage_url, else none.
 export function publisherLink(row) {
-  return row.publisher_url || row.homepage_url || null;
+  return webUrl(row.publisher_url) ?? webUrl(row.homepage_url);
 }
 
 const collator = new Intl.Collator("ja", { numeric: true });
