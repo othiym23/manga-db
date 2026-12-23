@@ -2300,6 +2300,13 @@ details[open] > summary.section-head::before {
     overscroll-behavior: contain;
   }
 
+  /* The list's place is kept by hand (triage.js draw(), D3), as Safari
+     16 has no scroll anchoring; a browser that has it must not move the
+     list a second time. */
+  html[data-panel="triage"] #triage-list-pane {
+    overflow-anchor: none;
+  }
+
   html[data-panel="triage"] #triage-detail {
     display: flex;
     flex-direction: column;
@@ -2368,9 +2375,22 @@ details[open] > summary.section-head::before {
     cursor: pointer;
   }
 
-  /* Each row a 44 px tap target at least (client/app-design). */
+  /* Each row a 44 px tap target at least (client/app-design). A row with a
+     cover is as tall as one, drawn or not, so a cover that arrives late or
+     empties (a placeholder) never moves the rows below it, and the list's
+     place holds (D3). */
   html[data-panel="triage"] #triage-list-pane :is(article.candidate, details.fold > summary, #variants > li, #kept > li) {
     min-height: 44px;
+  }
+
+  /* The cover's 51 px, the padding and the 1 px borders (border-box);
+     #triage-list outweighs the 44 px rule's #variants. */
+  html[data-panel="triage"] #triage-list-pane #triage-list article.candidate {
+    min-height: calc(51px + 0.8rem + 2px);
+  }
+
+  html[data-panel="triage"] #triage-list-pane #triage-list details.fold > summary {
+    min-height: calc(51px + 1.2rem + 2px);
   }
 
   /* The chosen row: a plain tint (no color-mix(), for Safari 16.0; D8) and
@@ -2378,6 +2398,89 @@ details[open] > summary.section-head::before {
   html[data-panel="triage"] #triage-list-pane :is(article.candidate, details.fold > summary, #variants > li, #kept > li)[aria-current="true"] {
     background: var(--chosen);
     border-left: 3px solid var(--primary);
+  }
+
+  /* The detail pane (D4): the chosen candidate, its cover large, then its
+     fields, the mark, the hint and the four actions together at the foot;
+     or what the list says when nothing can be shown. */
+  html[data-panel="triage"] #triage-detail .detail-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  html[data-panel="triage"] #triage-detail .detail-empty {
+    margin: 2rem 0;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  html[data-panel="triage"] .candidate-detail {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.75rem 0;
+  }
+
+  html[data-panel="triage"] .candidate-detail :is(.cover-box > img, img.cover) {
+    display: block;
+    width: 160px;
+    max-height: 228px;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+
+  html[data-panel="triage"] .candidate-detail .amazon-tag {
+    margin: 0.15rem 0 0;
+    line-height: 0;
+  }
+
+  html[data-panel="triage"] .candidate-detail .amazon-tag img {
+    width: 16px;
+    height: 16px;
+  }
+
+  html[data-panel="triage"] .candidate-detail .title {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  html[data-panel="triage"] .candidate-detail :is(.release .label, .isbn) {
+    color: var(--muted);
+  }
+
+  html[data-panel="triage"] .candidate-detail .release .label {
+    margin-right: 0.5em;
+  }
+
+  html[data-panel="triage"] .candidate-detail img.mark {
+    height: 52px;
+    object-fit: contain;
+  }
+
+  html[data-panel="triage"] .candidate-detail .hint {
+    order: 1;
+    margin-top: auto;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  html[data-panel="triage"] .candidate-detail .bar {
+    order: 2;
+    align-self: stretch;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  /* 見送り: error-coloured text at the bar's end, as on the card. */
+  html[data-panel="triage"] .candidate-detail button.dismiss {
+    margin-left: auto;
+    border-color: transparent;
+    background: transparent;
+    color: var(--error);
   }
 }
 

@@ -21,6 +21,7 @@ const $ = (selector) => document.querySelector(selector);
 // (ipad-triage-split D7); shop.css's `@media (min-width: 1100px)` holds the
 // same width, and the two must agree.
 export const SPLIT_QUERY = "(min-width: 1100px)";
+const split = matchMedia(SPLIT_QUERY);
 
 // edition_type values (the enum in manga.sql) are Japanese already; English
 // gets a label map, with the raw value as the fallback in both languages.
@@ -80,6 +81,14 @@ function emptyList() {
 export function clearCandidates() {
   loadToken += 1;
   emptyList();
+  // The pane empties with the list, leaving no live buttons on a candidate
+  // no longer listed (ipad-triage-split, Review Focus 3); the choice is
+  // resolved again once the list is drawn anew.
+  drawn.candidates = false;
+  resolved = false;
+  $("#triage-detail .detail-body").replaceChildren();
+  paneKey = null;
+  drawPane({ force: true });
 }
 
 // Off the app view (no session yet): nothing listed, and loading said.
@@ -90,7 +99,9 @@ export function showCandidatesLoading() {
 
 export function showCandidatesOffline() {
   clearCandidates();
+  loadFailedOffline = true;
   setStatus({ key: "triage.offline" });
+  markDrawn("candidates"); // an offline ending, for the choice
 }
 
 // The labels, edition names, release dates and fold summaries under the
@@ -142,9 +153,11 @@ export async function loadCandidates({ shown = false } = {}) {
     emptyList();
     if (loadFailedOffline) {
       setStatus({ key: "triage.offline" });
+      markDrawn("candidates");
       return "offline";
     }
     setStatus({ text: String(error.message ?? error) });
+    markDrawn("candidates");
     return "error";
   }
   // Read after the answer, so a decision made while it was on its way counts.
@@ -165,11 +178,14 @@ export async function loadCandidates({ shown = false } = {}) {
   // decision tapped or a clear made meanwhile makes it stale (decide()).
   if (listPress.pressing()) {
     await listPress.owe(() => {
-      if (token === loadToken) show(rows);
+      if (token !== loadToken) return;
+      show(rows);
+      markDrawn("candidates");
     });
     return "ok";
   }
   show(rows);
+  markDrawn("candidates");
   return "ok";
 }
 
@@ -183,6 +199,9 @@ const listPress = pressGuard($("#triage-list"));
 
 // Draws `rows` into 候補 in the chosen order.
 function draw(rows) {
+  // The chosen row's place in the list pane, put back after (design D3:
+  // Safari has no scroll anchoring).
+  const anchor = anchorOf();
   // A fold the owner has open stays open across the redraw a decision's sync
   // brings, its cards drawn at once, so the page keeps its height and its
   // scroll (ruling: the list must not close or jump under the owner's
@@ -200,6 +219,11 @@ function draw(rows) {
     }
   }
   updateCount();
+  markChosen();
+  if (anchor) {
+    const row = shownRow(anchor.key);
+    if (row) $("#triage-list-pane").scrollTop += paneOffset(row) - anchor.top;
+  }
 }
 
 // The 著作 folded since 新刊 was last shown: one stays folded, however few
@@ -253,6 +277,7 @@ async function chooseSort(choice) {
   closeSort();
   $("#sort-button").focus();
   draw(loaded);
+  reconcileChoice();
   await put("prefs", { newest: sort.newest, yuriFirst: sort.yuriFirst }, SORT_KEY);
 }
 
@@ -342,6 +367,13 @@ function renderFold(fold) {
   addImages(summary, fold.rows[0]);
   details.addEventListener("toggle", () => {
     if (details.open) drawFoldCards(details);
+    // A tap on its summary in the split chooses its first card (design D3);
+    // any other opening or closing moves the choice's index.
+    if (details.dataset.chooseFirst) {
+      delete details.dataset.chooseFirst;
+      const first = foldRows.get(details)?.[0];
+      if (details.open && first) choose(`copy:${first["個別資料_id"]}`, { scroll: false });
+    } else if (resolved) reconcileChoice();
   });
   return details;
 }
@@ -439,6 +471,29 @@ const cardRows = new WeakMap();
 function renderCard(row) {
   const card = $("#candidate-card").content.firstElementChild.cloneNode(true);
   card.dataset.copyId = row["個別資料_id"];
+  fillFields(card, row);
+  addImages(card, row);
+  applyLabels(card);
+  cardRows.set(card, row);
+  return card;
+}
+
+// The chosen candidate in the detail pane (design D4): the card's fields,
+// with 「発売日」 before the date, the hint and the four actions.
+function renderDetail(row) {
+  const node = $("#candidate-detail").content.firstElementChild.cloneNode(true);
+  node.dataset.copyId = row["個別資料_id"];
+  fillFields(node, row);
+  addImages(node, row);
+  applyLabels(node);
+  cardRows.set(node, row);
+  return node;
+}
+
+// A card's or the pane's [data-field]s from `row`: an empty one removed (an
+// undated release kept as 「発売日未定」), the edition only when it isn't
+// 単行本, and the title kept with its 巻次.
+function fillFields(card, row) {
   for (const el of card.querySelectorAll("[data-field]")) {
     const field = el.dataset.field;
     const value = row[field] ?? null;
@@ -471,10 +526,6 @@ function renderCard(row) {
     name.textContent = head;
     titleLine.replaceChildren(name, keep);
   }
-  addImages(card, row);
-  applyLabels(card);
-  cardRows.set(card, row);
-  return card;
 }
 
 // The candidates still shown: the cards outside a fold, and each fold's
@@ -564,7 +615,224 @@ async function decide(card, decision) {
   await send();
 }
 
-// Wires the cards' buttons; app.js calls it once, with its sync.
+// The split's choice (ipad-triage-split D3): one key, `copy:<個別資料_id>`,
+// `add:<op_id>` or `name:<variant id>`, with its index in list order, read
+// from the DOM when needed. Remembered on the device in localStorage, not
+// IndexedDB (#456).
+const CHOICE_KEY = "shop.triageChoice";
+let chosen = null;
+// Which of 新刊's two parts (要確認 and the candidates) have drawn since it
+// was shown; the remembered key is held until both have, then resolved.
+const drawn = { check: false, candidates: false };
+let resolved = false;
+// The key the pane shows, so a re-mark doesn't redraw a candidate.
+let paneKey = null;
+// 要確認's items for the pane: a key → a function drawing a fresh card.
+let checkItems = new Map();
+
+export function setCheckItems(map) {
+  checkItems = map;
+}
+
+// The key of an article.candidate, #kept > li or #variants > li, else null.
+export function choiceKeyOf(el) {
+  if (el.matches("article.candidate")) return `copy:${el.dataset.copyId}`;
+  if (el.matches("#kept > li")) return `add:${el.dataset.opId}`;
+  if (el.matches("#variants > li")) return `name:${el.dataset.variantId}`;
+  return null;
+}
+
+// The items that can be chosen, in list order (design D3): #variants' and
+// #kept's items, then each card not inside a closed fold and each closed
+// fold. From the list pane only (the pane holds a copy of an item).
+function choosable() {
+  const pane = $("#triage-list-pane");
+  const items = [...pane.querySelectorAll("#variants > li, #kept > li")];
+  for (const el of pane.querySelectorAll("#triage-list article.candidate, #triage-list details.fold")) {
+    if (el.matches("details.fold")) {
+      if (!el.open) items.push(el);
+    } else if (!el.closest("details.fold:not([open])")) items.push(el);
+  }
+  return items;
+}
+
+// The closed fold holding the candidate `key`, by its rows (its cards may be
+// undrawn).
+function foldHolding(key) {
+  return [...$("#triage-list-pane").querySelectorAll("#triage-list details.fold:not([open])")].find(
+    (fold) => (foldRows.get(fold) ?? []).some((row) => `copy:${row["個別資料_id"]}` === key),
+  );
+}
+
+// The row `key` is drawn as in the list pane: its card or 要確認 item, or
+// the summary of the closed fold holding it.
+function shownRow(key) {
+  const pane = $("#triage-list-pane");
+  const el = [...pane.querySelectorAll("#triage-list article.candidate, #variants > li, #kept > li")].find(
+    (item) => choiceKeyOf(item) === key,
+  );
+  const fold = el ? el.closest("details.fold:not([open])") : foldHolding(key);
+  return fold ? fold.querySelector("summary") : (el ?? null);
+}
+
+function anchorOf() {
+  if (!split.matches || !chosen) return null;
+  const row = shownRow(chosen.key);
+  return row ? { key: chosen.key, top: paneOffset(row) } : null;
+}
+
+// A row's offset from the top of the list pane, as drawn.
+const paneOffset = (row) =>
+  row.getBoundingClientRect().top - $("#triage-list-pane").getBoundingClientRect().top;
+
+function markChosen() {
+  const pane = $("#triage-list-pane");
+  for (const el of pane.querySelectorAll('[aria-current="true"]')) el.removeAttribute("aria-current");
+  if (resolved && chosen) shownRow(chosen.key)?.setAttribute("aria-current", "true");
+}
+
+function openFold(fold) {
+  drawFoldCards(fold);
+  fold.open = true;
+}
+
+// Chooses the item `key`: marks its row, draws the pane, and remembers it.
+// A key in a closed fold takes the fold's place in the order.
+export function choose(key, { scroll = true } = {}) {
+  const items = choosable();
+  let at = items.findIndex((el) => choiceKeyOf(el) === key);
+  if (at < 0) at = items.indexOf(foldHolding(key));
+  if (at < 0) return;
+  chosen = { key, index: at };
+  try {
+    localStorage.setItem(CHOICE_KEY, JSON.stringify(chosen));
+  } catch {
+    // No storage (a private window): the choice lasts until a reload.
+  }
+  markChosen();
+  drawPane();
+  if (scroll && split.matches) shownRow(key)?.scrollIntoView({ block: "nearest" });
+}
+
+// An item landed on: a closed fold opens to its first card (in the split;
+// one column stays as it is), else the item itself.
+function chooseItem(el, options) {
+  if (!el.matches("details.fold")) {
+    choose(choiceKeyOf(el), options);
+    return;
+  }
+  const first = foldRows.get(el)?.[0];
+  if (!first) return;
+  if (split.matches) openFold(el);
+  choose(`copy:${first["個別資料_id"]}`, options);
+}
+
+function remembered() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? "null");
+    return typeof stored?.key === "string" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+// After a redraw (design D3): the key still listed is marked again; a key in
+// a closed fold stays chosen, the fold opened only when `restoring` (the
+// first resolve after 新刊 is shown); a key gone gives way to the item at its
+// index, clamped. Restoring reads the remembered choice, or item 0.
+export function reconcileChoice({ restoring = false } = {}) {
+  if (!resolved) {
+    drawPane();
+    return;
+  }
+  const items = choosable();
+  const from = restoring ? remembered() : chosen;
+  const key = from?.key ?? null;
+  const scroll = { scroll: restoring };
+  if (key && items.some((el) => choiceKeyOf(el) === key)) {
+    choose(key, scroll);
+    return;
+  }
+  const fold = key && foldHolding(key);
+  if (fold) {
+    if (restoring && split.matches) openFold(fold);
+    choose(key, scroll);
+    return;
+  }
+  if (items.length === 0) {
+    markChosen();
+    drawPane();
+    return;
+  }
+  chooseItem(items[Math.min(Math.max(from?.index ?? 0, 0), items.length - 1)], scroll);
+}
+
+// One of 新刊's parts has drawn: once both have since it was shown, the
+// remembered choice is restored; after that each draw reconciles.
+export function markDrawn(part) {
+  drawn[part] = true;
+  if (!drawn.check || !drawn.candidates) {
+    drawPane();
+    return;
+  }
+  if (resolved) {
+    reconcileChoice();
+    return;
+  }
+  resolved = true;
+  reconcileChoice({ restoring: true });
+}
+
+// 新刊 shown anew (app.js showPanel): both parts are owed again.
+export function triageShown() {
+  drawn.check = false;
+  drawn.candidates = false;
+  resolved = false;
+  drawPane({ force: true });
+}
+
+// The detail pane, drawn only in the split: the chosen candidate, or a
+// 要確認 item (always drawn fresh), or what the list says: offline, still
+// loading, or nothing listed.
+function drawPane({ force = false } = {}) {
+  if (!split.matches) return;
+  const key = resolved ? (chosen?.key ?? null) : null;
+  if (!force && key !== null && key === paneKey && key.startsWith("copy:")) return;
+  const body = $("#triage-detail .detail-body");
+  const empty = $("#triage-detail .detail-empty");
+  let node = null;
+  if (key?.startsWith("copy:")) {
+    const row = loaded.find((r) => `copy:${r["個別資料_id"]}` === key);
+    if (row && shownRow(key)) node = renderDetail(row);
+  } else if (key && shownRow(key)) {
+    node = checkItems.get(key)?.() ?? null;
+  }
+  paneKey = node ? key : null;
+  body.replaceChildren(...(node ? [node] : []));
+  empty.hidden = Boolean(node);
+  if (node) return;
+  const nothing = choosable().length === 0;
+  empty.dataset.i18n =
+    loadFailedOffline && nothing ? "triage.offline" : resolved ? "triage.empty" : "loading";
+  empty.textContent = t(empty.dataset.i18n);
+}
+
+// The width crossing 1100 px (design D7): to wide, the pane is drawn and the
+// chosen row scrolled into the list pane; to narrow, the chosen card into
+// the document's view. No list redraw either way.
+split.addEventListener("change", () => {
+  if ($("#view-triage").hidden) return;
+  const row = resolved && chosen ? shownRow(chosen.key) : null;
+  if (split.matches) {
+    drawPane({ force: true });
+    row?.scrollIntoView({ block: "nearest" });
+  } else {
+    row?.scrollIntoView({ block: "center" });
+  }
+});
+
+// Wires the cards' buttons and, in the split, the taps that choose; app.js
+// calls it once, with its sync.
 export function initTriage({ send: sync }) {
   send = sync;
   initSort();
@@ -572,5 +840,18 @@ export function initTriage({ send: sync }) {
     const button = event.target.closest("button[data-action]");
     const card = button?.closest("article.candidate");
     if (card) decide(card, button.dataset.action);
+  });
+  // A tap on a row chooses it, in the split only (design D2); a tap on a
+  // closed fold's summary lets it open, then chooses its first card.
+  $("#triage-list-pane").addEventListener("click", (event) => {
+    if (!split.matches || event.target.closest("button, a, input, select, textarea")) return;
+    const summary = event.target.closest("details.fold > summary");
+    if (summary) {
+      if (!summary.parentElement.open) summary.parentElement.dataset.chooseFirst = "true";
+      return;
+    }
+    const row = event.target.closest("article.candidate, #variants > li, #kept > li");
+    const key = row && choiceKeyOf(row);
+    if (key) choose(key, { scroll: false });
   });
 }

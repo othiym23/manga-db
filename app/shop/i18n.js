@@ -96,6 +96,9 @@ export const LABELS = {
     // name for assistive technology.
     "triage.noDate": "発売日未定",
     "triage.detail": "詳細",
+    // The detail pane's release field and its hint (ipad-triage-split D4).
+    "triage.released": "発売日",
+    "triage.nextHint": "判断すると次の候補が選ばれます。",
     // A decision's refusals (unified-app D13; final wording is #335's).
     "triage.handledNow": "他で処理済み（現在 {status}）",
     "triage.handledDismissed": "他で処理済み（見送り済み）",
@@ -459,6 +462,8 @@ export const LABELS = {
     "triage.offline": "You're offline. The list loads when you reconnect.",
     "triage.noDate": "No date",
     "triage.detail": "Detail",
+    "triage.released": "Release date",
+    "triage.nextHint": "Deciding moves to the next candidate.",
     "triage.handledNow": "already handled elsewhere (now {status})",
     "triage.handledDismissed": "already handled elsewhere (dismissed)",
     "triage.hasRecords": "Has purchase records; can't dismiss",

@@ -791,7 +791,7 @@
                1100 px and wider; not drawn below. -->
           <aside id="triage-detail" aria-label="詳細" data-i18n-label="triage.detail">
             <div class="detail-body"></div>
-            <p class="detail-empty" hidden></p>
+            <p class="detail-empty" data-i18n="loading" hidden>読み込み中…</p>
           </aside>
         </section>
       </div>
@@ -890,10 +890,45 @@
       </article>
     </template>
 
-    <!-- The chosen candidate in the detail pane (ipad-triage-split D4);
-         filled in by triage.js. -->
+    <!-- The chosen candidate in the detail pane (ipad-triage-split D4),
+         filled in by triage.js as a card is: the large cover (or the stored
+         書影), the title with its 巻次, the edition when it isn't 単行本,
+         出版社 and シリーズ, 「発売日」 with the short date (or
+         「発売日未定」), the ISBN, the hint, and the card's four actions at
+         the foot, in its order. The mark is appended when there is one. -->
     <template id="candidate-detail">
-      <article class="candidate-detail"></article>
+      <article class="candidate-detail">
+        <div class="cover-box">
+          <p class="amazon-tag"></p>
+        </div>
+        <p class="title">
+          <span data-field="著作の優先タイトル"></span>
+          <span class="volume" data-field="巻次"></span>
+        </p>
+        <p class="edition" data-field="edition_type"></p>
+        <p class="imprint">
+          <span data-field="出版社"></span>
+          <span data-field="シリーズ"></span>
+        </p>
+        <p class="release">
+          <span class="label" data-i18n="triage.released">発売日</span>
+          <span data-field="release_date"></span>
+        </p>
+        <p class="isbn" data-field="isbn"></p>
+        <p class="hint" data-i18n="triage.nextHint">判断すると次の候補が選ばれます。</p>
+        <div class="bar">
+          <button type="button" class="primary" data-action="want" data-i18n="triage.want">
+            買いたい
+          </button>
+          <button type="button" data-action="queued" data-i18n="triage.queued">後で</button>
+          <button type="button" data-action="research" data-i18n="triage.research">
+            調べる
+          </button>
+          <button type="button" class="dismiss" data-action="dismiss" data-i18n="triage.dismiss">
+            見送り
+          </button>
+        </div>
+      </article>
     </template>
 
     <!-- A wanted or pending 同人誌 copy's card (lists.js), in the market

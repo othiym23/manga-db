@@ -147,10 +147,12 @@ import {
   initTriage,
   lastLoadOffline,
   loadCandidates,
+  markDrawn,
   relabelCandidates,
   showCandidatesLoading,
   showCandidatesOffline,
   SPLIT_QUERY,
+  triageShown,
 } from "./triage.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -437,6 +439,7 @@ function showPanel(name) {
   // 新刊 is read live each time it is shown (unified-app D3); before the
   // session is known it only says it is loading.
   if (name === "triage") {
+    triageShown(); // the split's choice waits for both parts (ipad-triage-split D3)
     renderOwnerLists();
     if (appView) loadCandidates({ shown: true });
     else showCandidatesLoading();
@@ -1344,9 +1347,10 @@ async function confirmRecorded() {
 
 // A cover or mark, tapped (on the list or a result's card): shown full size
 // until the next tap.
+// In the split a tap on a 新刊 row chooses it instead (ipad-triage-split D2).
 $("#app").addEventListener("click", (event) => {
   const img = event.target.closest("article.card img");
-  if (!img) return;
+  if (!img || (splitWidth.matches && img.closest("#triage-list-pane"))) return;
   $("#full img").src = img.src;
   $("#full img").alt = img.alt;
   $("#full").showModal();
@@ -1579,6 +1583,7 @@ async function renderOwnerLists() {
   $("#adds ul").replaceChildren(...renderAddRows(rows, titles));
   $("#adds .count").textContent = String(rows.length);
   $("#adds").hidden = rows.length === 0;
+  markDrawn("check"); // the split's choice follows the redraw (ipad-triage-split D3)
 }
 
 // 追加した資料's open state, kept on this device (triage-layout D3).

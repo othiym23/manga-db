@@ -20,7 +20,7 @@ Size: about 5.5 hours. No schema change, no NDL request.
 - [x] 2.2 The split layout and compact rows at 1100 px:
       `test_triage_split_layout` (first part) and `test_header_names_the_view`
       (plan Task 2)
-- [ ] 2.3 The choice and the candidate pane: `test_triage_split_layout`,
+- [x] 2.3 The choice and the candidate pane: `test_triage_split_layout`,
       `test_triage_split_choice` (its reloads), and the split assertions in
       `test_triage_empty_list_says_so`,
       `test_triage_list_cleared_when_session_drops` and

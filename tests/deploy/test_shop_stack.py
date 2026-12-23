@@ -3404,6 +3404,15 @@ def test_triage_empty_list_says_so(stack, no_candidates, shop_signed_in):
     expect(page.locator("#view-triage article.candidate")).to_have_count(0)
     expect(page.locator("#triage-empty")).to_be_visible()
     expect(page.locator("#triage-empty")).to_have_text("候補はもうありません")
+    # Nothing listed, in the split: the detail pane says so too.
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        empty = page.locator("#triage-detail .detail-empty")
+        expect(empty).to_be_visible()
+        expect(empty).to_have_text("候補はもうありません")
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_triage_menu_entry(stack, no_candidates, shop_signed_in):
@@ -3689,19 +3698,29 @@ def test_triage_offline_says_so_and_reloads_on_reconnect(
     failed", and lists nothing; the network back reloads it without a tap
     (the `online` sync)."""
     page = shop_signed_in
-    copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
-    status = page.locator("#triage-status")
-    context = page.context
+    # In the split, whose detail pane says what the list says (Review Focus
+    # 4), not 「候補はもうありません」.
+    page.set_viewport_size(SPLIT_VIEWPORT)
     try:
-        context.set_offline(True)
-        _from_menu(page, '[data-menu="triage"]')
-        expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
-        expect(status).not_to_contain_text("TypeError")
-        expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+        copy_id, card = _listed_candidate(stack, page, "68", _isbn13("978400000068"))
+        status = page.locator("#triage-status")
+        empty = page.locator("#triage-detail .detail-empty")
+        context = page.context
+        try:
+            context.set_offline(True)
+            _from_menu(page, '[data-menu="triage"]')
+            expect(status).to_have_text(TRIAGE_OFFLINE, timeout=20000)
+            expect(status).not_to_contain_text("TypeError")
+            expect(page.locator("#view-triage article.candidate")).to_have_count(0)
+            expect(empty).to_be_visible()
+            expect(empty).to_have_text(TRIAGE_OFFLINE)
+        finally:
+            context.set_offline(False)
+        expect(_candidate_card(page, copy_id)).to_be_visible()
+        expect(status).to_be_hidden()
+        expect(empty).to_be_hidden()
     finally:
-        context.set_offline(False)
-    expect(_candidate_card(page, copy_id)).to_be_visible()
-    expect(status).to_be_hidden()
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # Decisions from the cards (unified-app D3, D11, D13, D16): a tap queues the
@@ -4520,6 +4539,18 @@ PULL_FROM = """([selector, cancel]) => {
 }"""
 
 
+def _split_chosen(page, copy_id: int, title: str) -> None:
+    """The candidate `copy_id` is the split's choice (design D3): its row,
+    and no other, is marked in the list pane, and the detail pane shows its
+    title with its 巻次."""
+    marked = page.locator('#triage-list-pane [aria-current="true"]')
+    expect(marked).to_have_count(1)
+    expect(marked).to_have_attribute("data-copy-id", str(copy_id))
+    detail = page.locator("#triage-detail article.candidate-detail")
+    expect(detail).to_have_attribute("data-copy-id", str(copy_id))
+    expect(detail.locator(".title")).to_have_text(title)
+
+
 def test_triage_split_layout(stack, no_candidates, shop_signed_in):
     """新刊 in two panes at 1100 px and wider, one column below (spec
     client/triage-page: An iPad held landscape; A row's edition and missing
@@ -4530,7 +4561,12 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
     page = shop_signed_in
     isbn = iter(_isbn13(f"9784773{n:05d}") for n in range(20))
     special = add_candidate(
-        stack, "1", next(isbn), work=f"{SPLIT_TITLE}新装", release_date="2027-01-24"
+        stack,
+        "1",
+        next(isbn),
+        work=f"{SPLIT_TITLE}新装",
+        series=SPLIT_SERIES,
+        release_date="2027-01-24",
     )
     _set_edition(stack, special, "新装版")
     undated = add_candidate(stack, "1", next(isbn), work=f"{SPLIT_TITLE}未定")
@@ -4544,15 +4580,20 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         )
         for n in (1, 2, 3)
     ]
-    for n in (1, 2, 3, 4):
+    # The fold is another 出版社's, released earlier, so it comes after the
+    # five cards (candidates.js onePass): [新装, 単発3, 単発2, 単発1, 未定].
+    serial = [
         add_candidate(
             stack,
             str(n),
             next(isbn),
             work=f"{SPLIT_TITLE}連載",
+            publisher="試験社二",
             series=SPLIT_SERIES,
-            release_date=f"2027-03-0{n}",
+            release_date=f"2026-12-0{n}",
         )
+        for n in (1, 2, 3, 4)
+    ]
     pane = page.locator("#triage-detail")
     list_pane = page.locator("#triage-list-pane")
     cards = [
@@ -4569,7 +4610,9 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         )
         assert fits, where
         expect(page.locator("#credit")).to_be_in_viewport()
-        expect(list_buttons).to_have_count(4 * len(singles))
+        expect(list_buttons).to_have_count(
+            4 * list_pane.locator("article.candidate").count()
+        )
         hidden = list_buttons.evaluate_all(
             "(all) => all.every((b) => b.getClientRects().length === 0)"
         )
@@ -4588,6 +4631,12 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
             expect(card).to_be_visible()
         expect(list_pane.locator("details.fold")).to_have_count(1)
         split_shown("1180")
+        order = list_pane.locator("article.candidate").evaluate_all(
+            "(all) => all.map((c) => Number(c.dataset.copyId))"
+        )
+        assert order == [special, *singles[:1:-1], undated], order
+        # Shown with nothing chosen (design D3): the first item is chosen.
+        _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
         rows = page.evaluate(SPLIT_ROWS)
         by_id = {row["id"]: row for row in rows}
         assert by_id[str(special)]["subText"] == "新装版 · 1月24日", rows
@@ -4645,14 +4694,176 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
             heading = page.evaluate(HEADING_ROW)
             assert heading["lines"] == 1 and not heading["overlap"], (scheme, heading)
             assert heading["buttonFits"], (scheme, heading)
-            tint = page.evaluate(
-                "() => getComputedStyle(document.documentElement)"
-                ".getPropertyValue('--chosen').trim()"
+            # The chosen row is tinted (design D2).
+            marked = list_pane.locator('[aria-current="true"]')
+            assert rgb(style(marked)["background"]) == rgb(chosen), scheme
+            # The language switched with an item in the pane (Review Focus
+            # 5): its labels and its date follow.
+            expect(pane.locator(".bar button")).to_have_text(
+                ["Want", "Later", "Research", "Dismiss"]
             )
-            assert tint == chosen, (scheme, tint)
+            expect(pane.locator(".release")).to_have_text(
+                re.compile(r"^\s*Release date\s+Jan 24\s*$")
+            )
+            expect(pane.locator(".hint")).to_have_text(
+                "Deciding moves to the next candidate."
+            )
+        page.emulate_media(color_scheme="no-preference")
+        _from_menu(page, '[data-lang="ja"]')
+        # A tap shows a candidate (design D4): first the undated one, then
+        # the 新装版.
+        cards[1].click()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        expect(pane.locator(".release")).to_contain_text("発売日未定")
+        cards[0].click()
+        _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
+        detail = pane.locator("article.candidate-detail")
+        expect(detail.locator(".edition")).to_have_text("新装版")
+        expect(detail.locator(".release")).to_have_text(
+            re.compile(r"^\s*発売日\s+1月24日\s*$")
+        )
+        expect(detail.locator(".imprint")).to_have_text(
+            re.compile(rf"^\s*試験社\s+{SPLIT_SERIES}\s*$")
+        )
+        expect(detail.locator(".isbn")).to_have_text(_candidate(stack, special)["isbn"])
+        expect(detail.locator(".hint")).to_have_text("判断すると次の候補が選ばれます。")
+        expect(detail.locator(".bar button")).to_have_text(
+            ["買いたい", "後で", "調べる", "見送り"]
+        )
+        assert detail.locator(".bar button").evaluate_all(
+            "(all) => all.map((b) => b.dataset.action)"
+        ) == ["want", "queued", "research", "dismiss"]
+        expect(detail.locator(".bar button.primary")).to_have_attribute(
+            "data-action", "want"
+        )
+        # A folded work chosen by a tap: it opens, and its first card (the
+        # newest, 4) is chosen.
+        fold = list_pane.locator("details.fold")
+        fold.locator("summary").click()
+        expect(fold).to_have_attribute("open", "")
+        expect(fold.locator("article.candidate")).to_have_count(4)
+        _split_chosen(page, serial[3], f"{SPLIT_TITLE}連載 4")
+        # Turned while a candidate is chosen: the fifth, at 1366 × 1024; in
+        # one column its card is in view, and back in the split it is the
+        # choice again.
+        page.set_viewport_size({"width": 1366, "height": 1024})
+        cards[1].click()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        page.set_viewport_size({"width": 1024, "height": 768})
+        column_shown("1024, turned")
+        expect(cards[1]).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 1366, "height": 1024})
+        expect(pane).to_be_visible()
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        # A sync keeps the choice and the place (design D3): the list pane
+        # scrolled, a candidate listed above the chosen one, then 同期.
+        page.set_viewport_size({"width": 1180, "height": 400})
+        cards[1].evaluate("(row) => row.scrollIntoView({ block: 'center' })")
+        assert list_pane.evaluate("(pane) => pane.scrollTop") > 0
+        # The row's place within the list pane: 同期's strip (#pull) moves
+        # both panes while it shows.
+        top = (
+            "(row) => row.getBoundingClientRect().top"
+            " - row.closest('#triage-list-pane').getBoundingClientRect().top"
+        )
+        before = cards[1].evaluate(top)
+        newer = add_candidate(
+            stack, "1", next(isbn), work=f"{SPLIT_TITLE}新着", release_date="2027-02-10"
+        )
+        _redrawn(page, lambda: _from_menu(page, "#send"))
+        expect(
+            list_pane.locator(f'article.candidate[data-copy-id="{newer}"]')
+        ).to_have_count(1)
+        _split_chosen(page, undated, f"{SPLIT_TITLE}未定 1")
+        after = cards[1].evaluate(top)
+        assert abs(after - before) <= 2, (before, after)
+        # Still there once the covers have loaded (a placeholder's box
+        # empties): a row's height doesn't depend on its cover.
+        page.wait_for_timeout(1000)
+        assert abs(cards[1].evaluate(top) - before) <= 2, before
     finally:
         page.emulate_media(color_scheme="no-preference")
         _from_menu(page, '[data-lang="ja"]')
+        page.set_viewport_size(SHOP_VIEWPORT)
+
+
+def _reopened(page) -> None:
+    """Reloads the app, which reopens on 新刊 (shop.view), and waits until
+    the list has loaded."""
+    page.reload()
+    expect(page.locator("#view-triage")).to_be_visible()
+    expect(page.locator("#triage-count")).to_have_text(re.compile(r"^\(\d+\)$"))
+
+
+def test_triage_split_choice(stack, no_candidates, shop_signed_in):
+    """The choice survives a reload (spec client/triage-page: Chosen again
+    after a relaunch; Decided elsewhere meanwhile; design D3). Three cards,
+    then a fold of three: the third card is chosen again after a reload; the
+    second, set to `want` elsewhere, gives way to the one after it; and a
+    card inside the fold is chosen again with its fold opened."""
+    page = shop_signed_in
+    isbn = iter(_isbn13(f"9784774{n:05d}") for n in range(10))
+    for n in (1, 2, 3):
+        add_candidate(
+            stack,
+            "1",
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択{n}",
+            release_date=f"2027-02-0{n}",
+        )
+    serial = [
+        add_candidate(
+            stack,
+            str(n),
+            next(isbn),
+            work=f"{SPLIT_TITLE}選択連載",
+            publisher="試験社二",
+            series=SPLIT_SERIES,
+            release_date=f"2026-12-0{n}",
+        )
+        for n in (1, 2, 3)
+    ]
+    list_pane = page.locator("#triage-list-pane")
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        _open_triage(page)
+        order = list_pane.locator(
+            "#triage-list > section > article.candidate"
+        ).evaluate_all("(all) => all.map((c) => Number(c.dataset.copyId))")
+        assert len(order) == 3, order
+        first, second, third = order
+        title = {first: "選択3", second: "選択2", third: "選択1"}
+
+        def row(copy_id):
+            return list_pane.locator(f'article.candidate[data-copy-id="{copy_id}"]')
+
+        _split_chosen(page, first, f"{SPLIT_TITLE}{title[first]} 1")
+        # The third, chosen, is chosen again after a reload.
+        row(third).click()
+        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
+        _reopened(page)
+        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
+        # The second, chosen, then set to want on another device: after a
+        # reload the item now at its place, the third, is chosen.
+        row(second).click()
+        _split_chosen(page, second, f"{SPLIT_TITLE}{title[second]} 1")
+        with psycopg.connect(stack["dsn"]) as conn:
+            conn.execute("UPDATE 個別資料 SET status = 'want' WHERE id = %s", (second,))
+        _reopened(page)
+        expect(row(second)).to_have_count(0)
+        _split_chosen(page, third, f"{SPLIT_TITLE}{title[third]} 1")
+        # A card inside the fold, chosen, is chosen again after a reload,
+        # its fold opened (folds start closed when 新刊 is shown).
+        fold = list_pane.locator("details.fold")
+        fold.locator("summary").click()
+        _split_chosen(page, serial[2], f"{SPLIT_TITLE}選択連載 3")
+        row(serial[1]).click()
+        _split_chosen(page, serial[1], f"{SPLIT_TITLE}選択連載 2")
+        _reopened(page)
+        expect(fold).to_have_attribute("open", "")
+        expect(row(serial[1])).to_be_visible()
+        _split_chosen(page, serial[1], f"{SPLIT_TITLE}選択連載 2")
+    finally:
         page.set_viewport_size(SHOP_VIEWPORT)
 
 
@@ -4661,16 +4872,29 @@ def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signe
     for the code prompt, with the cards out of the DOM; the decision waits on
     the device, unsent."""
     page = shop_signed_in
-    copy_id, card = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
-    with _aal1_session(page, stack["keys"]["ANON_KEY"]):
-        # No route: the pass's own aal2 probe is refused at aal1, and that
-        # refusal is what leads to #otp.
-        _choose(card, "want")
-        expect(page.locator("#otp")).to_be_visible()
-        assert page.locator("#triage-list").inner_html().strip() == ""
-        assert page.locator("article.candidate").count() == 0
-        assert _status(stack, copy_id) == "pending"
-        assert page.evaluate(READ_DECISIONS) == [["triage", copy_id, "want"]]
+    # In the split, so the detail pane shows the candidate when the session
+    # drops: it must empty with the list (Review Focus 3).
+    page.set_viewport_size(SPLIT_VIEWPORT)
+    try:
+        copy_id, card = _listed_candidate(stack, page, "77", _isbn13("978400000077"))
+        detail = page.locator("#triage-detail")
+        expect(detail.locator("article.candidate-detail")).to_have_attribute(
+            "data-copy-id", str(copy_id)
+        )
+        with _aal1_session(page, stack["keys"]["ANON_KEY"]):
+            # No route: the pass's own aal2 probe is refused at aal1, and that
+            # refusal is what leads to #otp. The list's button is hidden in
+            # the split, so it is clicked by script.
+            card.locator("button[data-action=want]").dispatch_event("click")
+            expect(page.locator("#otp")).to_be_visible()
+            assert page.locator("#triage-list").inner_html().strip() == ""
+            assert page.locator("article.candidate").count() == 0
+            expect(detail.locator("article")).to_have_count(0)
+            expect(detail.locator("button")).to_have_count(0)
+            assert _status(stack, copy_id) == "pending"
+            assert page.evaluate(READ_DECISIONS) == [["triage", copy_id, "want"]]
+    finally:
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # The purchase list (shop-purchase-list D3, D6, D7) ------------------------
