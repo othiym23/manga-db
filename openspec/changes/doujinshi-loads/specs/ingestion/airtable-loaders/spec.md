@@ -231,7 +231,12 @@ loaded link the owner changed there), it SHALL place the loaded link after the
 last position in use instead, and SHALL report the 同人誌 by its record and
 title. The 同人誌's access point SHALL name the circle at the lowest position.
 The step SHALL NOT fail at commit for it, and a re-run with no change SHALL
-write nothing and report nothing new for it.
+write nothing and report nothing new for it. A circle link or credit whose
+position the owner changed in Postgres SHALL keep that position on every re-run,
+and SHALL be listed in the report as edited, as any edit made in Postgres is.
+Only the 同人誌's access point, which the step derives from its first circle,
+SHALL be taken as loaded when the owner's edit equals what the step now derives,
+so that it is not listed again.
 
 #### Scenario: The owner's swap, then a new Airtable circle
 
@@ -251,3 +256,10 @@ write nothing and report nothing new for it.
   Postgres, and its Airtable record links 作家 A only
 - **THEN** the step commits, D stays at position 1, A is credited at position 2,
   and the report names the 同人誌
+
+#### Scenario: The owner's reorder holds
+
+- **WHEN** the owner swapped the positions of two credits the step had written
+  on a loaded 同人誌, and the Airtable record is unchanged
+- **THEN** every later run keeps the owner's order, and the report lists both
+  credits as edited

@@ -1724,8 +1724,9 @@ serialization retry downloads every image again, #132), and outside the worker's
 Every command is one line.
 
 1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`.
-2. Mac, in another: check, read-only, that the credit table is empty before the
-   migration. Expected: `0`.
+2. Mac, in another: check, read-only, how many credits there are before the
+   migration. Expected: `0`. A larger count is fine too: the migration gives
+   existing rows positions in the order they were made (`created_at`).
 
    ```sh
    env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -tAc 'SELECT count(*) FROM "同人誌_関連";'

@@ -486,6 +486,10 @@ def test_withdraw_keeps_an_edited_row_and_reports_kept_edited(migrated_db):
     with psycopg.connect(migrated_db) as conn:
         # An edited row is fixed, not movable (doujinshi-loads D7).
         assert ledger.unedited(conn, SRC, "出版社") == []
+    # Airtable now gives the edited value: a column that has not opted in to
+    # adoption is still an edit (doujinshi-loads, fix round 1).
+    _, report = run(migrated_db, [pub(REC_A, "集英社", english="SHUEISHA")])
+    assert [i.kind for i in report.items] == [Kind.KEPT_EDITED]
     deleted, report = withdraw(migrated_db, {REC_A}, set())
     assert deleted == 0
     assert row(migrated_db, "集英社") is not None

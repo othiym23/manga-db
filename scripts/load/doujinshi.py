@@ -399,6 +399,9 @@ def doujinshi_row(p: Planned, ap: str) -> Desired:
         natural={"典拠形アクセス・ポイント": ap},
         values=p.values | {"典拠形アクセス・ポイント": ap, "成人指定": p.rating},
         sticky=frozenset({"成人指定"}),
+        # Derived from the first circle: an owner's edit that the step now
+        # derives too is taken as loaded (D7 amendment).
+        adoptable=frozenset({"典拠形アクセス・ポイント"}),
     )
 
 
@@ -559,8 +562,25 @@ def step(
         for p in planned
     }
 
+    # A wanted link whose loaded row was deleted in Postgres is not recreated
+    # (KEPT_DELETED), so it cannot be the first circle.
+    linked_before = {
+        (r, part)
+        for (r, part) in conn.execute(
+            "SELECT source_record, part FROM ingest.load_source "
+            "WHERE source_table = %s AND target_table = '同人誌_サークル'",
+            (SOURCE,),
+        ).fetchall()
+    }
+
     def first_circle(record: str) -> int:
-        positions = now(record)[1] | placed[record]
+        current = now(record)[0]
+        alive = {
+            circle: placed[record][circle]
+            for part, circle in links[record]
+            if (record, part) not in linked_before or circle in current
+        }
+        positions = now(record)[1] | (alive or placed[record])
         return min(positions, key=positions.__getitem__)
 
     # 8. Access points: the base from the database function, naming the circle

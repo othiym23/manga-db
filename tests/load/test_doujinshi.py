@@ -215,6 +215,7 @@ def test_doujinshi_row_has_sticky_rating():
         "成人指定": "指定なし",
     }
     assert d.sticky == frozenset({"成人指定"})
+    assert d.adoptable == frozenset({"典拠形アクセス・ポイント"})
 
 
 def test_copy_row_has_sticky_status():
@@ -863,9 +864,10 @@ def test_removed_series_link_is_withdrawn(migrated_db):
 
 @pytest.mark.docker
 def test_credits_load(migrated_db):
+    # C is a member of うさぎ堂, which the record does not link: still a guest.
     report = run_step(
         migrated_db,
-        [rec("C1", **PANDA_MEMBERS)],
+        [rec("C1", **PANDA_MEMBERS), rec("C2", **USAGI | {"著者": [P3]})],
         [rec("A", **BOOK | {"作家": [P1, P2, P3, P5]})],
         author_records=AUTHORS,
     )
@@ -926,6 +928,19 @@ def test_credits_follow_the_record(migrated_db):
     report = run([P4, P1])  # Review Focus 3: D adopted, not duplicated
     assert credits(migrated_db) == [(P4, 1), (P1, 2)]
     assert report.items == []
+
+    # The owner swaps D and A, both now loaded: the order holds on every run,
+    # and each edited credit is reported kept-edited (Re-runs keep edits).
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("SET CONSTRAINTS ALL DEFERRED")
+        conn.execute('UPDATE "同人誌_関連" SET display_order = 3 - display_order')
+    for _ in range(2):
+        report = run([P4, P1])
+        assert credits(migrated_db) == [(P1, 1), (P4, 2)]
+        assert (
+            sorted((i.kind, i.target.split(" ")[0]) for i in report.items)
+            == [(Kind.KEPT_EDITED, "同人誌_関連")] * 2
+        )
 
 
 @pytest.mark.docker

@@ -45,6 +45,10 @@ class Desired:
     # Columns a None from the plan clears even once written; every other
     # column keeps the never-blank rule (a credit moving target, D9.1).
     clearable: frozenset[str] = field(default=frozenset())
+    # Columns whose edit in Postgres is taken as written once it equals what
+    # this run desires: derived values only, never an order the owner set
+    # (doujinshi-loads D7 amendment: a 同人誌's access point).
+    adoptable: frozenset[str] = field(default=frozenset())
 
 
 def _default(value: Any) -> Any:
@@ -429,10 +433,13 @@ def _apply_one(
     edited = sorted(
         c for c, v in written.items() if c not in d.sticky and current.get(c) != v
     )
-    if edited and all(c in source and current.get(c) == source[c] for c in edited):
-        # The edit made in Postgres is what Airtable now gives (the owner set
-        # a 同人誌's access point to its first circle, doujinshi-loads D7): the
-        # ledger takes it as written, and the row is not reported again.
+    if edited and all(
+        c in d.adoptable and c in source and current.get(c) == source[c] for c in edited
+    ):
+        # Every edit is to an adoptable column and equals what this run
+        # desires (the owner set a 同人誌's access point to name its first
+        # circle, doujinshi-loads D7): the ledger takes it as written, and the
+        # row is not reported again.
         written = written | {c: current.get(c) for c in edited}
         from_source = from_source | {c: source[c] for c in edited}
         conn.execute(

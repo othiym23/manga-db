@@ -345,6 +345,19 @@ before the 同人誌 rows are written, so the step can place first.
   way. The delta now says "one the owner added, or a loaded link the owner
   changed".
 
+**Amended in implementation (review fix round 1, 2026-12-22).** Building the
+access point from R does not by itself keep the 同人誌 row quiet: the owner's
+edited access point differs from the ledger's `written` value, so `ledger.apply`
+reported it `kept-edited` on every run. A ledger-wide rule that took any edit
+equal to the desired value as written was tried and rejected: an owner's reorder
+was then adopted on one run and silently reverted on the next, since the adopted
+links counted as movable. Instead, `Desired` gains an opt-in `adoptable` set of
+columns; only `同人誌.典拠形アクセス・ポイント`, which the step derives, is in
+it, and never `display_order`. An owner's reorder stays fixed and is reported
+`kept-edited` on each run. The spec delta says so ("A position taken in Postgres
+does not fail the step", scenario "The owner's reorder holds"); the owner sees
+it at Gate 4.
+
 ### D8. Where the code goes
 
 - `doujinshi.py`: `Planned` gains `authors` (作家 record ids). New pure
