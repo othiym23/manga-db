@@ -466,7 +466,10 @@ def target_rows(dsn):
 
 
 def test_withdraw_deletes_an_unedited_row(migrated_db):
-    run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社")])
+    keys, _ = run(migrated_db, [pub(REC_A, "集英社"), pub(REC_B, "講談社")])
+    with psycopg.connect(migrated_db) as conn:
+        unedited = ledger.unedited(conn, SRC, "出版社")
+    assert sorted(k["id"] for k in unedited) == sorted(k["id"] for k in keys.values())
     deleted, report = withdraw(migrated_db, {REC_A, REC_B}, {(REC_B, "")})
     assert deleted == 1
     assert row(migrated_db, "集英社") is None
@@ -480,6 +483,13 @@ def test_withdraw_keeps_an_edited_row_and_reports_kept_edited(migrated_db):
     run(migrated_db, [pub(REC_A, "集英社")])
     with psycopg.connect(migrated_db) as conn:
         conn.execute("""UPDATE "出版社" SET english_name = 'SHUEISHA'""")
+    with psycopg.connect(migrated_db) as conn:
+        # An edited row is fixed, not movable (doujinshi-loads D7).
+        assert ledger.unedited(conn, SRC, "出版社") == []
+    # Airtable now gives the edited value: a column that has not opted in to
+    # adoption is still an edit (doujinshi-loads, fix round 1).
+    _, report = run(migrated_db, [pub(REC_A, "集英社", english="SHUEISHA")])
+    assert [i.kind for i in report.items] == [Kind.KEPT_EDITED]
     deleted, report = withdraw(migrated_db, {REC_A}, set())
     assert deleted == 0
     assert row(migrated_db, "集英社") is not None

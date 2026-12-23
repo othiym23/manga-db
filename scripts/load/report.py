@@ -85,6 +85,9 @@ class Kind(StrEnum):
     ISSUE_NUMBER_AS_TYPED = (
         "issue-number-as-typed"  # a code-less 号's 巻次 kept as typed (D12)
     )
+    # The 同人誌 step's credits and positions (doujinshi-loads D5, D7).
+    GUEST_CREDIT = "guest-credit"  # a credited 作家 in none of the record's circles
+    POSITION_TAKEN = "position-taken"  # a link placed after one held in Postgres
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
