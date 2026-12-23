@@ -172,18 +172,31 @@ export function compareRows(preset) {
 
 // 同人誌 (doujinshi_purchase_list rows) -------------------------------------
 
-// The 同人誌 statuses the market preset lists, after its books (design D10).
-export const DOUJINSHI_STATUSES = ["want", "in cart"];
+// The 同人誌 statuses the market preset lists, after its books (design D10):
+// the wanted ones, and `pending`, announced for a coming event
+// (doujinshi-entry D17).
+export const DOUJINSHI_STATUSES = ["want", "in cart", "pending"];
+
+// The 同人誌 statuses 「購入済みにする」 is offered for (doujinshi-entry D12):
+// an `in cart` copy is on the 会計 board already.
+export const MARKABLE_BOUGHT = ["want", "pending"];
+
+// A row the device added for an entry still waiting to be sent: its id is a
+// local, negative one (doujinshi-entry D15).
+export const isLocalCopy = (id) => typeof id === "number" && id < 0;
 
 // Market order: by first サークル (its reading, from the cached サークル,
-// else its name; then its id), then title, then copy id.
+// else its name; then its id), then the wanted before the `pending` ones
+// (doujinshi-entry D17), then title, then copy id.
 export function compareDoujinshi(circles = []) {
   const reading = new Map(circles.map((circle) => [circle.id, circle["優先名称の読み"]]));
   const firstId = (row) => row["サークル_id"]?.[0] ?? null;
   const circleKey = (row) => reading.get(firstId(row)) ?? row["サークル"]?.[0];
+  const announced = (row) => (row.status === "pending" ? 1 : 0);
   const keys = [
     (a, b) => byText(circleKey(a), circleKey(b)),
     (a, b) => byNumber(firstId(a), firstId(b)),
+    (a, b) => announced(a) - announced(b),
     (a, b) => byText(a.title, b.title),
     (a, b) => byNumber(a["個別資料_id"], b["個別資料_id"]),
   ];
@@ -324,8 +337,11 @@ function setCartButton(card, status) {
   cart.setAttribute("aria-pressed", String(inCart));
 }
 
-// A wanted 同人誌 copy's card: its title, サークル, 即売会 and 回次, and
-// status, every value in full; the cart button as on a book's card.
+// A wanted or `pending` 同人誌 copy's card: its title, サークル, 即売会 and
+// 回次, and status, every value in full; the cart button as on a book's
+// card, and 「購入済みにする」 for a `want` or `pending` copy (D12). A row
+// still waiting to be sent (a local id, D15) says 「送信待ち」 and has no
+// buttons: the server doesn't know its id yet.
 export function renderDoujinshiCard(row) {
   const card = document
     .getElementById("doujinshi-card")
@@ -340,7 +356,15 @@ export function renderDoujinshiCard(row) {
     else el.textContent = value;
   }
   setStatus(card, row.status, true); // only the market lists 同人誌
-  setCartButton(card, row.status);
+  const waiting = card.querySelector(".waiting");
+  if (isLocalCopy(row["個別資料_id"])) {
+    waiting.hidden = false;
+    for (const button of card.querySelectorAll("button")) button.remove();
+  } else {
+    waiting.remove();
+    setCartButton(card, row.status);
+    if (!MARKABLE_BOUGHT.includes(row.status)) card.querySelector("button.bought").remove();
+  }
   applyLabels(card);
   return card;
 }

@@ -7,7 +7,7 @@
 // built with textContent only; a listed or pending copy is shown as the
 // list's card, with its cart button (#268).
 import { applyLabels, currentLang } from "./i18n.js";
-import { renderCard, titleNodes } from "./lists.js";
+import { isLocalCopy, MARKABLE_BOUGHT, renderCard, titleNodes } from "./lists.js";
 
 // The owned set, as the schema's is_owned() defines it (and scan.js).
 const OWNED = new Set(["purchased", "shelved", "boxed", "stored", "superseded"]);
@@ -174,15 +174,25 @@ const WANTED = new Set([
 const localStatuses = (wanted) =>
   new Map(wanted.map((row) => [row["個別資料_id"], row.status]));
 
-// A 同人誌_一覧 row as {state: "owned" | "wanted" | "neither", status?}: owned
-// when any copy is (所蔵, or a local status in the owned set), else wanted
-// with the first wanted copy's status, in copy order.
+// A 同人誌_一覧 row as {state: "owned" | "wanted" | "neither", status?,
+// copyId?}: owned when any copy is (所蔵, or a local status in the owned
+// set), else wanted with the first wanted copy's status and id, in copy
+// order.
 export function doujinshiState(row, local = new Map()) {
   const ids = row["個別資料_id"] ?? [];
   const statuses = (row.item_statuses ?? []).map((status, i) => local.get(ids[i]) ?? status);
   if (row["所蔵"] || statuses.some((status) => OWNED.has(status))) return { state: "owned" };
-  const status = statuses.find((s) => WANTED.has(s));
-  return status ? { state: "wanted", status } : { state: "neither" };
+  const i = statuses.findIndex((s) => WANTED.has(s));
+  return i >= 0 ? { state: "wanted", status: statuses[i], copyId: ids[i] } : { state: "neither" };
+}
+
+// The copy 「購入済みにする」 is offered for (doujinshi-entry D12), as
+// {個別資料_id, status, title}, or null: a `want` or `pending` copy the
+// server knows (not one still waiting to be sent, D15).
+export function markableCopy(row, local = new Map()) {
+  const { status, copyId } = doujinshiState(row, local);
+  if (!MARKABLE_BOUGHT.includes(status) || copyId == null || isLocalCopy(copyId)) return null;
+  return { 個別資料_id: copyId, status, title: row.title };
 }
 
 const circleKey = (circle) => circle["優先名称の読み"] ?? circle["優先名称"];
@@ -254,14 +264,22 @@ export function formatDay(date, lang = currentLang()) {
 // One <section class="circle" data-circle-id> per found circle: its name and
 // romanized name, a .placement line per placement (event, day, 配置場所), and
 // its 同人誌, each <li data-doujinshi-id data-state> with its title and
-// state. sources: {books, fresh, wanted, placements}; `fresh`, when given, is
-// circle_or_title_lookup's answer, used for each circle its rows cover (any
-// row links it): a circle the answer leaves out keeps the cached `books`.
+// state, and then button.add-doujinshi (「同人誌を登録」 with the circle:
+// doujinshi-entry D13). A wanted or `pending` 同人誌 has button.bought
+// (「購入済みにする」, D12, with the copy's data-copy-id and data-status); one
+// still waiting to be sent says 「送信待ち」 instead (D15). sources: {books,
+// fresh, wanted, placements}; `fresh`, when given, is circle_or_title_lookup's
+// answer, used for each circle its rows cover (any row links it): a circle
+// the answer leaves out keeps the cached `books`. The device's own rows (a
+// local, negative 同人誌_id) are added to the answer, which can't hold them
+// (plan Review Focus 1).
 export function renderCircles(
   found,
   { books = [], fresh = null, wanted = [], placements = [] },
 ) {
   const covered = new Set((fresh ?? []).flatMap((row) => row["サークル_id"] ?? []));
+  const answered = fresh && [...fresh, ...books.filter((row) => isLocalCopy(row["同人誌_id"]))];
+  const local = localStatuses(wanted);
   return found.map((circle) => {
     const section = document.createElement("section");
     section.className = "circle";
@@ -281,7 +299,7 @@ export function renderCircles(
     }
     const list = document.createElement("ul");
     list.className = "circle-books";
-    const source = covered.has(circle.id) ? fresh : books;
+    const source = covered.has(circle.id) ? answered : books;
     for (const { row, state, status } of circleBooks(circle.id, { books: source, wanted })) {
       const li = document.createElement("li");
       li.dataset.doujinshiId = String(row["同人誌_id"]);
@@ -291,9 +309,26 @@ export function renderCircles(
       const key =
         state === "owned" ? "owned" : state === "wanted" ? `status.${status}` : "notInCollection";
       li.append(line("status", null, key));
+      const copy = markableCopy(row, local);
+      if (isLocalCopy(row["同人誌_id"])) {
+        li.append(line("waiting", null, "pending"));
+      } else if (copy) {
+        const bought = document.createElement("button");
+        bought.type = "button";
+        bought.className = "bought";
+        bought.dataset.i18n = "markBought";
+        bought.dataset.copyId = String(copy["個別資料_id"]);
+        bought.dataset.status = copy.status;
+        li.append(bought);
+      }
       list.append(li);
     }
-    section.append(list);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-doujinshi";
+    add.dataset.i18n = "addDoujinshi";
+    add.dataset.circleId = String(circle.id);
+    section.append(list, add);
     applyLabels(section);
     return section;
   });

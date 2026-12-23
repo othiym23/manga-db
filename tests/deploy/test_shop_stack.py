@@ -161,9 +161,10 @@ def _clear_world(stack) -> None:
     vocabularies; the adds the tests sent, by title or by ISBN
     (an ISBN-only add has no title; every test ISBN is in 97840099…, but
     COVERED, a real ISBN the cover fixture answers); and
-    the 同人誌 titled 買物試験… with their links and copies, the サークル
-    試験サークル with its placements, the 即売会_回次 the tests made
-    (notes 買物試験); the test magazines' codes and details; and the 出版社
+    the 同人誌 titled 買物試験… with their links, copies and entry op rows,
+    the サークル 試験サークル and those named 試験… (made by the entry
+    tests) with their placements and client keys, the 即売会_回次 the tests
+    made (notes 買物試験) with their schedules; the test magazines' codes and details; and the 出版社
     name variants the kept-add tests made
     (named 買物試験… or in TEST_VARIANTS), with the 出版社 in
     TEST_PUBLISHERS; and the sample imprint IMPRINT (ui-audit-rules)."""
@@ -186,7 +187,12 @@ def _clear_world(stack) -> None:
     purchases = f"SELECT id FROM 購入 WHERE 小売店_id IN ({stores})"
     lines = f"SELECT id FROM purchase_line WHERE 購入_id IN ({purchases})"
     doujinshi = "SELECT id FROM 同人誌 WHERE title LIKE %(like)s"
-    circles = "SELECT id FROM サークル WHERE 典拠形アクセス・ポイント = %(circle)s"
+    # The circles the entry tests make are named 試験… (doujinshi-entry).
+    circles = (
+        "SELECT id FROM サークル "
+        "WHERE 典拠形アクセス・ポイント = %(circle)s OR 優先名称 LIKE %(circles)s"
+    )
+    iterations = "SELECT id FROM 即売会_回次 WHERE notes LIKE %(like)s"
     variants = (
         "SELECT id FROM publisher_variant "
         "WHERE name LIKE %(like)s OR name = ANY (%(variants)s)"
@@ -196,6 +202,9 @@ def _clear_world(stack) -> None:
         f"OR 同人誌_id IN ({doujinshi})"
     )
     statements = [
+        # An entered 同人誌's op row names its copy and the 同人誌
+        # (doujinshi-entry D4), so it goes before both.
+        f"DELETE FROM doujinshi_entry WHERE 同人誌_id IN ({doujinshi})",
         # Origins first (design D22): their side rows refer to the adds.
         *(
             f"DELETE FROM {table} WHERE 個別資料_id IN ({copies})"
@@ -283,7 +292,9 @@ def _clear_world(stack) -> None:
         f"DELETE FROM 同人誌_成人指定_未確認 WHERE 同人誌_id IN ({doujinshi})",
         "DELETE FROM 同人誌 WHERE title LIKE %(like)s",
         f"DELETE FROM サークル_即売会_回次 WHERE サークル_id IN ({circles})",
+        f"DELETE FROM doujinshi_entry_circle WHERE サークル_id IN ({circles})",
         f"DELETE FROM サークル WHERE id IN ({circles})",
+        f"DELETE FROM 即売会_回次_開催 WHERE 即売会_回次_id IN ({iterations})",
         "DELETE FROM 即売会_回次 WHERE notes LIKE %(like)s",
         # The test 出版社 name variants, their links and suggestions, then
         # the 出版社 only the kept-add tests make (角川書店, 新星社).
@@ -303,6 +314,7 @@ def _clear_world(stack) -> None:
         "isbns": "97840099%",
         "covered": COVERED,
         "circle": CIRCLE,
+        "circles": "試験%",
         "stores": [NEW_STORE],
         "variants": TEST_VARIANTS,
         "publishers": [*TEST_PUBLISHERS, IMPRINT[0]],
@@ -400,6 +412,7 @@ CIRCLE = "試験サークル"
 CIRCLE_ROMAJI = "Shiken Circle"
 DOUJINSHI_OWNED = f"{TITLE}同人誌・所蔵"
 DOUJINSHI_WANT = f"{TITLE}同人誌・欲しい"
+DOUJINSHI_PENDING = f"{TITLE}同人誌・未定"
 MARKET = "コミックマーケット"
 SERIES_1 = f"{TITLE}レーベル一"
 SERIES_2 = f"{TITLE}レーベル二"
@@ -640,6 +653,10 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
     t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
     t.objectStore("prefs").delete("lang"); // a test that failed in English
+    // The 同人誌 entry form's memory (doujinshi-entry D13–D15).
+    t.objectStore("prefs").delete("lastEvent");
+    t.objectStore("prefs").delete("entryDraft");
+    t.objectStore("prefs").delete("localIds");
     // Amazon's images and its "no image" records: each test asks again.
     t.objectStore("prefs").delete("amazonNone");
     t.objectStore("prefs").delete("amazonFailed");
@@ -1135,6 +1152,7 @@ VIEW_NAMES = {
         "purchases": "購入履歴",
         "triage": "新刊",
         "scan": "スキャン",
+        "doujinshi": "同人誌を登録",
     },
     "en": {
         "list": "Shopping list",
@@ -1143,6 +1161,7 @@ VIEW_NAMES = {
         "purchases": "Purchases",
         "triage": "Newly published",
         "scan": "Scan",
+        "doujinshi": "Add doujinshi",
     },
 }
 
@@ -1164,9 +1183,10 @@ def _pill(page):
 
 
 def test_header_names_the_view(stack, no_candidates, shop_signed_in):
-    """Scenario The bar follows the view (client/shopping-pwa: The header
-    names the view; The sign-in view is in test_password_alone_shows_nothing):
-    every view's name in the bar, 320 and 390 px wide, in Japanese and in
+    """Scenarios The bar follows the view and The entry form's name
+    (client/shopping-pwa: The header names the view; The sign-in view is in
+    test_password_alone_shows_nothing): every view's name in the bar, the
+    entry form's reached from the market preset's 「同人誌を登録」, 320 and 390 px wide, in Japanese and in
     English, 新刊 with its count; each view's own heading stays in the page
     but is not drawn."""
     page = shop_signed_in
@@ -1182,6 +1202,10 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
                     if view == "scan":
                         _from_menu(page, '[data-menu="list"]')
                         fab.click()
+                    elif view == "doujinshi":
+                        _from_menu(page, '[data-menu="list"]')
+                        _preset(page, "market")
+                        page.click("#add-doujinshi")
                     else:
                         _from_menu(page, f'[data-menu="{view}"]')
                     if view == "triage":
@@ -2734,6 +2758,7 @@ def test_error_classes(shop_signed_in):
             classifyError({ code: "55000", message: "not buyable" }, 400),
             classifyError({ code: "P0002", message: "no add" }, 400),
             classifyError(unique("candidate_decision_pkey"), 409),
+            classifyError(unique("doujinshi_entry_pkey"), 409),
           ];
         }""",
         FUNCTION_NOT_FOUND,
@@ -2749,6 +2774,7 @@ def test_error_classes(shop_signed_in):
         "attention",
         "attention",
         "replayed",
+        "replayed",  # an entry recorded under this op id (doujinshi-entry D4)
     ]
 
 
@@ -8618,10 +8644,11 @@ def test_triage_sections(stack, world, no_candidates, shop_signed_in):
 
 
 def _doujinshi(stack) -> dict:
-    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`
-    and one `want` 同人誌, the wanted one at コミックマーケット 109, and a
-    placement there on 2026-12-30 at め-01a. Returns the copy ids ("owned",
-    "want"), the 同人誌 ids ("owned_book", "want_book") and the circle id."""
+    """The サークル 試験サークル (romanized Shiken Circle) with one `shelved`,
+    one `want` and one `pending` 同人誌, the wanted one at コミックマーケット
+    109, and a placement there on 2026-12-30 at め-01a. Returns the copy ids
+    ("owned", "want", "pending"), the 同人誌 ids ("owned_book", "want_book",
+    "pending_book") and the circle id."""
     with psycopg.connect(stack["dsn"]) as conn:
         (circle,) = conn.execute(
             "INSERT INTO サークル (優先名称, 優先名称の読み, 典拠形アクセス・ポイント, "
@@ -8643,6 +8670,7 @@ def _doujinshi(stack) -> dict:
         for key, title, status in (
             ("owned", DOUJINSHI_OWNED, "shelved"),
             ("want", DOUJINSHI_WANT, "want"),
+            ("pending", DOUJINSHI_PENDING, "pending"),
         ):
             (book,) = conn.execute(
                 "INSERT INTO 同人誌 (title, 典拠形アクセス・ポイント, 成人指定) "
@@ -8678,7 +8706,8 @@ def doujinshi(stack, world):
 
 
 def _circle(page, circle_id: int):
-    return page.locator(f'#circle-results [data-circle-id="{circle_id}"]')
+    # The section: its 「同人誌を登録」 button carries the id too.
+    return page.locator(f'#circle-results section.circle[data-circle-id="{circle_id}"]')
 
 
 def _circle_book(page, circle_id: int, book_id: int):
@@ -8693,18 +8722,48 @@ def _group_of(page, copy_id: int):
 
 
 def test_market_lists_doujinshi_by_circle(stack, world, doujinshi, shop_signed_in):
+    """Also Scenario An announced 同人誌 at the market, and Changed elsewhere
+    (doujinshi-entry D12, D17)."""
     page = shop_signed_in
     _fresh(page)
-    want = doujinshi["want"]
-    _shows(page, [world["a1"]], [want, doujinshi["owned"]])  # not on the want list
+    want, pending = doujinshi["want"], doujinshi["pending"]
+    # Not on the want list.
+    _shows(page, [world["a1"]], [want, pending, doujinshi["owned"]])
     _preset(page, "market")
     card = _card(page, want)
     expect(card).to_contain_text(DOUJINSHI_WANT)
     expect(card).to_contain_text(CIRCLE)
     expect(card).to_contain_text(f"{MARKET} 109")
+    expect(card.locator("button.bought")).to_have_text("購入済みにする")
     group = _group_of(page, want)
     expect(group).to_have_class("group-circle")
     expect(group).to_have_text(CIRCLE)
+    # The pending one, under the same circle after the wanted one (its title
+    # sorts first), says 「未定」 and can be marked bought.
+    announced = _card(page, pending)
+    expect(announced).to_contain_text(DOUJINSHI_PENDING)
+    expect(announced.locator(".status")).to_have_text("未定")
+    expect(announced.locator("button.bought")).to_have_text("購入済みにする")
+    expect(_group_of(page, pending)).to_have_text(CIRCLE)
+    expect(
+        page.locator(
+            f'xpath=//article[@data-copy-id="{want}"]'
+            f'/following-sibling::article[@data-copy-id="{pending}"]'
+        )
+    ).to_have_count(1)
+    # Changed elsewhere: shelved after the snapshot was read, so marking it
+    # bought ends in attention, and the copy stays shelved.
+    with psycopg.connect(stack["dsn"]) as conn:
+        conn.execute("UPDATE 個別資料 SET status = 'shelved' WHERE id = %s", (pending,))
+    announced.locator("button.bought").click()
+    sheet = page.locator("#bought-sheet")
+    expect(sheet).to_be_visible()
+    sheet.locator("button.confirm").click()
+    expect(page.locator("#attention li", has_text=DOUJINSHI_PENDING)).to_contain_text(
+        "他で変更済み"
+    )
+    assert _status(stack, pending) == "shelved"
+    _shows(page, [want], [pending])
     _shows(page, [world["c"]["out of print"]], [doujinshi["owned"]])
     # A store filter saved at a bookstore narrows the books only.
     page.select_option("#store", label=STORE)

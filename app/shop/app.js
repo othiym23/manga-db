@@ -89,6 +89,8 @@ import {
   tidyMoney,
   toggleCart,
 } from "./cart.js";
+import { refusalField } from "./entry.js";
+import { initEntryForm, openBoughtSheet, openEntryForm } from "./entry-form.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
@@ -271,7 +273,11 @@ const TYPED =
 function showScanButton() {
   const typing = typingField?.isConnected && document.activeElement === typingField;
   $("#scan-fab").hidden =
-    !appView || typing || panelShown === "scan" || panelShown === "triage";
+    !appView ||
+    typing ||
+    panelShown === "scan" ||
+    panelShown === "triage" ||
+    panelShown === "doujinshi"; // over 「送信」 (doujinshi-entry D13)
 }
 document.addEventListener("focusin", (event) => {
   const field = event.target;
@@ -292,6 +298,7 @@ const VIEW_TITLES = {
   purchases: "purchases",
   triage: "menuTriage",
   scan: "scan",
+  doujinshi: "addDoujinshi",
 };
 function renderTitle() {
   const inApp = !$("#app").hidden;
@@ -588,6 +595,7 @@ async function drawList(draw) {
   const books = doujinshiRowsFor(preset, doujinshi, circles);
   $("#list").replaceChildren(listNodes(preset, rows, books));
   $("#empty").hidden = rows.length + books.length > 0;
+  $("#add-doujinshi").hidden = preset !== "market";
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
   await boardMemoryRead();
   await boardKeptRead(); // the receipt kept across a reload (till-safety D3)
@@ -1810,7 +1818,8 @@ function triageRefusal(reason) {
 }
 
 // How the attention list names a write and says why it was refused (a
-// decision by its meta.label).
+// decision and a 同人誌 entry by its meta.label; an entry's refusal by the
+// form field its DETAIL names, else its message: doujinshi-entry D10).
 function attentionText(item) {
   const { payload } = item;
   const name =
@@ -1824,6 +1833,8 @@ function attentionText(item) {
   const { reason } = item;
   const decision = item.kind === "triage" ? triageRefusal(reason) : null;
   if (decision) return `${name}: ${decision}`;
+  const field = item.kind === "doujinshi" ? refusalField(reason?.details) : null;
+  if (field) return `${name}: ${t("entry.refused").replace("{field}", t(field))}`;
   if (reason?.to !== undefined) {
     const change = `${statusLabel(reason.from)} → ${statusLabel(reason.to)}`;
     return `${name}: ${t("changedElsewhere")} (${change}; ${t("nowStatus")} ${statusLabel(reason.actual)})`;
@@ -2416,6 +2427,9 @@ async function boot() {
     pendingPanel = null;
     showPanel(first);
   }
+  // A draft of the entry form does not reopen it here: launch keeps the
+  // view above, and 「同人誌を登録」 brings the draft back (doujinshi-entry
+  // final review I1; part two's camera reload revisits this).
   await route();
 }
 
@@ -2458,6 +2472,47 @@ window.addEventListener("hashchange", () => {
 
 // 新刊's decisions are sent as a cart toggle's are (unified-app D3).
 initTriage({ send: () => sync() });
+
+// The 同人誌 entry form (doujinshi-entry D13): its own view, opened from the
+// market preset; a sent entry shows at once in the list and search, and is
+// sent as a cart toggle is.
+initEntryForm({
+  show: showPanel,
+  refresh: () => {
+    renderList();
+    if (!$("#view-search").hidden) renderSearch();
+  },
+  send: () => sync(),
+});
+$("#add-doujinshi").addEventListener("click", () => openEntryForm({ from: "list" }));
+
+// 「購入済みにする」 on a 同人誌's market card (doujinshi-entry D12): the
+// date sheet, from the status the card shows.
+$("#list").addEventListener("click", async (event) => {
+  const button = event.target.closest("article.card button.bought");
+  if (!button) return;
+  const card = button.closest("article.card");
+  const id = Number(card.dataset.copyId);
+  const row = (await snapshot("doujinshi_purchase_list")).find((r) => r.個別資料_id === id);
+  if (!row) return;
+  openBoughtSheet({ 個別資料_id: id, status: card.dataset.status, title: row.title });
+});
+
+// Circle browsing: 「購入済みにする」 on a wanted or pending 同人誌 (D12), and
+// 「同人誌を登録」 with the circle chosen (D13), back to the search after.
+$("#circle-results").addEventListener("click", (event) => {
+  const bought = event.target.closest("button.bought");
+  if (bought) {
+    openBoughtSheet({
+      個別資料_id: Number(bought.dataset.copyId),
+      status: bought.dataset.status,
+      title: bought.closest("li").querySelector(".title")?.textContent ?? "",
+    });
+    return;
+  }
+  const add = event.target.closest("button.add-doujinshi");
+  if (add) openEntryForm({ circleId: Number(add.dataset.circleId), from: "search" });
+});
 
 showPanel("list");
 boot();
