@@ -40,7 +40,8 @@ No schema change, no NDL request.
 - [x] 4.2 `uv run --locked pytest -q`, `mise run check`,
       `mise exec -- openspec validate triage-robustness --strict`.
 - [x] 4.3 A scenario → test table below.
-- [ ] 4.4 `--dist load` decided by CI runs (proposal), before archive.
+- [x] 4.4 `--dist load` decided by CI runs (proposal): moved to #470 by the
+      owner's choice, 2026-12-23. That broken wait needs fixing first.
 
 ## Scenario → test
 
