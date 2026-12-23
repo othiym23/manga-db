@@ -2262,8 +2262,12 @@ HOLD_SHOP_COPY = """() => {
 
 # As HOLD_SHOP_COPY, but armed only once a purchase's transaction commits:
 # a read held earlier (a sync's redraw) would keep its read-only transaction
-# on `snapshot` open and block the purchase's own (till-safety D4).
-HOLD_AFTER_PURCHASE = """() => {
+# on `snapshot` open and block the purchase's own (till-safety D4). Only a
+# read-only read is held (the redraw's): a sync's snapshot refresh reads
+# shop_copy in a read-write transaction that spans prefs, and holding it
+# would block every later write to prefs. With `fail`, the first such read
+# throws instead, once.
+HOLD_AFTER_PURCHASE = """(fail = false) => {
   window.__release = false;
   window.__held = 0;
   let queued = false;
@@ -2277,7 +2281,12 @@ HOLD_AFTER_PURCHASE = """() => {
   const get = IDBObjectStore.prototype.get;
   IDBObjectStore.prototype.get = function (key) {
     const request = get.call(this, key);
-    if (queued && this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+    const redraw = this.transaction.mode === "readonly";
+    if (queued && redraw && this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+      if (fail) {
+        window.__release = true;
+        throw new DOMException("held read failed", "UnknownError");
+      }
       window.__held += 1;
       const store = this;
       const spin = () => {
@@ -9776,3 +9785,16 @@ def test_board_kept_across_reload(stack, world, shop_signed_in):
     _open_board(page)
     expect(page.locator("#receipt")).to_have_value("")
     expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+    # A purchase whose redraw fails once queued: the board still resets and is
+    # kept again, so the next receipt survives a reload.
+    page.click("#add-other")
+    other.locator("[data-field=label]").fill("レジ袋")
+    other.locator("[data-field=price]").fill("11")
+    page.evaluate(HOLD_AFTER_PURCHASE, True)
+    page.click("#board button[type=submit]")
+    expect(page.locator("#board-recorded")).to_be_visible()
+    page.fill("#receipt", "500")
+    page.reload()
+    _app_shown(page)
+    expect(board).to_be_visible()
+    expect(page.locator("#receipt")).to_have_value("¥500")

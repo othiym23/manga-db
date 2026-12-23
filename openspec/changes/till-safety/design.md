@@ -39,7 +39,9 @@ it focuses the new line's 品名 only if none of them has reached any element
 other than the button. A `focusin` means the owner tapped another field. Safari
 doesn't focus a button when it is tapped, so a field may keep the focus through
 the tap: an `input` means the owner went on typing in it, and a `pointerdown`
-means the owner tapped it again, which fires no `focusin`.
+means the owner tapped it again, which fires no `focusin`. A touch that starts a
+scroll while the redraw is pending also fires `pointerdown`, so it counts as
+moving on too: 品名 isn't focused, and the owner taps it, one tap.
 
 The alternatives were:
 
@@ -107,7 +109,9 @@ receipt back. So the record is forgotten first. A recording deletes it in
 covers `prefs`). A clear writes a record holding only the store and plan before
 its first await. Until `resetBoard`, `refreshBoard` writes nothing, since the
 board still shows the old receipt. A recording or clear that fails is kept
-again.
+again. Once the purchase is queued, `resetBoard` runs in a `finally`, so a
+redraw that fails afterwards can't leave the board unkept for the rest of the
+page.
 
 ### D5. The app reopens on 会計 while a receipt is being entered
 

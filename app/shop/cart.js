@@ -638,7 +638,8 @@ let keptUnread = false;
 // Set while a receipt is being recorded or cleared, until resetBoard: the
 // board still shows it, and must not write it back (till-safety D4).
 let keepHeld = false;
-let lastKept = null; // the JSON last written, so an unchanged board isn't
+// The JSON last written, so an unchanged board isn't written again.
+let lastKept = null;
 const keptKeys = new Set(); // lines restored from the record, not yet drawn
 const keptRead = get("prefs", KEPT).then(
   (saved) => {
@@ -1779,6 +1780,10 @@ export async function recordPurchase(board, lineKeys = []) {
     keepReceiptAgain(); // not queued: the board is as it was
     throw error;
   }
-  await rememberBoard(board, store);
+  try {
+    await rememberBoard(board, store);
+  } catch {
+    // a convenience: the queued purchase still goes on to reset the board
+  }
   return opId;
 }

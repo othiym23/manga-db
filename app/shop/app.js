@@ -1127,6 +1127,7 @@ $("#board").addEventListener("submit", async (event) => {
   if (!board || recording) return;
   recording = true;
   form.querySelector("button[type=submit]").disabled = true;
+  let queued = false;
   try {
     // A receipt number that is the plan's member number: asked first, and
     // 「番号を直す」 returns to the field with nothing queued. Asked after
@@ -1147,12 +1148,15 @@ $("#board").addEventListener("submit", async (event) => {
       // recorded without its details
     }
     const opId = await recordPurchase(board, lineKeys);
+    queued = true;
     awaitingRecord.set(opId, summary);
     showRecorded(t("purchaseQueued"));
     await renderList(); // the recorded lines leave the board
-    resetBoard(filter);
   } finally {
-    // Not queued (a quota error, say): the board is as it was.
+    // Once queued, the board resets even if the redraw failed, which also
+    // lets it be kept again (till-safety D4). Not queued (a quota error,
+    // say): the board is as it was, kept again by recordPurchase.
+    if (queued) resetBoard(filter);
     recording = false;
     refreshBoard();
   }
