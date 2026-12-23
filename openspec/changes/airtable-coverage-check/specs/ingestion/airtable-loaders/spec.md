@@ -114,22 +114,40 @@ a field the committed schema does not list SHALL be reported as informational.
 
 ### Requirement: A link removed in Airtable is reported
 
-When a record loads in a run, but a row the ledger holds from that record in an
-earlier run is no longer wanted by any step of the run (a pen-name link, a
+When a record loads in a run, but a link row the ledger holds from that record
+in an earlier run is no longer wanted by any step of the run (a pen-name link, a
 circle membership, a credit or another link removed in Airtable while both
-records remain), the run SHALL report that row with the record, the target table
-and the row's key. It SHALL NOT pass silently.
+linked records still load), the run SHALL delete that row from Postgres and
+report the removal with the record, the target table and the row's key. It SHALL
+NOT pass silently. A link row whose columns were edited in Postgres since the
+loader last wrote it SHALL be kept, and reported as kept because it was edited,
+as other rows edited in Postgres are. These report items are informational: they
+SHALL NOT make the run exit non-zero.
 
-#### Scenario: A removed pen-name link is reported
+#### Scenario: A removed pen-name link is removed and reported
 
 - **WHEN** a run loads a 別名 link between two 著者 records, and the owner then
   removes that link in Airtable while keeping both records
-- **THEN** the next run reports the 個人と個人との関連 row of that pair as
-  removed in Airtable
+- **THEN** the next run deletes the 個人と個人との関連 row of that pair and
+  reports it as removed in Airtable
 
-#### Scenario: A removed circle membership is reported
+#### Scenario: A removed circle membership is removed and reported
 
 - **WHEN** a run loads a 著者's membership of a サークル, and the owner then
   removes the 著者 from the circle's `著者` links
-- **THEN** the next run reports the 個人_サークル row of that membership as
-  removed in Airtable
+- **THEN** the next run deletes the 個人_サークル row of that membership and
+  reports it as removed in Airtable
+
+#### Scenario: A removed link edited in Postgres is kept
+
+- **WHEN** a run loads a parent-company link between two 出版社 records, the
+  owner changes that publisher_relationships row's relationship in Postgres, and
+  then removes the link in Airtable
+- **THEN** the next run keeps the row and reports it as kept because it was
+  edited in Postgres
+
+#### Scenario: A removed link does not fail the run
+
+- **WHEN** a run deletes a link removed in Airtable, and nothing else in its
+  report fails the run
+- **THEN** the run's exit status is zero

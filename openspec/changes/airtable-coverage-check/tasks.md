@@ -18,8 +18,8 @@ task.
       record is accounted for")
 - [ ] 2.2 Field-coverage test against `airtable_schema.json` and the run-time
       unknown-field report (verify: the two field scenarios pass)
-- [ ] 2.3 Removed links reported (and removed, if so decided), test-first
-      (verify: pytest scenarios of "A link removed in Airtable is reported")
+- [ ] 2.3 Removed links removed and reported, test-first (verify: pytest
+      scenarios of "A link removed in Airtable is reported")
 - [ ] 2.4 deploy/README cutover section and step 11 update (verify:
       `mise run check`)
 - [ ] 2.5 Dry run against live Airtable into a throwaway database, read-only

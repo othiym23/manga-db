@@ -59,9 +59,9 @@ is lost before Airtable stops being the source of truth.
 - **Removed links are reported (#61).** A link removed in Airtable while both
   records remain (a pen-name pair, a circle membership, a credit) today stays in
   Postgres with no report: the ledger notices only a whole record that
-  disappears. Each run will report every ledger row whose record loaded but
-  which no step wanted this run. Whether the run also removes the link from
-  Postgres is a Gate 1 question (design.md).
+  disappears. Each run will delete and report every link row whose records
+  loaded but which no step wanted this run, keeping a row edited in Postgres
+  (Gate 1 answer 8). The report is informational.
 - **Field coverage.** Every field of every loaded table in
   `airtable_schema.json` is either read by a loader or listed as ignored, with a
   reason. A test fails when a schema re-export adds a field that is in neither.
