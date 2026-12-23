@@ -35,7 +35,7 @@ design.md D1–D10). The design's numbers and names are binding.
 
 - jj only: `jj commit -m "$(cat <file>)"`. Never `git commit`, `checkout`,
   `stash`, `rebase` or `worktree`.
-- One new migration, `supabase/migrations/20261223000300_cover_attach.sql`. No
+- One new migration, `supabase/migrations/20261224000200_cover_attach.sql`. No
   deployed migration is edited, and `manga.sql` comes only from
   `mise run db:dump`.
 - Every new table, view, function, role and enum gets a `COMMENT ON` citing
@@ -116,7 +116,7 @@ design.md D1–D10). The design's numbers and names are binding.
 
 | File                                                     | What it is                                                                                                                       |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `supabase/migrations/20261223000300_cover_attach.sql`    | The enums, `cover_fetch` with its trigger, the role `cover_fetcher`, the view `cover_gaps`, and the function `attach_main_cover` |
+| `supabase/migrations/20261224000200_cover_attach.sql`    | The enums, `cover_fetch` with its trigger, the role `cover_fetcher`, the view `cover_gaps`, and the function `attach_main_cover` |
 | `supabase/tests/420_cover_attach.test.sql`               | pgTAP for the above                                                                                                              |
 | `scripts/fetch/__init__.py`, `__main__.py`               | The CLI: `python scripts/fetch serve`                                                                                            |
 | `scripts/fetch/guard.py`                                 | URL and address checks, the pinned fetch, sniffing                                                                               |
@@ -143,7 +143,7 @@ design.md D1–D10). The design's numbers and names are binding.
 
 **Files:**
 
-- Create: `supabase/migrations/20261223000300_cover_attach.sql` and
+- Create: `supabase/migrations/20261224000200_cover_attach.sql` and
   `supabase/tests/420_cover_attach.test.sql`
 - Modify: `manga.sql` (regenerated)
 

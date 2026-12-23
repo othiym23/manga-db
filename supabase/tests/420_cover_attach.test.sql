@@ -3,7 +3,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path = public, extensions;
 SELECT plan(31);
 
--- cover_fetch, cover_gaps and attach_main_cover (migration 20261223000300;
+-- cover_fetch, cover_gaps and attach_main_cover (migration 20261224000200;
 -- change cover-attach, design D2, D4 and D7). One world; fixtures are in the
 -- 42000 block.
 

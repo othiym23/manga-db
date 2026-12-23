@@ -1764,7 +1764,7 @@ Every command is one line.
    not load; `guest-credit` and `position-taken` lines are informational. A run
    with skips exits 1; `--allow-skips` loads the rest.
 
-### 30. Cover attach
+### 31. Cover attach
 
 The `cover-attach` change adds the desk's 表紙 page at
 `https://manga-megami.<tailnet>.ts.net/desk/covers/`, served by the sidecar's
@@ -1772,7 +1772,7 @@ The `cover-attach` change adds the desk's 表紙 page at
 `fetcher` service, which fetches the image URLs the page queues in `cover_fetch`
 (design: `cover-attach` D1, D5). The fetcher connects as its own role,
 `cover_fetcher`, which can read and answer the queue and nothing else; it
-publishes no port. It adds one migration, `20261223000300_cover_attach.sql`, and
+publishes no port. It adds one migration, `20261224000200_cover_attach.sql`, and
 one secret, `COVER_FETCHER_PASSWORD`. It also raises `rest`'s memory limit from
 128m to 384m (#319: PostgREST was OOM-killed at 256 MiB under load). Every
 command is one line.
@@ -1793,14 +1793,14 @@ command is one line.
    file's contents stay unread).
 
 3. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
-   another, the dry run. Expected: `would apply 20261223000300_cover_attach.sql`
+   another, the dry run. Expected: `would apply 20261224000200_cover_attach.sql`
    among any others not yet applied.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
    ```
 
-   Then the migration. Expected: `applied 20261223000300_cover_attach.sql`.
+   Then the migration. Expected: `applied 20261224000200_cover_attach.sql`.
 
    ```sh
    env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
@@ -1933,5 +1933,5 @@ and on euterpe idle after the smoke test (2026-12-06):
 The limits are ceilings, not reservations: lowering them frees nothing, and only
 risks an OOM kill when imgproxy resizes covers, a backup runs, or the data
 grows. Step 9 raises only a limit that idle use already crowds. `rest` went from
-128 to 384 when PostgREST was OOM-killed under load at 256 MiB (#319; step 30).
+128 to 384 when PostgREST was OOM-killed under load at 256 MiB (#319; step 31).
 The worker (256) and the fetcher (128) are not in the table.

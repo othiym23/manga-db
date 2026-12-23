@@ -312,7 +312,7 @@ def stack(tmp_path_factory):
             # test sets it (test_worker_settles_title_only_add).
             "worker_password": env["DISCOVERY_WORKER_PASSWORD"],
             # COVER_FETCH_DSN's password; the `fetcher` fixture sets it on the
-            # role, as deploy/README.md step 30 does on euterpe.
+            # role, as deploy/README.md step 31 does on euterpe.
             "fetcher_password": env["COVER_FETCHER_PASSWORD"],
         }
         stats = os.environ.get("STACK_STATS_FILE")
