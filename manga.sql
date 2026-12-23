@@ -319,7 +319,8 @@ CREATE TYPE public.origin_source AS ENUM (
     'checkout',
     'reconciliation',
     'manual',
-    'shop_issue'
+    'shop_issue',
+    'doujinshi_entry'
 );
 
 
@@ -330,8 +331,10 @@ CREATE TYPE public.origin_source AS ENUM (
 COMMENT ON TYPE public.origin_source IS 'What created a 体現形 or 個別資料: the Airtable loaders, the discovery worker, a shop add settled by
 apply_add, record_purchase at checkout or for a past receipt (copies only), the shop from a
 magazine issue''s 491 code when the owner wanted or bought it (shop_issue; its source record is the
-体現形''s own 書籍JANコード), or anything else (manual: Studio, SQL by hand) (spec
-catalog/provenance; receipt-details design D22; shop-magazines design D7)';
+体現形''s own 書籍JANコード), a 同人誌 entered in the app by record_doujinshi (doujinshi_entry,
+copies only; its source record is the doujinshi_entry row naming the copy), or anything else
+(manual: Studio, SQL by hand) (spec catalog/provenance; receipt-details design D22; shop-magazines
+design D7; doujinshi-entry D9)';
 
 
 --
@@ -1491,11 +1494,16 @@ DECLARE
     v_shop_add integer;
     v_lanes integer;
     v_code text;
+    v_同人誌_id integer;
+    v_entries integer;
+    v_entries_named integer;
 BEGIN
     -- The rows to check: an inserted 体現形 or 個別資料, an origin's row, or
     -- a side row's parent; for a side row deleted, the parent it had, and
     -- for one moved to another parent, both (issue #302).
-    v_is_item := TG_TABLE_NAME IN ('個別資料', 'item_origin', 'item_origin_airtable', 'item_origin_shop_add');
+    v_is_item := TG_TABLE_NAME IN (
+        '個別資料', 'item_origin', 'item_origin_airtable', 'item_origin_shop_add', 'doujinshi_entry'
+    );
     IF TG_TABLE_NAME IN ('体現形', '個別資料') THEN
         v_keys := ARRAY[NEW.id];
     ELSIF TG_TABLE_NAME IN ('release_origin', 'item_origin') OR TG_OP = 'INSERT' THEN
@@ -1563,7 +1571,8 @@ BEGIN
             CONTINUE;
         END IF;
 
-        SELECT c.created_at, c.体現形_id INTO v_created, v_parent FROM 個別資料 AS c WHERE c.id = v_key;
+        SELECT c.created_at, c.体現形_id, c.同人誌_id INTO v_created, v_parent, v_同人誌_id
+        FROM 個別資料 AS c WHERE c.id = v_key;
         CONTINUE WHEN NOT FOUND;
         SELECT o.source INTO v_source FROM item_origin AS o WHERE o.個別資料_id = v_key;
         IF NOT FOUND THEN
@@ -1574,6 +1583,13 @@ BEGIN
 
         SELECT count(*) INTO v_airtable FROM item_origin_airtable AS a WHERE a.個別資料_id = v_key;
         SELECT count(*) INTO v_shop_add FROM item_origin_shop_add AS s WHERE s.個別資料_id = v_key;
+        -- doujinshi-entry D9: the entry's op row is the copy's source record.
+        SELECT
+            count(*),
+            count(*) FILTER (WHERE e.同人誌_id = v_同人誌_id)
+        INTO v_entries, v_entries_named
+        FROM doujinshi_entry AS e
+        WHERE e.個別資料_id = v_key;
 
         IF v_source = 'airtable_load' AND v_airtable = 0 THEN
             RAISE EXCEPTION '個別資料 %: an airtable_load origin needs an item_origin_airtable row', v_key
@@ -1581,8 +1597,13 @@ BEGIN
         ELSIF v_source = 'shop_add' AND v_shop_add <> 1 THEN
             RAISE EXCEPTION '個別資料 %: a shop_add origin needs its item_origin_shop_add row', v_key
                 USING ERRCODE = '23514';
+        ELSIF v_source = 'doujinshi_entry' AND v_entries_named = 0 THEN
+            -- doujinshi-entry D9: a 同人誌 copy that an entry's op row names.
+            RAISE EXCEPTION '個別資料 %: a doujinshi_entry origin needs the 同人誌 copy''s doujinshi_entry row', v_key
+                USING ERRCODE = '23514';
         ELSIF v_source <> 'airtable_load' AND v_airtable > 0
             OR v_source <> 'shop_add' AND v_shop_add > 0
+            OR v_source <> 'doujinshi_entry' AND v_entries > 0
         THEN
             RAISE EXCEPTION '個別資料 %: a side row does not match its origin''s source %', v_key, v_source
                 USING ERRCODE = '23514';
@@ -1621,12 +1642,14 @@ origin gets manual at its created_at; an airtable_load origin has an Airtable si
 origin its shop-add side row, and no side row is under another source; a discovery 体現形 has at
 most one lane row (harvest or search); a discovery copy''s 体現形 has origin discovery; a checkout
 or reconciliation copy has its purchase_item row; a shop_issue 体現形, and a shop_issue copy''s
-体現形, holds a 491 書籍JANコード (shop-magazines D7: the code is its source record). Runs for an
-inserted 体現形 or 個別資料, an inserted or updated origin, and a side row inserted, updated or
-deleted: a deleted side row''s parent is checked, and a moved one''s old parent as well as its new
-one. Fails with 23514 naming the row. A row deleted before commit is skipped. SECURITY DEFINER, so
-the writer''s grants do not matter (spec catalog/provenance; receipt-details design D22;
-shop-magazines design D7)';
+体現形, holds a 491 書籍JANコード (shop-magazines D7: the code is its source record); a
+doujinshi_entry copy is a 同人誌 copy that a doujinshi_entry row names, with its 同人誌, and a copy
+that a doujinshi_entry row names has that origin (doujinshi-entry D9). Runs for an inserted 体現形
+or 個別資料, an inserted or updated origin, and a side row (doujinshi_entry included) inserted,
+updated or deleted: a deleted side row''s parent is checked, and a moved one''s old parent as well
+as its new one. Fails with 23514 naming the row. A row deleted before commit is skipped. SECURITY
+DEFINER, so the writer''s grants do not matter (spec catalog/provenance; receipt-details design
+D22; shop-magazines design D7; doujinshi-entry D9)';
 
 
 --
@@ -8796,6 +8819,56 @@ ALTER SEQUENCE public.discovery_source_id_seq OWNED BY public.discovery_source.i
 
 
 --
+-- Name: doujinshi_entry; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.doujinshi_entry (
+    op_id uuid NOT NULL,
+    "同人誌_id" integer NOT NULL,
+    "個別資料_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE doujinshi_entry; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.doujinshi_entry IS 'The client operation id of each record_doujinshi call that wrote, with the 同人誌 and the copy it
+created, so a replayed call returns them with replayed: true and writes nothing. The natural key is
+op_id, the client''s id, as in purchase_op and candidate_decision. The row is the copy''s source
+record for the origin doujinshi_entry. Both keys are DEFERRABLE, so record_doujinshi can insert
+this row first, before the rows it names (a concurrent replay then collides here, as 40001). A
+mistaken entry deleted by hand needs this row deleted first. Append-only: authenticated may SELECT
+and INSERT; no API role may UPDATE or DELETE (doujinshi-entry D4, D9)
+FD: op_id -> 同人誌_id, 個別資料_id';
+
+
+--
+-- Name: doujinshi_entry_circle; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.doujinshi_entry_circle (
+    client_key uuid NOT NULL,
+    "サークル_id" integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    modified_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE doujinshi_entry_circle; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.doujinshi_entry_circle IS 'The client key of each サークル that record_doujinshi created from a new circle, so a later entry
+naming the same key (queued on the same device before the first was sent) links that circle and
+creates none. The natural key is client_key, the device''s uuid for the circle. Append-only:
+authenticated may SELECT and INSERT; no API role may UPDATE or DELETE (doujinshi-entry D5)
+FD: client_key -> サークル_id';
+
+
+--
 -- Name: doujinshi_purchase_list; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -9341,8 +9414,9 @@ CREATE VIEW public.item_provenance WITH (security_invoker='true') AS
         UNION ALL
          SELECT ((a.source_table || ':'::text) || a.airtable_record)
            FROM public.release_origin_airtable a
-          WHERE (a."体現形_id" = c."体現形_id")) AS airtable_records
-   FROM ((((((((public."個別資料" c
+          WHERE (a."体現形_id" = c."体現形_id")) AS airtable_records,
+    de.op_id AS item_doujinshi_entry_op
+   FROM (((((((((public."個別資料" c
      LEFT JOIN public.item_origin io ON ((c.id = io."個別資料_id")))
      LEFT JOIN public.purchase_item p ON (((c.id = p."個別資料_id") AND (io.source = ANY (ARRAY['checkout'::public.origin_source, 'reconciliation'::public.origin_source])))))
      LEFT JOIN public.purchase_line l ON ((p.purchase_line_id = l.id)))
@@ -9350,7 +9424,8 @@ CREATE VIEW public.item_provenance WITH (security_invoker='true') AS
      LEFT JOIN public.release_origin ro ON ((c."体現形_id" = ro."体現形_id")))
      LEFT JOIN public.release_origin_harvest h ON ((c."体現形_id" = h."体現形_id")))
      LEFT JOIN public.release_origin_search s ON ((c."体現形_id" = s."体現形_id")))
-     LEFT JOIN public.release_origin_shop_add ros ON ((c."体現形_id" = ros."体現形_id")));
+     LEFT JOIN public.release_origin_shop_add ros ON ((c."体現形_id" = ros."体現形_id")))
+     LEFT JOIN public.doujinshi_entry de ON (((c.id = de."個別資料_id") AND (io.source = 'doujinshi_entry'::public.origin_source))));
 
 
 --
@@ -9359,8 +9434,9 @@ CREATE VIEW public.item_provenance WITH (security_invoker='true') AS
 
 COMMENT ON VIEW public.item_provenance IS 'Each 個別資料 with its origin and its 体現形''s, and the source records they name: the purchase
 line and 購入 of a checkout or reconciliation copy, the add, the discovery run, NDL record and lane
-(harvest or search, with the discovery_source searched), and the Airtable records of both levels
-as source_table:record. NULL sources: a row created before origins that the backfill could not
+(harvest or search, with the discovery_source searched), the Airtable records of both levels as
+source_table:record, and the entry''s op id of a doujinshi_entry copy (item_doujinshi_entry_op,
+doujinshi-entry D9). NULL sources: a row created before origins that the backfill could not
 attribute. Runs with the caller''s rights (spec catalog/provenance; design D22)';
 
 
@@ -13380,6 +13456,46 @@ ALTER TABLE ONLY public.discovery_source
 
 
 --
+-- Name: doujinshi_entry_circle doujinshi_entry_circle_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry_circle
+    ADD CONSTRAINT doujinshi_entry_circle_pkey PRIMARY KEY (client_key);
+
+
+--
+-- Name: doujinshi_entry_circle doujinshi_entry_circle_サークル_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry_circle
+    ADD CONSTRAINT "doujinshi_entry_circle_サークル_id_key" UNIQUE ("サークル_id");
+
+
+--
+-- Name: doujinshi_entry doujinshi_entry_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry
+    ADD CONSTRAINT doujinshi_entry_pkey PRIMARY KEY (op_id);
+
+
+--
+-- Name: doujinshi_entry doujinshi_entry_個別資料_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry
+    ADD CONSTRAINT "doujinshi_entry_個別資料_id_key" UNIQUE ("個別資料_id");
+
+
+--
+-- Name: doujinshi_entry doujinshi_entry_同人誌_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry
+    ADD CONSTRAINT "doujinshi_entry_同人誌_id_key" UNIQUE ("同人誌_id");
+
+
+--
 -- Name: edition_run edition_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15329,6 +15445,13 @@ CREATE TRIGGER cover_fetch_notify AFTER INSERT ON public.cover_fetch FOR EACH RO
 
 
 --
+-- Name: doujinshi_entry origin_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER origin_check AFTER INSERT OR DELETE OR UPDATE ON public.doujinshi_entry DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_origin();
+
+
+--
 -- Name: item_origin origin_check; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15620,6 +15743,20 @@ CREATE TRIGGER set_discovery_harvest_modified_at BEFORE UPDATE ON public.discove
 --
 
 CREATE TRIGGER set_discovery_source_modified_at BEFORE UPDATE ON public.discovery_source FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: doujinshi_entry_circle set_doujinshi_entry_circle_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_doujinshi_entry_circle_modified_at BEFORE UPDATE ON public.doujinshi_entry_circle FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
+
+
+--
+-- Name: doujinshi_entry set_doujinshi_entry_modified_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_doujinshi_entry_modified_at BEFORE UPDATE ON public.doujinshi_entry FOR EACH ROW EXECUTE FUNCTION public.update_modified_at();
 
 
 --
@@ -16594,6 +16731,30 @@ ALTER TABLE ONLY public.discount_program_store
 
 ALTER TABLE ONLY public.discovery_source
     ADD CONSTRAINT "discovery_source_表現形_id_fkey" FOREIGN KEY ("表現形_id") REFERENCES public."表現形"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: doujinshi_entry_circle doujinshi_entry_circle_サークル_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry_circle
+    ADD CONSTRAINT "doujinshi_entry_circle_サークル_id_fkey" FOREIGN KEY ("サークル_id") REFERENCES public."サークル"(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: doujinshi_entry doujinshi_entry_個別資料_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry
+    ADD CONSTRAINT "doujinshi_entry_個別資料_id_fkey" FOREIGN KEY ("個別資料_id") REFERENCES public."個別資料"(id) ON DELETE RESTRICT DEFERRABLE;
+
+
+--
+-- Name: doujinshi_entry doujinshi_entry_同人誌_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.doujinshi_entry
+    ADD CONSTRAINT "doujinshi_entry_同人誌_id_fkey" FOREIGN KEY ("同人誌_id") REFERENCES public."同人誌"(id) ON DELETE RESTRICT DEFERRABLE;
 
 
 --

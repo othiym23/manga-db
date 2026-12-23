@@ -2,7 +2,7 @@
 -- enum value added by ALTER TYPE … ADD VALUE cannot be used in the
 -- transaction that adds it, and deploy:migrate runs each file in one
 -- transaction, so the value has a file of its own, sorted before
--- 20261223000500_doujinshi_entry.sql, which uses it.
+-- 20261224000400_doujinshi_entry.sql, which uses it.
 
 ALTER TYPE origin_source ADD VALUE 'doujinshi_entry';
 

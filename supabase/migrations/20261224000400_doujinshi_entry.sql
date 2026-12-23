@@ -2,7 +2,7 @@
 -- D5), the doujinshi_entry origin's rule (D9) and item_provenance's op
 -- column. Specs catalog/doujinshi, catalog/provenance and
 -- platform/api-access. The origin_source value is
--- 20261223000400_doujinshi_entry_origin.sql's.
+-- 20261224000300_doujinshi_entry_origin.sql's.
 
 --
 -- doujinshi_entry: one row per record_doujinshi call that wrote (D4)

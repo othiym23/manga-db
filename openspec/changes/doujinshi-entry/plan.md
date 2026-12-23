@@ -52,16 +52,16 @@ binding; where this plan renumbers a file, the reason is given below.
   part two on a new bookmark `doujinshi-entry-photo`, in
   `jj workspace add ../manga-db-workspaces/impl-doujinshi-photo -r main`.
 - **New migrations only** (none deployed is edited), each one transaction:
-  - `supabase/migrations/20261223000400_doujinshi_entry_origin.sql`: the enum
+  - `supabase/migrations/20261224000300_doujinshi_entry_origin.sql`: the enum
     value alone (it can't be used in the transaction that adds it, as
     `20261222000200_shop_issue_origin.sql`);
-  - `supabase/migrations/20261223000500_doujinshi_entry.sql`: part one's tables,
+  - `supabase/migrations/20261224000400_doujinshi_entry.sql`: part one's tables,
     `check_origin`, `item_provenance` and `record_doujinshi`;
-  - `supabase/migrations/20261223000600_doujinshi_cover.sql`: part two's
+  - `supabase/migrations/20261224000500_doujinshi_cover.sql`: part two's
     `attach_doujinshi_cover`.
-  - The names sort after cover-attach's `20261223000300` (in flight); any order
-    of merging is safe, since `deploy:migrate` applies each unrecorded file in
-    name order.
+  - The names sort after main's latest, cover-attach's
+    `20261224000200_cover_attach.sql` (renamed when the branch was rebased onto
+    it), and `deploy:migrate` applies each unrecorded file in name order.
 - `manga.sql` comes only from `mise run db:dump`.
 - **pgTAP files are `440_doujinshi_entry.test.sql` and
   `441_doujinshi_cover.test.sql`,** not design D25's 420/421: cover-attach holds
@@ -144,8 +144,8 @@ resolving `VERSION` by hand.
 
 | File                                                                                     | Part | What it is                                                                                                            |
 | ---------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------- |
-| `supabase/migrations/20261223000400_doujinshi_entry_origin.sql`                          | 1    | `origin_source` gains `doujinshi_entry`, and its comment                                                              |
-| `supabase/migrations/20261223000500_doujinshi_entry.sql`                                 | 1    | `doujinshi_entry`, `doujinshi_entry_circle`, `check_origin`, `item_provenance`, `record_doujinshi`                    |
+| `supabase/migrations/20261224000300_doujinshi_entry_origin.sql`                          | 1    | `origin_source` gains `doujinshi_entry`, and its comment                                                              |
+| `supabase/migrations/20261224000400_doujinshi_entry.sql`                                 | 1    | `doujinshi_entry`, `doujinshi_entry_circle`, `check_origin`, `item_provenance`, `record_doujinshi`                    |
 | `supabase/tests/440_doujinshi_entry.test.sql`                                            | 1    | pgTAP for the above                                                                                                   |
 | `tests/tooling/test_concurrency.py`                                                      | 1    | one two-session race on `record_doujinshi`                                                                            |
 | `app/shop/entry.js`                                                                      | 1, 2 | pure rules: dates, statuses, readings, duplicates, payload, local rows, refusal fields; part two: adult, upload reply |
@@ -155,7 +155,7 @@ resolving `VERSION` by hand.
 | `app/shop/lists.js`, `app/shop/search.js`                                                | 1    | `pending` at the market, local-row cards, 「購入済みにする」, 「同人誌を登録」 per circle                             |
 | `app/shop/app.js`, `index.html`, `shop.css`, `i18n.js`, `sw.js`                          | 1, 2 | the view's wiring, markup, styles, labels, precache                                                                   |
 | `app/shop/idb.js`, `app/shop/photo.js`                                                   | 2    | version 2 with `photos`; capture, reduction, hashing                                                                  |
-| `supabase/migrations/20261223000600_doujinshi_cover.sql`, `supabase/tests/441_…test.sql` | 2    | `attach_doujinshi_cover` and its pgTAP                                                                                |
+| `supabase/migrations/20261224000500_doujinshi_cover.sql`, `supabase/tests/441_…test.sql` | 2    | `attach_doujinshi_cover` and its pgTAP                                                                                |
 | `tests/app/test_shop_entry.py`                                                           | 1, 2 | bun tests of `entry.js`                                                                                               |
 | `tests/deploy/test_shop_doujinshi_entry.py`                                              | 1, 2 | WebKit stack tests of the form, 「購入済みにする」 and (part two) the photo                                           |
 | `tests/deploy/test_shop_stack.py`                                                        | 1, 2 | `_clear_world`, `RESET_DEVICE`, `VIEW_NAMES`, `_doujinshi` (a `pending` book)                                         |
@@ -171,8 +171,8 @@ resolving `VERSION` by hand.
 
 **Files:**
 
-- Create: `supabase/migrations/20261223000400_doujinshi_entry_origin.sql`,
-  `supabase/migrations/20261223000500_doujinshi_entry.sql`,
+- Create: `supabase/migrations/20261224000300_doujinshi_entry_origin.sql`,
+  `supabase/migrations/20261224000400_doujinshi_entry.sql`,
   `supabase/tests/440_doujinshi_entry.test.sql`
 - Modify: `manga.sql` (regenerated)
 
@@ -228,7 +228,7 @@ resolving `VERSION` by hand.
 
 **Files:**
 
-- Modify: `supabase/migrations/20261223000500_doujinshi_entry.sql`,
+- Modify: `supabase/migrations/20261224000400_doujinshi_entry.sql`,
   `supabase/tests/440_doujinshi_entry.test.sql`, `manga.sql`,
   `tests/tooling/test_concurrency.py`
 
@@ -587,8 +587,8 @@ before any write.
 - [ ] **Step 1: Write step 30's part-one steps,** each command one line, no `\`,
       and no `sudo` (OWNER commands on euterpe are for a root shell):
   1. Mac: the tunnel in one terminal (`mise run deploy:tunnel`). In another, a
-     dry run, expecting `20261223000400_doujinshi_entry_origin.sql` and
-     `20261223000500_doujinshi_entry.sql` listed, nothing applied:
+     dry run, expecting `20261224000300_doujinshi_entry_origin.sql` and
+     `20261224000400_doujinshi_entry.sql` listed, nothing applied:
      `env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run`
   2. Mac: the same without `--dry-run`. Expected: `applied` twice.
   3. Mac: the same `env MIGRATE_DSN=… mise run deploy:sync` (it runs
@@ -631,7 +631,7 @@ before any write.
 
 **Files:**
 
-- Create: `supabase/migrations/20261223000600_doujinshi_cover.sql`,
+- Create: `supabase/migrations/20261224000500_doujinshi_cover.sql`,
   `supabase/tests/441_doujinshi_cover.test.sql`
 - Modify: `manga.sql`
 
@@ -770,7 +770,7 @@ rule (D18).
 - Modify: `deploy/README.md` (step 30's part two)
 
 - [ ] **Step 1: Write the part-two steps,** one line each, no `\`, no `sudo`:
-      the tunnel, the dry run expecting `20261223000600_doujinshi_cover.sql`,
+      the tunnel, the dry run expecting `20261224000500_doujinshi_cover.sql`,
       the apply, `deploy:sync`, `deploy:smoke`; **OWNER, on euterpe: none** (the
       bucket and its policy exist: `supabase/storage/setup.sql`); then, on the
       iPhone: open online (IndexedDB upgrades to version 2), enter a 同人誌 with

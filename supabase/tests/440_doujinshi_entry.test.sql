@@ -6,7 +6,7 @@ SELECT plan(43);
 -- doujinshi-entry (#312): the doujinshi_entry origin, the operation tables
 -- doujinshi_entry and doujinshi_entry_circle, check_origin's rule for the
 -- origin, item_provenance's op column, and record_doujinshi (migrations
--- 20261223000400 and 20261223000500; design D2–D11; specs catalog/doujinshi,
+-- 20261224000300 and 20261224000400; design D2–D11; specs catalog/doujinshi,
 -- catalog/provenance, platform/api-access). The two-session races are in
 -- tests/tooling/test_concurrency.py. One world; fixtures are in the 44000
 -- block.
