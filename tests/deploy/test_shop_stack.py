@@ -613,11 +613,13 @@ def shop_signed_in(stack, shop_aal2_context):
     _app_shown(page)
     yield page
     # The preset, filter, queue and cart are kept on the device; the next
-    # test starts from the want list with no filter and nothing queued. A
-    # test that closed its page is reset from a new one.
-    if page.is_closed():
-        page = shop_aal2_context.new_page()
-        page.goto(SHOP)
+    # test starts from the want list with no filter and nothing queued. Reset
+    # from a page of the same origin with no app running (config.js), so no
+    # booting app writes a record back after the reset.
+    if not page.is_closed():
+        page.close()
+    page = shop_aal2_context.new_page()
+    page.goto(f"{SHOP}config.js")
     page.evaluate(RESET_DEVICE)
     page.close()
 
@@ -633,6 +635,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14), as kept before
     localStorage.removeItem("shop.view"); // and now (triage-robustness D4)
+    t.objectStore("prefs").delete("board"); // the receipt being entered (till-safety D2)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
     t.objectStore("prefs").delete("coversSaving"); // 表紙を保存 (triage-layout D9)
@@ -649,7 +652,9 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     };
     for (const name of ["outbox", "attention", "cart", "adds"]) t.objectStore(name).clear();
     t.oncomplete = () => { open.result.close(); resolve(); };
-    t.onerror = () => reject(t.error);
+    // Closed on a failure too, so no connection outlives the reset page.
+    t.onerror = () => { open.result.close(); reject(t.error); };
+    t.onabort = () => { open.result.close(); reject(t.error); };
   };
 })"""
 
@@ -1201,6 +1206,9 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
 # data-passes, triage-robustness D5). Each replaces cards, moving what a test
 # measures or scrolls. (A press that spans one is safe: a redraw waits while
 # a press is in progress, cart-tap-race D1.)
+# Async (navigator.locks.query), so polled with evaluate, which awaits it:
+# wait_for_function doesn't await a returned Promise and takes it as truthy,
+# so a wait_for_function(SYNC_IDLE) returned at once (till-safety, PR #463).
 SYNC_IDLE = """async () => {
   const { held, pending } = await navigator.locks.query();
   if ([...held, ...pending].some((lock) => lock.name === "shop-sync")) return false;
@@ -1208,8 +1216,13 @@ SYNC_IDLE = """async () => {
 }"""
 
 
-def _sync_idle(page) -> None:
-    page.wait_for_function(SYNC_IDLE)
+def _sync_idle(page, timeout: float = 15) -> None:
+    """Waits until no sync pass, or its redraws and image run, is running.
+    Waits through the page, never time.sleep, as _await_status does."""
+    deadline = time.monotonic() + timeout
+    while not page.evaluate(SYNC_IDLE):
+        assert time.monotonic() < deadline, "sync never went idle"
+        page.wait_for_timeout(50)
 
 
 # Records each text the status pill shows, from now on.
@@ -2246,6 +2259,44 @@ HOLD_SHOP_COPY = """() => {
   IDBObjectStore.prototype.get = function (key) {
     const request = get.call(this, key);
     if (this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+      window.__held += 1;
+      const store = this;
+      const spin = () => {
+        if (!window.__release) get.call(store, key).onsuccess = spin;
+      };
+      spin();
+    }
+    return request;
+  };
+}"""
+
+# As HOLD_SHOP_COPY, but armed only once a purchase's transaction commits:
+# a read held earlier (a sync's redraw) would keep its read-only transaction
+# on `snapshot` open and block the purchase's own (till-safety D4). Only a
+# read-only read is held (the redraw's): a sync's snapshot refresh reads
+# shop_copy in a read-write transaction that spans prefs, and holding it
+# would block every later write to prefs. With `fail`, the first such read
+# throws instead, once.
+HOLD_AFTER_PURCHASE = """(fail = false) => {
+  window.__release = false;
+  window.__held = 0;
+  let queued = false;
+  const add = IDBObjectStore.prototype.add;
+  IDBObjectStore.prototype.add = function (value, key) {
+    if (this.name === "outbox" && value?.kind === "purchase") {
+      this.transaction.addEventListener("complete", () => { queued = true; });
+    }
+    return add.call(this, value, key);
+  };
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (key) {
+    const request = get.call(this, key);
+    const redraw = this.transaction.mode === "readonly";
+    if (queued && redraw && this.name === "snapshot" && key === "shop_copy" && !window.__release) {
+      if (fail) {
+        window.__release = true;
+        throw new DOMException("held read failed", "UnknownError");
+      }
       window.__held += 1;
       const store = this;
       const spin = () => {
@@ -5231,6 +5282,19 @@ def test_checkout_dollar_receipt(stack, world, shop_aal2_context, webkit):
         rate.blur()
         expect(rate).to_have_value("8.633")
         expect(note).to_have_text("計算値")
+        # Scenario (client/shopping-pwa: The 会計 board is kept across a
+        # reload): Calculated fields stay calculated. The board reopens with
+        # the tax and rate still calculated, so the tax follows the total.
+        # The hand-set plan, time and luggage are checked once recorded.
+        page.reload()
+        _app_shown(page)
+        expect(page.locator("#tax")).to_have_value("$1.63")
+        expect(rate).to_have_value("8.633")
+        expect(note).to_have_text("計算値")
+        page.fill("#receipt", "21.51")
+        expect(page.locator("#tax")).to_have_value("$2.63")
+        page.fill("#receipt", "20.51")
+        expect(page.locator("#tax")).to_have_value("$1.63")
         expect(lines_sum).to_have_text("$20.51")
         page.click("#board button[type=submit]")
         _await_status(page, stack, world["e"], "purchased")
@@ -9595,3 +9659,152 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
         assert not faults, "\n".join(map(str, faults))
     finally:
         page.set_viewport_size({"width": 1280, "height": 720})
+
+
+# The board's fields as the owner sees them: the store, money fields, receipt
+# number, 持ち帰り済み, and each line's key and typed fields.
+BOARD_FIELDS = """() => {
+  const f = document.getElementById("board");
+  return {
+    store: f.store.selectedOptions[0]?.textContent,
+    total: f.total.value,
+    tax: f.tax.value,
+    number: f.store_transaction_id.value,
+    home: f.brought_home.checked,
+    lines: [...document.querySelectorAll("#board-lines li")].map((li) => [
+      li.dataset.copyId ?? li.dataset.lineKey,
+      ...[...li.querySelectorAll("[data-field]")].map((el) => el.value),
+    ]),
+  };
+}"""
+
+
+def _board_at_store(page, stack, world) -> int:
+    """The board open at the test store with world c's queued copy put in the
+    cart; returns that copy."""
+    _fresh(page)
+    _preset(page, "used")
+    copy = world["c"]["queued"]
+    _cart_button(page, copy).click()
+    _await_status(page, stack, copy, "in cart")
+    _open_board(page)
+    page.select_option("#board-store", label=STORE)
+    expect(_board_line(page, copy)).to_have_count(1)
+    return copy
+
+
+def test_board_other_line_keeps_typing(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: Adding a line leaves the owner's typing
+    where it is): The owner has moved on; The new line takes the focus. #441:
+    「＋ その他の明細」 focused the new 品名 after its redraw, so what the
+    owner typed in the tax meanwhile went into 品名."""
+    page = shop_signed_in
+    _board_at_store(page, stack, world)
+    page.evaluate(HOLD_SHOP_COPY)
+    try:
+        page.click("#add-other")
+        page.wait_for_function("() => window.__held > 0")  # its redraw waits
+        page.click("#tax")  # the owner goes on to the tax
+    finally:
+        page.evaluate("() => { window.__release = true; }")
+    other = page.locator("#board-lines li[data-other]")
+    expect(other).to_have_count(1)  # drawn: the handler has gone on
+    page.keyboard.type("90")
+    expect(page.locator("#tax")).to_have_value("90")
+    expect(other.locator("[data-field=label]")).to_have_value("")
+    expect(page.locator("#tax")).to_be_focused()
+    # The field that keeps the focus through the tap (Safari doesn't focus a
+    # tapped button; Playwright's WebKit click does, so the tap is a click
+    # event alone): typing in it, and tapping it again, fire no focusin.
+    receipt = page.locator("#receipt")
+    for count, act, then, value in (
+        (2, lambda: page.keyboard.type("1"), "", "^1$"),  # the input guard
+        # The pointerdown guard; the tap may put the caret before the 1.
+        (3, lambda: page.click("#receipt"), "2", "^(12|21)$"),
+    ):
+        receipt.focus()
+        page.evaluate(HOLD_SHOP_COPY)
+        try:
+            page.locator("#add-other").dispatch_event("click")
+            page.wait_for_function("() => window.__held > 0")
+            act()
+        finally:
+            page.evaluate("() => { window.__release = true; }")
+        expect(other).to_have_count(count)
+        page.keyboard.type(then)
+        expect(receipt).to_be_focused()
+        expect(receipt).to_have_value(re.compile(value))
+    # With no other tap, the new line takes the focus.
+    page.click("#add-other")
+    expect(other).to_have_count(4)
+    expect(other.last.locator("[data-field=label]")).to_be_focused()
+
+
+def test_board_kept_across_reload(stack, world, shop_signed_in):
+    """Scenarios (client/shopping-pwa: The 会計 board is kept across a
+    reload): A receipt kept across a reload; Nothing kept once recorded or
+    cleared. (The app reopens on 新刊 when it was shown last): The app
+    reopens on 会計 while a receipt is entered; Otherwise the app opens on
+    the shopping list. #445: only the lines were kept."""
+    page = shop_signed_in
+    board = page.locator("#view-checkout")
+    copy = _board_at_store(page, stack, world)
+    _price(page, copy).fill("660")
+    page.click("#add-other")
+    other = page.locator("#board-lines li[data-other]")
+    expect(other.locator("[data-field=label]")).to_be_focused()
+    other.locator("[data-field=label]").fill("レジ袋")
+    other.locator("[data-field=price]").fill("11")
+    page.fill("#receipt", "1,000")
+    page.fill("#board input[name=store_transaction_id]", "1234")
+    page.locator("#board input[name=brought_home]").check()
+    page.fill("#tax", "90")  # not left: no change event, so not tidied
+    before = page.evaluate(BOARD_FIELDS)
+    page.reload()
+    _app_shown(page)
+    expect(board).to_be_visible()  # reopened on 会計, with no menu tap (D5)
+    expect(page.locator("#board-lines li")).to_have_count(len(before["lines"]))
+    after = page.evaluate(BOARD_FIELDS)
+    assert after == {**before, "tax": "¥90"}  # tidied as it is restored
+    # Recorded: nothing of it is kept, and the app reopens on the list, even
+    # after a reload while the purchase's redraw is still under way.
+    page.evaluate(HOLD_AFTER_PURCHASE)
+    page.click("#board button[type=submit]")
+    # Queued (the note follows recordPurchase); the redraw before
+    # resetBoard waits on the held read.
+    expect(page.locator("#board-recorded")).to_be_visible()
+    page.wait_for_function("() => window.__held > 0")
+    lines = page.locator("#board-lines li")
+    expect(lines).to_have_count(len(before["lines"]))  # not redrawn yet
+    page.reload()
+    _app_shown(page)
+    _await_status(page, stack, copy, "purchased")
+    expect(page.locator("#view-list")).to_be_visible()
+    _open_board(page)
+    expect(page.locator("#receipt")).to_have_value("")
+    # Cleared: the store stays chosen (D28), but no receipt is kept, so the
+    # app again reopens on the list.
+    page.select_option("#board-store", label=STORE)
+    page.fill("#receipt", "2,000")
+    page.once("dialog", lambda d: d.accept())
+    page.click("#clear-board")
+    expect(page.locator("#receipt")).to_have_value("")
+    page.reload()
+    _app_shown(page)
+    expect(page.locator("#view-list")).to_be_visible()
+    _open_board(page)
+    expect(page.locator("#receipt")).to_have_value("")
+    expect(page.locator("#board-store option:checked")).to_have_text(STORE)
+    # A purchase whose redraw fails once queued: the board still resets and is
+    # kept again, so the next receipt survives a reload.
+    page.click("#add-other")
+    other.locator("[data-field=label]").fill("レジ袋")
+    other.locator("[data-field=price]").fill("11")
+    page.evaluate(HOLD_AFTER_PURCHASE, True)
+    page.click("#board button[type=submit]")
+    expect(page.locator("#board-recorded")).to_be_visible()
+    page.fill("#receipt", "500")
+    page.reload()
+    _app_shown(page)
+    expect(board).to_be_visible()
+    expect(page.locator("#receipt")).to_have_value("¥500")

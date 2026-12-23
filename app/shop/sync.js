@@ -256,8 +256,8 @@ export function addLocalCopy(t, row) {
 }
 
 // Queues a write and applies it locally, in one transaction: applyLocal(t,
-// entry) gets the transaction over the outbox, snapshot, cart and adds
-// stores, and the queued entry (its op id included). For a purchase, the op
+// entry) gets the transaction over the outbox, snapshot, cart, adds and
+// prefs stores (prefs: till-safety D4), and the queued entry (its op id included). For a purchase, the op
 // id is record_purchase's op_id; for an add, shop_add's. `meta`, when given,
 // is kept on the entry for display only and never sent. Returns the op id.
 export async function enqueue(kind, payload, applyLocal = () => {}, meta = undefined) {
@@ -270,7 +270,7 @@ export async function enqueue(kind, payload, applyLocal = () => {}, meta = undef
     last_error: null,
     ...(meta === undefined ? {} : { meta }),
   };
-  await tx(["outbox", "snapshot", "cart", "adds"], "readwrite", (t) => {
+  await tx(["outbox", "snapshot", "cart", "adds", "prefs"], "readwrite", (t) => {
     t.objectStore("outbox").add(entry);
     applyLocal(t, entry);
   });

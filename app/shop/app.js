@@ -51,6 +51,7 @@ import {
   boardIsbns,
   boardLineKeys,
   boardMemberPlan,
+  boardKeptRead,
   boardMemoryRead,
   boardOthers,
   chooseBoardStore,
@@ -58,6 +59,7 @@ import {
   closePlanForm,
   confirmCount,
   discountEveryLine,
+  forgetReceipt,
   dropLocalStores,
   IN_CART,
   labelOf,
@@ -73,6 +75,8 @@ import {
   purchaseSummary,
   readBoard,
   recordPurchase,
+  keepReceiptAgain,
+  receiptBeingEntered,
   refreshBoard,
   removeBoardIsbn,
   renderBoard,
@@ -402,7 +406,7 @@ function showPanel(name) {
   panelShown = name;
   if (viewRestored) {
     try {
-      localStorage.setItem(VIEW_KEY, name === "triage" ? "triage" : "list");
+      localStorage.setItem(VIEW_KEY, name === "triage" || name === "checkout" ? name : "list");
     } catch {
       // No storage (a private window): the next launch opens on the list,
       // or on what the old prefs row still says.
@@ -586,6 +590,7 @@ async function drawList(draw) {
   $("#empty").hidden = rows.length + books.length > 0;
   const doujinshiInMarketOrder = [...doujinshi].sort(compareDoujinshi(circles));
   await boardMemoryRead();
+  await boardKeptRead(); // the receipt kept across a reload (till-safety D3)
   const isbnLines = await boardIsbns();
   renderBoard(copies, stores, filter, isbnLines, doujinshiInMarketOrder, replaced, {
     others: await boardOthers(),
@@ -801,10 +806,28 @@ $("#plan-form").addEventListener("keydown", (event) => {
 });
 
 // 「＋ その他の明細」: an uncatalogued line (a bag, goods, a magazine, a
-// 同人誌 with no record), its label to be typed.
-$("#add-other").addEventListener("click", async () => {
-  const key = await addBoardOther();
-  await renderList();
+// 同人誌 with no record), its label to be typed. The new line is focused
+// after its redraw only if the owner hasn't moved on meanwhile (till-safety
+// D1, #441): a pointerdown or focusin elsewhere is a tap on another field
+// (or on the field that has the focus, which fires no focusin), and an input
+// is typing in the field that kept the focus (Safari doesn't focus a tapped
+// button).
+$("#add-other").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  let moved = false;
+  const watch = (seen) => {
+    if (!button.contains(seen.target)) moved = true;
+  };
+  const events = ["pointerdown", "focusin", "input"];
+  for (const type of events) document.addEventListener(type, watch, true);
+  let key;
+  try {
+    key = await addBoardOther();
+    await renderList();
+  } finally {
+    for (const type of events) document.removeEventListener(type, watch, true);
+  }
+  if (moved) return;
   document
     .querySelector(`#board-lines li[data-line-key="${key}"] [data-field="label"]`)
     ?.focus();
@@ -1064,6 +1087,9 @@ $("#clear-board").addEventListener("click", async () => {
   if (clearing || !window.confirm(t("confirmClearBoard"))) return;
   clearing = true;
   let queued = false;
+  // Forgotten before the first await, so a reload meanwhile doesn't bring
+  // the cleared receipt back (till-safety D4).
+  forgetReceipt({ keepStore: true });
   try {
     for (const li of [...document.querySelectorAll("#board-lines li")]) {
       const { lineKey, copyId } = li.dataset;
@@ -1079,7 +1105,8 @@ $("#clear-board").addEventListener("click", async () => {
     resetBoard(filter, { keepStore: true });
   } catch (error) {
     // A line that failed (a quota error, say): the board shows what is
-    // left, so the lines already cleared don't linger.
+    // left, so the lines already cleared don't linger, and is kept again.
+    keepReceiptAgain();
     await renderList();
     throw error;
   } finally {
@@ -1100,6 +1127,8 @@ $("#board").addEventListener("submit", async (event) => {
   if (!board || recording) return;
   recording = true;
   form.querySelector("button[type=submit]").disabled = true;
+  let queued = false;
+  let redrawn = false;
   try {
     // A receipt number that is the plan's member number: asked first, and
     // 「番号を直す」 returns to the field with nothing queued. Asked after
@@ -1120,12 +1149,20 @@ $("#board").addEventListener("submit", async (event) => {
       // recorded without its details
     }
     const opId = await recordPurchase(board, lineKeys);
+    queued = true;
     awaitingRecord.set(opId, summary);
     showRecorded(t("purchaseQueued"));
     await renderList(); // the recorded lines leave the board
-    resetBoard(filter);
+    redrawn = true;
   } finally {
-    // Not queued (a quota error, say): the board is as it was.
+    // Once queued, the board resets even if the redraw failed, which also
+    // lets it be kept again (till-safety D4), and the purchase is still sent
+    // (not awaited: the handler goes on to reject). Not queued (a quota
+    // error, say): the board is as it was, kept again by recordPurchase.
+    if (queued) {
+      resetBoard(filter);
+      if (!redrawn) sync();
+    }
     recording = false;
     refreshBoard();
   }
@@ -2313,8 +2350,10 @@ async function chooseLang(value) {
 // takes over a page still running the old files. The page then reloads into
 // the new build at once, so the HTML and the scripts are one build. A first
 // install (no worker before) changes nothing on screen and isn't reloaded.
-// Queued writes, the cart and the board's ISBN lines are in IndexedDB; the
-// reload comes seconds after a launch or a return, before much is typed.
+// Queued writes, the cart, the board's lines and the receipt being entered
+// on the board (till-safety D2) are in IndexedDB, so a reload in the middle
+// of a receipt keeps it, and reopens on 会計 (D5). A 「新しい店…」 or plan
+// form open at the time is not kept.
 let reloading = false;
 
 function registerServiceWorker() {
@@ -2359,9 +2398,17 @@ async function boot() {
   // stores themselves are kept, since the outbox may hold unsent writes.
   // D14: the first panel is 新刊 for #triage, or when it was the last
   // view shown; the hash is cleared so a later reload follows the memory.
+  // The 会計 board, when it was the last view shown and a receipt is being
+  // entered there (till-safety D5); else the list.
   const hashed = location.hash === "#triage";
   if (hashed) clearTriageHash();
-  const first = hashed || (await rememberedView()) === "triage" ? "triage" : "list";
+  const view = hashed ? "triage" : await rememberedView();
+  const first =
+    view === "triage"
+      ? "triage"
+      : view === "checkout" && (await receiptBeingEntered())
+        ? "checkout"
+        : "list";
   viewRestored = true;
   pendingPanel = first;
   if (storedSession() && (await renderList()) > 0) {
