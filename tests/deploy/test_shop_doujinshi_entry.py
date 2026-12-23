@@ -831,13 +831,24 @@ def test_undo_bar(stack, world, doujinshi, shop_signed_in):
         assert _copy(stack, want)[0] == "purchased"
 
         # The bar stays while it has focus, and then goes by itself: the time
-        # restarts in full once focus leaves. Real time is stopped once the
-        # bar's status is written (on the next frame), so only run_for moves
-        # the clock: a loaded runner can't spend the 8 s.
-        _mark_card(page, pending)
+        # restarts in full once focus leaves. The clock is paused before the
+        # mark, so only run_for moves it and the bar's 8 s are counted
+        # exactly, however slow the runner. pause_at needs a time at or after
+        # the page's, which keeps flowing until the call lands: 5 s ahead of
+        # the page's Date.now() is past any round trip, and the jump runs
+        # before the bar exists. Python's pause_at takes Unix seconds.
+        page.clock.pause_at((page.evaluate("Date.now()") + 5_000) / 1000)
+        _card(page, pending).locator("button.bought").click()
+        page.clock.run_for(50)  # a press's owed redraw is paid on a timer
+        sheet = page.locator("#bought-sheet")
+        sheet.locator("button.confirm").click()
+        expect(sheet).to_be_hidden()
+        page.clock.run_for(50)
+        expect(_card(page, pending)).to_have_count(0)
+        expect(bar).to_be_visible()
+        page.clock.run_for(50)  # the status is written on the next frame
         expect(status).to_contain_text(DOUJINSHI_PENDING)
-        # A number is Unix time in seconds in Python's pause_at.
-        page.clock.pause_at((page.evaluate("Date.now()") + 2) / 1000)
+        # At most 150 ms of the bar's time has run.
         page.clock.run_for(7_400)
         expect(bar).to_be_visible()
         undo.focus()
