@@ -31,9 +31,10 @@ status. The form SHALL work with no network, from the synced data:
   by default when the date is today, `want` otherwise. A `purchased` copy SHALL
   take the date as its purchase date, with no 購入;
 - the date SHALL also be the 同人誌's publication date, unless 「既刊」 (English
-  "Back issue") is on: then the 同人誌 SHALL have no publication date, and the
-  event SHALL be cleared, to be chosen only when the event it was first sold at
-  is known.
+  "Back issue") is on: then the 同人誌 SHALL have no publication date. Switching
+  「既刊」 on SHALL clear the event; the owner MAY then choose the event the
+  同人誌 was first sold at, if known. 「既刊」 SHALL stay on whether or not an
+  event is chosen, and the date SHALL stay the purchase date.
 
 When the synced data holds a 同人誌 with the same title (after NFKC
 normalization and case folding) and the same first circle, the form SHALL show
@@ -103,8 +104,10 @@ attention with its reason, like every queued write.
 
 - **WHEN** on 2026-12-30 the owner enters a 同人誌 with 「既刊」 on, the date
   left as today and the status `purchased`
-- **THEN** the event is empty, and once sent the 同人誌 has no publication date
-  and its copy is `purchased` with a purchase date on 2026-12-30
+- **THEN** the event is empty (the owner may choose the event it was first sold
+  at, which changes neither 「既刊」 nor the date), and once sent the 同人誌 has
+  no publication date and its copy is `purchased` with a purchase date on
+  2026-12-30
 
 #### Scenario: A reading the rules refuse
 

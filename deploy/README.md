@@ -1855,6 +1855,73 @@ command is one line.
    fetcher's limit is 128m; idle it holds one Python process and one database
    connection.
 
+### 32. 同人誌 entry
+
+Part one of the `doujinshi-entry` change (#312) adds the entry form to the shop
+app (a ☰ view), 「購入済みにする」, and `pending` copies waiting at the market.
+It adds two migrations, `20261224000300_doujinshi_entry_origin.sql` (the
+`doujinshi_entry` origin value) and `20261224000400_doujinshi_entry.sql` (the
+entry function, its op table and the origin check). Every command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the dry run. Expected: both files listed, nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the migrations. Expected: `applied` twice.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: the sync. It runs `deploy:migrated` and `deploy:stage-apps` first.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+4. OWNER, on euterpe: nothing. No compose file, worker or Storage policy
+   changes, so nothing is rebuilt or restarted.
+5. Mac: the smoke test (step 7). Expected: every check `PASS`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+6. OWNER, on the Mac with the tunnel up: Comiket 109's schedule, read-only
+   (design D23). The form offers the event's days only when it has them.
+
+   ```sh
+   env PGPASSWORD="$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)" PGOPTIONS='-c default_transaction_read_only=on' psql "postgresql://postgres@127.0.0.1:15432/postgres" -c "SELECT e.優先名称, r.回次, h.開催地, h.first_day, h.last_day FROM 即売会 e LEFT JOIN 即売会_回次 r ON r.即売会_id = e.id AND r.回次 = 109 LEFT JOIN 即売会_回次_開催 h ON h.即売会_回次_id = r.id WHERE e.優先名称 = 'コミックマーケット'"
+   ```
+
+   - No row: コミックマーケット isn't held, and the form can't offer it. Add
+     the 即売会 in Studio.
+   - A row with no 回次: the first entry creates the iteration, and no days are
+     offered.
+   - A 回次 with no days: the form takes any date, today by default. Add the
+     days if you want them offered.
+   - Days: the form offers them.
+
+   A missing schedule is added in Studio (table `即売会_回次_開催`) from
+   Comiket's own announcement.
+
+7. OWNER, on the iPhone: open 漫画女神 online so it updates. Enter one test
+   同人誌 online and one offline (airplane mode), then 同期. Mark one wanted
+   book bought. Open 「購入済みにする」's date sheet and check that it shows and
+   closes properly (it has only been tested in desktop browsers). To remove the
+   test rows, run this one line in Studio's SQL editor, in one transaction (the
+   origin check runs at commit), with the test 同人誌's id for `<id>`:
+
+   ```sql
+   BEGIN; DELETE FROM doujinshi_entry WHERE 同人誌_id = <id>; DELETE FROM item_origin WHERE 個別資料_id IN (SELECT id FROM 個別資料 WHERE 同人誌_id = <id>); DELETE FROM 個別資料 WHERE 同人誌_id = <id>; DELETE FROM 同人誌_サークル WHERE 同人誌_id = <id>; DELETE FROM 同人誌_即売会_回次 WHERE 同人誌_id = <id>; DELETE FROM 同人誌 WHERE id = <id>; COMMIT;
+   ```
+
+Rolling back is `deploy:sync` of the previous shop files; the migrations can
+stay (the old app never calls the function).
+
 ## Studio
 
 Studio is never on the tailnet. On euterpe:

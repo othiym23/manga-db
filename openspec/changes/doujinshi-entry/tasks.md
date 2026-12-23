@@ -17,8 +17,8 @@ two (8–11) starts from `main` after it.
 - [x] 1.5 「購入済みにする」, `pending` at the market, waiting cards and
       「同人誌を登録」 per circle (plan Task 5)
 - [x] 1.6 The glossary: a sourced 登録 row; 既刊 as a UI label (plan Task 6)
-- [ ] 1.7 Deploy step 30 (part one), every check, and the part-one PR (plan
-      Task 7)
+- [x] 1.7 Deploy step 32 (part one) and every check (plan Task 7); the part-one
+      PR is the owner's, after the whole-branch review
 
 ## Part two: the cover photo
 
