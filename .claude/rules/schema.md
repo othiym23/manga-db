@@ -28,6 +28,12 @@ snapshot); its normal form in ADR-006; transactions in ADR-007.
   stored generated columns; the exceptions are the composite-FK discriminator
   columns listed in ADR-006 §7. `db:test` enforces keys and `FD:` lines;
   exemptions need the owner.
+- **Parallel changes' migrations:** when several branches add migrations at
+  once, each migration must still sort after everything on main when its PR
+  merges: before merging, rename its timestamp if another branch's later-named
+  migration merged first. The Supabase CLI applies an out-of-order version only
+  with `supabase db push --include-all`, and a migration already deployed is
+  never renamed.
 - **Transactions (ADR-007):** every writing role defaults to SERIALIZABLE;
   clients retry on SQLSTATE `40001`.
 - **Japanese identifiers (ADR-008):** each Japanese word needs a sourced

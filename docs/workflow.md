@@ -229,6 +229,15 @@ goes straight to `planned` or `implementing`). Gate 4, the scenario → test tab
 and the archive are unchanged. The owner chooses the light path; Claude may
 suggest it.
 
+**Two changes modifying one requirement.** A MODIFIED requirement is copied
+whole into the delta and replaces the main spec's text when it is archived. If
+two active changes modify the same requirement, whichever archives second
+silently drops the first's text and scenarios. Before archiving the second,
+rebase its MODIFIED block onto the archived text: keep both changes' sentences
+and scenarios, and reword any scenario the other change contradicts.
+(2026-12-22: till-safety and triage-robustness both modify "The app reopens on
+新刊 when it was shown last".)
+
 ## Domain knowledge
 
 `docs/domain/` is the project's industry knowledge base and the source of truth

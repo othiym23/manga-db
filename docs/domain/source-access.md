@@ -145,3 +145,18 @@ refusals from other publishers, and browser access to Shueisha refused, as of
 
 > **Unverified:** whether the Kodansha and JPRO refusals clear from a Japanese
 > IP. Whether any of these sites also block well-known VPN ranges.
+
+## Cover images read by a browser page (CORS)
+
+A page can always _show_ a cover from another host. To _read_ its bytes (to
+store them unchanged), the host must send `Access-Control-Allow-Origin`. The
+owner checked from a browser page on 2026-12-22:
+
+| Image host                     | Readable by a page | Notes                               |
+| ------------------------------ | ------------------ | ----------------------------------- |
+| `m.media-amazon.com`           | Yes                | JPEG, with or without the size code |
+| `dvs-cover.kodansha.co.jp`     | No                 | Shown, but not readable             |
+| `static-data.ichijinsha.co.jp` | No                 | Shown, but not readable             |
+
+The 表紙 page (change cover-attach, design D3) fetches in the browser first and
+falls back to the server's fetcher for hosts like these.
