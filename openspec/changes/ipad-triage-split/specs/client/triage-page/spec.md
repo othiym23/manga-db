@@ -10,11 +10,12 @@ SHALL show two panes side by side: a list pane and a detail pane (requirement
 sections, their headings, the 出版社 › シリーズ groups, the folds and the
 「並べ替え」 menu, as requirements "新刊 shows its kinds apart" to "Yuri
 candidates can come first" say. In it each candidate SHALL be a compact row
-showing its cover, its title with its 巻次, its short release date and its mark,
-with no action buttons. A folded work SHALL open in place to its candidates'
-rows. A tap on a candidate's row SHALL choose it, and the chosen row SHALL be
-marked. While the window is narrower, 新刊 SHALL be shown as one column of
-cards, each with its actions, as it is without this requirement. The change
+showing its cover, its title with its 巻次, its edition when it is not 単行本,
+its short release date, or 「発売日未定」 when it has none, and its mark, with
+no action buttons (Gate 2 answer 2). A folded work SHALL open in place to its
+candidates' rows. A tap on a candidate's row SHALL choose it, and the chosen row
+SHALL be marked. While the window is narrower, 新刊 SHALL be shown as one column
+of cards, each with its actions, as it is without this requirement. The change
 between the two SHALL follow the window's width as it changes, and SHALL keep
 the chosen item (requirement "The choice survives a sync and a reload"): in one
 column the chosen item's card SHALL be scrolled into view, and back in the split
@@ -25,6 +26,14 @@ the same item SHALL be chosen.
 - **WHEN** 新刊 lists three candidates in a window 1180 px wide
 - **THEN** it shows a list pane with a row for each candidate, with no action
   buttons in the list, and a detail pane beside it
+
+#### Scenario: A row's edition and missing date
+
+- **WHEN** 新刊 is shown 1180 px wide with a 特装版 candidate released on
+  1月24日
+  and a 単行本 candidate with no release date
+- **THEN** the first row reads 「特装版 · 1月24日」, and the second reads
+  「発売日未定」 with no edition
 
 #### Scenario: An iPad held portrait
 
@@ -58,10 +67,12 @@ the same item SHALL be chosen.
 In the split (requirement "新刊 splits on a wide window"), the detail pane SHALL
 show the chosen candidate: a large cover, its title with its 巻次, its edition
 when it is not 単行本, its release date, its 出版社 and シリーズ, its ISBN and
-its mark, with its four actions together at the pane's foot, 買いたい the main
-one. The actions SHALL behave as a card's do (requirement "A candidate can be
-kept or dismissed"): 見送り SHALL ask first, each decision SHALL be queued in
-the outbox, and a tap on an action SHALL count when a load of the list redraws
+its mark, with its four actions together at the pane's foot in the card's
+order, 買いたい,
+後で, 調べる and 見送り, 買いたい the main one (Gate 2 answer 1). The actions
+SHALL behave as a card's do (requirement "A candidate can be kept or
+dismissed"): 見送り SHALL ask first, each decision SHALL be queued in the
+outbox, and a tap on an action SHALL count when a load of the list redraws
 between its press and its release. A 要確認 item (an unlinked 出版社 name or a
 kept add) SHALL be chosen by a tap as a candidate is, and the pane SHALL then
 show it with its band and every action and form it has in the single column
@@ -116,14 +127,16 @@ SHALL say 「候補はもうありません」.
 ### Requirement: A decision chooses the next item
 
 In the split, when an action in the pane takes the chosen item off the list (a
-decision on a candidate, a 出版社 name linked, a kept add withdrawn), the item
-after it in list order SHALL be chosen, or, when it was the last, the item
-before it (Gate 1 answer 6). The order SHALL be the list pane's as drawn
-(sections, groups, the chosen sort, and the candidates inside an open fold). A
-closed fold SHALL be one item in that order: choosing it, by a tap, by a key
-(requirement "A hardware keyboard moves the choice and decides") or as the next
-item after an action, SHALL open it and choose its first candidate (Gate 1
-answer 4). When nothing is left, the pane SHALL say 「候補はもうありません」.
+decision on a candidate), or queues a link of a 出版社 name or a withdrawal of a
+kept add, the item after it in list order SHALL be chosen at once, or, when it
+was the last, the item before it (Gate 1 answer 6; Gate 2 answer 4). After any
+other action on a kept add, the choice SHALL stay on it until it leaves the
+list. The order SHALL be the list pane's as drawn (sections, groups, the chosen
+sort, and the candidates inside an open fold). A closed fold SHALL be one item
+in that order: choosing it, by a tap, by a key (requirement "A hardware keyboard
+moves the choice and decides") or as the next item after an action, SHALL open
+it and choose its first candidate (Gate 1 answer 4). When nothing is left, the
+pane SHALL say 「候補はもうありません」.
 
 #### Scenario: The next one is chosen
 
@@ -152,7 +165,14 @@ answer 4). When nothing is left, the pane SHALL say 「候補はもうありま�
 
 - **WHEN** 要確認 lists unlinked 出版社 names N1 and N2, N1 is chosen, and the
   owner confirms its suggested 出版社 in the pane
-- **THEN** N1 is no longer listed and N2 is chosen
+- **THEN** N2 is chosen at once, and once the link is sent N1 is no longer
+  listed
+
+#### Scenario: A kept add withdrawn offline
+
+- **WHEN** 要確認 lists kept adds K1 and K2, every request fails, K1 is chosen,
+  and the owner taps 取り下げる in the pane and confirms
+- **THEN** K2 is chosen at once, and K1 is still listed, reading 送信待ち
 
 ### Requirement: The choice survives a sync and a reload
 
@@ -196,8 +216,11 @@ action does; 見送り's key SHALL ask first. Each press SHALL act at most once:
 key held down SHALL decide only the candidate chosen when it was pressed, and
 SHALL NOT decide the items chosen after it. No key SHALL act while a text field
 has the focus or a menu or dialog is open, and a key SHALL NOT clear the choice.
-Every action SHALL stay available by touch alone (owner, 2026-12-23). The keys
-for the decisions are chosen in the design.
+Every action SHALL stay available by touch alone (owner, 2026-12-23). The
+decision keys SHALL be W for 買いたい, L for 後で, R for 調べる and D
+for 見送り, read by the key's position, so the keyboard's layout and input
+source don't change them, and SHALL NOT act with ⌘, ⌃ or ⌥ held (Gate 2 answer
+3).
 
 #### Scenario: ↓ moves the choice
 
