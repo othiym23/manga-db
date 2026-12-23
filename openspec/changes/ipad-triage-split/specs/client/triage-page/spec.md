@@ -224,8 +224,9 @@ for the decisions are chosen in the design.
 
 #### Scenario: Typing in a form
 
-- **WHEN** a kept add is chosen, its work search field has the focus, and the
-  owner types ↓ and the key for 後で
+- **WHEN** a kept add is chosen, the owner opens 本から作成 on it in the detail
+  pane, and types ↓ and the key for 後で while the dialog's work search field
+  has the focus
 - **THEN** the choice does not move and nothing is queued
 
 #### Scenario: Touch alone

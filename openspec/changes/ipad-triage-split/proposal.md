@@ -2,8 +2,8 @@
 
 Change issue: #444. **Full path.** The owner approved this proposal and the spec
 delta at Gate 1 on 2026-12-23, taking every recommendation; the answers are in
-`design.md` § "Gate 1 answers (owner, 2026-12-23)". `design.md` is still
-pre-design: it is brainstormed for Gate 2, and the plan follows for Gate 3.
+`design.md` § "Gate 1 answers (owner, 2026-12-23)". `design.md` is the design
+for Gate 2, and the plan follows for Gate 3.
 
 ## Why
 
