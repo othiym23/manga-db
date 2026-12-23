@@ -714,7 +714,9 @@ def test_circle_added_in_airtable_replaces_unknown(migrated_db):
     report = run_step(migrated_db, circle, [rec("A", **BOOK)])
     assert links(migrated_db) == [("夏の本", "ぱんだ亭", 1)]
     assert books(migrated_db)[0][1] == AP
-    assert removed(report) == ["同人誌_サークル"]  # the stand-in's link (D8)
+    # The stand-in's link is deleted (links above) but not reported: it was
+    # never an Airtable link (D8).
+    assert report.items == []
 
 
 @pytest.mark.docker

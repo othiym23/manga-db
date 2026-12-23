@@ -511,6 +511,11 @@ def step(
             lambda record, part: record in seen,
             {(r, part) for r, pairs in wanted.items() for part, _ in pairs},
             report,
+            # The stand-in circle's link is the loader's own fallback, not an
+            # Airtable link: deleted without a LINK_REMOVED item (D8).
+            silent=(lambda record, part: part == "unknown")
+            if target == "同人誌_サークル"
+            else None,
         )
 
     # 5. The links each loaded 同人誌 has now, and which the step will not move.

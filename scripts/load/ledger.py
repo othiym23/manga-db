@@ -602,6 +602,7 @@ def withdraw(
     in_scope: Callable[[str, str], bool],
     still_desired: set[tuple[str, str]],
     report: Report,
+    silent: Callable[[str, str], bool] | None = None,
 ) -> int:
     """Withdraw the target_table rows records of this run stop giving.
 
@@ -616,7 +617,9 @@ def withdraw(
     - another ledger source of the row remains: only this source is unlinked;
     - the row is gone (deleted in Postgres): its ledger entries are dropped;
     - the row's managed columns still hold what the loaders last wrote: the
-      row is deleted, then its ledger entries, and reported LINK_REMOVED;
+      row is deleted, then its ledger entries, and reported LINK_REMOVED,
+      unless silent(record, part) holds (a row the loader made itself, such
+      as the 同人誌 stand-in circle's link, was never removed in Airtable);
     - otherwise it is kept, with its ledger entries, and reported KEPT_EDITED.
 
     Returns the number of rows deleted. Callers run it before applying the
@@ -668,13 +671,14 @@ def withdraw(
             params,
         )
         _unlink(conn, d, key)
-        report.add(
-            Kind.LINK_REMOVED,
-            source_table,
-            record,
-            target=_label(d, key),
-            detail="removed in Airtable",
-        )
+        if silent is None or not silent(record, part):
+            report.add(
+                Kind.LINK_REMOVED,
+                source_table,
+                record,
+                target=_label(d, key),
+                detail="removed in Airtable",
+            )
         deleted += 1
     return deleted
 
