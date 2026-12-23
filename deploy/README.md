@@ -1926,7 +1926,8 @@ entry function, its op table and the origin check). Every command is one line.
    offline: until a 同期 after the update refreshes the device's copy, it has
    neither, and every 「送信」 is blocked. Enter one test 同人誌 online
    as 買いたい and one offline (airplane mode), then 同期. Mark the online test
-   同人誌 bought (not a real wanted copy: undoing that needs Studio). Open
+   同人誌 bought (not a real wanted copy: 「買いたいに戻す」 puts it back, §
+   33). Open
    「購入済みにする」's date sheet and check that it shows and closes properly
    (it has only been tested in desktop browsers). To remove the test rows, run
    this one line in Studio's SQL editor, once for each test 同人誌's id as
@@ -1941,6 +1942,57 @@ entry function, its op table and the origin check). Every command is one line.
 
 Rolling back is `deploy:sync` of the previous shop files; the migrations can
 stay (the old app never calls the function).
+
+### 33. Undo 「購入済みにする」
+
+The `undo-bought` change (#482) adds 「買いたいに戻す」 to the shop app: on an
+owned 同人誌 with a 購入済み copy, in circle browsing and in title search, one
+tap puts the copy back to 買いたい with no purchase date. It adds one migration,
+`20261224000500_undo_bought.sql` (the function `unmark_doujinshi_bought`). Every
+command is one line.
+
+1. Mac, in one terminal (leave it running): `mise run deploy:tunnel`. In
+   another, the dry run. Expected: the one file listed, nothing applied.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate -- --dry-run
+   ```
+
+2. Mac: the migration. Expected: `applied` once.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:migrate
+   ```
+
+3. Mac: the sync. It runs `deploy:migrated` and `deploy:stage-apps` first.
+
+   ```sh
+   env MIGRATE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:sync
+   ```
+
+4. OWNER, on euterpe: nothing. No compose file, worker or Storage policy
+   changes, so nothing is rebuilt or restarted.
+5. Mac: the smoke test (step 7). Expected: every check `PASS`.
+
+   ```sh
+   env SMOKE_PASSWORD="$(op item get manga-megami --fields label=password --reveal)" SMOKE_ANON_KEY="$(op item get manga-megami --fields label=ANON_KEY --reveal)" SMOKE_DSN="postgresql://postgres:$(op item get manga-megami --fields label=POSTGRES_PASSWORD --reveal)@127.0.0.1:15432/postgres" mise run deploy:smoke -- --url https://manga-megami.<tailnet>.ts.net --email "$(op item get manga-megami --fields label=username)"
+   ```
+
+6. OWNER, on the iPhone: open 漫画女神 online so it updates. Use a test
+   同人誌 that is 買いたい (enter one in the form if none is left from § 32).
+   - Online: in 検索, type its circle, tap 「購入済みにする」 on it and confirm
+     the date. It shows 「買いたいに戻す」. Tap that: it shows 買いたい with
+     「購入済みにする」 at once, and its card is back at the market preset.
+   - Offline (airplane mode): tap 「購入済みにする」 and confirm, then
+     「買いたいに戻す」. The menu's 同期 section shows no write waiting.
+   - Online again: mark it bought, 同期, then search its title. The result
+     shows 「買いたいに戻す」; tap it in airplane mode, and one write waits
+     until 同期.
+
+   Remove the test 同人誌 afterwards with § 32 step 7's line.
+
+Rolling back is `deploy:sync` of the previous shop files; the migration can stay
+(the old app never calls the function).
 
 ## Cutover from Airtable
 

@@ -3,8 +3,8 @@
 // #view-doujinshi, over the synced data, so it works with no network. The
 // rules are entry.js's; this module holds the view's state, draws it, keeps a
 // draft in prefs as the owner types, and queues the entry (sync.js kind
-// `doujinshi`). It also holds 「購入済みにする」 (D12: sync.js kind `bought`)
-// and its date sheet, #bought-sheet, offered by the form's duplicate notice,
+// `doujinshi`). It also holds 「購入済みにする」 (D12: sync.js kind `bought`),
+// its undo 「買いたいに戻す」 (undo-bought: kind `unbought`) and its date sheet, #bought-sheet, offered by the form's duplicate notice,
 // the market cards and circle browsing.
 import { snapshot } from "./cache.js";
 import {
@@ -24,7 +24,7 @@ import {
 import { applyLabels, t } from "./i18n.js";
 import { del, get, put } from "./idb.js";
 import { markableCopy, searchCircles } from "./search.js";
-import { applyEntry, enqueue, setLocalStatus } from "./sync.js";
+import { applyEntry, applyUnbought, dropWaitingBought, enqueue, setLocalStatus } from "./sync.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -482,6 +482,29 @@ export async function markBought(row, date) {
     );
   } finally {
     marking.delete(id);
+  }
+  hooks.refresh();
+  hooks.send();
+}
+
+// 「買いたいに戻す」 (undo-bought D1–D3, D5): puts `row`'s copy
+// ({個別資料_id, title}, search.js undoableCopy) back to `want` with no
+// purchase date, and shows it at once: the 同人誌 is wanted again, with
+// 「購入済みにする」, and its card is back at the market. When the copy's
+// 「購入済みにする」 write is still waiting to be sent, that write is dropped
+// instead and nothing is queued (D5); else kind `unbought` is queued. No
+// sheet: 「購入済みにする」 undoes it.
+const unmarking = new Set();
+export async function unmarkBought(row) {
+  const id = row.個別資料_id;
+  if (unmarking.has(id)) return;
+  unmarking.add(id);
+  try {
+    if (!(await dropWaitingBought(id))) {
+      await enqueue("unbought", { id, label: row.title }, (tx) => applyUnbought(tx, { id }));
+    }
+  } finally {
+    unmarking.delete(id);
   }
   hooks.refresh();
   hooks.send();

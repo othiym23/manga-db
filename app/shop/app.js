@@ -90,7 +90,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { refusalField } from "./entry.js";
-import { initEntryForm, openBoughtSheet, openEntryForm } from "./entry-form.js";
+import { initEntryForm, openBoughtSheet, openEntryForm, unmarkBought } from "./entry-form.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
 import { all, del, get, keys, put } from "./idb.js";
 import {
@@ -1734,6 +1734,11 @@ async function runPass(verdict, retry) {
     await scheduleNext(false, retry);
     return;
   }
+  // A pass that sent writes has a snapshot newer than the circles' last
+  // lookup, which still shows each copy as it was: drop that answer, so
+  // circle browsing draws from the snapshot and asks again (a 同人誌 marked
+  // bought or put back stayed as it was before; undo-bought D1).
+  if (result.state === "ok" && result.sent > 0) lookedUp = null;
   if (result.state === "ok") {
     // A failed write of the time must not stop the repeat below.
     try {
@@ -1833,6 +1838,11 @@ function attentionText(item) {
   const { reason } = item;
   const decision = item.kind === "triage" ? triageRefusal(reason) : null;
   if (decision) return `${name}: ${decision}`;
+  // A 同人誌 copy on a 購入 can't be put back (undo-bought D3), said from
+  // labels rather than the server's English.
+  if (item.kind === "unbought" && reason?.hint === "on_purchase") {
+    return `${name}: ${t("unbought.onPurchase")}`;
+  }
   const field = item.kind === "doujinshi" ? refusalField(reason?.details) : null;
   if (field) return `${name}: ${t("entry.refused").replace("{field}", t(field))}`;
   if (reason?.to !== undefined) {
@@ -2498,9 +2508,24 @@ $("#list").addEventListener("click", async (event) => {
   openBoughtSheet({ 個別資料_id: id, status: card.dataset.status, title: row.title });
 });
 
-// Circle browsing: 「購入済みにする」 on a wanted or pending 同人誌 (D12), and
-// 「同人誌を登録」 with the circle chosen (D13), back to the search after.
+// 「買いたいに戻す」 on an owned 同人誌, in circle browsing or title search
+// (undo-bought D1): no sheet.
+function unboughtClicked(event) {
+  const button = event.target.closest("button.unbought");
+  if (!button) return false;
+  unmarkBought({
+    個別資料_id: Number(button.dataset.copyId),
+    title: button.closest("li").querySelector(".title")?.textContent ?? "",
+  });
+  return true;
+}
+$("#search-results").addEventListener("click", unboughtClicked);
+
+// Circle browsing: 「購入済みにする」 on a wanted or pending 同人誌 (D12),
+// 「買いたいに戻す」 on an owned one (undo-bought D1), and 「同人誌を登録」
+// with the circle chosen (D13), back to the search after.
 $("#circle-results").addEventListener("click", (event) => {
+  if (unboughtClicked(event)) return;
   const bought = event.target.closest("button.bought");
   if (bought) {
     openBoughtSheet({
