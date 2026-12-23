@@ -161,11 +161,12 @@ they are when the list is redrawn by a sync, a load or a sort choice. A
 candidate newly listed above the chosen one SHALL NOT change the choice. The
 choice SHALL be remembered on the device by the item's id (a candidate's copy,
 an add's or a 出版社 name's), as it is made, and after a reload or a relaunch
-onto 新刊 the same item SHALL be chosen. When the remembered item is no longer
-listed, for example because it was decided on another device, the item now at
-its place in list order SHALL be chosen. The rule for which view the app reopens
-on (spec `client/shopping-pwa`, "The app reopens on 新刊 when it was shown
-last") is unchanged.
+onto 新刊 the same item SHALL be chosen, its fold opened if it is in one. A
+redraw SHALL NOT reopen a fold the owner closed, and a choice inside it SHALL be
+kept. When the remembered item is no longer listed, for example because it was
+decided on another device, the item now at its place in list order SHALL be
+chosen. The rule for which view the app reopens on (spec `client/shopping-pwa`,
+"The app reopens on 新刊 when it was shown last") is unchanged.
 
 #### Scenario: A sync keeps the choice and the place
 

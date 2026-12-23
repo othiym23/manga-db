@@ -53,9 +53,11 @@ What the code holds today (main 628a8eb):
 
 ## Constraints
 
-- **Browser floor: Safari 16.** Owner's device: 12.9″ iPad Pro, 1st gen;
-  iPadOS 16. That model stops at iPadOS 16, so every CSS and JS feature the
-  design uses must work in Safari 16 (see "The Safari 16 floor").
+- **Browser floor: Safari 16.7,** the last Safari for the device, which runs
+  iPadOS up to 16.7.x. The owner hasn't confirmed their exact version. Owner's
+  device: 12.9″ iPad Pro, 1st gen; iPadOS 16. That model stops at iPadOS 16, so
+  every CSS and JS feature the design uses must work in Safari 16.7 (see "The
+  Safari 16.7 floor").
 - **Width, not orientation:** 1100 CSS px. Landscape is 1366 px on the owner's
   iPad and portrait 1024 px.
 - **No new data and no schema change.** The pane shows only what
@@ -202,8 +204,12 @@ Inside the media query, a candidate card is drawn as a row:
 A closed fold's summary is already a row: its title, 巻次 range, count, mark and
 a chevron. A 要確認 `<li>` shows only its band and its name or title and ISBN,
 with its other children hidden. The chosen row carries `aria-current` and a
-tinted background, as on the board. Rows stay at least 44 px tall
-(`client/app-design`). 追加した資料's rows are unchanged and can't be chosen.
+tinted background, as on the board. The tint is a plain colour in a new
+variable, `--chosen` (about `#e3f5fd` light and `#1f3440` dark, set beside the
+theme's other colours), with a 3 px `--primary` bar at the row's start. It uses
+no `color-mix()`, which arrived in Safari 16.2, so it looks right on any 16.x.
+Rows stay at least 44 px tall (`client/app-design`). 追加した資料's rows are
+unchanged and can't be chosen.
 
 A tap on a row (anywhere on the card or `<li>`) chooses it. Its hidden buttons
 can't be hit. In one column a tap on a card's body does nothing new, and its
@@ -228,8 +234,17 @@ buttons work as today (my call).
   - **The key is still drawn:** re-mark it. The pane is not redrawn for a
     candidate, whose fields don't change. For a 要確認 item it is redrawn,
     because its state may now read 送信待ち (see D5 for presses).
-  - **The key is in a closed fold** (folds start closed each time 新刊 is
-    shown): open that fold and choose the card.
+  - **The key is in a closed fold:** what happens depends on the redraw.
+    - **Restoring a remembered choice** (the first resolve after 新刊 is shown,
+      which includes a reload or a relaunch, while folds start closed): open
+      that fold and choose the card.
+    - **Any later redraw** (a sync, a load, a sort choice): leave the fold as it
+      is. A fold the owner closed stays closed, and the choice inside it is
+      kept, as below.
+
+    `reconcileChoice({ restoring })` takes the flag. Only the resolve that ends
+    the "until both lists have drawn" wait passes `restoring: true`.
+
   - **The key is gone:** choose the item at the old index, clamped to the last.
     That one rule covers "the next after a decision", "the one before when it
     was the last", "decided elsewhere" and "nothing left".
@@ -240,8 +255,10 @@ buttons work as today (my call).
   「読み込み中…」.
 - **Nothing remembered** (a first launch): item 0. **Nothing listed:** the pane
   says 「候補はもうありません」.
-- **Closing a fold that holds the choice** keeps the choice. ↑ and ↓ then move
-  from the fold's place (my call).
+- **Closing a fold that holds the choice** keeps the choice, and the pane keeps
+  showing it. ↑ and ↓ then move from the fold's place (my call). The fold is not
+  reopened until the owner opens it, or the choice is restored after 新刊
+  is next shown.
 - **The list's place:** before a redraw, the chosen row's offset within the list
   pane is read; after it, the pane's `scrollTop` is set so the row is back at
   that offset. Safari has no CSS scroll anchoring (`overflow-anchor`), so it is
@@ -268,13 +285,27 @@ buttons work as today (my call).
     question 1.
 
   The field label 「発売日」 and the hint follow the board (my call): the pane
-  has the room the card lacked. New strings come as label pairs in `i18n.js`.
+  has the room the card lacked. New strings come as label pairs in `i18n.js`,
+  and each is listed for the label pass (#423):
+  - 「発売日未定」 / "No date": a new row label for an undated candidate
+    (question 2);
+  - 「判断すると次の候補が選ばれます。」 / "Deciding moves to the next
+    candidate.": the pane's hint;
+  - 「発売日」 / "Release date": the pane's field label, if it isn't already a
+    pair.
 
 - **A 要確認 item:** the card from the key's draw function, unchanged, so every
   action, `window.confirm` and dialog works through the delegated handlers on
   `#view-triage`. The pane is inside `#view-triage`. That card's `<li>` also
-  exists, compact, in the list, so `data-op-id` appears twice in the split; the
-  list's copy has its buttons hidden.
+  exists, compact, in the list, so `data-op-id` (or `data-variant-id`) appears
+  twice in the split; the list's copy has its buttons hidden. The delegated
+  handlers find their item with `closest()` from the button pressed, so they are
+  unaffected.
+- **Rule: an item is found by its id within the pane or within the list, never
+  document-wide.** Code that looks up `li[data-op-id=…]`,
+  `li[data-variant-id=…]` or `[data-copy-id=…]` scopes the query to
+  `#triage-detail` or `#triage-list-pane`, and so do the tests. The plan repeats
+  this rule in its Global Constraints.
 - **Deciding from the pane:** `decide()` changes from `decide(card, action)` to
   `decide(row, action)`. It disables the buttons on the list card and in the
   pane, keeps the `loadToken` bump and the `deciding` set, queues, removes the
@@ -358,6 +389,8 @@ the input source don't matter:
 - **The default viewport:** `_shop_context` passes
   `viewport={"width": 1024, "height": 768}` unless the caller gives one, and the
   twelve `finally` blocks restore that constant, not 1280 × 720.
+  - 1024 px is the owner's iPad's portrait width, so the default is also the
+    owner's portrait layout.
   - At 1024 px every existing test sees exactly what it sees at 1280 px today,
     because `body`'s 40rem cap gives the same 640 px column at both.
   - 新刊's tests and the 要確認 tests (`test_kept_adds_ask_for_owner`,
@@ -368,9 +401,13 @@ the input source don't matter:
   Rejected: pinning each 新刊 test to a phone width (dozens of edits, and 390 px
   would change what those tests measure).
 
-### D8. The Safari 16 floor
+### D8. The Safari 16.7 floor
 
-Every feature this design adds, checked against Safari 16.0 (iPadOS 16):
+Every feature this design adds, checked against Safari 16.7, the device's last.
+Each is in 16.0 or earlier, so the table holds for any 16.x the owner may be on.
+Features that arrived between 16.1 and 16.7 are allowed by the floor, but none
+is used, because the owner's exact version is unconfirmed: among them
+`color-mix()` (16.2) and regex lookbehind (16.4).
 
 | Feature                                           | Safari since                           | Use                                      |
 | ------------------------------------------------- | -------------------------------------- | ---------------------------------------- |
@@ -384,8 +421,9 @@ Every feature this design adds, checked against Safari 16.0 (iPadOS 16):
 | `KeyboardEvent.code`, `.repeat`                   | 10.1 / long before                     | the keys                                 |
 | `Element.scrollIntoView({ block })`               | 14 (no `smooth` before 15.4; not used) | turning                                  |
 | `localStorage`, `JSON`                            | long before 16                         | the choice                               |
+| A plain hex colour in a custom property           | long before 16                         | the chosen row's tint (no `color-mix()`) |
 
-Not used, because they are newer than 16:
+Not used, because they are newer than 16.7:
 
 - CSS: scroll anchoring (`overflow-anchor`, unsupported), CSS nesting,
   `text-wrap`, `@starting-style`, and the `popover` attribute;
@@ -393,9 +431,9 @@ Not used, because they are newer than 16:
   `Array.fromAsync`.
 
 A grep of `app/shop/*.js` and `shop.css` found nothing of the app's own beyond
-Safari 16 (newest: `subgrid`, 16.0; `Object.hasOwn` and `.at()`, 15.4). That is
-a grep, not a run. Playwright's WebKit is current, so Safari 16 is checked on
-the owner's iPad at Gate 4 (Risks).
+Safari 16.0 (newest: `subgrid`, 16.0; `Object.hasOwn` and `.at()`, 15.4). That
+is a grep, not a run. Playwright's WebKit is current, so Safari 16.7 is checked
+on the owner's iPad at Gate 4 (Risks).
 
 ## Testing
 
@@ -487,7 +525,7 @@ now says so. The behaviour is unchanged: a key in a dialog's field does nothing.
 
 ## Risks / Trade-offs
 
-- **[Safari 16 is not what the tests run]** → D8 avoids anything newer than
+- **[Safari 16.7 is not what the tests run]** → D8 avoids anything newer than
   16.0, and Gate 4 includes a check on the owner's iPad: the split at 1366, 1024
   portrait, keys, rotation and relaunch.
 - **[Hidden buttons and duplicate 要確認 items in the split's DOM]** → They are
@@ -526,16 +564,19 @@ differ from the Gate 1 boards or the spec delta.
    iOS alerts do). Today's card and the Gate 1 board have **買いたい, 後で,
    調べる, 見送り**. Recommended: **today's order,** so both layouts read the
    same and rotating never moves a button's meaning. 見送り is farthest from
-   買いたい in both orders. The keys (D6) don't depend on it.
+   買いたい in both orders. The keys (D6) don't depend on it. Claude Design
+   agrees: its board's order was habit, not a reason.
 2. **What a compact row shows.** The delta lists cover, title and 巻次, date and
    mark. The board also shows the edition when it isn't 単行本 (「特装版 ·
    1月24日」), and 「発売日未定」 for an undated candidate, which today's card
    simply leaves out. Recommended: **follow the board,** and widen the delta's
    row sentence to match. Both are on the card already or one label pair away,
-   and an edition tells two otherwise identical rows apart.
+   and an edition tells two otherwise identical rows apart. Claude Design
+   agrees.
 3. **The decision keys: W 買いたい, L 後で, R 調べる, D 見送り** (D6), with ↑/↓
    to move. The alternative is 1–4 by the bar's position, which changes meaning
-   if question 1 changes the order. Recommended: **the letters.**
+   if question 1 changes the order. Recommended: **the letters.** Claude Design
+   agrees: they don't depend on the bar's order, and D still asks first.
 4. **When the choice moves after linking a name or withdrawing a kept add.**
    Both writes are queued, and the item stays listed, reading 送信待ち, until a
    sync accepts them; offline, that can be a while. Recommended: **move at
@@ -543,4 +584,5 @@ differ from the Gate 1 boards or the spec delta.
    kept-add actions (再照会, a 出版社, 別の著作, the settle forms) keep the
    choice on the item until it leaves the list. The spec's rule ("when an action
    in the pane takes the chosen item off the list") would then read "or queues a
-   link or a withdrawal". The alternative is to wait for the sync.
+   link or a withdrawal". The alternative is to wait for the sync. Claude Design
+   agrees: move at once.
