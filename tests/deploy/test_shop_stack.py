@@ -1206,6 +1206,9 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
 # data-passes, triage-robustness D5). Each replaces cards, moving what a test
 # measures or scrolls. (A press that spans one is safe: a redraw waits while
 # a press is in progress, cart-tap-race D1.)
+# Async (navigator.locks.query), so polled with evaluate, which awaits it:
+# wait_for_function doesn't await a returned Promise and takes it as truthy,
+# so a wait_for_function(SYNC_IDLE) returned at once (till-safety, PR #463).
 SYNC_IDLE = """async () => {
   const { held, pending } = await navigator.locks.query();
   if ([...held, ...pending].some((lock) => lock.name === "shop-sync")) return false;
@@ -1213,8 +1216,13 @@ SYNC_IDLE = """async () => {
 }"""
 
 
-def _sync_idle(page) -> None:
-    page.wait_for_function(SYNC_IDLE)
+def _sync_idle(page, timeout: float = 15) -> None:
+    """Waits until no sync pass, or its redraws and image run, is running.
+    Waits through the page, never time.sleep, as _await_status does."""
+    deadline = time.monotonic() + timeout
+    while not page.evaluate(SYNC_IDLE):
+        assert time.monotonic() < deadline, "sync never went idle"
+        page.wait_for_timeout(50)
 
 
 # Records each text the status pill shows, from now on.
