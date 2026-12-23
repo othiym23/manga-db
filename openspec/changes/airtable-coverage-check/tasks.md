@@ -30,7 +30,7 @@ One item per task in `plan.md`.
 
 ## 4. Cutover
 
-- [ ] 4.1 deploy/README step 11 and the "Cutover from Airtable" section;
+- [x] 4.1 deploy/README step 11 and the "Cutover from Airtable" section;
       CLAUDE.md's `docs/cutover/` (plan Task 8)
 
 ## 5. Verification

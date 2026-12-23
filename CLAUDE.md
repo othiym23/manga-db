@@ -166,6 +166,8 @@ procedure, Studio access and recovery are in `deploy/README.md`.
   `~/projects/manga-db-private/icon-sources/` (`MANGA_ICON_SOURCES`). The
   committed icons and `app/icon-sources/` are placeholders. Needs macOS only
   when the art is present.
+- `docs/cutover/`: the cutover run's coverage summary (`deploy/README.md`,
+  "Cutover from Airtable").
 - `data/` (gitignored): Airtable dumps and `review/` load reports. The record ID
   → PK mapping lives in the database (`ingest.load_source`).
 - `openspec/specs/`: change **only** through `/opsx:archive`.
