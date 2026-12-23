@@ -4,7 +4,7 @@
 
 ### Requirement: 新刊 splits on a wide window
 
-While the window is at least 1000 CSS pixels wide (Gate 1 question 1), 新刊
+While the window is at least 1100 CSS pixels wide (Gate 1 answer 1), 新刊
 SHALL show two panes side by side: a list pane and a detail pane (requirement
 "The detail pane shows the chosen item"). The list pane SHALL hold 新刊's
 sections, their headings, the 出版社 › シリーズ groups, the folds and the
@@ -16,8 +16,9 @@ rows. A tap on a candidate's row SHALL choose it, and the chosen row SHALL be
 marked. While the window is narrower, 新刊 SHALL be shown as one column of
 cards, each with its actions, as it is without this requirement. The change
 between the two SHALL follow the window's width as it changes, and SHALL keep
-the chosen item (requirement "The choice survives a sync and a reload"). No
-other view of the app SHALL change its layout with the window's width.
+the chosen item (requirement "The choice survives a sync and a reload"): in one
+column the chosen item's card SHALL be scrolled into view, and back in the split
+the same item SHALL be chosen.
 
 #### Scenario: An iPad held landscape
 
@@ -27,22 +28,25 @@ other view of the app SHALL change its layout with the window's width.
 
 #### Scenario: An iPad held portrait
 
-- **WHEN** 新刊 lists three candidates in a window 820 px wide
+- **WHEN** 新刊 lists three candidates in a window 1024 px wide
 - **THEN** it shows one column of cards, each with its four actions, and no
   detail pane
 
 #### Scenario: Turned while a candidate is chosen
 
-- **WHEN** 新刊 is shown 1180 px wide with the second candidate chosen, the
-  window becomes 820 px wide, and then 1180 px wide again
-- **THEN** the second candidate is chosen in the detail pane
+- **WHEN** 新刊 is shown 1366 px wide with the fifth candidate chosen, and the
+  window becomes 1024 px wide
+- **THEN** 新刊 is one column of cards with their actions, with the fifth
+  candidate's card in view
+- **WHEN** the window then becomes 1366 px wide again
+- **THEN** the split is shown with the fifth candidate chosen in the detail pane
 
-#### Scenario: A folded work in the list pane
+#### Scenario: A folded work chosen by a tap
 
-- **WHEN** 新刊 is shown 1180 px wide and a work has four candidates in one
-  シリーズ
-- **THEN** the list pane shows one row for the work with its 巻次 range and
-  count, and a tap on it shows its four candidates' rows beneath it
+- **WHEN** 新刊 is shown 1180 px wide, a work has four candidates in
+  one シリーズ, and the owner taps its closed fold
+- **THEN** the fold opens in place to its four candidates' rows, and its first
+  candidate is chosen in the detail pane
 
 #### Scenario: Other views keep one column
 
@@ -61,7 +65,7 @@ the outbox, and a tap on an action SHALL count when a load of the list redraws
 between its press and its release. A 要確認 item (an unlinked 出版社 name or a
 kept add) SHALL be chosen by a tap as a candidate is, and the pane SHALL then
 show it with its band and every action and form it has in the single column
-(Gate 1 question 4). The rows of 追加した資料 SHALL NOT be chosen. When 新刊 is
+(Gate 1 answer 5). The rows of 追加した資料 SHALL NOT be chosen. When 新刊 is
 shown and no item is chosen, the first item in list order SHALL be chosen, so
 the pane is not blank while anything is listed. With nothing listed, the pane
 SHALL say 「候補はもうありません」.
@@ -111,12 +115,15 @@ SHALL say 「候補はもうありません」.
 
 ### Requirement: A decision chooses the next item
 
-In the split, when a decision on the chosen candidate is queued, the item after
-it in list order SHALL be chosen, or, when it was the last, the item before it.
-The order SHALL be the list pane's as drawn (sections, groups, the chosen sort,
-and the candidates inside an open fold). A candidate in a closed fold SHALL be
-chosen only through its fold. When nothing is left, the pane SHALL say
-「候補はもうありません」.
+In the split, when an action in the pane takes the chosen item off the list (a
+decision on a candidate, a 出版社 name linked, a kept add withdrawn), the item
+after it in list order SHALL be chosen, or, when it was the last, the item
+before it (Gate 1 answer 6). The order SHALL be the list pane's as drawn
+(sections, groups, the chosen sort, and the candidates inside an open fold). A
+closed fold SHALL be one item in that order: choosing it, by a tap, by a key
+(requirement "A hardware keyboard moves the choice and decides") or as the next
+item after an action, SHALL open it and choose its first candidate (Gate 1
+answer 4). When nothing is left, the pane SHALL say 「候補はもうありません」.
 
 #### Scenario: The next one is chosen
 
@@ -135,17 +142,30 @@ chosen only through its fold. When nothing is left, the pane SHALL say
   owner taps 後で
 - **THEN** 巻次 8 is chosen
 
+#### Scenario: The next item is a closed fold
+
+- **WHEN** candidate A is chosen, the next item in list order is a closed fold
+  of 巻次 1–4, and the owner taps 買いたい
+- **THEN** the fold opens and its first candidate is chosen
+
+#### Scenario: A name linked from the pane
+
+- **WHEN** 要確認 lists unlinked 出版社 names N1 and N2, N1 is chosen, and the
+  owner confirms its suggested 出版社 in the pane
+- **THEN** N1 is no longer listed and N2 is chosen
+
 ### Requirement: The choice survives a sync and a reload
 
 In the split, the chosen item and the list pane's scroll position SHALL stay as
 they are when the list is redrawn by a sync, a load or a sort choice. A
 candidate newly listed above the chosen one SHALL NOT change the choice. The
-choice SHALL be remembered on the device by its copy, as it is made, and after a
-reload or a relaunch onto 新刊 the same item SHALL be chosen. When the
-remembered item is no longer listed, for example because it was decided on
-another device, the item now at its place in list order SHALL be chosen. The
-rule for which view the app reopens on (spec `client/shopping-pwa`, "The app
-reopens on 新刊 when it was shown last") is unchanged.
+choice SHALL be remembered on the device by the item's id (a candidate's copy,
+an add's or a 出版社 name's), as it is made, and after a reload or a relaunch
+onto 新刊 the same item SHALL be chosen. When the remembered item is no longer
+listed, for example because it was decided on another device, the item now at
+its place in list order SHALL be chosen. The rule for which view the app reopens
+on (spec `client/shopping-pwa`, "The app reopens on 新刊 when it was shown
+last") is unchanged.
 
 #### Scenario: A sync keeps the choice and the place
 
@@ -195,6 +215,12 @@ for the decisions are chosen in the design.
 - **WHEN** A is chosen of A, B and C, and the owner holds down the key for 後で
   until the keyboard repeats it
 - **THEN** only A is queued as `queued`, and B is chosen and still listed
+
+#### Scenario: ↓ onto a closed fold
+
+- **WHEN** candidate A is chosen, the next item is a closed fold, and the owner
+  presses ↓
+- **THEN** the fold opens and its first candidate is chosen
 
 #### Scenario: Typing in a form
 

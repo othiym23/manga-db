@@ -6,7 +6,7 @@ written before the code it pins. The spec delta is the authority.
 
 ## 1. Gates
 
-- [ ] 1.1 Gate 1: the owner approves the proposal and the spec delta, and
+- [x] 1.1 Gate 1: the owner approves the proposal and the spec delta, and
       answers its questions (verified by the gate comment on #444)
 - [ ] 1.2 Design brainstormed into `design.md`, and Gate 2 approved (verified by
       the gate comment on #444)
