@@ -193,12 +193,12 @@ owner's iPad's portrait width, and it gives the same 640 px column as 1280 px
 - `#triage-detail` is hidden below 1100 px.
 
 - [ ] **Step 1: Write the failing test** `test_triage_split_layout`, first part.
-      The world has five candidates: one 特装版 released 1月24日, one 単行本
+      The world has five candidates: one 新装版 released 1月24日, one 単行本
       with no date, and a 著作 with four in one シリーズ. At `SPLIT_VIEWPORT` it
       asserts:
   - `#triage-detail` is visible;
   - no `#triage-list-pane article.candidate button[data-action]` is visible;
-  - the 特装版 row's visible text contains 「特装版」 and 「1月24日」, and the
+  - the 新装版 row's visible text contains 「新装版」 and 「1月24日」, and the
     undated row's contains 「発売日未定」 and no edition;
   - each row's height is at least 44.
 - [ ] **Step 2:** Then, in the same test:
@@ -286,7 +286,7 @@ owner's iPad's portrait width, and it gives the same 640 px column as 1280 px
   - In `test_triage_split_layout`:
     - on first show the first candidate is chosen (`aria-current="true"` on its
       row, and its title in `#triage-detail .title`);
-    - tapping the 特装版 row shows its title, 巻次, 「特装版」, 「1月24日」,
+    - tapping the 新装版 row shows its title, 巻次, 「新装版」, 「1月24日」,
       出版社, シリーズ and ISBN in the pane, with buttons reading 買いたい,
       後で, 調べる, 見送り in that order;
     - tapping the closed fold opens it, and its first card is chosen;

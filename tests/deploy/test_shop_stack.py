@@ -4525,8 +4525,8 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
     client/triage-page: An iPad held landscape; A row's edition and missing
     date; An iPad held portrait). Five candidates, one 新装版 released
     1月24日 and one 単行本 with no date, and a 著作 with four in one
-    シリーズ (a fold). The spec's 特装版 is a 版表示, not an edition_type, so
-    the edition shown is 新装版's."""
+    シリーズ (a fold). In the split the document itself doesn't scroll
+    (design D1), and the NDL credit stays in view under the panes."""
     page = shop_signed_in
     isbn = iter(_isbn13(f"9784773{n:05d}") for n in range(20))
     special = add_candidate(
@@ -4562,6 +4562,13 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
 
     def split_shown(where) -> None:
         expect(pane).to_be_visible()
+        # The document doesn't scroll in the split (design D1), and the
+        # NDL credit is still drawn, under the panes.
+        fits = page.evaluate(
+            "() => document.scrollingElement.scrollHeight <= innerHeight"
+        )
+        assert fits, where
+        expect(page.locator("#credit")).to_be_in_viewport()
         expect(list_buttons).to_have_count(4 * len(singles))
         hidden = list_buttons.evaluate_all(
             "(all) => all.every((b) => b.getClientRects().length === 0)"
@@ -4600,6 +4607,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         page.evaluate(PULL_FROM, ["#triage-list-pane .section-head", True])
         expect(strip).to_be_hidden()
         page.set_viewport_size({"width": 1180, "height": 400})  # the pane scrolls
+        split_shown("1180 × 400")
         list_pane.evaluate("(pane) => { pane.scrollTop = 40; }")
         assert list_pane.evaluate("(pane) => pane.scrollTop") > 0
         assert page.evaluate("() => document.scrollingElement.scrollTop") == 0

@@ -2259,22 +2259,43 @@ details[open] > summary.section-head::before {
    triage.js's SPLIT_QUERY holds the same 1100 px, and the two must agree.
    Scoped to 新刊 (html[data-panel], set by app.js showPanel), so other views
    keep body's one column. Under the header, a list pane and a detail pane,
-   each as tall as the window below the header and scrolling on its own. */
+   each scrolling on its own, and the credit under them. The page is a
+   column exactly as tall as the window, so the document never scrolls (D1):
+   the panes take what the header, the pull strip, 要確認 (#attention) and
+   the credit leave. */
 @media (min-width: 1100px) {
   html[data-panel="triage"] body {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
     max-width: none;
     padding-bottom: 0;
   }
 
+  html[data-panel="triage"] :is(main, #app) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  html[data-panel="triage"] #credit {
+    flex: none;
+    margin: 0.25rem 0;
+  }
+
   html[data-panel="triage"] #view-triage {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(20rem, 26rem) 1fr;
+    grid-template-rows: minmax(0, 1fr);
     gap: 0 1rem;
   }
 
   html[data-panel="triage"] #triage-list-pane,
   html[data-panel="triage"] #triage-detail {
-    height: calc(100dvh - var(--header-height));
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
   }

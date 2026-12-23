@@ -29,10 +29,10 @@ the same item SHALL be chosen.
 
 #### Scenario: A row's edition and missing date
 
-- **WHEN** 新刊 is shown 1180 px wide with a 特装版 candidate released on
+- **WHEN** 新刊 is shown 1180 px wide with a 新装版 candidate released on
   1月24日
   and a 単行本 candidate with no release date
-- **THEN** the first row reads 「特装版 · 1月24日」, and the second reads
+- **THEN** the first row reads 「新装版 · 1月24日」, and the second reads
   「発売日未定」 with no edition
 
 #### Scenario: An iPad held portrait
