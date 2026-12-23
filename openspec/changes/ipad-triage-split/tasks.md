@@ -15,7 +15,7 @@ Size: about 5.5 hours. No schema change, no NDL request.
 
 ## 2. Implementation (plan tasks)
 
-- [ ] 2.1 Stack tests default to 1024 × 768; every 新刊 and 要確認 stack test
+- [x] 2.1 Stack tests default to 1024 × 768; every 新刊 and 要確認 stack test
       still passes (plan Task 1)
 - [ ] 2.2 The split layout and compact rows at 1100 px:
       `test_triage_split_layout` (first part) and `test_header_names_the_view`

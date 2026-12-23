@@ -532,6 +532,13 @@ def _world(stack) -> dict:
     }
 
 
+# The iPad's portrait size: below the split width (1100 px), so 新刊 stays in
+# one column by default, with the same 640 px column as 1280 px. A split test
+# passes SPLIT_VIEWPORT (ipad-triage-split).
+SHOP_VIEWPORT = {"width": 1024, "height": 768}
+SPLIT_VIEWPORT = {"width": 1180, "height": 820}
+
+
 def _shop_context(webkit, stack, **options):
     """A browser context that serves app/shop/ at /shop/, with config.js
     holding the stack's anon key, and no service worker. `options` go to
@@ -553,7 +560,8 @@ def _shop_context(webkit, stack, **options):
             content_type=MIME.get(path.suffix, "application/octet-stream"),
         )
 
-    context = webkit.new_context(service_workers="block", **options)
+    viewport = options.pop("viewport", SHOP_VIEWPORT)
+    context = webkit.new_context(service_workers="block", viewport=viewport, **options)
     context.route(f"{API}/shop/**", serve)
     context.route(COVER_ROUTE, _placeholder)
     return context
@@ -648,6 +656,7 @@ RESET_DEVICE = """() => new Promise((resolve, reject) => {
     t.objectStore("prefs").delete("newStores");
     t.objectStore("prefs").delete("view"); // the remembered view (D14), as kept before
     localStorage.removeItem("shop.view"); // and now (triage-robustness D4)
+    localStorage.removeItem("shop.triageChoice"); // the split's chosen candidate
     t.objectStore("prefs").delete("board"); // the receipt being entered (till-safety D2)
     t.objectStore("prefs").delete("addsOpen"); // 追加した資料 open (triage-layout D3)
     t.objectStore("prefs").delete("triageSort"); // 新刊's sort (triage-layout D7)
@@ -1221,7 +1230,7 @@ def test_header_names_the_view(stack, no_candidates, shop_signed_in):
                         panel = page.locator(f'[data-view-panel="{view}"]')
                         expect(panel.locator("h2.visually-hidden")).to_have_count(1)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # True once no sync pass holds or waits for the sync lock (sync.js
@@ -1466,7 +1475,7 @@ def test_want_list_order(stack, world, shop_signed_in):
             assert abs(got["top"] - got["header"]) <= 1, where
             assert got["shown"], where
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
     # The used bookstore list: one heading per 出版社.
     _preset(page, "used")
     used = page.locator("#list h2.group-publisher")
@@ -1615,7 +1624,7 @@ def test_list_controls_fit(stack, world, shop_signed_in):
         _preset(page, "used")
         expect(page.locator('#presets [aria-pressed="true"]')).to_have_count(1)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_isbn_not_truncated_320px(stack, world, shop_signed_in):
@@ -3655,7 +3664,7 @@ def test_triage_action_buttons_fit_a_narrow_phone(stack, no_candidates, shop_sig
                     assert not overflows, (width, lang, label)
                     assert w >= 44 and h >= 44, (width, lang, label, w, h)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_triage_offline_says_so_and_reloads_on_reconnect(
@@ -4252,7 +4261,7 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         expect(three.locator(".fold-count")).to_have_text("2冊")
         expect(three.locator("article.candidate")).to_have_count(2)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # 候補's heading under the bar, and the group's under it (sticky settled).
@@ -4414,7 +4423,7 @@ def test_triage_sort_menu(stack, world, no_candidates, shop_signed_in):
         page.locator("#triage-list details.fold > summary").first.focus()
         expect(menu).to_be_hidden()
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_triage_list_cleared_when_session_drops(stack, no_candidates, shop_signed_in):
@@ -6130,7 +6139,7 @@ def _owned_copies(page, lang: str) -> None:
         page.set_viewport_size({"width": width, "height": 844})
         (box,) = _controls(page, ".owned-copies", "#scan-result")
         assert box["lines"] == 1 and not box["wide"], (width, lang, box)
-    page.set_viewport_size({"width": 1280, "height": 720})
+    page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # Owned results' images (triage-layout D9) -----------------------------------
@@ -6535,7 +6544,7 @@ def test_untracked_offers_add(shop_signed_in):
                 assert abs((add[3] - add[2]) - (row[3] - row[2])) < 1, (where, add, row)
     finally:
         _from_menu(page, '[data-lang="ja"]')
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def _add_copy(stack, copy_id: int, status: str) -> int:
@@ -6736,7 +6745,7 @@ def test_scan_verdicts(stack, world, shop_signed_in):
         page.emulate_media(color_scheme="no-preference")
         _from_menu(page, '[data-lang="ja"]')
         _from_menu(page, '[data-menu="list"]')
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 def test_pending_copy_into_cart_from_scan(stack, world, shop_signed_in):
@@ -7272,7 +7281,7 @@ def test_read_printed_isbn(stack, world, shop_signed_in):
     finally:
         _from_menu(page, '[data-lang="ja"]')
         _from_menu(page, '[data-menu="list"]')  # the view a reload restores
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
     _fresh(page)  # the fake camera's record of asks and tracks starts anew
     _open_scan(page)
     page.wait_for_function(LIVE_ENABLED)
@@ -9554,7 +9563,7 @@ def test_labels_and_tap_areas(stack, world, no_candidates, shop_signed_in):
         finally:
             page.context.set_offline(False)
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 IMPRINT = ("ASCII Media Works", "ASCII MEDIA WORKS")  # sample names (spec)
@@ -9777,7 +9786,7 @@ def test_names_break_between_parts(stack, world, shop_signed_in):
             faults += _title_faults(result.locator(".title"), title, "12", "scan")
         assert not faults, "\n".join(map(str, faults))
     finally:
-        page.set_viewport_size({"width": 1280, "height": 720})
+        page.set_viewport_size(SHOP_VIEWPORT)
 
 
 # The board's fields as the owner sees them: the store, money fields, receipt
