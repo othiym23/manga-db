@@ -1,5 +1,6 @@
-"""The 同人誌 step: Airtable 同人誌 -> 同人誌, its circle and event links, and one
-owned copy (change doujinshi, design D11-D16; spec ingestion/airtable-loaders).
+"""The 同人誌 step: Airtable 同人誌 -> 同人誌, its circle and event links, its
+作家 as credits, and one owned copy (change doujinshi, design D11-D16; change
+doujinshi-loads, D4-D7; spec ingestion/airtable-loaders).
 """
 
 import re
@@ -13,11 +14,13 @@ from psycopg import sql
 import access_points
 import config
 import ledger
+import people
 from ledger import Desired
 from report import Kind, Report
 
 SOURCE = "同人誌"
 CIRCLE_SOURCE = "サークル"
+AUTHOR_SOURCE = "著者"
 WORK_SOURCE = "作品"
 
 
@@ -60,6 +63,7 @@ class Planned:
     defaulted: bool  # the Content rating was empty
     event: tuple[str, int] | None  # (即売会 優先名称, 回次)
     circles: list[str]  # サークル record ids, in Airtable link order, no repeats
+    authors: list[str]  # 作家 (著者) record ids, in Airtable link order, no repeats
 
 
 def plan(records: list[dict], report: Report) -> list[Planned]:
@@ -108,6 +112,7 @@ def plan(records: list[dict], report: Report) -> list[Planned]:
                 defaulted=defaulted,
                 event=event,
                 circles=list(dict.fromkeys(f.get("サークル") or [])),
+                authors=list(dict.fromkeys(f.get("作家") or [])),
             )
         )
     return planned
@@ -143,6 +148,47 @@ def resolve_circles(
                 f"サークル link with {circle}: not loaded",
             )
     return links or [("unknown", unknown_id)]
+
+
+def resolve_credits(
+    p: Planned, person_ids: dict[str, int], report: Report
+) -> list[tuple[str, int]]:
+    """(著者 record id, 個人_id) per 作家 link, in order (design D4).
+
+    A 著者 record not in person_ids (not loaded as 個人) is UNRESOLVED and
+    left out. When two records resolve to one 個人, the first keeps it."""
+    credits: list[tuple[str, int]] = []
+    for author in p.authors:
+        if author not in person_ids:
+            report.add(
+                Kind.UNRESOLVED,
+                SOURCE,
+                p.record,
+                "同人誌_関連",
+                f"作家 link with {author}: not loaded as 個人",
+            )
+        elif person_ids[author] not in {i for _, i in credits}:
+            credits.append((author, person_ids[author]))
+    return credits
+
+
+def guest_credits(
+    credits: list[tuple[str, int]],
+    circles: list[int],
+    members: set[tuple[int, int]],
+) -> list[tuple[str, int]]:
+    """The credits whose 個人 is a member of none of circles (design D5).
+
+    circles: the record's loaded circles, without the stand-in; with none,
+    there is nothing to be a member of, so no credit is a guest.
+    members: (個人_id, サークル_id) pairs."""
+    if not circles:
+        return []
+    return [
+        (author, person)
+        for author, person in credits
+        if not any((person, c) in members for c in circles)
+    ]
 
 
 def fanwork_links(
@@ -328,7 +374,8 @@ def step(
     # Airtable may reorder a record's circles: positions are rewritten row by
     # row, so the order key is checked at commit.
     conn.execute(
-        'SET CONSTRAINTS "同人誌_サークル_同人誌_id_display_order_key" DEFERRED'
+        'SET CONSTRAINTS "同人誌_サークル_同人誌_id_display_order_key", '
+        '"同人誌_関連_同人誌_id_display_order_key" DEFERRED'
     )
 
     # 1. Circle ids (rows that still exist), the unknown stand-in, and every
@@ -348,12 +395,14 @@ def step(
         i for (i,) in conn.execute('SELECT "サークル_id" FROM stand_in_circle')
     }
 
-    # 2. Plan, circles and iterations.
+    # 2. Plan, circles, credits and iterations.
     planned = plan(records, report)
     seen = {p.record for p in planned}
     links = {
         p.record: resolve_circles(p, circle_ids, unknown_id, report) for p in planned
     }
+    person_ids = people.person_ids(conn, all_records[AUTHOR_SOURCE])
+    credits = {p.record: resolve_credits(p, person_ids, report) for p in planned}
     iterations = _iterations(conn, {p.event for p in planned if p.event})
 
     # 3. The 同人誌 this step loaded before, whose rows still exist.
@@ -366,30 +415,42 @@ def step(
         if k["id"] in stored
     }
 
-    # 4. Withdraw the circle links no record gives any more, so that what is
-    # read next is what stays (design D7).
-    ledger.withdraw(
-        conn,
-        SOURCE,
-        "同人誌_サークル",
-        seen,
-        {(r, part) for r, pairs in links.items() for part, _ in pairs},
-        report,
-    )
+    # 4. Withdraw the circle links and credits no record gives any more, so
+    # that what is read next is what stays (design D7).
+    for target, wanted in (("同人誌_サークル", links), ("同人誌_関連", credits)):
+        ledger.withdraw(
+            conn,
+            SOURCE,
+            target,
+            seen,
+            {(r, part) for r, pairs in wanted.items() for part, _ in pairs},
+            report,
+        )
 
     # 5. The links each loaded 同人誌 has now, and which the step will not move.
-    movable = {
-        (k["同人誌_id"], k["サークル_id"])
-        for k in ledger.unedited(conn, SOURCE, "同人誌_サークル")
+    links_now = {
+        target: _links_now(
+            conn,
+            target,
+            column,
+            set(loaded.values()),
+            {
+                (k["同人誌_id"], k[column])
+                for k in ledger.unedited(conn, SOURCE, target)
+            },
+        )
+        for target, column in (
+            ("同人誌_サークル", "サークル_id"),
+            ("同人誌_関連", "個人_id"),
+        )
     }
-    circles_now = _links_now(
-        conn, "同人誌_サークル", "サークル_id", set(loaded.values()), movable
-    )
 
-    def now(record: str) -> tuple[dict[int, int], dict[int, int]]:
+    def now(
+        record: str, target: str = "同人誌_サークル"
+    ) -> tuple[dict[int, int], dict[int, int]]:
         if record not in loaded:
             return {}, {}
-        return circles_now[loaded[record]]
+        return links_now[target][loaded[record]]
 
     # 6. A stand-in only alone: a record that gives no circle wants none when
     # the owner's circle stands and the stand-in was never loaded for it. One
@@ -406,6 +467,12 @@ def step(
     # 7. Place the wanted links around the fixed ones.
     placed = {
         p.record: place([c for _, c in links[p.record]], now(p.record)[1])
+        for p in planned
+    }
+    placed_credits = {
+        p.record: place(
+            [i for _, i in credits[p.record]], now(p.record, "同人誌_関連")[1]
+        )
         for p in planned
     }
 
@@ -494,6 +561,23 @@ def step(
         if p.record in ids
         for part, circle in links[p.record]
     ]
+    credit_links = [
+        Desired(
+            SOURCE,
+            p.record,
+            "同人誌_関連",
+            author,
+            {"同人誌_id": ids[p.record], "個人_id": person},
+            {
+                "同人誌_id": ids[p.record],
+                "個人_id": person,
+                "display_order": placed_credits[p.record][person],
+            },
+        )
+        for p in planned
+        if p.record in ids
+        for author, person in credits[p.record]
+    ]
     event_links = [
         Desired(
             SOURCE,
@@ -519,28 +603,56 @@ def step(
     ):
         still = {(d.source_record, d.part) for d in desired}
         ledger.withdraw(conn, SOURCE, target, seen, still, report)
-    applied = ledger.apply(conn, circle_links + event_links + fanworks, report)
+    applied = ledger.apply(
+        conn, circle_links + credit_links + event_links + fanworks, report
+    )
 
     # 10. A link placed off its rank, that was not there and was written now.
     for p in planned:
         if p.record not in ids:
             continue
-        current = now(p.record)[0]
-        for rank, (part, circle) in enumerate(links[p.record], start=1):
-            n = placed[p.record][circle]
-            if (
-                n != rank
-                and circle not in current
-                and (SOURCE, p.record, "同人誌_サークル", part) in applied
-            ):
-                report.add(
-                    Kind.POSITION_TAKEN,
-                    SOURCE,
-                    p.record,
-                    "同人誌_サークル",
-                    f"サークル link with {part} placed at {n}: "
-                    f"position {rank} is held in Postgres",
-                )
+        for target, field, wanted, positions in (
+            ("同人誌_サークル", "サークル", links, placed),
+            ("同人誌_関連", "作家", credits, placed_credits),
+        ):
+            current = now(p.record, target)[0]
+            for rank, (part, other) in enumerate(wanted[p.record], start=1):
+                n = positions[p.record][other]
+                if (
+                    n != rank
+                    and other not in current
+                    and (SOURCE, p.record, target, part) in applied
+                ):
+                    report.add(
+                        Kind.POSITION_TAKEN,
+                        SOURCE,
+                        p.record,
+                        target,
+                        f"{field} link with {part} placed at {n}: "
+                        f"position {rank} is held in Postgres",
+                    )
+
+    # 11. Credited 作家 who are members of none of the record's circles: a
+    # finding about the data, reported on every run while it holds (D5).
+    members = set(
+        conn.execute('SELECT "個人_id", "サークル_id" FROM "個人_サークル"').fetchall()
+    )
+    person_aps = dict(
+        conn.execute('SELECT id, "典拠形アクセス・ポイント" FROM "個人"').fetchall()
+    )
+    for p in planned:
+        if p.record not in ids:
+            continue
+        circles_given = [c for _, c in links[p.record] if c not in stand_ins]
+        for author, person in guest_credits(credits[p.record], circles_given, members):
+            report.add(
+                Kind.GUEST_CREDIT,
+                SOURCE,
+                p.record,
+                "同人誌_関連",
+                f"作家 {author} ({person_aps[person]}) is a member of none of "
+                "the record's circles",
+            )
 
     # One owned copy per record, then the records gone from Airtable.
     ledger.apply(conn, [copy_row(r, i) for r, i in sorted(ids.items())], report)

@@ -265,6 +265,29 @@ def test_series_link_to_unloaded_work_is_unresolved():
     assert reported == [(Kind.UNRESOLVED, A)]
 
 
+# Pure: credits (design D4).
+
+P1, P2, P3, P4, P5 = (rec(f"P{n}")["id"] for n in range(1, 6))
+
+
+@pytest.mark.parametrize(
+    ("authors", "person_ids", "expected", "unresolved"),
+    [
+        ([P1, P2], {P1: 1, P2: 2}, [(P1, 1), (P2, 2)], []),  # order
+        ([P1, P2], {P1: 1, P2: 1}, [(P1, 1)], []),  # two records, one 個人
+        ([P1, P5], {P1: 1}, [(P1, 1)], [P5]),  # unresolved
+    ],
+)
+def test_resolve_credits(authors, person_ids, expected, unresolved):
+    (p,), _ = plan(rec("A", **BOOK | {"作家": authors}))
+    report = Report()
+    assert doujinshi.resolve_credits(p, person_ids, report) == expected
+    assert [(i.kind, i.target, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, "同人誌_関連", f"作家 link with {r}: not loaded as 個人")
+        for r in unresolved
+    ]
+
+
 # Docker: the step.
 
 import psycopg  # noqa: E402
@@ -291,11 +314,19 @@ def test_step_is_registered():
     assert module.STEPS["同人誌"] is doujinshi.step
 
 
-def run_step(dsn, circle_records, doujinshi_records, work_records=()):
+def run_step(
+    dsn,
+    circle_records,
+    doujinshi_records,
+    work_records=(),
+    author_records=(),
+    images=None,
+):
     report = Report()
+    authors = list(author_records)
     with psycopg.connect(dsn) as conn:
-        people.step(conn, {"著者": []}, report)
-        circles.step(conn, {"著者": [], "サークル": circle_records}, report)
+        people.step(conn, {"著者": authors}, report)
+        circles.step(conn, {"著者": authors, "サークル": circle_records}, report)
         if work_records:
             works.step(
                 conn,
@@ -304,11 +335,32 @@ def run_step(dsn, circle_records, doujinshi_records, work_records=()):
                 report,
             )
         report = Report()  # the 同人誌 step's items only
-        doujinshi.step(
-            conn, {"サークル": circle_records, "同人誌": doujinshi_records}, report
-        )
+        records = {
+            "著者": authors,
+            "サークル": circle_records,
+            "同人誌": doujinshi_records,
+        }
+        if images is None:
+            doujinshi.step(conn, records, report)
+        else:
+            doujinshi.step(conn, records, report, images=images)
         conn.commit()
     return report
+
+
+def person(n, name, reading, romaji):
+    return rec(f"P{n}", **{"名前": name, "ヨミ": reading, "romaji name": romaji})
+
+
+AUTHORS = [
+    person(1, "山田太郎", "ヤマダタロウ", "Yamada Taro"),  # A
+    person(2, "鈴木花子", "スズキハナコ", "Suzuki Hanako"),  # B
+    person(3, "佐藤一郎", "サトウイチロウ", "Sato Ichiro"),  # C
+    person(4, "高橋次郎", "タカハシジロウ", "Takahashi Jiro"),  # D
+    rec("P5", **{"ヨミ": "ナナシ", "romaji name": "Nanashi"}),  # no 名前: skipped
+]
+# D is a member too, so that a record giving D (Review Focus 3) is no guest.
+PANDA_MEMBERS = PANDA | {"著者": [P1, P2, P4]}
 
 
 def rows(dsn, query, params=()):
@@ -362,6 +414,30 @@ def copies(dsn):
         "SELECT d.title, c.status::text, c.read_status::text, c.copy_number "
         'FROM "個別資料" AS c JOIN "同人誌" AS d ON d.id = c."同人誌_id" ORDER BY c.id',
     )
+
+
+def credits(dsn):
+    """(著者 record, display_order) per credit, by 同人誌 and position."""
+    return rows(
+        dsn,
+        "SELECT s.source_record, c.display_order "
+        'FROM "同人誌_関連" AS c '
+        "JOIN ingest.load_source AS s ON s.source_table = '著者' "
+        "AND s.target_table = '個人' "
+        "AND (s.target_key ->> 'id')::integer = c.\"個人_id\" "
+        'ORDER BY c."同人誌_id", c.display_order',
+    )
+
+
+def person_id(dsn, record):
+    ((key,),) = rows(
+        dsn,
+        "SELECT (target_key ->> 'id')::integer FROM ingest.load_source "
+        "WHERE source_table = '著者' AND target_table = '個人' "
+        "AND source_record = %s",
+        (record,),
+    )
+    return key
 
 
 def kind_values(report):
@@ -501,10 +577,15 @@ def test_unknown_rating_skipped(migrated_db):
 @pytest.mark.docker
 def test_no_circle_loads_as_unknown(migrated_db):
     report = run_step(
-        migrated_db, [], [rec("A", **BOOK | {"サークル": [], "Event": None})]
+        migrated_db,
+        [],
+        [rec("A", **BOOK | {"サークル": [], "Event": None, "作家": [P3]})],
+        author_records=[AUTHORS[2]],
     )
     assert books(migrated_db) == [("夏の本", "[サークル不明]. 夏の本", "指定なし")]
     assert links(migrated_db) == [("夏の本", "[サークル不明]", 1)]
+    # No membership check against the stand-in (D5): C is credited, unreported.
+    assert credits(migrated_db) == [(P3, 1)]
     assert kind_values(report) == ["stand-in-circle"]
     assert report.exit_status(False) == 0
 
@@ -727,4 +808,71 @@ def test_removed_series_link_is_withdrawn(migrated_db):
     assert rows(migrated_db, fanworks) == [("夏の本", "原作")]
     report = run_step(migrated_db, circle, [rec("A", **BOOK)], work)
     assert rows(migrated_db, fanworks) == []
+    assert report.items == []
+
+
+@pytest.mark.docker
+def test_credits_load(migrated_db):
+    report = run_step(
+        migrated_db,
+        [rec("C1", **PANDA_MEMBERS)],
+        [rec("A", **BOOK | {"作家": [P1, P2, P3, P5]})],
+        author_records=AUTHORS,
+    )
+    assert credits(migrated_db) == [(P1, 1), (P2, 2), (P3, 3)]
+    ((c_ap,),) = rows(
+        migrated_db,
+        'SELECT "典拠形アクセス・ポイント" FROM "個人" WHERE id = %s',
+        (person_id(migrated_db, P3),),
+    )
+    assert [(i.kind, i.target, i.detail) for i in report.items] == [
+        (Kind.UNRESOLVED, "同人誌_関連", f"作家 link with {P5}: not loaded as 個人"),
+        (
+            Kind.GUEST_CREDIT,
+            "同人誌_関連",
+            f"作家 {P3} ({c_ap}) is a member of none of the record's circles",
+        ),
+    ]
+    assert all(i.source_record == A for i in report.items)
+
+
+@pytest.mark.docker
+def test_credits_follow_the_record(migrated_db):
+    circle = [rec("C1", **PANDA_MEMBERS)]
+
+    def run(authors):
+        return run_step(
+            migrated_db,
+            circle,
+            [rec("A", **BOOK | {"作家": authors})],
+            author_records=AUTHORS,
+        )
+
+    def taken(report):
+        return [(i.kind, i.target, i.detail.split(" ")[3]) for i in report.items]
+
+    run([])
+    assert credits(migrated_db) == []
+
+    # The owner credits D at position 1.
+    sql(
+        migrated_db,
+        'INSERT INTO "同人誌_関連" ("同人誌_id", "個人_id", display_order) '
+        f'SELECT id, {person_id(migrated_db, P4)}, 1 FROM "同人誌"',
+    )
+
+    report = run([P1])
+    assert credits(migrated_db) == [(P4, 1), (P1, 2)]
+    assert taken(report) == [(Kind.POSITION_TAKEN, "同人誌_関連", P1)]
+
+    report = run([P1, P2])
+    assert credits(migrated_db) == [(P4, 1), (P1, 2), (P2, 3)]
+    assert taken(report) == [(Kind.POSITION_TAKEN, "同人誌_関連", P2)]
+
+    report = run([P1])  # B is withdrawn; the owner's D stays
+    assert credits(migrated_db) == [(P4, 1), (P1, 2)]
+    assert report.items == []
+
+    report = run([P4, P1])  # Review Focus 3: D adopted, not duplicated
+    assert credits(migrated_db) == [(P4, 1), (P1, 2)]
     assert report.items == []
