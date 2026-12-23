@@ -817,6 +817,15 @@ def test_reordered_circles_follow_airtable(migrated_db):
     assert links(migrated_db) == [("夏の本", "うさぎ堂", 1), ("夏の本", "ぱんだ亭", 2)]
     assert books(migrated_db)[0][1] == "うさぎ堂. 夏の本 (コミックマーケット 107)"
     assert report.items == []
+    # The owner deletes うさぎ堂's link: it is not recreated, so the access
+    # point names the circle still linked (M1).
+    sql(
+        migrated_db,
+        'DELETE FROM "同人誌_サークル" WHERE "サークル_id" = '
+        """(SELECT id FROM "サークル" WHERE "優先名称" = 'うさぎ堂')""",
+    )
+    run_step(migrated_db, circle, [rec("A", **BOOK | {"サークル": [C2, C1]})])
+    assert books(migrated_db)[0][1] == AP
 
 
 @pytest.mark.docker
