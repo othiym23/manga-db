@@ -86,15 +86,24 @@ def check(
     records: Mapping[str, list[dict[str, Any]]],
     report: Report,
     checked: Sequence[str],
+    discarded: Mapping[str, int] = {},
+    not_run: Mapping[str, int] = {},
 ) -> dict[str, TableCoverage]:
     """Classify every record of each checked table, in `checked` order, and add
-    one UNACCOUNTED item to `report` per unaccounted record."""
+    one UNACCOUNTED item to `report` per unaccounted record. A table of a
+    failed step (`discarded`) or never reached (`not_run`) only gets its count,
+    and is not classified (D6)."""
     index = _Index.of(report)
     result: dict[str, TableCoverage] = {}
     for table in checked:
         rows = records.get(table, [])
         excluded = config.EXCLUDED_TABLES.get(table)
         cov = TableCoverage(len(rows), reason=excluded[1] if excluded else None)
+        if table in discarded or table in not_run:
+            cov.discarded = discarded.get(table, 0)
+            cov.not_run = not_run.get(table, 0)
+            result[table] = cov
+            continue
         for r in rows:
             category = index.classify(table, r["id"])
             cov.counts[category] += 1

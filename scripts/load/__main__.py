@@ -161,15 +161,18 @@ def run_load(args: argparse.Namespace) -> int:
     }
 
     status = 0
+    conn = None
     try:
         conn = db.connect(dsn)
     except psycopg.OperationalError:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
-        return 1
+        status = 1
     ran: list[Step] = []
     checked: list[str] = []  # the tables whose records the coverage check counts
-    with conn:
-        for name in steps:
+    discarded: dict[str, int] = {}  # the failed step's tables (D6)
+    failed_step: str | None = None
+    with conn if conn is not None else contextlib.nullcontext():
+        for name in steps if conn is not None else []:
             step = STEPS.get(name)
             if step is None:
                 print(f"{name}: no loader yet, skipped", file=sys.stderr)
@@ -197,6 +200,8 @@ def run_load(args: argparse.Namespace) -> int:
                 conn.rollback()
                 print(f"{'+'.join(names)}: {err}", file=sys.stderr)
                 status = 1
+                failed_step = "+".join(names)
+                discarded = {n: len(records[n]) for n in names}
                 break
             except psycopg.Error as err:
                 conn.rollback()
@@ -206,15 +211,23 @@ def run_load(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 status = 1
+                failed_step = "+".join(names)
+                discarded = {n: len(records[n]) for n in names}
                 break
             checked += names
             for n in names:
                 print(f"{n}: {len(records[n])} records read")
 
-    if not partial:
-        checked += list(extra)
     every = {**records, **extra}
-    result = coverage.check(every, rep, checked)
+    # Tables the run never reached (a failed step's successors, or every table
+    # when the database was unreachable) are counted, not classified (D6).
+    not_run = {n: len(every[n]) for n in steps if n not in {*checked, *discarded}}
+    if conn is None:
+        not_run.update({n: len(extra[n]) for n in extra})
+    else:
+        checked += list(extra)
+    checked = [*checked, *discarded, *not_run]
+    result = coverage.check(every, rep, checked, discarded=discarded, not_run=not_run)
     status = status or rep.exit_status(args.allow_skips)
     names_of = titles(every, primary)
     stamp = datetime.now(UTC).strftime(report_mod.STAMP_FORMAT)
@@ -234,7 +247,7 @@ def run_load(args: argparse.Namespace) -> int:
             only=list(args.only or []),
             allow_skips=args.allow_skips,
             exit_status=status,
-            failed_step=None,
+            failed_step=failed_step,
             report=rep,
             titles=names_of,
         ),
@@ -248,7 +261,7 @@ def tables_nobody_loads(tables: list[source.BaseTable]) -> list[source.BaseTable
     known = set(config.AIRTABLE_TABLES.values()) | {
         tid for tid, _ in config.EXCLUDED_TABLES.values()
     }
-    return [t for t in tables if t.id not in known]
+    return sorted((t for t in tables if t.id not in known), key=lambda t: t.id)
 
 
 def error_message(err: psycopg.Error) -> str:

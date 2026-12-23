@@ -117,6 +117,10 @@ def test_credentials_stay_out_of_output(cli, tmp_path, capsys, monkeypatch):
     seen = capsys.readouterr()
     text = seen.out + seen.err
     assert "127.0.0.1:1" in text
+    (summary_path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert summary["partial"] is True
+    assert summary["tables"]["出版社"]["not_run"] == 1
     for path in tmp_path.rglob("*"):
         if path.is_file():
             text += path.read_text(encoding="utf-8", errors="replace")
@@ -139,7 +143,8 @@ class _FakeConn:
 
 
 def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypatch):
-    # Issue #127: "failed (CheckViolation)" alone is undiagnosable.
+    # Issue #127: "failed (CheckViolation)" alone is undiagnosable. The failed
+    # step's tables are discarded, the later ones not run (D6).
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     monkeypatch.setenv("AIRTABLE_PAT", "pat")
@@ -148,9 +153,12 @@ def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypa
     monkeypatch.setenv("STORAGE_URL", "http://127.0.0.1:1/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", "sk")
     monkeypatch.setattr(storage.Uploader, "check_bucket", lambda self, bucket: None)
-    monkeypatch.setattr(
-        source, "fetch", lambda api, base, tables: {t: [] for t in tables}
-    )
+    counts = {"紙単行本": 2, "書籍": 1, "同人誌": 1}
+    fetched = {
+        t: [rec(f"{t}{i}") for i in range(counts.get(t, 0))]
+        for t in config.AIRTABLE_TABLES
+    }
+    monkeypatch.setattr(source, "fetch", lambda api, base, tables: fetched)
     monkeypatch.setattr(cli.db, "connect", lambda dsn: _FakeConn())
 
     def boom(conn, records, report, **kw):
@@ -158,11 +166,25 @@ def test_failed_step_prints_the_database_message(cli, tmp_path, capsys, monkeypa
             "体現形 1 does not match シリーズ 2 publisher"
         )
 
-    monkeypatch.setitem(cli.STEPS, "出版社", boom)
-    assert cli.main(["load", "--only", "出版社"]) == 1
-    err = capsys.readouterr().err
-    assert "failed (CheckViolation)" in err
-    assert "体現形 1 does not match シリーズ 2 publisher" in err
+    monkeypatch.setitem(cli.STEPS, "紙単行本", boom)
+    monkeypatch.setitem(cli.STEPS, "書籍", boom)
+    assert cli.main(["load", "--only", "紙単行本", "書籍", "同人誌"]) == 1
+    seen = capsys.readouterr()
+    assert "failed (CheckViolation)" in seen.err
+    assert "体現形 1 does not match シリーズ 2 publisher" in seen.err
+    assert "紙単行本: 2 fetched; 2 discarded (step failed)" in seen.out
+    assert "書籍: 1 fetched; 1 discarded (step failed)" in seen.out
+    (path,) = (tmp_path / "data" / "review").glob("coverage-*.json")
+    text = path.read_text(encoding="utf-8")
+    summary = json.loads(text)
+    assert summary["failed_step"] == "紙単行本+書籍"
+    assert summary["tables"]["紙単行本"]["discarded"] == 2
+    assert summary["tables"]["書籍"]["discarded"] == 1
+    assert summary["tables"]["同人誌"]["not_run"] == 1
+    assert summary["unaccounted"] == []
+    for table in ("紙単行本", "書籍", "同人誌"):
+        for r in fetched[table]:
+            assert r["id"] not in seen.out and r["id"] not in text
 
 
 def test_missing_storage_env_exits_2_before_fetching(cli, monkeypatch, capsys):
@@ -395,10 +417,15 @@ def test_unaccounted_records_fail_even_with_allow_skips(
         },
     )
     new = rec("N1", Name="新しい行")
+    other = rec("N2", Name="別の行")
+    # Listed in reverse id order: the coverage lines follow table id.
     fake_base(
         monkeypatch,
-        extra={"新しい表": [new]},
-        unknown=[source.BaseTable("tblNEW00000000001", "新しい表", "Name")],
+        extra={"新しい表": [new], "別の表": [other]},
+        unknown=[
+            source.BaseTable("tblNEW00000000001", "新しい表", "Name"),
+            source.BaseTable("tblAAA00000000001", "別の表", "Name"),
+        ],
     )
     steps = {t: marking(t) for t in config.AIRTABLE_TABLES}
     steps["作品"] = lambda conn, all_records, report: None
@@ -407,6 +434,7 @@ def test_unaccounted_records_fail_even_with_allow_skips(
     out = capsys.readouterr().out
     assert f"unaccounted: 作品 {rec('1')['id']} 作品の題" in out
     assert f"unaccounted: 新しい表 {new['id']} 新しい行" in out
+    assert out.index("unaccounted: 別の表") < out.index("unaccounted: 新しい表")
     (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
     rows = [
         (r["source_table"], r["source_record"], r["title"])
@@ -415,6 +443,7 @@ def test_unaccounted_records_fail_even_with_allow_skips(
     ]
     assert sorted(rows) == [
         ("作品", rec("1")["id"], "作品の題"),
+        ("別の表", other["id"], "別の行"),
         ("新しい表", new["id"], "新しい行"),
     ]
 
