@@ -256,7 +256,8 @@ SELECT is_empty(
       WHERE c.relnamespace = 'public'::regnamespace
         AND c.relname IN ('同人誌', '成人指定', '同人誌_サークル', 'stand_in_circle',
                           '同人誌_成人指定_未確認', '即売会', '即売会_回次', '同人誌_即売会_回次',
-                          '同人誌_著作', '同人誌_一覧', 'doujinshi_purchase_list', '即売会_回次_開催', 'access_point_drift')
+                          '同人誌_著作', '同人誌_一覧', 'doujinshi_purchase_list', '即売会_回次_開催', 'access_point_drift',
+                          '同人誌_関連', '同人誌_書影')
         AND has_table_privilege('discovery_worker', c.oid, p.privilege_type)$$,
     'discovery_worker has no privilege on the doujinshi tables and views'
 );

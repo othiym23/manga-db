@@ -11780,8 +11780,21 @@ CREATE TABLE public."同人誌_関連" (
     credited_name text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     modified_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "同人誌_関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text))
+    display_order integer NOT NULL,
+    CONSTRAINT "同人誌_関連_credited_name_check" CHECK ((btrim(credited_name) <> ''::text)),
+    CONSTRAINT "同人誌_関連_display_order_check" CHECK ((display_order > 0))
 );
+
+
+--
+-- Name: TABLE "同人誌_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public."同人誌_関連" IS 'A 個人 who made a 同人誌, each at most once, at a distinct position: the
+participation ADR-001 §7 records, with the name as credited when it differs. A
+credited 個人 need not be a member of the 同人誌''s circles
+(catalog/doujinshi; ADR-001 §7; ADR-009 §1).
+FD: 同人誌_id, 個人_id -> display_order, credited_name';
 
 
 --
@@ -11789,6 +11802,14 @@ CREATE TABLE public."同人誌_関連" (
 --
 
 COMMENT ON COLUMN public."同人誌_関連".credited_name IS 'The name as credited, such as a circle pen name, when it differs from the 個人''s (ADR-001 §7)';
+
+
+--
+-- Name: COLUMN "同人誌_関連".display_order; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public."同人誌_関連".display_order IS 'The credit''s position, from 1: the order the 同人誌 credits its makers in
+(catalog/doujinshi)';
 
 
 --
@@ -13775,6 +13796,22 @@ ALTER TABLE ONLY public."同人誌_著作"
 
 ALTER TABLE ONLY public."同人誌_関連"
     ADD CONSTRAINT "同人誌_関連_pkey" PRIMARY KEY ("同人誌_id", "個人_id");
+
+
+--
+-- Name: 同人誌_関連 同人誌_関連_同人誌_id_display_order_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."同人誌_関連"
+    ADD CONSTRAINT "同人誌_関連_同人誌_id_display_order_key" UNIQUE ("同人誌_id", display_order) DEFERRABLE;
+
+
+--
+-- Name: CONSTRAINT "同人誌_関連_同人誌_id_display_order_key" ON "同人誌_関連"; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON CONSTRAINT "同人誌_関連_同人誌_id_display_order_key" ON public."同人誌_関連" IS 'One 個人 per position. DEFERRABLE, so a transaction can rewrite the order
+(catalog/doujinshi)';
 
 
 --
