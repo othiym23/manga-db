@@ -37,9 +37,9 @@ def tables_from_meta(reply: dict[str, Any]) -> list[BaseTable]:
     """The base's tables from a reply of Airtable's metadata API
     (GET /v0/meta/bases/{baseId}/tables).
 
-    The reply's shape comes from Airtable's documentation, not yet from a live
-    reply (design D2; plan Task 2 Step 7 captures one), so anything this client
-    doesn't recognise is refused rather than guessed at: a missing or mistyped
+    The shape is a live reply's, captured read-only on 2026-12-23 as
+    tests/load/fixtures/airtable_meta_tables.json (design D2). Anything this
+    client doesn't recognise is refused rather than guessed at: a missing or mistyped
     key, a primary field that isn't among the table's fields, or an `offset`
     (the documented reply isn't paged, so a page would silently drop tables).
     Unknown keys are ignored."""

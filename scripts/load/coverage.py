@@ -1,0 +1,219 @@
+"""The coverage check: every fetched Airtable record is loaded, reported or
+excluded, and anything else fails the run (airtable-coverage-check D1, D5, D7).
+
+Pure Python over the fetched records and the run's merged Report: it reads no
+database. Table names are the --only names (`stores`, not 販売店); a table
+nobody loads keeps its Airtable name.
+"""
+
+import json
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+import config
+from report import NOT_LOADED, Kind, Report
+
+UNACCOUNTED_DETAIL = "no step of this run loaded or reported this record"
+
+
+class Category(StrEnum):
+    LOADED = "loaded"
+    REPORTED = "reported"
+    EXCLUDED = "excluded"
+    UNACCOUNTED = "unaccounted"
+
+
+@dataclass
+class TableCoverage:
+    total: int
+    counts: Counter[Category] = field(default_factory=Counter)
+    discarded: int = 0
+    not_run: int = 0
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class _Index:
+    """What the report says, indexed once for the whole check."""
+
+    loaded: frozenset[tuple[str, str]]
+    folded: Mapping[tuple[str, str], frozenset[str]]  # record -> its twins
+    reported: frozenset[tuple[str, str]]
+
+    @classmethod
+    def of(cls, report: Report) -> "_Index":
+        folded: dict[tuple[str, str], set[str]] = {}
+        reported: set[tuple[str, str]] = set()
+        for item in report.items:
+            key = (item.source_table, item.source_record)
+            if item.kind is Kind.FOLDED:
+                folded.setdefault(key, set()).add(item.candidates)
+            elif item.kind in NOT_LOADED:
+                reported.add(key)
+        return cls(
+            frozenset(report.loaded),
+            {k: frozenset(v) for k, v in folded.items()},
+            frozenset(reported),
+        )
+
+    def classify(self, table: str, record: str) -> Category:
+        if table in config.EXCLUDED_TABLES:
+            return Category.EXCLUDED
+        key = (table, record)
+        if key in self.loaded:
+            return Category.LOADED
+        # A folded twin writes nothing of its own: it is loaded when the twin
+        # it folded into is (D1, rule 2; purchases' twins pass no Desired).
+        if any((table, twin) in self.loaded for twin in self.folded.get(key, ())):
+            return Category.LOADED
+        if key in self.reported:
+            return Category.REPORTED
+        return Category.UNACCOUNTED
+
+
+def classify(table: str, record: str, report: Report) -> Category:
+    """One record's category: D1's four rules, first match wins."""
+    return _Index.of(report).classify(table, record)
+
+
+def check(
+    records: Mapping[str, list[dict[str, Any]]],
+    report: Report,
+    checked: Sequence[str],
+) -> dict[str, TableCoverage]:
+    """Classify every record of each checked table, in `checked` order, and add
+    one UNACCOUNTED item to `report` per unaccounted record."""
+    index = _Index.of(report)
+    result: dict[str, TableCoverage] = {}
+    for table in checked:
+        rows = records.get(table, [])
+        excluded = config.EXCLUDED_TABLES.get(table)
+        cov = TableCoverage(len(rows), reason=excluded[1] if excluded else None)
+        for r in rows:
+            category = index.classify(table, r["id"])
+            cov.counts[category] += 1
+            if category is Category.UNACCOUNTED:
+                report.add(Kind.UNACCOUNTED, table, r["id"], detail=UNACCOUNTED_DETAIL)
+        result[table] = cov
+    return result
+
+
+def _table_line(table: str, cov: TableCoverage) -> str:
+    parts = []
+    for category in Category:
+        n = cov.counts[category]
+        if not n:
+            continue
+        text = f"{n} {category.value}"
+        if category is Category.EXCLUDED and cov.reason:
+            text += f" ({cov.reason})"
+        parts.append(text)
+    if cov.discarded:
+        parts.append(f"{cov.discarded} discarded (step failed)")
+    if cov.not_run:
+        parts.append(f"{cov.not_run} not run")
+    line = f"  {table}: {cov.total} fetched"
+    return f"{line}; {', '.join(parts)}" if parts else line
+
+
+def _unaccounted(
+    report: Report, titles: Mapping[tuple[str, str], str]
+) -> list[dict[str, str]]:
+    return [
+        {
+            "record": item.source_record,
+            "table": item.source_table,
+            "title": titles.get((item.source_table, item.source_record), ""),
+        }
+        for item in report.items
+        if item.kind is Kind.UNACCOUNTED
+    ]
+
+
+def lines(
+    result: dict[str, TableCoverage],
+    partial: bool,
+    titles: Mapping[tuple[str, str], str],
+    report: Report,
+) -> list[str]:
+    """The printed coverage (D5), without the summary's path line."""
+    out = [f"coverage ({'partial' if partial else 'full'}):"]
+    out += [_table_line(table, cov) for table, cov in result.items()]
+    out += [
+        f"unaccounted: {u['table']} {u['record']} {u['title']}".rstrip()
+        for u in _unaccounted(report, titles)
+    ]
+    return out
+
+
+_RECORDS = re.compile(r"(\d+) records?$")
+
+
+def _unknown_fields(report: Report) -> list[dict[str, Any]]:
+    out = []
+    for item in report.items:
+        if item.kind is Kind.UNKNOWN_FIELD:
+            found = _RECORDS.search(item.detail)
+            out.append(
+                {
+                    "field": item.target,
+                    "records": int(found.group(1)) if found else None,
+                    "table": item.source_table,
+                }
+            )
+    return out
+
+
+def summary(
+    result: dict[str, TableCoverage],
+    *,
+    fetched_at: datetime,
+    partial: bool,
+    only: list[str],
+    allow_skips: bool,
+    exit_status: int,
+    failed_step: str | None,
+    report: Report,
+    titles: Mapping[tuple[str, str], str],
+) -> dict[str, Any]:
+    """The coverage summary, D7's shape exactly. It holds counts, and record
+    IDs and titles for unaccounted records only: no base ID, no DSN."""
+    return {
+        "allow_skips": allow_skips,
+        "exit_status": exit_status,
+        "failed_step": failed_step,
+        "fetched_at": fetched_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "only": list(only),
+        "partial": partial,
+        "tables": {
+            table: {
+                "discarded": cov.discarded,
+                "excluded": cov.counts[Category.EXCLUDED],
+                "loaded": cov.counts[Category.LOADED],
+                "not_run": cov.not_run,
+                "reason": cov.reason,
+                "reported": cov.counts[Category.REPORTED],
+                "total": cov.total,
+                "unaccounted": cov.counts[Category.UNACCOUNTED],
+            }
+            for table, cov in result.items()
+        },
+        "unaccounted": _unaccounted(report, titles),
+        "unknown_fields": _unknown_fields(report),
+    }
+
+
+def write_summary(directory: Path, stamp: str, summary: dict[str, Any]) -> Path:
+    """Write <directory>/coverage-<stamp>.json, the stamp of the run's CSV."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"coverage-{stamp}.json"
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    return path

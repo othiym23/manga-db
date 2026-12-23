@@ -16,7 +16,8 @@ import contextlib
 import signal
 import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ import authority
 import progress
 import circles
 import config
+import coverage
 import db
 import doujinshi
 import labels
@@ -115,9 +117,48 @@ def run_load(args: argparse.Namespace) -> int:
         images = storage.Images(uploader)
     steps = [t for t in config.AIRTABLE_TABLES if not args.only or t in args.only]
     rep = report_mod.Report()
+    partial = bool(args.only)
 
     api = pyairtable.Api(os.environ["AIRTABLE_PAT"])
-    records = source.fetch(api, os.environ["BASE_ID"], list(config.AIRTABLE_TABLES))
+    base_id = os.environ["BASE_ID"]
+    fetched_at = datetime.now(UTC)
+    unknown: list[source.BaseTable] = []
+    if not partial:
+        # Read the table list before any record: a token without the scope,
+        # or a reply of an unknown shape, stops the run here (design D2).
+        try:
+            unknown = tables_nobody_loads(source.base_tables(api, base_id))
+        except requests.HTTPError as err:
+            code = err.response.status_code if err.response is not None else None
+            if code not in (401, 403):
+                raise
+            print(
+                f"Airtable table list refused (HTTP {code}): "
+                "the token needs the schema.bases:read scope",
+                file=sys.stderr,
+            )
+            return 2
+        except source.MetaShapeError as err:
+            print(
+                f"Airtable table list: unexpected reply ({err}); "
+                "the coverage check fails closed",
+                file=sys.stderr,
+            )
+            return 2
+    records = source.fetch(api, base_id, list(config.AIRTABLE_TABLES))
+    # Tables no step reads, fetched with their primary field only: the
+    # excluded tables, and any table nobody loads (full runs only).
+    extra: dict[str, list[dict[str, Any]]] = {}
+    if not partial:
+        excluded = [
+            source.BaseTable(tid, name, config.PRIMARY_FIELD[name])
+            for name, (tid, _) in config.EXCLUDED_TABLES.items()
+        ]
+        extra = source.fetch_titles(api, base_id, [*excluded, *unknown])
+    primary = {
+        **config.PRIMARY_FIELD,
+        **{t.name: t.primary_field for t in unknown},
+    }
 
     status = 0
     try:
@@ -126,11 +167,13 @@ def run_load(args: argparse.Namespace) -> int:
         print(f"cannot connect to the database at {endpoint(dsn)}", file=sys.stderr)
         return 1
     ran: list[Step] = []
+    checked: list[str] = []  # the tables whose records the coverage check counts
     with conn:
         for name in steps:
             step = STEPS.get(name)
             if step is None:
                 print(f"{name}: no loader yet, skipped", file=sys.stderr)
+                checked.append(name)  # nothing loads it: unaccounted
                 continue
             if step in ran:
                 continue
@@ -164,14 +207,48 @@ def run_load(args: argparse.Namespace) -> int:
                 )
                 status = 1
                 break
+            checked += names
             for n in names:
                 print(f"{n}: {len(records[n])} records read")
 
-    path = rep.write_csv(REVIEW_DIR, titles(records))
+    if not partial:
+        checked += list(extra)
+    every = {**records, **extra}
+    result = coverage.check(every, rep, checked)
+    status = status or rep.exit_status(args.allow_skips)
+    names_of = titles(every, primary)
+    stamp = datetime.now(UTC).strftime(report_mod.STAMP_FORMAT)
+    path = rep.write_csv(REVIEW_DIR, names_of, stamp=stamp)
     for kind, count in sorted(rep.counts().items()):
         print(f"{kind.value}: {count}")
     print(f"report: {path}")
-    return status or rep.exit_status(args.allow_skips)
+    for line in coverage.lines(result, partial, names_of, rep):
+        print(line)
+    summary_path = coverage.write_summary(
+        REVIEW_DIR,
+        stamp,
+        coverage.summary(
+            result,
+            fetched_at=fetched_at,
+            partial=partial,
+            only=list(args.only or []),
+            allow_skips=args.allow_skips,
+            exit_status=status,
+            failed_step=None,
+            report=rep,
+            titles=names_of,
+        ),
+    )
+    print(f"coverage summary: {summary_path}")
+    return status
+
+
+def tables_nobody_loads(tables: list[source.BaseTable]) -> list[source.BaseTable]:
+    """The base's tables that are neither loaded nor excluded, by table id."""
+    known = set(config.AIRTABLE_TABLES.values()) | {
+        tid for tid, _ in config.EXCLUDED_TABLES.values()
+    }
+    return [t for t in tables if t.id not in known]
 
 
 def error_message(err: psycopg.Error) -> str:
@@ -182,14 +259,16 @@ def error_message(err: psycopg.Error) -> str:
     return f"{message} [{constraint}]" if constraint else message
 
 
-def titles(records: dict[str, list[dict[str, Any]]]) -> dict[tuple[str, str], str]:
-    """(source table, record id) -> the record's primary field, for the CSV."""
+def titles(
+    records: Mapping[str, list[dict[str, Any]]],
+    primary: Mapping[str, str] = config.PRIMARY_FIELD,
+) -> dict[tuple[str, str], str]:
+    """(source table, record id) -> the record's primary field, for the CSV
+    and the coverage output; `primary` names each table's primary field."""
     return {
-        (table, r["id"]): str(
-            r["fields"].get(config.PRIMARY_FIELD[table]) or ""
-        ).strip()
+        (table, r["id"]): str(r["fields"].get(primary[table]) or "").strip()
         for table, rows in records.items()
-        if table in config.PRIMARY_FIELD
+        if table in primary
         for r in rows
     }
 

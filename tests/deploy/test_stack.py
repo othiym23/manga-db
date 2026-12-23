@@ -648,6 +648,24 @@ def loader(stack, owner, monkeypatch):
     monkeypatch.setenv("STORAGE_URL", f"{API}/storage/v1")
     monkeypatch.setenv("STORAGE_SERVICE_KEY", stack["keys"]["SERVICE_ROLE_KEY"])
 
+    import config
+
+    # The full run's two extra reads: the base holds the loaded and excluded
+    # tables only, and the excluded tables are empty.
+    base = [
+        source.BaseTable(tid, name, config.PRIMARY_FIELD[name])
+        for name, tid in config.AIRTABLE_TABLES.items()
+    ] + [
+        source.BaseTable(tid, name, config.PRIMARY_FIELD[name])
+        for name, (tid, _) in config.EXCLUDED_TABLES.items()
+    ]
+    monkeypatch.setattr(source, "base_tables", lambda api, base_id: base)
+    monkeypatch.setattr(
+        source,
+        "fetch_titles",
+        lambda api, base_id, tables: {t.name: [] for t in tables},
+    )
+
     def run(records, files, tmp_path):
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(source, "fetch", lambda api, b, tables: records)

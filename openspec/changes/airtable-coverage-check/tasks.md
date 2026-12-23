@@ -16,7 +16,7 @@ One item per task in `plan.md`.
 - [x] 2.2 The base's table list (failing closed), `EXCLUDED_TABLES` and the
       primary-field fetch, the no-live-request guard; the owner's live capture
       of the table list (plan Task 2)
-- [ ] 2.3 `coverage.py`, the printed coverage, the exit status and the summary
+- [x] 2.3 `coverage.py`, the printed coverage, the exit status and the summary
       (plan Task 3)
 - [ ] 2.4 Failed and unreached steps: discarded and not-run counts (plan Task 4)
 - [ ] 2.5 Field coverage: `fields.py`, its test, and the run-time

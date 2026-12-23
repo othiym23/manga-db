@@ -6,13 +6,14 @@ Airtable. Credentials are sentinels; the review CSV lands in tmp_path.
 
 import csv
 import importlib.util
+import json
 
 import dotenv
 import psycopg
 import pytest
 
 import source
-from tests.load.conftest import REPO, rec
+from tests.load.conftest import REPO, fake_base, rec
 
 pytestmark = pytest.mark.docker
 
@@ -128,11 +129,14 @@ def cli(tmp_path, monkeypatch, migrated_db):
     return module
 
 
-def use(monkeypatch, all_records):
+def use(monkeypatch, all_records, extra=None):
+    """Fetch these records; `extra` holds the excluded tables' records."""
+
     def fake_fetch(api, base_id, tables):
         return {t: list(all_records[t]) for t in tables}
 
     monkeypatch.setattr(source, "fetch", fake_fetch)
+    fake_base(monkeypatch, extra=extra if extra is not None else {})
 
 
 def report_rows(tmp_path):
@@ -140,6 +144,12 @@ def report_rows(tmp_path):
     path = max((tmp_path / "data" / "review").glob("load-*.csv"))
     with path.open(encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def newest_summary(tmp_path):
+    """The newest coverage summary, and its file stamp."""
+    path = max((tmp_path / "data" / "review").glob("coverage-*.json"))
+    return json.loads(path.read_text(encoding="utf-8")), path.stem.split("-", 1)[1]
 
 
 def rows(dsn, query):
@@ -159,9 +169,26 @@ SELECT (SELECT count(*) FROM "出版社"), (SELECT count(*) FROM "小売店"),
 
 def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
     # A re-run with no changes is a no-op (the whole load)
-    use(monkeypatch, sample())
+    all_records = sample()
+    digital = [rec("D1", 単行本のタイトル="デジタル１")]
+    use(monkeypatch, all_records, extra={"電子単行本": digital})
     assert cli.main(["load", "--no-images"]) == 0
     first = report_rows(tmp_path)
+    # A clean run accounts for every record, and writes its summary with the
+    # CSV's stamp.
+    result, stamp = newest_summary(tmp_path)
+    assert max((tmp_path / "data" / "review").glob("load-*.csv")).stem == (
+        f"load-{stamp}"
+    )
+    assert (result["partial"], result["exit_status"]) == (False, 0)
+    assert result["fetched_at"]
+    tables = result["tables"]
+    for table, fetched in all_records.items():
+        assert tables[table]["loaded"] == tables[table]["total"] == len(fetched)
+    assert tables["電子単行本"]["excluded"] == 1
+    assert tables["電子単行本"]["reason"] == "digital volumes: loader is #451"
+    assert tables["掲載"]["total"] == 0
+    assert result["unaccounted"] == []
     assert rows(migrated_db, COUNTS) == [(2, 1, 3, 2, 3, 4, 6, 6, 7, 7, 8, 4)]
     conflicts = [r for r in first if r["kind"] == "isbn-conflict"]
     assert [r["source_record"] for r in conflicts] == [rec("V7")["id"]]
@@ -174,8 +201,12 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
         'SELECT max(modified_at) FROM "個別資料"',
     )
 
+    # Excluded tables are counted as they are at the fetch.
+    digital.append(rec("D2", 単行本のタイトル="デジタル２"))
     assert cli.main(["load", "--no-images"]) == 0
     second = report_rows(tmp_path)
+    tables = newest_summary(tmp_path)[0]["tables"]
+    assert (tables["電子単行本"]["excluded"], tables["電子単行本"]["total"]) == (2, 2)
     assert sorted(r["kind"] for r in second) == sorted(r["kind"] for r in first)
     assert rows(migrated_db, "SELECT * FROM ingest.load_target ORDER BY 1, 2") == before
     assert (
@@ -192,6 +223,22 @@ def test_end_to_end_rerun_is_noop(cli, monkeypatch, tmp_path, migrated_db):
         == modified
     )
 
+    # A record loaded only by an earlier run is unaccounted, though the ledger
+    # holds it.
+    monkeypatch.setitem(cli.STEPS, "出版社", lambda c, r, rep: None)
+    assert cli.main(["load", "--no-images"]) == 1
+    result = newest_summary(tmp_path)[0]
+    assert sorted(
+        (u["record"], u["title"])
+        for u in result["unaccounted"]
+        if u["table"] == "出版社"
+    ) == sorted([(JP_PUB["id"], "講談社"), (US_PUB["id"], "VIZ Media")])
+    assert rows(
+        migrated_db,
+        "SELECT count(DISTINCT source_record) FROM ingest.load_source "
+        "WHERE source_table = '出版社'",
+    ) == [(2,)]
+
 
 def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     # Same 巻次, different titles is a merge
@@ -205,6 +252,9 @@ def test_merge_fails_run(cli, monkeypatch, tmp_path, migrated_db):
     assert cli.main(["load", "--no-images"]) == 1
     merged = [r for r in report_rows(tmp_path) if r["kind"] == "merged"]
     assert sorted(r["source_record"] for r in merged) == [a["id"], b["id"]]
+    result = newest_summary(tmp_path)[0]
+    assert result["tables"]["紙単行本"]["reported"] == 2
+    assert result["unaccounted"] == []
     assert rows(
         migrated_db,
         'SELECT count(*) FROM "巻" k JOIN "表現形" e ON e.id = k."表現形_id" '

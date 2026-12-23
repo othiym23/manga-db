@@ -76,11 +76,17 @@ def _without_primary(reply):
     del reply["tables"][0]["primaryFieldId"]
 
 
+def _primary_not_among_fields(reply):
+    reply["tables"][0]["primaryFieldId"] = "fldNOTAFIELD00000"
+
+
 def _with_offset(reply):
     reply["offset"] = "itrXXXXXXXXXXXXXX/tblXXXXXXXXXXXXXX"
 
 
-@pytest.mark.parametrize("break_it", [_without_primary, _with_offset])
+@pytest.mark.parametrize(
+    "break_it", [_without_primary, _primary_not_among_fields, _with_offset]
+)
 def test_tables_from_meta_fails_closed(break_it):
     reply = copy.deepcopy(_meta_reply())
     break_it(reply)

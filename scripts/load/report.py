@@ -166,15 +166,18 @@ class Report:
         directory: Path,
         titles: Mapping[tuple[str, str], str] | None = None,
         prefix: str = "load",
+        stamp: str | None = None,
     ) -> Path:
-        """Write every item to <directory>/<prefix>-<UTC timestamp>.csv.
+        """Write every item to <directory>/<prefix>-<stamp>.csv.
 
         titles: (source table, record id) -> the record's title, so the owner
         can find it without looking the id up; empty for an item with no
-        source record or one no longer in Airtable."""
+        source record or one no longer in Airtable.
+        stamp: the file's UTC timestamp (STAMP_FORMAT), now by default; the
+        load passes its own so the coverage summary shares it."""
         titles = titles or {}
         directory.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime(STAMP_FORMAT)
+        stamp = stamp or datetime.now(UTC).strftime(STAMP_FORMAT)
         path = directory / f"{prefix}-{stamp}.csv"
         with path.open("x", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)

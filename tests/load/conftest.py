@@ -1,9 +1,11 @@
 """Fixtures for the loader tests: a template database, a fresh copy per test."""
 
 import importlib.util
+import json
 import secrets
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import psycopg
@@ -67,3 +69,36 @@ def migrated_db(_template_db):
 def rec(id_suffix: str, **fields) -> dict:
     """An Airtable record dict with a 17-character id."""
     return {"id": "rec" + id_suffix.rjust(14, "0"), "fields": fields}
+
+
+META_TABLES = REPO / "tests" / "load" / "fixtures" / "airtable_meta_tables.json"
+
+
+def fake_base(
+    monkeypatch,
+    extra: Mapping[str, list[dict]] = {},
+    unknown: Sequence = (),
+) -> list[tuple]:
+    """Fake the full run's two extra reads: source.base_tables gives the
+    captured table list plus `unknown` (source.BaseTable values), and
+    source.fetch_titles gives each asked table's records from `extra`, [] by
+    default. Returns the calls, in order: ("base_tables",) and
+    ("fetch_titles", [table names])."""
+    import source
+
+    calls: list[tuple] = []
+    tables = source.tables_from_meta(
+        json.loads(META_TABLES.read_text(encoding="utf-8"))
+    )
+
+    def base_tables(api, base_id):
+        calls.append(("base_tables",))
+        return [*tables, *unknown]
+
+    def fetch_titles(api, base_id, asked):
+        calls.append(("fetch_titles", [t.name for t in asked]))
+        return {t.name: list(extra.get(t.name, [])) for t in asked}
+
+    monkeypatch.setattr(source, "base_tables", base_tables)
+    monkeypatch.setattr(source, "fetch_titles", fetch_titles)
+    return calls
