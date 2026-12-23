@@ -400,11 +400,13 @@ Each run also prints a coverage line per table and writes
 `load-<stamp>.csv`. It counts every Airtable record as loaded, reported or
 excluded (a table deliberately left out), and every record it cannot place as
 unaccounted. An `unaccounted` line exits 1 even with `--allow-skips`: it is a
-loader gap, not data. `unknown-field` lines (an Airtable field neither read nor
-deliberately ignored) and `link-removed` lines (a link deleted in Airtable and
-withdrawn here) are informational and do not change the exit status. A full run
-(no `--only`) first reads the base's table list, which needs the token's
-`schema.bases:read` scope; without it the run exits 2 before fetching a record.
+loader gap, not data. `unknown-field` lines (a field in the fetched records that
+`airtable_schema.json` lacks, so a field added in Airtable since the last schema
+export) and `link-removed` lines (a link deleted in Airtable and withdrawn here)
+are informational and do not change the exit status. A full run (no `--only`)
+first reads the base's table list, which needs the token's `schema.bases:read`
+scope: a token without it gets a 403, and the run exits 2 before fetching a
+record. A 401 or a reply of an unexpected shape exits 2 too.
 
 Then recover ISBNs from NDL (only `LOAD_DSN` is needed; one request at a time,
 so it is slow):
