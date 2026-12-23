@@ -4319,7 +4319,7 @@ def test_triage_groups_and_folds(stack, world, no_candidates, shop_signed_in):
         assert card.evaluate("(c) => c.lastElementChild.matches('img.mark')")
         expect(card.locator(".edition")).to_have_count(0)
         expect(card.locator("dt")).to_have_count(0)
-        expect(card.locator(".release")).to_have_text("1月17日")
+        expect(card.locator(".release")).to_have_text("2027年1月17日")
         # A long series folds: one closed row, with no card in it yet.
         expect(page.locator("#triage-list details.fold")).to_have_count(2)
         fold = page.locator("#triage-list details.fold", has_text=f"{TRIAGE_TITLE}長編")
@@ -4671,7 +4671,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
     """新刊 in two panes at 1100 px and wider, one column below (spec
     client/triage-page: An iPad held landscape; A row's edition and missing
     date; An iPad held portrait). Five candidates, one 新装版 released
-    1月24日 and one 単行本 with no date, and a 著作 with four in one
+    2027年1月24日 and one 単行本 with no date, and a 著作 with four in one
     シリーズ (a fold). In the split the document itself doesn't scroll
     (design D1), and the NDL credit stays in view under the panes."""
     page = shop_signed_in
@@ -4770,7 +4770,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         _split_chosen(page, special, f"{SPLIT_TITLE}新装 1")
         rows = page.evaluate(SPLIT_ROWS)
         by_id = {row["id"]: row for row in rows}
-        assert by_id[str(special)]["subText"] == "新装版 · 1月24日", rows
+        assert by_id[str(special)]["subText"] == "新装版 · 2027年1月24日", rows
         assert by_id[str(undated)]["subText"] == "発売日未定", rows
         expect(cards[1].locator(".edition")).to_have_count(0)
         assert "単行本" not in by_id[str(undated)]["text"], rows
@@ -4823,7 +4823,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
             split_shown(scheme)
             rows = page.evaluate(SPLIT_ROWS)
             by_id = {row["id"]: row for row in rows}
-            assert by_id[str(special)]["subText"] == "New edition · Jan 24", rows
+            assert by_id[str(special)]["subText"] == "New edition · Jan 24, 2027", rows
             assert by_id[str(undated)]["subText"] == "No date", rows
             for row in rows:
                 if row["id"] is not None:
@@ -4841,7 +4841,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
                 ["Want", "Later", "Research", "Dismiss"]
             )
             expect(pane.locator(".release")).to_have_text(
-                re.compile(r"^\s*Release date\s+Jan 24\s*$")
+                re.compile(r"^\s*Release date\s+Jan 24, 2027\s*$")
             )
             expect(pane.locator(".hint")).to_have_text(
                 "Deciding moves to the next candidate."
@@ -4858,7 +4858,7 @@ def test_triage_split_layout(stack, no_candidates, shop_signed_in):
         detail = pane.locator("article.candidate-detail")
         expect(detail.locator(".edition")).to_have_text("新装版")
         expect(detail.locator(".release")).to_have_text(
-            re.compile(r"^\s*発売日\s+1月24日\s*$")
+            re.compile(r"^\s*発売日\s+2027年1月24日\s*$")
         )
         expect(detail.locator(".imprint")).to_have_text(
             re.compile(rf"^\s*試験社\s+{SPLIT_SERIES}\s*$")

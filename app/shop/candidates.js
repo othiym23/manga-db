@@ -122,20 +122,20 @@ export function volumeRange(rows) {
   return { first: volumes[0] ?? null, last: volumes.at(-1) ?? null };
 }
 
-// A release date (YYYY-MM-DD) as a card shows it: 「1月17日」 or "Jan 17", with
-// the year when it is neither `today`'s year nor the next (D4). NULL for none.
-export function releaseLabel(date, today, lang) {
+// A release date (YYYY-MM-DD) as a card, a row and the pane show it:
+// 「2027年1月17日」 or "Jan 17, 2027", always with the year (the owner's
+// answer at ipad-triage-split's Gate 4, replacing D4's "this year or next
+// without it"). NULL for none.
+export function releaseLabel(date, lang) {
   if (!date) return null;
   const [y, m, d] = date.split("-").map(Number);
-  const year = today.getFullYear();
-  const withYear = y !== year && y !== year + 1;
   if (lang === "en") {
     return new Intl.DateTimeFormat("en-US", {
       month: "short",
       day: "numeric",
-      ...(withYear ? { year: "numeric" } : {}),
+      year: "numeric",
       timeZone: "UTC",
     }).format(new Date(Date.UTC(y, m - 1, d)));
   }
-  return `${withYear ? `${y}年` : ""}${m}月${d}日`;
+  return `${y}年${m}月${d}日`;
 }
