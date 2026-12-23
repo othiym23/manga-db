@@ -7,9 +7,11 @@
 The app SHALL remember, on the device, whether 新刊 was the view last shown, and
 if so SHALL open on 新刊 at the next launch. Otherwise it SHALL open on
 買い物リスト, as before this change. Opening `/shop/#triage` SHALL show
-新刊, whatever was last shown. The view SHALL be remembered as it is shown, not
-after the device's other writes, so an app closed straight after a view is
-chosen reopens on that view (owner, 2026-12-22).
+新刊, whatever was last shown. The choice SHALL be remembered as a view is
+shown, not after the device's other writes, so an app closed straight after a
+view is chosen still follows that choice at the next launch: 新刊 if it was
+新刊, and 買い物リスト for any other view, such as the 会計 board (owner,
+2026-12-22).
 
 #### Scenario: The iPad reopens on 新刊
 

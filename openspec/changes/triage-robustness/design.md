@@ -51,8 +51,9 @@ one readwrite transaction at a time, across stores, so the put waited behind any
 other write (an image run, a snapshot) and was lost if the page closed first.
 `localStorage.setItem` is synchronous, so the view is kept as it is shown. The
 app already keeps its session there (`auth.js`). Boot reads `localStorage` first
-and falls back to the old `prefs` row, so an updated device keeps its view. The
-stack tests' device reset clears both.
+and falls back to the old `prefs` row, so an updated device keeps its view; that
+row is then moved into `localStorage` and deleted. The stack tests' device reset
+clears both.
 
 ### D5. Stack tests wait for a whole sync pass, by an app signal
 

@@ -2635,13 +2635,16 @@ def test_sign_out_keeps_queue(stack, owner, world, shop_signed_in):
         loaded = re.compile(r"^\(\d+\)$")
         expect(page.locator("#triage-count")).to_have_text(loaded)
         expect(page.locator("#view-triage")).to_be_visible()
-        # Launched again onto 新刊: the cached list shows first (D12).
+        # Launched again onto 新刊: the cached list shows first (D12), so
+        # boot shows 新刊 before the app view is up. The precondition: a
+        # cached list with a1 on it.
         page.reload()
+        expect(_card(page, a1)).to_have_count(1)
         expect(page.locator("#triage-count")).to_have_text(loaded)
         expect(page.locator("#view-triage")).to_be_visible()
         expect(page.locator("#triage-status")).to_be_hidden()
     finally:
-        holder.evaluate("() => window.releaseSyncLock()")
+        holder.evaluate("() => window.releaseSyncLock?.()")
         holder.close()
     _await_status(page, stack, a1, "in cart")
     expect(_pending(page)).to_have_text("0")

@@ -86,7 +86,7 @@ import {
   toggleCart,
 } from "./cart.js";
 import { applyLabels, currentLang, setLang, t } from "./i18n.js";
-import { all, get, keys, put } from "./idb.js";
+import { all, del, get, keys, put } from "./idb.js";
 import {
   compareDoujinshi,
   doujinshiRowsFor,
@@ -252,8 +252,9 @@ let viewRestored = false;
 let pendingPanel = null;
 // Kept in localStorage, written as it is shown: an IndexedDB write waits
 // behind any other (WebKit runs one readwrite transaction at a time), and
-// one still waiting when the app closes is lost (triage-robustness D4). The
-// prefs row is where it was kept before, read once on an updated device.
+// one still waiting when the app closes is lost (triage-robustness D4).
+// Before this change it was the prefs row "view": boot reads that only while
+// localStorage has none, and deletes it once read (rememberedView).
 const VIEW_KEY = "shop.view";
 // Hidden too while a text field has focus (shop-native-chrome D5): an input
 // that takes typing, or a textarea. A select, a checkbox or a date opens a
@@ -403,7 +404,8 @@ function showPanel(name) {
     try {
       localStorage.setItem(VIEW_KEY, name === "triage" ? "triage" : "list");
     } catch {
-      // No storage (a private window): the app opens on the list.
+      // No storage (a private window): the next launch opens on the list,
+      // or on what the old prefs row still says.
     }
   }
   showScanButton();
@@ -1608,7 +1610,11 @@ async function route() {
     // signing in again on it) only said 「読み込み中…」: it loads now, not
     // when a sync ends ok, which one waiting on the lock may not (#415;
     // triage-robustness D3). A pending panel shown here loads itself.
-    if (!showPendingPanel() && panelShown === "triage") loadCandidates({ shown: true });
+    if (!showPendingPanel() && panelShown === "triage") {
+      loadCandidates({ shown: true }).catch((error) =>
+        setMessage({ text: String(error?.message ?? error) }),
+      );
+    }
     await renderList();
     await renderQueue();
     await sync();
@@ -2366,14 +2372,28 @@ async function boot() {
   await route();
 }
 
+// The view last shown (D14): localStorage's, else, on a device updated from
+// before triage-robustness D4, the old prefs row, which is then moved into
+// localStorage and deleted, so it is read once.
 async function rememberedView() {
+  let view = null;
   try {
-    const view = localStorage.getItem(VIEW_KEY);
-    if (view !== null) return view;
+    view = localStorage.getItem(VIEW_KEY);
   } catch {
-    // No storage: the prefs row, if any.
+    // No storage: the prefs row, if any, and it stays.
+    return get("prefs", "view");
   }
-  return get("prefs", "view");
+  if (view !== null) return view;
+  view = await get("prefs", "view");
+  if (view === undefined || view === null) return view;
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    return view; // not moved: the row stays for the next launch
+  }
+  // Not awaited: boot needn't wait behind another write for it.
+  del("prefs", "view").catch(() => {});
+  return view;
 }
 
 function clearTriageHash() {
