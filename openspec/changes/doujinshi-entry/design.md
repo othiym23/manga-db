@@ -157,8 +157,12 @@ Two entries queued offline may both name a circle created on the spot.
   audit columns; `FD: client_key -> サークル_id`; SELECT and INSERT for
   `authenticated` only.
 - **In the function:** a `new` circle whose key is recorded links that circle
-  (its name is not compared again, so a later rename in Studio is harmless);
-  otherwise the circle is created (D6) and its key recorded.
+  when the circle's 優先名称 is the name sent, and is refused (22023, naming the
+  key) when it isn't, as the catalog/doujinshi delta requires ("a client key
+  recorded for another name"); otherwise the circle is created (D6) and its key
+  recorded. A rename in Studio while a second entry is queued sends that entry
+  to attention, which the owner sees; corrected at planning (was "its name is
+  not compared again").
 - **Why each entry repeats the whole object:** if the first entry is refused,
   the second still creates the circle; replay order never matters.
 - **On the device:** a circle made in the form is added to the snapshot's
@@ -335,9 +339,10 @@ Two entries queued offline may both name a circle created on the spot.
 
 ### D14. Events and their days on the device
 
-- **New snapshot sources:** `即売会` (id, 優先名称, 優先名称の読み) and
+- **New snapshot sources:** `即売会` (id, 優先名称, 優先名称の読み),
   `即売会_回次` with its schedule embedded
-  (`*, 即売会_回次_開催(first_day, last_day)`).
+  (`*, 即売会_回次_開催(first_day, last_day)`), and `成人指定` (name, jpro_code,
+  informal_name) for the form's four choices and D22's blur (added at planning).
 - **The date rule** (spec): the iteration typed (即売会 + 回次) is looked up on
   the device. With a schedule, the date is a select of its days, today chosen
   when it is one of them, else the first day. With none, or no event, a date
@@ -514,10 +519,11 @@ nothing #305 will add.
 
 **Where:**
 
-- **pgTAP:** `supabase/tests/420_doujinshi_entry.test.sql` (part one: the
-  function, the tables, origin, access), `421_doujinshi_cover.test.sql` (part
-  two). `000_harness` passes unchanged: both new tables have natural keys and
-  `FD:` lines.
+- **pgTAP:** `supabase/tests/440_doujinshi_entry.test.sql` (part one: the
+  function, the tables, origin, access), `441_doujinshi_cover.test.sql` (part
+  two); renumbered at planning from 420/421, since cover-attach holds 420 and
+  doujinshi-loads 430. `000_harness` passes unchanged: both new tables have
+  natural keys and `FD:` lines.
 - **bun (pytest):** `tests/app/test_shop_entry.py` over `entry.js`: date and
   status defaults, the reading check and its hiragana conversion, the duplicate
   match, the payload, local rows.
@@ -535,27 +541,27 @@ nothing #305 will add.
 
 | Spec                | Scenario                                                                                                   | Test                                    | Part |
 | ------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---- |
-| catalog/doujinshi   | An entry with an existing circle and a new iteration                                                       | 420                                     | 1    |
-|                     | An announced book is pending                                                                               | 420                                     | 1    |
-|                     | A purchased entry needs a purchase date                                                                    | 420                                     | 1    |
-|                     | A 既刊 bought at the event                                                                                 | 420                                     | 1    |
-|                     | A status outside the four is refused                                                                       | 420                                     | 1    |
-|                     | An unheld 即売会 is refused                                                                                | 420                                     | 1    |
-|                     | A new circle is created with the entry                                                                     | 420                                     | 1    |
-|                     | A new circle whose name is taken gets a qualifier                                                          | 420                                     | 1    |
-|                     | A new circle named again by its key                                                                        | 420                                     | 1    |
-|                     | A 合同誌 keeps the circles' order                                                                          | 420                                     | 1    |
-|                     | No circle links the unknown stand-in                                                                       | 420                                     | 1    |
-|                     | The same base twice gets a qualifier                                                                       | 420                                     | 1    |
-|                     | A missing 成人指定 is refused                                                                              | 420                                     | 1    |
-|                     | A reading with no katakana is refused                                                                      | 420                                     | 1    |
-|                     | A stand-in with a real circle is refused                                                                   | 420                                     | 1    |
-|                     | An entered 同人誌 is not unchecked                                                                         | 420                                     | 1    |
-|                     | Replayed after a lost response                                                                             | 420                                     | 1    |
-|                     | The first cover is main / A second cover is not main / Attached twice / An unknown operation id is refused | 421                                     | 2    |
-| catalog/provenance  | An entered copy records its origin                                                                         | 420                                     | 1    |
-|                     | An entry origin without its entry is refused                                                               | 420                                     | 1    |
-| platform/api-access | The owner enters a 同人誌 / Other roles cannot enter a 同人誌                                              | 420                                     | 1    |
+| catalog/doujinshi   | An entry with an existing circle and a new iteration                                                       | 440                                     | 1    |
+|                     | An announced book is pending                                                                               | 440                                     | 1    |
+|                     | A purchased entry needs a purchase date                                                                    | 440                                     | 1    |
+|                     | A 既刊 bought at the event                                                                                 | 440                                     | 1    |
+|                     | A status outside the four is refused                                                                       | 440                                     | 1    |
+|                     | An unheld 即売会 is refused                                                                                | 440                                     | 1    |
+|                     | A new circle is created with the entry                                                                     | 440                                     | 1    |
+|                     | A new circle whose name is taken gets a qualifier                                                          | 440                                     | 1    |
+|                     | A new circle named again by its key                                                                        | 440                                     | 1    |
+|                     | A 合同誌 keeps the circles' order                                                                          | 440                                     | 1    |
+|                     | No circle links the unknown stand-in                                                                       | 440                                     | 1    |
+|                     | The same base twice gets a qualifier                                                                       | 440                                     | 1    |
+|                     | A missing 成人指定 is refused                                                                              | 440                                     | 1    |
+|                     | A reading with no katakana is refused                                                                      | 440                                     | 1    |
+|                     | A stand-in with a real circle is refused                                                                   | 440                                     | 1    |
+|                     | An entered 同人誌 is not unchecked                                                                         | 440                                     | 1    |
+|                     | Replayed after a lost response                                                                             | 440                                     | 1    |
+|                     | The first cover is main / A second cover is not main / Attached twice / An unknown operation id is refused | 441                                     | 2    |
+| catalog/provenance  | An entered copy records its origin                                                                         | 440                                     | 1    |
+|                     | An entry origin without its entry is refused                                                               | 440                                     | 1    |
+| platform/api-access | The owner enters a 同人誌 / Other roles cannot enter a 同人誌                                              | 440                                     | 1    |
 | client/shopping-pwa | Entered offline at the event                                                                               | stack                                   | 1    |
 |                     | The event's days are offered / Today outside the schedule / No schedule, today by default                  | bun (rules) + stack (one schedule case) | 1    |
 |                     | An announced book entered before the event                                                                 | bun + stack                             | 1    |
