@@ -29,5 +29,5 @@ One item per task in `plan.md`.
 
 ## 6. Verification
 
-- [ ] 6.1 Every check, the scenario → test map, the PR, and Gate 4 on the
+- [x] 6.1 Every check, the scenario → test map, the PR, and Gate 4 on the
       owner's machine

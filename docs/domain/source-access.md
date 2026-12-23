@@ -157,6 +157,17 @@ owner checked from a browser page on 2026-12-22:
 | `m.media-amazon.com`           | Yes                | JPEG, with or without the size code |
 | `dvs-cover.kodansha.co.jp`     | No                 | Shown, but not readable             |
 | `static-data.ichijinsha.co.jp` | No                 | Shown, but not readable             |
+| `data.ichijinsha.co.jp`        | No                 | Small images; see below             |
+| `cdn.kdkw.jp` (Kadokawa)       | No                 | See below                           |
 
 The 表紙 page (change cover-attach, design D3) fetches in the browser first and
 falls back to the server's fetcher for hosts like these.
+
+At cover-attach's Gate 4 (2026-12-23), euterpe's fetcher fetched both of the
+blocked hosts the owner tried:
+
+- `data.ichijinsha.co.jp`: a 144 KB JPEG, a Whisper Me a Love Song cover. It was
+  too small to keep: Ichijinsha's covers are small, and the page warned.
+- `cdn.kdkw.jp`, Kadokawa's cover CDN: a 138 KB WebP, a Comic Cune cover, which
+  was saved. This CDN answered euterpe, although `www.kadokawa.co.jp` had
+  refused it on 2026-12-22.
