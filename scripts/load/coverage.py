@@ -7,7 +7,6 @@ nobody loads keeps its Airtable name.
 """
 
 import json
-import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -161,22 +160,42 @@ def lines(
     return out
 
 
-_RECORDS = re.compile(r"(\d+) records?$")
+UNKNOWN_FIELD_DETAIL = "not in airtable_schema.json"
 
 
-def _unknown_fields(report: Report) -> list[dict[str, Any]]:
-    out = []
-    for item in report.items:
-        if item.kind is Kind.UNKNOWN_FIELD:
-            found = _RECORDS.search(item.detail)
-            out.append(
-                {
-                    "field": item.target,
-                    "records": int(found.group(1)) if found else None,
-                    "table": item.source_table,
-                }
-            )
-    return out
+def unknown_field_counts(
+    records: Mapping[str, list[dict[str, Any]]],
+    known: Mapping[str, frozenset[str]],
+    checked: Sequence[str],
+) -> dict[tuple[str, str], int]:
+    """(table, field) -> how many fetched records hold a field the committed
+    schema lacks, for the checked loaded tables (`known`'s keys), sorted."""
+    counts: Counter[tuple[str, str]] = Counter()
+    for table in checked:
+        if table not in known:
+            continue
+        for r in records.get(table, []):
+            counts.update((table, f) for f in r["fields"] if f not in known[table])
+    return dict(sorted(counts.items()))
+
+
+def unknown_fields(
+    records: Mapping[str, list[dict[str, Any]]],
+    known: Mapping[str, frozenset[str]],
+    checked: Sequence[str],
+    report: Report,
+) -> None:
+    """One informational UNKNOWN_FIELD item per (table, field) a fetched record
+    holds and the committed schema does not list (D4)."""
+    for (table, name), n in unknown_field_counts(records, known, checked).items():
+        noun = "record" if n == 1 else "records"
+        report.add(
+            Kind.UNKNOWN_FIELD,
+            table,
+            "",
+            target=name,
+            detail=f"{UNKNOWN_FIELD_DETAIL}: {n} {noun}",
+        )
 
 
 def summary(
@@ -190,9 +209,11 @@ def summary(
     failed_step: str | None,
     report: Report,
     titles: Mapping[tuple[str, str], str],
+    unknown: Mapping[tuple[str, str], int] = {},
 ) -> dict[str, Any]:
     """The coverage summary, D7's shape exactly. It holds counts, and record
-    IDs and titles for unaccounted records only: no base ID, no DSN."""
+    IDs and titles for unaccounted records only: no base ID, no DSN. `unknown`
+    is unknown_field_counts' result."""
     return {
         "allow_skips": allow_skips,
         "exit_status": exit_status,
@@ -214,7 +235,10 @@ def summary(
             for table, cov in result.items()
         },
         "unaccounted": _unaccounted(report, titles),
-        "unknown_fields": _unknown_fields(report),
+        "unknown_fields": [
+            {"field": name, "records": n, "table": table}
+            for (table, name), n in unknown.items()
+        ],
     }
 
 

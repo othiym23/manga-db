@@ -19,7 +19,7 @@ One item per task in `plan.md`.
 - [x] 2.3 `coverage.py`, the printed coverage, the exit status and the summary
       (plan Task 3)
 - [x] 2.4 Failed and unreached steps: discarded and not-run counts (plan Task 4)
-- [ ] 2.5 Field coverage: `fields.py`, its test, and the run-time
+- [x] 2.5 Field coverage: `fields.py`, its test, and the run-time
       `unknown-field` report (plan Task 5)
 
 ## 3. Removed links (#61)

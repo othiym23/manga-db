@@ -1,4 +1,6 @@
+import ast
 import builtins
+import copy as copy_mod
 import csv
 import importlib.util
 import json
@@ -373,15 +375,85 @@ def test_step_receives_every_fetched_table(cli, monkeypatch, tmp_path, capsys):
     def no_read(*a, **k):
         pytest.fail("a partial run read the table list or the extra tables")
 
+    # Review Focus 5: a field the committed schema lacks is reported once per
+    # (table, field), with its record count, and changes no exit status.
+    monkeypatch.setattr(
+        source,
+        "fetch",
+        lambda api, base, tables: {
+            t: [rec(n, **{"Pinned?": True}) for n in "12"] if t == "stores" else []
+            for t in tables
+        },
+    )
     monkeypatch.setattr(source, "base_tables", no_read)
     monkeypatch.setattr(source, "fetch_titles", no_read)
-    status, _ = run_with_steps(cli, monkeypatch, tmp_path, {"stores": step}, ["stores"])
+    status, _ = run_with_steps(
+        cli, monkeypatch, tmp_path, {"stores": step}, ["stores"], False
+    )
     assert seen == [sorted(config.AIRTABLE_TABLES)]
     assert status == 0
     assert "coverage (partial):" in capsys.readouterr().out
     result = summary(tmp_path)
     assert result["partial"] is True
     assert list(result["tables"]) == ["stores"]
+    assert result["unknown_fields"] == [
+        {"field": "Pinned?", "records": 2, "table": "stores"}
+    ]
+    (path,) = (tmp_path / "data" / "review").glob("load-*.csv")
+    rows = [
+        (r["source_table"], r["target"], r["detail"])
+        for r in csv.DictReader(path.read_text(encoding="utf-8").splitlines())
+        if r["kind"] == "unknown-field"
+    ]
+    assert rows == [("stores", "Pinned?", "not in airtable_schema.json: 2 records")]
+
+
+def _constants(path: Path) -> set[str]:
+    """The string constants of a module, docstrings excluded."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                docstrings.add(id(first.value))
+    return {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    }
+
+
+def test_every_schema_field_is_read_or_ignored():
+    import fields
+
+    schema = fields.load_schema()
+    assert fields.uncovered(schema) == []
+    for table in fields.READ:
+        assert not fields.READ[table] & set(fields.IGNORED.get(table, {})), table
+
+    def edited(change):
+        copy = copy_mod.deepcopy(schema)
+        tid = config.AIRTABLE_TABLES["出版社"]
+        (table,) = [t for t in copy["tables"] if t["id"] == tid]
+        change(table["fields"])
+        return copy
+
+    new = {"id": "fldNEW", "name": "新しい欄", "type": "singleLineText"}
+    assert fields.uncovered(edited(lambda f: f.append(new))) == [("出版社", "新しい欄")]
+
+    def drop(f):
+        f[:] = [x for x in f if x["name"] != "会社名"]
+
+    assert fields.uncovered(edited(drop)) == [("出版社", "会社名")]
+    # A stale READ guard (D4): each name is named by some loader module.
+    named = set().union(
+        *(_constants(p) for p in LOAD.glob("*.py") if p.name != "fields.py")
+    )
+    stale = sorted((t, f) for t, names in fields.READ.items() for f in names - named)
+    assert stale == []
 
 
 def test_shared_step_runs_once(cli, monkeypatch, tmp_path, capsys):

@@ -33,6 +33,7 @@ import config
 import coverage
 import db
 import doujinshi
+import fields
 import labels
 import locks
 import magazines
@@ -228,6 +229,8 @@ def run_load(args: argparse.Namespace) -> int:
         checked += list(extra)
     checked = [*checked, *discarded, *not_run]
     result = coverage.check(every, rep, checked, discarded=discarded, not_run=not_run)
+    known = fields.schema_fields(fields.load_schema())
+    coverage.unknown_fields(every, known, checked, rep)
     status = status or rep.exit_status(args.allow_skips)
     names_of = titles(every, primary)
     stamp = datetime.now(UTC).strftime(report_mod.STAMP_FORMAT)
@@ -250,6 +253,7 @@ def run_load(args: argparse.Namespace) -> int:
             failed_step=failed_step,
             report=rep,
             titles=names_of,
+            unknown=coverage.unknown_field_counts(every, known, checked),
         ),
     )
     print(f"coverage summary: {summary_path}")
