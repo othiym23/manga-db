@@ -58,8 +58,8 @@ Size: about 3 hours. No schema change, no NDL request.
 - [x] 5.2 The new tests, then `test_triage_reopen_rule`,
       `test_checkout_remove_line` and the other checkout and 「ボードに戻す」
       stack tests, then the whole shop stack file once.
-- [ ] 5.3 The scenario → test table (design, Testing), copied into the PR.
-- [ ] 5.4 On the phone, at Gate 4: type a receipt, and close the app from the
+- [x] 5.3 The scenario → test table (design, Testing), copied into the PR.
+- [x] 5.4 On the phone, at Gate 4: type a receipt, and close the app from the
       app switcher, then open it again. It should open on 会計 with the receipt
       as it was. That reloads the page as an eviction would; the stack test's
       `page.reload()` only stands in for it.
