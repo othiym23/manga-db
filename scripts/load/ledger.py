@@ -473,7 +473,8 @@ def apply(
     """Insert, update or keep each desired row, in the given order.
 
     Returns (source_table, source_record, target_table, part) -> the target's
-    primary key, for every row that exists (not for rows deleted in Postgres).
+    primary key, for every row that exists (not for rows deleted in Postgres),
+    and marks each such source record loaded in report (coverage D3).
 
     Contract: callers sort desired by Airtable record id, and every source of
     one target (twin records) passes the same values. Twins that want the same
@@ -508,6 +509,7 @@ def apply(
         key = _apply_one(conn, d, source, by_ref, report)
         if key is not None:
             keys[(d.source_table, d.source_record, d.target_table, d.part)] = key
+            report.mark_loaded(d.source_table, d.source_record)
     return keys
 
 

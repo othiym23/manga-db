@@ -8,10 +8,13 @@ def test_skips_fail_unless_allowed():
     r.add(Kind.SKIPPED, "紙単行本", "rec00000000000001", detail="no レーベル")
     assert r.exit_status(allow_skips=False) == 1
     assert r.exit_status(allow_skips=True) == 0
+    # an unaccounted record fails the run even with --allow-skips
+    r.add(Kind.UNACCOUNTED, "紙単行本", "rec00000000000002")
+    assert r.exit_status(allow_skips=True) == 1
 
 
 def test_merged_and_unresolved_fail():
-    for kind in (Kind.MERGED, Kind.UNRESOLVED):
+    for kind in (Kind.MERGED, Kind.FOLDED, Kind.UNRESOLVED):
         r = Report()
         r.add(kind, "出版社", "rec00000000000001")
         assert r.exit_status(allow_skips=False) == 1
@@ -20,7 +23,19 @@ def test_merged_and_unresolved_fail():
 def test_informational_kinds_do_not_fail():
     r = Report()
     r.add(Kind.KEPT_EDITED, "出版社", "rec00000000000001")
+    r.add(Kind.UNKNOWN_FIELD, "出版社", "", target="founded")
+    r.add(Kind.LINK_REMOVED, "出版社", "rec00000000000001")
     assert r.exit_status(allow_skips=False) == 0
+
+
+def test_merge_takes_items_and_loaded():
+    a, b = Report(), Report()
+    a.mark_loaded("出版社", "rec1")
+    b.add(Kind.SKIPPED, "出版社", "rec3")
+    b.mark_loaded("出版社", "rec2")
+    a.merge(b)
+    assert a.loaded == {("出版社", "rec1"), ("出版社", "rec2")}
+    assert a.items == b.items
 
 
 def test_counts():

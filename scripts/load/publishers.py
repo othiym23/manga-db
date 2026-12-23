@@ -2,7 +2,7 @@
 
 Natural key native_name (出版社_native_name_key). Two records with the same 会社名
 are twins: both tie to one row, the first keeps its values, the later is
-reported MERGED. A blank 会社名 or an unmapped Country is SKIPPED.
+reported FOLDED. A blank 会社名 or an unmapped Country is SKIPPED.
 """
 
 from typing import Any
@@ -60,11 +60,12 @@ def plan(records: list[dict[str, Any]], report: Report) -> list[Desired]:
         if key in first:
             owner, values = first[key]
             report.add(
-                Kind.MERGED,
+                Kind.FOLDED,
                 SOURCE,
                 record["id"],
                 TARGET,
                 f"same 会社名 {key!r} as {owner}; the row keeps {owner}'s values",
+                candidates=owner,
             )
         else:
             first[key] = (record["id"], values)

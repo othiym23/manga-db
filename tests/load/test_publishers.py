@@ -82,7 +82,8 @@ def test_same_name_is_merged_and_reported():
     report = Report()
     desired = publishers.plan(records, report)
     (item,) = report.items
-    assert item.kind is Kind.MERGED
+    assert item.kind is Kind.FOLDED
+    assert item.candidates == records[0]["id"]
     assert item.source_record == records[1]["id"]
     assert records[0]["id"] in item.detail
     assert "白泉社" in item.detail
@@ -214,7 +215,7 @@ def test_merged_twins_share_one_row(migrated_db):
     b = rec("B", **{"会社名": "白泉社"})
     ids, report = run(migrated_db, [a, b])
     assert ids[a["id"]] == ids[b["id"]]
-    assert [i.kind for i in report.items] == [Kind.MERGED]
+    assert [(i.kind, i.candidates) for i in report.items] == [(Kind.FOLDED, a["id"])]
 
 
 def test_step_is_registered():

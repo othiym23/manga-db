@@ -149,9 +149,7 @@ def run_load(args: argparse.Namespace) -> int:
                 return attempt
 
             try:
-                rep.items.extend(
-                    db.retry_serializable(work, on_retry=conn.rollback).items
-                )
+                rep.merge(db.retry_serializable(work, on_retry=conn.rollback))
             except purchases.LedgerMissing as err:
                 conn.rollback()
                 print(f"{'+'.join(names)}: {err}", file=sys.stderr)

@@ -3,7 +3,7 @@
 Natural key (english_name, store_location); Airtable has no branch field, so
 store_location is NULL. Airtable's one name is split into the two names (design
 D9). Same-name records are twins: the first keeps its values and the later is
-reported MERGED. time_zone is not loaded: the database fills it from the
+reported FOLDED. time_zone is not loaded: the database fills it from the
 country (D10), and a country with no default zone is SKIPPED.
 """
 
@@ -80,11 +80,12 @@ def plan(records: list[dict[str, Any]], report: Report) -> list[Desired]:
         if title in first:
             owner, values = first[title]
             report.add(
-                Kind.MERGED,
+                Kind.FOLDED,
                 SOURCE,
                 record["id"],
                 TARGET,
                 f"same name {title!r} as {owner}; the row keeps {owner}'s values",
+                candidates=owner,
             )
         else:
             first[title] = (record["id"], values)

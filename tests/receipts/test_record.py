@@ -326,7 +326,10 @@ def test_receipt_replaces_loaded_purchase(migrated_db, dirs, monkeypatch):
         )
 
     before = state()
-    items = _load(migrated_db, a, b, c).items
+    again = _load(migrated_db, a, b, c)
+    items = again.items
+    # PA and PB, replaced, are loaded: their 購入 is the receipt's (D3)
+    assert again.loaded == {(purchases.SOURCE, r["id"]) for r in (a, b, c)}
     assert [(i.kind, i.source_record) for i in items] == [
         (Kind.SUMMARY, b["id"]),
         (Kind.SUMMARY, b["id"]),

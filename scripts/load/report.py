@@ -88,16 +88,35 @@ class Kind(StrEnum):
     # The 同人誌 step's credits and positions (doujinshi-loads D5, D7).
     GUEST_CREDIT = "guest-credit"  # a credited 作家 in none of the record's circles
     POSITION_TAKEN = "position-taken"  # a link placed after one held in Postgres
+    # The coverage check (airtable-coverage-check D1).
+    FOLDED = "folded"  # a twin folded into the row of its first twin (candidates)
+    UNACCOUNTED = "unaccounted"  # fetched, but no step loaded or reported it
+    UNKNOWN_FIELD = "unknown-field"  # a fetched field airtable_schema.json lacks
+    LINK_REMOVED = "link-removed"  # a ledger link row removed in Airtable (#61)
 
 
 # Kinds that make a run exit non-zero unless --allow-skips is given.
 FAILING = {
     Kind.SKIPPED,
     Kind.MERGED,
+    Kind.FOLDED,
     Kind.UNRESOLVED,
     Kind.EVENT_UNPARSED,
     Kind.CODE_WITHHELD,
 }
+
+# Kinds that name their source record as not loaded: the coverage check counts
+# such a record as reported, not unaccounted (airtable-coverage-check D1).
+NOT_LOADED = frozenset(
+    {
+        Kind.SKIPPED,
+        Kind.MERGED,
+        Kind.UNRESOLVED,
+        Kind.KEPT_DELETED,
+        Kind.AWAITING_DOUJINSHI,
+        Kind.DIGITAL_NOT_LOADED,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -113,6 +132,18 @@ class Item:
 class Report:
     def __init__(self) -> None:
         self.items: list[Item] = []
+        # (source table, record id) of every record a step of this run created,
+        # updated or confirmed a row from (D3); a row from an earlier run alone
+        # does not count.
+        self.loaded: set[tuple[str, str]] = set()
+
+    def mark_loaded(self, source_table: str, source_record: str) -> None:
+        self.loaded.add((source_table, source_record))
+
+    def merge(self, other: "Report") -> None:
+        """Take another report's items and loaded records (a committed step)."""
+        self.items.extend(other.items)
+        self.loaded |= other.loaded
 
     def add(
         self,
@@ -163,5 +194,7 @@ class Report:
         return path
 
     def exit_status(self, allow_skips: bool) -> int:
+        if any(item.kind is Kind.UNACCOUNTED for item in self.items):
+            return 1  # whatever allow_skips says
         failing = any(item.kind in FAILING for item in self.items)
         return 1 if failing and not allow_skips else 0

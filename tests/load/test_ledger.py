@@ -118,13 +118,15 @@ def test_edit_in_postgres_survives(migrated_db):
 
 
 def test_row_deleted_in_postgres_stays_deleted(migrated_db):
-    run(migrated_db, [pub(REC_A, "集英社")])
+    _, first = run(migrated_db, [pub(REC_A, "集英社")])
+    assert (SRC, REC_A) in first.loaded
     with psycopg.connect(migrated_db) as conn:
         conn.execute("""DELETE FROM "出版社" WHERE native_name = '集英社'""")
     keys, report = run(migrated_db, [pub(REC_A, "集英社")])
     assert row(migrated_db, "集英社") is None
     assert kinds(report) == [(Kind.KEPT_DELETED, REC_A)]
     assert keys == {}
+    assert report.loaded == set()  # KEPT_DELETED: the row no longer exists
 
 
 def test_new_record_is_inserted_on_rerun(migrated_db):

@@ -11,7 +11,7 @@ One item per task in `plan.md`.
 
 ## 2. Accounting
 
-- [ ] 2.1 `Report.loaded`, `merge` and `mark_loaded`, the four new kinds,
+- [x] 2.1 `Report.loaded`, `merge` and `mark_loaded`, the four new kinds,
       `apply`'s loaded set, and folded twins (plan Task 1)
 - [ ] 2.2 The base's table list (failing closed), `EXCLUDED_TABLES` and the
       primary-field fetch, the no-live-request guard; the owner's live capture

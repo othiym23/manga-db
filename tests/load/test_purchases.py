@@ -121,7 +121,11 @@ def test_same_order_id_same_day_merged():
     assert [d.source_record for d in desired] == [a["id"]]
     assert lines == {a["id"]: [11, 12]}
     (item,) = report.items
-    assert (item.kind, item.source_record) == (Kind.MERGED, b["id"])
+    assert (item.kind, item.source_record, item.candidates) == (
+        Kind.FOLDED,
+        b["id"],
+        a["id"],
+    )
     assert a["id"] in item.detail
 
 

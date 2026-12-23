@@ -257,13 +257,14 @@ def plan(
             owner = first[key]
             owner.copies = sorted({*owner.copies, *p.copies})
             report.add(
-                Kind.MERGED,
+                Kind.FOLDED,
                 SOURCE,
                 p.record,
                 TARGET,
                 f"same order id {p.order_id!r} at {p.store.english_name!r} on"
                 f" {p.day} as {owner.record}; the purchase keeps"
                 f" {owner.record}'s values and both records' copies",
+                candidates=owner.record,
             )
         else:
             first[key] = p
@@ -525,6 +526,10 @@ def load(
         loaded=frozenset(before),
     )
     desired = [d for d in desired if d.source_record not in replaced]
+    # The one hand-marked case (coverage D3): a replaced record writes nothing,
+    # and its ledger row, just read, points at the receipt's 購入.
+    for record in sorted(replaced):
+        report.mark_loaded(SOURCE, record)
     replaced_lines = {r: lines.pop(r) for r in sorted(replaced & lines.keys())}
     natural = [tuple(d.natural.values()) for d in desired]
     if len(set(natural)) != len(natural):  # #137: apply would take the last
